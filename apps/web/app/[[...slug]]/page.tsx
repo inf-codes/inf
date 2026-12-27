@@ -1,3 +1,4 @@
+import { Mascot } from "@inf.codes/ui/components/mascot";
 import {
   ArrowRightIcon,
   ArrowTopRightIcon,
@@ -53,7 +54,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function Brand() {
   return (
     <a className="brand" href="#top">
-      <span className="mark" aria-hidden="true" />
+      <Mascot className="mark" />
       inf.codes
     </a>
   );

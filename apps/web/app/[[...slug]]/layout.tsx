@@ -1,4 +1,5 @@
 import "@fontsource-variable/geist";
+import "@inf.codes/ui/mascot.css";
 import "../style.css";
 import { language } from "../language";
 

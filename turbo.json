@@ -99,10 +99,6 @@
     "web#build": {
       "dependsOn": ["^build"],
       "env": ["INF_CODES_STANDALONE"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/packages/ui/brand/inf-pixel-mark.svg"
-      ],
       "outputs": [".next/**", "!.next/cache/**"]
     },
     "typecheck": {

@@ -117,12 +117,20 @@ footer {
   min-height: 44px;
 }
 .mark {
-  width: 36px;
+  --surface: var(--page);
+  width: 52px;
   aspect-ratio: 272 / 144;
-  background: currentColor;
-  mask:
-    url("../../../packages/ui/brand/inf-pixel-mark.svg") center / contain
-    no-repeat;
+}
+.header .mark {
+  --surface: var(--night);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .brand:is(:focus-visible, :active) .inf-eyes {
+    display: none;
+  }
+  .brand:is(:focus-visible, :active) .inf-smile {
+    display: inline;
+  }
 }
 nav {
   gap: clamp(24px, 2.5vw, 42px);
@@ -540,7 +548,7 @@ footer a:hover {
     font-size: 20px;
   }
   .mark {
-    width: 30px;
+    width: 43px;
   }
   .header {
     height: 68px;
@@ -620,7 +628,7 @@ footer a:hover {
     font-size: 19px;
   }
   .mark {
-    width: 27px;
+    width: 38px;
   }
   nav {
     gap: 13px;

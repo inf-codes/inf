@@ -8,6 +8,7 @@
     "./agents/locale": "./src/beui/lib/i18n.tsx",
     "./agents/*": "./src/beui/components/agents/*.tsx",
     "./globals.css": "./src/styles/globals.css",
+    "./mascot.css": "./src/styles/mascot.css",
     "./components/*": "./src/components/*.tsx",
     "./lib/*": "./src/lib/*.ts",
     "./hooks/*": "./src/hooks/*.ts"

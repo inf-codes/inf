@@ -12,6 +12,42 @@ afterAll(async () => {
   await browser?.close();
 }, 15000);
 
+test("the client mascot follows the pointer, smiles and respects reduced motion", async () => {
+  const page = await browser.newPage({ reducedMotion: "no-preference" });
+  try {
+    page.setDefaultTimeout(7500);
+    await page.goto(web, { waitUntil: "networkidle" });
+    const mascot = page.locator('header [data-mascot="idle"]');
+    const gaze = mascot.locator(".inf-gaze");
+    const eyes = mascot.locator(".inf-eyes");
+    const smile = mascot.locator(".inf-smile");
+    expect(
+      await eyes.evaluate((el) => el.getAnimations().length),
+    ).toBeGreaterThan(0);
+
+    await page.mouse.move(900, 250);
+    await page.waitForFunction(() => {
+      const el = document.querySelector("header .inf-gaze");
+      return el && new DOMMatrix(getComputedStyle(el).transform).m41 > 0;
+    });
+    await mascot.hover();
+    expect(await smile.isVisible()).toBe(true);
+    expect(await eyes.isVisible()).toBe(false);
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await eyes.waitFor();
+    expect(await smile.isVisible()).toBe(false);
+    expect(await gaze.evaluate((el) => getComputedStyle(el).transform)).toBe(
+      "none",
+    );
+    expect(
+      await mascot.evaluate((el) => el.getAnimations({ subtree: true }).length),
+    ).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 25000);
+
 for (const lang of ["ru", "en"] as const) {
   const prefix = lang === "en" ? "/en" : "";
   const home = prefix || "/";
@@ -38,6 +74,12 @@ for (const lang of ["ru", "en"] as const) {
       });
       await page.goto(new URL(home, web).href, { waitUntil: "networkidle" });
       expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+      const brands = page.getByRole("link", { name: "inf.codes", exact: true });
+      expect(
+        await brands
+          .locator('[data-mascot="idle"][aria-hidden="true"]')
+          .count(),
+      ).toBe(2);
       expect(
         await page
           .locator('link[rel="canonical"]')

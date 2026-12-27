@@ -1,4 +1,4 @@
-@import "../chats/mascot.css";
+@import "@inf.codes/ui/mascot.css";
 @import "../terminal/style.css";
 
 ::selection {
