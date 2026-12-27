@@ -1,7 +1,15 @@
 "use client";
 // beui.dev/components/agents/voice-note
 
-import { ArrowUp, Check, Mic, Trash2 } from "lucide-react";
+import {
+  ArrowUp,
+  AudioLines,
+  Check,
+  LoaderCircle,
+  Mic,
+  Square,
+  Trash2,
+} from "lucide-react";
 import {
   type AnimationPlaybackControls,
   animate,
@@ -38,16 +46,28 @@ export type VoiceNoteMessages = typeof voiceNoteMessages;
 
 export interface VoiceNoteProps
   extends Omit<ComponentProps<"div">, "children" | "onSubmit"> {
-  /** Live input level from 0 to 1 while recording, as a number or a MotionValue. Without it the waveform idles softly. */
-  level?: number | MotionValue<number>;
+  /** Supply a real input level. A getter is sampled only while recording. */
+  level?: number | MotionValue<number> | (() => number);
+  /** Set by the recording owner, including permission and processing stages. */
+  phase?:
+    | "idle"
+    | "requesting"
+    | "recording"
+    | "ready"
+    | "stopping"
+    | "transcribing";
+  /** Monotonic start time, measured after microphone access is granted. */
+  startedAt?: number;
+  /** Description of the current non-recording stage. */
+  statusLabel?: string;
+  /** A compact trigger in a composer toolbar, opening above the button. */
+  floating?: boolean;
   /** Called when recording starts. Start your recorder here; the component never opens the microphone. */
   onRecordStart?: () => void;
   /** Called when the recording is thrown away, from the discard button or Escape. */
   onDiscard?: () => void;
   /** Called with the recording's length in ms when it is sent. */
   onSend?: (durationMs: number) => void;
-  /** Stops recording and sends once it reaches this length, in seconds. Default: no limit */
-  maxDuration?: number;
   /** Blocks starting a recording. Default: false */
   disabled?: boolean;
   /** Override any built-in string, e.g. for translation. */
@@ -94,19 +114,18 @@ function clock(ms: number) {
 }
 
 /**
- * A mic button that opens into a recording bar: discard, a timer, a live
- * waveform and send. The bar springs out of the mic's circle to both sides at
- * once and folds back into the centre on send or discard, where the mic
- * briefly shows a check. Recording itself is the app's: start it in
- * `onRecordStart` and pass the input level in, so the waveform moves with the
- * voice.
+ * The owner handles microphone access, recording limits and transcription.
+ * Reaching a limit never sends audio. The ready state requires confirmation.
  */
 export function VoiceNote({
   level,
   onRecordStart,
   onDiscard,
   onSend,
-  maxDuration,
+  phase,
+  startedAt,
+  statusLabel,
+  floating = false,
   disabled = false,
   labels,
   className,
@@ -114,7 +133,11 @@ export function VoiceNote({
 }: VoiceNoteProps) {
   const t = useMessages("voiceNote", voiceNoteMessages, labels);
   const reduce = useReducedMotion() ?? false;
-  const [recording, setRecording] = useState(false);
+  const [internal, setInternal] = useState(false);
+  const mode = phase ?? (internal ? "recording" : "idle");
+  const open = mode !== "idle";
+  const recording = mode === "recording";
+  const canSend = recording || mode === "ready";
   // The bar stays mounted while it folds away, after recording has stopped.
   const [barShown, setBarShown] = useState(false);
   const [sent, setSent] = useState(false);
@@ -127,128 +150,111 @@ export function VoiceNote({
   // The strip slides left by one bar per sample, linearly, so the waveform
   // scrolls continuously rather than stepping.
   const scroll = useMotionValue(0);
-  const startedAt = useRef(0);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const clockStart = useRef(0);
+  const barRef = useRef<HTMLDivElement>(null);
   const micRef = useRef<HTMLButtonElement>(null);
-  const sendRef = useRef<HTMLButtonElement>(null);
+  const discardRef = useRef<HTMLButtonElement>(null);
   const morph = useRef<AnimationPlaybackControls | undefined>(undefined);
-  const latest = useRef({ level, onSend, maxDuration });
+  const latest = useRef(level);
   useLayoutEffect(() => {
-    latest.current = { level, onSend, maxDuration };
+    latest.current = level;
   });
 
-  // How far (px) the bar is clipped in from each side. At half the width less
-  // the radius it is exactly the mic's circle; at 0 it is the full bar. One
-  // spring drives it, so the bar opens to both sides at once without its
-  // width ever being animated.
+  // A single clip spring moves the border with the ends of the bar. The
+  // floating variant grows left from the mic instead of taking up row width.
   const inset = useMotionValue(10_000);
-  const frameClip = useMotionTemplate`inset(0 ${inset}px round ${RADIUS}px)`;
-  // The surface sits 1px inside the frame, so the same inset leaves a 1px ring
-  // of the frame showing: the border travels with the ends as they move.
-  const surfaceClip = useMotionTemplate`inset(0 ${inset}px round ${RADIUS - 1}px)`;
-  // The frame is OVERSHOOT wider than the control on each side: open rests at
-  // OVERSHOOT, and closed is the mic's circle in the middle.
-  const closed = () =>
-    Math.max(0, (rootRef.current?.offsetWidth ?? 0) / 2 + OVERSHOOT - RADIUS);
+  const right = floating ? OVERSHOOT : inset;
+  const frameClip = useMotionTemplate`inset(0 ${right}px 0 ${inset}px round ${RADIUS}px)`;
+  const surfaceClip = useMotionTemplate`inset(0 ${right}px 0 ${inset}px round ${RADIUS - 1}px)`;
+  const restoreFocus = useRef(false);
+  useLayoutEffect(() => {
+    const width = barRef.current?.offsetWidth ?? 0;
+    const closed = Math.max(
+      0,
+      (width - 2 * RADIUS) / (floating ? 1 : 2) + OVERSHOOT,
+    );
+    morph.current?.stop();
+    if (open) {
+      setBarShown(true);
+      inset.set(reduce ? OVERSHOOT : closed);
+      if (!reduce) morph.current = animate(inset, OVERSHOOT, OPEN_BOUNCE);
+    } else if (reduce || !morph.current) {
+      inset.set(closed);
+      setBarShown(false);
+    } else {
+      restoreFocus.current = Boolean(
+        barRef.current?.contains(document.activeElement),
+      );
+      morph.current = animate(inset, closed, {
+        ...CLOSE_BOUNCE,
+        onComplete: () => setBarShown(false),
+      });
+    }
+  }, [floating, inset, open, reduce]);
 
-  const start = () => {
-    if (disabled || recording) return;
-    startedAt.current = performance.now();
+  function start() {
+    if (disabled || open || barShown) return;
+    setSent(false);
+    if (!phase) setInternal(true);
+    onRecordStart?.();
+  }
+
+  function stop(send: boolean) {
+    if (!open || (send && !canSend)) return;
+    if (!phase) {
+      setInternal(false);
+      setSent(send);
+    }
+    if (send)
+      onSend?.(recording ? performance.now() - clockStart.current : elapsed);
+    else onDiscard?.();
+  }
+
+  // Permission dialogs can remain open for a long time. Start the waveform
+  // and clock only after the recorder itself is running.
+  useEffect(() => {
+    if (!recording) return;
+    clockStart.current = startedAt ?? performance.now();
     setElapsed(0);
     setSamples(emptyWave());
     smoothed.current = 0;
-    setSent(false);
-    setRecording(true);
-    setBarShown(true);
-    onRecordStart?.();
-    morph.current?.stop();
-    if (reduce) {
-      inset.set(OVERSHOOT);
-    } else {
-      if (!barShown) inset.set(closed());
-      morph.current = animate(inset, OVERSHOOT, OPEN_BOUNCE);
-    }
-  };
-
-  const fold = () => {
-    morph.current?.stop();
-    if (reduce) {
-      inset.set(closed());
-      setBarShown(false);
-      return;
-    }
-    morph.current = animate(inset, closed(), {
-      ...CLOSE_BOUNCE,
-      // Settled on the mic's circle with the mic's icon in it: swap in the
-      // real button, which looks the same.
-      onComplete: () => setBarShown(false),
-    });
-  };
-
-  const stop = (send: boolean) => {
-    if (!recording) return;
-    setRecording(false);
-    fold();
-    if (send) {
-      latest.current.onSend?.(performance.now() - startedAt.current);
-      setSent(true);
-    } else {
-      onDiscard?.();
-    }
-  };
-
-  // The timer reads the current stop through a ref, so it never acts on the
-  // state of the render that started it.
-  const stopRef = useRef(stop);
-  useLayoutEffect(() => {
-    stopRef.current = stop;
-  });
-
-  // Sample the level into a rolling waveform and run the timer.
-  useEffect(() => {
-    if (!recording) return;
     const timer = window.setInterval(() => {
-      const { level: input, maxDuration: limit } = latest.current;
+      const input = latest.current;
       const raw =
-        input === undefined
-          ? 0.12 + Math.random() * 0.14
+        typeof input === "function"
+          ? input()
           : isMotionValue(input)
             ? input.get()
-            : input;
-      // A little smoothing, so neighbouring bars rise and fall together
-      // instead of spiking.
-      smoothed.current +=
-        (Math.max(0, Math.min(1, raw)) - smoothed.current) * SMOOTHING;
+            : (input ?? 0);
+      const sample = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0;
+      smoothed.current += (sample - smoothed.current) * SMOOTHING;
       const id = sampleId.current++;
-      setSamples((current) => [
-        ...current.slice(1),
-        { id, value: smoothed.current },
-      ]);
-      // The new bar pushes the strip left by one slot: start it one slot to
-      // the right and slide it home over the next sample's time.
+      const value = smoothed.current;
+      setSamples((current) => [...current.slice(1), { id, value }]);
       if (!reduce) {
         scroll.set(BAR_STEP);
         animate(scroll, 0, { duration: SAMPLE_MS / 1000, ease: "linear" });
       }
-      const now = performance.now() - startedAt.current;
-      setElapsed(now);
-      // Reaching the limit sends, exactly as the send button would.
-      if (limit !== undefined && now >= limit * 1000) stopRef.current(true);
+      setElapsed(performance.now() - clockStart.current);
     }, SAMPLE_MS);
-    return () => window.clearInterval(timer);
-  }, [recording, reduce, scroll]);
+    return () => {
+      window.clearInterval(timer);
+      scroll.stop();
+    };
+  }, [recording, startedAt, reduce, scroll]);
 
-  // Focus follows the control that took the mic's place, and comes back.
+  // Keep the draft editable. Never steal the caret from a user who has
+  // already returned to typing while a permission dialog was open.
   useEffect(() => {
-    if (recording) sendRef.current?.focus({ preventScroll: true });
-  }, [recording]);
-  // Focus goes back once the bar has landed and the mic is a button again.
-  const wasShown = useRef(false);
-  useEffect(() => {
-    if (wasShown.current && !barShown)
-      micRef.current?.focus({ preventScroll: true });
-    wasShown.current = barShown;
-  }, [barShown]);
+    if (open && barShown && document.activeElement === document.body) {
+      discardRef.current?.focus({ preventScroll: true });
+    }
+    if (!barShown && restoreFocus.current) {
+      if (document.activeElement === document.body)
+        micRef.current?.focus({ preventScroll: true });
+      restoreFocus.current = false;
+    }
+  }, [open, barShown]);
 
   useEffect(() => {
     if (!sent) return;
@@ -260,13 +266,17 @@ export function VoiceNote({
 
   return (
     <div
-      ref={rootRef}
-      data-state={recording ? "recording" : sent ? "sent" : "idle"}
-      className={cn("relative flex h-10 w-full justify-center", className)}
+      data-state={sent ? "sent" : mode}
+      data-voice-open={floating && barShown ? "" : undefined}
+      className={cn(
+        "relative flex h-10 w-full items-center justify-center",
+        floating && "size-9 shrink-0 sm:size-8",
+        className,
+      )}
       {...props}
     >
       <span aria-live="polite" className="sr-only">
-        {recording ? t("recording") : sent ? t("sent") : ""}
+        {recording ? t("recording") : sent ? t("sent") : statusLabel}
       </span>
 
       <Tooltip content={barShown ? null : t("record")} side="top">
@@ -285,6 +295,8 @@ export function VoiceNote({
           whileTap={reduce ? undefined : { scale: 0.95 }}
           className={cn(
             "grid size-10 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+            floating &&
+              "size-full border-transparent bg-transparent hover:bg-accent",
             sent && "text-foreground hover:text-foreground",
           )}
         >
@@ -294,123 +306,167 @@ export function VoiceNote({
         </motion.button>
       </Tooltip>
 
-      {barShown ? (
-        <motion.div
-          inert={!recording}
-          // With reduced motion the bar does not morph, so it fades instead.
-          initial={reduce ? { opacity: 0 } : false}
-          animate={{ opacity: reduce && !recording ? 0 : 1 }}
-          transition={{ duration: reduce ? 0.15 : 0 }}
-          style={{ clipPath: frameClip, borderRadius: RADIUS }}
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            stop(false);
-          }}
-          // Wider than the control by OVERSHOOT each side, so the open bounce
-          // has room to swing past full width.
-          className="absolute inset-y-0 -inset-x-4 bg-border p-px"
-        >
+      <div
+        ref={barRef}
+        className={cn(
+          "pointer-events-none absolute inset-0",
+          floating &&
+            "inset-auto top-1/2 right-1/2 z-20 h-10 w-[min(20rem,calc(100dvw-6rem),calc(100cqw-3.5rem))] translate-x-5 -translate-y-1/2",
+        )}
+      >
+        {barShown ? (
           <motion.div
-            style={{ clipPath: surfaceClip, borderRadius: RADIUS - 1 }}
-            className="relative size-full bg-background"
+            inert={!open}
+            // With reduced motion the bar does not morph, so it fades instead.
+            initial={reduce ? { opacity: 0 } : { y: 0 }}
+            animate={{
+              opacity: reduce && !open ? 0 : 1,
+              y: floating && (open || reduce) ? -44 : 0,
+            }}
+            transition={{
+              opacity: { duration: reduce ? 0.15 : 0 },
+              y: reduce ? { duration: 0 } : open ? OPEN_BOUNCE : CLOSE_BOUNCE,
+            }}
+            style={{ clipPath: frameClip, borderRadius: RADIUS }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              stop(false);
+            }}
+            // Wider than the control by OVERSHOOT each side, so the open bounce
+            // has room to swing past full width.
+            className="pointer-events-auto absolute inset-y-0 -inset-x-4 bg-border p-px"
           >
-            {/* Folding, the bar becomes the mic: its icon fades in at the centre. */}
-            <motion.span
-              aria-hidden="true"
-              initial={{ opacity: 0 }}
-              animate={{
-                opacity: recording ? 0 : 1,
-                transition: recording ? CONTENT_OUT : ICON_IN,
-              }}
-              className={cn(
-                "pointer-events-none absolute inset-0 grid place-items-center",
-                sent ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {sent ? <Check className="size-4" /> : <Mic className="size-4" />}
-            </motion.span>
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{
-                opacity: recording ? 1 : 0,
-                transition: recording ? CONTENT_IN : CONTENT_OUT,
-              }}
-              // The visible bar starts OVERSHOOT in from the surface's edge.
-              className="flex size-full items-center gap-2 px-[19px]"
+              style={{ clipPath: surfaceClip, borderRadius: RADIUS - 1 }}
+              className="relative size-full bg-background"
             >
-              <Tooltip content={t("discard")} side="top">
-                <motion.button
-                  type="button"
-                  aria-label={t("discard")}
-                  onClick={() => stop(false)}
-                  whileTap={reduce ? undefined : { scale: 0.95 }}
-                  transition={SPRING_PRESS}
-                  className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  <Trash2 className="size-4" />
-                </motion.button>
-              </Tooltip>
-
-              <span
+              {/* Folding, the bar becomes the mic: its icon fades in at the centre. */}
+              <motion.span
                 aria-hidden="true"
-                className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-foreground"
+                initial={{ opacity: 0 }}
+                animate={{
+                  opacity: open ? 0 : 1,
+                  transition: open ? CONTENT_OUT : ICON_IN,
+                }}
+                className={cn(
+                  "pointer-events-none absolute inset-0 grid place-items-center",
+                  floating && "right-4 left-auto w-10",
+                  sent ? "text-foreground" : "text-muted-foreground",
+                )}
               >
-                <motion.span
-                  className="size-1.5 rounded-full bg-foreground"
-                  animate={reduce ? undefined : { opacity: [1, 0.35, 1] }}
-                  transition={{
-                    duration: 1.2,
-                    ease: "easeInOut",
-                    repeat: Number.POSITIVE_INFINITY,
-                  }}
-                />
-                {clock(elapsed)}
-              </span>
+                {sent ? (
+                  <Check className="size-4" />
+                ) : (
+                  <Mic className="size-4" />
+                )}
+              </motion.span>
+              <motion.div
+                initial={{ opacity: 0 }}
+                animate={{
+                  opacity: open ? 1 : 0,
+                  transition: open ? CONTENT_IN : CONTENT_OUT,
+                }}
+                // The visible bar starts OVERSHOOT in from the surface's edge.
+                className="flex size-full items-center gap-2 px-[19px]"
+              >
+                <Tooltip content={t("discard")} side="top">
+                  <motion.button
+                    ref={discardRef}
+                    type="button"
+                    aria-label={t("discard")}
+                    onClick={() => stop(false)}
+                    whileTap={reduce ? undefined : { scale: 0.95 }}
+                    transition={SPRING_PRESS}
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Trash2 className="size-4" />
+                  </motion.button>
+                </Tooltip>
 
-              {/* Newest sample on the right. The strip scrolls left as a whole
+                {recording ? (
+                  <>
+                    <span
+                      role="timer"
+                      aria-label={t("recording")}
+                      className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-foreground"
+                    >
+                      <motion.span
+                        className="size-1.5 rounded-full bg-foreground"
+                        animate={reduce ? undefined : { opacity: [1, 0.35, 1] }}
+                        transition={{
+                          duration: 1.2,
+                          ease: "easeInOut",
+                          repeat: Number.POSITIVE_INFINITY,
+                        }}
+                      />
+                      {clock(elapsed)}
+                    </span>
+
+                    {/* Newest sample on the right. The strip scrolls left as a whole
                   and each bar keeps its height; only the newest bar grows in.
                   Bars scale, they never resize, and the oldest fade out at
                   the left edge instead of being cut off. */}
-              <span
-                aria-hidden="true"
-                className="flex h-6 min-w-0 flex-1 items-center justify-end overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_28px)]"
-              >
-                <motion.span
-                  style={{ x: scroll }}
-                  className="flex h-full shrink-0 items-center gap-[2px]"
-                >
-                  {samples.map((sample) => (
-                    <motion.span
-                      key={sample.id}
-                      initial={
-                        sample.id >= BARS && !reduce ? { scaleY: 0.12 } : false
-                      }
-                      animate={{ scaleY: Math.max(0.12, sample.value) }}
-                      transition={BAR_IN}
-                      className="h-full w-[3px] shrink-0 origin-center rounded-full bg-foreground/70"
-                    />
-                  ))}
-                </motion.span>
-              </span>
-
-              <Tooltip content={t("send")} side="top">
-                <motion.button
-                  ref={sendRef}
-                  type="button"
-                  aria-label={t("send")}
-                  onClick={() => stop(true)}
-                  whileTap={reduce ? undefined : { scale: 0.95 }}
-                  transition={SPRING_PRESS}
-                  className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                >
-                  <ArrowUp className="size-4" />
-                </motion.button>
-              </Tooltip>
+                    <span
+                      aria-hidden="true"
+                      className="flex h-6 min-w-0 flex-1 items-center justify-end overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_28px)]"
+                    >
+                      <motion.span
+                        style={{ x: scroll }}
+                        className="flex h-full shrink-0 items-center gap-[2px]"
+                      >
+                        {samples.map((sample) => (
+                          <motion.span
+                            key={sample.id}
+                            initial={
+                              sample.id >= BARS && !reduce
+                                ? { scaleY: 0.12 }
+                                : false
+                            }
+                            animate={{ scaleY: Math.max(0.12, sample.value) }}
+                            transition={reduce ? { duration: 0 } : BAR_IN}
+                            className="h-full w-[3px] shrink-0 origin-center rounded-full bg-foreground/70"
+                          />
+                        ))}
+                      </motion.span>
+                    </span>
+                  </>
+                ) : (
+                  <span
+                    className="flex min-w-0 flex-1 items-center justify-center gap-2 text-xs text-muted-foreground"
+                    aria-hidden="true"
+                  >
+                    {mode === "ready" ? null : (
+                      <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
+                    )}
+                    <span className="truncate">{statusLabel}</span>
+                  </span>
+                )}
+                {canSend ? (
+                  <Tooltip content={t("send")} side="top">
+                    <motion.button
+                      type="button"
+                      aria-label={t("send")}
+                      onClick={() => stop(true)}
+                      whileTap={reduce ? undefined : { scale: 0.95 }}
+                      transition={SPRING_PRESS}
+                      className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground outline-none transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
+                      {mode === "ready" ? (
+                        <AudioLines className="size-4" />
+                      ) : phase ? (
+                        <Square className="size-3.5 fill-current" />
+                      ) : (
+                        <ArrowUp className="size-4" />
+                      )}
+                    </motion.button>
+                  </Tooltip>
+                ) : null}
+              </motion.div>
             </motion.div>
           </motion.div>
-        </motion.div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }

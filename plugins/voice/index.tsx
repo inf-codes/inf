@@ -1,7 +1,8 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, type Plugin, useRoute } from "@inf.codes/plugin-sdk";
+import { VoiceNote } from "@inf.codes/ui/agents/voice-note";
 import { Button } from "@inf.codes/ui/components/button";
-import { AudioLines, LoaderCircle, Mic, Square, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -12,33 +13,6 @@ import {
 import { useChatComposer } from "../chats/model";
 import { type CaptureState, VoiceSession } from "./recording";
 import { useVoice, VoiceSettings } from "./settings";
-
-function Timer({ startedAt }: { startedAt: number }) {
-  const { t } = useTranslation("voice");
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setSeconds(Math.floor((performance.now() - startedAt) / 1000));
-    }, 500);
-    return () => clearInterval(timer);
-  }, [startedAt]);
-  return (
-    <span
-      role="timer"
-      aria-label={t("recording")}
-      className="flex items-center gap-1.5 text-xs tabular-nums"
-    >
-      <span
-        className="size-1.5 rounded-full bg-current motion-safe:animate-pulse"
-        aria-hidden="true"
-      />
-      {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-    </span>
-  );
-}
-
-const iconButton =
-  "size-9 shrink-0 text-muted-foreground hover:text-foreground sm:size-8";
 
 function Capture({ dispatch }: { dispatch: Dispatch }) {
   const { t } = useTranslation("voice");
@@ -103,34 +77,23 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
     void session.start();
   }
 
-  if (state.phase === "idle") {
-    const label = t(online ? "start" : "offline", { node: nodeId });
+  if (state.phase === "error") {
     return (
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className={iconButton}
-        disabled={!nodeId || !online || locked}
-        aria-label={label}
-        title={label}
-        onClick={start}
+      <div
+        className="relative flex size-9 shrink-0 items-center justify-center sm:size-8"
+        data-voice-open=""
       >
-        <Mic className="size-4" aria-hidden="true" />
-      </Button>
-    );
-  }
-  if (state.phase === "error")
-    return (
-      <div className="flex min-w-0 max-w-[min(60vw,18rem)] items-center gap-1">
-        <p role="alert" className="text-xs [overflow-wrap:anywhere]">
+        <p
+          role="alert"
+          className="absolute right-0 bottom-full mb-1 flex min-h-10 w-[min(20rem,calc(100dvw-6rem),calc(100cqw-3.5rem))] items-center justify-end text-right text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
+        >
           {t(`errors.${state.error}`)}
         </p>
         <Button
           type="button"
           size="icon"
           variant="ghost"
-          className={iconButton}
+          className="size-full rounded-full text-muted-foreground hover:text-foreground"
           aria-label={t("dismiss")}
           title={t("dismiss")}
           onClick={() => setState({ phase: "idle" })}
@@ -139,60 +102,32 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
         </Button>
       </div>
     );
+  }
 
-  const label = t(state.phase === "transcribing" ? "discard" : "cancel");
-  const finish = t(state.phase === "ready" ? "transcribe" : "stop", {
-    node: nodeId,
-  });
   return (
-    <div className="flex shrink-0 items-center gap-1">
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className={iconButton}
-        aria-label={label}
-        title={label}
-        onClick={cancel}
-      >
-        <X className="size-4" aria-hidden="true" />
-      </Button>
-      {state.phase === "recording" || state.phase === "ready" ? (
-        <>
-          {state.phase === "recording" ? (
-            <Timer startedAt={state.startedAt} />
-          ) : (
-            <span className="text-xs">{t("limit")}</span>
-          )}
-          <Button
-            type="button"
-            size="icon"
-            variant="secondary"
-            className="size-9 sm:size-8"
-            aria-label={finish}
-            title={finish}
-            onClick={() => active.current?.stop()}
-          >
-            {state.phase === "recording" ? (
-              <Square className="size-3.5 fill-current" aria-hidden="true" />
-            ) : (
-              <AudioLines className="size-4" aria-hidden="true" />
-            )}
-          </Button>
-        </>
-      ) : (
-        <span
-          role="status"
-          className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground"
-        >
-          <LoaderCircle
-            aria-hidden="true"
-            className="size-4 motion-safe:animate-spin"
-          />
-          <span className="max-sm:sr-only">{t(state.phase)}</span>
-        </span>
-      )}
-    </div>
+    <VoiceNote
+      floating
+      phase={state.phase}
+      startedAt={state.phase === "recording" ? state.startedAt : undefined}
+      statusLabel={
+        state.phase === "idle" || state.phase === "recording"
+          ? undefined
+          : t(state.phase === "ready" ? "limit" : state.phase)
+      }
+      disabled={!nodeId || !online || locked}
+      labels={{
+        record: t(online ? "start" : "offline", { node: nodeId }),
+        recording: t("recording"),
+        discard: t(state.phase === "transcribing" ? "discard" : "cancel"),
+        send: t(state.phase === "ready" ? "transcribe" : "stop", {
+          node: nodeId,
+        }),
+      }}
+      level={() => active.current?.level() ?? 0}
+      onRecordStart={start}
+      onDiscard={cancel}
+      onSend={() => active.current?.stop()}
+    />
   );
 }
 

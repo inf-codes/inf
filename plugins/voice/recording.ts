@@ -1,4 +1,5 @@
 import { type Dispatch, isObject, type Json } from "@inf.codes/plugin-sdk";
+import { type AudioEnvironment, VoiceLevel } from "./level";
 
 const MAX_BYTES = 680_000;
 const MAX_MS = 120_000;
@@ -88,7 +89,7 @@ function release(stream: MediaStream) {
   }
 }
 
-interface Environment {
+interface Environment extends AudioEnvironment {
   navigator?: { mediaDevices?: Pick<MediaDevices, "getUserMedia"> };
   MediaRecorder?: typeof MediaRecorder;
 }
@@ -96,6 +97,7 @@ interface Environment {
 // One instance per explicit gesture. Cancellation also invalidates a late
 // microphone permission, final chunk, encoding task or transcription reply.
 export class VoiceSession {
+  private readonly meter = new VoiceLevel();
   private stream?: MediaStream;
   private recorder?: MediaRecorder;
   private state: CaptureState = { phase: "idle" };
@@ -185,11 +187,18 @@ export class VoiceSession {
         else this.update({ phase: "ready" });
       };
       recorder.start(1000);
+      if (this.ended) return;
+      const startedAt = performance.now();
+      this.meter.connect(stream, this.browser);
       this.timer = setTimeout(() => this.finish(false), MAX_MS);
-      this.update({ phase: "recording", startedAt: performance.now() });
+      this.update({ phase: "recording", startedAt });
     } catch (error) {
       this.end(captureError(error));
     }
+  }
+
+  level() {
+    return this.state.phase === "recording" ? this.meter.read() : 0;
   }
 
   stop() {
@@ -256,6 +265,7 @@ export class VoiceSession {
   }
 
   private releaseStream() {
+    this.meter.close();
     if (this.stream) release(this.stream);
     this.stream = undefined;
   }

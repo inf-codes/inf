@@ -99,6 +99,7 @@ function capture(
     denied?: string;
     stopError?: boolean;
     response?: Promise<Json>;
+    context?: typeof AudioContext;
   } = {},
 ) {
   const states: CaptureState[] = [];
@@ -153,6 +154,9 @@ function capture(
     {
       navigator: { mediaDevices: { getUserMedia: request } },
       MediaRecorder: Recorder as unknown as typeof MediaRecorder,
+      get AudioContext() {
+        return options.context;
+      },
     },
   );
   return {
@@ -171,6 +175,162 @@ function capture(
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+function fakeAudio(
+  options: {
+    suspend?: boolean;
+    failConnect?: boolean;
+    failRead?: boolean;
+  } = {},
+) {
+  const created = mock(() => {});
+  const connect = mock((_node: unknown) => {
+    if (options.failConnect) throw new DOMException("Audio blocked");
+  });
+  const close = mock(async () => {});
+  const resume = mock(async () => {
+    throw new DOMException("Audio blocked");
+  });
+  const disconnectSource = mock(() => {});
+  const disconnectAnalyser = mock(() => {});
+  let amplitude = 0;
+  const analyser = {
+    fftSize: 64,
+    disconnect: disconnectAnalyser,
+    getByteTimeDomainData: mock((data: Uint8Array) => {
+      if (options.failRead) throw new DOMException("Device disconnected");
+      for (let i = 0; i < data.length; i++)
+        data[i] = 128 + (i % 2 ? amplitude : -amplitude);
+    }),
+  };
+  class Context {
+    state = options.suspend ? "suspended" : "running";
+    constructor() {
+      created();
+    }
+    createMediaStreamSource() {
+      return { connect, disconnect: disconnectSource };
+    }
+    createAnalyser() {
+      return analyser;
+    }
+    close = close;
+    resume = resume;
+  }
+  return {
+    context: Context as unknown as typeof AudioContext,
+    created,
+    connect,
+    close,
+    resume,
+    analyser,
+    disconnectSource,
+    disconnectAnalyser,
+    setAmplitude(value: number) {
+      amplitude = value;
+    },
+  };
+}
+
+test("the waveform samples only the permitted recording stream and releases the graph on stop", async () => {
+  const meter = fakeAudio();
+  const permission = deferred<void>();
+  const input = capture({
+    context: meter.context,
+    permission: permission.result,
+  });
+  const started = input.session.start();
+  expect(meter.created).not.toHaveBeenCalled();
+  expect(input.session.level()).toBe(0);
+  permission.resolve();
+  await started;
+  expect(meter.created).toHaveBeenCalledTimes(1);
+  expect(meter.connect).toHaveBeenCalledWith(meter.analyser);
+  expect(meter.connect).toHaveBeenCalledTimes(1);
+  expect(input.session.level()).toBe(0);
+  meter.setAmplitude(8);
+  const quiet = input.session.level();
+  meter.setAmplitude(72);
+  expect(quiet).toBeGreaterThan(0);
+  expect(input.session.level()).toBeGreaterThan(quiet);
+  expect(input.dispatch).not.toHaveBeenCalled();
+  input.recorder().chunk(5);
+  input.session.stop();
+  expect(input.session.level()).toBe(0);
+  await flush();
+  expect(meter.close).toHaveBeenCalledTimes(1);
+  expect(meter.disconnectAnalyser).toHaveBeenCalledTimes(1);
+  expect(meter.disconnectSource).toHaveBeenCalledTimes(1);
+  expect(meter.analyser.getByteTimeDomainData).toHaveBeenCalledTimes(3);
+  expect(input.dispatch).toHaveBeenCalledTimes(1);
+});
+
+test("denied and late permissions never open Web Audio and cancellation disconnects an active meter", async () => {
+  const meter = fakeAudio();
+  const denied = capture({ context: meter.context, denied: "NotAllowedError" });
+  await denied.session.start();
+  const permission = deferred<void>();
+  const late = capture({
+    context: meter.context,
+    permission: permission.result,
+  });
+  const started = late.session.start();
+  late.session.cancel();
+  permission.resolve();
+  await started;
+  expect(meter.created).not.toHaveBeenCalled();
+  for (const action of ["cancel", "interrupt", "limit"]) {
+    const input = capture({ context: meter.context });
+    await input.session.start();
+    if (action === "interrupt") input.track.onended?.();
+    else if (action === "limit") input.recorder().chunk(610_000);
+    else input.session.cancel();
+    await flush();
+    expect(input.session.level()).toBe(0);
+    expect(input.track.stop).toHaveBeenCalledTimes(1);
+    expect(input.dispatch).not.toHaveBeenCalled();
+    input.session.cancel();
+  }
+  expect(meter.close).toHaveBeenCalledTimes(3);
+  expect(meter.disconnectSource).toHaveBeenCalledTimes(3);
+  expect(meter.disconnectAnalyser).toHaveBeenCalledTimes(3);
+});
+
+test("an unavailable, suspended or failing visualizer is silent and never prevents explicit transcription", async () => {
+  for (const meter of [
+    undefined,
+    fakeAudio({ suspend: true }),
+    fakeAudio({ failConnect: true }),
+    fakeAudio({ failRead: true }),
+  ]) {
+    const input = capture({ context: meter?.context });
+    await input.session.start();
+    expect(input.session.level()).toBe(0);
+    expect(input.states.at(-1)?.phase).toBe("recording");
+    input.recorder().chunk(3);
+    expect(input.dispatch).not.toHaveBeenCalled();
+    input.session.stop();
+    await flush();
+    expect(input.insert).toHaveBeenCalledWith("test transcript");
+    if (meter) expect(meter.close).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("a restricted webview cannot interrupt capture by blocking access to AudioContext", async () => {
+  const input = capture({
+    get context(): typeof AudioContext {
+      throw new DOMException("Blocked", "SecurityError");
+    },
+  });
+  await input.session.start();
+  expect(input.states.at(-1)?.phase).toBe("recording");
+  expect(input.session.level()).toBe(0);
+  input.recorder().chunk(5);
+  input.session.stop();
+  await flush();
+  expect(input.dispatch).toHaveBeenCalledTimes(1);
+  expect(input.track.stop).toHaveBeenCalledTimes(1);
+});
 
 test("explicit stop releases the microphone and transcribes exactly once on the selected node", async () => {
   for (const [mime, mimeType] of [
