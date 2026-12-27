@@ -23,8 +23,9 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 Для ENV и лимитов провайдера выполните
 `cargo test --locked -p inf-codes-runtime --test providers environment::`.
-В `test:mobile` сценарий `provider-limits.browser.ts` проверяет запрос по клику,
-смену компьютера и провайдера, отключение плагина, запись и удаление ENV.
+В `test:mobile` сценарий `provider-limits.browser.ts` проверяет предзагрузку
+до открытия списка чатов, смену сервера, обновление всех лимитов, повторное
+открытие без запроса, отключение плагина, запись и удаление ENV.
 
 Для [лимитов запуска](concurrency-limit.md) выполните
 `cargo test --locked -p inf-codes-runtime concurrency_limit`.

@@ -19,21 +19,24 @@ export function Limits({ windows }: { windows: WindowUsage[] }) {
     minute: "2-digit",
   });
   return (
-    <ul className="ui-reveal space-y-4">
+    <ul className="ui-reveal space-y-3 text-(length:--text-ui)">
       {windows.map(({ label, usedPercent, resetsAt, cost }, index) => (
         <li
-          className="space-y-1.5"
+          className="space-y-1"
           key={JSON.stringify([label, resetsAt, index])}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{label}</span>
-            <span className="shrink-0 tabular-nums">
-              {t("used", { percent: percent.format(usedPercent / 100) })}
+            <span className="shrink-0 font-medium tabular-nums">
+              {percent.format(usedPercent / 100)}
             </span>
           </div>
           <progress
             className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted accent-foreground [&::-moz-progress-bar]:bg-foreground [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-foreground"
             aria-label={label}
+            aria-valuetext={t("used", {
+              percent: percent.format(usedPercent / 100),
+            })}
             max={100}
             value={Math.max(0, Math.min(100, usedPercent))}
           />

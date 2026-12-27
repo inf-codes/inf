@@ -21,7 +21,7 @@
 | `editor.toolbar`, `editor.content`                 | Заголовок, история и редактор чата                                  |
 | `workbench.bottom`                                 | Глобальная панель под редактором, включая [терминалы](terminal.md)  |
 | `composer-actions`                                 | Дополнительные действия в редакторе сообщения                       |
-| `chats.runtime`                                    | Регистрация способа отправки и адаптера провайдера                  |
+| `chats.runtime`                                    | Регистрация отправки, адаптера провайдера и предзагрузка лимитов   |
 | `chats.renderer`                                   | Штатный плагин `chat-renderer` с историей и лентой                  |
 | `chat-renderer.timeline`, `chat-renderer.response` | Текущая и сохранённая реплики с действиями                          |
 | `chat-renderer.blocks`                             | [Блоки ответов](inline-vis.md) для выбранного штатного плагина      |

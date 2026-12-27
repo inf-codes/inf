@@ -1,74 +1,81 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import type { AppState, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@inf.codes/ui/components/dialog";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { ChartPie, ChevronRight, LoaderCircle, RotateCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChartPie, ChevronUp, LoaderCircle, RotateCw } from "lucide-react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useComputers } from "../devices/display";
-import { readReport } from "../providers/diagnostics";
 import { ProviderIcon } from "../providers/icons";
-import { readProviders, readTurn, ready } from "../providers/model";
-import { useDefault } from "../providers/preferences";
+import { type Provider, readProviders, ready } from "../providers/model";
 import { useWorkbench } from "../workbench/context";
+import { type Report, reportsFor } from "./reports";
 import { Limits } from "./usage";
 
-function Report({
-  dispatch,
-  node,
-  id,
+function useServer(state: AppState, target?: string) {
+  const { selected, destination } = useWorkbench();
+  const nodes = Object.keys(state.nodes).sort();
+  const preferred =
+    target ?? selected?.nodeId ?? destination?.nodeId ?? state.local;
+  const node =
+    preferred && nodes.includes(preferred)
+      ? preferred
+      : (nodes.find((n) => state.nodes[n].online) ?? nodes[0]);
+  const online = state.nodes[node]?.online;
+  const providers = online
+    ? readProviders(state, node).filter((p) => ready(p) && p.bridge)
+    : [];
+  // Provider IDs contain only letters, digits and hyphens. Keep the effect
+  // stable when a chat update replaces the network snapshot.
+  const ids = providers.map((p) => p.id).join(",");
+  const revision = state.catalog.get("provider-limits")?.revision;
+  return { nodes, node, online, providers, ids, revision };
+}
+
+// The narrow layout mounts the chat list only when the drawer opens.
+function Preload({ state, dispatch }: PluginContext) {
+  const { node, ids, revision } = useServer(state);
+  const enabled = state.catalog.get("chat-list")?.status === "enabled";
+  useEffect(() => {
+    if (!enabled || !node) return;
+    void reportsFor(dispatch, node, ids, revision).load();
+  }, [enabled, dispatch, node, ids, revision]);
+  return null;
+}
+
+function ProviderRow({
+  provider,
+  report,
 }: {
-  dispatch: Dispatch;
-  node: string;
-  id: string;
+  provider: Provider;
+  report?: Report;
 }) {
   const { t } = useTranslation("provider-limits");
-  const [report, setReport] = useState<ReturnType<typeof readReport>>();
-  const [revision, refresh] = useState(0);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    let current = true;
-    async function load() {
-      try {
-        const value = await dispatch(node, {
-          plugin: "providers",
-          action: "usage",
-          payload: { id },
-        });
-        if (current) setReport(readReport("usage", value));
-      } catch {
-        if (current) setReport({ kind: "failed" });
-      } finally {
-        if (current) setLoading(false);
-      }
-    }
-    queueMicrotask(() => {
-      if (current) void load();
-    });
-    return () => {
-      current = false;
-    };
-  }, [node, id, revision, dispatch]);
-
   const usage = report?.kind === "usage" ? report : undefined;
-  const Icon = loading ? LoaderCircle : RotateCw;
   return (
-    <div
-      className="ui-card space-y-3 px-4 pt-2 pb-4 [overflow-wrap:anywhere]"
-      aria-busy={loading}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <p
-          role={report?.kind === "failed" ? "alert" : "status"}
-          className="font-medium"
-        >
+    <li className="space-y-2.5 py-3.5 [overflow-wrap:anywhere]">
+      <div className="flex items-center gap-2 font-medium">
+        <ProviderIcon provider={provider} />
+        {provider.name}
+        {usage?.plan && (
+          <span className="ml-auto text-xs text-muted-foreground">
+            {usage.plan}
+          </span>
+        )}
+      </div>
+      {usage?.status === "ok" ? (
+        <Limits windows={usage.windows ?? []} />
+      ) : (
+        <p role="status" className="text-xs text-muted-foreground">
           {usage
             ? t(`state.${usage.status}`)
             : t(
@@ -78,22 +85,51 @@ function Report({
                     ? "unsupported"
                     : "failed",
               )}
-          {usage?.plan && (
-            <span className="text-muted-foreground"> · {usage.plan}</span>
-          )}
         </p>
+      )}
+    </li>
+  );
+}
+
+function ServerLimits({
+  batch,
+  server,
+  onSelect,
+}: {
+  batch: ReturnType<typeof reportsFor>;
+  server: ReturnType<typeof useServer>;
+  onSelect: (node: string) => void;
+}) {
+  const { t } = useTranslation("provider-limits");
+  const computer = useComputers();
+  const { node, nodes, providers, online } = server;
+  const { reports, loading } = useSyncExternalStore(
+    batch.subscribe,
+    batch.snapshot,
+  );
+  const Icon = loading ? LoaderCircle : RotateCw;
+  return (
+    <>
+      <div className="flex shrink-0 items-center gap-1.5 border-b p-2.5">
+        <SelectField
+          aria-label={t("computer")}
+          className="h-9 min-w-0 flex-1 pointer-coarse:h-10"
+          value={node}
+          items={nodes.map((value) => {
+            const { Icon, label } = computer(value);
+            return { value, label, icon: <Icon aria-hidden="true" /> };
+          })}
+          onValueChange={onSelect}
+        />
         <Button
           type="button"
           variant="ghost"
           size="icon"
-          className="-mr-2 pointer-coarse:size-10"
+          className="size-9 pointer-coarse:size-10"
           aria-label={t("refresh")}
           title={t("refresh")}
-          disabled={loading}
-          onClick={() => {
-            setLoading(true);
-            refresh((value) => value + 1);
-          }}
+          disabled={loading || !providers.length}
+          onClick={() => void batch.load(true)}
         >
           <Icon
             aria-hidden="true"
@@ -101,77 +137,44 @@ function Report({
           />
         </Button>
       </div>
-      {usage?.status === "ok" && <Limits windows={usage.windows ?? []} />}
-    </div>
+      {providers.length ? (
+        <ul
+          key={node}
+          className="min-h-0 divide-y overflow-y-auto overscroll-contain px-4"
+          aria-busy={loading}
+        >
+          {providers.map((provider) => (
+            <ProviderRow
+              key={provider.id}
+              provider={provider}
+              report={reports.get(provider.id)}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p role="status" className="ui-empty">
+          {t(online ? "empty" : "offline")}
+        </p>
+      )}
+    </>
   );
 }
 
 function Panel({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("provider-limits");
-  const computer = useComputers();
-  const { selected, destination } = useWorkbench();
-  const [target, setTarget] = useState(
-    selected?.nodeId ?? destination?.nodeId ?? state.local,
-  );
-  const [choice, setChoice] = useState<string>();
-  const nodes = Object.keys(state.nodes).sort();
-  const node =
-    target && nodes.includes(target)
-      ? target
-      : (nodes.find((n) => state.nodes[n].online) ?? nodes[0]);
-  const preferred = useDefault(node ?? "");
+  const [target, setTarget] = useState<string>();
+  const server = useServer(state, target);
+  const { node, ids, revision } = server;
+  const [batch, setBatch] = useState<ReturnType<typeof reportsFor>>();
+  useLayoutEffect(() => {
+    if (!node) return;
+    const current = reportsFor(dispatch, node, ids, revision);
+    setBatch(current);
+    void current.load();
+  }, [dispatch, node, ids, revision]);
   if (!node) return <p className="ui-empty">{t("noNode")}</p>;
-  const online = state.nodes[node].online;
-  const providers = readProviders(state, node).filter(
-    (p) => ready(p) && p.bridge,
-  );
-  const turn =
-    selected?.nodeId === node ? readTurn(state, node, selected.id) : undefined;
-  const current = choice ?? turn?.choice.provider ?? preferred?.provider;
-  const active = providers.find((p) => p.id === current) ?? providers[0];
   return (
-    <>
-      <div className="grid min-w-0 grid-cols-1 gap-2 @xs:grid-cols-2">
-        <SelectField
-          aria-label={t("computer")}
-          className="h-10 w-full min-w-0"
-          value={node}
-          items={nodes.map((value) => {
-            const { Icon, label } = computer(value);
-            return { value, label, icon: <Icon aria-hidden="true" /> };
-          })}
-          onValueChange={(value) => {
-            setTarget(value);
-            setChoice(undefined);
-          }}
-        />
-        {online && active && (
-          <SelectField
-            aria-label={t("agent")}
-            className="h-10 w-full min-w-0"
-            value={active.id}
-            items={providers.map((provider) => ({
-              value: provider.id,
-              label: provider.name,
-              icon: <ProviderIcon provider={provider} />,
-            }))}
-            onValueChange={setChoice}
-          />
-        )}
-      </div>
-      {!online || !active ? (
-        <p role="status" className="ui-empty">
-          {t(online ? "empty" : "offline")}
-        </p>
-      ) : (
-        <Report
-          key={JSON.stringify([node, active.id])}
-          dispatch={dispatch}
-          node={node}
-          id={active.id}
-        />
-      )}
-    </>
+    batch && <ServerLimits batch={batch} server={server} onSelect={setTarget} />
   );
 }
 
@@ -179,8 +182,8 @@ function ProviderLimits(props: PluginContext) {
   const { t } = useTranslation("provider-limits");
   return (
     <div className="shrink-0 border-t px-2">
-      <Dialog>
-        <DialogTrigger
+      <Popover>
+        <PopoverTrigger
           render={
             <Button
               type="button"
@@ -191,23 +194,21 @@ function ProviderLimits(props: PluginContext) {
         >
           <ChartPie aria-hidden="true" />
           {t("short")}
-          <ChevronRight
-            className="ml-auto size-3.5 motion-safe:transition-transform motion-safe:group-hover/limits:translate-x-0.5"
+          <ChevronUp
+            className="ml-auto size-3.5 motion-safe:transition-transform group-data-popup-open/limits:rotate-180"
             aria-hidden="true"
           />
-        </DialogTrigger>
-        <DialogContent
-          forceBackdrop
-          closeLabel={t("close")}
-          className="@container grid-cols-1 gap-4 sm:max-w-md"
+        </PopoverTrigger>
+        <PopoverContent
+          aria-label={t("title")}
+          side="top"
+          align="start"
+          sideOffset={8}
+          className="w-[min(21rem,calc(100vw-1rem),var(--available-width))] max-h-[min(76dvh,var(--available-height))] gap-0 overflow-hidden p-0"
         >
-          <DialogHeader className="pr-6">
-            <DialogTitle>{t("title")}</DialogTitle>
-            <DialogDescription>{t("description")}</DialogDescription>
-          </DialogHeader>
           <Panel {...props} />
-        </DialogContent>
-      </Dialog>
+        </PopoverContent>
+      </Popover>
     </div>
   );
 }
@@ -217,4 +218,5 @@ export default {
   slot: "chat-list.footer",
   optional: true,
   Component: ProviderLimits,
+  contributions: { "chats.runtime": Preload },
 } satisfies Plugin;

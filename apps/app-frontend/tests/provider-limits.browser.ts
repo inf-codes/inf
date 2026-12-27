@@ -171,7 +171,7 @@ test("the sidebar dividers meet the header and collapsed terminal on both sides 
   }
 }, 15000);
 
-test("limits open on demand, isolate machines and respect plugin disablement; provider settings expose ENV only", async () => {
+test("limits preload before opening the drawer, isolate servers and respect plugin disablement; provider settings expose ENV only", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const page = await browser.newPage({
@@ -186,28 +186,44 @@ test("limits open on demand, isolate machines and respect plugin disablement; pr
     const signal = (event: string) =>
       page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
     const calls = () => page.evaluate(() => document.body.dataset.usage);
-    await page.locator(".workspace-navigation button").first().tap();
-    await button("Лимиты").waitFor();
-    expect(await calls()).toBeUndefined();
-    await button("Лимиты").tap();
-    const dialog = page.getByRole("dialog", { name: "Лимиты провайдеров" });
-    await dialog.getByText("Загружаем…").waitFor();
-    await dialog.getByRole("combobox", { name: "Компьютер" }).tap();
-    await page.getByRole("option", { name: /pc/i }).tap();
-    await dialog.getByText("pc/codex").waitFor();
-    await signal("late-reply");
-    await dialog.getByRole("combobox", { name: "Провайдер" }).tap();
-    await page.getByRole("option", { name: "Claude" }).tap();
-    await dialog.getByText("pc/claude").waitFor();
-    await button("Обновить лимиты").tap();
+    const mac = "mac/codex,mac/claude";
+    const pc = "pc/codex,pc/claude";
     await page.waitForFunction(
-      () => document.body.dataset.usage?.split(",").length === 4,
+      (expected) => document.body.dataset.usage === expected,
+      mac,
     );
-    expect(await calls()).toBe("mac/codex,pc/codex,pc/claude,pc/claude");
-    expect(await dialog.innerText()).not.toContain("private@example.test");
-    expect(await dialog.innerText()).not.toContain("mac/codex");
+    await page.locator(".workspace-navigation button").first().tap();
+    await button("Лимиты").tap();
+    const popup = page.locator('[data-slot="popover-content"]');
+    await popup.getByText("Загружаем…").waitFor();
+    await popup.getByText("mac/claude").waitFor();
+    expect(await popup.getByRole("combobox").count()).toBe(1);
+    expect(await calls()).toBe(mac);
+    await popup.getByRole("combobox", { name: "Сервер" }).tap();
+    await page.getByRole("option", { name: /pc/i }).tap();
+    await popup.getByText("pc/codex").waitFor();
+    await popup.getByText("pc/claude").waitFor();
+    await signal("late-reply");
+    expect(await button("Обновить лимиты").count()).toBe(1);
+    await button("Обновить лимиты").tap();
+    const expected = [mac, pc, pc].join(",");
+    await page.waitForFunction(
+      (value) => document.body.dataset.usage === value,
+      expected,
+    );
+    expect(await popup.innerText()).not.toContain("private@example.test");
+    expect(await popup.innerText()).not.toContain("mac/codex");
+    expect(await popup.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
     await page.keyboard.press("Escape");
-    await dialog.waitFor({ state: "detached" });
+    await popup.waitFor({ state: "detached" });
+    await button("Лимиты").tap();
+    await popup.getByText("mac/codex").waitFor();
+    await popup.getByText("mac/claude").waitFor();
+    expect(await calls()).toBe(expected);
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached" });
     await signal("disable-limits");
     await button("Лимиты").waitFor({ state: "detached" });
     await page.keyboard.press("Escape");
@@ -238,7 +254,7 @@ test("limits open on demand, isolate machines and respect plugin disablement; pr
     await page.getByText(/Агенты не найдены/).waitFor();
     expect(await button("Переменные ENV для Codex").count()).toBe(0);
     expect(await button("Проверить наличие CLI").isEnabled()).toBe(true);
-    expect(await calls()).toBe("mac/codex,pc/codex,pc/claude,pc/claude");
+    expect(await calls()).toBe(expected);
   } finally {
     await browser.close();
   }

@@ -205,11 +205,11 @@
       "overview": "Check provider limits on a computer without leaving the chat.",
       "features": [
         "See usage and reset times for each period.",
-        "Requests only run when you open or refresh a report."
+        "Limits for all available providers load in advance and appear in one list."
       ],
       "steps": [
         "Open the chat sidebar and select Limits at the bottom.",
-        "Select a computer and a provider. Use the refresh button to check again."
+        "Switch servers if needed. Use the refresh button to update the entire list."
       ]
     },
     "providers": {

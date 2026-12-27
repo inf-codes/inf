@@ -1,0 +1,38 @@
+import { expect, test } from "bun:test";
+import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
+import { reportsFor } from "./reports";
+
+test("preload shares in-flight work, isolates failures and limits concurrent requests", async () => {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const dispatch: Dispatch = async (_, { payload }): Promise<Json> => {
+    const { id } = payload as { id: string };
+    calls.push(id);
+    await gate.promise;
+    if (id === "claude") throw new Error("offline");
+    if (id === "other") return { supported: false };
+    return { supported: true, usage: { status: "ok", windows: [] } };
+  };
+  const ids = "codex,claude,other";
+  const batch = reportsFor(dispatch, "one", ids, 1);
+  const pending = batch.load();
+  await reportsFor(dispatch, "one", ids, 1).load();
+  expect(calls).toEqual(["codex", "claude"]);
+  expect(batch.snapshot().loading).toBe(true);
+  gate.resolve();
+  await pending;
+  expect(batch.snapshot().loading).toBe(false);
+  const { reports } = batch.snapshot();
+  expect(reports.get("codex")?.kind).toBe("usage");
+  expect(reports.get("claude")?.kind).toBe("failed");
+  expect(reports.get("other")?.kind).toBe("unsupported");
+  await batch.load();
+  expect(calls).toHaveLength(3);
+  await batch.load(true);
+  expect(calls).toHaveLength(6);
+  expect(reportsFor(dispatch, "two", ids, 1).snapshot().reports.size).toBe(0);
+  expect(reportsFor(dispatch, "one", ids, 2)).not.toBe(batch);
+  expect(reportsFor(dispatch, "one", "codex", 2).snapshot().reports.size).toBe(
+    0,
+  );
+});
