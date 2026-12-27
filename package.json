@@ -23,7 +23,8 @@
     "typecheck": "turbo run typecheck",
     "lint": "biome lint .",
     "format": "biome format --write .",
-    "check": "biome check . && turbo run typecheck"
+    "check": "biome check . && turbo run typecheck",
+    "ui:add": "bun run --cwd packages/ui shadcn add"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
