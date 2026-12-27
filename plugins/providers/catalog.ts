@@ -1,10 +1,32 @@
 import type { Dispatch } from "@inf.codes/plugin-sdk";
+import type { ModelLoader } from "@inf.codes/plugin-sdk/chat";
 import { type Model, readModels } from "./model";
+
+const FRESH_MS = 30_000;
+const RETAIN_MS = 10 * 60_000;
+const MAX_CACHED = 32;
+
+interface Scope {
+  chatId?: string;
+  projectId?: string;
+}
+
+// The node resolves an existing chat to its immutable project. New chats in
+// that same workspace can reuse the list without launching another CLI.
+function cacheKey(nodeId: string, id: string, scope?: Scope) {
+  return JSON.stringify([nodeId, id, scope?.projectId ?? null]);
+}
+
+interface Snapshot {
+  models: Model[];
+  savedAt: number;
+}
 
 interface Entry {
   nodeId: string;
   result: Promise<Model[]>;
-  expires?: number;
+  snapshot?: Snapshot;
+  pending: boolean;
 }
 
 const clients = new WeakMap<Dispatch, ModelCatalog>();
@@ -18,6 +40,29 @@ export function catalog(dispatch: Dispatch) {
     clients.set(dispatch, client);
   }
   return client;
+}
+
+// Claim no more than half of the host's four metadata slots. Search,
+// refresh and diagnostics can still run while a slow CLI is starting.
+export async function warmModels(
+  load: ModelLoader,
+  node: string,
+  ids: readonly string[],
+  signal: AbortSignal,
+) {
+  const queue = ids.values();
+  async function next() {
+    while (!signal.aborted) {
+      const entry = queue.next();
+      if (entry.done) return;
+      try {
+        await load(node, entry.value, false);
+      } catch {
+        // Only a visible picker should surface a failed lookup.
+      }
+    }
+  }
+  await Promise.all([next(), next()]);
 }
 
 export class ModelCatalog {
@@ -35,40 +80,75 @@ export class ModelCatalog {
       if (entry.nodeId === nodeId) this.entries.delete(key);
   }
 
-  load(
-    nodeId: string,
-    id: string,
-    refresh = false,
-    scope?: { chatId: string } | { projectId: string },
-  ) {
-    const now = this.now();
-    for (const [key, entry] of this.entries)
-      if (entry.expires !== undefined && entry.expires <= now)
-        this.entries.delete(key);
+  peek(nodeId: string, id: string, scope?: Scope) {
+    const saved = this.entries.get(cacheKey(nodeId, id, scope))?.snapshot;
+    return saved && this.now() - saved.savedAt < RETAIN_MS
+      ? saved.models
+      : undefined;
+  }
 
-    const key = JSON.stringify([nodeId, id, scope]);
+  loader(scope?: Scope): ModelLoader {
+    return Object.assign(
+      (node: string, id: string, refresh: boolean) =>
+        this.load(node, id, refresh, scope),
+      { peek: (node: string, id: string) => this.peek(node, id, scope) },
+    );
+  }
+
+  load(nodeId: string, id: string, refresh = false, scope?: Scope) {
+    const now = this.now();
+    const key = cacheKey(nodeId, id, scope);
     const current = this.entries.get(key);
-    if (current && (!refresh || current.expires === undefined))
+    if (
+      current &&
+      (current.pending ||
+        (!refresh &&
+          current.snapshot &&
+          now - current.snapshot.savedAt < FRESH_MS))
+    )
       return current.result;
 
-    const entry: Entry = { nodeId, result: this.query(nodeId, id, scope) };
+    const entry: Entry = {
+      nodeId,
+      pending: true,
+      result: this.query(nodeId, id, scope),
+      snapshot: current?.snapshot,
+    };
     this.entries.set(key, entry);
     entry.result.then(
-      () => {
-        entry.expires = this.now() + 30_000;
+      (models) => {
+        if (this.entries.get(key) !== entry) return;
+        this.entries.delete(key);
+        entry.pending = false;
+        entry.snapshot = { models, savedAt: this.now() };
+        this.entries.set(key, entry);
+        this.trim();
       },
       () => {
-        if (this.entries.get(key) === entry) this.entries.delete(key);
+        if (this.entries.get(key) !== entry) return;
+        // A failed refresh must neither evict good models nor be cached.
+        if (current?.snapshot && this.peek(nodeId, id, scope))
+          this.entries.set(key, current);
+        else this.entries.delete(key);
       },
     );
     return entry.result;
   }
 
-  private async query(
-    nodeId: string,
-    id: string,
-    scope?: { chatId: string } | { projectId: string },
-  ) {
+  private trim() {
+    const now = this.now();
+    for (const [key, entry] of this.entries) {
+      if (
+        !entry.pending &&
+        (this.entries.size > MAX_CACHED ||
+          !entry.snapshot ||
+          now - entry.snapshot.savedAt >= RETAIN_MS)
+      )
+        this.entries.delete(key);
+    }
+  }
+
+  private async query(nodeId: string, id: string, scope?: Scope) {
     // Metadata only. Never retry a prompt, permission or cancellation here.
     for (let attempt = 0; ; attempt++) {
       try {
@@ -76,7 +156,12 @@ export class ModelCatalog {
           await this.dispatch(nodeId, {
             plugin: "providers",
             action: "models",
-            payload: { id, ...scope },
+            payload: {
+              id,
+              ...(scope?.chatId
+                ? { chatId: scope.chatId }
+                : scope?.projectId && { projectId: scope.projectId }),
+            },
           }),
         );
       } catch (reason) {

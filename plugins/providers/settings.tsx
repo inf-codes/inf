@@ -96,7 +96,7 @@ function MachinePage({
             {preferred
               ? [
                   selected?.name ?? preferred.provider,
-                  preferred.model,
+                  preferred.modelName,
                   preferred.effort,
                   preferred.serviceTier,
                   preferred.promptMode && t("plan"),

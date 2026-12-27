@@ -11,9 +11,14 @@ export interface SessionOption {
   options?: { value: string; name: string }[];
 }
 
+export const permissionModes = ["accept-edits", "auto", "full"] as const;
+export type PermissionMode = (typeof permissionModes)[number];
+
 export type Choice = {
   provider: string;
   model?: string;
+  /** Local display label. Never sent to a provider. */
+  modelName?: string;
   effort?: string;
   serviceTier?: string;
   promptMode?: "plan";
@@ -74,6 +79,7 @@ export interface Turn {
   status: (typeof statuses)[number];
   text: string;
   thinking: string;
+  permissionMode?: PermissionMode;
   tools: { id: string; name: string; status: string }[];
   permissions: { id: string; tool: string; description: string }[];
   question?: Question;
@@ -104,16 +110,26 @@ export interface AgentInfo {
   plan?: boolean;
   sessionOptions?: boolean;
   acceptEdits?: boolean;
+  permissionModes?: PermissionMode[];
   fork?: boolean;
   steer?: boolean;
 }
 
+export interface ModelLoader {
+  (nodeId: string, id: string, refresh: boolean): Promise<Model[]>;
+  /** Last successful metadata for this exact destination, without starting I/O. */
+  peek?: (nodeId: string, id: string) => Model[] | undefined;
+}
+
 export interface ModelSelector {
   choice: Choice | null;
+  /** A separate explicit grant for one submission, never part of model preferences. */
+  permissionMode?: PermissionMode;
+  setPermissionMode?: (mode: PermissionMode) => void;
   providers: AgentInfo[];
   choose: (choice: Choice | null) => void;
   manage?: () => void;
-  load: (nodeId: string, id: string, refresh: boolean) => Promise<Model[]>;
+  load: ModelLoader;
 }
 
 export interface TurnDetails extends Turn {

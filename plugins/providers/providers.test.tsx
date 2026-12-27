@@ -124,6 +124,51 @@ test("each picker sees only the target host's providers and chat, even for equal
   ).toEqual({ provider: "codex" });
 });
 
+test("display names and stored preferences never grant permissions on the wire", () => {
+  const saved = { ...choice, modelName: "Local name", permissionMode: "full" };
+  expect(readChoice(saved)).toEqual({ ...choice, modelName: "Local name" });
+  expect(
+    readChoice({
+      provider: "codex",
+      modelName: "Detached name",
+      permissionMode: "auto",
+    }),
+  ).toEqual({ provider: "codex" });
+  const payload = sendAction(saved, "chat", "ask").payload;
+  expect(payload).toMatchObject(choice);
+  expect(payload).not.toHaveProperty("modelName");
+  expect(payload).not.toHaveProperty("permissionMode");
+  expect(sendAction(saved, "chat", "ask", "auto").payload).toMatchObject({
+    permissionMode: "auto",
+  });
+  const state = mergeState({
+    local: "mac",
+    nodes: {
+      mac: host(
+        {
+          ...local,
+          ...{
+            permissionModes: ["full", "unsupported", "accept-edits", "full"],
+          },
+        },
+        turn,
+      ),
+    },
+  });
+  expect(readProviders(state, "mac")[0]?.permissionModes).toEqual([
+    "accept-edits",
+    "full",
+  ]);
+  expect(
+    readTurn(fixture({ ...turn, permissionMode: "invalid" }), "mac", "42")
+      ?.permissionMode,
+  ).toBeUndefined();
+  expect(
+    readTurn(fixture({ ...turn, permissionMode: "auto" }), "mac", "42")
+      ?.permissionMode,
+  ).toBe("auto");
+});
+
 test("model search matches display name and ID, filters flags and unsupported choices", () => {
   const list = readModels([
     { id: "a", name: "Other" },
@@ -256,7 +301,7 @@ test("cancellation and each permission response are bound to a concrete turn", (
 
 test("rendering settings, the composer and approvals does not dispatch actions", () => {
   const dispatch = mock(async () => null);
-  const state = fixture();
+  const state = fixture({ ...turn, modelName: "Test model" });
   const host = {
     id: "chats",
     Component: () => (
@@ -283,7 +328,8 @@ test("rendering settings, the composer and approvals does not dispatch actions",
       <PluginHost plugins={[host, plugin]} state={state} dispatch={dispatch} />
     </ComposerContext>,
   );
-  expect(content).toContain("gpt-test");
+  expect(content).toContain("Test model");
+  expect(content).not.toContain("gpt-test");
   expect(content).toContain("Edit &lt;draft&gt;?");
   expect(content).toContain("Streaming &lt;data&gt;");
   expect(content).toContain(i18n.t("allow", { ns: "chat-renderer" }));

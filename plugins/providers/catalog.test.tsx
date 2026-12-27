@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import type { Action, Json } from "@inf.codes/plugin-sdk";
-import { catalog, ModelCatalog } from "./catalog";
+import { catalog, ModelCatalog, warmModels } from "./catalog";
 
 const models = [{ id: "example" }];
 
@@ -96,4 +96,112 @@ test("invalid replies are never cached and late failures cannot evict newer resu
   await expect(stale).rejects.toThrow("late");
   expect(await client.load("mac", "codex")).toBe(latest);
   expect(dispatch).toHaveBeenCalledTimes(3);
+});
+
+test("warm lists are synchronous, project scoped and reuse the owner's chat context", async () => {
+  const dispatch = mock(async (_node: string, _action: Action) => models);
+  const client = catalog(dispatch);
+  const load = client.loader({ chatId: "chat-1", projectId: "repo" });
+  expect(load.peek?.("mac", "codex")).toBeUndefined();
+  await warmModels(
+    load,
+    "mac",
+    ["codex", "claude-code"],
+    new AbortController().signal,
+  );
+  expect(dispatch).toHaveBeenNthCalledWith(1, "mac", {
+    plugin: "providers",
+    action: "models",
+    payload: { id: "codex", chatId: "chat-1" },
+  });
+  const saved = load.peek?.("mac", "codex");
+  if (!saved) throw Error("Models missing after warmup");
+  expect(saved[0].id).toBe("example");
+  expect(
+    await client.loader({ projectId: "repo" })("mac", "codex", false),
+  ).toBe(saved);
+  expect(
+    client.loader({ projectId: "other" }).peek?.("mac", "codex"),
+  ).toBeUndefined();
+  expect(client.loader().peek?.("mac", "codex")).toBeUndefined();
+  expect(load.peek?.("server", "codex")).toBeUndefined();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  client.invalidate("mac");
+  expect(load.peek?.("mac", "codex")).toBeUndefined();
+});
+
+test("opening during warmup joins the request, an aborted queue cannot launch another provider", async () => {
+  const response = Promise.withResolvers<Json>();
+  const dispatch = mock(async () => response.promise);
+  const load = catalog(dispatch).loader();
+  const controller = new AbortController();
+  const warm = warmModels(
+    load,
+    "mac",
+    ["codex", "claude-code", "pi"],
+    controller.signal,
+  );
+  const picker = load("mac", "codex", false);
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  controller.abort();
+  response.resolve(models);
+  await warm;
+  expect(load.peek?.("mac", "codex")).toBe(await picker);
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(load.peek?.("mac", "pi")).toBeUndefined();
+});
+
+test("the last good catalog survives a slow or failed refresh but expires and cannot cross invalidation", async () => {
+  let now = 0;
+  const slow = Promise.withResolvers<Json>();
+  const invalidated = Promise.withResolvers<Json>();
+  const replies: (Json | Promise<Json>)[] = [
+    models,
+    slow.promise,
+    invalidated.promise,
+    [{ id: "new" }],
+  ];
+  const client = new ModelCatalog(
+    async () => replies.shift() ?? null,
+    undefined,
+    () => now,
+  );
+  const load = client.loader();
+  const first = await load("mac", "codex", false);
+  now = 60_000;
+  const refresh = load("mac", "codex", false);
+  expect(load.peek?.("mac", "codex")).toBe(first);
+  slow.reject("offline");
+  await expect(refresh).rejects.toBe("offline");
+  expect(load.peek?.("mac", "codex")).toBe(first);
+  now = 600_000;
+  expect(load.peek?.("mac", "codex")).toBeUndefined();
+  const late = load("mac", "codex", true);
+  client.invalidate("mac");
+  const latest = await load("mac", "codex", false);
+  invalidated.resolve(models);
+  await late;
+  expect(latest[0].id).toBe("new");
+  expect(load.peek?.("mac", "codex")).toBe(latest);
+});
+
+test("a broken background provider does not suppress other agents or trigger extra actions", async () => {
+  const dispatch = mock(async (_node: string, action: Action) => {
+    if ((action.payload as { id: string }).id === "acp") throw "unavailable";
+    return models;
+  });
+  const load = catalog(dispatch).loader();
+  await warmModels(
+    load,
+    "mac",
+    ["acp", "codex", "pi"],
+    new AbortController().signal,
+  );
+  expect(load.peek?.("mac", "acp")).toBeUndefined();
+  expect(load.peek?.("mac", "pi")?.[0].id).toBe("example");
+  expect(dispatch.mock.calls.map(([, action]) => action.action)).toEqual([
+    "models",
+    "models",
+    "models",
+  ]);
 });

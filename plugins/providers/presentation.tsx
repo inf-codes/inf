@@ -1,7 +1,7 @@
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { AgentInfo, ModelSelector } from "@inf.codes/plugin-sdk/chat";
-import { useMemo } from "react";
-import { catalog } from "./catalog";
+import { useEffect, useMemo } from "react";
+import { catalog, warmModels } from "./catalog";
 import { ProviderIcon } from "./icons";
 import type { Provider } from "./model";
 
@@ -23,6 +23,7 @@ export function agentInfo(provider: Provider): AgentInfo {
     plan: bridge && kind === "codex",
     sessionOptions: bridge,
     acceptEdits: bridge,
+    permissionModes: provider.permissionModes,
     fork: bridge && (kind !== "acp" || forkableAcp.has(id)),
     steer: bridge && kind !== "acp",
   };
@@ -34,12 +35,49 @@ export function useModelLoader(
   chatId?: string,
   projectId?: string,
 ): ModelSelector["load"] {
-  return useMemo(() => {
-    const client = catalog(dispatch);
-    const scope = chatId ? { chatId } : projectId ? { projectId } : undefined;
-    return (nodeId, provider, refresh) =>
-      client.load(nodeId, provider, refresh, scope);
-  }, [dispatch, chatId, projectId]);
+  return useMemo(
+    () => catalog(dispatch).loader({ chatId, projectId }),
+    [dispatch, chatId, projectId],
+  );
+}
+
+export function useWarmModels(
+  load: ModelSelector["load"],
+  nodeId: string,
+  providers: AgentInfo[],
+  selected: string | undefined,
+  online: boolean,
+) {
+  // A new snapshot is published for each streaming update. Only a change
+  // to the actual catalog, destination or selected agent should start work.
+  const ids = providers
+    .filter((provider) => provider.available && provider.enabled)
+    .map((provider) => provider.id);
+  const request = JSON.stringify(
+    selected && ids.includes(selected)
+      ? [selected, ...ids.filter((id) => id !== selected)]
+      : ids,
+  );
+  useEffect(() => {
+    if (!nodeId || !online || request === "[]") return;
+    let pending: AbortController | undefined;
+    function warm() {
+      pending?.abort();
+      if (document.hidden) return;
+      const controller = new AbortController();
+      pending = controller;
+      // Let the first render finish and coalesce StrictMode remounts.
+      queueMicrotask(() => {
+        void warmModels(load, nodeId, JSON.parse(request), controller.signal);
+      });
+    }
+    warm();
+    document.addEventListener("visibilitychange", warm);
+    return () => {
+      pending?.abort();
+      document.removeEventListener("visibilitychange", warm);
+    };
+  }, [nodeId, online, request, load]);
 }
 
 export let settingsMachine: string | undefined;

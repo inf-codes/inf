@@ -1,345 +1,45 @@
-import { registerTranslations, useTranslation } from "@inf.codes/i18n";
+import { useTranslation } from "@inf.codes/i18n";
 import type {
   AgentInfo,
+  Choice,
   Model,
   ModelSelector,
-  SessionOptions,
 } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@inf.codes/ui/components/dropdown-menu";
 import { Input } from "@inf.codes/ui/components/input";
-import { Label } from "@inf.codes/ui/components/label";
 import {
   MenuHighlights,
   MenuOption,
 } from "@inf.codes/ui/components/menu-motion";
-import { SelectField } from "@inf.codes/ui/components/select";
 import {
+  Bot,
   Check,
+  Ellipsis,
   LoaderCircle,
-  RotateCw,
+  MessageSquareOff,
+  RefreshCw,
+  RotateCcw,
   Search,
-  ShieldAlert,
-  SlidersHorizontal,
 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
-import en from "./locales/models.en.json";
-import ru from "./locales/models.ru.json";
-import { ready, searchModels, selectedOptions } from "./models";
+import { type KeyboardEvent, type Ref, useRef, useState } from "react";
+import { useCatalog } from "./model-catalog";
+import { modelNamespace } from "./model-i18n";
+import { AccessNotice, ExtraOptions, ModelControls } from "./model-options";
+import { modelChoice, ready, searchModels } from "./models";
 
-export const modelNamespace = "chat-models";
-registerTranslations(modelNamespace, { en, ru });
+export { AccessNotice, modelNamespace };
 
 interface Props extends ModelSelector {
   nodeId: string;
   fixed?: string;
-}
-
-const bottomInset = "pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-3";
-
-export function AccessNotice() {
-  const { t } = useTranslation(modelNamespace);
-  return (
-    <div
-      role="note"
-      className="flex items-start gap-2 rounded-lg bg-foreground/5 p-2.5 text-xs leading-4"
-    >
-      <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
-      <div>
-        <p className="font-medium">{t("accessTitle")}</p>
-        <p className="mt-1 text-muted-foreground">{t("access")}</p>
-      </div>
-    </div>
-  );
-}
-
-function Option({
-  label,
-  options,
-  value,
-  change,
-  fallback,
-}: {
-  label: string;
-  options: (string | { value: string; name: string })[];
-  value?: string;
-  change: (value: string) => void;
-  fallback?: string;
-}) {
-  const { t } = useTranslation(modelNamespace);
-  const field = useId();
-  if (!options.length) return null;
-  return (
-    <div className="flex items-center justify-between gap-2 text-[13px]">
-      <Label
-        className="min-w-0 text-[13px] font-normal [overflow-wrap:anywhere]"
-        htmlFor={field}
-      >
-        {label}
-      </Label>
-      <SelectField
-        id={field}
-        size="sm"
-        className="max-w-[57%]"
-        value={value ?? ""}
-        onValueChange={change}
-        items={[
-          { value: "", label: fallback ?? t("automatic") },
-          ...options.map((option) =>
-            typeof option === "string"
-              ? { value: option, label: option }
-              : { value: option.value, label: option.name },
-          ),
-        ]}
-      />
-    </div>
-  );
-}
-
-function Models({
-  nodeId,
-  provider,
-  load,
-  choice,
-  choose,
-  fixed,
-}: Pick<Props, "nodeId" | "load" | "choice" | "choose" | "fixed"> & {
-  provider: AgentInfo;
-}) {
-  const { t } = useTranslation(modelNamespace);
-  const [query, setQuery] = useState("");
-  const [version, reload] = useState(0);
-  const [models, setModels] = useState<Model[] | null>();
-  const [failure, setFailure] = useState("modelsFailed");
-  const [id, select] = useState(choice?.model ?? "");
-  const [effort, setEffort] = useState(choice?.effort);
-  const [tier, setTier] = useState(choice?.serviceTier);
-  const [plan, setPlan] = useState(choice?.promptMode === "plan");
-  const [session, setSession] = useState<SessionOptions>(
-    choice?.sessionOptions ?? {},
-  );
-
-  // The key changes when either the host or provider changes. Late replies
-  // from a previous menu can never become choices on a different computer.
-  useEffect(() => {
-    let live = true;
-    setModels(undefined);
-    void load(nodeId, provider.id, version > 0).then(
-      (list) => {
-        if (live) setModels(list);
-      },
-      (reason) => {
-        if (!live) return;
-        setModels(null);
-        setFailure(reason === "busy" ? "modelsBusy" : "modelsFailed");
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [nodeId, provider.id, load, version]);
-
-  const selected = id ? models?.find((model) => model.id === id) : undefined;
-  const matches = searchModels(models ?? [], query);
-  const active =
-    selected ?? (!id ? models?.find((item) => item.default) : undefined);
-  const selectedEffort =
-    effort && active?.efforts.includes(effort) ? effort : undefined;
-  const selectedTier =
-    tier && active?.serviceTiers.includes(tier) ? tier : undefined;
-  const canPlan = provider.plan;
-  const fields = provider.sessionOptions ? (active?.sessionOptions ?? []) : [];
-  const sessionOptions = selectedOptions(fields, session);
-
-  function pick(modelId: string) {
-    if (modelId === id) return;
-    select(modelId);
-    setEffort(undefined);
-    setTier(undefined);
-    setSession({});
-  }
-  function apply() {
-    choose({
-      provider: provider.id,
-      ...(id && { model: id }),
-      ...(selectedEffort && { effort: selectedEffort }),
-      ...(selectedTier && { serviceTier: selectedTier }),
-      ...(canPlan && plan && { promptMode: "plan" }),
-      ...(Object.keys(sessionOptions).length > 0 && { sessionOptions }),
-    });
-  }
-
-  return (
-    <>
-      <div className="flex items-center gap-1">
-        <div className="relative min-w-0 flex-1">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            aria-label={t("search")}
-            placeholder={t("search")}
-            className="h-10 pl-8 text-[13px] focus-visible:ring-1 sm:h-8"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <Button
-          type="button"
-          size="icon-sm"
-          className="size-10 text-muted-foreground sm:size-8"
-          variant="ghost"
-          aria-label={t("refreshModels")}
-          title={t("refreshModels")}
-          disabled={models === undefined}
-          onClick={() => reload((v) => v + 1)}
-        >
-          {models === undefined ? (
-            <LoaderCircle className="animate-spin" aria-hidden="true" />
-          ) : (
-            <RotateCw aria-hidden="true" />
-          )}
-        </Button>
-      </div>
-      <MenuHighlights className="flex max-h-[min(34dvh,15rem)] flex-col gap-0.5 overflow-y-auto overscroll-contain">
-        {!query.trim() && (
-          <MenuOption
-            type="button"
-            aria-pressed={!id}
-            className="h-10 w-full justify-start gap-2 px-2 text-[13px] font-normal sm:h-8"
-            onClick={() => pick("")}
-          >
-            <Check className={id ? "invisible" : "size-4"} aria-hidden="true" />
-            <span className="truncate">{t("providerDefault")}</span>
-          </MenuOption>
-        )}
-        {models === undefined ? (
-          <p role="status" className="p-2 text-xs text-muted-foreground">
-            {t("loadingModels")}
-          </p>
-        ) : models === null ? (
-          <p role="alert" className="p-2 text-xs text-muted-foreground">
-            {t(failure)}
-          </p>
-        ) : matches.length === 0 ? (
-          <p role="status" className="p-2 text-xs text-muted-foreground">
-            {t(query.trim() ? "noMatches" : "emptyModels")}
-          </p>
-        ) : (
-          matches.map((model) => (
-            <MenuOption
-              key={model.id}
-              type="button"
-              className="h-auto min-h-10 w-full justify-start gap-2 px-2 py-1 font-normal sm:min-h-8"
-              title={model.id}
-              aria-pressed={model.id === id}
-              onClick={() => pick(model.id)}
-            >
-              <Check
-                aria-hidden="true"
-                className={model.id === id ? "size-4" : "invisible"}
-              />
-              <span className="min-w-0 flex-1 text-left">
-                <span className="block truncate text-[13px]">{model.name}</span>
-                {model.name !== model.id && (
-                  <span className="block truncate text-xs text-muted-foreground">
-                    {model.id}
-                  </span>
-                )}
-              </span>
-              {model.default && (
-                <span className="text-xs text-muted-foreground">
-                  {t("default")}
-                </span>
-              )}
-            </MenuOption>
-          ))
-        )}
-      </MenuHighlights>
-      {!!id && models && !selected && (
-        <p role="alert" className="text-xs text-muted-foreground">
-          {t("missingModel", { model: id })}
-        </p>
-      )}
-      <Option
-        label={t("effort")}
-        options={active?.efforts ?? []}
-        value={selectedEffort}
-        change={setEffort}
-      />
-      <Option
-        label={t("serviceTier")}
-        options={
-          active?.serviceTiers.some((tier) => tier !== "default")
-            ? active.serviceTiers
-            : []
-        }
-        value={selectedTier}
-        change={setTier}
-      />
-      {canPlan && (
-        <Option
-          label={t("promptMode")}
-          fallback={t("standard")}
-          options={[{ value: "plan", name: t("plan") }]}
-          value={plan ? "plan" : ""}
-          change={(value) => setPlan(value === "plan")}
-        />
-      )}
-      {fields.map((field) => {
-        const boolean = typeof field.currentValue === "boolean";
-        const options = boolean
-          ? [
-              { value: "true", name: t("on") },
-              { value: "false", name: t("off") },
-            ]
-          : (field.options ?? []);
-        const initial =
-          options.find((item) => item.value === String(field.currentValue))
-            ?.name ?? String(field.currentValue);
-        const saved = sessionOptions[field.id];
-        return (
-          <Option
-            key={field.id}
-            label={field.name}
-            options={options}
-            fallback={t("automaticValue", { value: initial })}
-            value={saved === undefined ? "" : String(saved)}
-            change={(value) =>
-              setSession((previous) => {
-                const next = { ...previous };
-                if (!value) delete next[field.id];
-                else next[field.id] = boolean ? value === "true" : value;
-                return next;
-              })
-            }
-          />
-        );
-      })}
-      {(selectedTier === "fast" ||
-        selectedTier === "ultrafast" ||
-        sessionOptions.fast === true) && (
-        <p className="text-xs text-muted-foreground">{t("premium")}</p>
-      )}
-      <div
-        className={
-          fixed
-            ? undefined
-            : `sticky bottom-0 z-10 bg-popover pt-1.5 ${bottomInset}`
-        }
-      >
-        <Button
-          type="button"
-          className="h-10 w-full sm:h-8"
-          disabled={models === undefined || (!!id && !selected)}
-          onClick={apply}
-        >
-          {t(fixed ? "useDefault" : "apply")}
-        </Button>
-      </div>
-    </>
-  );
+  adjust?: (choice: Choice) => void;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 export function Picker({
@@ -348,99 +48,340 @@ export function Picker({
   providers,
   choice,
   choose,
+  adjust,
   manage,
   fixed,
+  inputRef,
 }: Props) {
   const { t } = useTranslation(modelNamespace);
-  const [selected, change] = useState(fixed ?? choice?.provider ?? "");
-  const provider = providers.find((item) => item.id === selected);
+  const agents = providers.filter(ready);
+  const [browsing, browse] = useState(fixed ?? choice?.provider);
+  const agent =
+    agents.find((item) => item.id === browsing) ??
+    (!fixed ? agents[0] : undefined);
+  const [query, search] = useState("");
+  const [pending, setPending] = useState<Choice>();
+  const list = useRef<HTMLDivElement>(null);
+  const searching = !!query.trim();
+  const shown = searching && !fixed ? agents : agent ? [agent] : [];
+  const { entries, loading, refresh } = useCatalog(
+    nodeId,
+    load,
+    shown.map((item) => item.id),
+  );
+  const entry = agent && entries?.get(agent.id);
+  const models = entry?.models;
+  const previous =
+    pending?.provider === agent?.id && pending
+      ? pending
+      : choice?.provider === agent?.id
+        ? choice
+        : null;
+  const selected = previous?.model
+    ? models?.find((item) => item.id === previous.model)
+    : undefined;
+  const fallback = models?.find((item) => item.default);
+  const active = selected ?? (!previous?.model ? fallback : undefined);
+  const missing = !!previous?.model && !!models && !selected;
+  const checkedChoice = fixed ? (pending ?? choice) : choice;
+  const draft = agent && modelChoice(agent, selected, previous, fallback);
+  const groups = shown.map((provider) => {
+    const result = entries?.get(provider.id);
+    return {
+      provider,
+      error: result?.error,
+      items: result?.models ? searchModels(result.models, query, provider) : [],
+    };
+  });
+
+  function select(provider: AgentInfo, model?: Model) {
+    const saved = provider.id === agent?.id ? previous : choice;
+    const next = modelChoice(
+      provider,
+      model,
+      saved,
+      provider.id === agent?.id ? fallback : undefined,
+    );
+    if (fixed) {
+      setPending(next);
+      return;
+    }
+    choose(next);
+  }
+  function update(next: Choice) {
+    if (!agent || missing || !models) return;
+    const saved = modelChoice(agent, selected, next, fallback);
+    setPending(saved);
+    if (!fixed && choice?.provider === agent.id) adjust?.(saved);
+  }
+  function navigate(event: KeyboardEvent<HTMLElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    const searchingInput = event.target instanceof HTMLInputElement;
+    const rows = Array.from(
+      list.current?.querySelectorAll<HTMLButtonElement>(
+        "[data-menu-option]:not(:disabled)",
+      ) ?? [],
+    );
+    if (!rows.length) return;
+    if (searchingInput && searching && event.key === "Enter") {
+      event.preventDefault();
+      rows[0].click();
+      return;
+    }
+    const position = rows.indexOf(event.target as HTMLButtonElement);
+    const next =
+      event.key === "ArrowDown"
+        ? position + 1
+        : event.key === "ArrowUp"
+          ? position < 1
+            ? rows.length - 1
+            : position - 1
+          : !searchingInput && event.key === "Home"
+            ? 0
+            : !searchingInput && event.key === "End"
+              ? rows.length - 1
+              : undefined;
+    if (next === undefined) return;
+    event.preventDefault();
+    rows[next % rows.length].focus({ preventScroll: true });
+    rows[next % rows.length].scrollIntoView({ block: "nearest" });
+  }
+
   return (
-    <div
-      className={`flex min-w-0 flex-col gap-2.5 ${!fixed && !ready(provider) ? bottomInset : ""}`}
-    >
-      {!fixed && (
-        <div className="flex items-center gap-2">
-          <SelectField
-            className="flex-1"
-            value={selected}
-            aria-label={t("provider")}
-            onValueChange={change}
-            items={[
-              { value: "", label: t("manual") },
-              ...(selected && !provider
-                ? [{ value: selected, label: selected, disabled: true }]
-                : []),
-              ...providers
-                .filter((item) => ready(item) || item.id === selected)
-                .map((item) => ({
-                  value: item.id,
-                  label: item.name,
-                  icon: item.icon,
-                  disabled: !ready(item),
-                })),
-            ]}
-          />
-          {manage && provider && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              className="size-10 text-muted-foreground sm:size-8"
-              aria-label={t("manage")}
-              title={t("manage")}
-              onClick={manage}
-            >
-              <SlidersHorizontal aria-hidden="true" />
-            </Button>
-          )}
-        </div>
-      )}
-      {!fixed && provider?.acceptEdits && <AccessNotice />}
-      {choice && selected && selected !== choice.provider && !fixed && (
-        <p className="text-xs text-muted-foreground">{t("switchSession")}</p>
-      )}
-      {provider && ready(provider) ? (
-        <Models
-          key={JSON.stringify([nodeId, selected])}
-          provider={provider}
-          load={load}
-          nodeId={nodeId}
-          fixed={fixed}
-          choice={choice?.provider === selected ? choice : null}
-          choose={choose}
+    <div className="flex min-h-0 min-w-0 flex-col text-[13px]">
+      <div className="flex shrink-0 items-center gap-1 border-b pr-1 pl-3">
+        <Search
+          className="size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
         />
-      ) : selected ? (
-        <p role="status" className="text-[13px] text-muted-foreground">
-          {t("unavailable", { node: nodeId })}
-        </p>
-      ) : (
-        <>
-          <p className="text-[13px] text-muted-foreground">
-            {t(providers.some(ready) ? "manualHint" : "noneReady", {
-              node: nodeId,
-            })}
-          </p>
-          {choice && (
-            <Button
-              type="button"
-              className="h-10 sm:h-8"
-              onClick={() => choose(null)}
-            >
-              {t("useManual")}
-            </Button>
-          )}
-        </>
-      )}
-      {manage && !provider && (
+        <Input
+          ref={inputRef}
+          type="search"
+          aria-label={t("search")}
+          placeholder={t("search")}
+          className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 md:h-9 md:text-[13px] dark:bg-transparent"
+          value={query}
+          onKeyDown={navigate}
+          onChange={(event) => {
+            search(event.target.value);
+          }}
+        />
         <Button
-          variant="ghost"
           type="button"
-          className="h-10 justify-start text-[13px] text-muted-foreground sm:h-8"
-          onClick={manage}
+          size="icon-sm"
+          variant="ghost"
+          className="size-10 md:size-8"
+          aria-label={t("refreshModels")}
+          title={t("refreshModels")}
+          disabled={loading || !shown.length}
+          onClick={refresh}
         >
-          <SlidersHorizontal aria-hidden="true" />
-          {t("manage")}
+          {loading ? (
+            <LoaderCircle
+              className="animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+          ) : (
+            <RefreshCw className="size-3.5" aria-hidden="true" />
+          )}
         </Button>
+      </div>
+
+      <div className="flex h-[min(42dvh,18rem)] min-h-24 min-w-0 flex-1 basis-auto md:h-[13.5rem]">
+        {agent && draft ? (
+          <>
+            <div className="flex w-12 shrink-0 flex-col border-r p-1 md:w-[2.625rem]">
+              <MenuHighlights className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain">
+                {agents.map((item) => (
+                  <MenuOption
+                    key={item.id}
+                    type="button"
+                    aria-label={t("selectAgent", { name: item.name })}
+                    title={item.name}
+                    aria-pressed={item.id === agent.id && !searching}
+                    className="size-10 p-0 aria-pressed:bg-foreground/10 md:size-8 [&_svg]:size-[18px]"
+                    onClick={() => {
+                      browse(item.id);
+                      search("");
+                    }}
+                  >
+                    {item.icon ?? <Bot aria-hidden="true" />}
+                  </MenuOption>
+                ))}
+              </MenuHighlights>
+              {!fixed && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        className="mt-1 size-10 text-muted-foreground aria-expanded:bg-muted md:size-8"
+                        aria-label={t("more")}
+                        title={t("more")}
+                      />
+                    }
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    side="top"
+                    align="start"
+                    className="w-max max-w-[calc(100vw-1rem)]"
+                  >
+                    <DropdownMenuItem
+                      className="min-h-8 pointer-coarse:min-h-11"
+                      onClick={() => select(agent)}
+                    >
+                      <RotateCcw aria-hidden="true" />
+                      {t("providerDefault")}
+                    </DropdownMenuItem>
+                    {choice && (
+                      <DropdownMenuItem
+                        className="min-h-8 pointer-coarse:min-h-11"
+                        onClick={() => choose(null)}
+                      >
+                        <MessageSquareOff aria-hidden="true" />
+                        {t("manual")}
+                      </DropdownMenuItem>
+                    )}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+
+            <MenuHighlights
+              ref={list}
+              className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain"
+              onKeyDown={navigate}
+            >
+              {missing && !searching && (
+                <p
+                  role="alert"
+                  className="px-3 py-2 text-xs text-muted-foreground"
+                >
+                  {t("missingModel")}
+                </p>
+              )}
+              {groups.map(({ provider, error, items }) => {
+                if (!error && !items.length) return null;
+                return (
+                  <div key={provider.id} className="shrink-0">
+                    {searching && !fixed && (
+                      <div className="flex items-center gap-2 px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
+                        {provider.icon}
+                        <span className="truncate">{provider.name}</span>
+                      </div>
+                    )}
+                    {error && (
+                      <p
+                        role="alert"
+                        className="p-3 text-xs leading-5 text-muted-foreground"
+                      >
+                        {t(error)}
+                      </p>
+                    )}
+                    {items.map((model) => {
+                      const checked =
+                        checkedChoice?.provider === provider.id &&
+                        (checkedChoice.model === model.id ||
+                          (!checkedChoice.model && model.default));
+                      return (
+                        <MenuOption
+                          key={model.id}
+                          type="button"
+                          className="h-11 w-full justify-start gap-2 px-2.5 text-[13px] font-normal md:h-9"
+                          title={model.name}
+                          aria-pressed={checked}
+                          onClick={() => select(provider, model)}
+                        >
+                          <span className="min-w-0 flex-1 truncate text-left">
+                            {model.name}
+                          </span>
+                          {checked && (
+                            <Check
+                              className="size-3.5 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </MenuOption>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+              {loading && groups.every((group) => !group.items.length) && (
+                <p
+                  role="status"
+                  className="px-3 py-2 text-xs text-muted-foreground"
+                >
+                  {t("loadingModels")}
+                </p>
+              )}
+              {!loading &&
+                groups.every((row) => !row.items.length && !row.error) && (
+                  <p role="status" className="px-3 py-2 text-muted-foreground">
+                    {t(searching ? "noMatches" : "emptyModels")}
+                  </p>
+                )}
+              {!searching && !loading && (!models?.length || fixed) && (
+                <MenuOption
+                  type="button"
+                  className="w-full justify-start text-[13px]"
+                  onClick={() => select(agent)}
+                >
+                  {t("providerDefault")}
+                </MenuOption>
+              )}
+            </MenuHighlights>
+          </>
+        ) : (
+          <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-3 overflow-y-auto p-4">
+            <p role="status" className="text-muted-foreground">
+              {t(choice ? "unavailable" : "noneReady", { node: nodeId })}
+            </p>
+            {choice && (
+              <Button type="button" onClick={() => choose(null)}>
+                {t("useManual")}
+              </Button>
+            )}
+            {manage && (
+              <Button type="button" variant="outline" onClick={manage}>
+                {t("manage")}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {draft && (
+        <ModelControls choice={draft} model={active} onChange={update} />
+      )}
+      {fixed && draft && agent && (
+        <>
+          <div className="space-y-2 py-2">
+            <ExtraOptions
+              agent={agent}
+              choice={draft}
+              model={active}
+              onChange={update}
+            />
+          </div>
+          <Button
+            type="button"
+            className="mt-2 h-10 sm:h-8"
+            disabled={loading || (!!previous?.model && !selected)}
+            onClick={() => choose(draft)}
+          >
+            {t("useDefault")}
+          </Button>
+        </>
       )}
     </div>
   );

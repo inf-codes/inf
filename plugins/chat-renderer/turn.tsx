@@ -16,7 +16,12 @@ import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { CircleStop } from "lucide-react";
 import { useContext, useMemo } from "react";
-import { LastReply, SavedReply, useChatComposer } from "../chats/model";
+import {
+  LastReply,
+  SavedReply,
+  SurfaceContext,
+  useChatComposer,
+} from "../chats/model";
 import { citationSources, TurnActivity, unmatchedTools } from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
@@ -89,6 +94,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
   const lastReply = useContext(LastReply);
   const saved = useContext(SavedReply);
+  const selected = useContext(SurfaceContext)?.delivery?.selector?.choice;
   const service = useChatService();
   const latest = useMemo(
     () => service?.turn(state, nodeId, id),
@@ -167,7 +173,13 @@ export function Timeline({ state, dispatch }: PluginContext) {
             {label}
           </span>
           {turn?.choice.model && (
-            <span className="truncate">{turn.choice.model}</span>
+            <span className="truncate">
+              {turn.choice.modelName ??
+                (selected?.provider === turn.choice.provider &&
+                selected?.model === turn.choice.model
+                  ? selected?.modelName
+                  : null)}
+            </span>
           )}
         </MessageHeader>
         <div ref={ref} className="w-full min-w-0 space-y-3 text-[13px]">

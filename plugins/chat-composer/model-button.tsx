@@ -14,16 +14,10 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
-import {
-  Bot,
-  ChevronDown,
-  ListChecks,
-  TriangleAlert,
-  X,
-  Zap,
-} from "lucide-react";
-import { useLayoutEffect, useState, useSyncExternalStore } from "react";
+import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Delivery, useChatComposer } from "../chats/model";
+import { modelLabel, reasoningBars, reasoningName } from "./models";
 import { modelNamespace, Picker } from "./picker";
 
 const mobile =
@@ -36,6 +30,48 @@ function watch(notify: () => void) {
   return () => mobile?.removeEventListener("change", notify);
 }
 
+export function ModelIndicators({
+  effort,
+  tier,
+}: {
+  effort?: string;
+  tier?: string;
+}) {
+  const bars = effort ? reasoningBars(effort) : undefined;
+  const fast = tier === "fast" || tier === "ultrafast";
+  if (bars === undefined && !fast) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center gap-1 @max-[29rem]/editor:hidden"
+    >
+      {(bars !== undefined || !effort) && (
+        <span
+          className="inline-flex h-3 items-end gap-px"
+          data-effort-bars={bars ?? "auto"}
+        >
+          {[1, 2, 3, 4, 5, 6].map((level) => (
+            <span
+              key={level}
+              className="w-[2px] rounded-sm bg-current transition-opacity duration-100 motion-reduce:transition-none"
+              style={{
+                height: level * 2,
+                opacity: level <= (bars ?? 0) ? 1 : 0.25,
+              }}
+            />
+          ))}
+        </span>
+      )}
+      {fast && (
+        <Zap
+          data-speed={tier}
+          className="size-3.5 data-[speed=ultrafast]:fill-current"
+        />
+      )}
+    </span>
+  );
+}
+
 export function ModelButton({
   selector,
   showRequest,
@@ -45,9 +81,10 @@ export function ModelButton({
   showRequest?: number;
   mode: Delivery["mode"];
 }) {
-  const { nodeId, id, online, locked } = useChatComposer();
+  const { nodeId, id, online, locked, projectId } = useChatComposer();
   const { t } = useTranslation(modelNamespace);
-  const scope = JSON.stringify([nodeId, id]);
+  const scope = JSON.stringify([nodeId, id, projectId]);
+  const search = useRef<HTMLInputElement>(null);
   const { choice, providers, manage, load } = selector;
   const provider = providers.find((item) => item.id === choice?.provider);
   const disabled = !online || locked || mode === "busy";
@@ -65,19 +102,32 @@ export function ModelButton({
     }
   }, [showRequest, handled, disabled, scope]);
 
-  const label =
-    choice?.model || provider?.name || choice?.provider || t("choose");
+  const label = modelLabel(choice, provider) || t("choose");
+  const extra = [
+    choice?.effort,
+    choice?.serviceTier === "default" ? undefined : choice?.serviceTier,
+  ]
+    .map((value) => value && reasoningName(value))
+    .filter(Boolean)
+    .join(" ");
   const expanded = menu === scope && !disabled;
   useLayoutEffect(() => {
     if (!expanded && menu) open(undefined);
   }, [menu, expanded]);
   const description =
     mode === "blocked"
-      ? t("unavailable", { node: nodeId })
+      ? `${label} · ${t("unavailable", { node: nodeId })}`
       : choice
         ? t("picker", { model: label })
         : t("choose");
 
+  const accessibleName = [
+    description,
+    extra,
+    choice?.promptMode === "plan" && t("plan"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const toggle = (value: boolean) => open(value ? scope : undefined);
   const trigger = (
     <Button
@@ -85,9 +135,9 @@ export function ModelButton({
       disabled={disabled}
       variant="ghost"
       size="sm"
-      title={description}
-      aria-label={description}
-      className="h-10 min-w-11 max-w-[min(100%,19rem)] flex-1 justify-start gap-1.5 px-1.5 text-[13px] font-normal text-muted-foreground sm:h-8 sm:flex-initial max-sm:@container"
+      title={accessibleName}
+      aria-label={accessibleName}
+      className="h-10 min-w-10 max-w-[min(100%,20rem)] shrink justify-start gap-1 px-1.5 text-[13px] font-normal text-muted-foreground sm:h-8 @max-[22rem]/editor:w-10 @max-[22rem]/editor:px-1"
     >
       {mode === "blocked" ? (
         <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -96,32 +146,20 @@ export function ModelButton({
       ) : (
         <Bot className="size-4 shrink-0" aria-hidden="true" />
       )}
-      <span className="hidden truncate @min-[5rem]:inline sm:inline">
-        {label}
-      </span>
-      {choice?.promptMode === "plan" && (
-        <ListChecks className="hidden size-3.5 sm:inline" aria-hidden="true" />
-      )}
-      {choice?.effort && (
-        <span className="hidden truncate text-xs sm:inline">
-          {choice.effort}
-        </span>
-      )}
-      {(choice?.serviceTier === "fast" ||
-        choice?.serviceTier === "ultrafast") && (
-        <Zap className="size-3.5" aria-hidden="true" />
-      )}
+      <span className="truncate @max-[22rem]/editor:hidden">{label}</span>
+      <ModelIndicators effort={choice?.effort} tier={choice?.serviceTier} />
       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
     </Button>
   );
   const title = t("pickerTitle", { node: nodeId });
   const content = (
     <Picker
-      key={scope}
       providers={providers}
       nodeId={nodeId}
       load={load}
       choice={choice}
+      inputRef={search}
+      adjust={selector.choose}
       choose={(next) => {
         selector.choose(next);
         open(undefined);
@@ -137,16 +175,16 @@ export function ModelButton({
   );
   if (compact)
     return (
-      <Sheet open={expanded} onOpenChange={toggle}>
+      <Sheet key={scope} open={expanded} onOpenChange={toggle}>
         <SheetTrigger render={trigger} />
         <SheetContent
           side="bottom"
           showCloseButton={false}
           initialFocus={false}
-          className="max-h-[85dvh] gap-3 overflow-y-auto overscroll-contain rounded-t-xl px-4 pt-3 [&_input]:text-base [&_select]:text-base"
+          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom)]"
         >
-          <div className="flex items-center justify-between gap-2">
-            <SheetTitle className="truncate">{title}</SheetTitle>
+          <div className="flex items-center justify-between gap-2 border-b px-3">
+            <SheetTitle className="truncate text-[13px]">{title}</SheetTitle>
             <SheetClose
               aria-label={t("close")}
               render={
@@ -166,18 +204,17 @@ export function ModelButton({
       </Sheet>
     );
   return (
-    <Popover open={expanded} onOpenChange={toggle}>
+    <Popover key={scope} open={expanded} onOpenChange={toggle}>
       <PopoverTrigger render={trigger} />
       <PopoverContent
         side="top"
         align="start"
+        collisionAvoidance={{ align: "shift" }}
         sideOffset={10}
-        initialFocus={false}
-        className="w-[min(22rem,calc(100vw-1rem))] max-h-[min(88dvh,var(--available-height))] overflow-y-auto overscroll-contain p-3 pb-0"
+        initialFocus={search}
+        className="w-[min(26rem,calc(100vw-1rem),var(--available-width))] max-h-[min(88dvh,var(--available-height))] gap-0 overflow-hidden p-0"
       >
-        <PopoverTitle className="shrink-0 truncate text-[13px]">
-          {title}
-        </PopoverTitle>
+        <PopoverTitle className="sr-only">{title}</PopoverTitle>
         {content}
       </PopoverContent>
     </Popover>

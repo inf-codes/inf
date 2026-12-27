@@ -169,8 +169,7 @@ test("provider details and access notice are read-only and use local monochrome 
   expect(dispatch).not.toHaveBeenCalled();
   expect(html).toContain(modelEnglish.accessTitle);
   expect(html).not.toMatch(/\bbb\b/i);
-  expect(html).toContain("Full");
-  expect(html).toContain("Auto");
+  expect(html).toContain(modelEnglish.access);
   expect(html).toContain('viewBox="100 100 600 600"');
   expect(html).toContain('fill="currentColor"');
 });
@@ -234,8 +233,8 @@ test("the composer accepts a third-party selector and leaves model loading to th
   const html = renderToStaticMarkup(<Picker {...selector} />);
   expect(html).toContain(agent.name);
   expect(html).toContain("Custom icon");
-  expect(html).toContain(modelEnglish.promptMode);
-  expect(html).toContain(modelEnglish.standard);
+  expect(html).not.toContain(modelEnglish.promptMode);
+  expect(html).not.toContain(modelEnglish.standard);
   expect(html).not.toContain("<select");
   const plan = renderToStaticMarkup(
     <Picker
@@ -243,11 +242,11 @@ test("the composer accepts a third-party selector and leaves model loading to th
       choice={{ ...selector.choice, promptMode: "plan" }}
     />,
   );
-  expect(plan).toContain(modelEnglish.plan);
-  expect(html).toContain(modelEnglish.accessTitle);
+  expect(plan).not.toContain(modelEnglish.plan);
+  expect(html).not.toContain(modelEnglish.accessTitle);
   expect(html).not.toContain(modelEnglish.manage);
   const manual = renderToStaticMarkup(<Picker {...selector} choice={null} />);
-  expect(manual).toContain(modelEnglish.manualHint);
+  expect(manual).not.toContain(modelEnglish.manualHint);
   expect(manual).not.toContain(modelEnglish.accessTitle);
   const limited = renderToStaticMarkup(
     <Picker

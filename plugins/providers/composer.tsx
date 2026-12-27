@@ -1,11 +1,20 @@
 import { type PluginContext, useSettings } from "@inf.codes/plugin-sdk";
-import type { Choice } from "@inf.codes/plugin-sdk/chat";
-import { useLayoutEffect, useMemo, useState } from "react";
+import type {
+  Choice,
+  ModelSelector,
+  PermissionMode,
+} from "@inf.codes/plugin-sdk/chat";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { readReport } from "./diagnostics";
 import { mode, readProviders, readTurn, sendAction } from "./model";
 import { setDefault, useDefault } from "./preferences";
-import { agentInfo, selectMachine, useModelLoader } from "./presentation";
+import {
+  agentInfo,
+  selectMachine,
+  useModelLoader,
+  useWarmModels,
+} from "./presentation";
 
 interface Override {
   turnId?: string;
@@ -23,6 +32,48 @@ export function selection(
   return current?.choice ?? null;
 }
 
+// The local label is presentation-only. Resolve a saved ID on first display,
+// sharing the same in-flight query as the model picker. Keep catalogs scoped.
+function useNamedChoice(
+  choice: Choice | null,
+  preferred: Choice | null,
+  load: ModelSelector["load"],
+  node: string,
+  available: boolean,
+) {
+  const agent = choice?.provider;
+  const model = choice?.model;
+  const savedName =
+    choice?.modelName ??
+    (agent === preferred?.provider && model === preferred?.model
+      ? preferred?.modelName
+      : undefined);
+  const [label, setLabel] = useState<{ key: string; name: string }>();
+  const key = JSON.stringify([node, agent, model]);
+  useEffect(() => {
+    if (!available || !agent || !model || savedName || key === label?.key)
+      return;
+    let active = true;
+    void load(node, agent, false).then(
+      (models) => {
+        const name = models.find((item) => item.id === model)?.name;
+        if (name && active) setLabel({ key, name });
+      },
+      () => {
+        /* A metadata failure must not block sending. */
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [available, node, agent, model, load, savedName, key, label?.key]);
+  const name = savedName ?? (key === label?.key ? label.name : undefined);
+  return useMemo(
+    () => (choice && name ? { ...choice, modelName: name } : choice),
+    [choice, name],
+  );
+}
+
 export function ProviderController({ state, dispatch }: PluginContext) {
   const { nodeId, id, online, locked, bind, projectId } = useChatComposer();
   const { openSettings } = useSettings();
@@ -36,8 +87,33 @@ export function ProviderController({ state, dispatch }: PluginContext) {
     [state, nodeId],
   );
   const agents = useMemo(() => providers.map(agentInfo), [providers]);
-  const choice = selection(id, turn, overrides[scope], preferred);
-  const provider = providers.find((item) => item.id === choice?.provider);
+  const rawChoice = selection(id, turn, overrides[scope], preferred);
+  const provider = providers.find((item) => item.id === rawChoice?.provider);
+  useWarmModels(load, nodeId, agents, rawChoice?.provider, online);
+  const choice = useNamedChoice(
+    rawChoice,
+    preferred,
+    load,
+    nodeId,
+    !!(online && provider?.available && provider.enabled),
+  );
+  const [grant, setGrant] = useState<{ key: string; mode: PermissionMode }>();
+  const grantKey = JSON.stringify([
+    nodeId,
+    id,
+    projectId,
+    provider?.id,
+    turn?.id,
+  ]);
+  const permissionMode =
+    grant?.key === grantKey && provider?.permissionModes?.includes(grant.mode)
+      ? grant.mode
+      : undefined;
+  useLayoutEffect(() => {
+    setGrant((previous) =>
+      previous?.key === grantKey && online ? previous : undefined,
+    );
+  }, [grantKey, online]);
   const status = mode(choice, provider, turn);
   const disabled = !online || locked || status === "busy";
   const providerId =
@@ -75,6 +151,12 @@ export function ProviderController({ state, dispatch }: PluginContext) {
       selector: {
         choice,
         providers: agents,
+        permissionMode:
+          status === "busy" ? turn?.permissionMode : permissionMode,
+        setPermissionMode(next) {
+          if (disabled || !provider?.permissionModes?.includes(next)) return;
+          setGrant({ key: grantKey, mode: next });
+        },
         load,
         choose(next) {
           if (disabled) return;
@@ -94,7 +176,12 @@ export function ProviderController({ state, dispatch }: PluginContext) {
       },
       commands,
       action: choice
-        ? (chat, text) => sendAction(choice, chat, text)
+        ? (chat, text) => {
+            // A deliberate grant belongs to this submission only. Retries,
+            // forked chats and a change of destination must not inherit it.
+            setGrant(undefined);
+            return sendAction(choice, chat, text, permissionMode);
+          }
         : undefined,
       created: (chat) => {
         // Pin the original provider even if the second RPC fails after create.
@@ -114,6 +201,10 @@ export function ProviderController({ state, dispatch }: PluginContext) {
     id,
     scope,
     turn?.id,
+    turn?.permissionMode,
+    grantKey,
+    permissionMode,
+    provider,
     openSettings,
   ]);
 

@@ -2,6 +2,8 @@ import {
   active,
   type Choice,
   type Model,
+  type PermissionMode,
+  permissionModes,
   type Question,
   type SessionOption,
   type SessionOptions,
@@ -36,6 +38,7 @@ export interface Provider {
   available: boolean;
   enabled: boolean;
   bridge: boolean;
+  permissionModes?: PermissionMode[];
 }
 
 function agentLabel(value: Json | undefined, length: number) {
@@ -217,7 +220,12 @@ export function readChoice(value: Json | undefined): Choice | null {
   const sessionOptions = readOptions(value.sessionOptions);
   return {
     provider,
-    ...(option(model) && { model }),
+    ...(option(model) && {
+      model,
+      ...(agentLabel(value.modelName, 256) && {
+        modelName: agentLabel(value.modelName, 256),
+      }),
+    }),
     ...(option(effort, 64) && { effort }),
     ...(value.promptMode === "plan" && { promptMode: "plan" }),
     ...(sessionOptions && { sessionOptions }),
@@ -264,6 +272,10 @@ export function readModels(value: Json): Model[] {
   );
 }
 
+function readModes(values: Json[]) {
+  return permissionModes.filter((mode) => values.includes(mode));
+}
+
 export function readProviders(state: AppState, nodeId: string) {
   const data = state.nodes[nodeId]?.snapshot?.plugins.providers;
   if (!isObject(data) || !Array.isArray(data.items)) return [];
@@ -288,6 +300,9 @@ export function readProviders(state: AppState, nodeId: string) {
         available,
         enabled,
         bridge: item.bridge === true,
+        ...(Array.isArray(item.permissionModes) && {
+          permissionModes: readModes(item.permissionModes),
+        }),
       });
   }
   return providers;
@@ -336,6 +351,7 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
   return {
     id: raw.id,
     choice,
+    permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,
     text: typeof raw.text === "string" ? raw.text : "",
     thinking: typeof raw.thinking === "string" ? raw.thinking : "",
@@ -408,11 +424,29 @@ export function mode(
   return "send";
 }
 
-export function sendAction(choice: Choice, id: string, text: string): Action {
+export function sendAction(
+  choice: Choice,
+  id: string,
+  text: string,
+  permissionMode?: PermissionMode,
+): Action {
+  const { provider, model, effort, serviceTier, promptMode, sessionOptions } =
+    choice;
   return {
     plugin: "providers",
     action: "send",
-    payload: { ...choice, id, text, requestId: crypto.randomUUID() },
+    payload: {
+      provider,
+      ...(model && { model }),
+      ...(effort && { effort }),
+      ...(serviceTier && { serviceTier }),
+      ...(promptMode && { promptMode }),
+      ...(sessionOptions && { sessionOptions }),
+      ...(permissionMode && { permissionMode }),
+      id,
+      text,
+      requestId: crypto.randomUUID(),
+    },
   };
 }
 
