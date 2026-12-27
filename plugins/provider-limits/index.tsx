@@ -178,14 +178,14 @@ function Panel({ state, dispatch }: PluginContext) {
 function ProviderLimits(props: PluginContext) {
   const { t } = useTranslation("provider-limits");
   return (
-    <div className="shrink-0 border-t px-2 py-1.5">
+    <div className="shrink-0 border-t px-2">
       <Dialog>
         <DialogTrigger
           render={
             <Button
               type="button"
               variant="ghost"
-              className="group/limits h-11 w-full justify-start gap-2.5 px-3 text-muted-foreground md:pointer-fine:h-9"
+              className="group/limits h-11 w-full justify-start gap-2.5 px-3 text-muted-foreground md:h-(--footer-height)"
             />
           }
         >

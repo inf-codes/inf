@@ -32,6 +32,7 @@ async function fixture(page: Page) {
           revision,
           plugins: {
             chats: [],
+            terminal: { revision, count: 0 },
             providers: {
               items: ["Codex", "Claude", "Pi", "Local"].map((name) => ({
                 id: name.toLowerCase(),
@@ -120,6 +121,55 @@ async function fixture(page: Page) {
   });
   await page.goto(appOrigin);
 }
+
+test("the sidebar dividers meet the header and collapsed terminal on both sides of the mobile bar", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 951, height: 669 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    await fixture(page);
+    const limits = page.getByRole("button", { name: "Лимиты", exact: true });
+    page.setDefaultTimeout(4000);
+    await limits.waitFor();
+    for (const edge of ["none", "right", "left"] as const) {
+      await page.evaluate(
+        (edge) =>
+          window.__infReceive?.({
+            type: "bar",
+            placement:
+              edge === "none"
+                ? { edge }
+                : {
+                    edge,
+                    inset: 84,
+                    offset: 12,
+                    width: 48,
+                    top: 120,
+                    bottom: 20,
+                  },
+          }),
+        edge,
+      );
+      const divider = (selector: string) =>
+        page
+          .locator(selector)
+          .evaluate((el) => el.getBoundingClientRect().right);
+      expect(await divider(".workspace-navigation")).toBe(
+        await divider(".workspace-sidebar"),
+      );
+      const limitsTop = await limits.evaluate(
+        (el) => el.parentElement?.getBoundingClientRect().top,
+      );
+      const terminal = await page.locator(".terminal-panel").boundingBox();
+      expect(limitsTop).toBe(terminal?.y);
+    }
+  } finally {
+    await browser.close();
+  }
+}, 15000);
 
 test("limits open on demand, isolate machines and respect plugin disablement; provider settings expose ENV only", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
