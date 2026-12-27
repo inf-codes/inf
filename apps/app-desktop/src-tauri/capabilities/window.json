@@ -1,8 +1,9 @@
 {
   "identifier": "window-frame",
-  "description": "Drag the desktop title bar and toggle maximization by double-clicking it.",
+  "description": "Manage the desktop title bar and pick local project folders.",
   "windows": ["main"],
   "permissions": [
+    "dialog:allow-open",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]

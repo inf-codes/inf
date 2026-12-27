@@ -16,6 +16,7 @@
     "@inf.codes/marketplace": "workspace:*",
     "@inf.codes/plugin-sdk": "workspace:*",
     "@inf.codes/ui": "workspace:*",
+    "@tauri-apps/plugin-dialog": "2.9.0",
     "lucide-react": "1.96.0",
     "react": "catalog:",
     "react-dom": "catalog:"

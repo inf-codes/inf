@@ -22,6 +22,7 @@ fn config(app: &tauri::App) -> Result<Config> {
 
 fn main() {
     inf_codes_bridge::builder()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config = config(app)?;
             let window = app
