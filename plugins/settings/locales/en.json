@@ -5,6 +5,7 @@
   "failed": "This plugin page could not be opened.",
   "hint": "Your choices are saved on this device.",
   "language": "Interface language",
+  "confirmDelete": "Ask before deleting a chat",
   "appearance": "Appearance",
   "dark": "Dark",
   "light": "Light",

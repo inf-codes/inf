@@ -2,49 +2,51 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
+  Archive,
   CalendarDays,
   ChevronDown,
+  Folder,
+  Folders,
   History,
   MessageCirclePlus,
   Monitor,
+  MonitorSmartphone,
   Search,
   WifiOff,
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { type ChatRow, chats } from "../chats/model";
-import { type Selection, useWorkbench } from "../workbench/context";
+import { projects } from "../projects/model";
+import {
+  useWorkbench,
+  type Navigation as WorkbenchNavigation,
+} from "../workbench/context";
+import { ChatActions } from "./actions";
+import {
+  type ProjectRow,
+  projectChoices,
+  projectKey,
+  searchChats,
+  unassigned,
+} from "./filters";
 
-export { chats };
+export { chats, searchChats };
 
-export function searchChats(list: ChatRow[], query: string, computer = "") {
-  const match = query.trim().toLowerCase();
-  return list.filter(
-    ({ nodeId, item }) =>
-      (!computer || computer === nodeId) &&
-      (nodeId.toLowerCase().includes(match) ||
-        item.title.toLowerCase().includes(match)),
-  );
-}
-
-interface Navigation {
-  selected: Selection | null;
-  select(value: Selection | null): void;
-}
+type Navigation = Pick<WorkbenchNavigation, "selected" | "select" | "newChat">;
 
 function Group({
   group,
   rows,
+  names,
   selected,
   select,
 }: Navigation & {
   group: "today" | "earlier";
   rows: ChatRow[];
+  names: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
   const [collapsed, setCollapsed] = useState(false);
@@ -77,43 +79,61 @@ function Group({
         />
       </Button>
       <ul id={listId} hidden={collapsed} className="space-y-0.5">
-        {rows.map(({ nodeId, item, key, online }) => {
+        {rows.map((row) => {
+          const { nodeId, item, key, online } = row;
+          const project = names.get(projectKey(row));
           const active = selected?.nodeId === nodeId && selected.id === item.id;
-          const Device = online ? Monitor : WifiOff;
+          const Device = online ? (project ? Folder : Monitor) : WifiOff;
           return (
-            <li key={key}>
-              <Button
-                variant="ghost"
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "h-auto min-h-14 w-full flex-col items-stretch gap-1 rounded-md px-2.5 py-2 text-left text-[13px] font-normal whitespace-normal",
-                  active ? "bg-accent hover:bg-accent" : "hover:bg-accent/65",
-                )}
-                onClick={() => select({ nodeId, id: item.id })}
-              >
-                <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
-                  <Device
-                    className="size-3"
-                    strokeWidth={1.6}
-                    aria-hidden="true"
-                  />
-                  <span className="truncate">{nodeId}</span>
-                  {!online && <span className="shrink-0">{t("offline")}</span>}
-                  <time
-                    className="ml-auto shrink-0 tabular-nums"
-                    dateTime={new Date(item.updatedAt).toISOString()}
-                  >
-                    {time.format(item.updatedAt)}
-                  </time>
-                </span>
-                <span
-                  dir="auto"
-                  className="truncate leading-5"
-                  title={item.title}
+            <li key={key} className="min-w-0">
+              <ChatActions row={row}>
+                <Button
+                  type="button"
+                  aria-keyshortcuts="Shift+F10"
+                  variant="ghost"
+                  aria-current={active ? "true" : undefined}
+                  className={cn(
+                    "h-auto min-h-14 w-full flex-col items-stretch gap-1 rounded-md pl-2.5 pr-11 md:pointer-fine:pr-9 py-2 text-left text-[13px] font-normal whitespace-normal",
+                    active ? "bg-accent hover:bg-accent" : "hover:bg-accent/65",
+                  )}
+                  onClick={() => select({ nodeId, id: item.id })}
                 >
-                  {item.title}
-                </span>
-              </Button>
+                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                    <Device
+                      className="size-3"
+                      strokeWidth={1.6}
+                      aria-hidden="true"
+                    />
+                    {project && (
+                      <>
+                        <span className="max-w-[44%] truncate" title={project}>
+                          {project}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                      </>
+                    )}
+                    <span className="truncate" title={nodeId}>
+                      {nodeId}
+                    </span>
+                    {!online && (
+                      <span className="shrink-0">{t("offline")}</span>
+                    )}
+                    <time
+                      className="ml-auto shrink-0 tabular-nums"
+                      dateTime={new Date(item.updatedAt).toISOString()}
+                    >
+                      {time.format(item.updatedAt)}
+                    </time>
+                  </span>
+                  <span
+                    dir="auto"
+                    className="truncate leading-5"
+                    title={item.title}
+                  >
+                    {item.title}
+                  </span>
+                </Button>
+              </ChatActions>
             </li>
           );
         })}
@@ -122,83 +142,204 @@ function Group({
   );
 }
 
+const selectStyle =
+  "h-8 w-full rounded-md text-[13px] text-muted-foreground max-md:h-10";
+
 export function Sidebar({
   list,
   nodes,
+  projects: allProjects = [],
+  newChat,
   ...navigation
-}: Navigation & { list: ChatRow[]; nodes: string[] }) {
+}: Navigation & { list: ChatRow[]; nodes: string[]; projects?: ProjectRow[] }) {
   const { t } = useTranslation("chat-list");
   const [query, setQuery] = useState("");
   const [computer, setComputer] = useState("");
+  const [project, setProject] = useState("");
+  const [archived, setArchived] = useState(false);
   const target = nodes.includes(computer) ? computer : "";
-  const filtered = searchChats(list, query, target);
+  const available = useMemo(
+    () => projectChoices(allProjects, target),
+    [allProjects, target],
+  );
+  const names = useMemo(
+    () => new Map(available.map(({ key, item }) => [key, item.name])),
+    [available],
+  );
+  const chosen = available.find(({ key }) => key === project);
+  const projectFilter =
+    chosen?.key ?? (project === unassigned ? unassigned : "");
+  const filtered = searchChats(list, query, target, {
+    archived,
+    project: projectFilter,
+    names,
+  });
   const midnight = new Date().setHours(0, 0, 0, 0);
   const today = filtered.filter(({ item }) => item.updatedAt >= midnight);
   const earlier = filtered.filter(({ item }) => item.updatedAt < midnight);
+  const hasFilters = !!(query.trim() || target || projectFilter);
+
+  function reset() {
+    setComputer("");
+    setProject("");
+    setQuery("");
+  }
 
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col text-[13px]"
+      className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]"
       aria-label={t("chats")}
     >
-      <Button
-        variant="ghost"
-        className="h-11 w-full justify-start gap-2 rounded-none px-4 text-[13px]"
-        onClick={() => navigation.select(null)}
-      >
-        <MessageCirclePlus strokeWidth={1.6} aria-hidden="true" />
-        {t("newChat")}
-      </Button>
-      <NativeSelect
-        className="w-full text-muted-foreground [&>select]:h-9 [&>select]:rounded-none [&>select]:border-transparent [&>select]:bg-transparent dark:[&>select]:bg-transparent [&>select]:pl-3.5 [&>select]:text-[13px] [&>select]:font-medium [&>select]:hover:bg-accent/60 [&>svg]:right-4 [&>svg]:size-3.5"
-        value={target}
-        onChange={(event) => setComputer(event.target.value)}
-        aria-label={t("computer")}
-      >
-        <NativeSelectOption value="">{t("allDevices")}</NativeSelectOption>
-        {nodes.map((id) => (
-          <NativeSelectOption key={id} value={id}>
-            {id}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <div className="relative mx-2.5 my-2">
-        <Search
-          className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
-        <Input
-          type="search"
-          value={query}
-          className="h-8 rounded-md border-transparent bg-foreground/5 pl-7 text-[13px] md:text-[13px] dark:bg-foreground/5"
-          aria-label={t("search")}
-          placeholder={t("search")}
-          onChange={(event) => setQuery(event.target.value)}
-        />
+      <div className="flex shrink-0 items-center gap-1 px-1.5 pt-1.5 pb-1">
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-10 min-w-0 flex-1 justify-start gap-2 rounded-md px-2.5 text-[13px] md:pointer-fine:h-9"
+          onClick={() => {
+            setArchived(false);
+            setQuery("");
+            if (newChat)
+              newChat(chosen?.nodeId ?? (target || undefined), chosen?.item.id);
+            else navigation.select(null);
+          }}
+        >
+          <MessageCirclePlus strokeWidth={1.6} aria-hidden="true" />
+          <span className="truncate">{t("newChat")}</span>
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          aria-pressed={archived}
+          className="h-10 gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-8"
+          onClick={() => setArchived(!archived)}
+        >
+          <Archive className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+          {t("archiveTab")}
+        </Button>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pb-3">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-1.5 [@media(min-height:440px)]:shrink-0">
+        <SelectField
+          aria-label={t("computer")}
+          className={selectStyle}
+          variant="ghost"
+          size="sm"
+          value={target}
+          onValueChange={(next) => {
+            setComputer(next);
+            if (next && chosen?.nodeId !== next && project !== unassigned)
+              setProject("");
+          }}
+          items={[
+            {
+              value: "",
+              label: t("allDevices"),
+              icon: (
+                <MonitorSmartphone className="size-3.5" aria-hidden="true" />
+              ),
+            },
+            ...nodes.map((node) => ({
+              value: node,
+              label: node,
+              icon: <Monitor className="size-3.5" aria-hidden="true" />,
+            })),
+          ]}
+        />
+        <SelectField
+          aria-label={t("project")}
+          className={selectStyle}
+          variant="ghost"
+          size="sm"
+          value={projectFilter}
+          onValueChange={setProject}
+          items={[
+            {
+              value: "",
+              label: t("allProjects"),
+              icon: <Folders className="size-3.5" aria-hidden="true" />,
+            },
+            {
+              value: unassigned,
+              label: t("noProject"),
+              icon: <Folder className="size-3.5" aria-hidden="true" />,
+            },
+            ...available.map(({ key, item, nodeId }) => ({
+              value: key,
+              label: target ? item.name : `${item.name} · ${nodeId}`,
+              icon: <Folder className="size-3.5" aria-hidden="true" />,
+            })),
+          ]}
+        />
+        <div className="relative mx-1 mt-1.5 mb-2">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            strokeWidth={1.6}
+            aria-hidden="true"
+          />
+          <Input
+            type="search"
+            value={query}
+            className="h-10 rounded-md border-transparent bg-foreground/5 pl-7 text-base md:h-8 md:text-[13px] dark:bg-foreground/5"
+            aria-label={t(archived ? "searchArchive" : "search")}
+            placeholder={t(archived ? "searchArchive" : "search")}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+      </div>
+      <div className="min-h-14 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pb-3">
         {!filtered.length && (
-          <p
-            role="status"
-            className="px-2.5 py-3 text-xs text-muted-foreground"
-          >
-            {t(query.trim() || target ? "noResults" : "emptyList")}
-          </p>
+          <div className="px-2.5 py-3 text-xs text-muted-foreground">
+            <p role="status">
+              {t(
+                query.trim()
+                  ? "noResults"
+                  : archived
+                    ? "emptyArchive"
+                    : projectFilter === unassigned
+                      ? "emptyUnassigned"
+                      : projectFilter
+                        ? "emptyProject"
+                        : target
+                          ? "emptyDevice"
+                          : "emptyList",
+              )}
+            </p>
+            {hasFilters && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="-ml-2 mt-1 h-10 text-xs md:h-8"
+                onClick={reset}
+              >
+                {t("clear")}
+              </Button>
+            )}
+          </div>
         )}
-        <Group group="today" rows={today} {...navigation} />
-        <Group group="earlier" rows={earlier} {...navigation} />
+        <Group group="today" rows={today} names={names} {...navigation} />
+        <Group group="earlier" rows={earlier} names={names} {...navigation} />
       </div>
     </section>
   );
 }
 
 function ChatList({ state, dispatch }: PluginContext) {
-  const { selected, select } = useWorkbench();
+  const { selected, select, newChat } = useWorkbench();
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
+  const projectRows = useMemo(
+    () => projects({ state, dispatch }),
+    [state, dispatch],
+  );
   const nodes = Object.keys(state.nodes).sort();
   return (
-    <Sidebar list={list} nodes={nodes} selected={selected} select={select} />
+    <Sidebar
+      list={list}
+      nodes={nodes}
+      projects={projectRows}
+      selected={selected}
+      select={select}
+      newChat={newChat}
+    />
   );
 }
 

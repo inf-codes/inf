@@ -5,15 +5,19 @@ import {
 } from "@inf.codes/i18n";
 import { PluginSlot } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Check } from "lucide-react";
 import { useId } from "react";
+import { confirmation, useDeleteConfirmation } from "../chat-list/confirmation";
 import { setTheme, themes, useTheme } from "./theme";
 
 export function General() {
   const { t } = useTranslation("settings");
   const preference = useId();
+  const askId = useId();
+  const ask = useDeleteConfirmation();
   const active = useTheme();
   return (
     <div className="space-y-5">
@@ -69,6 +73,13 @@ export function General() {
           })}
         </div>
       </fieldset>
+      <Label
+        htmlFor={askId}
+        className="min-h-11 justify-between gap-3 border-t pt-4 leading-5"
+      >
+        {t("confirmDelete")}
+        <Checkbox id={askId} checked={ask} onCheckedChange={confirmation.set} />
+      </Label>
       <PluginSlot name="general" />
     </div>
   );
