@@ -22,7 +22,9 @@
   "scripts": {
     "dev:docs": "turbo run dev --filter=docs",
     "start:docs": "turbo run start --filter=docs",
+    "start:relay": "bun run --cwd apps/relay start",
     "build:docs": "turbo run build --filter=docs",
+    "build:relay": "turbo run build --filter=relay",
     "typecheck": "turbo run typecheck",
     "lint": "biome lint .",
     "format": "biome format --write .",

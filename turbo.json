@@ -16,6 +16,9 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "relay#build": {
+      "cache": false
+    },
     "docs#build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**"]
