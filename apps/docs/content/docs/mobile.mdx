@@ -1,0 +1,31 @@
+---
+title: Мобильное приложение
+description: Как собрать app-mobile для iPhone и Android.
+---
+
+Мобильная и десктопная оболочки используют одну сборку `apps/app-frontend/dist`.
+Turborepo готовит её перед каждой нативной сборкой.
+
+## iPhone
+
+На Mac установите полный Xcode с iOS SDK, CocoaPods и
+[инструменты Tauri для iOS](https://v2.tauri.app/start/prerequisites/#ios).
+Для установки на iPhone настройте [подпись приложения](https://v2.tauri.app/distribute/sign/ios/).
+
+```sh
+bun run init:ios
+bun run build:ios
+```
+
+## Android
+
+Установите [JDK, Android SDK и NDK](https://v2.tauri.app/start/prerequisites/#android).
+Проверьте переменные `JAVA_HOME`, `ANDROID_HOME` и `NDK_HOME`.
+
+```sh
+bun run init:android
+bun run build:android
+```
+
+Команда `init` нужна только при первом создании проекта платформы в
+`apps/app-mobile/src-tauri/gen`. Если каталог уже есть, переходите к сборке.

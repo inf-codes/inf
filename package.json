@@ -20,6 +20,9 @@
     }
   },
   "scripts": {
+    "dev:docs": "turbo run dev --filter=docs",
+    "start:docs": "turbo run start --filter=docs",
+    "build:docs": "turbo run build --filter=docs",
     "typecheck": "turbo run typecheck",
     "lint": "biome lint .",
     "format": "biome format --write .",

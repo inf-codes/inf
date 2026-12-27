@@ -1,0 +1,33 @@
+---
+title: Первые шаги
+description: Как собрать и запустить s5.ai из корня монорепозитория.
+---
+
+## Десктоп
+
+Установите Bun, Rust и [системные зависимости Tauri](https://v2.tauri.app/start/prerequisites/).
+Для сборки под macOS достаточно Xcode Command Line Tools.
+
+```sh
+bun install --frozen-lockfile
+bun run dev
+```
+
+Turborepo запустит Vite для `app-frontend` и откроет окно `app-desktop`.
+Пустое окно при первом запуске ожидаемо. Каждый элемент интерфейса добавляет плагин.
+
+Чтобы открыть приложение с уже собранным интерфейсом без сервера Vite, выполните
+`bun run start`. Команда `bun run build` создаёт установочные файлы для текущей системы.
+
+## Проверки
+
+```sh
+bun run check
+cargo check --workspace --locked
+```
+
+## Документация
+
+Документация запускается отдельно командой `bun run dev:docs`.
+Страницы лежат в `apps/docs/content/docs`. После изменения MDX проверьте сборку
+командой `bun run build:docs`.
