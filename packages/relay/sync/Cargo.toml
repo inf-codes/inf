@@ -13,6 +13,7 @@ rustls = { version = "0.23.49", default-features = false, features = ["ring", "s
 inf-codes-protocol.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true
+sha2 = "0.11.3"
 snow = "0.10.3"
 tokio.workspace = true
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }

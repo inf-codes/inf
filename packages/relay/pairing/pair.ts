@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 
@@ -7,8 +7,25 @@ type Identity = { id: string; kind: "server" | "phone" };
 type Peer = Identity & { token: string; key: string };
 type Device = Identity & { group: string; relay: string; peers: Peer[] };
 
+export const productionRelay = readFileSync(
+  new URL("../production-url.txt", import.meta.url),
+  "utf8",
+).trim();
+
 function secret() {
   return randomBytes(32).toString("hex");
+}
+
+function credential(own: string, peer: string) {
+  const hash = createHash("sha256").update(Buffer.from(peer, "hex"));
+  return `${own}.${hash.digest("hex")}`;
+}
+
+export function pairDevices(args: string[], phones?: string[]) {
+  const custom = args[0]?.includes(":");
+  const url = custom ? args[0] : productionRelay;
+  const ids = custom ? args.slice(1) : args;
+  return pair(url, ids.length ? ids : ["desktop"], phones);
 }
 
 export function pair(url: string, ids: string[], phoneIds = ["mobile"]) {
@@ -56,7 +73,8 @@ export function pair(url: string, ids: string[], phoneIds = ["mobile"]) {
     peers: [],
   }));
   const devices = [...nodes, ...phones];
-  const rooms = [];
+  const rooms: { left: string; right: string }[] = [];
+  const hosted = endpoint.href === productionRelay;
 
   for (const [index, a] of nodes.entries()) {
     for (const b of devices.slice(index + 1)) {
@@ -64,9 +82,19 @@ export function pair(url: string, ids: string[], phoneIds = ["mobile"]) {
       const right = secret();
       const key = secret();
 
-      rooms.push({ left, right });
-      a.peers.push({ id: b.id, kind: b.kind, token: left, key });
-      b.peers.push({ id: a.id, kind: a.kind, token: right, key });
+      if (!hosted) rooms.push({ left, right });
+      a.peers.push({
+        id: b.id,
+        kind: b.kind,
+        token: hosted ? credential(left, right) : left,
+        key,
+      });
+      b.peers.push({
+        id: a.id,
+        kind: a.kind,
+        token: hosted ? credential(right, left) : right,
+        key,
+      });
     }
   }
 
@@ -86,12 +114,7 @@ if (import.meta.main) {
     options: { phone: { type: "string", multiple: true } },
     allowPositionals: true,
   });
-  const [url = "ws://127.0.0.1:8787/v1/state", ...ids] = positionals;
-  const { nodes, rooms, links, local } = pair(
-    url,
-    ids.length ? ids : ["desktop"],
-    values.phone,
-  );
+  const { nodes, rooms, links, local } = pairDevices(positionals, values.phone);
   const directory = resolve(".inf.codes.local");
 
   // Refuse to overwrite any existing group, including an incomplete one.
@@ -104,7 +127,7 @@ if (import.meta.main) {
     console.log(`Created .inf.codes.local/${name}`);
   };
 
-  save("relay.json", JSON.stringify(rooms));
+  if (rooms.length) save("relay.json", JSON.stringify(rooms));
   for (const node of nodes) save(`${node.id}.json`, JSON.stringify(node));
   for (const { id, link } of links) save(`${id}.txt`, link);
 

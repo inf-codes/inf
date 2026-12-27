@@ -52,10 +52,7 @@ impl Endpoint {
                 && url.fragment().is_none(),
             "Invalid relay endpoint"
         );
-        ensure!(
-            token.len() == 64 && token.bytes().all(|c| c.is_ascii_hexdigit()),
-            "Invalid relay key"
-        );
+        ensure!(crate::credentials::valid(token, key), "Invalid relay key");
         let mut secret = [0; 32];
         hex::decode_to_slice(key, &mut secret)?;
         let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))?;

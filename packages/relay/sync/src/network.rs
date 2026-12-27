@@ -47,7 +47,7 @@ impl Config {
             id: "desktop".into(),
             group: "local".into(),
             kind: Kind::Server,
-            relay: String::new(),
+            relay: crate::PRODUCTION_RELAY.into(),
             peers: Vec::new(),
         }
     }
@@ -92,10 +92,11 @@ impl Config {
         if phone.id != id
             || phone.group != self.group
             || phone.relay != self.relay
-            || !phone
-                .peers
-                .iter()
-                .any(|other| other.id == self.id && other.key == peer.key)
+            || !phone.peers.iter().any(|other| {
+                other.id == self.id
+                    && other.key == peer.key
+                    && crate::credentials::reciprocal(&peer.token, &other.token)
+            })
         {
             return None;
         }
@@ -220,7 +221,10 @@ impl Network {
             );
             ensure!(
                 keys.insert(peer.key.to_ascii_lowercase())
-                    && keys.insert(peer.token.to_ascii_lowercase()),
+                    && peer
+                        .token
+                        .split('.')
+                        .all(|part| keys.insert(part.to_ascii_lowercase())),
                 "Each connection requires independent credentials"
             );
             let endpoint = Endpoint::new(&config.relay, &peer.token, &peer.key)?;

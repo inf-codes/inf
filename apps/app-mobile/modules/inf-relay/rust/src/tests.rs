@@ -41,6 +41,42 @@ fn expo_session_exchanges_real_relay_actions_and_cancels_stale_readers() {
     let relay =
         Relay::new(&json!([{"left":"d".repeat(64),"right":"c".repeat(64)}]).to_string()).unwrap();
     let relay_task = RUNTIME.spawn(relay.serve(listener));
+    check_session(
+        json!({
+            "id": "mac", "kind": "server", "relay": endpoint, "group": "a".repeat(32),
+            "peers": [{"id":"iphone","kind":"phone","key":"b".repeat(64),"token":"d".repeat(64)}]
+        }),
+        &link(&endpoint),
+    );
+    relay_task.abort();
+}
+
+#[test]
+#[ignore = "requires Bun and a live production relay"]
+fn production_pair_reaches_the_native_mobile_client() {
+    // Generate a disposable pair in memory. Do not load anyone's node files
+    // or forward a pairing URL through argv or the test harness logs.
+    let pairing = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../../packages/relay/pairing");
+    let script = r#"
+        import { pairDevices } from "./pair.ts";
+        const group = pairDevices(["mac"], ["iphone"]);
+        process.stdout.write(JSON.stringify(group));
+    "#;
+    let output = std::process::Command::new("bun")
+        .current_dir(pairing)
+        .args(["-e", script])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let mut group: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let node = group["nodes"][0].take();
+    assert_eq!(node["relay"], inf_codes_sync::PRODUCTION_RELAY);
+    assert_eq!(group["rooms"], json!([]));
+    check_session(node, group["links"][0]["link"].as_str().unwrap());
+}
+
+fn check_session(node: Value, invitation: &str) {
     let mut host = Host::default();
     host.publish("chats", json!("From desktop")).unwrap();
     host.register("chats", "send", |host, payload| {
@@ -49,16 +85,15 @@ fn expo_session_exchanges_real_relay_actions_and_cancels_stale_readers() {
     })
     .unwrap();
 
-    let desktop = Arc::new(Network::server(
-        Arc::new(host),
-        serde_json::from_value(json!({
-            "id": "mac", "kind": "server", "relay": endpoint, "group": "a".repeat(32),
-            "peers": [{"id":"iphone","kind":"phone","key":"b".repeat(64),"token":"d".repeat(64)}]
-        })).unwrap(),
-    ).unwrap());
+    let desktop =
+        Arc::new(Network::server(Arc::new(host), serde_json::from_value(node).unwrap()).unwrap());
     let desktop_task = RUNTIME.spawn(desktop.clone().run());
 
-    let open = json!({"op":"open","link":link(&endpoint)}).to_string();
+    assert_eq!(
+        control(&json!({"op":"preview","link":invitation}).to_string()),
+        Ok(json!(["mac"]))
+    );
+    let open = json!({"op":"open","link":invitation}).to_string();
     let session = control(&open).unwrap();
     assert_eq!(control(&open), Err(ActionError::Busy));
     let client = PHONE
@@ -66,12 +101,13 @@ fn expo_session_exchanges_real_relay_actions_and_cancels_stale_readers() {
         .unwrap()
         .client(session.as_u64().unwrap() as u32)
         .unwrap();
-    let wait = |expected: &str| {
+    let wait = |client: &Connection, expected: &str| {
         RUNTIME.block_on(async {
-            timeout(Duration::from_secs(8), async {
+            timeout(Duration::from_secs(20), async {
                 loop {
                     let view = client.read().await.unwrap();
                     assert!(view["local"].is_null());
+                    assert!(view.get("devices").is_none());
                     if view["nodes"]["mac"]["online"] == true
                         && view["nodes"]["mac"]["snapshot"]["plugins"]["chats"] == expected
                     {
@@ -83,14 +119,14 @@ fn expo_session_exchanges_real_relay_actions_and_cancels_stale_readers() {
             .unwrap()
         })
     };
-    wait("From desktop");
+    wait(&client, "From desktop");
     let send = json!({
         "op":"dispatch", "session": session, "target":"mac",
         "action":{"plugin":"chats","action":"send","payload":"С iPhone"}
     })
     .to_string();
     assert_eq!(exchange(&send), Ok(json!("С iPhone")));
-    wait("С iPhone");
+    wait(&client, "С iPhone");
     assert_eq!(
         desktop.subscribe().borrow().nodes["mac"]
             .snapshot
@@ -107,12 +143,13 @@ fn expo_session_exchanges_real_relay_actions_and_cancels_stale_readers() {
     assert_ne!(session, new_session);
     control(&close).unwrap();
     assert_eq!(exchange(&send), Err(ActionError::Offline));
-    assert_ne!(
-        exchange(&json!({"op":"next","session":new_session}).to_string()),
-        Err(ActionError::Offline)
-    );
+    let next = PHONE
+        .lock()
+        .unwrap()
+        .client(new_session.as_u64().unwrap() as u32)
+        .unwrap();
+    wait(&next, "С iPhone");
     control(&json!({"op":"close","session":new_session}).to_string()).unwrap();
 
     desktop_task.abort();
-    relay_task.abort();
 }

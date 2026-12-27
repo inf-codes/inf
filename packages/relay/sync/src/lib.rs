@@ -1,8 +1,10 @@
+mod credentials;
 mod host;
 mod link;
 mod network;
 mod transport;
 
+pub use credentials::{PRODUCTION_RELAY, public_tokens};
 pub use host::Host;
 pub use inf_codes_protocol::{Action, ActionError, Outcome, Snapshot};
 pub use link::Remote;

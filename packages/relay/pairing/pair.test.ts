@@ -1,7 +1,55 @@
 import { expect, test } from "bun:test";
-import { pair } from "./pair";
+import { createHash } from "node:crypto";
+import { pair, pairDevices, productionRelay } from "./pair";
 
 const url = "wss://relay.example.com/v1/state";
+
+test("public pairing defaults to production for every connection, with no server file", () => {
+  expect(productionRelay).toBe("wss://relay.inf.codes/v1/state");
+  const single = pairDevices([]);
+  expect(single.nodes.map((node) => node.id)).toEqual(["desktop"]);
+  expect(single.links.map((link) => link.id)).toEqual(["mobile"]);
+  expect(single.nodes[0].relay).toBe(productionRelay);
+  expect(single.rooms).toEqual([]);
+  const { nodes, links, rooms } = pairDevices(
+    ["mac", "server"],
+    ["iphone", "pixel"],
+  );
+  expect(rooms).toEqual([]);
+  const phones = links.map(
+    ({ link }) =>
+      JSON.parse(
+        Buffer.from(new URL(link).hash.slice(1), "base64url").toString(),
+      ) as (typeof nodes)[number],
+  );
+  const devices = [...nodes, ...phones];
+  const secrets = new Set<string>();
+  const keys = new Set<string>();
+  for (const device of devices) {
+    expect(device.relay).toBe(productionRelay);
+    for (const peer of device.peers) {
+      const reverse = devices
+        .find(({ id }) => id === peer.id)
+        ?.peers.find(({ id }) => id === device.id);
+      if (!reverse) throw Error("Missing reverse credential");
+      const [own, expected] = peer.token.split(".");
+      const other = reverse.token.split(".")[0];
+      expect(peer.token).toMatch(/^[a-f0-9]{64}\.[a-f0-9]{64}$/);
+      expect(expected).toBe(
+        createHash("sha256").update(Buffer.from(other, "hex")).digest("hex"),
+      );
+      expect(JSON.stringify(device)).not.toContain(other);
+      expect(peer.key).toBe(reverse.key);
+      secrets.add(own);
+      keys.add(peer.key);
+    }
+  }
+  expect(secrets.size).toBe(10);
+  expect(keys.size).toBe(5);
+  expect([...keys].some((key) => secrets.has(key))).toBe(false);
+  expect(pairDevices([productionRelay, "mac"]).rooms).toEqual([]);
+  expect(pairDevices([url, "mac"]).rooms).toHaveLength(1);
+});
 
 test("each pair has independent relay tokens and a shared key known only to those two devices", () => {
   const { links, nodes, rooms } = pair(url, ["mac", "server", "laptop"]);

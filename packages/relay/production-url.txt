@@ -1,0 +1,1 @@
+wss://relay.inf.codes/v1/state
