@@ -53,7 +53,7 @@ function SettingsButton() {
       <ActivityButton
         label={t("title")}
         icon={Gear}
-        active={!!active && active.plugin !== "devices"}
+        active={!!active}
         onClick={open}
       />
     </>

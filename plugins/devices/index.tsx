@@ -11,7 +11,6 @@ import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
 import { MonitorSmartphone } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ActivityButton } from "../workbench/activity";
 import { computerDisplay, phoneDisplay } from "./display";
 import { EditDevice } from "./edit-device";
 import en from "./locales/en.json";
@@ -249,9 +248,9 @@ function Page({ state, dispatch }: PluginContext) {
     </>
   );
 }
-function Devices() {
-  const { t } = useTranslation("devices");
-  const { active, openSettings } = useSettings();
+
+function DevicesShortcut() {
+  const { openSettings } = useSettings();
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (
@@ -270,19 +269,13 @@ function Devices() {
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [openSettings]);
-  return (
-    <ActivityButton
-      icon={MonitorSmartphone}
-      label={t("title")}
-      active={active?.plugin === "devices"}
-      onClick={() => openSettings("devices", "machines")}
-    />
-  );
+  return null;
 }
+
 export default {
   id: "devices",
   slot: "activityBar",
-  Component: Devices,
+  Component: DevicesShortcut,
   settings: [
     {
       id: "machines",

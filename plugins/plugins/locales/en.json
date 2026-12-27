@@ -247,7 +247,7 @@
         "Bring the inf.codes desktop app to the front on a computer where it is running."
       ],
       "steps": [
-        "Select the devices icon on the toolbar or open Settings → Inf Devices.",
+        "Open Settings. Inf Devices is the first section.",
         "Select the pencil next to a device, enter a name, choose an icon and save.",
         "To add a phone, select Connect phone on the computer and scan the new code in the mobile app."
       ]

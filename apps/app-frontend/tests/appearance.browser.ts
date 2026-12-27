@@ -41,6 +41,9 @@ test("settings keep local choices, keyboard focus and compact controls across la
     });
     await page.goto(`${appOrigin}#/settings`);
     const main = page.getByRole("main");
+    const rail = page.locator(".workspace-rail");
+    const devices = rail.getByRole("button", { name: "Inf Devices" });
+    const settings = rail.getByRole("button", { name: /Настройки|Settings/ });
     const language = main.getByRole("combobox", {
       name: /Язык интерфейса|Interface language/,
     });
@@ -51,6 +54,11 @@ test("settings keep local choices, keyboard focus and compact controls across la
       await section.tap();
       await page.getByRole("option", { name, exact: true }).tap();
     };
+    await section.getByText("Inf Devices").waitFor();
+    expect(await devices.count()).toBe(0);
+    expect(await settings.getAttribute("aria-pressed")).toBe("true");
+    await chooseSection("Оформление");
+    await settings.tap();
     await section.getByText("Inf Devices").waitFor();
     await chooseSection("Оформление");
     await page.waitForURL("**/#/settings/settings/appearance");
@@ -116,6 +124,10 @@ test("settings keep local choices, keyboard focus and compact controls across la
     await language.click();
     await page.getByRole("option", { name: "Auto" }).click();
     await language.getByText("Авто").waitFor();
+    expect(await devices.count()).toBe(0);
+    await page.keyboard.press("Control+Shift+D");
+    await page.waitForURL("**/#/settings/devices/machines");
+    await page.getByRole("button", { name: "Оформление", exact: true }).click();
     await page.keyboard.press("Control+,");
     await page.waitForURL("**/#/settings/devices/machines");
     expect(errors).toEqual([]);
