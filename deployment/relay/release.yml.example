@@ -1,0 +1,65 @@
+# Inactive outside .github/workflows. Configure a protected environment before enabling.
+name: Release relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        type: boolean
+        description: Publish to GHCR and roll out to the protected relay environment
+        default: false
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: relay-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main' && inputs.deploy
+    environment: relay-production
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify the relay
+        run: cargo test --locked -p inf-codes-relay
+      - name: Publish this commit
+        id: publish
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/relay"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --file deployment/relay/Dockerfile --push \
+            --metadata-file "$RUNNER_TEMP/image.json" -t "$image:$GITHUB_SHA" .
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+      - name: Apply the exact image digest
+        env:
+          IMAGE: ${{ steps.publish.outputs.image }}
+          KUBE_CONFIG: ${{ secrets.RELAY_KUBECONFIG }}
+          NAMESPACE: ${{ vars.RELAY_NAMESPACE }}
+        run: |
+          set -euo pipefail
+          test -n "$KUBE_CONFIG"
+          test -n "$NAMESPACE"
+          umask 077
+          export KUBECONFIG="$RUNNER_TEMP/relay.kubeconfig"
+          printf '%s' "$KUBE_CONFIG" > "$KUBECONFIG"
+          kubectl kustomize deployment/relay/k8s | \
+            sed "s|ghcr.io/inf-codes/relay:template|$IMAGE|" > "$RUNNER_TEMP/relay.yaml"
+          grep -Fq "image: $IMAGE" "$RUNNER_TEMP/relay.yaml"
+          kubectl -n "$NAMESPACE" apply --dry-run=server -f "$RUNNER_TEMP/relay.yaml"
+          kubectl -n "$NAMESPACE" apply -f "$RUNNER_TEMP/relay.yaml"
+          kubectl -n "$NAMESPACE" rollout status deployment/inf-codes-relay --timeout=3m

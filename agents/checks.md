@@ -44,3 +44,11 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - В GitHub Actions для push и pull request выполняются проверки веб-части
   и Rust. При успешном push в `main` собираются установщик macOS и архив
   сервисов для Linux. Сверяйте SHA запуска с отправленным коммитом.
+
+## Контейнер relay
+
+В [deployment/relay](../deployment/relay/README.md) лежат Dockerfile и
+Kustomize. Отдельная проверка GitHub Actions собирает образ, тестирует старт
+без сети с синтетическими ключами и валидирует обе схемы Kubernetes.
+Шаблон публикации и развёртывания оставлен вне `.github/workflows`.
+В штатных проверках не используйте учётные данные кластера или реальную группу.
