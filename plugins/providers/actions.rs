@@ -110,6 +110,8 @@ impl Runtime {
             Request {
                 id: req.id,
                 retry_of: Some(req.turn_id),
+                // Retry only the original text loaded from the local journal.
+                from_question: text.chars().count() > chats::TEXT_LIMIT,
                 text,
                 attachments,
                 request_id: req.request_id,
@@ -232,6 +234,7 @@ impl Runtime {
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
         let chat = random_id()?;
         let mut turn = parent.clone();
+        turn.question = None;
         turn.id = random_id()?;
         turn.fork_of = Some(req.turn_id.clone());
         turn.retry_of = None;

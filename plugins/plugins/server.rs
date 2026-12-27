@@ -111,6 +111,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
             "secrets" => false,
             "providers" => method == "list",
+            "ask-user-question" => false,
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),
             "node" => method != "view",
             _ => true,

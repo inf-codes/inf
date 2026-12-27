@@ -2,6 +2,8 @@
 mod actions;
 #[path = "activity.rs"]
 mod activity;
+#[path = "../ask-user-question/server.rs"]
+mod ask_user_question;
 #[path = "commands.rs"]
 mod commands;
 #[path = "history.rs"]
@@ -75,6 +77,8 @@ struct Request {
     session_options: Option<Value>,
     #[serde(skip)]
     retry_of: Option<String>,
+    #[serde(skip)]
+    from_question: bool,
 }
 
 #[derive(Deserialize)]
@@ -196,7 +200,7 @@ impl Request {
     fn new_turn(&self) -> Result<Turn, ActionError> {
         if (self.text.trim().is_empty() && self.attachments.is_empty())
             || !chats::attachments::valid_ids(&self.attachments)
-            || self.text.chars().count() > chats::TEXT_LIMIT
+            || !chats::prompt_fits(&self.text, self.from_question)
             || !valid(&self.request_id, 128)
             || !valid(&self.id, 128)
             || !valid(&self.provider, 64)
@@ -497,8 +501,17 @@ impl Runtime {
     }
 
     fn start(self: &Arc<Self>, host: &Host, request: Request) -> Outcome {
+        let state = self.state.lock().expect("provider state");
+        self.start_locked(host, request, state)
+    }
+
+    fn start_locked(
+        self: &Arc<Self>,
+        host: &Host,
+        request: Request,
+        mut state: std::sync::MutexGuard<'_, State>,
+    ) -> Outcome {
         let mut turn = request.new_turn()?;
-        let mut state = self.state.lock().expect("provider state");
         if let Some(receipt) = journal::replay(&self.store, &request)? {
             return Ok(receipt);
         }
@@ -602,7 +615,10 @@ impl Runtime {
             return;
         }
 
-        let mut dynamic_tools = Vec::new();
+        let mut dynamic_tools = state
+            .available(&request.provider)
+            .map(|provider| ask_user_question::tools(host, provider.kind))
+            .unwrap_or_default();
         let secrets = crate::secrets::agent::instructions(host);
         if secrets.is_some() {
             dynamic_tools.push(crate::secrets::agent::definition());
@@ -746,6 +762,7 @@ pub(crate) fn install(
         })?;
     }
     runtime.register_actions(host)?;
+    runtime.register_user_questions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {
         let r = runtime.clone();
         host.register("providers", name, move |host, payload| {

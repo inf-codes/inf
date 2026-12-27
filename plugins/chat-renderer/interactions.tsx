@@ -8,7 +8,8 @@ import {
 } from "@inf.codes/ui/agents/approval-card";
 import { ToolApproval } from "@inf.codes/ui/agents/tool-approval";
 import { Button } from "@inf.codes/ui/components/button";
-import { useEffect, useState } from "react";
+import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
+import { type ReactNode, useEffect, useState } from "react";
 import en from "./locales/interactions.en.json";
 import ru from "./locales/interactions.ru.json";
 
@@ -24,7 +25,8 @@ interface Props {
   dispatch: Dispatch;
 }
 
-type Outcome = "approved" | "denied" | "answered" | "uncertain" | "failed";
+type Accepted = "approved" | "denied" | "answered" | "dismissed";
+type Outcome = Accepted | "uncertain" | "failed";
 type Status = "ready" | "sending" | Outcome;
 type Request = Pick<Props, "dispatch" | "nodeId" | "online"> & {
   requestKey: string;
@@ -37,7 +39,7 @@ const requests = new WeakMap<Dispatch, Map<string, Promise<Outcome>>>();
 export function submitInteraction(
   { dispatch, nodeId, requestKey, online }: Request,
   action: Action,
-  accepted: "approved" | "denied" | "answered",
+  accepted: Accepted,
 ): Promise<Outcome> {
   if (!online) return Promise.resolve("failed");
   const entries = requests.get(dispatch) ?? new Map<string, Promise<Outcome>>();
@@ -69,7 +71,7 @@ function useSubmission(request: Request) {
     if (pending) void pending.then(setStatus);
   }, [pending]);
   const disabled = !online || (status !== "ready" && status !== "failed");
-  function send(action: Action, accepted: "approved" | "denied" | "answered") {
+  function send(action: Action, accepted: Accepted) {
     if (disabled) return;
     setStatus("sending");
     void submitInteraction(request, action, accepted).then(setStatus);
@@ -171,7 +173,10 @@ export function answerAction(
   build: ChatService["action"],
 ):
   | { action: Action }
-  | { error: "invalid" | "tooLong" | "tooLarge"; index: number } {
+  | {
+      error: "invalid" | "tooLong" | "tooManyCharacters" | "tooLarge";
+      index: number;
+    } {
   const entries: [string, Answer][] = [];
   for (const [index, field] of question.questions.entries()) {
     const answer = Object.hasOwn(values, field.id)
@@ -179,12 +184,15 @@ export function answerAction(
       : undefined;
     const selected = answer?.selected ?? [];
     const freeText = answer?.custom?.trim();
-    if (freeText && encoder.encode(freeText).length > 4096)
+    if (freeText && question.plugin && freeText.length > 4096)
+      return { error: "tooManyCharacters", index };
+    if (freeText && !question.plugin && encoder.encode(freeText).length > 4096)
       return { error: "tooLong", index } as const;
     const count = selected.length + Number(Boolean(freeText));
     if (
       (field.required && !count) ||
-      (!field.multiSelect && count > 1) ||
+      (!field.multiSelect &&
+        (selected.length > 1 || (!question.plugin && count > 1))) ||
       (freeText && !field.allowFreeText) ||
       new Set(selected).size !== selected.length ||
       selected.some(
@@ -209,20 +217,76 @@ export function answerAction(
   };
 }
 
+type QuestionProps = Props & { requestKey: string; question: Question };
+
+export interface QuestionDraft {
+  nodeId: string;
+  chatId: string;
+  turnId: string;
+  questionId: string;
+  step: number;
+  answers: ApprovalCardAnswers;
+}
+
+interface QuestionExtras {
+  drafts: Map<string, QuestionDraft>;
+  dismiss: Action;
+  dismissLabel: string;
+  otherLabel: string;
+  notePlaceholder: string;
+  invalid: string;
+  preview: (text: string) => ReactNode;
+}
+
 function Questions({
   question,
+  extras,
   ...props
-}: Props & { requestKey: string; question: Question }) {
+}: QuestionProps & { extras?: QuestionExtras }) {
   const { t } = useTranslation(namespace);
   const { status, disabled, send } = useSubmission(props);
-  const [step, setStep] = useState(0);
+  const { requestKey, nodeId, chatId, turn } = props;
+  const drafts = extras?.drafts;
+  const [draft] = useState(() => drafts?.get(requestKey));
+  const [step, setStep] = useState(draft?.step ?? 0);
   const [error, setError] = useState<string>();
   // Seed every key, including any provider ID that matches Object.prototype.
-  const [answers, setAnswers] = useState<ApprovalCardAnswers>(() =>
-    Object.fromEntries(
-      question.questions.map((field) => [field.id, { selected: [] }]),
-    ),
+  const [answers, setAnswers] = useState<ApprovalCardAnswers>(
+    () =>
+      draft?.answers ??
+      Object.fromEntries(
+        question.questions.map((field) => [field.id, { selected: [] }]),
+      ),
   );
+  useEffect(() => {
+    if (!drafts) return;
+    if (
+      status === "answered" ||
+      status === "dismissed" ||
+      status === "uncertain"
+    ) {
+      drafts.delete(requestKey);
+    } else {
+      drafts.set(requestKey, {
+        nodeId,
+        chatId,
+        turnId: turn.id,
+        questionId: question.id,
+        step,
+        answers,
+      });
+    }
+  }, [
+    drafts,
+    requestKey,
+    nodeId,
+    chatId,
+    turn.id,
+    question.id,
+    step,
+    answers,
+    status,
+  ]);
   const fields: ApprovalCardQuestion[] = question.questions.map((field) => ({
     id: field.id,
     title: <bdi>{field.prompt}</bdi>,
@@ -233,9 +297,15 @@ function Questions({
     ]
       .filter(Boolean)
       .join(" · "),
-    options: field.options,
+    options: field.options.map(({ preview, ...option }) => ({
+      ...option,
+      preview:
+        preview && !field.multiSelect ? extras?.preview(preview) : undefined,
+    })),
     multiple: field.multiSelect,
     allowCustom: field.allowFreeText,
+    otherLabel: extras?.otherLabel,
+    notePlaceholder: extras?.notePlaceholder,
     customPlaceholder: t(field.options.length ? "custom" : "answer"),
     autoAdvance: false,
   }));
@@ -257,6 +327,26 @@ function Questions({
     send(reply.action, "answered");
   }
   const field = question.questions[step];
+  const dismiss = extras && (() => send(extras.dismiss, "dismissed"));
+  if (status === "dismissed") return null;
+  if (!field) {
+    return extras ? (
+      <div className="space-y-2">
+        <p role="alert" className="text-sm">
+          {extras.invalid}
+        </p>
+        <Button
+          type="button"
+          disabled={disabled}
+          variant="outline"
+          onClick={dismiss}
+        >
+          {extras.dismissLabel}
+        </Button>
+        <Feedback status={status} online={props.online} question />
+      </div>
+    ) : null;
+  }
   const last = step === fields.length - 1;
   function skip() {
     if (disabled || field.required) return;
@@ -296,8 +386,12 @@ function Questions({
             setError(undefined);
           }
         }}
-        labels={{ submit: t("submit") }}
+        labels={{
+          submit: t("submit"),
+          ...(extras && { dismiss: extras.dismissLabel }),
+        }}
         onSubmit={submit}
+        onDismiss={dismiss}
       />
       {!field.required && status !== "answered" && (
         <Button
@@ -320,16 +414,54 @@ function Questions({
   );
 }
 
-export function Interactions(props: Props) {
+export function QuestionPanel({
+  extras,
+  ...props
+}: Props & { extras?: QuestionExtras }) {
+  const { i18n } = useTranslation(namespace);
+  const { turn, nodeId, chatId } = props;
+  const question = turn.question;
+  if (
+    !question ||
+    question.plugin?.id !== extras?.dismiss.plugin ||
+    (turn.status !== "waiting" && !(extras && turn.status === "completed"))
+  )
+    return null;
+  const requestKey = JSON.stringify([
+    nodeId,
+    chatId,
+    turn.id,
+    "question",
+    question.id,
+  ]);
+  return (
+    <ChatLocale locale={i18n.language}>
+      <div data-question-panel="" className="py-1">
+        <Questions
+          {...props}
+          key={requestKey}
+          requestKey={requestKey}
+          question={question}
+          extras={extras}
+        />
+      </div>
+    </ChatLocale>
+  );
+}
+
+export function Permissions(props: Props) {
   const { turn, nodeId, chatId } = props;
   if (turn.status !== "waiting") return null;
-  const key = (kind: string, id: string) =>
-    JSON.stringify([nodeId, chatId, turn.id, kind, id]);
-  const request = turn.question && key("question", turn.question.id);
   return (
     <>
       {turn.permissions.map((permission) => {
-        const requestKey = key("permission", permission.id);
+        const requestKey = JSON.stringify([
+          nodeId,
+          chatId,
+          turn.id,
+          "permission",
+          permission.id,
+        ]);
         return (
           <Decision
             {...props}
@@ -339,14 +471,6 @@ export function Interactions(props: Props) {
           />
         );
       })}
-      {turn.question && request && (
-        <Questions
-          {...props}
-          key={request}
-          requestKey={request}
-          question={turn.question}
-        />
-      )}
     </>
   );
 }

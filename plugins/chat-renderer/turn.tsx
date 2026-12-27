@@ -25,7 +25,7 @@ import { citationSources, TurnActivity, unmatchedTools } from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
 import { generation } from "./images";
-import { Interactions } from "./interactions";
+import { Permissions } from "./interactions";
 import { AgentPanel } from "./subagents";
 
 function Reasoning({
@@ -177,7 +177,13 @@ export function Timeline({ state, dispatch }: PluginContext) {
           turn.status !== "completed" &&
           !working && (
             <span role="status">
-              {t(busy && !online ? "notConnected" : `status.${turn.status}`)}
+              {t(
+                busy && !online
+                  ? "notConnected"
+                  : turn.question
+                    ? "status.question"
+                    : `status.${turn.status}`,
+              )}
             </span>
           )
         )}
@@ -317,7 +323,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
               </ThinkingShimmer>
             )}
           {service && current?.status === "waiting" && (
-            <Interactions
+            <Permissions
               action={service.action}
               key={current.id}
               turn={current}

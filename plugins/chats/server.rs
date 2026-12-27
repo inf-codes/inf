@@ -19,6 +19,16 @@ pub(crate) const TEXT_LIMIT: usize = 4096;
 pub(crate) const ASSISTANT_LIMIT: usize = 488 * 1024;
 const PAGE_SIZE: usize = 20;
 
+// A single trusted form submission may contain several full-length replies
+// plus the selected labels. This limit never applies to a client-supplied prompt.
+pub(crate) fn prompt_fits(text: &str, from_question: bool) -> bool {
+    if from_question {
+        text.len() <= 96 * 1024
+    } else {
+        text.chars().count() <= TEXT_LIMIT
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Chat {
@@ -52,6 +62,7 @@ pub(crate) enum Author<'a> {
         turn: &'a str,
         attachments: &'a [String],
         retry_of: Option<&'a str>,
+        from_question: bool,
     },
     Assistant(&'a str),
 }
@@ -270,18 +281,26 @@ pub(crate) fn append(
     author: Author<'_>,
     stage: impl FnOnce(&Transaction<'_>, i64) -> Result<(), ActionError>,
 ) -> Result<(Value, Vec<Attachment>), ActionError> {
+    let from_question = matches!(
+        author,
+        Author::Prompt {
+            from_question: true,
+            ..
+        }
+    );
     let (role, turn_id, ids, retry_of) = match author {
         Author::User(ids) => ("user", None, ids, None),
         Author::Prompt {
             turn,
             attachments,
             retry_of,
+            ..
         } => ("user", Some(turn.to_owned()), attachments, retry_of),
         Author::Assistant(turn) => ("assistant", Some(turn.to_owned()), &[][..], None),
     };
     // Only the provider journal can append an image-only assistant reply.
     if (role == "user"
-        && ((text.trim().is_empty() && ids.is_empty()) || text.chars().count() > TEXT_LIMIT))
+        && ((text.trim().is_empty() && ids.is_empty()) || !prompt_fits(&text, from_question)))
         || text.len() > ASSISTANT_LIMIT
         || encoded_len(&text) > ASSISTANT_LIMIT
     {

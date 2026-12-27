@@ -13,6 +13,7 @@ import {
   Gauge,
   LoaderCircle,
   LockKeyhole,
+  MessageCircleQuestionMark,
   MessagesSquare,
   Mic,
   MonitorSmartphone,
@@ -29,6 +30,7 @@ import {
 import { actions, isBuiltin, type Operation, type Result } from "./catalog";
 
 const icons = new Map([
+  ["ask-user-question", MessageCircleQuestionMark],
   ["chat-composer", Send],
   ["chat-list", PanelLeft],
   ["chat-renderer", ScrollText],

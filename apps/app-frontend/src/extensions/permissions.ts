@@ -65,6 +65,7 @@ export async function handleRequest(
     typeof method !== "string" ||
     !slug.test(method) ||
     plugin === "plugins" ||
+    plugin === "ask-user-question" ||
     plugin === "concurrency-limit" ||
     plugin === "voice" ||
     plugin === "secrets" ||

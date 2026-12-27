@@ -3,7 +3,12 @@ import { i18n, registerTranslations } from "@inf.codes/i18n";
 import type { Action } from "@inf.codes/plugin-sdk";
 import type { ChatService, Question, Turn } from "@inf.codes/plugin-sdk/chat";
 import { renderToStaticMarkup } from "react-dom/server";
-import { answerAction, Interactions, submitInteraction } from "./interactions";
+import {
+  answerAction,
+  Permissions,
+  QuestionPanel,
+  submitInteraction,
+} from "./interactions";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 
@@ -61,7 +66,7 @@ const deny = decide(false);
 
 test("only explicit single-use decisions are offered with the full description", () => {
   const request = { ...turn, permissions: [permission] };
-  const html = renderToStaticMarkup(<Interactions {...props} turn={request} />);
+  const html = renderToStaticMarkup(<Permissions {...props} turn={request} />);
   expect(html).toContain(`Edit &lt;draft&gt;?\n${"x".repeat(1000)} &amp; end`);
   expect(html).toContain(i18n.t("allow", { ns: "chat-renderer" }));
   expect(html).toContain(i18n.t("deny", { ns: "chat-renderer" }));
@@ -73,7 +78,7 @@ test("only explicit single-use decisions are offered with the full description",
 test("questions render radio, checkbox, and free text fields with optional skip", () => {
   const render = (input: Question["questions"][number]) =>
     renderToStaticMarkup(
-      <Interactions
+      <QuestionPanel
         {...props}
         turn={{ ...turn, question: { ...question, questions: [input] } }}
       />,
@@ -112,15 +117,33 @@ test("old prompts disappear outside waiting and offline actions stay disabled", 
   ] as const) {
     expect(
       renderToStaticMarkup(
-        <Interactions {...props} turn={{ ...input, status }} />,
+        <>
+          <Permissions {...props} turn={{ ...input, status }} />
+          <QuestionPanel {...props} turn={{ ...input, status }} />
+        </>,
       ),
     ).toBe("");
   }
   const offline = renderToStaticMarkup(
-    <Interactions {...props} online={false} turn={input} />,
+    <>
+      <Permissions {...props} online={false} turn={input} />
+      <QuestionPanel {...props} online={false} turn={input} />
+    </>,
   );
   expect(offline.match(/<fieldset[^>]*disabled/g)).toHaveLength(2);
   expect(offline).toContain(i18n.t("notConnected", { ns: "chat-renderer" }));
+});
+
+test("the timeline shows permissions only and the native panel never duplicates plugin questions", () => {
+  const input = { ...turn, question, permissions: [permission] };
+  const html = renderToStaticMarkup(<Permissions {...props} turn={input} />);
+  expect(html).not.toContain(field.prompt);
+  expect(html).toContain("Edit &lt;draft&gt;");
+  const plugin = { id: "ask-user-question" as const, expiresAt: 123 };
+  const extra = { ...input, question: { ...question, plugin } };
+  expect(renderToStaticMarkup(<QuestionPanel {...props} turn={extra} />)).toBe(
+    "",
+  );
 });
 
 test("answers carry provider values, trimmed custom text and only answered fields", () => {

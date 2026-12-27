@@ -121,6 +121,28 @@
       }
     },
     {
+      "id": "ask-user-question",
+      "source": "builtin:ask-user-question",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.widgets",
+      "methods": ["configure", "dismiss"],
+      "calls": ["providers.answer"],
+      "title": "Вопросы агента",
+      "description": "Отвечайте на вопросы агента над полем ввода. Выберите один или несколько вариантов либо напишите свой ответ.",
+      "category": "Чаты",
+      "tags": ["вопросы", "ответы", "выбор", "AskUserQuestion"],
+      "locales": {
+        "en": {
+          "title": "Ask User Question",
+          "description": "Answer questions above the message box. Choose one or more options or write your own answer.",
+          "category": "Chats",
+          "tags": ["questions", "answers", "choices", "AskUserQuestion"]
+        }
+      }
+    },
+    {
       "id": "providers",
       "source": "builtin:providers",
       "version": "1.0.0",

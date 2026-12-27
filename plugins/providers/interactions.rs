@@ -1,8 +1,11 @@
-use super::{Runtime, TurnStatus, valid};
+use super::{Runtime, TurnStatus, ask_user_question, valid};
 use inf_codes_sync::{ActionError, Host, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 pub(super) fn options_allowed(options: &Value) -> bool {
     options.as_object().is_some_and(|options| {
@@ -28,24 +31,26 @@ pub(super) fn options_allowed(options: &Value) -> bool {
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Question {
     pub id: String,
-    questions: Vec<Field>,
+    pub(super) questions: Vec<Field>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(super) plugin: Option<ask_user_question::Pending>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Field {
-    id: String,
-    prompt: String,
+pub(super) struct Field {
+    pub(super) id: String,
+    pub(super) prompt: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    short_label: Option<String>,
+    pub(super) short_label: Option<String>,
     #[serde(default)]
-    allow_free_text: bool,
+    pub(super) allow_free_text: bool,
     #[serde(default)]
-    multi_select: bool,
+    pub(super) multi_select: bool,
     #[serde(default = "required")]
-    required: bool,
+    pub(super) required: bool,
     #[serde(default)]
-    options: Vec<Choice>,
+    pub(super) options: Vec<Choice>,
 }
 
 fn required() -> bool {
@@ -53,28 +58,30 @@ fn required() -> bool {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct Choice {
-    label: String,
-    value: String,
+pub(super) struct Choice {
+    pub(super) label: String,
+    pub(super) value: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    description: Option<String>,
+    pub(super) description: Option<String>,
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub(super) preview: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Answer {
-    id: String,
-    turn_id: String,
-    question_id: String,
-    answers: BTreeMap<String, Response>,
+    pub(super) id: String,
+    pub(super) turn_id: String,
+    pub(super) question_id: String,
+    pub(super) answers: BTreeMap<String, Response>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Response {
-    selected: Vec<String>,
+pub(super) struct Response {
+    pub(super) selected: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    free_text: Option<String>,
+    pub(super) free_text: Option<String>,
 }
 
 impl Question {
@@ -101,7 +108,11 @@ impl Question {
         {
             return None;
         }
-        Some(Self { id, questions })
+        Some(Self {
+            id,
+            questions,
+            plugin: None,
+        })
     }
 
     fn accepts(&self, answers: &BTreeMap<String, Response>) -> bool {
@@ -115,9 +126,16 @@ impl Question {
                 let count = answer.selected.len() + usize::from(answer.free_text.is_some());
                 let mut seen = BTreeSet::new();
                 (!q.required || count > 0)
-                    && (q.multi_select || count <= 1)
+                    && (q.multi_select
+                        || (answer.selected.len() <= 1 && (self.plugin.is_some() || count <= 1)))
                     && answer.free_text.as_ref().is_none_or(|text| {
-                        q.allow_free_text && !text.trim().is_empty() && text.len() <= 4096
+                        q.allow_free_text
+                            && !text.trim().is_empty()
+                            && if self.plugin.is_some() {
+                                text.encode_utf16().count() <= 4096
+                            } else {
+                                text.len() <= 4096
+                            }
                     })
                     && answer.selected.iter().all(|selected| {
                         seen.insert(selected)
@@ -128,17 +146,22 @@ impl Question {
 }
 
 impl Runtime {
-    pub(super) fn answer(&self, host: &Host, req: Answer) -> Outcome {
+    pub(super) fn answer(self: &Arc<Self>, host: &Host, req: Answer) -> Outcome {
         let mut state = self.state.lock().expect("provider state");
-        let control = state.control(&req.id, &req.turn_id)?;
-        let question = state.turns[&req.id]
-            .question
-            .as_ref()
+        let question = state
+            .turns
+            .get(&req.id)
+            .filter(|turn| turn.id == req.turn_id)
+            .and_then(|turn| turn.question.as_ref())
             .filter(|question| question.id == req.question_id)
             .ok_or(ActionError::Unavailable)?;
         if !question.accepts(&req.answers) {
             return Err(ActionError::InvalidPayload);
         }
+        if question.plugin.is_some() {
+            return self.answer_user_question(host, state, req);
+        }
+        let control = state.control(&req.id, &req.turn_id)?;
         if !control.answer(&req.question_id, json!(req.answers)) {
             return Err(ActionError::Unavailable);
         }

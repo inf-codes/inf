@@ -48,6 +48,8 @@ export const statuses = [
 
 export interface Question {
   id: string;
+  /** Present only for an interaction owned by a built-in tool. */
+  plugin?: { id: string; expiresAt: number };
   questions: {
     id: string;
     prompt: string;
@@ -55,7 +57,12 @@ export interface Question {
     allowFreeText: boolean;
     multiSelect: boolean;
     required: boolean;
-    options: { label: string; value: string; description?: string }[];
+    options: {
+      label: string;
+      value: string;
+      description?: string;
+      preview?: string;
+    }[];
   }[];
 }
 

@@ -8,6 +8,7 @@ import { useChatComposer } from "../chats/model";
 import { NavigationContext } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
 import { useTurnDetails } from "./details";
+import { QuestionPanel } from "./interactions";
 import { RunningCommands } from "./running-commands";
 
 function useOpenAgent(turnId: string) {
@@ -187,6 +188,16 @@ export function TurnWidgets({ state, dispatch }: PluginContext) {
           online={online}
         />
       ) : null}
+      {service && id && turn.question && !turn.question.plugin && (
+        <QuestionPanel
+          action={service.action}
+          turn={turn}
+          nodeId={nodeId}
+          chatId={id}
+          online={online}
+          dispatch={dispatch}
+        />
+      )}
     </>
   );
 }

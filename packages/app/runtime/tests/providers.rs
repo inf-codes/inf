@@ -11,6 +11,8 @@ use std::{
 };
 use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
+#[path = "providers/ask_user_question.rs"]
+mod ask_user_question;
 #[path = "providers/attachments.rs"]
 mod attachments;
 #[path = "providers/concurrency_limit.rs"]

@@ -92,17 +92,33 @@ export function readSubagents(input: Json | undefined) {
 }
 
 export function readQuestion(raw: Json | undefined): Question | undefined {
+  if (!isObject(raw) || typeof raw.id !== "string" || !raw.id) return;
+  if (raw.plugin === undefined) return parseFields(raw.id, raw.questions);
+  const { plugin } = raw;
   if (
-    !isObject(raw) ||
-    typeof raw.id !== "string" ||
-    !raw.id ||
-    !Array.isArray(raw.questions) ||
-    !raw.questions.length ||
-    raw.questions.length > 10
+    !isObject(plugin) ||
+    !providerId(plugin.id) ||
+    !tokenCount(plugin.expiresAt) ||
+    !plugin.expiresAt ||
+    plugin.expiresAt > 8.64e15
   )
     return;
+  // Keep the address of a malformed plugin question so it can be dismissed.
+  const form = parseFields(raw.id, raw.questions);
+  return {
+    id: raw.id,
+    plugin: { id: plugin.id, expiresAt: plugin.expiresAt },
+    questions: form?.questions ?? [],
+  };
+}
+
+function parseFields(
+  id: string,
+  fields: Json | undefined,
+): Question | undefined {
+  if (!Array.isArray(fields) || !fields.length || fields.length > 10) return;
   const questions: Question["questions"] = [];
-  for (const field of raw.questions) {
+  for (const field of fields) {
     if (
       !isObject(field) ||
       typeof field.id !== "string" ||
@@ -131,6 +147,12 @@ export function readQuestion(raw: Json | undefined): Question | undefined {
           ...(typeof item.description === "string" && {
             description: item.description,
           }),
+          ...(field.multiSelect !== true &&
+            typeof item.preview === "string" &&
+            item.preview.length <= 4096 &&
+            item.preview.trim() && {
+              preview: item.preview,
+            }),
         });
       }
     }
@@ -147,7 +169,7 @@ export function readQuestion(raw: Json | undefined): Question | undefined {
       options,
     });
   }
-  return { id: raw.id, questions };
+  return { id, questions };
 }
 
 function providerId(value: Json | undefined): value is string {

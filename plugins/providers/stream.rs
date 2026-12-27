@@ -34,7 +34,9 @@ impl Runtime {
         turn.text_start = None;
         turn.thinking.clear();
         turn.permissions.clear();
-        turn.question = None;
+        // A successful boundary may precede the reply to a host tool. Keep
+        // its card in memory only, never restore it as a new call on restart.
+        let pending = turn.question.take().filter(|q| q.plugin.is_some());
         turn.tools.clear();
         turn.running_commands = Default::default();
         // Keep only small image references across the live -> saved handoff.
@@ -48,12 +50,20 @@ impl Runtime {
             // close the journal entry. Startup recovers a failed second write.
             let _ = journal::finish(&self.store, host, chat, turn, String::new());
         }
+        if turn.status == TurnStatus::Completed {
+            turn.question = pending;
+        }
         turn.history = Default::default();
         state.running.remove(chat);
         let _ = state.publish(host);
     }
 
-    pub(super) async fn stream(&self, host: Host, chat: String, mut events: Receiver<Event>) {
+    pub(super) async fn stream(
+        self: &std::sync::Arc<Self>,
+        host: Host,
+        chat: String,
+        mut events: Receiver<Event>,
+    ) {
         let mut answer = String::new();
         let mut encoded_size = 0;
         let mut dirty = false;
@@ -139,8 +149,12 @@ impl Runtime {
                 Event::Failed { message } => terminal = Some((TurnStatus::Failed, Some(message))),
                 Event::Cancelled => terminal = Some((TurnStatus::Cancelled, None)),
                 _ if turn.status == TurnStatus::Cancelling => continue,
-                Event::ToolCall { id, .. } => {
-                    state.running[&chat].tool_result(&id, Err("Unknown tool."));
+                Event::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } => {
+                    self.ask_user(&mut state, &host, &chat, id, &name, arguments);
                     continue;
                 }
                 Event::ToolWithdrawn { id } => {
@@ -148,7 +162,14 @@ impl Runtime {
                         call.withdraw(&host);
                         turn.status = TurnStatus::Running;
                         let _ = state.publish(&host);
+                        continue;
                     }
+                    let _ = state.close_question(
+                        &host,
+                        &chat,
+                        &id,
+                        "The provider withdrew this question.",
+                    );
                     continue;
                 }
                 Event::Text { delta } => {

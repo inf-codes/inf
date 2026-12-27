@@ -17,6 +17,7 @@ import {
   type Variants,
 } from "motion/react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -120,6 +121,20 @@ function QuestionOptions({
   onSingleSelect?: () => void;
 }) {
   const custom = answer.custom ?? "";
+  const other =
+    question.otherLabel &&
+    !answer.selected.length &&
+    answer.custom !== undefined;
+  const showCustom =
+    question.allowCustom &&
+    (!question.otherLabel ||
+      question.multiple ||
+      other ||
+      answer.selected.length > 0);
+  const inputLabel =
+    answer.selected.length && question.notePlaceholder
+      ? question.notePlaceholder
+      : (question.customPlaceholder ?? placeholder);
 
   return (
     <div className="mt-3">
@@ -149,35 +164,54 @@ function QuestionOptions({
           </div>
         ) : (
           <RadioGroup
-            value={answer.selected[0] ?? ""}
+            value={answer.selected[0] ?? (other ? "__other__" : "")}
             onValueChange={(value) => {
-              onChange({ selected: [value], custom: "" });
+              if (question.otherLabel && value === "__other__") {
+                onChange({ selected: [], custom });
+                return;
+              }
+              onChange({
+                selected: [value],
+                custom: question.otherLabel ? custom : "",
+              });
               onSingleSelect?.();
             }}
             className="gap-0.5"
           >
             {question.options.map((option) => (
+              <Fragment key={option.value}>
+                <RadioGroupItem
+                  value={option.value}
+                  label={option.label}
+                  description={option.description}
+                  disabled={disabled || option.disabled}
+                  className="min-h-9 rounded-lg px-1.5 py-1"
+                />
+                {answer.selected[0] === option.value && option.preview}
+              </Fragment>
+            ))}
+            {question.otherLabel && (
               <RadioGroupItem
-                key={option.value}
-                value={option.value}
-                label={option.label}
-                description={option.description}
-                disabled={disabled || option.disabled}
+                value="__other__"
+                label={question.otherLabel}
+                disabled={disabled}
                 className="min-h-9 rounded-lg px-1.5 py-1"
               />
-            ))}
+            )}
           </RadioGroup>
         )
       ) : null}
 
-      {question.allowCustom ? (
+      {showCustom ? (
         <Input
           value={custom}
           disabled={disabled}
-          placeholder={question.customPlaceholder ?? placeholder}
+          aria-label={inputLabel}
+          placeholder={inputLabel}
           onChange={(value) =>
             onChange({
-              selected: question.multiple ? answer.selected : [],
+              selected:
+                question.multiple || question.otherLabel ? answer.selected : [],
               custom: value,
             })
           }
@@ -203,7 +237,7 @@ function ProgressDots({
 }) {
   const reduce = useReducedMotion() ?? false;
   return (
-    <span className="flex gap-1.5">
+    <span className="flex min-w-0 gap-1.5 max-sm:sr-only">
       <span className="sr-only">{label}</span>
       {ids.map((id, index) => (
         <motion.span
@@ -271,6 +305,11 @@ export function ApprovalCard({
   const displayTitle = question?.title ?? title ?? t("title");
   const titleKey = question?.id ?? String(status);
   const statusLabel = t(STATUS_MESSAGE[status]);
+  const scrollBox = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (scrollBox.current) scrollBox.current.scrollTop = 0;
+  }, [titleKey]);
 
   const clearAutoAdvance = useCallback(() => {
     if (autoAdvanceTimer.current === undefined) return;
@@ -361,19 +400,28 @@ export function ApprovalCard({
   });
 
   return (
-    // The card's bottom edge glides when it grows or shrinks (a step with
-    // more options, or the form folding away on submit) instead of jumping.
+    // Questions sit above the composer. Anchor the edge next to the input.
     <ClipResizeFrame
+      edge={questionMode ? "top" : "bottom"}
       data-state={status}
       aria-busy={busy}
       className={cn("w-full text-sm", className)}
-      contentClassName="p-4"
+      contentClassName={questionMode ? undefined : "p-4"}
     >
-      <div className="flex items-start gap-3">
+      <div
+        ref={scrollBox}
+        className={cn(
+          "flex items-start gap-3",
+          questionMode &&
+            "max-h-[min(50dvh,calc(60dvh-4.5rem))] scroll-pb-16 overflow-x-hidden overflow-y-auto p-3 sm:p-4",
+          questionMode && interactive && "pb-0 sm:pb-0",
+        )}
+      >
         <span
           aria-hidden="true"
           className={cn(
             "grid size-5 shrink-0 place-items-center text-muted-foreground",
+            questionMode && "max-sm:hidden",
             getStatusClass(status),
           )}
         >
@@ -397,9 +445,13 @@ export function ApprovalCard({
         <div className="relative min-w-0 flex-1">
           <div className="flex min-w-0 items-start gap-3">
             <h3 className="min-w-0 flex-1 text-base font-medium leading-5 text-foreground">
-              <ActionSwapRollText value={titleKey}>
-                {displayTitle}
-              </ActionSwapRollText>
+              {questionMode ? (
+                displayTitle
+              ) : (
+                <ActionSwapRollText value={titleKey}>
+                  {displayTitle}
+                </ActionSwapRollText>
+              )}
             </h3>
             {questionMode && interactive ? (
               multipleQuestions ? (
@@ -428,7 +480,7 @@ export function ApprovalCard({
                   type="button"
                   aria-label={t("dismiss")}
                   onClick={onDismiss}
-                  className="grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                  className="-m-2.5 grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:-m-1.5 sm:size-8"
                 >
                   <X className="size-4" />
                 </button>
@@ -495,7 +547,7 @@ export function ApprovalCard({
                 )}
 
                 {questionMode ? (
-                  <div className="mt-4 flex items-center gap-3">
+                  <div className="sticky bottom-0 flex items-center gap-3 bg-background py-3 sm:py-4">
                     {multipleQuestions ? (
                       <>
                         <Tooltip content={t("previousQuestion")} side="top">

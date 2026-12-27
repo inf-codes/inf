@@ -28,7 +28,7 @@
 | `chat-composer.project`                            | Проект и рабочая папка для нового чата                              |
 | `chat-composer.voice`, `chat-composer.context`     | Микрофон и расход контекста                                         |
 | `chat-composer.steer`, `chat-composer.submit`      | Уточнение во время работы и остановка                               |
-| `chats.widgets`                                    | Встраиваемые панели над редактором сообщения                        |
+| `chats.widgets`                                    | Панели и [вопросы агента](ask-user-question.md) над полем ввода     |
 | `extensions`                                       | Приложения из каталога, запросившие слот `root`                     |
 | `title.plugins`, `page.plugins`                    | Заголовок и содержимое каталога                                     |
 | `title.settings`, `page.settings`                  | Навигация и содержимое настроек                                     |

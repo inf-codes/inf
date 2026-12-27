@@ -29,6 +29,7 @@
     "queued": "Queued",
     "running": "Working…",
     "waiting": "Waiting for approval",
+    "question": "Waiting for your answer",
     "cancelling": "Stopping…",
     "cancelled": "Stopped",
     "completed": "Done",

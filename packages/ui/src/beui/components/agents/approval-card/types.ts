@@ -16,6 +16,8 @@ export interface ApprovalCardOption {
   label: string;
   /** Plain supporting text rendered under the label. */
   description?: string;
+  /** Content shown below the selected single choice. */
+  preview?: ReactNode;
   /** Stops the option from being picked. */
   disabled?: boolean;
 }
@@ -37,6 +39,9 @@ export interface ApprovalCardQuestion {
   allowCustom?: boolean;
   /** Placeholder of the free-form field. Default: "Add another response…" */
   customPlaceholder?: string;
+  /** Offer an explicit free-text choice and allow notes on selected options. */
+  otherLabel?: string;
+  notePlaceholder?: string;
 }
 
 export interface ApprovalCardAnswer {

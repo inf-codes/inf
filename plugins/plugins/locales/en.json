@@ -80,6 +80,20 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "ask-user-question": {
+      "overview": "When an agent needs your input, a question appears above the message box. Answer from any connected device.",
+      "features": [
+        "Up to ten questions on a card, with two to four options each.",
+        "Pick one or several options, add a note or write your own answer.",
+        "Single-choice options can include previews of code or layouts."
+      ],
+      "steps": [
+        "Pick an option or type an answer. Use the arrows to move between questions.",
+        "Select Submit answers or dismiss the card without answering.",
+        "To change the default 30-minute timeout, open Settings → Ask User Question.",
+        "Turning off the plugin leaves native provider questions and permission requests available."
+      ]
+    },
     "memory": {
       "overview": "Memory keeps preferences and decisions across chats on one computer. Before every turn the agent receives a short index and can request more details.",
       "features": [
@@ -314,6 +328,7 @@
     }
   },
   "slots": {
+    "ask-user-question": "Question above the message box",
     "chat-composer": "Message editor",
     "chat-list": "Sidebar",
     "chat-renderer": "Chat history",

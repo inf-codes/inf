@@ -288,6 +288,7 @@ pub(super) fn begin(
             turn: &turn.id,
             attachments: &request.attachments,
             retry_of: request.retry_of.as_deref(),
+            from_question: request.from_question,
         },
         |tx, prompt| {
             tx.execute(

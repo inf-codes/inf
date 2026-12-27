@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "bun run typecheck && vite build",
     "build:mobile": "bun run typecheck && vite build --mode mobile",
-    "test:mobile": "bun test ./tests/mobile-page.browser.ts ./tests/image-generation.browser.ts ./tests/inline-vis.browser.ts ./tests/plugins.browser.ts ./tests/concurrency-limit.browser.ts ./tests/projects.browser.ts ./tests/memory.browser.ts ./tests/secrets.browser.ts ./tests/terminal.browser.ts",
+    "test:mobile": "bun test ./tests/mobile-page.browser.ts ./tests/ask-user-question.browser.ts ./tests/image-generation.browser.ts ./tests/inline-vis.browser.ts ./tests/plugins.browser.ts ./tests/concurrency-limit.browser.ts ./tests/projects.browser.ts ./tests/memory.browser.ts ./tests/secrets.browser.ts ./tests/terminal.browser.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
