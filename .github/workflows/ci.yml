@@ -117,6 +117,8 @@ jobs:
           app="$volume/inf.codes.app"
           test -x "$app/Contents/MacOS/inf-codes-provider"
           codesign --verify --deep --strict --verbose=2 "$app"
+          # Tauri signs the worker again after its build-time self-check.
+          "$app/Contents/MacOS/inf-codes-provider" --self-check
       - name: Verify the application and provider in the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -128,13 +130,18 @@ jobs:
           foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe') {
             if ($files -notcontains "Path = $binary") { throw "Missing $binary in NSIS" }
           }
+          $output = Join-Path $env:RUNNER_TEMP 'provider-check'
+          7z e $installer.FullName 'inf-codes-provider.exe' "-o$output"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $output 'inf-codes-provider.exe') --self-check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify both executables in the Debian package
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           dpkg-deb --extract target/release/bundle/deb/*.deb "$RUNNER_TEMP/deb"
           test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-desktop"
-          test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider"
+          "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider" --self-check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: target/release/bundle/${{ matrix.file }}
@@ -274,6 +281,13 @@ jobs:
       - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
       # Preserve executable permissions when downloading the binaries.
       - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server inf-codes-provider -C ../../plugins/providers/bridge LICENSE.bb
+      - name: Verify the shipped server tools
+        run: |
+          tools=$(mktemp -d "$RUNNER_TEMP/inf-tools.XXXXXXXX")
+          tar -xzf inf-codes-linux-x86_64.tar.gz -C "$tools"
+          test -x "$tools/inf-codes-relay"
+          test -x "$tools/inf-codes-server"
+          "$tools/inf-codes-provider" --self-check
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: inf-codes-linux-x86_64.tar.gz

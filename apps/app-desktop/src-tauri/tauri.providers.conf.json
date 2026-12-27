@@ -3,6 +3,9 @@
     "externalBin": [
       "../../../plugins/providers/bridge/dist/inf-codes-provider"
     ],
+    "macOS": {
+      "entitlements": "ProviderEntitlements.plist"
+    },
     "resources": {
       "../../../plugins/providers/bridge/LICENSE.bb": "licenses/bb.txt"
     }
