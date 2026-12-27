@@ -2,6 +2,20 @@ import { mkdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { transcribe } from "./voice";
 
+export const hostIds = ["acp", "claude-code", "codex", "pi"] as const;
+
+export function probeEnvironment() {
+  const home = join(import.meta.dir, ".provider-self-check");
+  return {
+    HOME: home,
+    USERPROFILE: home,
+    PATH: "",
+    ...(process.platform === "win32"
+      ? { SystemRoot: process.env.SystemRoot }
+      : {}),
+  };
+}
+
 function provider(id: string) {
   if (id === "codex" || id === "claude-code" || id === "pi") return id;
   if (id.startsWith("acp-") || id === "acp") return "acp";
@@ -23,13 +37,90 @@ function load(id: string) {
   }
 }
 
+async function bridge(kind: string) {
+  const api = (await load(kind)).experimental_providerBridge;
+  if (api.experimental_apiVersion !== 1 || typeof api.handleLine !== "function")
+    throw Error("Incompatible provider API");
+  return api;
+}
+
+// Use the same library and SQL API as the embedded ACP host, in memory only.
+// The initialize exchange does not require start(), data directories, provider
+// CLIs, credentials or any model call.
+async function probeHosts() {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  try {
+    if (db.prepare("SELECT 1 AS ok").get()?.ok !== 1)
+      throw Error("Provider SQLite check failed");
+  } finally {
+    db.close();
+  }
+  for (const id of hostIds) {
+    const api = await bridge(id);
+    api.handleLine(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id,
+        method: "initialize",
+        params: {
+          protocolVersion: 2,
+          grammarVersions: [3, 3],
+          client: { name: "inf.codes", version: "0.1.0" },
+        },
+      }),
+    );
+  }
+}
+
+export function checkHandshakes(output: string) {
+  const remaining = new Set<string>(hostIds);
+  for (const line of output.trim().split(/\r?\n/)) {
+    const reply = JSON.parse(line);
+    const versions = reply?.result?.capabilities?.grammarVersions;
+    if (
+      reply?.jsonrpc !== "2.0" ||
+      !remaining.delete(reply.id) ||
+      reply.error ||
+      reply.result?.protocolVersion !== 2 ||
+      !Array.isArray(versions) ||
+      versions.length !== 2 ||
+      !versions.every(Number.isInteger) ||
+      versions[0] > 3 ||
+      versions[1] < 3
+    )
+      throw Error("Incompatible provider handshake");
+  }
+  if (remaining.size) throw Error("Missing provider handshake");
+}
+
+function selfCheck() {
+  // All embedded modules write JSON-RPC replies to stdout. Capture the probe
+  // in the same executable without patching stdout or starting a real session.
+  const source = import.meta.path.endsWith(".ts") ? [import.meta.path] : [];
+  const probe = Bun.spawnSync([process.execPath, ...source, "--probe-hosts"], {
+    env: probeEnvironment(),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 15_000,
+  });
+  if (!probe.success) throw Error("Provider host or SQLite probe failed");
+  checkHandshakes(probe.stdout.toString());
+  console.log(
+    JSON.stringify({
+      runtime: Bun.version,
+      protocolVersion: 2,
+      providers: hostIds,
+    }),
+  );
+}
+
 async function serve(id: string, root: string) {
   if (!root || !isAbsolute(root))
     throw Error("Expected an absolute provider data directory");
   const kind = provider(id);
-  const api = (await load(kind)).experimental_providerBridge;
-  if (api.experimental_apiVersion !== 1)
-    throw Error("Incompatible provider API");
+  const api = await bridge(kind);
   const pluginId = `provider-${kind}`;
   const dataDir = join(root, pluginId);
   const tempDir = join(dataDir, "tmp");
@@ -48,11 +139,20 @@ async function serve(id: string, root: string) {
   }
 }
 
-if (process.argv[2] === "voice") {
-  const { default: codex } = await load("codex");
-  const input: unknown = await Bun.stdin.json();
-  const result = await transcribe(input, codex.handlers["codex.ai.transcribe"]);
-  await Bun.write(Bun.stdout, JSON.stringify(result));
-} else {
-  await serve(process.argv[2] ?? "", process.argv[3] ?? "");
+if (import.meta.main) {
+  if (process.argv[2] === "--self-check") {
+    selfCheck();
+  } else if (process.argv[2] === "--probe-hosts") {
+    await probeHosts();
+  } else if (process.argv[2] === "voice") {
+    const { default: codex } = await load("codex");
+    const input: unknown = await Bun.stdin.json();
+    const result = await transcribe(
+      input,
+      codex.handlers["codex.ai.transcribe"],
+    );
+    await Bun.write(Bun.stdout, JSON.stringify(result));
+  } else {
+    await serve(process.argv[2] ?? "", process.argv[3] ?? "");
+  }
 }
