@@ -1,3 +1,5 @@
+#[path = "../../../../plugins/browser/server.rs"]
+mod browser;
 #[path = "../../../../plugins/chats/server.rs"]
 mod chats;
 #[path = "../../../../plugins/concurrency-limit/server.rs"]
@@ -64,6 +66,7 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
+        browser::install(&mut host)?;
         devices::register(&mut host, store.clone(), &config)?;
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;

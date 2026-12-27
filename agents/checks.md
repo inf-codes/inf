@@ -134,6 +134,12 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
 
 ## Сквозные проверки
 
+- Для [браузера](browser.md) выполните `cargo test --locked -p inf-codes-runtime --lib browser:: -- --include-ignored`
+  с установленным Chrome или Chromium. Тест использует локальный HTTP-стенд,
+  relay на loopback и клиент телефона. После мобильной сборки выполните
+  `bun test ./apps/app-frontend/tests/browser.browser.ts` для проверки правой
+  панели, касаний, клавиатуры, смены компьютера и восстановления связи.
+
 - `cargo test --locked -p inf-codes-runtime --lib terminal::` проверяет PTY,
   валидацию аргументов, блокировку всех методов при отключении, сохранение
   сессии и два независимых клиента одного терминала через relay.

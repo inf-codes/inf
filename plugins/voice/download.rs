@@ -29,20 +29,8 @@ pub fn lease(path: &Path) -> Result<File> {
 }
 
 pub fn move_to_trash(path: &Path) -> Result<()> {
-    ensure!(path.is_absolute() && path.symlink_metadata()?.is_file());
-    #[cfg(target_os = "macos")]
-    ensure!(
-        std::process::Command::new("/usr/bin/trash")
-            .arg(path)
-            .output()?
-            .status
-            .success()
-    );
-    #[cfg(any(windows, target_os = "linux"))]
-    trash::delete(path)?;
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    anyhow::bail!("no system trash");
-    Ok(())
+    ensure!(path.symlink_metadata()?.is_file());
+    storage::move_to_trash(path)
 }
 
 // Apply the same size and SHA-256 checks to the network stream and to files

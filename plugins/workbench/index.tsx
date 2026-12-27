@@ -38,9 +38,17 @@ const mobile =
   typeof window !== "undefined"
     ? window.matchMedia("(max-width: 767px)")
     : null;
+const compact =
+  typeof window !== "undefined"
+    ? window.matchMedia("(max-width: 1023px)")
+    : null;
 function subscribeViewport(notify: () => void) {
   mobile?.addEventListener("change", notify);
-  return () => mobile?.removeEventListener("change", notify);
+  compact?.addEventListener("change", notify);
+  return () => {
+    mobile?.removeEventListener("change", notify);
+    compact?.removeEventListener("change", notify);
+  };
 }
 
 function Workbench({ state }: PluginContext) {
@@ -73,20 +81,28 @@ function Workbench({ state }: PluginContext) {
     window.addEventListener("keydown", leavePage);
     return () => window.removeEventListener("keydown", leavePage);
   }, [page, back]);
+  const [rightPanel, showPanel] = useState<string>();
   const narrow = useSyncExternalStore(
     subscribeViewport,
-    () => mobile?.matches ?? false,
+    () => (rightPanel && !page ? compact : mobile)?.matches ?? false,
     () => false,
   );
+  useEffect(() => {
+    if (rightPanel && state.catalog.get(rightPanel)?.status !== "enabled")
+      showPanel(undefined);
+  }, [rightPanel, state.catalog]);
   const [collapsed, setCollapsed] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const sidebar = state.catalog.get("chat-list")?.status === "enabled";
   const visible = sidebar && (narrow ? drawer : !collapsed);
   const value = useMemo<Navigation>(
     () => ({
+      rightPanel,
+      showPanel,
       selected: history.items[history.cursor],
       destination,
       newChat(nodeId, projectId) {
+        if (mobile?.matches) showPanel(undefined);
         setDestination({ nodeId, projectId });
         go(null);
         setDrawer(false);
@@ -95,6 +111,7 @@ function Workbench({ state }: PluginContext) {
         go({ forget: items });
       },
       select(to) {
+        if (mobile?.matches) showPanel(undefined);
         go(to);
         setDrawer(false);
       },
@@ -103,7 +120,7 @@ function Workbench({ state }: PluginContext) {
         setCollapsed(false);
       },
     }),
-    [history, destination],
+    [history, destination, rightPanel],
   );
   function toggle() {
     if (narrow) setDrawer((prev) => !prev);
@@ -128,6 +145,7 @@ function Workbench({ state }: PluginContext) {
       }
       if (event.code === "KeyN") {
         event.preventDefault();
+        if (mobile?.matches) showPanel(undefined);
         navigateTo("/");
         go(null);
         setDrawer(false);
@@ -193,6 +211,7 @@ function Workbench({ state }: PluginContext) {
               data-tauri-drag-region=""
             >
               <Slot name={page ? `title.${page}` : "editor.toolbar"} />
+              {!page && <PluginSlot name="tools" />}
             </div>
           </header>
           <div className="workspace-body">
@@ -257,7 +276,9 @@ function Workbench({ state }: PluginContext) {
                 className={
                   page
                     ? "hidden"
-                    : "relative flex min-h-0 min-w-0 flex-1 flex-col"
+                    : rightPanel
+                      ? "relative hidden min-h-0 min-w-0 flex-1 flex-col md:flex"
+                      : "relative flex min-h-0 min-w-0 flex-1 flex-col"
                 }
               >
                 <div className="workspace-editor flex min-h-0 min-w-0 flex-1 flex-col">
@@ -268,6 +289,9 @@ function Workbench({ state }: PluginContext) {
                 </div>
                 <PluginSlot name="bottom" />
               </main>
+              {!page && rightPanel && (
+                <PluginSlot name="right" builtin={rightPanel} />
+              )}
               {page && <Slot name={`page.${page}`} />}
             </div>
           </div>

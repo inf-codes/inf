@@ -18,6 +18,7 @@ inf.codes — клиент для работы с несколькими маш�
 | `plugins/projects`                                                | [Рабочие папки, архив и удаление](projects.md) на узле чата                                 |
 | `plugins/concurrency-limit`                                       | [Общий лимит, лимиты компьютеров и очередь](concurrency-limit.md)                           |
 | `plugins/terminal`                                                | [Интерактивные терминалы](terminal.md) узла для компьютеров и телефонов                     |
+| `plugins/browser`                                                 | [Общая вкладка localhost](browser.md) в правой панели чата                                  |
 | `plugins/chats`, `plugins/chat-composer`, `plugins/chat-renderer` | Состояние, ввод и [лента чата](provider-ui.md)                                              |
 | `plugins/inline-vis`                                              | [Интерактивный HTML и предпросмотр документов](inline-vis.md) в ответах агента              |
 | `plugins/providers`, `plugins/voice`                              | [Адаптеры](provider-engine.md), [запросы](provider-runtime.md) и [диктовка](voice-input.md) |

@@ -184,6 +184,19 @@
         "Enter part of a title or select a project. Open a chat to pick up where you left off."
       ]
     },
+    "browser": {
+      "overview": "The page runs in an isolated browser on your computer. Paired devices share control of one tab.",
+      "features": [
+        "Tap, scroll, enter text and navigate history.",
+        "Switch between phone and desktop widths without reloading."
+      ],
+      "steps": [
+        "Install Chrome or Chromium on the computer and start your local site.",
+        "Select the globe in the chat header. Choose a computer in the right panel and enter a port or address.",
+        "On your phone, open Browser and select the same computer. Tap a field on the page and use the keyboard button to enter text.",
+        "Collapse the panel to leave the page open. The X closes the tab on all devices."
+      ]
+    },
     "terminal": {
       "overview": "The shell runs on the computer you choose. Open the same session on your phone to check output or continue your work. Turning off the plugin hides the panel on all devices. Running commands continue in the background.",
       "features": [
@@ -392,6 +405,7 @@
     }
   },
   "slots": {
+    "browser": "Right of the chat",
     "slot-catalog": "Map on the toolbar",
     "slot-overlay": "Frame on the toolbar",
     "provider-limits": "Chat sidebar footer",

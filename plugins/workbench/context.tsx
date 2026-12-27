@@ -12,6 +12,8 @@ export interface Navigation {
   newChat?(nodeId?: string, projectId?: string): void;
   destination?: { nodeId?: string; projectId?: string };
   forget?(items: Selection[]): void;
+  rightPanel?: string;
+  showPanel?(id?: string): void;
   openSidebar(): void;
 }
 

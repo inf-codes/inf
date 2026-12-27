@@ -64,6 +64,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
             !matches!(
                 id.as_str(),
                 "ask-user-question"
+                    | "browser"
                     | "chat-list"
                     | "concurrency-limit"
                     | "inline-vis"
@@ -319,6 +320,10 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "memory.forget",
         "memory.history",
         "memory.list",
+        "browser.open",
+        "browser.input",
+        "browser.frame",
+        "browser.close",
         "terminal.open",
         "terminal.write",
         "terminal.read",

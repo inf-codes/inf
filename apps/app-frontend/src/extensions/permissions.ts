@@ -73,6 +73,7 @@ export async function handleRequest(
     plugin === "inline-vis" ||
     plugin === "projects" ||
     plugin === "memory" ||
+    plugin === "browser" ||
     plugin === "terminal" ||
     (plugin === "chats" &&
       !["list", "create", "rename", "messages", "send"].includes(method)) ||

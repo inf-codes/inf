@@ -257,6 +257,7 @@ test("secret fields stay with one node and request, redact by default and clear 
     await chat("Проект");
     await key.fill("fixture-entry-private");
     await button("Плагины").click();
+    await page.getByRole("searchbox").fill("secrets");
     const toggle = page.getByRole("switch", { name: "Секреты", exact: true });
     await toggle.waitFor();
     expect(await toggle.getAttribute("aria-checked")).toBe("true");
@@ -267,6 +268,7 @@ test("secret fields stay with one node and request, redact by default and clear 
     await button("Назад").click();
     expect(await form.count()).toBe(0);
     await button("Плагины").click();
+    await page.getByRole("searchbox").fill("secrets");
     await toggle.click();
     await page
       .getByRole("switch", { name: "Секреты", checked: true })

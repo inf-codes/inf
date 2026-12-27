@@ -12,6 +12,7 @@ import {
   Download,
   FolderOpen,
   Gauge,
+  Globe,
   LoaderCircle,
   LockKeyhole,
   MapPinned,
@@ -34,6 +35,7 @@ import { actions, isBuiltin, type Operation, type Result } from "./catalog";
 
 const icons = new Map([
   ["ask-user-question", MessageCircleQuestionMark],
+  ["browser", Globe],
   ["chat-composer", Send],
   ["chat-list", PanelLeft],
   ["chat-renderer", ScrollText],

@@ -101,6 +101,28 @@
       }
     },
     {
+      "id": "browser",
+      "source": "builtin:browser",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "workbench.right",
+      "methods": ["open", "frame", "input", "close"],
+      "calls": [],
+      "title": "Браузер",
+      "description": "Откройте localhost на компьютере и управляйте той же страницей с телефона.",
+      "category": "Инструменты",
+      "tags": ["браузер", "localhost", "предпросмотр"],
+      "locales": {
+        "en": {
+          "title": "Browser",
+          "description": "Open localhost on a computer and control the same page from your phone.",
+          "category": "Tools",
+          "tags": ["browser", "localhost", "preview"]
+        }
+      }
+    },
+    {
       "id": "terminal",
       "source": "builtin:terminal",
       "version": "1.0.0",

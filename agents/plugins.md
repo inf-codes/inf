@@ -28,7 +28,7 @@
 ## Реализация
 
 - `packages/app/runtime` подключает из `plugins/` серверные модули
-  `node`, `projects`, `chats`, `inline-vis`, `memory`, `providers`, `secrets`, `terminal`, `voice`, `plugins`
+  `node`, `projects`, `chats`, `inline-vis`, `memory`, `providers`, `secrets`, `terminal`, [`browser`](browser.md), `voice`, `plugins`
   и [`concurrency-limit`](concurrency-limit.md). Десктоп
   регистрирует `window`. Клиент также поставляет `workbench`, `settings`,
   `devices`, `chat-composer`, `chat-renderer` и `chat-list`.
@@ -157,7 +157,7 @@ iframe в пределах прямоугольника, который выде
 
 При каждом вызове хост проверяет текущий статус, SHA-256 версии, целевой узел
 и разрешения `methods`/`calls`. У внешних плагинов нет доступа к `plugins.*`,
-`terminal.*`, `projects.*`, `voice.*`, `inline-vis.*`, `memory.*`, `concurrency-limit.*`,
+`browser.*`, `terminal.*`, `projects.*`, `voice.*`, `inline-vis.*`, `memory.*`, `concurrency-limit.*`,
 `node.view` и управлению агентами.
 Нужен только `providers.list` для просмотра
 доступных провайдеров. Согласуйте изменения проверки в Rust и TypeScript.

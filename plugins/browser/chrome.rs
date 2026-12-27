@@ -1,0 +1,429 @@
+use super::{Command, Event, Request, key_code, local_url};
+use crate::{plugins, storage};
+use anyhow::{Context, Result, bail, ensure};
+use futures_util::{SinkExt, StreamExt};
+use inf_codes_sync::{ActionError, Host};
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::{Child, Stdio},
+    sync::mpsc,
+    time::Duration,
+};
+use tokio::{
+    net::TcpStream,
+    sync::mpsc::Receiver,
+    time::{sleep, timeout},
+};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
+use url::Url;
+
+fn executable() -> Option<PathBuf> {
+    let custom = env::var_os("INF_CODES_CHROME").map(PathBuf::from);
+    let mut paths: Vec<_> = custom.into_iter().filter(|p| p.is_absolute()).collect();
+    #[cfg(target_os = "macos")]
+    for name in ["Google Chrome", "Chromium", "Microsoft Edge"] {
+        paths.push(format!("/Applications/{name}.app/Contents/MacOS/{name}").into());
+    }
+    #[cfg(windows)]
+    for base in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+        if let Some(dir) = env::var_os(base) {
+            for file in [
+                r"Google\Chrome\Application\chrome.exe",
+                r"Microsoft\Edge\Application\msedge.exe",
+            ] {
+                paths.push(PathBuf::from(&dir).join(file));
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    for path in [
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/snap/bin/chromium",
+    ] {
+        paths.push(path.into());
+    }
+    paths.into_iter().find(|p| p.is_file())
+}
+
+struct Profile {
+    dir: PathBuf,
+    child: Option<Child>,
+}
+
+impl Drop for Profile {
+    fn drop(&mut self) {
+        if let Some(child) = self.child.as_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        let _ = storage::move_to_trash(&self.dir);
+    }
+}
+
+struct Tab {
+    _profile: Profile,
+    socket: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    session: Option<String>,
+    sequence: u64,
+    narrow: bool,
+    blocked: bool,
+    port: u16,
+}
+
+impl Tab {
+    async fn launch(executable: PathBuf, url: String, narrow: bool) -> Result<Self> {
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(fs::Permissions::from_mode(0o700));
+        }
+        let mut profile = Profile {
+            dir: builder
+                .prefix("inf-browser-")
+                .disable_cleanup(true)
+                .tempdir()?
+                .keep(),
+            child: None,
+        };
+        let mut data = std::ffi::OsString::from("--user-data-dir=");
+        data.push(&profile.dir);
+        profile.child = Some(
+            std::process::Command::new(executable)
+                .arg(data)
+                .args([
+                    "--headless",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--disable-background-networking",
+                    "--disable-extensions",
+                    "--disable-sync",
+                    "--remote-debugging-address=127.0.0.1",
+                    "--remote-debugging-port=0",
+                    "about:blank",
+                ])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()?,
+        );
+        let path = profile.dir.join("DevToolsActivePort");
+        let (port, socket) = loop {
+            ensure!(profile.child.as_mut().unwrap().try_wait()?.is_none());
+            if let Ok(file) = fs::read_to_string(&path)
+                && let Some((port, endpoint)) = file.split_once('\n')
+                && let Ok(port) = port.trim().parse::<u16>()
+                && endpoint.starts_with("/devtools/browser/")
+            {
+                let (socket, _) =
+                    connect_async(format!("ws://127.0.0.1:{port}{}", endpoint.trim())).await?;
+                break (port, socket);
+            }
+            sleep(Duration::from_millis(40)).await;
+        };
+        let mut tab = Self {
+            _profile: profile,
+            socket,
+            session: None,
+            sequence: 0,
+            narrow,
+            blocked: false,
+            port,
+        };
+        let context = tab
+            .call(
+                "Target.createBrowserContext",
+                json!({"disposeOnDetach": true}),
+            )
+            .await?;
+        let context = &context["browserContextId"];
+        tab.call(
+            "Browser.setDownloadBehavior",
+            json!({"behavior":"deny","browserContextId":context}),
+        )
+        .await?;
+        let target = tab
+            .call(
+                "Target.createTarget",
+                json!({"url":"about:blank","browserContextId":context}),
+            )
+            .await?;
+        let attached = tab
+            .call(
+                "Target.attachToTarget",
+                json!({"targetId":target["targetId"],"flatten":true}),
+            )
+            .await?;
+        tab.session = Some(
+            attached["sessionId"]
+                .as_str()
+                .context("missing tab")?
+                .into(),
+        );
+        tab.call("Page.enable", json!({})).await?;
+        tab.call(
+            "Fetch.enable",
+            json!({"patterns":[{"resourceType":"Document"}]}),
+        )
+        .await?;
+        tab.viewport(narrow).await?;
+        // Wait for the navigation to commit before accepting the first capture.
+        tab.call("Page.navigate", json!({"url":url})).await?;
+        Ok(tab)
+    }
+
+    async fn send(&mut self, method: &str, params: Value) -> Result<u64> {
+        self.sequence += 1;
+        let mut message = json!({"id":self.sequence, "method":method, "params":params});
+        if let Some(session) = &self.session {
+            message["sessionId"] = json!(session);
+        }
+        self.socket.send(Message::text(message.to_string())).await?;
+        Ok(self.sequence)
+    }
+
+    // Continue intercepting document requests even when neither client is viewing the tab.
+    async fn receive(&mut self) -> Result<Value> {
+        let message = self.socket.next().await.context("browser closed")??;
+        if !message.is_text() {
+            return Ok(Value::Null);
+        }
+        let packet: Value = serde_json::from_slice(&message.into_data())?;
+        let params = &packet["params"];
+        match packet["method"].as_str() {
+            Some("Fetch.requestPaused") => {
+                let id = &params["requestId"];
+                let url = params["request"]["url"].as_str().unwrap_or_default();
+                if local_url(url).is_some() && Url::parse(url)?.port() != Some(self.port) {
+                    self.send("Fetch.continueRequest", json!({"requestId":id}))
+                        .await?;
+                } else {
+                    self.blocked = true;
+                    self.send(
+                        "Fetch.failRequest",
+                        json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                    )
+                    .await?;
+                }
+            }
+            Some("Page.javascriptDialogOpening") => {
+                self.send("Page.handleJavaScriptDialog", json!({"accept":false}))
+                    .await?;
+            }
+            Some(
+                "Inspector.detached" | "Inspector.targetCrashed" | "Target.detachedFromTarget",
+            ) => bail!("tab closed"),
+            _ => {}
+        }
+        Ok(packet)
+    }
+
+    async fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        let id = self.send(method, params).await?;
+        loop {
+            let mut packet = self.receive().await?;
+            if packet["id"] == id {
+                ensure!(packet.get("error").is_none(), "Chrome rejected {method}");
+                return Ok(packet["result"].take());
+            }
+        }
+    }
+
+    fn size(&self) -> (u32, u32) {
+        if self.narrow { (390, 740) } else { (1280, 800) }
+    }
+
+    async fn viewport(&mut self, narrow: bool) -> Result<()> {
+        self.narrow = narrow;
+        let (width, height) = self.size();
+        self.call(
+            "Emulation.setDeviceMetricsOverride",
+            json!({
+                "width":width, "height":height, "deviceScaleFactor":1, "mobile":false
+            }),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn frame(&mut self, previous: Option<String>) -> Result<Value> {
+        let history = self.call("Page.getNavigationHistory", json!({})).await?;
+        let index = history["currentIndex"].as_u64().unwrap_or_default() as usize;
+        let entries = history["entries"].as_array().context("missing history")?;
+        let url = entries
+            .get(index)
+            .and_then(|v| v["url"].as_str())
+            .unwrap_or_default();
+        let local = local_url(url);
+        if local.is_none() && url != "about:blank" {
+            return Ok(json!({"blocked":true}));
+        }
+        for quality in [78, 42, 15] {
+            let mut frame = self
+                .call(
+                    "Page.captureScreenshot",
+                    json!({"format":"jpeg","quality":quality,"optimizeForSpeed":true}),
+                )
+                .await?;
+            let data = frame["data"].as_str().context("missing image")?;
+            if data.len() > 900_000 {
+                continue;
+            }
+            let digest = hex::encode(ring::digest::digest(&ring::digest::SHA256, data.as_bytes()));
+            let unchanged = previous.as_ref() == Some(&digest);
+            let image = if unchanged {
+                Value::Null
+            } else {
+                frame["data"].take()
+            };
+            return Ok(json!({
+                "url": local.unwrap_or_default(),
+                "narrow": self.narrow,
+                "back": index > 0 && local_entry(&entries[index - 1]),
+                "forward": entries.get(index + 1).is_some_and(local_entry),
+                "blocked": self.blocked,
+                "digest": digest,
+                "image": image,
+            }));
+        }
+        bail!("oversized frame")
+    }
+
+    async fn input(&mut self, event: Event) -> Result<Value> {
+        let (w, h) = self.size();
+        let coords = |x: f64, y: f64| {
+            (
+                (x * w as f64).min((w - 1) as f64),
+                (y * h as f64).min((h - 1) as f64),
+            )
+        };
+        self.blocked = false;
+        match event {
+            Event::Viewport { narrow } => self.viewport(narrow).await?,
+            Event::Navigate { url } => {
+                self.call(
+                    "Page.navigate",
+                    json!({"url":local_url(&url).context("invalid address")?}),
+                )
+                .await?;
+            }
+            Event::Reload => {
+                self.send("Page.reload", json!({})).await?;
+            }
+            Event::Back | Event::Forward => {
+                let history = self.call("Page.getNavigationHistory", json!({})).await?;
+                let index = history["currentIndex"].as_i64().unwrap_or_default()
+                    + if matches!(event, Event::Back) { -1 } else { 1 };
+                let entry = &history["entries"][index as usize];
+                if local_entry(entry) {
+                    self.send(
+                        "Page.navigateToHistoryEntry",
+                        json!({"entryId":entry["id"]}),
+                    )
+                    .await?;
+                }
+            }
+            Event::Click { x, y } => {
+                let (x, y) = coords(x, y);
+                self.call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type":"mouseMoved","x":x,"y":y}),
+                )
+                .await?;
+                for kind in ["mousePressed", "mouseReleased"] {
+                    self.call(
+                        "Input.dispatchMouseEvent",
+                        json!({"type":kind,"x":x,"y":y,"button":"left","clickCount":1}),
+                    )
+                    .await?;
+                }
+            }
+            Event::Scroll { x, y, dx, dy } => {
+                let (x, y) = coords(x, y);
+                self.call(
+                    "Input.dispatchMouseEvent",
+                    json!({"type":"mouseWheel","x":x,"y":y,"deltaX":dx,"deltaY":dy}),
+                )
+                .await?;
+            }
+            Event::Text { text } => {
+                self.call("Input.insertText", json!({"text":text})).await?;
+            }
+            Event::Key { key } => {
+                for kind in ["keyDown", "keyUp"] {
+                    let text = match (kind, key.as_str()) {
+                        ("keyDown", "Enter") => "\r",
+                        ("keyDown", " ") => " ",
+                        _ => "",
+                    };
+                    self.call("Input.dispatchKeyEvent", json!({"type":kind,"key":key,"windowsVirtualKeyCode":key_code(&key),"text":text})).await?;
+                }
+            }
+        }
+        Ok(json!(true))
+    }
+}
+
+fn local_entry(value: &Value) -> bool {
+    value["url"].as_str().and_then(local_url).is_some()
+}
+
+pub(super) async fn run(
+    host: &Host,
+    version: (u64, String),
+    url: String,
+    narrow: bool,
+    ready: mpsc::Sender<Result<(), ActionError>>,
+    mut requests: Receiver<Request>,
+) -> Result<()> {
+    let Some(executable) = executable() else {
+        let _ = ready.send(Err(ActionError::Unavailable));
+        return Ok(());
+    };
+    let mut changes = host.subscribe();
+    let mut tab = timeout(
+        Duration::from_secs(12),
+        Tab::launch(executable, url, narrow),
+    )
+    .await??;
+    ready.send(Ok(()))?;
+    loop {
+        if plugins::enabled(host, "browser").as_ref() != Ok(&version) || requests.is_closed() {
+            break;
+        }
+        tokio::select! {
+            _ = changes.changed() => continue,
+            packet = tab.receive() => { packet?; }
+            request = requests.recv() => {
+                let Some(request) = request else { break };
+                if requests.is_closed() || plugins::enabled(host, "browser").as_ref() != Ok(&version) {
+                    break;
+                }
+                let outcome = timeout(Duration::from_secs(5), async {
+                    match request.command {
+                        // Chrome briefly detaches the old render process during navigation.
+                        // Only the read is safe to retry.
+                        Command::Frame(previous) => match tab.frame(previous.clone()).await {
+                            Ok(frame) => Ok(frame),
+                            Err(_) => {
+                                sleep(Duration::from_millis(80)).await;
+                                tab.frame(previous).await
+                            }
+                        },
+                        Command::Input(event) => tab.input(event).await,
+                    }
+                }).await;
+                let _ = request.reply.send(match outcome {
+                    Ok(result) => result.map_err(|_| ActionError::Failed),
+                    Err(_) => Err(ActionError::OutcomeUnknown),
+                });
+            }
+        }
+    }
+    Ok(())
+}

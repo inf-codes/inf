@@ -30,6 +30,23 @@ pub fn private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub fn move_to_trash(path: &Path) -> Result<()> {
+    ensure!(path.is_absolute() && !path.symlink_metadata()?.is_symlink());
+    #[cfg(target_os = "macos")]
+    ensure!(
+        std::process::Command::new("/usr/bin/trash")
+            .arg(path)
+            .output()?
+            .status
+            .success()
+    );
+    #[cfg(any(windows, target_os = "linux"))]
+    trash::delete(path)?;
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    anyhow::bail!("no system trash");
+    Ok(())
+}
+
 pub struct Store {
     connection: Mutex<Connection>,
     _lease: Option<fs::File>,
