@@ -194,6 +194,7 @@ function Editor({ state, dispatch }: PluginContext) {
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
   const key = draftKey(selected);
   const draft = drafts[key] ?? blankDraft;
+  const [recording, setRecording] = useState(false);
   const [delivery, setDelivery] = useState<Delivery>();
   const bind = useCallback((current: Delivery) => {
     setDelivery(current);
@@ -212,7 +213,25 @@ function Editor({ state, dispatch }: PluginContext) {
     setDrafts((all) => ({ ...all, [key]: value }));
   }
 
+  const insert = useCallback(
+    (spoken: string) => {
+      const phrase = spoken.trim();
+      if (!phrase || active.current !== key) return;
+      if (key === "new" && nodeId) setTarget(nodeId);
+      setDrafts((all) => {
+        const current = all[key] ?? blankDraft;
+        if (current.status !== "idle" && current.status !== "failed")
+          return all;
+        const separator = !current.text || /\s$/.test(current.text) ? "" : " ";
+        const text = current.text + separator + phrase;
+        return { ...all, [key]: { text, status: "idle" } };
+      });
+    },
+    [key, nodeId],
+  );
+
   async function send() {
+    if (recording) return;
     if (!canSend(draft, online) || (delivery && delivery.mode !== "send"))
       return;
     const pending: Draft = { ...draft, status: "sending" };
@@ -247,6 +266,8 @@ function Editor({ state, dispatch }: PluginContext) {
           draft.status === "sending" ||
           draft.status === "unknownCreate" ||
           draft.status === "unknownSend",
+        insert,
+        voiceBusy: setRecording,
         bind,
       }}
     >
@@ -269,6 +290,7 @@ function Editor({ state, dispatch }: PluginContext) {
         nodeId={nodeId}
         nodes={nodes}
         online={online}
+        recording={recording}
         mode={delivery?.mode}
         draft={draft}
         update={update}

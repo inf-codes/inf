@@ -37,6 +37,8 @@ interface ComposerScope {
   id?: string;
   online: boolean;
   locked: boolean;
+  insert: (text: string) => void;
+  voiceBusy: (busy: boolean) => void;
   bind: (delivery: Delivery) => () => void;
 }
 

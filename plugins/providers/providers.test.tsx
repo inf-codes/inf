@@ -44,6 +44,7 @@ const local = {
   id: "codex",
   kind: "codex" as const,
   name: "Codex",
+  bridge: true,
   available: true,
   enabled: true,
 };
@@ -51,6 +52,7 @@ const remote = {
   id: "acp-agent",
   kind: "acp" as const,
   name: "Remote ACP",
+  bridge: false,
   available: true,
   enabled: true,
 };
@@ -256,6 +258,8 @@ test("rendering settings, the composer and approvals does not dispatch actions",
         online: true,
         locked: false,
         bind: () => () => {},
+        insert: () => {},
+        voiceBusy: () => {},
       }}
     >
       <ProviderSettings state={state} dispatch={dispatch} />
@@ -286,6 +290,8 @@ test("persisted replies replace streaming content and stale approvals cannot be 
         online: true,
         locked: false,
         bind: () => () => {},
+        insert: () => {},
+        voiceBusy: () => {},
       }}
     >
       <LastReply value="turn-1">

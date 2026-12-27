@@ -217,6 +217,7 @@ export const History = memo(function History({
 
 interface ComposerProps {
   mode?: Delivery["mode"];
+  recording?: boolean;
   draft: Draft;
   update: (draft: Draft) => void;
   nodeId: string;
@@ -228,6 +229,7 @@ interface ComposerProps {
 
 export function Composer({
   mode = "send",
+  recording = false,
   draft,
   update,
   nodeId,
@@ -243,7 +245,7 @@ export function Composer({
   const sending = status === "sending";
   const length = Array.from(text).length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
-  const allowed = mode === "send" && canSend(draft, online);
+  const allowed = !recording && mode === "send" && canSend(draft, online);
   const Connection = online ? Wifi : WifiOff;
 
   function change(text: string) {
@@ -323,7 +325,7 @@ export function Composer({
                 <NativeSelect
                   className="max-w-full [&>select]:cursor-pointer [&>select]:truncate [&>select]:border-transparent [&>select]:bg-transparent dark:[&>select]:bg-transparent [&>select]:pr-6 [&>select]:pl-7 [&>select]:text-[13px] [&>select]:hover:bg-accent/50 [&>svg]:right-1.5 [&>svg]:size-3.5"
                   aria-label={t("computer")}
-                  disabled={sending || !nodes.length || unknown}
+                  disabled={recording || sending || !nodes.length || unknown}
                   value={nodeId}
                   onChange={(event) => onTarget(event.target.value)}
                 >
@@ -341,25 +343,28 @@ export function Composer({
               </div>
             )}
             <PluginSlot name="composer" />
-            {mode === "busy" ? (
-              <PluginSlot name="submit" />
-            ) : (
-              <Button
-                type="submit"
-                form={formId}
-                aria-label={t(sending ? "sending" : "send")}
-                title={t(sending ? "sending" : "send")}
-                size="icon"
-                className="ml-auto size-9 rounded-md disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100 sm:size-8"
-                disabled={!allowed}
-              >
-                <ArrowUp
-                  className="size-[18px]"
-                  strokeWidth={2}
-                  aria-hidden="true"
-                />
-              </Button>
-            )}
+            <div className="ml-auto flex max-w-full items-center gap-1">
+              <PluginSlot name="voice" />
+              {mode === "busy" ? (
+                <PluginSlot name="submit" />
+              ) : (
+                <Button
+                  type="submit"
+                  form={formId}
+                  aria-label={t(sending ? "sending" : "send")}
+                  title={t(sending ? "sending" : "send")}
+                  size="icon"
+                  className="size-9 rounded-md disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100 sm:size-8"
+                  disabled={!allowed}
+                >
+                  <ArrowUp
+                    className="size-[18px]"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                </Button>
+              )}
+            </div>
           </div>
         </div>
         <div className="flex min-h-8 items-center gap-1.5 px-1.5 pt-1 text-xs text-muted-foreground">

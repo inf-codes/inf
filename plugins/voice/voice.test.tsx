@@ -1,0 +1,327 @@
+import { expect, mock, test } from "bun:test";
+import { i18n, registerTranslations } from "@inf.codes/i18n";
+import {
+  type Action,
+  type Json,
+  mergeState,
+  PluginHost,
+  PluginSlot,
+} from "@inf.codes/plugin-sdk";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ComposerContext } from "../chats/model";
+import { General } from "../settings/general";
+import voice from "./index";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import { type CaptureState, transcript, VoiceSession } from "./recording";
+import { createVoiceStore } from "./settings";
+
+registerTranslations("voice", { en, ru });
+
+test("voice is opt-in, lives in General, and renders neither microphone nor RPC on first launch", () => {
+  const dispatch = mock(async () => null);
+  const scope = {
+    online: true,
+    locked: false,
+    nodeId: "computer",
+    bind: () => () => {},
+    voiceBusy: mock(() => {}),
+    insert: mock(() => {}),
+  };
+  const chats = {
+    id: "chats",
+    Component: () => (
+      <ComposerContext value={scope}>
+        <PluginSlot name="voice" />
+      </ComposerContext>
+    ),
+  };
+  const html = renderToStaticMarkup(
+    <PluginHost
+      dispatch={dispatch}
+      state={mergeState({ local: null, nodes: {} })}
+      plugins={[{ id: "settings", Component: General }, chats, voice]}
+    />,
+  );
+  expect(voice.slot).toBe("chats.voice");
+  expect(html).toContain(i18n.t("title", { ns: "voice" }));
+  expect(html).toContain(i18n.t("off", { ns: "voice" }));
+  expect(html).not.toContain("lucide-mic");
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(scope.insert).not.toHaveBeenCalled();
+  expect(scope.voiceBusy).not.toHaveBeenCalled();
+});
+
+test("only an explicit local Codex preference enables voice, storage failures stay local", () => {
+  const values = new Map([["inf.codes.voice", "other"]]);
+  const browser = {
+    localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value);
+      },
+    },
+  };
+  const store = createVoiceStore(browser);
+  const changed = mock(() => {});
+  const unsubscribe = store.subscribe(changed);
+  expect(store.get()).toBe("off");
+  store.set("codex");
+  store.set("codex");
+  expect(changed).toHaveBeenCalledTimes(1);
+  expect(createVoiceStore(browser).get()).toBe("codex");
+  unsubscribe();
+  store.set("off");
+  expect(createVoiceStore(browser).get()).toBe("off");
+  expect(changed).toHaveBeenCalledTimes(1);
+  const restricted = createVoiceStore({
+    get localStorage(): Storage {
+      throw Error("none");
+    },
+  });
+  expect(restricted.get()).toBe("off");
+  restricted.set("codex");
+  expect(restricted.get()).toBe("codex");
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const result = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { resolve, result };
+}
+
+function capture(
+  options: {
+    mime?: string;
+    permission?: Promise<void>;
+    denied?: string;
+    stopError?: boolean;
+    response?: Promise<Json>;
+  } = {},
+) {
+  const states: CaptureState[] = [];
+  const track = { stop: mock(() => {}), onended: null as null | (() => void) };
+  const stream = { getTracks: () => [track] } as unknown as MediaStream;
+  const request = mock(async () => {
+    await options.permission;
+    if (options.denied) throw new DOMException("Test", options.denied);
+    return stream;
+  });
+  const reply = deferred<void>();
+  const dispatch = mock(
+    async (_node: string, _action: Action): Promise<Json> => {
+      reply.resolve();
+      return options.response ?? { text: "  test transcript  " };
+    },
+  );
+  const insert = mock((_text: string) => {});
+  let recorder: Recorder | undefined;
+  class Recorder {
+    static isTypeSupported(type: string) {
+      return type === (options.mime ?? "audio/webm;codecs=opus");
+    }
+    state = "inactive";
+    mimeType: string;
+    onerror: (() => void) | null = null;
+    onstop: (() => void) | null = null;
+    ondataavailable: ((event: { data: Blob }) => void) | null = null;
+    constructor(_stream: MediaStream, init: MediaRecorderOptions) {
+      this.mimeType = init.mimeType ?? "";
+      recorder = this;
+    }
+    start() {
+      this.state = "recording";
+    }
+    stop() {
+      if (options.stopError) throw Error("device lost");
+      this.state = "inactive";
+      queueMicrotask(() => this.onstop?.());
+    }
+    chunk(bytes: number) {
+      this.ondataavailable?.({
+        data: new Blob([new Uint8Array(bytes)], { type: this.mimeType }),
+      });
+    }
+  }
+  const session = new VoiceSession(
+    "laptop",
+    dispatch,
+    (next) => states.push(next),
+    insert,
+    {
+      navigator: { mediaDevices: { getUserMedia: request } },
+      MediaRecorder: Recorder as unknown as typeof MediaRecorder,
+    },
+  );
+  return {
+    session,
+    states,
+    insert,
+    request,
+    dispatch,
+    track,
+    submitted: reply.result,
+    recorder() {
+      if (!recorder) throw Error("Not started");
+      return recorder;
+    },
+  };
+}
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+test("explicit stop releases the microphone and transcribes exactly once on the selected node", async () => {
+  for (const [mime, mimeType] of [
+    ["audio/webm;codecs=opus", "audio/webm"],
+    ["audio/mp4", "audio/mp4"],
+    ["audio/ogg;codecs=opus", "audio/ogg"],
+  ]) {
+    const { session, states, insert, request, dispatch, track, recorder } =
+      capture({ mime });
+    expect(request).not.toHaveBeenCalled();
+    await session.start();
+    await session.start();
+    expect(request).toHaveBeenCalledTimes(1);
+    recorder().chunk(2);
+    recorder().chunk(2);
+    expect(dispatch).not.toHaveBeenCalled();
+    session.stop();
+    session.stop();
+    expect(track.stop).toHaveBeenCalledTimes(1);
+    await flush();
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith("laptop", {
+      plugin: "voice",
+      action: "transcribe",
+      payload: { audio: "AAAAAA==", mimeType },
+    });
+    expect(insert).toHaveBeenCalledWith("test transcript");
+    expect(states.map((state) => state.phase)).toEqual([
+      "requesting",
+      "recording",
+      "stopping",
+      "transcribing",
+      "idle",
+    ]);
+  }
+});
+
+test("cancelling while awaiting microphone permission or recording releases late tracks and sends nothing", async () => {
+  const permission = deferred<void>();
+  const pending = capture({ permission: permission.result });
+  const started = pending.session.start();
+  pending.session.cancel();
+  permission.resolve();
+  await started;
+  expect(pending.track.stop).toHaveBeenCalledTimes(1);
+  expect(pending.dispatch).not.toHaveBeenCalled();
+  for (const stopFirst of [true, false]) {
+    const input = capture();
+    await input.session.start();
+    input.recorder().chunk(5);
+    if (stopFirst) input.session.stop();
+    input.session.cancel();
+    await flush();
+    expect(input.track.stop).toHaveBeenCalledTimes(1);
+    expect(input.dispatch).not.toHaveBeenCalled();
+    expect(input.insert).not.toHaveBeenCalled();
+    expect(input.states.at(-1)).toEqual({ phase: "idle" });
+  }
+});
+
+test("a late transcript cannot enter another draft after cancellation", async () => {
+  const reply = deferred<Json>();
+  const input = capture({ response: reply.result });
+  await input.session.start();
+  input.recorder().chunk(10);
+  input.session.stop();
+  await input.submitted;
+  expect(input.states.at(-1)?.phase).toBe("transcribing");
+  input.session.cancel();
+  reply.resolve({ text: "late" });
+  await flush();
+  expect(input.insert).not.toHaveBeenCalled();
+  expect(input.states.at(-1)).toEqual({ phase: "idle" });
+  expect(input.dispatch).toHaveBeenCalledTimes(1);
+});
+
+test("reaching the size limit requires explicit transcription, oversized or empty audio never reaches IPC", async () => {
+  const ready = capture();
+  await ready.session.start();
+  ready.recorder().chunk(680_000);
+  await flush();
+  expect(ready.states.at(-1)).toEqual({ phase: "ready" });
+  expect(ready.track.stop).toHaveBeenCalledTimes(1);
+  expect(ready.dispatch).not.toHaveBeenCalled();
+  ready.session.stop();
+  await ready.submitted;
+  expect(ready.dispatch).toHaveBeenCalledTimes(1);
+  for (const size of [0, 680_001]) {
+    const bad = capture();
+    await bad.session.start();
+    bad.recorder().chunk(size);
+    bad.session.stop();
+    await flush();
+    expect(bad.states.at(-1)).toEqual({
+      phase: "error",
+      error: size ? "size" : "invalid_audio",
+    });
+    expect(bad.dispatch).not.toHaveBeenCalled();
+    expect(bad.track.stop).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("permission, unsupported devices and interrupted tracks fail without sending", async () => {
+  for (const [denied, error] of [
+    ["NotAllowedError", "permission"],
+    ["NotFoundError", "no_device"],
+    ["NotReadableError", "in_use"],
+  ] as const) {
+    const input = capture({ denied });
+    await input.session.start();
+    expect(input.states.at(-1)).toEqual({ phase: "error", error });
+    expect(input.dispatch).not.toHaveBeenCalled();
+  }
+  const old = capture({ mime: "audio/unsupported" });
+  await old.session.start();
+  expect(old.states.at(-1)).toEqual({ phase: "error", error: "unsupported" });
+  expect(old.request).not.toHaveBeenCalled();
+  for (const stopError of [false, true]) {
+    const lost = capture({ stopError });
+    await lost.session.start();
+    if (stopError) lost.session.stop();
+    else lost.track.onended?.();
+    expect(lost.states.at(-1)).toEqual({
+      phase: "error",
+      error: "interrupted",
+    });
+    expect(lost.track.stop).toHaveBeenCalledTimes(1);
+    expect(lost.dispatch).not.toHaveBeenCalled();
+  }
+});
+
+test("only a valid non-empty transcript can be inserted and both locales cover every server failure", () => {
+  expect(transcript({ text: "  " })).toEqual({ error: "invalid_audio" });
+  expect(transcript({ text: "ok", error: "auth_required" })).toEqual({
+    error: "auth_required",
+  });
+  expect(transcript({ error: "private backend data" })).toEqual({
+    error: "failed",
+  });
+  expect(transcript(null)).toEqual({ error: "failed" });
+  for (const error of [
+    "auth_required",
+    "unavailable",
+    "timeout",
+    "invalid_audio",
+    "failed",
+    "rate_limited",
+  ] as const) {
+    expect(transcript({ error })).toEqual({ error });
+    expect(en.errors).toHaveProperty(error);
+  }
+  expect(Object.keys(en.errors).sort()).toEqual(Object.keys(ru.errors).sort());
+  expect(Object.keys(en).sort()).toEqual(Object.keys(ru).sort());
+});

@@ -3,6 +3,7 @@ import {
   setLanguage,
   useTranslation,
 } from "@inf.codes/i18n";
+import { PluginSlot } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Label } from "@inf.codes/ui/components/label";
 import {
@@ -81,6 +82,7 @@ export function General() {
           })}
         </div>
       </fieldset>
+      <PluginSlot name="general" />
     </div>
   );
 }
