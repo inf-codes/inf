@@ -37,7 +37,16 @@ function rust(triple: string, env: Record<string, string>) {
   return join(target, triple, "release");
 }
 
-function apple(simulator: boolean) {
+function apple(simulator: boolean, archive: boolean) {
+  if (
+    archive &&
+    (dev ||
+      !process.env.INF_RELEASE_VERSION ||
+      !process.env.INF_IOS_BUILD_NUMBER)
+  )
+    throw Error(
+      "An archive requires a release version and TestFlight build number.",
+    );
   const intel = simulator && process.arch === "x64";
   const triple = !simulator
     ? "aarch64-apple-ios"
@@ -54,7 +63,7 @@ function apple(simulator: boolean) {
   const team = process.env.APPLE_DEVELOPMENT_TEAM;
   const signing = simulator
     ? "CODE_SIGN_IDENTITY=-"
-    : team
+    : team && !archive
       ? `DEVELOPMENT_TEAM=${team}`
       : "CODE_SIGNING_ALLOWED=NO";
   run([
@@ -71,12 +80,13 @@ function apple(simulator: boolean) {
     simulator ? "generic/platform=iOS Simulator" : "generic/platform=iOS",
     "-derivedDataPath",
     join(target, simulator ? "inf-ios-simulator" : "inf-ios"),
+    ...(archive ? ["-archivePath", join(target, "infcodes.xcarchive")] : []),
     "ONLY_ACTIVE_ARCH=NO",
     intel ? "ARCHS=x86_64" : "ARCHS=arm64",
     signing,
     "COMPILER_INDEX_STORE_ENABLE=NO",
     "-quiet",
-    "build",
+    archive ? "archive" : "build",
   ]);
 }
 
@@ -133,8 +143,8 @@ function android() {
 }
 
 const platform = process.argv[2];
-if (!["android", "ios", "simulator"].includes(platform))
-  throw Error("Expected android, ios or simulator.");
+if (!["android", "ios", "simulator", "archive"].includes(platform))
+  throw Error("Expected android, ios, simulator or archive.");
 // The root Turbo tasks build the WebView first. Direct calls also work.
 if (
   !process.env.TURBO_HASH ||
@@ -143,4 +153,4 @@ if (
   run(["bun", "run", "build:mobile"], resolve(app, "../app-frontend"));
 }
 if (platform === "android") android();
-else apple(platform === "simulator");
+else apple(platform === "simulator", platform === "archive");

@@ -84,25 +84,29 @@ async function build(version: string, bundle: string) {
   await $`bun run --cwd apps/app-desktop build --config ${path} --bundles ${bundle} -- --locked`;
 }
 
-// Only the four expected files from this run may enter the signing directory.
+// The APK is signed with its Android certificate before entering this directory.
+// It receives a detached signature too, but is never a Tauri update target.
+export function releaseFiles(version: string, files: string[]) {
+  return [
+    ...Object.entries(targets),
+    ["darwin-aarch64", "dmg"],
+    ["android", "apk"],
+  ].map(([target, suffix]) => {
+    const matches = files.filter((file) => file.endsWith(`.${suffix}`));
+    if (matches.length !== 1) throw Error(`Expected one .${suffix} package`);
+    return { source: matches[0], name: fileName(version, target, suffix) };
+  });
+}
+
 async function collect(version: string) {
   const files = Array.from(
     new Bun.Glob("**/*").scanSync({ cwd: "bundles", onlyFiles: true }),
   );
   await mkdir("release");
-  for (const [target, suffix] of [
-    ...Object.entries(targets),
-    ["darwin-aarch64", "dmg"],
-  ]) {
-    const matches = files.filter((file) => file.endsWith(`.${suffix}`));
-    if (matches.length !== 1) throw Error(`Expected one .${suffix} package`);
-    const src = join("bundles", matches[0]);
+  for (const { source, name } of releaseFiles(version, files)) {
+    const src = join("bundles", source);
     if (!Bun.file(src).size) throw Error(`Empty package: ${src}`);
-    await copyFile(
-      src,
-      join("release", fileName(version, target, suffix)),
-      constants.COPYFILE_EXCL,
-    );
+    await copyFile(src, join("release", name), constants.COPYFILE_EXCL);
   }
 }
 

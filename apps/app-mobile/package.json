@@ -8,6 +8,7 @@
     "init:ios": "expo prebuild --platform ios --no-install --no-clean --skip-dependency-update react,react-native",
     "init:android": "expo prebuild --platform android --no-install --no-clean --skip-dependency-update react,react-native",
     "build:ios": "bun scripts/build.ts ios",
+    "build:ios:archive": "bun scripts/build.ts archive",
     "build:ios:sim": "bun scripts/build.ts simulator",
     "build:android": "bun scripts/build.ts android",
     "dev:ios": "bun scripts/build.ts simulator --dev",

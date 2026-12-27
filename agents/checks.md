@@ -175,7 +175,7 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
   сборки CLI, документации и обоих вариантов общего интерфейса. После успешных
   проверок при push или ручном запуске на `main` идут сборки приложений.
   Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
-  14 дней для готовых пакетов. Только публикация [релиза desktop](updates.md)
+  14 дней для готовых пакетов. Только публикация [релиза приложений](updates.md)
   по стабильному тегу получает `contents: write`. У relay отдельный workflow.
 - Для desktop проверьте DMG, NSIS и DEB с нативным процессом провайдеров.
   В Windows проверьте целостность NSIS и извлеките адаптер через 7-Zip. В Linux
@@ -197,17 +197,27 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
   сегмента `LOAD` всех упакованных `.so` через `llvm-objdump -p`. Для Linux
   также собирается архив сервера, провайдера и relay.
 
-## Обновления desktop
+## Релиз приложений и обновления desktop
 
 ```sh
-bun test apps/app-desktop/release.test.ts
+bun test apps/app-desktop/release.test.ts apps/app-mobile/tests/release.test.ts
 cargo test --locked -p inf-codes-bridge --features desktop desktop::updates
 bun run build:frontend
 bun test ./apps/app-frontend/tests/updates.browser.ts
 bash -n apps/app-desktop/signing-keychain.sh
 bash -n apps/app-desktop/notarize.sh
+bash -n apps/app-mobile/scripts/sign-ios.sh
 actionlint .github/workflows/ci.yml
 ```
+
+Для проверки архива без загрузки задайте `INF_RELEASE_VERSION` и
+`INF_IOS_BUILD_NUMBER`, выполните `bun run --cwd apps/app-mobile build:ios:archive`.
+В `target/infcodes.xcarchive/Products/Applications/infcodes.app` сверьте
+версию, номер сборки, arm64, `verticalBarEdge` и содержимое `main.jsbundle`.
+Для тегов проверьте подпись Android и оба номера версии на раннере `android-sign`.
+После публикации проверьте скачивание всех четырёх установщиков без входа
+в GitHub. Для iOS отдельно проверьте обработку в App Store Connect, доступ
+внешней группе и установку по публичной ссылке TestFlight.
 
 Chrome открывает production-сборку с тестовым мостом Tauri. Сценарий
 проверяет обе локали, фоновую и ручную проверку, возврат сети, прогресс,

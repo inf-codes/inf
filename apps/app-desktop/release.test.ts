@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { assertNewer, manifest, releaseConfig, stableVersion } from "./release";
+import {
+  assertNewer,
+  manifest,
+  releaseConfig,
+  releaseFiles,
+  stableVersion,
+} from "./release";
 
 test("only stable Git tags with a strictly increasing version can be published", () => {
   expect(stableVersion("v0.1.10")).toBe("0.1.10");
@@ -48,6 +54,30 @@ const files = [
   "inf-codes-0.1.10-windows-x86_64.exe",
   "inf-codes-0.1.10-linux-x86_64.deb",
 ];
+
+test("the public release requires exactly one installer per platform and the update archive", () => {
+  const input = [
+    "mac/inf.codes.app.tar.gz",
+    "win/app.exe",
+    "deb/app.deb",
+    "mac/app.dmg",
+    "android/app.apk",
+  ];
+  expect(releaseFiles("0.1.10", input).map(({ name }) => name)).toEqual([
+    ...files,
+    "inf-codes-0.1.10-darwin-aarch64.dmg",
+    "inf-codes-0.1.10-android.apk",
+  ]);
+  for (const file of input) {
+    expect(() =>
+      releaseFiles(
+        "0.1.10",
+        input.filter((item) => item !== file),
+      ),
+    ).toThrow();
+    expect(() => releaseFiles("0.1.10", [...input, `copy/${file}`])).toThrow();
+  }
+});
 
 function comment(file: string, version: string) {
   return Buffer.from(
