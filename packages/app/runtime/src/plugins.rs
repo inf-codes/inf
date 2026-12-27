@@ -267,7 +267,7 @@ impl Plugins {
                 .bundle(&fetch.digest)
                 .map_err(|_| ActionError::Failed)?
                 .ok_or(ActionError::Unavailable)?;
-            serde_json::from_str(&content).map_err(|_| ActionError::Failed)
+            Ok(Value::String(content))
         })?;
         let plugins = self.clone();
         host.extensions(move |host, action| plugins.invoke(host, action))
@@ -413,7 +413,11 @@ impl Plugins {
                     )
                     .await
                     .map_err(|_| anyhow!("Bundle unavailable"))?;
-                serde_json::from_value(value)?
+                serde_json::from_str(
+                    value
+                        .as_str()
+                        .ok_or_else(|| anyhow!("Invalid bundle response"))?,
+                )?
             };
             let (actual, content) = bundle.validate()?;
             ensure!(

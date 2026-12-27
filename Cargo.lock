@@ -1842,8 +1842,10 @@ dependencies = [
 name = "inf-codes-bridge"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "inf-codes-sync",
  "serde_json",
+ "sha2",
  "tauri",
  "tokio",
 ]

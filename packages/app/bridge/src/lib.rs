@@ -1,4 +1,5 @@
 use inf_codes_sync::{Action, ActionError, Network, Outcome, View};
+use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use tauri::{
     Builder, State, Wry,
@@ -49,8 +50,30 @@ impl Bridge {
 
     async fn call(&self, target: &str, action: Action) -> Outcome {
         let network = self.network.borrow().clone().ok_or(ActionError::Offline)?;
+        if action.plugin == "plugins" && action.action == "bundle" {
+            let digest = action.payload["digest"]
+                .as_str()
+                .ok_or(ActionError::InvalidPayload)?
+                .to_owned();
+            let bundle = network.dispatch(target, action).await?;
+            return verified_app(&digest, bundle.as_str().ok_or(ActionError::Failed)?);
+        }
         network.dispatch(target, action).await
     }
+}
+
+// Keep server code out of the webview. Verify the exact bytes stored by the
+// publishing host before exposing the compiled frontend entry.
+fn verified_app(digest: &str, content: &str) -> Outcome {
+    if hex::encode(Sha256::digest(content.as_bytes())) != digest {
+        return Err(ActionError::Failed);
+    }
+    let mut bundle: serde_json::Value =
+        serde_json::from_str(content).map_err(|_| ActionError::Failed)?;
+    if !bundle["app"].is_string() {
+        return Err(ActionError::Unavailable);
+    }
+    Ok(bundle["app"].take())
 }
 
 impl Drop for Bridge {
@@ -104,6 +127,14 @@ mod tests {
     use serde_json::{Value, json};
     use std::time::Duration;
     use tokio::{sync::mpsc, time::timeout};
+
+    #[test]
+    fn the_webview_receives_only_the_verified_frontend_entry() {
+        let bundle = r#"{"app":"frontend", "server":"backend"}"#;
+        let digest = hex::encode(Sha256::digest(bundle.as_bytes()));
+        assert_eq!(verified_app(&digest, bundle), Ok(json!("frontend")));
+        assert_eq!(verified_app(&digest, "{}"), Err(ActionError::Failed));
+    }
 
     #[tokio::test]
     async fn a_single_subscription_crosses_pairing_and_carries_only_public_state() {

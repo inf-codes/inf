@@ -5,9 +5,9 @@ edition = "2024"
 publish = false
 
 [dependencies]
+hex.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
 inf-codes-sync.workspace = true
 tauri.workspace = true
 tokio.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
