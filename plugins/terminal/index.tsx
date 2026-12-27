@@ -461,6 +461,7 @@ function Terminal(context: PluginContext) {
 
 export default {
   id: "terminal",
+  optional: true,
   slot: "workbench.bottom",
   Component: Terminal,
 } satisfies Plugin;

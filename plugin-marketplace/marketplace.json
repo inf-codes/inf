@@ -59,7 +59,7 @@
       "source": "builtin:terminal",
       "version": "1.0.0",
       "api": 1,
-      "required": true,
+      "required": false,
       "slot": "workbench.bottom",
       "methods": ["list", "open", "read", "write", "resize", "rename", "close"],
       "calls": [],

@@ -162,7 +162,7 @@
       ]
     },
     "terminal": {
-      "overview": "The shell runs on the computer you choose. Open the same session on your phone to check output or continue your work. Commands keep running when you switch chats or collapse the panel.",
+      "overview": "The shell runs on the computer you choose. Open the same session on your phone to check output or continue your work. Turning off the plugin hides the panel on all devices. Running commands continue in the background.",
       "features": [
         "Multiple tabs on each computer and search by session name.",
         "A choice of your home directory or a project folder for each new shell.",

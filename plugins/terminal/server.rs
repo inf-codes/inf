@@ -7,7 +7,7 @@ mod process;
 #[path = "tests.rs"]
 mod tests;
 
-use crate::{projects, storage::Store};
+use crate::{plugins, projects, storage::Store};
 use anyhow::{Result, anyhow};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
 use inf_codes_sync::{ActionError, Host, Outcome};
@@ -279,7 +279,8 @@ fn install_with(
     host.publish("terminal", json!({"revision":0,"count":0}))
         .map_err(|_| anyhow!("Invalid terminal metadata"))?;
     let owner = registry.clone();
-    host.register_query("terminal", "list", move |_, data| {
+    host.register_query("terminal", "list", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         owner.list(if data.is_null() {
             List::default()
         } else {
@@ -287,7 +288,8 @@ fn install_with(
         })
     })?;
     let owner = registry.clone();
-    host.register("terminal", "open", move |_, data| {
+    host.register("terminal", "open", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         owner.open(
             &store,
             if data.is_null() {
@@ -298,9 +300,18 @@ fn install_with(
         )
     })?;
     let owner = registry.clone();
-    host.register_query("terminal", "read", move |_, data| owner.read(parse(data)?))?;
+    host.register_query("terminal", "read", move |host, data| {
+        let installation = plugins::enabled(host, "terminal")?;
+        let frame = owner.read(parse(data)?)?;
+        // A long poll may span a disable and even a subsequent re-enable.
+        if plugins::enabled(host, "terminal")? != installation {
+            return Err(ActionError::Unavailable);
+        }
+        Ok(frame)
+    })?;
     let owner = registry.clone();
-    host.register("terminal", "write", move |_, data| {
+    host.register("terminal", "write", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         let request: Write = parse(data)?;
         let bytes = match (request.text, request.data) {
             (Some(text), None) => text.into_bytes(),
@@ -315,7 +326,8 @@ fn install_with(
         owner.input(&request.id, Input::Data(bytes))
     })?;
     let owner = registry.clone();
-    host.register("terminal", "resize", move |_, data| {
+    host.register("terminal", "resize", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         let request: Resize = parse(data)?;
         owner.input(
             &request.id,
@@ -323,10 +335,12 @@ fn install_with(
         )
     })?;
     let owner = registry.clone();
-    host.register("terminal", "rename", move |_, data| {
+    host.register("terminal", "rename", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         owner.rename(parse(data)?)
     })?;
-    host.register("terminal", "close", move |_, data| {
+    host.register("terminal", "close", move |host, data| {
+        plugins::enabled(host, "terminal")?;
         registry.close(parse(data)?)
     })?;
     Ok(())

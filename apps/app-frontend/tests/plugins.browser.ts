@@ -22,6 +22,7 @@ async function openCatalog(page: Page) {
   await page.addInitScript(() => {
     const status: Record<string, string> = {
       "chat-list": "enabled",
+      terminal: "enabled",
       demo: "available",
     };
     const writes: string[] = [];
@@ -69,7 +70,14 @@ async function openCatalog(page: Page) {
           nodes: {
             mac: {
               online,
-              snapshot: { revision, plugins: { chats: [], plugins: entries } },
+              snapshot: {
+                revision,
+                plugins: {
+                  chats: [],
+                  plugins: entries,
+                  terminal: { revision: 0, count: 0 },
+                },
+              },
             },
           },
         },
@@ -106,6 +114,34 @@ async function openCatalog(page: Page) {
   await page.getByRole("button", { name: "Плагины", exact: true }).tap();
   await page.getByRole("searchbox").waitFor();
 }
+
+test("the terminal switch removes and restores the panel below the draft", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ hasTouch: true });
+    page.setDefaultTimeout(4000);
+    await openCatalog(page);
+    const panel = page.locator("[data-terminal]");
+    const draft = page.locator("[data-chat-composer] textarea");
+    const toggle = page.getByRole("switch", { name: "Терминал" });
+    for (const enabled of [false, true]) {
+      await page.getByRole("searchbox").fill("terminal");
+      expect(await toggle.isChecked()).toBe(!enabled);
+      await toggle.tap();
+      await page
+        .locator(`[role="switch"][aria-checked="${enabled}"]:visible`)
+        .waitFor();
+      await page.getByRole("button", { name: "Назад", exact: true }).tap();
+      await draft.waitFor();
+      expect(await draft.inputValue()).toBe("Keep my draft");
+      expect(await panel.count()).toBe(enabled ? 1 : 0);
+      if (!enabled)
+        await page.getByRole("button", { name: "Плагины", exact: true }).tap();
+    }
+  } finally {
+    await browser.close();
+  }
+}, 15000);
 
 test("the catalog and plugin tabs retain the draft, search and scroll across layouts", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

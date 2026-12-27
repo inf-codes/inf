@@ -45,6 +45,12 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
     for (id, plugin) in catalog.as_object().unwrap() {
         assert_eq!(plugin["status"], "enabled");
         assert_eq!(
+            server
+                .plugins
+                .add(&server.host, package(id, "module.exports={}", &[])),
+            Err(ActionError::InvalidPayload)
+        );
+        assert_eq!(
             plugin["required"],
             !matches!(
                 id.as_str(),
@@ -55,6 +61,7 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
                     | "memory"
                     | "provider-limits"
                     | "secrets"
+                    | "terminal"
             )
         );
     }
@@ -106,14 +113,13 @@ fn nested_ui_slots_are_scoped_to_one_owner() {
 }
 
 #[test]
-fn required_plugins_cannot_be_disabled_removed_or_overridden() {
+fn required_plugins_cannot_be_disabled_or_removed() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;
     let before = host.snapshot();
     for plugin in [
         "chats",
         "projects",
-        "terminal",
         "plugins",
         "node",
         "window",
@@ -129,12 +135,6 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
                 Err(ActionError::Protected)
             );
         }
-        assert_eq!(
-            server
-                .plugins
-                .add(host, package(plugin, "module.exports={}", &[])),
-            Err(ActionError::InvalidPayload)
-        );
     }
     assert_eq!(host.snapshot(), before);
     assert_eq!(

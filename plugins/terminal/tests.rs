@@ -36,7 +36,10 @@ fn host() -> Arc<Host> {
     let store = Arc::new(Store::memory().unwrap());
     let mut host = Host::default();
     projects::install(&mut host, store.clone()).unwrap();
-    install_with(&mut host, store, fixture).unwrap();
+    install_with(&mut host, store.clone(), fixture).unwrap();
+    plugins::Plugins::new(store, "desktop")
+        .register(&mut host)
+        .unwrap();
     Arc::new(host)
 }
 
@@ -115,6 +118,41 @@ fn rejects_commands_paths_bad_dimensions_and_oversize_input() {
         Err(ActionError::Unavailable)
     );
     assert_eq!(host.snapshot().plugins["terminal"]["count"], 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn disabling_blocks_every_method_and_preserves_live_sessions() {
+    let host = host();
+    let change = |method: &str| {
+        host.dispatch(Action {
+            plugin: "plugins".into(),
+            action: method.into(),
+            payload: json!({"id": "terminal"}),
+        })
+    };
+    let session = host.dispatch(action("open", Value::Null)).unwrap();
+    let id = &session["id"];
+    assert_eq!(change("disable").unwrap()["status"], "disabled");
+    assert_eq!(change("uninstall"), Err(ActionError::Protected));
+    for (method, payload) in [
+        ("list", Value::Null),
+        ("open", Value::Null),
+        ("read", json!({"id": id})),
+        ("write", json!({"id": id, "text": "echo hidden\r"})),
+        ("resize", json!({"id": id, "cols": 90, "rows": 30})),
+        ("rename", json!({"id": id, "title": "Changed"})),
+        ("close", json!({"id": id})),
+    ] {
+        assert_eq!(
+            host.dispatch(action(method, payload)),
+            Err(ActionError::Unavailable),
+            "{method}"
+        );
+    }
+    assert_eq!(change("enable").unwrap()["status"], "enabled");
+    let list = host.dispatch(action("list", Value::Null)).unwrap();
+    assert_eq!(list["items"], json!([session]));
+    host.dispatch(action("close", json!({"id": id}))).unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
