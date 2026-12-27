@@ -13,7 +13,7 @@ inf.codes — клиент для работы с несколькими маш�
 | `packages/i18n`                                                   | Выбор языка и регистрация переводов на i18next                                              |
 | `apps/relay`                                                      | WebSocket-сервер для соединения пар за NAT                                                  |
 | `plugins/devices`                                                 | [Привязка телефонов](sync.md), отзыв доступа, имена и иконки устройств                      |
-| `apps/web`                                                        | Лендинг inf.codes на Next.js с примерами интерфейса и ссылками на справку                    |
+| `apps/web`                                                        | Лендинг inf.codes на Next.js с примерами интерфейса и ссылками на справку                   |
 | `apps/docs`                                                       | Только пользовательская справка на Next.js и Fumadocs                                       |
 | `plugins/projects`                                                | [Рабочие папки, архив и удаление](projects.md) на узле чата                                 |
 | `plugins/concurrency-limit`                                       | [Общий лимит, лимиты компьютеров и очередь](concurrency-limit.md)                           |

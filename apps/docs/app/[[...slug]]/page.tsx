@@ -12,6 +12,8 @@ import { source } from "@/lib/source";
 
 type Props = PageProps<"/[[...slug]]">;
 
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return source
     .getPages()
