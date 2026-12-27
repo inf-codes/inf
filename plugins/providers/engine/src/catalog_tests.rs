@@ -1,0 +1,154 @@
+use super::*;
+use serde_json::json;
+
+fn local() -> ProviderConfig {
+    ProviderConfig {
+        id: "acp-custom".into(),
+        name: "Local".into(),
+        command: env::current_exe().unwrap(),
+        ..Default::default()
+    }
+}
+
+fn custom(providers: Vec<ProviderConfig>) -> Result<Engine> {
+    Engine::new(Config {
+        providers,
+        builtins: false,
+        ..Default::default()
+    })
+}
+
+#[test]
+fn catalog_priorities_and_camel_case() {
+    let mut engine = Engine::new(Config {
+        providers: vec![local()],
+        ..Default::default()
+    })
+    .unwrap();
+    let builtin = engine.list();
+    assert_eq!(builtin.len(), 9);
+    assert_eq!(builtin[0].id, "codex");
+    assert_eq!(builtin[1].id, "claude-code");
+    engine.agents =
+        Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/acp-agents.json"));
+    let entries = engine.list();
+    assert_eq!(entries.len(), builtin.len());
+    let custom = entries.iter().find(|p| p.id == "acp-custom").unwrap();
+    assert_eq!(
+        serde_json::to_value(custom).unwrap(),
+        json!({"id":"acp-custom","kind":"acp","name":"Local","available":true})
+    );
+    let override_entry = entries.iter().find(|p| p.id == "acp-opencode").unwrap();
+    assert_eq!(override_entry.name, "Registered OpenCode");
+    assert!(engine.launch("acp-custom").is_ok());
+    assert!(engine.launch("acp-unknown").is_err());
+}
+
+#[test]
+fn broken_catalog_cannot_launch_a_shadowed_builtin() {
+    let mut engine = Engine::new(Config {
+        providers: vec![local()],
+        ..Default::default()
+    })
+    .unwrap();
+    engine.agents = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
+    assert_eq!(
+        engine.list().into_iter().map(|p| p.id).collect::<Vec<_>>(),
+        ["codex", "claude-code", "acp-custom"]
+    );
+    assert!(engine.launch("acp-opencode").is_err());
+}
+
+#[test]
+fn rejects_ambiguous_or_invalid_local_settings() {
+    assert!(custom(vec![local(), local()]).is_err());
+    for id in [
+        "",
+        "-unsafe",
+        "NotLowercase",
+        "trailing ",
+        "nested/id",
+        "a.b",
+    ] {
+        assert!(
+            custom(vec![ProviderConfig {
+                id: id.into(),
+                ..local()
+            }])
+            .is_err()
+        );
+    }
+    for command in ["", "../bin/agent", "./agent", "tools/agent"] {
+        assert!(
+            custom(vec![ProviderConfig {
+                command: command.into(),
+                ..local()
+            }])
+            .is_err()
+        );
+    }
+    assert!(
+        Engine::new(Config {
+            cwd: Some("./relative".into()),
+            ..Default::default()
+        })
+        .is_err()
+    );
+    assert!(serde_json::from_value::<Config>(json!({"shell":true})).is_err());
+    assert!(
+        custom(vec![ProviderConfig {
+            env: [("INVALID=KEY".into(), "value".into())].into(),
+            ..local()
+        }])
+        .is_err()
+    );
+    assert!(
+        custom(vec![ProviderConfig {
+            args: vec!["bad\0flag".into()],
+            ..local()
+        }])
+        .is_err()
+    );
+}
+
+#[test]
+fn unsafe_turn_options_are_rejected_before_process_start() {
+    let engine = custom(vec![local()]).unwrap();
+    for field in ["model", "effort", "session", "tier"] {
+        for value in ["--other-option", "", " spaced", "line\nbreak", "bad\0input"] {
+            let mut turn = Turn {
+                provider: "acp-custom".into(),
+                prompt: "--safe prompt".into(),
+                ..Default::default()
+            };
+            let dst = match field {
+                "model" => &mut turn.model,
+                "effort" => &mut turn.effort,
+                "session" => &mut turn.session_id,
+                _ => &mut turn.service_tier,
+            };
+            *dst = Some(value.into());
+            let error = engine.start(turn).err().unwrap().to_string();
+            assert!(matches!(
+                error.as_str(),
+                "invalid provider option" | "unsupported service tier"
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn local_model_metadata_never_needs_a_process() {
+    let local = local();
+    let config:Config=serde_json::from_value(json!({
+        "builtins":false,
+        "providers":[{"id":"local","name":"Local catalog","kind":"codex","command":local.command,
+          "models":[{"id":"test","name":"Test","default":true,"efforts":["high"],"serviceTiers":["fast"]}]}]
+    })).unwrap();
+    let engine = Engine::new(config).unwrap();
+    let list = engine.models("local").await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].service_tiers, ["fast"]);
+    assert!(list[0].default);
+    assert!(engine.models("unknown").await.is_err());
+}

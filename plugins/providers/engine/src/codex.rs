@@ -1,0 +1,301 @@
+use crate::{
+    Event, Model, Turn,
+    process::{Client, items, result, setup, text, usage},
+};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+async fn rpc(client: &mut Client, method: &str, params: Value) -> Result<Value> {
+    let id = client.request(method, params).await?;
+    loop {
+        let message = client.read().await?;
+        if message.get("method").is_some() {
+            if let Some(req) = message.get("id") {
+                client.unsupported(req).await?;
+            }
+        } else if message["id"] == id {
+            if method == "thread/resume" && message.get("error").is_some() {
+                bail!("resume_unavailable");
+            }
+            return result(message);
+        }
+    }
+}
+
+async fn initialize(client: &mut Client) -> Result<()> {
+    rpc(client,"initialize",json!({
+        "clientInfo":{"name":"inf_codes","title":"inf.codes","version":env!("CARGO_PKG_VERSION")},
+        "capabilities":{}
+    })).await?;
+    client
+        .send(json!({"jsonrpc":"2.0","method":"initialized"}))
+        .await
+}
+
+fn model(row: &Value) -> Option<Model> {
+    if row["hidden"] == true {
+        return None;
+    }
+    let id = text(row, "model").or_else(|| text(row, "id"))?;
+    let efforts = items(&row["supportedReasoningEfforts"])
+        .iter()
+        .filter_map(|v| {
+            text(v, "reasoningEffort")
+                .or_else(|| v.as_str())
+                .map(String::from)
+        })
+        .collect();
+    let mut service_tiers = vec!["default".into()];
+    for tier in items(
+        row.get("serviceTiers")
+            .unwrap_or(&row["additionalSpeedTiers"]),
+    ) {
+        let tier = match text(tier, "id").or_else(|| tier.as_str()) {
+            Some("priority" | "fast") => "fast",
+            Some("ultrafast") => "ultrafast",
+            _ => continue,
+        };
+        if !service_tiers.iter().any(|name| name == tier) {
+            service_tiers.push(tier.into());
+        }
+    }
+    Some(Model {
+        id: id.into(),
+        name: text(row, "displayName").unwrap_or(id).into(),
+        efforts,
+        default: row["isDefault"] == true,
+        service_tiers,
+    })
+}
+
+pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
+    initialize(client).await?;
+    let mut rows = Vec::new();
+    let mut params = json!({"limit":100,"includeHidden":false});
+    let mut cursors = BTreeSet::new();
+    loop {
+        let answer = rpc(client, "model/list", params.clone()).await?;
+        rows.extend(items(&answer["data"]).iter().filter_map(model));
+        let Some(next) = text(&answer, "nextCursor") else {
+            break;
+        };
+        ensure!(
+            cursors.len() < 32 && cursors.insert(next.to_owned()),
+            "invalid model cursor"
+        );
+        params["cursor"] = json!(next);
+    }
+    Ok(rows)
+}
+
+async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
+    initialize(client).await?;
+    let mut params = json!({"cwd":client.cwd,"approvalPolicy":"on-request","sandbox":"read-only"});
+    if let Some(model) = &turn.model {
+        params["model"] = json!(model);
+    }
+    let method = if let Some(id) = &turn.session_id {
+        params["threadId"] = json!(id);
+        params["excludeTurns"] = json!(true);
+        "thread/resume"
+    } else {
+        "thread/start"
+    };
+    let session = rpc(client, method, params).await?;
+    let thread = text(&session["thread"], "id")
+        .context("missing Codex thread ID")?
+        .to_owned();
+    ensure!(
+        turn.session_id.as_ref().is_none_or(|old| old == &thread),
+        "session_mismatch"
+    );
+    client.session(&thread).await?;
+    let mut params =
+        json!({"threadId":thread,"input":[{"type":"text","text":turn.prompt,"text_elements":[]}]});
+    if let Some(model) = &turn.model {
+        params["model"] = json!(model);
+    }
+    if let Some(effort) = &turn.effort {
+        params["effort"] = json!(effort);
+    }
+    if let Some(tier) = &turn.service_tier {
+        params["serviceTier"] = if tier == "default" {
+            Value::Null
+        } else {
+            json!(tier)
+        };
+    }
+    let started = rpc(client, "turn/start", params).await?;
+    let turn = text(&started["turn"], "id")
+        .context("missing Codex turn ID")?
+        .to_owned();
+    Ok((thread, turn))
+}
+
+async fn approval(client: &mut Client, method: &str, id: &Value, p: &Value) -> Result<()> {
+    let response = match method {
+        "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+            let tool = if method.contains("commandExecution") {
+                "commandExecution"
+            } else {
+                "fileChange"
+            };
+            let mut description = ["command", "cwd", "grantRoot", "reason"]
+                .iter()
+                .filter_map(|k| text(p, k))
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !p["networkApprovalContext"].is_null() {
+                description.push('\n');
+                description.push_str(&p["networkApprovalContext"].to_string());
+            }
+            // grantRoot requests a persistent, session-wide write grant.
+            let allow = p["grantRoot"].is_null()
+                && (!p["availableDecisions"].is_array()
+                    || items(&p["availableDecisions"])
+                        .iter()
+                        .any(|d| d == "accept"))
+                && client.permission(tool, &description).await?;
+            json!({"decision":if allow{"accept"}else{"decline"}})
+        }
+        "item/permissions/requestApproval" => {
+            let requested = &p["permissions"];
+            let allow = requested.is_object()
+                && client
+                    .permission("permissions", &requested.to_string())
+                    .await?;
+            json!({"scope":"turn","permissions":if allow{requested.clone()}else{json!({})}})
+        }
+        "mcpServer/elicitation/request" => json!({"action":"decline","content":null,"_meta":null}),
+        "item/tool/requestUserInput" => json!({"answers":{}}),
+        _ => return client.unsupported(id).await,
+    };
+    client.respond(id, response).await
+}
+
+async fn item(
+    client: &Client,
+    method: &str,
+    item: &Value,
+    streamed: &mut BTreeSet<String>,
+) -> Result<()> {
+    let Some(kind) = text(item, "type") else {
+        return Ok(());
+    };
+    let id = text(item, "id").unwrap_or_default();
+    let completed = method == "item/completed";
+    match kind {
+        "agentMessage" => {
+            if completed
+                && !streamed.remove(id)
+                && let Some(delta) = text(item, "text")
+            {
+                client
+                    .emit(Event::Text {
+                        delta: delta.into(),
+                    })
+                    .await?;
+            }
+        }
+        "commandExecution"
+        | "fileChange"
+        | "mcpToolCall"
+        | "dynamicToolCall"
+        | "collabAgentToolCall"
+        | "webSearch"
+        | "imageView"
+        | "imageGeneration" => {
+            let status = text(item, "status").unwrap_or(if completed {
+                "completed"
+            } else {
+                "in_progress"
+            });
+            let name = text(item, "tool")
+                .or_else(|| text(item, "command"))
+                .unwrap_or(kind);
+            client
+                .emit(Event::Tool {
+                    id: id.into(),
+                    name: name.chars().take(240).collect(),
+                    status: status.into(),
+                })
+                .await?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
+    let (thread, active) = setup(begin(client, turn)).await?;
+    client.interrupt = Some(
+        json!({"jsonrpc":"2.0","id":client.id(),"method":"turn/interrupt","params":{"threadId":thread,"turnId":active}}),
+    );
+    let mut streamed = BTreeSet::new();
+    loop {
+        let message = client.read().await?;
+        let Some(method) = text(&message, "method") else {
+            continue;
+        };
+        let p = &message["params"];
+        if text(p, "threadId").is_some_and(|id| id != thread)
+            || text(p, "turnId").is_some_and(|id| id != active)
+        {
+            if let Some(id) = message.get("id") {
+                client.unsupported(id).await?;
+            }
+            continue;
+        }
+        if let Some(id) = message.get("id") {
+            approval(client, method, id, p).await?;
+            continue;
+        }
+        match method {
+            "item/agentMessage/delta" => {
+                if let Some(delta) = text(p, "delta") {
+                    streamed.insert(text(p, "itemId").unwrap_or_default().into());
+                    client
+                        .emit(Event::Text {
+                            delta: delta.into(),
+                        })
+                        .await?;
+                }
+            }
+            "item/reasoning/summaryTextDelta" => {
+                if let Some(delta) = text(p, "delta") {
+                    client
+                        .emit(Event::Thinking {
+                            delta: delta.into(),
+                        })
+                        .await?;
+                }
+            }
+            "item/started" | "item/completed" => {
+                item(client, method, &p["item"], &mut streamed).await?
+            }
+            "thread/tokenUsage/updated" => {
+                if let Some(tokens) = usage(&p["tokenUsage"]["last"], "inputTokens", "outputTokens")
+                {
+                    client.emit(tokens).await?;
+                }
+            }
+            "turn/completed" if p["turn"]["id"] == active => {
+                if p["turn"]["status"] == "completed" {
+                    return Ok(());
+                }
+                return Err(turn_error(&p["turn"]["error"]));
+            }
+            "error" if p["willRetry"] == false => return Err(turn_error(&p["error"])),
+            _ => {}
+        }
+    }
+}
+
+fn turn_error(error: &Value) -> anyhow::Error {
+    match text(error, "codexErrorInfo") {
+        Some("unauthorized") => anyhow::anyhow!("auth_required"),
+        Some("modelNotFound") => anyhow::anyhow!("invalid_model"),
+        _ => anyhow::anyhow!("Codex turn failed"),
+    }
+}
