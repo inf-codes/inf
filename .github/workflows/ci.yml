@@ -181,7 +181,7 @@ jobs:
       - *rust-cache
       - run: bun install --frozen-lockfile
       - run: bun run build:android
-      - name: Check the test signature, embedded interface and both relay libraries
+      - name: Check the APK signature, embedded interface and both relay libraries
         run: |
           set -euo pipefail
           apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
@@ -192,6 +192,25 @@ jobs:
             grep -Fx "lib/$abi/libinf_codes_mobile.so" "$RUNNER_TEMP/apk-files"
           done
           cp "$apk" inf-codes-android-test.apk
+      - name: Verify 16 KB ZIP and ELF alignment of the packaged Android libraries
+        run: |
+          set -euo pipefail
+          apk=inf-codes-android-test.apk
+          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
+          objdump="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          unzip -q "$apk" 'lib/*/*.so' -d "$RUNNER_TEMP/native"
+          for lib in "$RUNNER_TEMP"/native/lib/*/*.so; do
+            if ! "$objdump" -p "$lib" | awk '
+              $1 == "LOAD" {
+                seen = 1
+                if ($NF !~ /^2\*\*[0-9]+$/ || substr($NF, 4) + 0 < 14) bad = 1
+              }
+              END { exit (!seen || bad) }
+            '; then
+              echo "::error::$lib is missing 16 KB ELF segment alignment"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: inf-codes-android-test.apk
