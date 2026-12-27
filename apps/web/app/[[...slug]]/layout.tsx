@@ -2,7 +2,7 @@ import "@fontsource-variable/geist";
 import "@inf.codes/ui/mascot.css";
 import "../style.css";
 import type { Viewport } from "next";
-import { language } from "../language";
+import { pageInfo } from "../language";
 
 export const viewport: Viewport = {
   colorScheme: "dark",
@@ -14,7 +14,7 @@ export default async function Layout({
   params,
 }: LayoutProps<"/[[...slug]]">) {
   return (
-    <html lang={await language(params)}>
+    <html lang={(await pageInfo(params)).lang}>
       <body>{children}</body>
     </html>
   );

@@ -1,10 +1,13 @@
 import type { MetadataRoute } from "next";
-import { host, languages } from "./content";
+import { host } from "./content";
+import { pages } from "./language";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const urls = { ru: host + languages.ru, en: host + languages.en };
-  return Object.values(urls).map((url) => ({
-    url,
-    alternates: { languages: urls },
-  }));
+  return pages.flatMap((paths) => {
+    const urls = { ru: host + paths.ru, en: host + paths.en };
+    return Object.values(urls).map((url) => ({
+      url,
+      alternates: { languages: urls },
+    }));
+  });
 }

@@ -171,6 +171,40 @@ for (const lang of ["ru", "en"] as const) {
     }
   }, 35000);
 
+  test(`privacy in ${lang} opens without scripts and switches to the corresponding translation`, async () => {
+    const page = await browser.newPage({
+      javaScriptEnabled: false,
+      viewport: { width: 320, height: 720 },
+    });
+    try {
+      page.setDefaultTimeout(7500);
+      await page.goto(new URL(home, web).href);
+      const path = `${prefix}/privacy`;
+      await page.locator(`footer a[href="${path}"]`).click();
+      await page.waitForURL(new URL(path, web).href);
+      expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+      expect(await page.locator("article h1").textContent()).toBe(
+        lang === "en" ? "Privacy policy" : "Политика конфиденциальности",
+      );
+      expect(await page.locator("article").textContent()).toContain(
+        "TestFlight",
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(320);
+      expect(await page.locator("header .brand").getAttribute("href")).toBe(
+        home,
+      );
+      await page.locator("a[hreflang]").click();
+      await page.waitForURL(
+        new URL(lang === "en" ? "/privacy" : "/en/privacy", web).href,
+      );
+      expect(await page.locator("html").getAttribute("lang")).not.toBe(lang);
+    } finally {
+      await page.close();
+    }
+  }, 25000);
+
   test(`docs in ${lang} link back to the site and search opens a local article`, async () => {
     const page = await browser.newPage({ locale: lang });
     try {
@@ -216,6 +250,10 @@ for (const [base, origin] of [
     const paths = urls.map((url) => url.pathname);
     expect(paths).toContain("/");
     expect(paths).toContain("/en");
+    if (base === web) {
+      expect(paths).toContain("/privacy");
+      expect(paths).toContain("/en/privacy");
+    }
     if (base === docs) {
       for (const topic of [
         "agents",

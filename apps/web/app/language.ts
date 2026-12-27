@@ -1,11 +1,17 @@
 import { notFound } from "next/navigation";
-import type { Language } from "./content";
+import { languages } from "./content";
 
-export async function language(
-  params: Promise<{ slug?: string[] }>,
-): Promise<Language> {
+export const privacyPaths = { ru: "/privacy", en: "/en/privacy" } as const;
+export const pages = [languages, privacyPaths];
+
+export async function pageInfo(params: Promise<{ slug?: string[] }>) {
   const { slug = [] } = await params;
-  if (slug.length === 0) return "ru";
-  if (slug.length === 1 && slug[0] === "en") return "en";
+  const url = `/${slug.join("/")}`;
+  for (const paths of pages) {
+    for (const lang of ["ru", "en"] as const) {
+      if (paths[lang] === url)
+        return { lang, paths, policy: paths === privacyPaths, url };
+    }
+  }
   notFound();
 }
