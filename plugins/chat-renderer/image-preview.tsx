@@ -32,6 +32,10 @@ type Preview = {
   dimensions: string;
 };
 
+const barMargins =
+  "in-data-[vertical-bar=left]:ml-(--bar-inset) in-data-[vertical-bar=right]:mr-(--bar-inset)";
+const controlSize = "size-10 max-md:size-12 in-data-mobile-app:size-12";
+
 // Clipboard implementations commonly accept PNG only. Supply the promise
 // during the gesture so WebKit keeps user activation while encoding.
 async function asPng(image: HTMLImageElement) {
@@ -107,15 +111,17 @@ function Viewer({ src, name, dimensions }: Preview) {
 
   return (
     <>
-      <div className="flex min-w-0 items-center gap-1 px-2 py-1.5 sm:px-4">
-        <div className="min-w-0 flex-1 pl-1.5">
-          <DialogTitle dir="auto" className="truncate text-sm font-medium">
-            {name}
-          </DialogTitle>
-          <DialogDescription className="font-mono text-[11px] tabular-nums">
-            {dimensions || t("generated")}
-          </DialogDescription>
-        </div>
+      <div className={`min-w-0 self-center px-4 py-2 sm:px-5 ${barMargins}`}>
+        <DialogTitle dir="auto" className="truncate text-sm font-medium">
+          {name}
+        </DialogTitle>
+        <DialogDescription className="font-mono text-[11px] tabular-nums">
+          {dimensions || t("generated")}
+        </DialogDescription>
+      </div>
+      <div
+        className={`flex items-center justify-center gap-1 px-2 py-1.5 sm:px-4 max-md:row-start-3 max-md:gap-2 in-data-mobile-app:row-start-3 in-data-mobile-app:gap-2 sm:in-data-mobile-app:gap-4 in-data-[vertical-bar]:pb-3.5 ${barMargins}`}
+      >
         {link && (
           <a
             {...link}
@@ -123,7 +129,7 @@ function Viewer({ src, name, dimensions }: Preview) {
             className={buttonVariants({
               variant: "ghost",
               size: "icon",
-              className: "size-10",
+              className: controlSize,
             })}
             title={t("saveImage")}
             aria-label={t("saveImage")}
@@ -134,7 +140,7 @@ function Viewer({ src, name, dimensions }: Preview) {
         {canCopy && (
           <Button
             type="button"
-            className="size-10"
+            className={controlSize}
             variant="ghost"
             size="icon"
             title={t("copyImage")}
@@ -146,7 +152,7 @@ function Viewer({ src, name, dimensions }: Preview) {
         )}
         <Button
           type="button"
-          className="size-10"
+          className={controlSize}
           variant="ghost"
           size="icon"
           aria-label={scaleLabel}
@@ -158,14 +164,16 @@ function Viewer({ src, name, dimensions }: Preview) {
         <DialogClose
           aria-label={t("closeImage")}
           title={t("closeImage")}
-          render={<Button className="size-10" variant="ghost" size="icon" />}
+          render={
+            <Button className={controlSize} variant="ghost" size="icon" />
+          }
         >
           <X />
         </DialogClose>
       </div>
       <div
         ref={viewport}
-        className="min-h-0 min-w-0 overflow-auto overscroll-contain [container-type:size]"
+        className="col-span-full row-start-2 min-h-0 min-w-0 overflow-auto overscroll-contain [container-type:size]"
       >
         <button
           type="button"
@@ -189,7 +197,7 @@ function Viewer({ src, name, dimensions }: Preview) {
       </div>
       <div
         role="status"
-        className="pointer-events-none absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-3 py-1.5 text-xs text-background shadow-sm empty:hidden"
+        className="pointer-events-none absolute col-span-full row-start-2 row-end-3 bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-3 py-1.5 text-xs text-background shadow-sm empty:hidden"
       >
         {copy === "copied"
           ? t("imageCopied")
@@ -218,7 +226,7 @@ export function ImagePreview(props: Preview) {
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="h-dvh max-w-none grid-rows-[auto_minmax(0,1fr)] gap-0 rounded-none bg-background p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none"
+        className="h-dvh max-w-none grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-0 rounded-none bg-background p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none max-md:grid-cols-1 in-data-mobile-app:grid-cols-1"
       >
         <Viewer {...props} />
       </DialogContent>

@@ -327,13 +327,48 @@ test("one image survives generation, download retry, preview and the handoff to 
     expect(await fullLink.getAttribute("download")).toBe("inf-codes-image.png");
     const fit = await full.boundingBox();
     expect(fit?.width).toBeGreaterThanOrEqual(350);
+    const close = dialog.getByRole("button", { name: "Закрыть изображение" });
+    expect((await close.boundingBox())?.y).toBeGreaterThan(640);
     await dialog.getByRole("button", { name: "Увеличить изображение" }).click();
     expect((await full.boundingBox())?.width).toBeGreaterThanOrEqual(700);
     await full.click();
     await dialog
       .getByRole("button", { name: "Увеличить изображение" })
       .waitFor();
-    await dialog.getByRole("button", { name: "Закрыть изображение" }).click();
+    // The phone can unfold and move the system bar while the viewer is open.
+    const unfolded = { width: 900, height: 680 };
+    const inset = 84;
+    await page.setViewportSize(unfolded);
+    await dialog.getByRole("button", { name: "Увеличить изображение" }).click();
+    for (const edge of ["left", "right"] as const) {
+      await page.evaluate(
+        ({ edge, inset }) => {
+          window.__infReceive?.({
+            type: "bar",
+            placement: {
+              edge,
+              inset,
+              offset: 12,
+              width: 56,
+              top: 140,
+              bottom: 24,
+            },
+          });
+        },
+        { edge, inset },
+      );
+      const first = await fullLink.boundingBox();
+      const last = await close.boundingBox();
+      if (!first || !last) throw Error("Missing image controls");
+      const center = (first.x + last.x + last.width) / 2;
+      expect(center).toBeCloseTo(
+        (unfolded.width + (edge === "left" ? inset : -inset)) / 2,
+      );
+      expect(last.y).toBeGreaterThan(unfolded.height - 100);
+      expect(last.y + last.height).toBeLessThanOrEqual(unfolded.height - 14);
+    }
+    await close.click();
+    await dialog.waitFor({ state: "hidden" });
     // On a fresh read of history the link and the card mount together.
     // A failed read and one explicit retry apply to both.
     await page.evaluate(() => sessionStorage.setItem("reopen", "yes"));
