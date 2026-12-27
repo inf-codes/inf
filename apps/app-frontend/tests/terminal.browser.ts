@@ -181,6 +181,8 @@ test("global terminal survives chat changes, supports mobile controls and never 
     await draft.fill("Keep me");
     await button("Open terminal").tap();
     await displayed("mac-0001");
+    const wordmark = page.locator(".inf-wordmark");
+    expect(await wordmark.isVisible()).toBe(true);
     expect((await dataset()).created).toBeUndefined();
     expect((await dataset()).writes).toBeUndefined();
     await button("Show keyboard").tap();
@@ -195,6 +197,7 @@ test("global terminal survives chat changes, supports mobile controls and never 
     expect(writes.map((s) => s.slice(9)).join("")).toBe("ls\r\x03");
 
     await page.setViewportSize({ width: 320, height: 480 });
+    await wordmark.waitFor({ state: "hidden" });
     expect(await dock.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(
       0,
     );
@@ -203,6 +206,7 @@ test("global terminal survives chat changes, supports mobile controls and never 
     await button("Restore chat").tap();
     expect(await draft.inputValue()).toBe("Keep me");
     await page.setViewportSize({ width: 1200, height: 800 });
+    await wordmark.waitFor();
     const grip = dock.getByRole("slider");
     const initialHeight = await dock.evaluate((el) => el.clientHeight);
     await grip.press("ArrowUp");

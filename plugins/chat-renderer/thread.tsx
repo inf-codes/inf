@@ -32,8 +32,11 @@ import { AnnotatedText, HistoryFiles } from "./attachments";
 
 export function EmptyChat() {
   return (
-    <div className="flex min-h-0 flex-1 select-none items-center justify-center gap-2.5 text-muted-foreground">
-      <span aria-hidden="true" className="inf-wordmark h-8" />
+    <div className="flex min-h-0 flex-1 select-none items-center justify-center text-muted-foreground [container-type:size]">
+      <span
+        aria-hidden="true"
+        className="inf-wordmark h-8 [@container_(height<4rem)]:hidden"
+      />
       <span className="sr-only">inf.codes</span>
     </div>
   );
