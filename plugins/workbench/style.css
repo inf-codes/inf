@@ -98,6 +98,27 @@ body {
 .workspace-editor {
   container: editor-pane / size;
 }
+[data-agent-panel] [data-context-meter] {
+  position: relative;
+  inset: auto;
+  flex: none;
+  align-self: stretch;
+}
+[data-agent-panel] [data-context-meter]::before {
+  content: "";
+  width: 1px;
+  height: 1rem;
+  background: var(--border);
+}
+[data-agent-panel] [data-context-meter] button[aria-expanded="false"] {
+  height: 100%;
+  border-color: transparent;
+}
+[data-agent-panel]
+  [data-context-meter]
+  button[aria-expanded="false"]:not(:hover) {
+  background-color: transparent;
+}
 /* Extend only the scrollport under the input. The rail and jump button
    stay above it. Open widget panels keep their own space in the column. */
 .chat-history:has(+ :empty + [data-chat-composer]) {

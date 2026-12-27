@@ -10,6 +10,11 @@ export function ContextUsage({
   value: NonNullable<Turn["context"]>;
 }) {
   const { t, i18n } = useTranslation("chat-composer");
+  const tokens =
+    !value.limit &&
+    t("tokens", {
+      used: new Intl.NumberFormat(i18n.language).format(value.used),
+    });
   return (
     <div
       data-context-meter=""
@@ -17,7 +22,7 @@ export function ContextUsage({
     >
       {value.limit ? (
         <ContextMeter
-          className="max-w-full grayscale"
+          className="max-w-full grayscale in-data-agent-panel:self-stretch"
           align="end"
           side="top"
           labels={{ warning: t("nearLimit") }}
@@ -25,10 +30,19 @@ export function ContextUsage({
           segments={[{ key: "used", label: t("context"), tokens: value.used }]}
         />
       ) : (
-        <span className="text-xs text-muted-foreground tabular-nums @max-[38rem]/editor:rounded-full @max-[38rem]/editor:bg-card @max-[38rem]/editor:px-2">
-          {t("tokens", {
-            used: new Intl.NumberFormat(i18n.language).format(value.used),
-          })}
+        <span className="text-xs text-muted-foreground tabular-nums @max-[38rem]/editor:rounded-full @max-[38rem]/editor:bg-card @max-[38rem]/editor:px-2 in-data-agent-panel:px-3">
+          <span className="@max-[28rem]/editor:in-data-agent-panel:sr-only">
+            {tokens}
+          </span>
+          <span
+            aria-hidden="true"
+            className="hidden @max-[28rem]/editor:in-data-agent-panel:inline"
+            title={tokens || undefined}
+          >
+            {new Intl.NumberFormat(i18n.language, {
+              notation: "compact",
+            }).format(value.used)}
+          </span>
         </span>
       )}
     </div>

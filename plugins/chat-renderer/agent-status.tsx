@@ -21,7 +21,10 @@ const marks = {
   offline: WifiOff,
 };
 
-function displayStatus(status: Subagent["status"], online: boolean) {
+function displayStatus(
+  status: Subagent["status"] | "offline",
+  online: boolean,
+) {
   return !online && (status === "running" || status === "waiting")
     ? "offline"
     : status;
@@ -32,7 +35,7 @@ export function AgentMark({
   online,
   className,
 }: {
-  status: Subagent["status"];
+  status: Subagent["status"] | "offline";
   online: boolean;
   className?: string;
 }) {

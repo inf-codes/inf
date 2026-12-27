@@ -414,6 +414,7 @@ test("nested subagents fold in place and show only the selected journal without 
           id: "turn",
           status: revision > 2 ? "waiting" : "running",
           provider: "codex",
+          context: { used: 9000, limit: 100000 },
           activityRevision: revision,
           subagents: [
             { ...child, step: revision > 2 ? command : read },
@@ -528,7 +529,32 @@ test("nested subagents fold in place and show only the selected journal without 
     expect(await input.inputValue()).toBe("Keep me");
 
     await toggle.click();
-    await page.setViewportSize({ width: 320, height: 660 });
+    const strip = page.locator("[data-chat-composer] [data-agent-panel]");
+    const agents = strip.getByRole("button", { name: /Subagents/ });
+    const meter = strip.getByRole("button", { name: /Context window: 9%/ });
+    await meter.waitFor();
+    for (const width of [1100, 320]) {
+      await page.setViewportSize({ width, height: 660 });
+      // Read both boxes in the same frame during the composer's entrance.
+      const [left, right] = await strip
+        .locator("button:visible")
+        .evaluateAll((buttons) =>
+          buttons.map((el) => el.getBoundingClientRect().toJSON()),
+        );
+      expect(left.right).toBeLessThanOrEqual(right.left);
+      expect(left.top).toBe(right.top);
+      expect(left.bottom).toBe(right.bottom);
+      expect(right.right).toBeLessThanOrEqual(width);
+    }
+    await meter.press("Enter");
+    await strip.getByText("Free", { exact: true }).waitFor();
+    expect(await agents.getAttribute("aria-expanded")).toBe("false");
+    await page.keyboard.press("Escape");
+    await agents.press("Enter");
+    await strip.getByText("Inspector", { exact: true }).waitFor();
+    expect(await meter.getAttribute("aria-expanded")).toBe("false");
+    await agents.press("Enter");
+
     await page.getByRole("button", { name: "Show sidebar" }).click();
     const drawer = page.getByRole("dialog");
     await drawer.getByRole("button", { name: /Show subagents/ }).click();

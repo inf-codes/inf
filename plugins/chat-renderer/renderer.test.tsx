@@ -21,7 +21,7 @@ import { parseDetails } from "../providers/details";
 import { readTurnValue } from "../providers/model";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
-import { TurnWidgets } from "./subagents";
+import { AgentPanel, TurnWidgets, useTurnAgents } from "./subagents";
 import { Timeline } from "./turn";
 
 registerTranslations("chat-renderer", { en, ru });
@@ -61,6 +61,11 @@ function render(current: Turn | undefined, savedText?: string) {
     details: async () => undefined,
     action: (action, payload) => ({ plugin: "example", action, payload }),
   };
+  function Status() {
+    const agents = useTurnAgents({ state, dispatch });
+    const meter = <ChatContextMeter state={state} dispatch={dispatch} />;
+    return agents ? <AgentPanel {...agents}>{meter}</AgentPanel> : meter;
+  }
   const host = {
     id: "sample",
     chat: service,
@@ -102,7 +107,7 @@ function render(current: Turn | undefined, savedText?: string) {
             <Timeline state={state} dispatch={dispatch} />
           </SavedReply>
           <TurnWidgets state={state} dispatch={dispatch} />
-          <ChatContextMeter state={state} dispatch={dispatch} />
+          <Status />
         </SurfaceContext>
       </ComposerContext>
     ),
@@ -250,8 +255,8 @@ test("a third-party chat service can supply the renderer without a provider UI",
   expect(html).toContain("Example");
   expect(html).toContain("<strong>custom</strong>");
   expect(html).toContain("Indexer");
-  expect(html).toContain("<details");
-  expect(html).not.toContain("<details open");
+  expect(html).toContain("data-agent-panel");
+  expect(html).toContain('aria-expanded="false"');
   expect(html).toContain("data-context-meter");
   expect(html).not.toContain("message-avatar");
   expect(html).not.toContain("<time");
@@ -302,7 +307,7 @@ test("only active, long-running commands appear in the widget with their latest 
 test("context stays separate from activity, with no manufactured percent or subagents", () => {
   const bare = render({ ...turn, context: undefined, subagents: [] });
   expect(bare).not.toContain("data-context-meter");
-  expect(bare).not.toContain("<details");
+  expect(bare).not.toContain("data-agent-panel");
   const noLimit = renderToStaticMarkup(<ContextUsage value={{ used: 123 }} />);
   expect(noLimit).toContain("123");
   expect(noLimit).not.toContain(">0%");

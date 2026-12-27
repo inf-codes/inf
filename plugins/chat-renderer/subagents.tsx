@@ -2,8 +2,8 @@ import { useTranslation } from "@inf.codes/i18n";
 import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import { active, type Subagent } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
-import { ChevronDown, ChevronRight, GitFork, LoaderCircle } from "lucide-react";
-import { useContext } from "react";
+import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
+import { type ReactNode, useContext, useId, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { NavigationContext } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
@@ -60,14 +60,18 @@ export function AgentPanel({
   agents,
   online,
   turnId,
+  children,
 }: {
   agents: Subagent[];
   online: boolean;
   turnId: string;
+  children?: ReactNode;
 }) {
   const { t } = useTranslation("chat-renderer");
   const open = useOpenAgent(turnId);
   const labels = useAgentLabels();
+  const [expanded, setExpanded] = useState(false);
+  const listId = useId();
   if (!agents.length) return null;
   const running = agents.filter((agent) => agent.status === "running").length;
   const completed = agents.filter(
@@ -90,27 +94,56 @@ export function AgentPanel({
               ? "cancelled"
               : "finished";
   return (
-    <details className="group/agents ui-card w-full text-(length:--text-ui) text-muted-foreground">
-      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
-        <GitFork aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="shrink-0 font-medium text-foreground/85">
-          {t("agents.title")} · {agents.length}
-        </span>
-        {summary === "running" && (
-          <LoaderCircle
+    <div
+      data-agent-panel=""
+      className="ui-card w-full text-(length:--text-ui) text-muted-foreground"
+    >
+      <div className="flex items-center">
+        <button
+          type="button"
+          aria-expanded={expanded}
+          aria-controls={listId}
+          onClick={() => setExpanded(!expanded)}
+          className="group/agents @container/agents flex min-h-10 min-w-0 flex-1 cursor-pointer select-none items-center gap-2 rounded-2xl px-3 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring md:pointer-fine:min-h-9"
+        >
+          <GitFork
             aria-hidden="true"
-            className="size-3.5 shrink-0 motion-safe:animate-spin"
+            className="size-3.5 shrink-0 @max-[13rem]/agents:hidden"
           />
-        )}
-        <span role="status" className="truncate">
-          {t(`agents.${summary}`, { running, completed, total: agents.length })}
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className="ml-auto size-3.5 shrink-0 transition-transform group-open/agents:rotate-180 motion-reduce:transition-none"
-        />
-      </summary>
-      <ul className="divide-y px-4 pb-1 motion-safe:animate-in motion-safe:fade-in-0">
+          <span className="shrink-0 whitespace-nowrap font-medium text-foreground/85">
+            {t("agents.title")} · {agents.length}
+          </span>
+          <span
+            className={
+              summary === "running"
+                ? "shrink-0"
+                : "shrink-0 @min-[19rem]/agents:hidden"
+            }
+          >
+            <AgentMark
+              status={summary === "finished" ? "completed" : summary}
+              online={online}
+            />
+          </span>
+          <span role="status" className="truncate @max-[19rem]/agents:sr-only">
+            {t(`agents.${summary}`, {
+              running,
+              completed,
+              total: agents.length,
+            })}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className="ml-auto size-3.5 shrink-0 transition-transform group-aria-expanded/agents:rotate-180 motion-reduce:transition-none"
+          />
+        </button>
+        {children}
+      </div>
+      <ul
+        id={listId}
+        hidden={!expanded}
+        className="divide-y px-4 pb-1 motion-safe:animate-in motion-safe:fade-in-0 in-data-chat-composer:max-h-[min(32dvh,18rem)] in-data-chat-composer:overflow-y-auto in-data-chat-composer:overscroll-contain"
+      >
         {agents.map((agent, index) => {
           return (
             <li
@@ -151,11 +184,11 @@ export function AgentPanel({
           );
         })}
       </ul>
-    </details>
+    </div>
   );
 }
 
-export function TurnWidgets({ state, dispatch }: PluginContext) {
+export function useTurnAgents({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
@@ -167,20 +200,20 @@ export function TurnWidgets({ state, dispatch }: PluginContext) {
     online,
     active(turn) ? undefined : turn,
   );
+  const agents = details?.subagents ?? turn?.subagents;
+  if (!turn || !agents?.length) return;
+  return { agents, turnId: turn.id, online };
+}
+
+export function TurnWidgets({ state, dispatch }: PluginContext) {
+  const { nodeId, id, online } = useChatComposer();
+  const service = useChatService();
+  const turn = service?.turn(state, nodeId, id);
   if (!turn) return null;
-  const agents = details?.subagents ?? turn.subagents;
   const commands = active(turn) ? turn.runningCommands : undefined;
   const key = JSON.stringify([nodeId, id, turn.id]);
   return (
     <>
-      {agents?.length ? (
-        <AgentPanel
-          key={key}
-          turnId={turn.id}
-          agents={agents}
-          online={online}
-        />
-      ) : null}
       {commands?.length ? (
         <RunningCommands
           key={`commands-${key}`}

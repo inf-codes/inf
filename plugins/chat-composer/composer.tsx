@@ -15,7 +15,13 @@ import {
   Settings2,
   Slash,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { inlineFile, messageText } from "../chats/attachments";
 import {
   type ChatSurface,
@@ -77,6 +83,7 @@ export function insertTextFile(
 }
 
 interface ComposerProps {
+  agentPanel?: ReactNode;
   selector?: Delivery["selector"];
   commands?: Delivery["commands"];
   mode?: Delivery["mode"];
@@ -91,6 +98,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  agentPanel,
   selector,
   commands,
   mode = "send",
@@ -296,6 +304,9 @@ export function Composer({
             if (file && !sending && !unknown) void addFile(file);
           }}
         />
+        {agentPanel && (
+          <div className="pointer-events-auto mb-2">{agentPanel}</div>
+        )}
         <PromptInput
           recording={recording}
           editorRef={attachments.editor}
@@ -428,7 +439,7 @@ export function Composer({
                   }
                 />
               )}
-              <PluginSlot name="context" />
+              {!agentPanel && <PluginSlot name="context" />}
               <PluginSlot name="voice" />
               <PluginSlot name="steer" />
             </>

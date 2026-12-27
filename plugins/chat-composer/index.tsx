@@ -1,9 +1,15 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { isObject, type Plugin } from "@inf.codes/plugin-sdk";
+import {
+  isObject,
+  type Plugin,
+  type PluginContext,
+  PluginSlot,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { ArchiveRestore } from "lucide-react";
 import { useRef, useState } from "react";
+import { AgentPanel, useTurnAgents } from "../chat-renderer/subagents";
 import type { ChatRow } from "../chats/model";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { Composer } from "./composer";
@@ -60,12 +66,22 @@ function ArchivedChat({ chat }: { chat: ChatRow }) {
   );
 }
 
-function ChatComposer() {
+function ChatComposer(context: PluginContext) {
   const { i18n } = useTranslation("chat-composer");
   const { delivery, selected, ...props } = useChatSurface();
   const { nodeId, online } = useChatComposer();
+  const agents = useTurnAgents(context);
   if (props.chat?.item.archived)
-    return <ArchivedChat key={props.chat.key} chat={props.chat} />;
+    return (
+      <>
+        {agents && (
+          <div className="mx-auto max-h-[35%] w-full max-w-3xl overflow-auto">
+            <AgentPanel key={agents.turnId} {...agents} />
+          </div>
+        )}
+        <ArchivedChat key={props.chat.key} chat={props.chat} />
+      </>
+    );
   return (
     <ChatLocale locale={i18n.language}>
       <Composer
@@ -75,6 +91,13 @@ function ChatComposer() {
         selector={delivery?.selector}
         mode={delivery?.mode}
         commands={delivery?.commands}
+        agentPanel={
+          agents && (
+            <AgentPanel key={agents.turnId} {...agents}>
+              <PluginSlot name="context" />
+            </AgentPanel>
+          )
+        }
         {...props}
       />
     </ChatLocale>
