@@ -228,7 +228,54 @@ async fn desktop_and_phone_share_a_live_local_page() {
     assert_eq!(latest["height"], 1194);
     assert!(latest["images"][0].is_string());
     assert!(latest["cursor"].as_u64().unwrap() > cursor);
-    assert_eq!(host.snapshot().plugins["browser"], json!({"id":id}));
+    input(json!({"type":"viewport","narrow":true,"ratio":382.0/495.0}))
+        .await
+        .unwrap();
+    let portrait = batch(0).await.unwrap();
+    let jpeg = base64::prelude::BASE64_STANDARD
+        .decode(portrait["images"][0].as_str().unwrap())
+        .unwrap();
+    let sof = jpeg
+        .windows(9)
+        .find(|part| part[0] == 255 && matches!(part[1], 0xc0 | 0xc2))
+        .unwrap();
+    let pixels = (
+        u16::from_be_bytes([sof[7], sof[8]]),
+        u16::from_be_bytes([sof[5], sof[6]]),
+    );
+    println!("portrait stream {pixels:?}, {} bytes", jpeg.len());
+    assert_eq!(pixels, (1170, 1515));
+    assert_eq!(
+        host.snapshot().plugins["browser"],
+        json!({"id":id,"controller":"phone"})
+    );
+    let control = |phone: bool| {
+        host.dispatch(action(
+            "input",
+            json!({"id":id,"event":{"type":"control","phone":phone}}),
+        ))
+    };
+    assert_eq!(
+        host.dispatch(action("input", json!({"id":id,"event":{"type":"reload"}}))),
+        Err(ActionError::Forbidden)
+    );
+    control(false).unwrap();
+    assert_eq!(
+        input(json!({"type":"control","phone":true})).await,
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        input(json!({"type":"reload"})).await,
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        phone
+            .dispatch("mac", action("close", json!({"id":id})))
+            .await,
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(batch(0).await.unwrap()["narrow"], true);
+    control(true).unwrap();
     input(json!({"type":"navigate","url":format!("{url}away")}))
         .await
         .unwrap();
@@ -307,4 +354,71 @@ async fn desktop_and_phone_share_a_live_local_page() {
     .await
     .unwrap()
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires installed Chrome or Chromium"]
+async fn cookies_survive_reopening_the_shared_profile() {
+    use axum::{Router, response::Html, routing::get};
+    use tokio::{net::TcpListener, time::sleep};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/",
+        get(|| async {
+            Html(
+                r#"<script>
+          location.hash = document.cookie.includes("remember=yes") ? "retained" : "clean";
+          document.cookie = "remember=yes; Max-Age=120; SameSite=Lax; Path=/";
+        </script>"#,
+            )
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let path = tempfile::Builder::new()
+        .prefix("inf-browser-test-")
+        .disable_cleanup(true)
+        .tempdir()
+        .unwrap()
+        .keep();
+    let mut host = Host::default();
+    host.publish(
+        "plugins",
+        json!({"browser":{"status":"enabled","writer":"test","revision":0}}),
+    )
+    .unwrap();
+    install(&mut host, Some(path.clone())).unwrap();
+    for suffix in ["#clean", "#retained"] {
+        let session = host
+            .dispatch(action("open", json!({"url":url,"narrow":true})))
+            .unwrap();
+        let mut matched = false;
+        for _ in 0..15 {
+            let frame = host.dispatch(action("frame", session.clone())).unwrap();
+            if frame["url"]
+                .as_str()
+                .is_some_and(|url| url.ends_with(suffix))
+            {
+                matched = true;
+                break;
+            }
+            sleep(Duration::from_millis(50)).await;
+        }
+        host.dispatch(action("close", session)).unwrap();
+        assert!(matched, "expected {suffix} after opening profile");
+    }
+    server.abort();
+    let lock = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path.join("inf.lock"))
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while lock.try_lock().is_err() {
+            sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .unwrap();
+    drop(lock);
+    crate::storage::move_to_trash(&path).unwrap();
 }

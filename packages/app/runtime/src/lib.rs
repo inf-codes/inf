@@ -66,7 +66,13 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
-        browser::install(&mut host)?;
+        let browser_dir = voice_home.as_ref().map(|home| {
+            home.join("groups")
+                .join(&config.group)
+                .join(&config.id)
+                .join("browser")
+        });
+        browser::install(&mut host, browser_dir)?;
         devices::register(&mut host, store.clone(), &config)?;
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;

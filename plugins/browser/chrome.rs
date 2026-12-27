@@ -53,6 +53,8 @@ fn executable() -> Option<PathBuf> {
 struct Profile {
     dir: PathBuf,
     child: Option<Child>,
+    temporary: bool,
+    _lease: fs::File,
 }
 
 impl Drop for Profile {
@@ -61,7 +63,9 @@ impl Drop for Profile {
             let _ = child.kill();
             let _ = child.wait();
         }
-        let _ = storage::move_to_trash(&self.dir);
+        if self.temporary {
+            let _ = storage::move_to_trash(&self.dir);
+        }
     }
 }
 
@@ -78,20 +82,51 @@ struct Tab {
 }
 
 impl Tab {
-    async fn launch(executable: PathBuf, url: String, narrow: bool) -> Result<Self> {
-        let mut builder = tempfile::Builder::new();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            builder.permissions(fs::Permissions::from_mode(0o700));
+    async fn launch(
+        executable: PathBuf,
+        url: String,
+        narrow: bool,
+        directory: Option<PathBuf>,
+    ) -> Result<Self> {
+        let temporary = directory.is_none();
+        let dir = match directory {
+            Some(path) => {
+                storage::private_dir(&path)?;
+                path
+            }
+            None => {
+                let mut builder = tempfile::Builder::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    builder.permissions(fs::Permissions::from_mode(0o700));
+                }
+                builder
+                    .prefix("inf-browser-")
+                    .disable_cleanup(true)
+                    .tempdir()?
+                    .keep()
+            }
+        };
+        // An immediate reopen waits for the previous process to flush its profile.
+        let lease = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("inf.lock"))?;
+        while let Err(error) = lease.try_lock() {
+            if let fs::TryLockError::Error(err) = error {
+                return Err(err.into());
+            }
+            sleep(Duration::from_millis(40)).await;
         }
+        let path = dir.join("DevToolsActivePort");
+        let previous = fs::read_to_string(&path).ok();
         let mut profile = Profile {
-            dir: builder
-                .prefix("inf-browser-")
-                .disable_cleanup(true)
-                .tempdir()?
-                .keep(),
+            dir,
             child: None,
+            temporary,
+            _lease: lease,
         };
         let mut data = std::ffi::OsString::from("--user-data-dir=");
         data.push(&profile.dir);
@@ -100,6 +135,7 @@ impl Tab {
                 .arg(data)
                 .args([
                     "--headless",
+                    "--force-device-scale-factor=3",
                     "--no-first-run",
                     "--no-default-browser-check",
                     "--disable-background-networking",
@@ -114,10 +150,10 @@ impl Tab {
                 .stderr(Stdio::null())
                 .spawn()?,
         );
-        let path = profile.dir.join("DevToolsActivePort");
         let (port, socket) = loop {
             ensure!(profile.child.as_mut().unwrap().try_wait()?.is_none());
             if let Ok(file) = fs::read_to_string(&path)
+                && previous.as_ref() != Some(&file)
                 && let Some((port, endpoint)) = file.split_once('\n')
                 && let Ok(port) = port.trim().parse::<u16>()
                 && endpoint.starts_with("/devtools/browser/")
@@ -139,23 +175,10 @@ impl Tab {
             blocked: false,
             port,
         };
-        let context = tab
-            .call(
-                "Target.createBrowserContext",
-                json!({"disposeOnDetach": true}),
-            )
+        tab.call("Browser.setDownloadBehavior", json!({"behavior":"deny"}))
             .await?;
-        let context = &context["browserContextId"];
-        tab.call(
-            "Browser.setDownloadBehavior",
-            json!({"behavior":"deny","browserContextId":context}),
-        )
-        .await?;
         let target = tab
-            .call(
-                "Target.createTarget",
-                json!({"url":"about:blank","browserContextId":context}),
-            )
+            .call("Target.createTarget", json!({"url":"about:blank"}))
             .await?;
         let attached = tab
             .call(
@@ -206,7 +229,14 @@ impl Tab {
                     json!({"sessionId": params["sessionId"]}),
                 )
                 .await?;
-                if let Value::String(data) = packet["params"]["data"].take() {
+                // Chrome can send the previous surface once after a resize.
+                let metadata = &params["metadata"];
+                let width = metadata["deviceWidth"].as_f64().unwrap_or_default();
+                let height = metadata["deviceHeight"].as_f64().unwrap_or_default();
+                if (width * self.size.1 as f64 - height * self.size.0 as f64).abs()
+                    <= 2.0 * (width + height)
+                    && let Value::String(data) = packet["params"]["data"].take()
+                {
                     self.cast.push(data);
                 }
             }
@@ -256,7 +286,7 @@ impl Tab {
         self.call(
             "Page.startScreencast",
             json!({
-                "format":"jpeg","quality":65,"everyNthFrame":1,"maxWidth":1024,"maxHeight":1280
+                "format":"jpeg","quality": if self.narrow {85} else {76},"everyNthFrame":1,"maxWidth":1280,"maxHeight":1800
             }),
         )
         .await?;
@@ -290,7 +320,7 @@ impl Tab {
         self.call(
             "Emulation.setDeviceMetricsOverride",
             json!({
-                "width":width, "height":height, "deviceScaleFactor":1, "mobile":false
+                "width":width, "height":height, "deviceScaleFactor":if narrow {3} else {1}, "mobile":false
             }),
         )
         .await?;
@@ -364,6 +394,7 @@ impl Tab {
         };
         self.blocked = false;
         match event {
+            Event::Control { .. } => bail!("expected a page gesture"),
             Event::Viewport { narrow, ratio } => self.viewport(narrow, ratio).await?,
             Event::Navigate { url } => {
                 self.call(
@@ -440,6 +471,7 @@ pub(super) async fn run(
     narrow: bool,
     ready: mpsc::Sender<Result<(), ActionError>>,
     mut requests: Receiver<Request>,
+    profile: Option<PathBuf>,
 ) -> Result<()> {
     let Some(executable) = executable() else {
         let _ = ready.send(Err(ActionError::Unavailable));
@@ -448,7 +480,7 @@ pub(super) async fn run(
     let mut changes = host.subscribe();
     let mut tab = timeout(
         Duration::from_secs(12),
-        Tab::launch(executable, url, narrow),
+        Tab::launch(executable, url, narrow, profile),
     )
     .await??;
     ready.send(Ok(()))?;
@@ -509,6 +541,16 @@ pub(super) async fn run(
                     Err(_) => Err(ActionError::OutcomeUnknown),
                 });
             }
+        }
+    }
+    tab.session = None;
+    let _ = timeout(Duration::from_secs(1), tab.send("Browser.close", json!({}))).await;
+    if let Some(child) = tab._profile.child.as_mut() {
+        for _ in 0..100 {
+            if child.try_wait()?.is_some() {
+                break;
+            }
+            sleep(Duration::from_millis(20)).await;
         }
     }
     Ok(())

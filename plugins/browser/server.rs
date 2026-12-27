@@ -1,4 +1,4 @@
-//! One shared, isolated tab per computer. Only its opaque identity is replicated.
+//! One shared, isolated tab per computer. Only identity and input ownership are replicated.
 #[path = "cast.rs"]
 mod cast;
 #[path = "chrome.rs"]
@@ -69,6 +69,7 @@ struct Input {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 enum Event {
+    Control { phone: bool },
     Navigate { url: String },
     Reload,
     Back,
@@ -131,6 +132,7 @@ struct Request {
 struct Session {
     id: String,
     send: queue::Sender<Request>,
+    controller: Option<&'static str>,
 }
 
 type Browser = Arc<Mutex<Option<Session>>>;
@@ -139,14 +141,41 @@ fn parse<T: serde::de::DeserializeOwned>(data: Value) -> Result<T, ActionError> 
     serde_json::from_value(data).map_err(|_| ActionError::InvalidPayload)
 }
 
-fn request(browser: &Browser, id: String, command: Command) -> Outcome {
+impl Session {
+    fn control(&mut self, host: &Host, controller: &'static str) -> Outcome {
+        if self.controller != Some(controller) {
+            host.publish("browser", json!({"id":self.id,"controller":controller}))?;
+            self.controller = Some(controller);
+        }
+        Ok(json!(true))
+    }
+}
+
+fn request(host: &Host, browser: &Browser, id: String, command: Command) -> Outcome {
     let (reply, result) = mpsc::channel();
     {
-        let guard = browser.lock().expect("browser");
+        let mut guard = browser.lock().expect("browser");
         let session = guard
-            .as_ref()
+            .as_mut()
             .filter(|s| s.id == id)
             .ok_or(ActionError::Unavailable)?;
+        if let Command::Input(event) = &command {
+            let from_phone = host.phone_id().is_some();
+            if let Event::Control { phone } = event {
+                if from_phone {
+                    return Err(ActionError::Forbidden);
+                }
+                return session.control(host, if *phone { "phone" } else { "computer" });
+            }
+            match session.controller {
+                Some("computer") if from_phone => return Err(ActionError::Forbidden),
+                Some("phone") if !from_phone => return Err(ActionError::Forbidden),
+                None if from_phone => {
+                    session.control(host, "phone")?;
+                }
+                _ => {}
+            }
+        }
         session
             .send
             .try_send(Request { command, reply })
@@ -162,12 +191,15 @@ fn close(host: &Host, browser: &Browser, id: &str) -> Outcome {
     if slot.as_ref().is_none_or(|s| s.id != id) {
         return Err(ActionError::Unavailable);
     }
+    if host.phone_id().is_some() && slot.as_ref().and_then(|s| s.controller) == Some("computer") {
+        return Err(ActionError::Forbidden);
+    }
     slot.take();
     host.publish("browser", json!({"id": null}))?;
     Ok(json!(true))
 }
 
-pub(super) fn install(host: &mut Host) -> Result<()> {
+pub(super) fn install(host: &mut Host, profile: Option<std::path::PathBuf>) -> Result<()> {
     let browser: Browser = Arc::default();
     host.publish("browser", json!({"id": null}))
         .map_err(|_| anyhow!("Browser metadata"))?;
@@ -188,6 +220,7 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
         let (send, receive) = queue::channel(16);
         let (ready, result) = mpsc::channel();
         let worker = publisher.clone();
+        let profile = profile.clone();
         let generation = version.clone();
         let weak = Arc::downgrade(&owner);
         let key = id.clone();
@@ -199,7 +232,7 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
                     .build()
                 {
                     let _ = runtime.block_on(chrome::run(
-                        &worker, generation, url, narrow, ready, receive,
+                        &worker, generation, url, narrow, ready, receive, profile,
                     ));
                 }
                 if let Some(owner) = weak.upgrade() {
@@ -210,6 +243,7 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
         *slot = Some(Session {
             id: id.clone(),
             send,
+            controller: host.phone_id().map(|_| "phone"),
         });
         drop(slot);
         result
@@ -221,7 +255,12 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
             return Err(ActionError::Unavailable);
         }
         let info = json!({"id": id});
-        if let Err(error) = host.publish("browser", info.clone()) {
+        let snapshot = if host.phone_id().is_some() {
+            json!({"id":id,"controller":"phone"})
+        } else {
+            info.clone()
+        };
+        if let Err(error) = host.publish("browser", snapshot) {
             slot.take();
             return Err(error);
         }
@@ -240,20 +279,23 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
             (None, digest) => Command::Frame(digest),
             _ => return Err(ActionError::InvalidPayload),
         };
-        let frame = request(&owner, id, command)?;
+        let frame = request(host, &owner, id, command)?;
         if plugins::enabled(host, "browser")? != version {
             return Err(ActionError::Unavailable);
         }
         Ok(frame)
     })?;
     let owner = browser.clone();
+    // A takeover waits for an accepted gesture to finish. Reads remain concurrent.
+    let mutations = Mutex::new(());
     host.register("browser", "input", move |host, data| {
+        let _guard = mutations.lock().expect("browser input");
         plugins::enabled(host, "browser")?;
         let Input { id, event } = parse(data)?;
         if !event.valid() {
             return Err(ActionError::InvalidPayload);
         }
-        request(&owner, id, Command::Input(event))
+        request(host, &owner, id, Command::Input(event))
     })?;
     host.register("browser", "close", move |host, data| {
         plugins::enabled(host, "browser")?;
