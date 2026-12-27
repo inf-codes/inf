@@ -17,7 +17,8 @@
 <p align="center">
   <a href="#downloads">Downloads</a> ·
   <a href="#start-your-first-chat">First chat</a> ·
-  <a href="https://docs.inf.codes/en">User guide</a>
+  <a href="https://docs.inf.codes/en">User guide</a> ·
+  <a href="https://inf.codes/en/privacy">Privacy</a>
 </p>
 
 <p align="center">
@@ -27,15 +28,20 @@
 
 ## Downloads
 
-You only need the desktop app to get started. Add the mobile app to [connect your phone](#continue-on-your-phone).
+Install inf.codes on your computer first. You can [pair a phone or tablet](#continue-on-your-phone) later.
 
-| Platform                            | Download    |
-| ----------------------------------- | ----------- |
-| macOS 13+ (Apple silicon) · DMG     | Coming soon |
-| Windows (x64) · EXE                 | Coming soon |
-| Linux (Debian or Ubuntu, x64) · DEB | Coming soon |
-| Android (arm64, x86_64) · APK       | Coming soon |
-| iPhone and iPad · TestFlight        | Coming soon |
+| Platform | Download |
+| --- | --- |
+| macOS 13+ · Apple silicon | [Download DMG](https://inf.codes/download/macos) |
+| Windows · x64 | [Download EXE](https://inf.codes/download/windows) |
+| Linux · Debian or Ubuntu, x64 | [Download DEB](https://inf.codes/download/linux) |
+| Android · arm64 or x86_64 | [Download APK](https://inf.codes/download/android) |
+| iPhone and iPad | [TestFlight](https://testflight.apple.com/join/Cdt2XC8z) |
+
+The iOS beta opens after Apple approves the first build.
+
+[All releases and signatures](https://github.com/inf-codes/inf/releases) ·
+[How to update](https://docs.inf.codes/en/settings#desktop-updates)
 
 <a name="запуск"></a>
 
