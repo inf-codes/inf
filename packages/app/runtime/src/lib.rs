@@ -13,6 +13,8 @@ mod projects;
 mod providers;
 mod rpc;
 mod storage;
+#[path = "../../../../plugins/terminal/server.rs"]
+mod terminal;
 #[path = "../../../../plugins/voice/server.rs"]
 mod voice;
 
@@ -53,6 +55,7 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
+        terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers)?;

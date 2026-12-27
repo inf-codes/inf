@@ -101,6 +101,7 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
     for plugin in [
         "chats",
         "projects",
+        "terminal",
         "plugins",
         "node",
         "window",
@@ -247,6 +248,9 @@ fn third_party_plugins_cannot_delegate_a_grant_or_turn_to_a_more_privileged_rece
             .unwrap()
         };
         assert!(invoke("providers", "list", &Value::Null).is_array());
+        for method in ["list", "read", "write", "open", "resize", "rename", "close"] {
+            assert_eq!(invoke("terminal", method, &Value::Null), "forbidden");
+        }
         for method in ["send", "retry", "steer", "respond", "answer", "fork"] {
             assert_eq!(invoke("providers", method, &launch), "forbidden");
         }
@@ -266,6 +270,13 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "node.view",
         "projects.list",
         "projects.create",
+        "terminal.open",
+        "terminal.write",
+        "terminal.read",
+        "terminal.list",
+        "terminal.resize",
+        "terminal.rename",
+        "terminal.close",
         "chats.archive",
         "chats.delete",
         "chats.upload",

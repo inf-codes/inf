@@ -21,7 +21,7 @@
   "hideQr": "Hide QR code",
   "codeFor": "Pairing code for {{phone}}",
   "scan": "Open inf.codes on your phone and scan the code.",
-  "private": "This code grants ongoing access to the computers in this group. It hides after a minute but stays valid. Keep it private.",
+  "private": "This code grants ongoing access to chats and terminals on every computer in the group. It hides after a minute but stays valid. Keep it private.",
   "missing": "Could not open the invitation. Check that {{phone}}.txt from this group is next to the computer configuration.",
   "large": "This group is too large for a QR code. Open the private link from {{phone}}.txt on your phone."
 }

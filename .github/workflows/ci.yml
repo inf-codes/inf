@@ -106,6 +106,9 @@ jobs:
         if: runner.os == 'macOS'
         run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
       - run: bun run --cwd apps/app-desktop build --bundles ${{ matrix.bundle }}
+      - name: Exercise a real Windows ConPTY session
+        if: runner.os == 'Windows'
+        run: cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::shell_lifecycle -- --exact
       - name: Verify the macOS app inside the finished disk image
         if: runner.os == 'macOS'
         run: |
@@ -279,6 +282,10 @@ jobs:
       - *bun
       - run: bun run build:providers
       - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
+      - name: Run 500 live shells on the isolated Linux runner
+        run: |
+          ulimit -n 4096
+          cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::five_hundred_live_shells -- --ignored --exact
       # Preserve executable permissions when downloading the binaries.
       - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server inf-codes-provider -C ../../plugins/providers/bridge LICENSE.bb
       - name: Verify the shipped server tools

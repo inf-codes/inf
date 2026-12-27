@@ -44,6 +44,7 @@
 - [Плагины и SDK](agents/plugins.md)
 - [Интерфейс и точки расширения](agents/ui.md)
 - [Проекты и чаты](agents/projects.md)
+- [Терминалы на сервере](agents/terminal.md)
 - [Файлы и вложения](agents/attachments.md)
 - [Провайдеры](agents/provider-engine.md), [сервер](agents/provider-runtime.md)
   и [интерфейс](agents/provider-ui.md)

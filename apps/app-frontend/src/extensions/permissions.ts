@@ -68,6 +68,7 @@ export async function handleRequest(
     plugin === "voice" ||
     plugin === "devices" ||
     plugin === "projects" ||
+    plugin === "terminal" ||
     (plugin === "chats" &&
       !["list", "create", "rename", "messages", "send"].includes(method)) ||
     (plugin === "providers" && method !== "list") ||

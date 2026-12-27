@@ -11,7 +11,7 @@ export const messages = {
     systemSettings: "Open Settings",
     review: "Connect to these computers?",
     trust:
-      "This phone will be able to read chats and run actions on the listed computers. Only connect to computers you trust.",
+      "This phone can read chats and run terminal commands as the user running inf.codes on each computer. Only connect to computers you trust.",
     replace: "This will replace your current connection on this phone.",
     connect: "Connect",
     cancel: "Cancel",
@@ -39,7 +39,7 @@ export const messages = {
     systemSettings: "Открыть настройки",
     review: "Подключить эти компьютеры?",
     trust:
-      "С телефона можно будет читать чаты и запускать действия на этих компьютерах. Подключайте только те, которым доверяете.",
+      "С телефона можно будет читать чаты и выполнять команды в терминале от имени пользователя, который запустил inf.codes. Подключайте только доверенные компьютеры.",
     replace: "Текущее подключение на этом телефоне будет заменено.",
     connect: "Подключить",
     cancel: "Отмена",

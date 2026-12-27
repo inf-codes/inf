@@ -43,6 +43,12 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 ## Сквозные проверки
 
+- `cargo test --locked -p inf-codes-runtime --lib terminal::` проверяет PTY,
+  права на аргументы и два независимых клиента одного терминала через relay.
+  В Windows CI отдельно запускает оболочку через ConPTY. Нагрузочный тест
+  `five_hundred_live_shells` запускается только на выделенном Linux-раннере.
+  На рабочей машине он может исчерпать общий пул PTY.
+
 - Проверьте собранный адаптер командой
   `target/release/inf-codes-provider --self-check` после `bun run build:providers`.
   Команда загружает адаптеры без входа в аккаунт и без запросов к моделям.
