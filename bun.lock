@@ -12,7 +12,10 @@
     "apps/app-desktop": {
       "name": "app-desktop",
       "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
         "@tauri-apps/cli": "catalog:",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
       },
     },
     "apps/app-frontend": {

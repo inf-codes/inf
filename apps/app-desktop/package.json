@@ -5,10 +5,14 @@
     "dev": "tauri dev",
     "start": "cargo run --locked --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol",
     "build": "tauri build --config src-tauri/tauri.providers.conf.json",
+    "typecheck": "tsc --noEmit",
     "icon:macos": "bun icon-macos.ts",
     "tauri": "tauri"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "catalog:"
+    "@inf.codes/tsconfig": "workspace:*",
+    "@tauri-apps/cli": "catalog:",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
   }
 }

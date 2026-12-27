@@ -114,11 +114,14 @@ dotenv, гонку двух клиентов через relay, отключен�
   сборки CLI, документации и обоих вариантов общего интерфейса. После успешных
   проверок при push или ручном запуске на `main` идут сборки приложений.
   Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
-  14 дней, права только на чтение кода. У relay отдельный workflow.
+  14 дней для готовых пакетов. Только публикация [релиза desktop](updates.md)
+  по стабильному тегу получает `contents: write`. У relay отдельный workflow.
 - Для desktop проверьте DMG, NSIS и DEB с нативным процессом провайдеров.
   В Windows проверьте целостность NSIS и извлеките адаптер через 7-Zip. В Linux
   распакуйте DEB через `dpkg-deb --extract` и отдельно распакуйте серверный архив.
-  В CI macOS использует `APPLE_SIGNING_IDENTITY=-`. Монтируйте DMG только для
+  В сборках `main` macOS использует `APPLE_SIGNING_IDENTITY=-`. В релизе
+  проверяйте подпись Developer ID, билеты Apple для приложения и DMG,
+  а также Gatekeeper для обеих копий приложения. Монтируйте DMG только для
   чтения и проверяйте подпись вложенного `.app` через `codesign --verify --deep --strict`.
   В каждом из четырёх пакетов запустите именно вложенный `inf-codes-provider`
   с аргументом `--self-check`. Подпись при упаковке может изменить поведение
@@ -132,6 +135,24 @@ dotenv, гонку двух клиентов через relay, отключен�
   для страниц по 16 КиБ у записей APK через `zipalign -c -P 16 4` и у каждого
   сегмента `LOAD` всех упакованных `.so` через `llvm-objdump -p`. Для Linux
   также собирается архив сервера, провайдера и relay.
+
+## Обновления desktop
+
+```sh
+bun test apps/app-desktop/release.test.ts
+cargo test --locked -p inf-codes-bridge --features desktop desktop::updates
+bun run build:frontend
+bun test ./apps/app-frontend/tests/updates.browser.ts
+bash -n apps/app-desktop/signing-keychain.sh
+bash -n apps/app-desktop/notarize.sh
+actionlint .github/workflows/ci.yml
+```
+
+Chrome открывает production-сборку с тестовым мостом Tauri. Сценарий
+проверяет обе локали, фоновую и ручную проверку, возврат сети, прогресс,
+блокировку установки при ошибке подписи, повтор после отмены и ошибки,
+отключение автозагрузки и отсутствие раздела в сборке без ключа.
+Для полной проверки перехода нужны две [релизные версии](updates.md).
 
 ## Контейнер relay
 

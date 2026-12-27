@@ -1,0 +1,93 @@
+import { expect, test } from "bun:test";
+import { assertNewer, manifest, releaseConfig, stableVersion } from "./release";
+
+test("only stable Git tags with a strictly increasing version can be published", () => {
+  expect(stableVersion("v0.1.10")).toBe("0.1.10");
+  for (const tag of [
+    "main",
+    "1.2.3",
+    "V1.2.3",
+    "v1.2",
+    "v01.2.3",
+    "v1.0.0-rc.1",
+    "v1.2.3+build",
+    "v1.2.3/extra",
+    "v1.2.3\nversion=9.9.9",
+  ]) {
+    expect(stableVersion(tag)).toBeUndefined();
+  }
+  expect(() => assertNewer("0.1.10", [])).not.toThrow();
+  expect(() => assertNewer("0.1.10", ["v0.1.9", "mobile-v2"])).not.toThrow();
+  for (const version of ["0.1.9", "0.1.10"]) {
+    expect(() => assertNewer(version, ["v0.1.10", "v0.1.1"])).toThrow();
+  }
+});
+
+test("the release overlay accepts a Tauri public key and does not replace the endpoint", () => {
+  const key = Buffer.alloc(42).toString("base64");
+  const pubkey = Buffer.from(`untrusted comment: fixture\n${key}\n`).toString(
+    "base64",
+  );
+  expect(releaseConfig("1.2.3", `${pubkey}\n`)).toEqual({
+    version: "1.2.3",
+    plugins: { updater: { pubkey } },
+  });
+  for (const invalid of [
+    "",
+    "two lines\nnext",
+    "broken",
+    key,
+    pubkey.slice(0, -8),
+  ]) {
+    expect(() => releaseConfig("1.2.3", invalid)).toThrow();
+  }
+});
+
+const files = [
+  "inf-codes-0.1.10-darwin-aarch64.app.tar.gz",
+  "inf-codes-0.1.10-windows-x86_64.exe",
+  "inf-codes-0.1.10-linux-x86_64.deb",
+];
+
+function comment(file: string, version: string) {
+  return Buffer.from(
+    `test\nplaceholder\ntrusted comment: timestamp:123\tfile:${file}\tversion:${version}\nplaceholder\n`,
+  ).toString("base64");
+}
+
+test("all Tauri targets use immutable versioned package URLs and their own signatures", () => {
+  const signatures = new Map(
+    files.map((file) => [file, comment(file, "0.1.10")]),
+  );
+  const release = manifest("0.1.10", signatures);
+  expect(release.version).toBe("0.1.10");
+  expect(Object.keys(release.platforms).sort()).toEqual([
+    "darwin-aarch64",
+    "linux-x86_64",
+    "windows-x86_64",
+  ]);
+  for (const file of files) {
+    const target = file.slice("inf-codes-0.1.10-".length).split(".")[0];
+    expect(release.platforms[target]).toEqual({
+      url: `https://github.com/inf-codes/inf/releases/download/v0.1.10/${file}`,
+      signature: comment(file, "0.1.10"),
+    });
+  }
+});
+
+test("incomplete builds, swapped signatures and signed version mismatches block publication", () => {
+  const signatures = new Map(
+    files.map((file) => [file, comment(file, "0.1.10")]),
+  );
+  for (const invalid of [
+    "",
+    "broken",
+    comment(files[1], "0.1.10"),
+    comment(files[0], "0.1.9"),
+  ]) {
+    signatures.set(files[0], invalid);
+    expect(() => manifest("0.1.10", signatures)).toThrow();
+  }
+  signatures.delete(files[0]);
+  expect(() => manifest("0.1.10", signatures)).toThrow();
+});
