@@ -28,6 +28,12 @@
       "cache": false,
       "persistent": true
     },
+    "web#start": {
+      "dependsOn": ["build"],
+      "passThroughEnv": ["PORT"],
+      "cache": false,
+      "persistent": true
+    },
     "build": {
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
@@ -87,6 +93,16 @@
     },
     "docs#build": {
       "dependsOn": ["^build"],
+      "env": ["INF_CODES_STANDALONE"],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
+    "web#build": {
+      "dependsOn": ["^build"],
+      "env": ["INF_CODES_STANDALONE"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/packages/ui/brand/inf-pixel-mark.svg"
+      ],
       "outputs": [".next/**", "!.next/cache/**"]
     },
     "typecheck": {

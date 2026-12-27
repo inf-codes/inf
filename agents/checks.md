@@ -57,7 +57,11 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
 
 ## Сборки
 
-- `bun run build:frontend` и `bun run build:docs` проверяют разные приложения.
+- `bun run build:frontend`, `bun run build:web` и `bun run build:docs` проверяют
+  клиент, лендинг и справку по отдельности. Для двух запущенных production-сборок
+  на портах 3100 и 3101 выполните `bun test ./apps/web/tests/sites.browser.ts`
+  с установленным Chrome. Для другого адреса задайте `WEB_URL` и `DOCS_URL`.
+  Тест проверяет обе локали, снимки интерфейса, узкий экран, ссылки и поиск.
 - `bun run build:relay` и `bun run build:server` создают отдельные бинарники.
 - `CI=true bun run build:desktop` собирает Tauri для текущей системы. При
   проверке на macOS ищите DMG в `target/release/bundle/dmg`.

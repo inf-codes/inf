@@ -53,6 +53,7 @@ jobs:
       - run: bun run --cwd apps/app-frontend build:mobile
       - name: Exercise the packaged WebView composer and terminal in headless Chrome
         run: bun run --cwd apps/app-frontend test:mobile
+      - run: bun run build:web
       - run: bun run build:docs
 
   rust:

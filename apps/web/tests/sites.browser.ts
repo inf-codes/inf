@@ -1,0 +1,173 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { type Browser, chromium } from "playwright-core";
+
+const web = process.env.WEB_URL ?? "http://127.0.0.1:3100";
+const docs = process.env.DOCS_URL ?? "http://127.0.0.1:3101";
+let browser: Browser;
+
+beforeAll(async () => {
+  browser = await chromium.launch({ channel: "chrome" });
+});
+afterAll(async () => {
+  await browser?.close();
+});
+
+for (const lang of ["ru", "en"] as const) {
+  const prefix = lang === "en" ? "/en" : "";
+  const home = prefix || "/";
+  const other = lang === "en" ? "/" : "/en";
+  const guides = ["chats", "terminal", "mobile"];
+
+  test(`landing in ${lang} links to matching guides and enlarges both previews`, async () => {
+    const mobile = lang === "ru";
+    const page = await browser.newPage({
+      viewport: mobile
+        ? { width: 320, height: 700 }
+        : { width: 1360, height: 870 },
+      isMobile: mobile,
+      hasTouch: mobile,
+      colorScheme: mobile ? "dark" : "light",
+      reducedMotion: "reduce",
+    });
+    try {
+      page.setDefaultTimeout(7500);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("response", (r) => {
+        if (!r.ok() && r.status() >= 400) errors.push(r.url());
+      });
+      await page.goto(new URL(home, web).href, { waitUntil: "networkidle" });
+      expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+      expect(
+        await page
+          .locator('link[rel="canonical"]')
+          .evaluate((link: HTMLLinkElement) => link.href),
+      ).toBe(`https://inf.codes${home}`);
+      expect(await page.locator(".start").getAttribute("href")).toBe(
+        `https://docs.inf.codes${home}`,
+      );
+      const previews = new Set<string>();
+      for (const [index, guide] of guides.entries()) {
+        const button = page.locator("button[aria-pressed]").nth(index);
+        await button.click();
+        expect(await button.getAttribute("aria-pressed")).toBe("true");
+        expect(await page.locator(".feature-copy a").getAttribute("href")).toBe(
+          `https://docs.inf.codes${prefix}/${guide}`,
+        );
+        for (const open of await page.locator("#screens button").all()) {
+          const image = open.locator("img");
+          await image.evaluate((img: HTMLImageElement) => img.decode());
+          const src = await image.getAttribute("src");
+          expect(src).toBeTruthy();
+          if (src) previews.add(src);
+          await open.click();
+          const viewer = page.getByRole("dialog");
+          await viewer.waitFor();
+          expect(await viewer.locator("img").getAttribute("src")).toBe(src);
+          if (mobile) await viewer.getByRole("button").click();
+          else await page.keyboard.press("Escape");
+          await viewer.waitFor({ state: "hidden" });
+          expect(
+            await open.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+        }
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+      }
+      expect(previews.size).toBe(guides.length * 2);
+      await page.locator("summary").first().click();
+      expect(
+        await page.locator("details[open] a").first().getAttribute("href"),
+      ).toContain("github.com/inf-codes/inf");
+      await page.locator("a[hreflang]").click();
+      await page.waitForURL(new URL(other, web).href);
+      expect(await page.locator("html").getAttribute("lang")).not.toBe(lang);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 35000);
+
+  test(`docs in ${lang} link back to the site and search opens a local article`, async () => {
+    const page = await browser.newPage({ locale: lang });
+    try {
+      page.setDefaultTimeout(9000);
+      await page.goto(new URL(home, docs).href, { waitUntil: "networkidle" });
+      expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+      await page
+        .locator(`a[href="https://inf.codes${home}"]`)
+        .first()
+        .waitFor();
+      await page.keyboard.press("Control+k");
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("combobox").fill("Codex");
+      const option = dialog
+        .getByRole("option")
+        .filter({ hasText: "Codex" })
+        .first();
+      await option.click();
+      await page.waitForURL(
+        (url) => url.pathname !== home && url.origin === new URL(docs).origin,
+      );
+      expect(new URL(page.url()).pathname.startsWith("/en/")).toBe(
+        lang === "en",
+      );
+      await page.locator("article h1").waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 25000);
+}
+
+for (const [base, origin] of [
+  [web, "https://inf.codes"],
+  [docs, "https://docs.inf.codes"],
+]) {
+  test(`every page in ${origin} sitemap renders with the right canonical URL`, async () => {
+    const sitemap = await fetch(new URL("/sitemap.xml", base));
+    expect(sitemap.status).toBe(200);
+    const urls = Array.from(
+      (await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g),
+      (match) => new URL(match[1]),
+    );
+    const paths = urls.map((url) => url.pathname);
+    expect(paths).toContain("/");
+    expect(paths).toContain("/en");
+    if (base === docs) {
+      for (const topic of [
+        "agents",
+        "chats",
+        "mobile",
+        "plugins",
+        "settings",
+        "terminal",
+      ]) {
+        expect(paths).toContain(`/${topic}`);
+        expect(paths).toContain(`/en/${topic}`);
+      }
+    }
+    for (const url of urls) {
+      expect(url.origin).toBe(origin);
+      const response = await fetch(new URL(url.pathname, base), {
+        redirect: "manual",
+      });
+      expect(response.status).toBe(200);
+      const links: string[] = [];
+      await new HTMLRewriter()
+        .on('link[rel="canonical"]', {
+          element(link) {
+            const href = link.getAttribute("href");
+            if (href) links.push(new URL(href).href);
+          },
+        })
+        .transform(response)
+        .text();
+      expect(links).toEqual([url.href]);
+    }
+    const missing = await fetch(new URL("/missing-page", base));
+    expect(missing.status).toBe(404);
+  }, 30000);
+}

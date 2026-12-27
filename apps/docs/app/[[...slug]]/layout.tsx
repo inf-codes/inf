@@ -18,6 +18,14 @@ export default async function Layout({
         <RootProvider i18n={i18nProvider(translations, lang)}>
           <DocsLayout
             tree={source.getPageTree(lang)}
+            links={[
+              {
+                text: lang === "en" ? "Visit inf.codes" : "На сайт inf.codes",
+                url:
+                  lang === "en" ? "https://inf.codes/en" : "https://inf.codes/",
+                external: true,
+              },
+            ]}
             nav={{
               title: (
                 <span className="inline-flex items-center gap-2">
