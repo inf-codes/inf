@@ -206,14 +206,8 @@ async fn item(
                     .await?;
             }
         }
-        "commandExecution"
-        | "fileChange"
-        | "mcpToolCall"
-        | "dynamicToolCall"
-        | "collabAgentToolCall"
-        | "webSearch"
-        | "imageView"
-        | "imageGeneration" => {
+        "commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch"
+        | "imageView" | "imageGeneration" => {
             let status = text(item, "status").unwrap_or(if completed {
                 "completed"
             } else {
@@ -241,6 +235,7 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
         json!({"jsonrpc":"2.0","id":client.id(),"method":"turn/interrupt","params":{"threadId":thread,"turnId":active}}),
     );
     let mut streamed = BTreeSet::new();
+    let mut subagents = crate::activity::Subagents::default();
     loop {
         let message = client.read().await?;
         let Some(method) = text(&message, "method") else {
@@ -280,7 +275,11 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
                 }
             }
             "item/started" | "item/completed" => {
-                item(client, method, &p["item"], &mut streamed).await?
+                if let Some(rows) = subagents.codex(&p["item"], method == "item/completed") {
+                    crate::activity::publish_rows(client, rows).await?;
+                } else {
+                    item(client, method, &p["item"], &mut streamed).await?;
+                }
             }
             "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
                 crate::activity::publish(client,&json!({"kind":"item.outputDelta","text":p["delta"],"key":{"providerItemId":p["itemId"]}})).await?;

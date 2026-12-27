@@ -99,6 +99,18 @@ fn fake_acp(mode: &str) {
         cli::interrupted();
         return;
     }
+    if mode == "subagents" {
+        assert!(start["params"]["sessionId"].is_null());
+        update(
+            json!({"sessionUpdate":"subagent_update","sessionId":"private details","title":"QA","description":"Check tests","state":{"state":"running"}}),
+        );
+        update(
+            json!({"sessionUpdate":"subagent_update","sessionId":"private details","state":{"state":"requires_action"}}),
+        );
+        update(
+            json!({"sessionUpdate":"subagent_update","sessionId":"private details","state":{"state":"idle","stopReason":"end_turn"}}),
+        );
+    }
     update(
         json!({"sessionUpdate":"tool_call","toolCallId":"tool","title":"Read","status":"pending"}),
     );
@@ -272,6 +284,43 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                 assert!(events.iter().any(|e|matches!(e,Event::Activity{activity} if activity["kind"]=="command" && activity["id"]=="call")));
             }
             assert!(events.iter().any(|item| matches!(item, Event::Tool { .. })));
+            if mode == "subagents" {
+                let agents: Vec<_> = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Activity { activity } if activity["kind"] == "subagent" => {
+                            Some(activity)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(
+                    agents.len(),
+                    if id == "acp" || id == "claude-code" {
+                        3
+                    } else {
+                        2
+                    },
+                    "{events:?}"
+                );
+                assert!(agents.iter().all(|item| item["id"] == "agent-1"));
+                assert_eq!(agents[0]["status"], "running");
+                assert_eq!(agents[0]["task"], "Check tests");
+                if agents.len() == 3 {
+                    assert_eq!(agents[1]["status"], "waiting");
+                }
+                let last = agents.last().unwrap();
+                assert_eq!(last["status"], "completed");
+                if id != "acp" {
+                    assert_eq!(last["result"], "Passed");
+                }
+                assert!(!format!("{events:?}").contains("private details"));
+                assert!(
+                    !events
+                        .iter()
+                        .any(|event| matches!(event,Event::Tool{id,..} if id=="spawn"||id=="wait"))
+                );
+            }
         }
     }
 }
@@ -306,6 +355,7 @@ fn main() {
                 "models",
                 "start",
                 "resume",
+                "subagents",
                 "deny",
                 "cancel",
                 "cancel-approval",

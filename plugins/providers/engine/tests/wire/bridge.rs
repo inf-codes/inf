@@ -106,6 +106,18 @@ pub(super) fn mock(mode: &str) {
         return;
     }
     // Real hosts can interleave these messages with the response to turn/start.
+    if mode == "subagents" {
+        let key = json!({"providerItemId":"spawn"});
+        let item = json!({"type":"tool","tool":"subagent","args":{"agent":"QA","task":"Check tests","instructions":"private details"}});
+        delta(json!({"kind":"item.open","key":key,"item":item}));
+        delta(json!({"kind":"item.progress","key":key,"message":"private details"}));
+        delta(
+            json!({"kind":"item.outputDelta","key":{"providerItemId":"child","parentRef":"spawn"},"text":"private details"}),
+        );
+        delta(
+            json!({"kind":"item.close","key":key,"status":"completed","item":item,"resultText":"Passed"}),
+        );
+    }
     delta(
         json!({"kind":"item.textDelta","channel":"agentMessage","providerTurnId":"other","text":"foreign"}),
     );

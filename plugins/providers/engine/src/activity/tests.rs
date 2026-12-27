@@ -1,6 +1,25 @@
 use super::*;
 
 #[test]
+fn distinguishes_repeated_output_from_a_replacement_snapshot() {
+    for (kind, snapshot) in [
+        ("item.outputDelta", false),
+        ("command.outputSnapshot", true),
+    ] {
+        assert_eq!(
+            project(&json!({"kind":kind,"text":"same"}))[0],
+            json!({"kind":"output","text":"same","snapshot":snapshot})
+        );
+    }
+    let rows =
+        project(&json!({"kind":"item.close","item":{"type":"command","aggregatedOutput":"same"}}));
+    assert_eq!(
+        rows[0],
+        json!({"kind":"output","text":"same","snapshot":true})
+    );
+}
+
+#[test]
 fn projects_only_display_fields_from_tool_events() {
     let event = json!({"kind":"item.close","key":{"providerItemId":"call"},"status":"completed",
       "item":{"type":"tool","tool":"test","args":{"code":"print(42)","language":"python","env":"private"},

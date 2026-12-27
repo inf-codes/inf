@@ -8,12 +8,19 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 mod safe;
+mod subagent;
+
+pub(crate) use subagent::Subagents;
 
 #[cfg(test)]
 mod tests;
 
 pub(crate) async fn publish(client: &Client, d: &Value) -> Result<()> {
-    for activity in project(d) {
+    publish_rows(client, project(d)).await
+}
+
+pub(crate) async fn publish_rows(client: &Client, rows: Vec<Value>) -> Result<()> {
+    for activity in rows {
         if serde_json::to_vec(&activity)?.len() <= 48 * 1024 {
             client.emit(Event::Activity { activity }).await?;
         }
@@ -62,7 +69,9 @@ fn project(d: &Value) -> Vec<Value> {
         }
         Some("item.outputDelta" | "command.outputSnapshot") => {
             if let Some(delta) = text(d, "text") {
-                add(json!({"kind":"output","text":excerpt(delta)}));
+                add(
+                    json!({"kind":"output","text":excerpt(delta),"snapshot":d["kind"]=="command.outputSnapshot"}),
+                );
             }
         }
         Some("item.progress") => {
@@ -78,7 +87,7 @@ fn project(d: &Value) -> Vec<Value> {
                         add(json!({"kind":"command","text":excerpt(command),"language":"shell"}));
                     }
                     if close && let Some(output) = text(item, "aggregatedOutput") {
-                        add(json!({"kind":"output","text":excerpt(output)}));
+                        add(json!({"kind":"output","text":excerpt(output),"snapshot":true}));
                     }
                 }
                 Some("fileChange") if close => {
@@ -162,7 +171,7 @@ fn project(d: &Value) -> Vec<Value> {
                         add(row);
                     }
                 }
-                Some("backgroundTask" | "delegation") => {
+                Some("backgroundTask") => {
                     if let Some(title) = text(item, "summary")
                         .or_else(|| text(item, "description"))
                         .or_else(|| text(item, "label"))

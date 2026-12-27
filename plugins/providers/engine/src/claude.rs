@@ -115,6 +115,7 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
 
 #[derive(Default)]
 struct Stream {
+    subagents: crate::activity::Subagents,
     session: Option<String>,
     tools: BTreeMap<String, String>,
     partial_text: bool,
@@ -124,6 +125,9 @@ struct Stream {
 
 impl Stream {
     async fn item(&mut self, client: &Client, block: &Value) -> Result<()> {
+        if let Some(rows) = self.subagents.claude_block(block) {
+            return crate::activity::publish_rows(client, rows).await;
+        }
         match text(block, "type") {
             Some("tool_use" | "server_tool_use") => {
                 let Some(id) = text(block, "id") else {
@@ -214,6 +218,9 @@ impl Stream {
         }
         ensure!(message["error"] != "authentication_failed", "auth_required");
         match text(&message, "type") {
+            Some("system") => {
+                crate::activity::publish_rows(client, self.subagents.claude_task(&message)).await?;
+            }
             Some("control_request") => control(client, &message, true).await?,
             Some("stream_event") => {
                 let event = &message["event"];

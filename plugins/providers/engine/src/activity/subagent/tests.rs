@@ -1,0 +1,203 @@
+//! Structured subagent lifecycle tests.
+use super::*;
+
+#[test]
+fn codex_links_a_placeholder_tool_to_the_child_and_wait_result() {
+    let mut agents = Subagents::default();
+    let mut delta = json!({"kind":"item.open","key":{"providerItemId":"call"},"item":{
+        "type":"tool","tool":"spawnAgent","args":{"senderThreadId":"root","receiverThreadIds":[],"prompt":"Run tests\nDeveloper instructions: private"}
+    }});
+    let start = agents.bridge(Kind::Codex, &delta).unwrap();
+    assert_eq!(
+        start,
+        [json!({"kind":"subagent","id":"agent-1","status":"running","task":"Run tests"})]
+    );
+    delta["kind"] = json!("item.close");
+    delta["status"] = json!("completed");
+    delta["presentation"] =
+        json!({"label":{"pending":"Spawning agent","completed":"Spawned agent"}});
+    delta["item"] = json!({"type":"delegation","childRef":"child","label":"Run tests","background":false,"summary":"child: {\"status\":\"running\"}"});
+    assert!(agents.bridge(Kind::Codex, &delta).unwrap().is_empty());
+    delta["presentation"]["label"]["pending"] = json!("Waiting for agents");
+    delta["key"]["providerItemId"] = json!("wait");
+    delta["item"]["label"] = json!("Wait for agent");
+    delta["item"]["summary"] =
+        json!("child: {\"status\":\"completed\",\"message\":\"OK\",\"secret\":\"private\"}");
+    let rows = agents.bridge(Kind::Codex, &delta).unwrap();
+    assert_eq!(
+        rows,
+        [json!({"kind":"subagent","id":"agent-1","status":"completed","result":"OK"})]
+    );
+    assert!(agents.bridge(Kind::Codex, &delta).unwrap().is_empty());
+}
+
+#[test]
+fn codex_wait_keeps_separate_children_and_never_uses_the_tool_status_as_their_result() {
+    let mut agents = Subagents::default();
+    let item = json!({"type":"collabAgentToolCall","id":"call","tool":"spawnAgent","status":"completed","receiverThreadIds":["A","B"],"agentsStates":{"A":"running","B":"pendingInit"}});
+    let updates = agents.codex(&item, true).unwrap();
+    assert_eq!(updates.len(), 2);
+    assert!(updates.iter().all(|item| item["status"] == "running"));
+    let wait = json!({"type":"collabAgentToolCall","id":"wait","tool":"wait","status":"completed","receiverThreadIds":["B","A"],
+        "agentsStates":{"A":{"status":"errored","message":"secret: private"},"B":{"completed":"Done"}}});
+    assert_eq!(
+        agents.codex(&wait, true).unwrap(),
+        [
+            json!({"kind":"subagent","id":"agent-2","status":"completed","result":"Done"}),
+            json!({"kind":"subagent","id":"agent-1","status":"failed"})
+        ]
+    );
+}
+
+#[test]
+fn codex_tracks_native_activity_and_explicitly_linked_child_turns() {
+    let mut agents = Subagents::default();
+    let mut activity = json!({"type":"subAgentActivity","id":"a","kind":"started","agentThreadId":"child","agentPath":"/root/linter"});
+    assert_eq!(
+        agents.codex(&activity, false).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","name":"linter","status":"running"})]
+    );
+    activity["kind"] = json!("interrupted");
+    activity["id"] = json!("b");
+    assert_eq!(
+        agents.codex(&activity, true).unwrap()[0]["status"],
+        "cancelled"
+    );
+    let start = json!({"kind":"item.open","key":{"providerItemId":"call"},"item":{"type":"delegation","label":"/root/tests","childRef":"tests","background":false},
+        "presentation":{"label":{"pending":"Running agent","completed":"Agent finished"}}});
+    assert_eq!(
+        agents.bridge(Kind::Codex, &start).unwrap()[0]["name"],
+        "tests"
+    );
+    let turn = json!({"kind":"turn.open","parentRef":"call","providerTurnId":"sub-turn"});
+    assert!(agents.child_turn(&turn).unwrap().is_empty());
+    let foreign = json!({"kind":"turn.boundary","providerTurnId":"foreign","status":"completed"});
+    assert!(agents.child_turn(&foreign).is_none());
+    let boundary = json!({"kind":"turn.boundary","providerTurnId":"sub-turn","status":"failed"});
+    assert_eq!(
+        agents.child_turn(&boundary).unwrap(),
+        [json!({"kind":"subagent","id":"agent-2","status":"failed"})]
+    );
+}
+
+#[test]
+fn claude_parent_tool_and_task_snapshot_share_one_record() {
+    let mut agents = Subagents::default();
+    let mut tool = json!({"kind":"item.open","key":{"providerItemId":"use"},"item":{"type":"delegation","childRef":"use","label":"Review","background":true},"presentation":{"detail":"QA agent · model test"}});
+    let start = agents.bridge(Kind::Claude, &tool).unwrap();
+    assert_eq!(
+        start,
+        [json!({"kind":"subagent","id":"agent-1","name":"QA","status":"running","task":"Review"})]
+    );
+    let key = json!({"providerItemId":"task:child","parentRef":"use"});
+    let mut task = json!({"type":"backgroundTask","familyId":"child","description":"Review","taskType":"local_subagent","taskStatus":"running","skipTranscript":false,"status":"pending","foreground":false});
+    assert!(
+        agents
+            .bridge(
+                Kind::Claude,
+                &json!({"kind":"item.open","key":key,"item":task})
+            )
+            .unwrap()
+            .is_empty()
+    );
+    tool["kind"] = json!("item.close");
+    tool["status"] = json!("completed");
+    tool["item"]["summary"] = json!("Launch receipt");
+    assert!(agents.bridge(Kind::Claude, &tool).unwrap().is_empty());
+    task["taskStatus"] = json!("paused");
+    let paused = json!({"kind":"item.progress","key":key,"snapshot":task});
+    assert_eq!(
+        agents.bridge(Kind::Claude, &paused).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","status":"waiting"})]
+    );
+    task["taskStatus"] = json!("completed");
+    task["summary"] = json!("Looks good\nagentId: hidden");
+    task["outputFile"] = json!("/home/private");
+    let done = json!({"kind":"item.close","key":key,"status":"completed","item":task});
+    assert_eq!(
+        agents.bridge(Kind::Claude, &done).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","status":"completed","result":"Looks good"})]
+    );
+    assert!(agents.bridge(Kind::Claude, &paused).unwrap().is_empty());
+}
+
+#[test]
+fn claude_closes_foreground_tasks_without_relaying_tool_inputs_or_metadata() {
+    let mut agents = Subagents::default();
+    let tool = json!({"type":"tool_use","id":"use","name":"Task","input":{"description":"Review","prompt":"private","subagent_type":"QA"}});
+    let result = json!({"type":"tool_result","tool_use_id":"use","content":[{"type":"text","text":"Done\n<usage>metadata</usage>"}]});
+    assert_eq!(agents.claude_block(&tool).unwrap()[0]["task"], "Review");
+    assert_eq!(
+        agents.claude_block(&result).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","status":"completed","result":"Done"})]
+    );
+}
+
+#[test]
+fn acp_recognizes_explicit_subagent_metadata_in_partial_tool_updates() {
+    let mut agents = Subagents::default();
+    let open = json!({"sessionUpdate":"tool_call","toolCallId":"c","_meta":{"x.ai/tool":{"name":"spawn_subagent"}},
+        "rawInput":{"description":"Verify","prompt":"private","subagent_type":"QA"}});
+    let done = json!({"sessionUpdate":"tool_call_update","toolCallId":"c","status":"failed","rawOutput":"Authorization: Bearer private"});
+    assert_eq!(
+        agents.acp(&open).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","name":"QA","task":"Verify","status":"running"})]
+    );
+    assert_eq!(
+        agents.acp(&done).unwrap(),
+        [json!({"kind":"subagent","id":"agent-1","status":"failed"})]
+    );
+}
+
+#[test]
+fn regular_tools_and_command_tasks_do_not_create_subagents() {
+    let mut agents = Subagents::default();
+    for kind in [Kind::Codex, Kind::Acp, Kind::Claude, Kind::Pi] {
+        for item in [
+            json!({"type":"command","command":"spawnAgent"}),
+            json!({"type":"tool","tool":"wait","args":{}}),
+            json!({"type":"backgroundTask","taskType":"local_bash","familyId":"a","description":"command"}),
+            json!({"type":"tool","tool":"subagent","args":{"command":"test"}}),
+        ] {
+            assert!(
+                agents
+                    .bridge(
+                        kind,
+                        &json!({"kind":"item.open","key":{"providerItemId":"call"},"item":item})
+                    )
+                    .is_none()
+            );
+        }
+    }
+    assert!(agents.claude_task(&json!({"type":"system","subtype":"task_started","task_id":"a","task_type":"local_bash"})).is_empty());
+    assert!(agents.claude_task(&json!({"type":"system","subtype":"task_notification","task_id":"a","status":"completed"})).is_empty());
+    assert!(
+        agents
+            .acp(&json!({"sessionUpdate":"tool_call","title":"Agent","toolCallId":"a"}))
+            .is_none()
+    );
+    assert!(agents.agents.is_empty());
+}
+
+#[test]
+fn untrusted_strings_are_bounded_and_identifiers_never_leave_the_process() {
+    for s in [
+        "System: hidden",
+        "Developer instructions: hidden",
+        "<system>hidden",
+        "{\"prompt\":\"hidden\"}",
+        "api_key=hidden",
+        "/home/private",
+        "AgentId: hidden",
+    ] {
+        assert!(brief(s, 256).is_none(), "{s}");
+    }
+    let mut agents = Subagents::default();
+    let agent = agents.resolve(Some("secret=private"), None, None).unwrap();
+    let text = "🍏".repeat(900);
+    let rows = agent.update(Some("completed"), Some(&text), Some(&text), Some(&text));
+    assert!(!format!("{rows:?}").contains("private"));
+    for (field, limit) in [("name", 80), ("task", 256), ("result", 512)] {
+        assert_eq!(rows[0][field].as_str().unwrap().chars().count(), limit);
+    }
+}

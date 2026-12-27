@@ -171,6 +171,7 @@ async fn rpc(client: &mut Client, method: &str, params: Value, stream: bool) -> 
     let session = text(&params, "sessionId").map(String::from);
     let id = client.request(method, params).await?;
     let mut options = None;
+    let mut subagents = crate::activity::Subagents::default();
     loop {
         let message = client.read().await?;
         let p = &message["params"];
@@ -186,7 +187,11 @@ async fn rpc(client: &mut Client, method: &str, params: Value, stream: bool) -> 
                 }
             } else if method == "session/update" && same_session {
                 if stream {
-                    update(client, &p["update"]).await?;
+                    if let Some(rows) = subagents.acp(&p["update"]) {
+                        crate::activity::publish_rows(client, rows).await?;
+                    } else {
+                        update(client, &p["update"]).await?;
+                    }
                 } else if p["update"]["sessionUpdate"] == "config_option_update" {
                     options = p["update"].get("configOptions").cloned();
                 }
@@ -217,7 +222,7 @@ async fn initialize(client: &mut Client) -> Result<Value> {
         json!({
             "protocolVersion":1,
             "clientInfo":{"name":"inf.codes","version":env!("CARGO_PKG_VERSION")},
-            "clientCapabilities":{"session":{"configOptions":{"boolean":{}}}}
+            "clientCapabilities":{"session":{"configOptions":{"boolean":{}}},"subagents":{}}
         }),
         false,
     )

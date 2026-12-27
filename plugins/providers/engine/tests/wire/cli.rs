@@ -78,6 +78,19 @@ pub fn codex(mode: &str) {
     write(
         json!({"method":"item/agentMessage/delta","params":{"threadId":"unrelated","turnId":"current","itemId":"1","delta":"foreign"}}),
     );
+    if mode == "subagents" {
+        let mut item = json!({"type":"collabAgentToolCall","id":"spawn","tool":"spawnAgent","senderThreadId":"saved","status":"inProgress","receiverThreadIds":[],"prompt":"Check tests\nprivate details","model":null,"reasoningEffort":null,"agentsStates":{}});
+        note("item/started", json!({"item":item}));
+        item["receiverThreadIds"] = json!(["child"]);
+        item["agentsStates"] = json!({"child":{"status":"running"}});
+        item["status"] = json!("completed");
+        note("item/completed", json!({"item":item}));
+        item["id"] = json!("wait");
+        item["tool"] = json!("wait");
+        item["prompt"] = Value::Null;
+        item["agentsStates"] = json!({"child":{"status":"completed","message":"Passed","instructions":"private details"}});
+        note("item/completed", json!({"item":item}));
+    }
     note(
         "item/started",
         json!({"item":{"type":"commandExecution","id":"a","command":"test"}}),
@@ -185,6 +198,23 @@ pub fn claude(mode: &str) {
     stream(
         json!({"type":"content_block_start","content_block":{"type":"tool_use","id":"1","name":"Read"}}),
     );
+    if mode == "subagents" {
+        write(
+            json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"spawn","name":"Agent","input":{"description":"Check tests","subagent_type":"QA","run_in_background":true,"prompt":"private details"}}]}}),
+        );
+        write(
+            json!({"type":"system","subtype":"task_started","task_id":"task","tool_use_id":"spawn","description":"Check tests","task_type":"local_agent","is_backgrounded":true}),
+        );
+        write(
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"spawn","content":"private details"}]}}),
+        );
+        write(
+            json!({"type":"system","subtype":"task_updated","task_id":"task","patch":{"status":"paused"}}),
+        );
+        write(
+            json!({"type":"system","subtype":"task_notification","task_id":"task","status":"completed","summary":"Passed","output_file":"private details"}),
+        );
+    }
     write(
         json!({"type":"assistant","parent_tool_use_id":"1","message":{"content":[{"type":"text","text":"child result"}]}}),
     );

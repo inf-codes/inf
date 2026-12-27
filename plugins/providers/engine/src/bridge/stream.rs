@@ -26,6 +26,8 @@ fn request_id() -> String {
 }
 
 struct Active {
+    kind: Kind,
+    subagents: crate::activity::Subagents,
     thread: String,
     native: String,
     provider_turn: Option<String>,
@@ -92,6 +94,8 @@ impl Active {
         );
         client.session(native).await?;
         let mut state = Self {
+            kind: entry.kind,
+            subagents: crate::activity::Subagents::default(),
             thread,
             native: native.into(),
             provider_turn: None,
@@ -180,6 +184,16 @@ impl Active {
         steer: &mpsc::Sender<String>,
     ) -> Result<bool> {
         let kind = text(d, "kind").unwrap_or_default();
+        if self.kind == Kind::Codex
+            && self
+                .provider_turn
+                .as_deref()
+                .is_some_and(|active| Some(active) != text(d, "providerTurnId"))
+            && let Some(rows) = self.subagents.child_turn(d)
+        {
+            crate::activity::publish_rows(client, rows).await?;
+            return Ok(false);
+        }
         if !d["parentRef"].is_null() {
             return Ok(false);
         }
@@ -195,6 +209,13 @@ impl Active {
                 self.provider_turn = Some(id.into());
                 self.interrupt(client);
             }
+        }
+        if let Some(rows) = self.subagents.bridge(self.kind, d) {
+            crate::activity::publish_rows(client, rows).await?;
+            return Ok(false);
+        }
+        if !d["key"]["parentRef"].is_null() {
+            return Ok(false);
         }
         crate::activity::publish(client, d).await?;
         match kind {
