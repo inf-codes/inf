@@ -2,7 +2,7 @@ export const messages = {
   en: {
     title: "Connect a computer",
     intro:
-      "In inf.codes on your computer, open Settings → Inf Devices and show the QR code for this phone.",
+      "On your computer, open Settings → Inf Devices → Connect phone to see the QR code.",
     scan: "Scan QR code",
     photo: "Choose an image",
     camera: "Point the camera at the QR code on your computer.",
@@ -30,7 +30,7 @@ export const messages = {
   ru: {
     title: "Подключить компьютер",
     intro:
-      "В inf.codes на компьютере откройте Настройки → Inf Devices и покажите QR-код для этого телефона.",
+      "На компьютере откройте Настройки → Inf Devices → Подключить телефон, чтобы увидеть QR-код.",
     scan: "Сканировать QR-код",
     photo: "Выбрать изображение",
     camera: "Наведите камеру на QR-код на экране компьютера.",

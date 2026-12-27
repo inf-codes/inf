@@ -13,7 +13,7 @@ use tokio::{
     io::{AsyncRead, AsyncWrite},
     sync::{mpsc, oneshot, watch},
     task::JoinSet,
-    time::timeout,
+    time::{Instant, timeout, timeout_at},
 };
 
 const CAPACITY: usize = 32;
@@ -138,16 +138,44 @@ impl Link {
     }
 
     pub(crate) async fn run_with<T>(&self, on_connect: impl Fn() -> T) {
+        self.run_guarded(None, || Some(on_connect())).await;
+    }
+
+    // An unclaimed phone invitation must expire even when the relay is
+    // reachable but its other seat is empty. Never publish before approval.
+    pub(crate) async fn run_guarded<T>(
+        &self,
+        mut deadline: Option<Instant>,
+        on_connect: impl Fn() -> Option<T>,
+    ) {
         let mut retry = Retry::default();
         loop {
-            if let Ok(session) = self.endpoint.connect(self.initiator).await {
+            let attempt = self.endpoint.connect(self.initiator);
+            let result = if let Some(end) = deadline {
+                let Ok(result) = timeout_at(end, attempt).await else {
+                    return;
+                };
+                result
+            } else {
+                attempt.await
+            };
+            if let Ok(session) = result {
+                deadline = None;
                 retry = Retry::default();
                 // The relay waiting room is not a connection. Endpoint::connect
                 // only returns after both sides have authenticated.
-                let _presence = on_connect();
+                let Some(_presence) = on_connect() else {
+                    return;
+                };
                 let _ = self.serve(session).await;
             }
-            retry.wait().await;
+            if let Some(end) = deadline {
+                if timeout_at(end, retry.wait()).await.is_err() {
+                    return;
+                }
+            } else {
+                retry.wait().await;
+            }
         }
     }
 

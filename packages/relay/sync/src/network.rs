@@ -1,4 +1,6 @@
-use crate::{Action, ActionError, Endpoint, Host, Outcome, Remote, Snapshot, link::Link};
+use crate::{
+    Action, ActionError, Endpoint, Host, LocalPhone, Outcome, Remote, Snapshot, link::Link,
+};
 use anyhow::{Context, Result, ensure};
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use futures_util::future::join_all;
@@ -59,6 +61,14 @@ impl Config {
         config.validate()?;
         config.directory = path.canonicalize()?.parent().map(Path::to_owned);
         Ok(config)
+    }
+
+    pub fn is_local_desktop(&self) -> bool {
+        self.directory.is_none()
+            && self.id == "desktop"
+            && self.group == "local"
+            && self.kind == Kind::Server
+            && self.peers.is_empty()
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -145,6 +155,9 @@ pub struct Device {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
+    /// Only a default, locally managed desktop can issue and revoke a phone grant.
+    #[serde(rename = "phoneSlot", skip_serializing_if = "Option::is_none")]
+    pub phone_slot: Option<String>,
     /// Local metadata only. Never replicated in a host's snapshot.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub devices: BTreeMap<String, Device>,
@@ -161,7 +174,21 @@ impl View {
     }
 }
 
-struct Presence<'a>(&'a watch::Sender<View>, &'a str);
+pub(crate) struct Presence<'a>(&'a watch::Sender<View>, &'a str);
+
+impl<'a> Presence<'a> {
+    pub(crate) fn connected(state: &'a watch::Sender<View>, id: &'a str) -> Self {
+        let started = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        state.send_modify(|view| {
+            if let Some(device) = view.devices.get_mut(id) {
+                device.connected_at = Some(started.as_millis() as u64);
+            }
+        });
+        Self(state, id)
+    }
+}
 
 impl Drop for Presence<'_> {
     fn drop(&mut self) {
@@ -180,6 +207,7 @@ pub struct Network {
     host: Option<(String, Arc<Host>)>,
     remotes: BTreeMap<String, Arc<Remote>>,
     links: Vec<(String, Link)>,
+    phone: Option<LocalPhone>,
     state: watch::Sender<View>,
 }
 
@@ -259,12 +287,28 @@ impl Network {
             host: host.map(|host| (config.id, host)),
             remotes,
             links,
+            phone: None,
             state: watch::Sender::new(view),
         })
     }
 
     pub fn subscribe(&self) -> watch::Receiver<View> {
         self.state.subscribe()
+    }
+
+    pub fn register_phone(
+        &mut self,
+        id: &'static str,
+        saved: Option<Endpoint>,
+    ) -> Result<LocalPhone> {
+        let (local, _) = self.host.as_ref().context("Expected a local server")?;
+        ensure!(
+            valid_id(id) && id != local && self.phone.is_none() && self.links.is_empty(),
+            "Phone pairing requires an unconfigured server"
+        );
+        let phone = LocalPhone::new(id, self.state.clone(), saved);
+        self.phone = Some(phone.clone());
+        Ok(phone)
     }
 
     /// Local-only commands are intentionally absent from Host. A paired
@@ -331,18 +375,15 @@ impl Network {
         tokio::join!(
             local,
             join_all(remotes),
+            async {
+                if let (Some(phone), Some((local, host))) = (&self.phone, &self.host) {
+                    phone.run(local, host).await;
+                }
+            },
             join_all(self.links.iter().map(|(id, link)| link.run_with(|| {
-                self.host.as_ref().map(|_| {
-                    let started = SystemTime::now()
-                        .duration_since(SystemTime::UNIX_EPOCH)
-                        .unwrap_or_default();
-                    self.state.send_modify(|view| {
-                        if let Some(device) = view.devices.get_mut(id) {
-                            device.connected_at = Some(started.as_millis() as u64);
-                        }
-                    });
-                    Presence(&self.state, id)
-                })
+                self.host
+                    .as_ref()
+                    .map(|_| Presence::connected(&self.state, id))
             })))
         );
     }

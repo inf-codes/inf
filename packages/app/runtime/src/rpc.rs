@@ -132,7 +132,9 @@ impl Server {
             }
             // Credentials only travel from the built-in form to the chat
             // owner. Neither argv nor a raw local JSON-RPC call is a form.
-            ("secrets", "submit") | ("plugins", "add" | "import") => Err(ActionError::Forbidden),
+            ("secrets", "submit")
+            | ("plugins", "add" | "import")
+            | ("devices", "pair" | "cancel" | "revoke") => Err(ActionError::Forbidden),
             ("node", "view") if target == local && payload.is_null() => {
                 Ok(json!(self.network.subscribe().borrow().clone()))
             }
@@ -231,6 +233,23 @@ async fn single(server: &Server, mut input: Value) -> Option<Value> {
 mod tests {
     use super::*;
     use inf_codes_sync::Config;
+
+    #[tokio::test]
+    async fn local_rpc_cannot_create_or_revoke_a_desktop_phone_grant() {
+        let server = Server::in_memory(Config::local()).unwrap();
+        for method in ["devices.pair", "devices.cancel", "devices.revoke"] {
+            for target in [None, Some("other".to_string())] {
+                let params = Params {
+                    target,
+                    payload: Value::Null,
+                };
+                assert_eq!(
+                    server.call(method, params).await,
+                    Err(ActionError::Forbidden)
+                );
+            }
+        }
+    }
 
     #[tokio::test]
     async fn secret_values_cannot_be_submitted_via_local_rpc() {

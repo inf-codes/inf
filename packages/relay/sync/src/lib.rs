@@ -2,6 +2,7 @@ mod credentials;
 mod host;
 mod link;
 mod network;
+mod phone;
 mod transport;
 
 pub use credentials::{PRODUCTION_RELAY, public_tokens};
@@ -9,6 +10,7 @@ pub use host::Host;
 pub use inf_codes_protocol::{Action, ActionError, Outcome, Snapshot};
 pub use link::Remote;
 pub use network::{Config, Device, Kind, Network, NodeState, View};
+pub use phone::LocalPhone;
 pub use transport::Endpoint;
 
 use std::time::Duration;

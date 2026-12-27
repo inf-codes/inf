@@ -10,6 +10,8 @@ export interface Snapshot {
 
 export interface NetworkView {
   local: string | null;
+  /** Set only on a desktop that manages its own phone pairing. */
+  phoneSlot?: string;
   /** Only the local server exposes directly connected peers. */
   devices?: Readonly<
     Record<string, { kind: "phone" | "server"; connectedAt: number | null }>

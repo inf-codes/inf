@@ -1,7 +1,12 @@
+#[path = "pairing.rs"]
+mod pairing;
+
+use crate::storage::Store;
 use anyhow::Result;
-use inf_codes_sync::{ActionError, Config, Kind, Network, View};
+use inf_codes_sync::{ActionError, Config, Kind, Network, PRODUCTION_RELAY, View};
 use qrcode::{Color, EcLevel, QrCode};
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 pub fn connected(view: &View) -> Value {
     Value::Array(
@@ -17,7 +22,10 @@ pub fn connected(view: &View) -> Value {
 
 // QR data is a bearer credential. Return it only on an explicit local request,
 // never from a replicated handler, and never cache it in the device list.
-pub fn install(network: &mut Network, config: Config) -> Result<()> {
+pub(crate) fn install(network: &mut Network, config: Config, store: Arc<Store>) -> Result<()> {
+    if config.is_local_desktop() {
+        pairing::install(network, store, config.id.clone(), PRODUCTION_RELAY, encode)?;
+    }
     network.register_local("devices", "list", |view, input| {
         if !input.is_null() {
             return Err(ActionError::InvalidPayload);
@@ -61,7 +69,6 @@ fn encode(link: &str) -> inf_codes_sync::Outcome {
 mod tests {
     use super::*;
     use inf_codes_sync::{Action, Host};
-    use std::sync::Arc;
 
     #[test]
     fn rejects_overflow_and_outputs_only_a_square_mask() {
@@ -79,7 +86,12 @@ mod tests {
     async fn only_local_owners_can_access_device_actions() {
         let host = Arc::new(Host::default());
         let mut network = Network::server(host.clone(), Config::local()).unwrap();
-        install(&mut network, Config::local()).unwrap();
+        install(
+            &mut network,
+            Config::local(),
+            Arc::new(Store::memory().unwrap()),
+        )
+        .unwrap();
         let action = |name: &str, payload| Action {
             plugin: "devices".into(),
             action: name.into(),
@@ -98,6 +110,24 @@ mod tests {
         assert_eq!(
             host.dispatch(action("qr", json!("phone"))),
             Err(ActionError::Unavailable)
+        );
+        for name in ["pair", "cancel", "revoke"] {
+            assert_eq!(
+                host.dispatch(action(name, Value::Null)),
+                Err(ActionError::Unavailable)
+            );
+        }
+        assert_eq!(
+            network
+                .dispatch("desktop", action("pair", json!("other")))
+                .await,
+            Err(ActionError::InvalidPayload)
+        );
+        assert_eq!(
+            network
+                .dispatch("desktop", action("revoke", json!("other")))
+                .await,
+            Err(ActionError::InvalidPayload)
         );
         assert_eq!(
             network

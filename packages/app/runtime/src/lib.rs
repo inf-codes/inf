@@ -73,12 +73,12 @@ impl Server {
         let limits = concurrency_limit::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers, limits.clone())?;
         voice::install(&mut host, voice_home)?;
-        let plugins = Plugins::new(store, &config.id);
+        let plugins = Plugins::new(store.clone(), &config.id);
         plugins.register(&mut host)?;
         install(&mut host)?;
         let host = Arc::new(host);
         let mut network = Network::server(host.clone(), config.clone())?;
-        devices::install(&mut network, config)?;
+        devices::install(&mut network, config, store)?;
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {

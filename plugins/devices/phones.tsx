@@ -1,32 +1,200 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, NetworkView } from "@inf.codes/plugin-sdk";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@inf.codes/ui/components/alert-dialog";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@inf.codes/ui/components/dialog";
 import { QrCode, Smartphone } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { qrMatrix, qrPath } from "./qr";
+
+type Target = { local: string; phone: string; dispatch: Dispatch };
+type Code = { size: number; path: string };
+
+function readCode(response: unknown): Code {
+  const rows = qrMatrix(response);
+  return { size: rows.length + 8, path: qrPath(rows) };
+}
+
+function CodeImage({ phone, code }: { phone: string; code: Code }) {
+  const { t } = useTranslation("devices");
+  return (
+    <svg
+      role="img"
+      aria-label={t("codeFor", { phone })}
+      viewBox={`-4 -4 ${code.size} ${code.size}`}
+      className="mx-auto aspect-square w-full max-w-[340px] rounded-md bg-white"
+      shapeRendering="crispEdges"
+    >
+      <title>{t("codeFor", { phone })}</title>
+      <path d={code.path} fill="black" />
+    </svg>
+  );
+}
+
+function ConnectPhone({ local, phone, dispatch }: Target) {
+  const { t } = useTranslation("devices");
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState<Code | "failed">();
+  const send = useEffectEvent((action: "pair" | "cancel") =>
+    dispatch(local, { plugin: "devices", action }),
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const request = send("pair");
+    void request.then(readCode).then(
+      (code) => {
+        if (active) setCode(code);
+      },
+      () => {
+        if (active) setCode("failed");
+      },
+    );
+    function dismiss() {
+      setCode(undefined);
+      setOpen(false);
+    }
+    const timer = setTimeout(dismiss, 60_000);
+    function hide() {
+      if (document.hidden) dismiss();
+    }
+    document.addEventListener("visibilitychange", hide);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", hide);
+      // Wait for creation even if the owner closed the dialog immediately.
+      void request.then(() => send("cancel")).catch(() => {});
+    };
+  }, [open]);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setCode(undefined);
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger
+        render={<Button type="button" className="min-h-10 sm:min-h-8" />}
+      >
+        <QrCode aria-hidden="true" />
+        {t("connectPhone")}
+      </DialogTrigger>
+      <DialogContent
+        closeLabel={t("close")}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
+      >
+        <DialogHeader>
+          <DialogTitle>{t("connectPhone")}</DialogTitle>
+          <DialogDescription>{t("scan")}</DialogDescription>
+        </DialogHeader>
+        {open && code && code !== "failed" ? (
+          <>
+            <CodeImage phone={phone} code={code} />
+            <p className="text-center text-xs text-muted-foreground">
+              {t("pairHint")}
+            </p>
+          </>
+        ) : (
+          <p role="status" className="text-sm">
+            {t(code === "failed" ? "pairFailed" : "waiting")}
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RevokePhone({ local, phone, dispatch }: Target) {
+  const { t } = useTranslation("devices");
+  const [open, setOpen] = useState(false);
+  const [status, setStatus] = useState<"busy" | "failed">();
+  async function revoke() {
+    setStatus("busy");
+    try {
+      await dispatch(local, {
+        plugin: "devices",
+        action: "revoke",
+        payload: phone,
+      });
+      setOpen(false);
+    } catch {
+      setStatus("failed");
+    }
+  }
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (status === "busy") return;
+        setStatus(undefined);
+        setOpen(next);
+      }}
+    >
+      <AlertDialogTrigger render={<Button type="button" variant="outline" />}>
+        {t("revoke")}
+      </AlertDialogTrigger>
+      <AlertDialogContent className="w-[calc(100%-2rem)]">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("revokeTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>{t("revokeHint")}</AlertDialogDescription>
+        </AlertDialogHeader>
+        {status === "failed" && (
+          <p role="alert" className="text-sm text-destructive">
+            {t("revokeFailed")}
+          </p>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={status === "busy"}>
+            {t("cancel")}
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={status === "busy"}
+            onClick={revoke}
+          >
+            {t(status === "busy" ? "waiting" : "revoke")}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 function PairCode({
   local,
   phone,
   dispatch,
   close,
-}: {
-  local: string;
-  phone: string;
-  dispatch: Dispatch;
-  close(): void;
-}) {
+}: Target & { close(): void }) {
   const { t } = useTranslation("devices");
-  const [code, setCode] = useState<
-    { size: number; path: string } | "missing" | "large"
-  >();
+  const [code, setCode] = useState<Code | "missing" | "large">();
   useEffect(() => {
     let active = true;
     void dispatch(local, { plugin: "devices", action: "qr", payload: phone })
       .then((response) => {
         if (!active) return;
-        const rows = qrMatrix(response);
-        setCode({ size: rows.length + 8, path: qrPath(rows) });
+        setCode(readCode(response));
       })
       .catch((reason) => {
         if (active) setCode(reason === "invalid_payload" ? "large" : "missing");
@@ -57,16 +225,7 @@ function PairCode({
 
   return (
     <div className="flex flex-col items-center gap-3">
-      <svg
-        role="img"
-        aria-label={t("codeFor", { phone })}
-        viewBox={`-4 -4 ${code.size} ${code.size}`}
-        className="aspect-square w-full max-w-[340px] rounded-md bg-white"
-        shapeRendering="crispEdges"
-      >
-        <title>{t("codeFor", { phone })}</title>
-        <path d={code.path} fill="black" />
-      </svg>
+      <CodeImage phone={phone} code={code} />
       <p className="max-w-sm text-center text-sm">{t("scan")}</p>
       <p className="max-w-sm text-center text-xs text-muted-foreground">
         {t("private")}
@@ -78,8 +237,12 @@ function PairCode({
 export function Phones({
   local,
   devices,
+  phoneSlot,
   dispatch,
-}: Pick<NetworkView, "devices"> & { local: string; dispatch: Dispatch }) {
+}: Pick<NetworkView, "devices" | "phoneSlot"> & {
+  local: string;
+  dispatch: Dispatch;
+}) {
   const { t, i18n } = useTranslation("devices");
   const [selected, select] = useState<string>();
   const close = useCallback(() => select(undefined), []);
@@ -97,9 +260,12 @@ export function Phones({
   return (
     <section className="mt-7 space-y-2">
       <h3 className="text-base font-medium">{t("phones")}</h3>
-      {entries.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t("setup")}</p>
-      )}
+      {entries.length === 0 &&
+        (phoneSlot ? (
+          <ConnectPhone local={local} phone={phoneSlot} dispatch={dispatch} />
+        ) : (
+          <p className="text-sm text-muted-foreground">{t("setup")}</p>
+        ))}
       <ul className="divide-y">
         {entries.map(([id, { connectedAt }]) => (
           <li key={id} className="space-y-3 py-3">
@@ -124,15 +290,19 @@ export function Phones({
                       })}
                 </p>
               </div>
-              {connectedAt === null && (
-                <Button
-                  variant="outline"
-                  aria-expanded={visible === id}
-                  onClick={() => select(visible === id ? undefined : id)}
-                >
-                  <QrCode aria-hidden="true" />
-                  {t(visible === id ? "hideQr" : "showQr")}
-                </Button>
+              {id === phoneSlot ? (
+                <RevokePhone local={local} phone={id} dispatch={dispatch} />
+              ) : (
+                connectedAt === null && (
+                  <Button
+                    variant="outline"
+                    aria-expanded={visible === id}
+                    onClick={() => select(visible === id ? undefined : id)}
+                  >
+                    <QrCode aria-hidden="true" />
+                    {t(visible === id ? "hideQr" : "showQr")}
+                  </Button>
+                )
               )}
             </div>
             {visible === id && (

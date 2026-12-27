@@ -12,6 +12,7 @@ inf.codes — клиент для работы с несколькими маш�
 | `apps/cli`                                                        | JSON-RPC, сборка расширений и локальное управление источниками                              |
 | `packages/i18n`                                                   | Выбор языка и регистрация переводов на i18next                                              |
 | `apps/relay`                                                      | WebSocket-сервер для соединения пар за NAT                                                  |
+| `plugins/devices`                                                 | [Привязка телефона](sync.md), QR-коды, отзыв доступа и присутствие устройств                |
 | `apps/docs`                                                       | Только пользовательская справка на Next.js и Fumadocs                                       |
 | `plugins/projects`                                                | [Рабочие папки, архив и удаление](projects.md) на узле чата                                 |
 | `plugins/concurrency-limit`                                       | [Общий лимит, лимиты компьютеров и очередь](concurrency-limit.md)                           |
