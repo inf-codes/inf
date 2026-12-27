@@ -173,3 +173,7 @@ bun run cli --node mac plugins install chat-count
 [Inline visualizations](agents/inline-vis.md) · [Providers](agents/provider-engine.md)
 
 </details>
+
+## License
+
+inf.codes is available under the [MIT License](LICENSE).

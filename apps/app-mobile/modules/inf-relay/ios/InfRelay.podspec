@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name = 'InfRelay'
   s.version = '0.1.0'
   s.summary = 'Local inf.codes relay client'
-  s.license = { :type => 'Private' }
+  s.license = { :type => 'MIT' }
   s.author = 'inf.codes'
   s.homepage = 'https://inf.codes'
   s.source = { :git => 'https://github.com/inf-codes/inf.git' }
