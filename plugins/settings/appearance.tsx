@@ -4,7 +4,7 @@ import {
   useTranslation,
 } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
-import { Segmented } from "@inf.codes/ui/components/segmented";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { Check, Languages } from "lucide-react";
 import { useId } from "react";
 import { setTheme, themes, useTheme } from "./theme";
@@ -82,8 +82,9 @@ export function Appearance() {
             />
             {t("language")}
           </span>
-          <Segmented
-            labelledBy={preference}
+          <SelectField
+            aria-labelledby={preference}
+            className="w-full @min-[20rem]:w-36"
             value={getLanguagePreference()}
             onValueChange={(value) => void setLanguage(value)}
             items={(["system", "ru", "en"] as const).map((item) => ({

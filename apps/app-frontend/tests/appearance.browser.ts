@@ -41,25 +41,49 @@ test("settings keep local choices, keyboard focus and compact controls across la
     });
     await page.goto(`${appOrigin}#/settings`);
     const main = page.getByRole("main");
-    const language = main.getByRole("radiogroup");
-    const choice = (name: string) => language.getByRole("radio", { name });
+    const language = main.getByRole("combobox", {
+      name: /Язык интерфейса|Interface language/,
+    });
+    const section = main.getByRole("combobox", {
+      name: /Раздел настроек|Settings section/,
+    });
     const chooseSection = async (name: string) => {
-      await main.getByRole("combobox").tap();
+      await section.tap();
       await page.getByRole("option", { name, exact: true }).tap();
     };
-    await main.getByRole("combobox").getByText("Inf Devices").waitFor();
+    await section.getByText("Inf Devices").waitFor();
     await chooseSection("Оформление");
     await page.waitForURL("**/#/settings/settings/appearance");
     expect(await main.getByRole("switch").count()).toBe(0);
-    await choice("Авто").waitFor();
-    expect(await choice("Авто").isChecked()).toBe(true);
-    await choice("Авто").press("ArrowRight");
-    expect(await choice("Русский").isChecked()).toBe(true);
-    await choice("Русский").press("ArrowRight");
+    await language.getByText("Авто").waitFor();
+    await language.tap();
+    await page.getByRole("option", { name: "Русский" }).tap();
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    const russian = language.getByText("Русский");
+    await russian.waitFor();
+    for (const [width, height] of [
+      [320, 568],
+      [867, 669],
+    ]) {
+      await page.setViewportSize({ width, height });
+      expect(
+        await russian.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
+    await language.press("Enter");
+    await page
+      .getByRole("option", { name: "Русский", selected: true })
+      .and(page.locator(":focus"))
+      .waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page
+      .getByRole("option", { name: "English" })
+      .and(page.locator(":focus"))
+      .waitFor();
+    await page.keyboard.press("Enter");
     await main.getByText("Interface language").waitFor();
-    expect(
-      await choice("English").evaluate((el) => el === document.activeElement),
-    ).toBe(true);
+    await language.and(page.locator(":focus")).waitFor();
     for (const [label, theme] of [
       ["Light", "light"],
       ["Dark", "dark"],
@@ -87,9 +111,11 @@ test("settings keep local choices, keyboard focus and compact controls across la
     await confirm.waitFor();
     expect(await confirm.isChecked()).toBe(false);
     await page.getByRole("button", { name: "Appearance", exact: true }).click();
-    await choice("English").waitFor();
-    expect(await choice("English").isChecked()).toBe(true);
+    await language.getByText("English").waitFor();
     expect(await page.locator("html").getAttribute("data-theme")).toBe("oled");
+    await language.click();
+    await page.getByRole("option", { name: "Auto" }).click();
+    await language.getByText("Авто").waitFor();
     await page.keyboard.press("Control+,");
     await page.waitForURL("**/#/settings/devices/machines");
     expect(errors).toEqual([]);
