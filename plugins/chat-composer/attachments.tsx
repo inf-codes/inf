@@ -43,7 +43,7 @@ function Thumbnail({
             alt=""
             src={url}
             draggable={false}
-            className="size-full object-cover object-top"
+            className="size-full object-cover object-top outline -outline-offset-1 outline-black/10 dark:outline-white/10"
           />
         ) : (
           <FileText
@@ -288,7 +288,7 @@ export function useAttachments(
           {over && (
             <div
               role="status"
-              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border border-dashed border-foreground/40 bg-background/95 text-[13px]"
+              className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border border-dashed border-foreground/40 bg-background/95 text-(length:--text-ui)"
             >
               <Paperclip aria-hidden="true" className="size-4" />
               {t("dropFiles")}

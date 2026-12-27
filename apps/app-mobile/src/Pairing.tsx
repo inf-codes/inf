@@ -55,8 +55,8 @@ export function Pairing(props: Props) {
   const scanned = useRef(false);
   const { width, height } = useWindowDimensions();
   const camera = scanning && !computers && !!permission?.granted;
-  const foreground = light ? "#151515" : "#f5f5f5";
-  const subdued = light ? "#565656" : "#a8a8a8";
+  const foreground = light ? "#181818" : "#f2f2f2";
+  const subdued = light ? "#595959" : "#adadad";
   const button = (text: string, press: () => void, primary = false) => (
     <Pressable
       accessibilityRole="button"
@@ -66,8 +66,8 @@ export function Pairing(props: Props) {
         styles.button,
         {
           opacity: busy ? 0.48 : pressed ? 0.7 : 1,
-          backgroundColor: primary ? foreground : "transparent",
-          borderColor: primary ? "transparent" : light ? "#dddddd" : "#353535",
+          backgroundColor: primary ? foreground : light ? "#ffffff" : "#202020",
+          borderColor: primary ? "transparent" : light ? "#e5e5e5" : "#2d2d2d",
         },
       ]}
     >
@@ -164,7 +164,15 @@ export function Pairing(props: Props) {
             {title}
           </Text>
           {computers && (
-            <Text style={[styles.names, { color: foreground }]}>
+            <Text
+              style={[
+                styles.names,
+                {
+                  color: foreground,
+                  backgroundColor: light ? "#ffffff" : "#202020",
+                },
+              ]}
+            >
               {computers.join("  ·  ")}
             </Text>
           )}
@@ -236,30 +244,34 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     backgroundColor: "#222222",
   },
-  panel: { alignItems: "center", gap: 14, maxWidth: 372, width: "100%" },
+  panel: { alignItems: "center", gap: 12, maxWidth: 372, width: "100%" },
   title: {
-    fontSize: 25,
-    lineHeight: 31,
+    fontSize: 24,
+    lineHeight: 30,
     textAlign: "center",
     fontWeight: "600",
     letterSpacing: -0.5,
   },
   text: { fontSize: 16, lineHeight: 23, textAlign: "center" },
   names: {
-    fontSize: 18,
+    padding: 16,
+    width: "100%",
+    borderRadius: 16,
+    overflow: "hidden",
+    fontSize: 16,
     lineHeight: 26,
     textAlign: "center",
     fontWeight: "500",
   },
   logo: { width: 72, height: 72, marginBottom: 10 },
   button: {
-    minHeight: 50,
+    minHeight: 48,
     justifyContent: "center",
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 15,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
   },
-  buttons: { gap: 10, width: "100%", marginTop: 16 },
+  buttons: { gap: 8, width: "100%", marginTop: 16 },
 });

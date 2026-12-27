@@ -95,10 +95,10 @@ function MachineProjects({
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <SelectField
           aria-label={t("computer")}
-          className="h-10 w-full sm:h-8 sm:w-fit"
+          className="h-10 min-w-0 sm:h-8"
           value={nodeId}
           onValueChange={select}
           items={nodes.map((id) => {
@@ -129,7 +129,7 @@ function MachineProjects({
         </Button>
       </div>
       {!online ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="ui-empty">
           {t("offline", { node: computer(nodeId).label })}
         </p>
       ) : folders === null ? (
@@ -148,16 +148,13 @@ function MachineProjects({
           </Button>
         </div>
       ) : folders?.length ? (
-        <ul className="divide-y border-y">
+        <ul className="ui-group">
           {folders.map((folder) => (
             <ProjectRow key={folder.id} folder={folder} edit={setDialog} />
           ))}
         </ul>
       ) : (
-        <p
-          role="status"
-          className="border-t py-4 text-sm text-muted-foreground"
-        >
+        <p role="status" className="ui-empty">
           {folders
             ? t("empty", { node: computer(nodeId).label })
             : t("loading")}
@@ -210,7 +207,7 @@ export function ProjectSettings(context: PluginContext) {
   const nodeId = nodes.includes(target) ? target : nodes[0];
   if (!nodeId)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="ui-empty">
         {t("noMachine")}
       </p>
     );

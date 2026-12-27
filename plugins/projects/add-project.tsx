@@ -199,7 +199,11 @@ export function AddProject({
             />
           </div>
           {(!available || error) && (
-            <p id={errorId} role="alert" className="text-[13px] leading-5">
+            <p
+              id={errorId}
+              role="alert"
+              className="text-(length:--text-ui) leading-5"
+            >
               {t(error ?? (online ? "locked" : "offline"), {
                 node: computer(nodeId).label,
               })}

@@ -57,7 +57,11 @@ function LocalImage({
   return (
     <span ref={ref}>
       {content ? (
-        <img className="max-w-full" alt={alt} src={content} />
+        <img
+          className="max-w-full rounded-lg outline -outline-offset-1 outline-black/10 dark:outline-white/10"
+          alt={alt}
+          src={content}
+        />
       ) : (
         alt || path
       )}

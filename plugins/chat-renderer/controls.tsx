@@ -1,6 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, isObject, useChatService } from "@inf.codes/plugin-sdk";
 import { type AgentInfo, active, type Turn } from "@inf.codes/plugin-sdk/chat";
+import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
 import { GitFork, LoaderCircle, RotateCcw } from "lucide-react";
 import { useContext, useLayoutEffect, useRef } from "react";
@@ -81,10 +82,12 @@ export function NextAction({
         title={label}
         aria-label={label}
       >
-        <Icon
-          aria-hidden="true"
-          className={`size-3.5 ${status === "pending" ? "motion-safe:animate-spin" : ""}`}
-        />
+        <IconSwap id={status} className="relative">
+          <Icon
+            aria-hidden="true"
+            className={`size-3.5 ${status === "pending" ? "motion-safe:animate-spin" : ""}`}
+          />
+        </IconSwap>
         {!fork && label}
       </Button>
       {(status === "uncertain" || status === "failed") && (

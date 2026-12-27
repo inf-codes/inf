@@ -180,7 +180,7 @@ function ActivityLog({
           className="size-3.5 -rotate-90 group-open/log:rotate-0 motion-safe:transition-transform"
         />
       </summary>
-      <ol className="text-[13px] leading-5">
+      <ol className="text-(length:--text-ui) leading-5">
         {entries.map(({ step, status: state, at }, index) => {
           const pending = state === "running" || state === "waiting";
           const status =
@@ -270,7 +270,7 @@ export function SubagentView(props: Props) {
       className="min-h-0 flex-1"
       smooth={false}
       viewportClassName="px-4 py-5 sm:px-6 sm:py-7"
-      contentClassName="mx-auto w-full max-w-3xl space-y-6 text-[13px] [overflow-wrap:anywhere]"
+      contentClassName="mx-auto w-full max-w-3xl space-y-6 text-(length:--text-ui) [overflow-wrap:anywhere]"
     >
       {agent && (
         <>
@@ -342,7 +342,7 @@ export function SubagentView(props: Props) {
       {online && waiting && (
         <Button
           variant="outline"
-          className="h-auto min-h-10 max-w-full whitespace-normal text-[13px]"
+          className="h-auto min-h-10 max-w-full whitespace-normal text-(length:--text-ui)"
           onClick={() => select({ nodeId, id: item.id })}
         >
           {t("agents.parentWaiting")}

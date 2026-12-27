@@ -75,7 +75,7 @@ function ReviewDetails({
           {t(updating ? "folder.updateWarning" : "folder.warning")}
         </DialogDescription>
       </DialogHeader>
-      <dl className="grid grid-cols-2 gap-3 text-[13px] [&_dt]:text-muted-foreground">
+      <dl className="grid grid-cols-2 gap-3 text-(length:--text-ui) [&_dt]:text-muted-foreground">
         <div>
           <dt>{t("id")}</dt>
           <dd>
@@ -186,7 +186,7 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
         ref={trigger}
         variant="outline"
         size="sm"
-        className="col-span-2 min-h-10 gap-2 rounded-md border-foreground/25 bg-transparent text-[13px] transition-colors md:min-h-8 dark:border-foreground/25 dark:bg-transparent pointer-coarse:min-h-11"
+        className="col-span-2 min-h-11 gap-2 bg-card text-(length:--text-ui) md:min-h-9 pointer-coarse:min-h-11"
         disabled={disabled || busy}
         aria-haspopup="dialog"
         aria-busy={busy}

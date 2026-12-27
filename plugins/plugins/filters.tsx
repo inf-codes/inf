@@ -61,9 +61,9 @@ function Menu<Value extends string>({
             variant="outline"
             size="sm"
             aria-label={current ? `${label} · ${current}` : label}
-            className="h-10 min-w-0 max-w-full justify-between gap-2 rounded-md border-foreground/25 bg-transparent px-2.5 text-[13px] text-muted-foreground transition-colors md:h-8 md:max-w-52 md:shrink dark:border-foreground/25 dark:bg-transparent pointer-coarse:min-h-11"
+            className="h-11 min-w-0 max-w-full justify-between gap-1.5 bg-card px-2 sm:px-3 text-(length:--text-ui) text-muted-foreground md:h-9 md:max-w-52 md:shrink pointer-coarse:min-h-11"
           >
-            <Icon aria-hidden="true" className="size-3.5" />
+            <Icon aria-hidden="true" className="size-3.5 max-[360px]:hidden" />
             <span className="truncate">{current || label}</span>
             <ChevronDown aria-hidden="true" className="size-3.5" />
           </Button>
@@ -81,7 +81,7 @@ function Menu<Value extends string>({
               value={item.value}
               label={item.label}
               closeOnClick
-              className="min-h-8 text-[13px] [overflow-wrap:anywhere] pointer-coarse:min-h-11"
+              className="min-h-8 text-(length:--text-ui) [overflow-wrap:anywhere] pointer-coarse:min-h-11"
             >
               {item.label}
             </DropdownMenuRadioItem>
@@ -118,10 +118,10 @@ export function Toolbar({
   return (
     <>
       <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
-        <div className="relative col-span-2 min-w-0 flex-1">
+        <div className="relative col-span-2 min-w-0 flex-1 md:min-w-44">
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
           />
           <Input
             ref={input}
@@ -131,7 +131,7 @@ export function Toolbar({
             placeholder={t("search")}
             value={filters.query}
             onChange={(event) => update({ query: event.target.value })}
-            className="h-11 rounded-md border-foreground/25 pl-8 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 md:h-8 md:text-[13px] dark:bg-transparent pointer-coarse:min-h-11"
+            className="h-11 bg-card pl-9 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 md:h-9 md:text-(length:--text-ui) pointer-coarse:min-h-11"
           />
         </div>
         <Menu
@@ -145,7 +145,7 @@ export function Toolbar({
             closeOnClick
             checked={filters.installedOnly}
             onCheckedChange={(installedOnly) => update({ installedOnly })}
-            className="min-h-8 text-[13px] pointer-coarse:min-h-11"
+            className="min-h-8 text-(length:--text-ui) pointer-coarse:min-h-11"
           >
             {t("installed")}
           </DropdownMenuCheckboxItem>

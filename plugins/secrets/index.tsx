@@ -159,7 +159,7 @@ function RequestForm({
     <form
       data-secret-panel=""
       aria-label={t("title")}
-      className="@container rounded-xl border border-border bg-background px-3 pt-2.5 text-xs leading-4 [overflow-wrap:anywhere]"
+      className="ui-card ui-reveal @container px-3 pt-3 sm:px-4 sm:pt-4 text-xs leading-4 [overflow-wrap:anywhere]"
       onSubmit={submit}
       autoComplete="off"
       translate="no"
@@ -210,7 +210,7 @@ function RequestForm({
           </p>
         )
       )}
-      <div className="bottom-0 flex flex-wrap items-center justify-end gap-2 bg-background py-2 [@media(min-height:480px)]:sticky">
+      <div className="bottom-0 flex flex-wrap items-center justify-end gap-2 bg-card py-2 sm:py-3 [@media(min-height:480px)]:sticky">
         {error && (
           <p
             role="alert"

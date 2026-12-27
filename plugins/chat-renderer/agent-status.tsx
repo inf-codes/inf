@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Subagent, SubagentStep } from "@inf.codes/plugin-sdk/chat";
+import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Check,
@@ -38,14 +39,16 @@ export function AgentMark({
   const state = displayStatus(status, online);
   const Icon = marks[state];
   return (
-    <Icon
-      aria-hidden="true"
-      className={cn(
-        "size-3.5 shrink-0",
-        state === "running" && "motion-safe:animate-spin",
-        className,
-      )}
-    />
+    <IconSwap id={state} className="relative shrink-0">
+      <Icon
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 shrink-0",
+          state === "running" && "motion-safe:animate-spin",
+          className,
+        )}
+      />
+    </IconSwap>
   );
 }
 

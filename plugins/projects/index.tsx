@@ -35,7 +35,8 @@ import { type Project, projects } from "./model";
 import { ProjectSettings } from "./settings";
 import { useFolders } from "./use-folders";
 
-const itemStyle = "min-h-10 gap-2 pl-2 text-[13px] md:pointer-fine:min-h-8";
+const itemStyle =
+  "min-h-10 gap-2 pl-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
 
 function ProjectPicker({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("projects");
@@ -136,10 +137,10 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
             {t("directory", { node: computer(nodeId).label })}
           </p>
           {!projectId ? (
-            <p className="text-[13px]">{t("noFolder")}</p>
+            <p className="text-(length:--text-ui)">{t("noFolder")}</p>
           ) : notice ? (
             <>
-              <p role="alert" className="text-[13px]">
+              <p role="alert" className="text-(length:--text-ui)">
                 {notice}
               </p>
               {online && (

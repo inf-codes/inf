@@ -106,7 +106,7 @@ export function PluginAction({
     return (
       <span
         title={t("required")}
-        className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"
+        className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"
       >
         <LockKeyhole className="size-3" aria-hidden="true" />
         <span className="sr-only">{t("required")}</span>
@@ -121,7 +121,7 @@ export function PluginAction({
   const offline = !entry.sources.length;
   const disabled = pending !== null || offline;
   return (
-    <span className="relative inline-flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground">
+    <span className="relative inline-flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
       {saving ? (
         <LoaderCircle
           aria-label={t("saving")}
@@ -167,25 +167,25 @@ export function PluginCard({
   const { entry, title, description } = result;
   const { id } = entry.manifest;
   return (
-    <li className="relative flex min-w-0 flex-col gap-3 rounded-xl border border-input bg-card/30 p-3 transition-colors has-[:focus-visible]:border-foreground/40 hover:border-foreground/25 hover:bg-foreground/[0.035]">
-      <h3 className="flex items-center gap-3 text-sm font-semibold">
-        <span className="grid size-6 shrink-0 place-items-center rounded border border-input bg-foreground/[0.04] text-muted-foreground">
-          <PluginIcon entry={entry} className="size-4" />
+    <li className="ui-card group/plugin relative flex flex-col gap-3 p-4 transition-colors has-[:focus-visible]:border-foreground/40 hover:border-foreground/25">
+      <h3 className="flex items-center gap-3 text-(length:--text-message) font-semibold tracking-tight">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] text-foreground motion-safe:transition-transform ease-ui motion-safe:group-hover/plugin:scale-105">
+          <PluginIcon entry={entry} className="size-[18px]" />
         </span>
         <button
           type="button"
           id={`plugin-card-${id}`}
-          className="min-w-0 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          className="min-w-0 cursor-pointer truncate text-left outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
           aria-label={t("details", { name: title })}
           onClick={() => navigateTo(`/plugins/${id}`)}
         >
           {title}
         </button>
       </h3>
-      <p className="line-clamp-2 min-h-9 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">
+      <p className="line-clamp-3 min-h-10 text-(length:--text-ui) leading-5 text-muted-foreground [overflow-wrap:anywhere]">
         {description || t("local")}
       </p>
-      <div className="mt-auto flex min-h-9 items-center justify-between gap-2 border-t border-input pt-2 text-xs">
+      <div className="mt-auto flex min-h-8 items-center justify-between gap-2 pt-1 text-xs">
         <Publisher entry={entry} />
         <PluginAction result={result} {...controls} />
       </div>

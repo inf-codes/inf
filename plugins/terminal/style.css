@@ -49,7 +49,7 @@
 }
 .terminal-toolbar {
   background: var(--sidebar);
-  padding: 3px 8px;
+  padding: 4px 10px;
   flex: none;
   user-select: none;
   -webkit-user-select: none;
@@ -59,8 +59,8 @@
   border-bottom: 1px solid var(--border);
 }
 .terminal-toolbar button {
-  font-size: 12px;
-  font-weight: 450;
+  font-size: var(--text-ui);
+  font-weight: 500;
 }
 .terminal-toolbar button svg {
   stroke-width: 1.65;
@@ -105,19 +105,18 @@
 .terminal-tab {
   gap: 0;
   max-width: 11rem;
-  border-radius: 7px;
+  border-radius: var(--radius-md);
 }
 .terminal-tab[data-selected="true"] {
-  background: var(--muted);
   color: var(--foreground);
   padding-right: 4px;
 }
 .terminal-count {
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--muted);
   color: var(--muted-foreground);
 }
@@ -190,8 +189,18 @@
   .terminal-host {
     max-width: 27%;
   }
+  .terminal-panel[data-open="false"] .terminal-host {
+    max-width: 36%;
+    min-width: 0;
+    flex-shrink: 1;
+  }
   .terminal-toolbar {
     padding-inline: 4px;
+  }
+}
+@container terminal (width < 380px) {
+  .terminal-host-name {
+    display: none;
   }
 }
 @media (pointer: coarse), (max-width: 600px) {
@@ -221,12 +230,6 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .terminal-panel[data-open="true"] .terminal-toolbar {
-    animation: terminal-reveal 150ms ease-out;
-  }
-  @keyframes terminal-reveal {
-    from {
-      opacity: 0;
-      transform: translateY(3px);
-    }
+    animation: ui-reveal 200ms var(--ease-ui);
   }
 }

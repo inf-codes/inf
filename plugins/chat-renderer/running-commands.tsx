@@ -34,8 +34,8 @@ export function RunningCommands({
   if (!running.length) return null;
   const first = running[0];
   return (
-    <details className="group/commands w-full rounded-xl border border-foreground/10 text-xs text-muted-foreground">
-      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-xl px-3 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
+    <details className="group/commands ui-card w-full text-(length:--text-ui) text-muted-foreground">
+      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
         <Terminal aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85">
           {t("longCommands")} · {running.length}
@@ -47,7 +47,7 @@ export function RunningCommands({
               className="size-3.5 shrink-0 motion-safe:animate-spin"
             />
             <code
-              className="min-w-0 flex-1 truncate text-[11px] group-open/commands:invisible"
+              className="min-w-0 flex-1 truncate text-xs group-open/commands:invisible"
               dir="auto"
             >
               {first.text}
@@ -67,7 +67,7 @@ export function RunningCommands({
           className="size-3.5 shrink-0 transition-transform group-open/commands:rotate-180 motion-reduce:transition-none"
         />
       </summary>
-      <ul className="divide-y divide-border/60 px-3 pb-1">
+      <ul className="divide-y px-4 pb-1">
         {running.map((item) => (
           <li key={item.id} className="space-y-1 py-2 [overflow-wrap:anywhere]">
             <div className="flex items-start gap-2">

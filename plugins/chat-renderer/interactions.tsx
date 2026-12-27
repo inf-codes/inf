@@ -142,7 +142,7 @@ function Decision({
         description={
           <span
             dir="auto"
-            className="block max-h-60 overflow-auto overscroll-contain font-mono text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]"
+            className="block max-h-60 overflow-auto overscroll-contain font-mono text-(length:--text-ui) whitespace-pre-wrap [overflow-wrap:anywhere]"
           >
             {permission.description}
           </span>
@@ -363,7 +363,7 @@ function Questions({
       aria-label={[t("questions"), field.prompt].join(" · ")}
     >
       <ApprovalCard
-        className="rounded-2xl border border-border/60 bg-background [overflow-wrap:anywhere]"
+        className="[overflow-wrap:anywhere]"
         status={
           status === "sending"
             ? "submitting"

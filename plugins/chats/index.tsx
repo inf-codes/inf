@@ -151,7 +151,7 @@ function Toolbar(context: PluginContext) {
     return (
       <Button
         variant="ghost"
-        className="h-10 min-w-0 shrink justify-start gap-2 px-2 text-[13px] md:h-8"
+        className="h-10 min-w-0 shrink justify-start gap-2 px-2 text-(length:--text-ui) md:h-8"
         onClick={() => select({ nodeId: selected.nodeId, id: selected.id })}
       >
         <CornerLeftUp className="size-3.5" aria-hidden="true" />
@@ -168,7 +168,7 @@ function Toolbar(context: PluginContext) {
       data-tauri-drag-region=""
     >
       <h1
-        className="truncate text-[13px] font-medium"
+        className="truncate text-sm font-medium"
         title={title}
         dir="auto"
         data-tauri-drag-region=""
@@ -382,7 +382,7 @@ function Editor({ state, dispatch }: PluginContext) {
         <PluginSlot name="renderer" />
         {!selected?.subagent && (
           <>
-            <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden has-[[data-question-panel]]:max-h-[60%] has-[[data-question-panel]]:shrink has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16">
+            <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-question-panel]]:max-h-[60%] has-[[data-question-panel]]:shrink has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16">
               <PluginSlot name="widgets" />
             </div>
             <PluginSlot name="composer" />

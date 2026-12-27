@@ -43,7 +43,7 @@ function sharedStyles() {
     }
   }
   rules.push(`html,body{height:auto;overflow:clip;background:transparent}
-  body{font:13px/1.5 system-ui,sans-serif}
+  body{font-size:var(--text-ui);line-height:1.5}
   #extension{display:flow-root;overflow-wrap:anywhere}
   @media (pointer:coarse){button{min-height:40px}input,textarea,select{font-size:16px}}`);
   return rules.join("\n");
@@ -204,7 +204,7 @@ function Surface({
     return (
       <div
         role="alert"
-        className="flex items-center justify-between gap-2 p-2 text-muted-foreground"
+        className="ui-card ui-row ui-reveal px-4 text-(length:--text-ui) text-muted-foreground [overflow-wrap:anywhere]"
       >
         {t("extensionError", { name: title })}
         <Button

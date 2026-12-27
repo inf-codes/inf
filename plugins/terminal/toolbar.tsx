@@ -19,6 +19,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
+import { Selection } from "@inf.codes/ui/components/selection";
 import {
   Check,
   ChevronDown,
@@ -71,7 +72,7 @@ export function Computer({
           <active.Icon aria-hidden="true" />
           <span className="terminal-dot" data-online={current.online} />
         </span>
-        <span className="truncate" title={active.fullName}>
+        <span className="terminal-host-name truncate" title={active.fullName}>
           {active.label}
         </span>
         <ChevronDown className="size-3" />
@@ -208,10 +209,11 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
       <div className="terminal-strip">
         {items.slice(start, start + 5).map((tab) => (
           <div
-            className="terminal-tab"
+            className="terminal-tab relative isolate"
             key={tab.id}
             data-selected={tab === active}
           >
+            {tab === active && <Selection group="terminal-tab" />}
             <Button
               type="button"
               variant="ghost"
@@ -225,7 +227,7 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
               <SquareTerminal className="size-3.5" aria-hidden="true" />
               <span className="truncate">{tab.title}</span>
               {tab.exitCode !== null && (
-                <span className="text-[11px]">({tab.exitCode})</span>
+                <span className="text-xs">({tab.exitCode})</span>
               )}
             </Button>
             {tab === active && (
@@ -324,7 +326,7 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
                 <MenuOption
                   type="button"
                   size="sm"
-                  className="h-10 min-w-0 flex-1 justify-start gap-2 text-[13px] font-normal md:h-8"
+                  className="h-10 min-w-0 flex-1 justify-start gap-2 text-(length:--text-ui) font-normal md:h-8"
                   onClick={() => choose(tab.id)}
                 >
                   {tab === active ? (

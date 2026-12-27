@@ -115,7 +115,7 @@ function LimitField({
         </Label>
         <div
           id={`${id}-hint`}
-          className="col-span-2 text-[13px] leading-5 text-muted-foreground sm:col-span-1 sm:col-start-1 sm:row-start-2"
+          className="col-span-2 text-(length:--text-ui) leading-5 text-muted-foreground sm:col-span-1 sm:col-start-1 sm:row-start-2"
         >
           {hint}
         </div>
@@ -170,7 +170,7 @@ export function LimitSettings({ state, dispatch }: PluginContext) {
   const view = limitsView(state, confirmed);
   if (!view)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="ui-empty">
         {t("unavailable")}
       </p>
     );
@@ -181,14 +181,14 @@ export function LimitSettings({ state, dispatch }: PluginContext) {
     hosts.length > 1 &&
     !state.nodes[coordinator].online;
   return (
-    <div className="space-y-4 md:space-y-6">
-      <p className="text-sm leading-5 text-muted-foreground">{t("intro")}</p>
+    <div className="space-y-5 md:-mt-3 md:space-y-6">
+      <p className="ui-hint">{t("intro")}</p>
       {!target && (
         <p role="status" className="text-sm">
           {t("readOnly")}
         </p>
       )}
-      <section className="border-y">
+      <section className="ui-card px-4">
         <LimitField
           title={t("overall")}
           hint={t("overallHint")}
@@ -201,18 +201,18 @@ export function LimitSettings({ state, dispatch }: PluginContext) {
         {offline && (
           <p
             role="status"
-            className="pb-4 text-[13px] [overflow-wrap:anywhere]"
+            className="pb-4 text-(length:--text-ui) [overflow-wrap:anywhere]"
           >
             {t("coordinator", { node: computer(coordinator).label })}
           </p>
         )}
       </section>
       <section>
-        <h3 className="text-sm font-medium">{t("computers")}</h3>
-        <p className="mt-1 text-[13px] leading-5 text-muted-foreground">
+        <h3 className="ui-heading">{t("computers")}</h3>
+        <p className="mt-1 text-(length:--text-ui) leading-5 text-muted-foreground">
           {t("automatic", { max: config.maxRunning })}
         </p>
-        <div className="mt-3 divide-y border-y">
+        <div className="ui-group mt-3">
           {hosts.map((host) => (
             <LimitField
               key={host.id}

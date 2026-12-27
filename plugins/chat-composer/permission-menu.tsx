@@ -48,7 +48,7 @@ export function PermissionMenu({
             data-permission={mode}
             aria-label={`${title} · ${label}`}
             title={label}
-            className="h-10 shrink-0 gap-1 px-1.5 text-[13px] font-normal text-muted-foreground data-[permission=full]:bg-foreground/10 data-[permission=full]:font-medium data-[permission=full]:text-foreground sm:h-8"
+            className="h-10 shrink-0 gap-1 px-1.5 text-(length:--text-ui) font-normal text-muted-foreground data-[permission=full]:bg-foreground/10 data-[permission=full]:font-medium data-[permission=full]:text-foreground sm:h-8"
           >
             <Icon
               aria-hidden="true"
@@ -69,7 +69,7 @@ export function PermissionMenu({
         className="w-[min(19rem,calc(100vw-1rem))] max-h-[min(72dvh,var(--available-height))] overscroll-contain p-1.5"
       >
         <DropdownMenuGroup>
-          <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-[12px] text-muted-foreground">
+          <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
             {title}
           </DropdownMenuLabel>
           <DropdownMenuRadioGroup
@@ -85,7 +85,7 @@ export function PermissionMenu({
                 value={value}
                 closeOnClick
                 label={t(`access.${value}.title`)}
-                className="items-start py-2 pl-2 pr-7 text-[13px] leading-[1.35] [&>span:last-child]:top-2.5"
+                className="items-start py-2 pl-2 pr-7 text-(length:--text-ui) leading-[1.35] [&>span:last-child]:top-2.5"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="inline-flex items-center gap-1.5 font-medium">

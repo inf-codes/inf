@@ -36,15 +36,25 @@ export function ActivityButton({
             className={
               compact
                 ? "size-9 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-7"
-                : "relative flex size-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors enabled:hover:bg-foreground/10 enabled:hover:text-foreground aria-pressed:bg-foreground/15 aria-pressed:text-foreground md:size-8 md:rounded-md"
+                : "relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground aria-pressed:hover:text-primary-foreground md:size-9 md:rounded-lg"
             }
             disabled={disabled}
             onClick={onClick}
           >
+            {active && (
+              <span
+                aria-hidden="true"
+                className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary"
+              />
+            )}
             <Icon
               aria-hidden="true"
               strokeWidth={1.65}
-              className={compact ? "size-4" : "size-[19px] md:size-4"}
+              className={
+                compact
+                  ? "size-4"
+                  : "size-5 md:size-[18px] motion-safe:transition-transform ease-ui in-aria-pressed:scale-110"
+              }
             />
           </Button>
         }

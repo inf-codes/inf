@@ -143,7 +143,7 @@ function Commands({ items }: { items: Command[] }) {
         placeholder={t("info.search")}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
-        className="h-10 text-base sm:h-8 sm:text-[13px]"
+        className="h-10 text-base sm:h-8 sm:text-(length:--text-ui)"
       />
       {!found.length && <p role="status">{t("noMatches")}</p>}
       <ul className="max-h-[min(42dvh,18rem)] divide-y overflow-y-auto overscroll-contain">
@@ -298,14 +298,14 @@ export function Diagnostics({
       }}
     >
       <TabsList
-        className="h-10 max-w-full justify-start overflow-x-auto sm:h-8"
+        className="h-11 max-w-full justify-start overflow-x-auto sm:h-9"
         aria-label={t("info.title")}
       >
         {["models", ...sections].map((section) => (
           <TabsTrigger
             key={section}
             value={section}
-            className="px-1.5 text-xs sm:px-2.5"
+            className="shrink-0 flex-auto px-1.5 text-xs sm:px-2.5"
           >
             {t(section === "models" ? "models" : `info.${section}`)}
           </TabsTrigger>
@@ -321,7 +321,7 @@ export function Diagnostics({
           <TabsContent
             key={section}
             value={section}
-            className="text-[13px] [overflow-wrap:anywhere]"
+            className="text-(length:--text-ui) [overflow-wrap:anywhere]"
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-muted-foreground">

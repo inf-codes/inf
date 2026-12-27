@@ -8,15 +8,15 @@ import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Archive,
-  CalendarDays,
   ChevronDown,
   Folder,
   Folders,
-  History,
   MessageCirclePlus,
+  MessagesSquare,
   MonitorSmartphone,
   Search,
   WifiOff,
@@ -67,7 +67,6 @@ function Group({
   const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
   if (!rows.length) return null;
-  const Icon = group === "today" ? CalendarDays : History;
   const time = new Intl.DateTimeFormat(
     i18n.language,
     group === "today"
@@ -81,19 +80,26 @@ function Group({
         variant="ghost"
         aria-expanded={!collapsed}
         aria-controls={listId}
-        className="h-8 w-full gap-2 rounded-md px-2.5 text-[11px] font-medium text-muted-foreground aria-expanded:bg-transparent"
+        className="h-8 w-full gap-2 rounded-md px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent"
         onClick={() => setCollapsed(!collapsed)}
       >
-        <Icon className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
         {t(group)}
-        <span className="h-px flex-1 bg-border" />
+        <span
+          aria-hidden="true"
+          className="mr-auto text-xs font-normal tabular-nums"
+        >
+          {rows.length}
+        </span>
         <ChevronDown
           strokeWidth={1.6}
           aria-hidden="true"
-          className={collapsed ? "size-3.5 -rotate-90" : "size-3.5"}
+          className={cn(
+            "size-3.5 motion-safe:transition-transform ease-ui",
+            collapsed && "-rotate-90",
+          )}
         />
       </Button>
-      <ul id={listId} hidden={collapsed} className="space-y-0.5">
+      <ul id={listId} hidden={collapsed} className="ui-reveal space-y-0.5">
         {rows.map((row) => {
           const { nodeId, item, key, online } = row;
           const project = names.get(projectKey(row));
@@ -113,12 +119,18 @@ function Group({
                   variant="ghost"
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "h-auto min-h-14 w-full flex-col items-stretch gap-1 rounded-md pl-2.5 pr-11 md:pointer-fine:pr-9 py-2 text-left text-[13px] font-normal whitespace-normal",
-                    active ? "bg-accent hover:bg-accent" : "hover:bg-accent/65",
+                    "relative isolate h-auto min-h-14 w-full flex-col-reverse items-stretch gap-0.5 rounded-lg pl-2.5 pr-11 md:pointer-fine:pr-9 py-2 text-left text-sm font-medium whitespace-normal",
+                    !active && "hover:bg-accent/65",
                   )}
                   onClick={() => select({ nodeId, id: item.id })}
                 >
-                  <span className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                  {active && <Selection group="current-chat" />}
+                  <span
+                    className={cn(
+                      "flex items-center gap-1.5 text-xs font-normal text-muted-foreground",
+                      !!turn?.subagents?.length && "mr-14",
+                    )}
+                  >
                     <Device
                       className="size-3"
                       strokeWidth={1.6}
@@ -150,10 +162,7 @@ function Group({
                   </span>
                   <span
                     dir="auto"
-                    className={cn(
-                      "truncate leading-5",
-                      !!turn?.subagents?.length && "mr-14",
-                    )}
+                    className="truncate leading-5"
                     title={item.title}
                   >
                     {item.title}
@@ -179,7 +188,7 @@ function Group({
 }
 
 const selectStyle =
-  "h-8 w-full rounded-md text-[13px] text-muted-foreground max-md:h-10";
+  "h-8 w-full rounded-md text-(length:--text-ui) text-muted-foreground max-md:h-10";
 
 export function Sidebar({
   list,
@@ -225,14 +234,14 @@ export function Sidebar({
 
   return (
     <section
-      className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]"
+      className="flex min-h-0 min-w-0 flex-1 flex-col text-(length:--text-ui)"
       aria-label={t("chats")}
     >
-      <div className="flex shrink-0 items-center gap-1 px-1.5 pt-1.5 pb-1">
+      <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
         <Button
           type="button"
-          variant="ghost"
-          className="h-10 min-w-0 flex-1 justify-start gap-2 rounded-md px-2.5 text-[13px] md:pointer-fine:h-9"
+          variant="outline"
+          className="h-10 min-w-0 flex-1 justify-start gap-2 bg-card px-3 text-sm md:pointer-fine:h-9"
           onClick={() => {
             setArchived(false);
             setQuery("");
@@ -248,14 +257,14 @@ export function Sidebar({
           type="button"
           variant="ghost"
           aria-pressed={archived}
-          className="h-10 gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-8"
+          className="h-10 gap-1.5 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-9"
           onClick={() => setArchived(!archived)}
         >
           <Archive className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
           {t("archiveTab")}
         </Button>
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-1.5 [@media(min-height:440px)]:shrink-0">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 [@media(min-height:440px)]:shrink-0">
         <SelectField
           aria-label={t("computer")}
           className={selectStyle}
@@ -312,25 +321,26 @@ export function Sidebar({
             })),
           ]}
         />
-        <div className="relative mx-1 mt-1.5 mb-2">
+        <div className="relative mt-2 mb-3">
           <Search
-            className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
             strokeWidth={1.6}
             aria-hidden="true"
           />
           <Input
             type="search"
             value={query}
-            className="h-10 rounded-md border-transparent bg-foreground/5 pl-7 text-base md:h-8 md:text-[13px] dark:bg-foreground/5"
+            className="h-10 border-transparent bg-muted pl-9 text-base md:h-9 md:text-(length:--text-ui)"
             aria-label={t(archived ? "searchArchive" : "search")}
             placeholder={t(archived ? "searchArchive" : "search")}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
       </div>
-      <div className="min-h-14 flex-1 space-y-3 overflow-y-auto overscroll-contain px-1.5 pb-3">
+      <div className="min-h-14 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 pb-3">
         {!filtered.length && (
-          <div className="px-2.5 py-3 text-xs text-muted-foreground">
+          <div className="ui-empty mx-1 text-(length:--text-ui)">
+            <MessagesSquare aria-hidden="true" className="size-5" />
             <p role="status">
               {t(
                 query.trim()

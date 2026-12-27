@@ -151,7 +151,11 @@ export function EditProject({
             </div>
           )}
           {notice && (
-            <p id={errorId} role="alert" className="text-[13px] leading-5">
+            <p
+              id={errorId}
+              role="alert"
+              className="text-(length:--text-ui) leading-5"
+            >
               {t(notice, { node: computer(nodeId).label })}
             </p>
           )}

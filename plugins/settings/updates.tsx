@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
-import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import { Label } from "@inf.codes/ui/components/label";
+import { Switch } from "@inf.codes/ui/components/switch";
 import { toast } from "@inf.codes/ui/components/toast";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import { CircleArrowUp } from "lucide-react";
@@ -204,11 +204,8 @@ export function UpdateSettings() {
   if (!snapshot) return null;
   const { automatic, current, ready, status, percent } = snapshot;
   return (
-    <section
-      aria-label={t("updates.title")}
-      className="space-y-3 border-t pt-4"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section aria-label={t("updates.title")} className="ui-group">
+      <div className="ui-row">
         <div className="min-w-0 flex-1 basis-44 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h3 className="font-medium">inf.codes {current}</h3>
@@ -226,7 +223,7 @@ export function UpdateSettings() {
           <p
             role="status"
             aria-live={status === "progress" ? "off" : "polite"}
-            className="text-muted-foreground text-[13px]"
+            className="text-muted-foreground text-(length:--text-ui)"
           >
             {status !== "idle" &&
               t(`updates.${status}`, { version: ready, percent })}
@@ -240,9 +237,12 @@ export function UpdateSettings() {
           {t(ready ? "updates.install" : "updates.check")}
         </Button>
       </div>
-      <Label htmlFor={id} className="min-h-7 justify-between gap-3 leading-5">
+      <Label
+        htmlFor={id}
+        className="ui-row cursor-pointer flex-nowrap leading-5"
+      >
         {t("updates.automatic")}
-        <Checkbox id={id} checked={automatic} onCheckedChange={setAutomatic} />
+        <Switch id={id} checked={automatic} onCheckedChange={setAutomatic} />
       </Label>
     </section>
   );

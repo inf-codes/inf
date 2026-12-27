@@ -5,6 +5,7 @@ import {
   useChatService,
 } from "@inf.codes/plugin-sdk";
 import { active, type Turn } from "@inf.codes/plugin-sdk/chat";
+import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
 import { LoaderCircle, Send, Square } from "lucide-react";
 import { useControl } from "../chats/control";
@@ -41,11 +42,13 @@ function StopAction({
           void send(service.action("cancel", { id, turnId: turn.id }))
         }
       >
-        {stopping ? (
-          <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-        ) : (
-          <Square className="size-3.5 fill-current" aria-hidden="true" />
-        )}
+        <IconSwap id={stopping ? "stopping" : "stop"} className="relative">
+          {stopping ? (
+            <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+          ) : (
+            <Square className="size-3.5 fill-current" aria-hidden="true" />
+          )}
+        </IconSwap>
       </Button>
       {(status === "uncertain" || status === "failed") && (
         <p role="alert" className="basis-full text-xs">

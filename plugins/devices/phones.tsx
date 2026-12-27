@@ -301,17 +301,17 @@ export function Phones({
   }, [visible]);
 
   return (
-    <section className="mt-7 space-y-2">
+    <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-medium">{t("phones")}</h3>
+        <h3 className="ui-heading">{t("phones")}</h3>
         {canPairPhone && (
           <ConnectPhone local={local} devices={devices} dispatch={dispatch} />
         )}
       </div>
       {entries.length === 0 && !canPairPhone && (
-        <p className="text-sm text-muted-foreground">{t("setup")}</p>
+        <p className="ui-empty">{t("setup")}</p>
       )}
-      <ul className="divide-y">
+      <ul className="ui-group">
         {entries.map(([id, { connectedAt, managed }]) => {
           const device = phoneDisplay(id, profiles);
           return (
@@ -323,7 +323,7 @@ export function Phones({
                 />
                 <div className="min-w-0 flex-1">
                   <p
-                    className="font-medium [overflow-wrap:anywhere]"
+                    className="text-sm font-medium [overflow-wrap:anywhere]"
                     dir="auto"
                   >
                     {device.label}

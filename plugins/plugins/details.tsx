@@ -31,7 +31,7 @@ function GuideText({ entry }: { entry: Installation }) {
     : undefined;
   if (!guide) return null;
   return (
-    <section className="max-w-[72ch] space-y-5 border-t border-input py-5 leading-relaxed text-muted-foreground [&_h2]:mb-1.5 [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:pl-0.5">
+    <section className="ui-card space-y-5 p-4 leading-relaxed sm:p-5 text-muted-foreground [&_h2]:mb-1.5 [&_h2]:font-semibold [&_h2]:text-foreground [&_li]:pl-0.5">
       <div>
         <h2>{t("overview")}</h2>
         <p>{guide.overview}</p>
@@ -116,20 +116,20 @@ export function Capabilities({
   else rows.push(permissions);
 
   return (
-    <dl className="@container divide-y divide-input overflow-hidden rounded-lg border border-input text-[13px] [&_code]:text-xs">
+    <dl className="@container ui-card divide-y overflow-hidden text-(length:--text-ui) [&_code]:text-xs">
       {rows.map(({ icon: Icon, label, value }) => (
         <div
           className="grid @min-[25rem]:grid-cols-[12rem_minmax(0,1fr)]"
           key={label}
         >
-          <dt className="flex items-center gap-2 bg-foreground/[0.03] px-3 py-2 font-medium @min-[25rem]:border-e @min-[25rem]:border-input">
+          <dt className="flex items-center gap-2 bg-foreground/[0.03] px-4 py-3 font-medium @min-[25rem]:border-e @min-[25rem]:border-input">
             <Icon
               className="size-3.5 shrink-0 text-muted-foreground"
               aria-hidden="true"
             />
             {label}
           </dt>
-          <dd className="self-center px-3 py-2 leading-5 text-muted-foreground">
+          <dd className="self-center px-4 py-3 leading-5 text-muted-foreground">
             {value}
           </dd>
         </div>
@@ -164,9 +164,9 @@ function Related({
   if (!related.length) return null;
 
   return (
-    <section className="border-t border-input py-6">
+    <section className="mt-6">
       <div className="mb-3.5 flex items-center justify-between gap-2">
-        <h2 className="font-semibold">{t("related", { name: marketplace })}</h2>
+        <h2 className="ui-heading">{t("related", { name: marketplace })}</h2>
         {related.length > 4 && (
           <Button
             variant="link"
@@ -179,7 +179,7 @@ function Related({
           </Button>
         )}
       </div>
-      <ul className="divide-y divide-input overflow-hidden rounded-lg border border-input">
+      <ul className="ui-card divide-y overflow-hidden">
         {(expanded ? related : related.slice(0, 4)).map(
           ({ entry, title, description }) => (
             <li key={entry.manifest.id}>
@@ -187,7 +187,7 @@ function Related({
                 variant="ghost"
                 aria-label={t("details", { name: title })}
                 onClick={() => navigateTo(`/plugins/${entry.manifest.id}`)}
-                className="h-auto w-full justify-start gap-2.5 rounded-none p-2.5 text-left text-[13px] transition-colors focus-visible:ring-inset"
+                className="h-auto w-full justify-start gap-2.5 rounded-none p-2.5 text-left text-(length:--text-ui) transition-colors focus-visible:ring-inset"
               >
                 <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-input bg-foreground/[0.04] text-muted-foreground">
                   <PluginIcon entry={entry} className="size-5" />
@@ -228,26 +228,23 @@ export function Details({
 
   return (
     <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-      <article className="mx-auto max-w-[52rem] p-5 text-sm leading-5 [overflow-wrap:anywhere] md:px-8 md:py-7">
+      <article className="ui-reveal mx-auto max-w-3xl p-4 text-sm leading-5 [overflow-wrap:anywhere] sm:p-6 lg:p-10">
         <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 max-w-full">
             <h1
               ref={heading}
               tabIndex={-1}
-              className="flex items-start gap-2 text-base font-semibold outline-none"
+              className="ui-title flex items-center gap-3 outline-none"
             >
-              <PluginIcon
-                entry={entry}
-                className="mt-1 size-4 shrink-0 text-muted-foreground"
-              />
+              <PluginIcon entry={entry} className="size-6 shrink-0" />
               {title}
             </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-ui)">
               <Publisher entry={entry} full />
               {category && listing && (
                 <Button
                   variant="link"
-                  className="h-auto min-w-0 max-w-full gap-1 p-0 text-left text-[13px] font-normal whitespace-normal text-muted-foreground underline underline-offset-4 pointer-coarse:min-h-9"
+                  className="h-auto min-w-0 max-w-full gap-1 p-0 text-left text-(length:--text-ui) font-normal whitespace-normal text-muted-foreground underline underline-offset-4 pointer-coarse:min-h-9"
                   onClick={() => onCategory(category)}
                 >
                   <Tag aria-hidden="true" className="size-3" />
@@ -265,13 +262,13 @@ export function Details({
             />
           </div>
         </header>
-        <p className="mt-6 mb-4 max-w-[72ch] font-medium">
+        <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {description || t("local")}
         </p>
         <GuideText entry={entry} />
-        <section className="border-t border-input py-6">
-          <h2 className="mb-3.5 font-semibold">{t("information")}</h2>
-          <dl className="grid grid-cols-2 gap-4 text-[13px] [&_dt]:mb-0.5 [&_dt]:text-[11px] [&_dt]:font-medium [&_dt]:text-muted-foreground">
+        <section className="mt-6">
+          <h2 className="ui-heading mb-3">{t("information")}</h2>
+          <dl className="ui-card grid grid-cols-2 gap-4 p-4 text-(length:--text-ui) [&_dt]:mb-0.5 [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-muted-foreground">
             <div>
               <dt>{t("version")}</dt>
               <dd>
@@ -297,8 +294,8 @@ export function Details({
             <p className="mt-3 text-xs text-muted-foreground">{t("hint")}</p>
           )}
         </section>
-        <section className="border-t border-input py-6">
-          <h2 className="mb-3.5 font-semibold">{t("capabilities")}</h2>
+        <section className="mt-6">
+          <h2 className="ui-heading mb-3">{t("capabilities")}</h2>
           <Capabilities manifest={manifest} builtin={isBuiltin(entry)} />
         </section>
         <Related entry={entry} entries={entries} />

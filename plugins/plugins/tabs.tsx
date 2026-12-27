@@ -11,6 +11,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
+import { Selection } from "@inf.codes/ui/components/selection";
 import { ChevronDown, Plug, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { metadata } from "./catalog";
@@ -63,7 +64,7 @@ export function PluginTabs({ state }: PluginContext) {
   return (
     <nav
       aria-label={t("tabs")}
-      className="flex min-w-0 items-center gap-1 text-[13px] max-md:flex-1"
+      className="flex min-w-0 items-center gap-1 text-(length:--text-ui) max-md:flex-1"
     >
       <Button
         variant="ghost"
@@ -98,8 +99,9 @@ export function PluginTabs({ state }: PluginContext) {
               key={key}
               ref={id === key ? active : undefined}
               data-active={id === key || undefined}
-              className="flex max-w-full shrink-0 snap-center items-center rounded-md text-muted-foreground hover:bg-foreground/5 data-active:bg-foreground/15 data-active:text-foreground max-md:w-full"
+              className="relative isolate flex max-w-full shrink-0 snap-center items-center rounded-md text-muted-foreground hover:bg-muted data-active:text-foreground max-md:w-full"
             >
+              {id === key && <Selection group="plugin-tab" />}
               <Button
                 variant="ghost"
                 size="sm"
@@ -147,7 +149,7 @@ export function PluginTabs({ state }: PluginContext) {
                 key={entry.manifest.id}
                 aria-current={id === entry.manifest.id ? "page" : undefined}
                 onClick={() => navigateTo(`/plugins/${entry.manifest.id}`)}
-                className="min-h-8 text-[13px] [overflow-wrap:anywhere] aria-[current=page]:font-semibold pointer-coarse:min-h-11"
+                className="min-h-8 text-(length:--text-ui) [overflow-wrap:anywhere] aria-[current=page]:font-semibold pointer-coarse:min-h-11"
               >
                 <PluginIcon entry={entry} className="size-3.5" />
                 {title}

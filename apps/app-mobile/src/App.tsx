@@ -33,7 +33,7 @@ export function App() {
   const [locale, setLocale] = useState(systemLocale);
   const copy = messages[locale];
   const background =
-    theme === "light" ? "#f8f8f8" : theme === "oled" ? "#000000" : "#111111";
+    theme === "light" ? "#f5f5f5" : theme === "oled" ? "#000000" : "#111111";
   const [opening, setOpening] = useState(true);
   const [link, setLink] = useState<string>();
   const [candidate, setCandidate] = useState<Invite>();

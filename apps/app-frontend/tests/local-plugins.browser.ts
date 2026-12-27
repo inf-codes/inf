@@ -249,6 +249,13 @@ test("the desktop catalog reviews a folder, cancels and installs the example wit
     const frame = page.frameLocator('iframe[title="Счётчик чатов"]');
     await frame.getByRole("button", { name: "Посчитать чаты" }).click();
     await frame.getByText("Чатов · 3").waitFor();
+    const typography = (element: Element) => {
+      const { fontSize, fontFamily, color } = getComputedStyle(element);
+      return { fontSize, fontFamily, color };
+    };
+    expect(await frame.locator("body").evaluate(typography)).toEqual(
+      await page.locator(".workbench").evaluate(typography),
+    );
     await page.evaluate(() => localStorage.setItem("inf.codes.language", "en"));
     await page.goto(`${origin}/?en#/plugins`);
     await button("Install from folder").click();

@@ -45,7 +45,7 @@ export function ImageCard({
         resolution={dimensions}
         aspectRatio={ratio}
         mediaClassName="[&_img]:object-contain"
-        statusClassName="text-[13px]"
+        statusClassName="text-(length:--text-ui)"
         mediaAction={
           src && <ImagePreview name={name} src={src} dimensions={dimensions} />
         }
@@ -149,7 +149,7 @@ export function GeneratedImage({
     return (
       <div
         ref={ref}
-        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted-foreground"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-ui) text-muted-foreground"
       >
         <span role="status" className="inline-flex items-center gap-2">
           <Icon aria-hidden="true" className="size-4 shrink-0" />

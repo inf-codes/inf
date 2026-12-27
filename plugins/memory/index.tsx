@@ -105,7 +105,7 @@ function Machine({
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
-      <p className="text-sm leading-5 text-muted-foreground">{t("intro")}</p>
+      <p className="ui-hint md:-mt-3">{t("intro")}</p>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SelectField
           aria-label={t("computer")}
@@ -172,14 +172,11 @@ function Machine({
         </div>
       )}
       {!online ? (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="ui-empty">
           {t("offline", { node: computer(node).label })}
         </p>
       ) : page === null ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 text-sm"
-        >
+        <div role="alert" className="ui-row ui-card px-4">
           {t("failed")}
           <Button variant="outline" type="button" onClick={refresh}>
             <RotateCw aria-hidden="true" />
@@ -188,7 +185,7 @@ function Machine({
         </div>
       ) : page?.entries.length ? (
         <>
-          <ul className="divide-y border-y">
+          <ul className="ui-group">
             {page.entries.map((entry) => (
               <li key={entry.id}>
                 <button
@@ -264,10 +261,7 @@ function Machine({
           )}
         </>
       ) : (
-        <p
-          role="status"
-          className="py-4 text-center text-sm text-muted-foreground"
-        >
+        <p role="status" className="ui-empty">
           {t(
             !page
               ? "loading"
@@ -317,7 +311,7 @@ export function MemorySettings(context: PluginContext) {
       choose={choose}
     />
   ) : (
-    <p role="status" className="text-sm text-muted-foreground">
+    <p role="status" className="ui-empty">
       {t("noMachine")}
     </p>
   );

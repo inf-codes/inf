@@ -189,7 +189,7 @@ export function Composer({
       >
         <Icon className="size-3.5" strokeWidth={1.6} />
         <span
-          className={`absolute -right-0.5 bottom-0 size-1.5 rounded-full ring-2 ring-background ${available ? "bg-foreground" : "border border-muted-foreground bg-background"}`}
+          className={`absolute -right-0.5 bottom-0 size-1.5 rounded-full ring-2 ring-card ${available ? "bg-foreground" : "border border-muted-foreground bg-background"}`}
         />
       </span>
     );
@@ -238,13 +238,14 @@ export function Composer({
     <div
       ref={wrapper}
       data-chat-composer=""
-      className="shrink-0 px-3 pb-2 pt-2 text-[13px] sm:px-5"
+      data-new-chat={onTarget ? "" : undefined}
+      className="shrink-0 px-3 pb-3 pt-2 text-(length:--text-ui) sm:px-5 sm:pb-5"
     >
-      <div className="@container/editor mx-auto max-w-3xl">
+      <div className="ui-reveal @container/editor mx-auto max-w-3xl">
         {(unknown || status === "failed" || status === "uploadFailed") && (
           <div
             role="alert"
-            className="mb-2 flex flex-wrap items-center gap-2 text-[13px]"
+            className="mb-2 flex flex-wrap items-center gap-2 text-(length:--text-ui)"
           >
             {t(status)}
             {unknown && (
@@ -296,7 +297,7 @@ export function Composer({
           labels={{ send: t(sending ? "sending" : "send") }}
           submitDisabled={!allowed}
           loading={mode === "busy"}
-          className="border-foreground/10 bg-background focus-within:border-foreground/20 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
+          className="border-input bg-card shadow-sm focus-within:border-foreground/45 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
           commands={sending || unknown ? undefined : availableCommands}
           actions={[
             {
@@ -341,7 +342,7 @@ export function Composer({
                   size="sm"
                   aria-label={`${t("computer")} · ${statusLabel}`}
                   title={statusLabel}
-                  className="h-10 max-w-[18%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[33rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[33rem]/editor:[&_[data-slot=select-icon]]:hidden"
+                  className="h-10 max-w-[18%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[33rem]/editor:w-10 @max-[33rem]/editor:[&_[data-slot=select-value]]:justify-center @max-[33rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[33rem]/editor:[&_[data-slot=select-icon]]:hidden"
                   disabled={
                     recording ||
                     sending ||

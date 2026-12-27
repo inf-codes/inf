@@ -35,7 +35,7 @@ export function AgentLaunch({
   return (
     <button
       type="button"
-      className="flex min-h-10 max-w-full items-center gap-2 rounded-sm text-left text-[13px] leading-5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+      className="flex min-h-10 max-w-full items-center gap-2 rounded-sm text-left text-(length:--text-ui) leading-5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
       disabled={!open}
       onClick={() => open?.(agent)}
       title={agent.task}
@@ -90,8 +90,8 @@ export function AgentPanel({
               ? "cancelled"
               : "finished";
   return (
-    <details className="group/agents w-full rounded-xl border border-foreground/10 text-xs text-muted-foreground">
-      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-xl px-3 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
+    <details className="group/agents ui-card w-full text-(length:--text-ui) text-muted-foreground">
+      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
         <GitFork aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85">
           {t("agents.title")} · {agents.length}
@@ -110,7 +110,7 @@ export function AgentPanel({
           className="ml-auto size-3.5 shrink-0 transition-transform group-open/agents:rotate-180 motion-reduce:transition-none"
         />
       </summary>
-      <ul className="divide-y divide-border/60 px-3 pb-1 motion-safe:animate-in motion-safe:fade-in-0">
+      <ul className="divide-y px-4 pb-1 motion-safe:animate-in motion-safe:fade-in-0">
         {agents.map((agent, index) => {
           return (
             <li

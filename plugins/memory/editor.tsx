@@ -430,7 +430,7 @@ export function Editor({
                 : t(missing ? "missing" : (error ?? "failed"))}
             </p>
           )}
-          <DialogFooter className="sticky -bottom-4 z-10 flex-row flex-wrap justify-end gap-2 bg-popover py-3 [&_button]:h-10 sm:[&_button]:h-8">
+          <DialogFooter className="sticky -bottom-5 z-10 flex-row flex-wrap justify-end gap-2 bg-popover py-3 [&_button]:h-10 sm:[&_button]:h-8">
             {record && !confirm && !review && (
               <Button
                 type="button"

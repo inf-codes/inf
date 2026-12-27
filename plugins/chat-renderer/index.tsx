@@ -41,7 +41,7 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
       ) : selected ? (
         <div
           role="status"
-          className="grid min-h-0 flex-1 place-content-center text-[13px] text-muted-foreground"
+          className="grid min-h-0 flex-1 place-content-center text-(length:--text-ui) text-muted-foreground"
         >
           {t(state.nodes[nodeId]?.online ? "loading" : "offlineHistory")}
         </div>

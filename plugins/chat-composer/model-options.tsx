@@ -41,9 +41,9 @@ function Option({
   const field = useId();
   if (!options.length) return null;
   return (
-    <div className="flex items-center justify-between gap-2 text-[13px]">
+    <div className="flex items-center justify-between gap-2 text-(length:--text-ui)">
       <Label
-        className="min-w-0 text-[13px] font-normal [overflow-wrap:anywhere]"
+        className="min-w-0 text-(length:--text-ui) font-normal [overflow-wrap:anywhere]"
         htmlFor={field}
       >
         {label}
@@ -159,7 +159,7 @@ export function ModelControls({ model, choice, onChange }: OptionProps) {
       {levels.length > 0 && (
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <span
-            className="w-[4.25rem] max-w-[42%] truncate text-[13px] font-medium"
+            className="w-[4.25rem] max-w-[42%] truncate text-(length:--text-ui) font-medium"
             title={steps[effort]}
           >
             {steps[effort]}
@@ -181,7 +181,7 @@ export function ModelControls({ model, choice, onChange }: OptionProps) {
           aria-label={t("serviceTier")}
           title={t("serviceTier")}
           value={speed === "default" ? "" : speed}
-          className="ml-auto w-[6.75rem] max-w-[44%] shrink-0 text-[13px] font-medium"
+          className="ml-auto w-[6.75rem] max-w-[44%] shrink-0 text-(length:--text-ui) font-medium"
           onValueChange={(next) =>
             onChange({ ...choice, serviceTier: next || undefined })
           }

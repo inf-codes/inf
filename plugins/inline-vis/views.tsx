@@ -72,7 +72,7 @@ export function Expanded({
         <DialogDescription className="sr-only">
           {t("preview")}
         </DialogDescription>
-        <div className="min-w-0 overflow-auto overscroll-contain text-[13px]">
+        <div className="min-w-0 overflow-auto overscroll-contain text-(length:--text-ui)">
           {children}
         </div>
       </DialogContent>
@@ -114,8 +114,8 @@ export function HtmlPreview({
   const label = t(shown ? "hideSource" : "showSource");
   const name = title ?? t("preview");
   return (
-    <div data-slot="inline-vis" className="my-3 min-w-0">
-      <div className="mb-1 flex items-center gap-1 text-xs text-muted-foreground">
+    <div data-slot="inline-vis" className="ui-card my-3 overflow-hidden">
+      <div className="flex items-center gap-1 border-b py-1.5 pr-2 pl-3 text-xs text-muted-foreground">
         <ChartNoAxesCombined
           className="mr-1 size-4 shrink-0"
           aria-hidden="true"
@@ -209,7 +209,7 @@ export function MarkdownPreview({
   return (
     <section
       data-slot="inline-vis-document"
-      className="my-3 min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
+      className="ui-card my-3 overflow-hidden"
     >
       <div className="flex items-center gap-1 border-b py-1.5 pr-2 pl-3">
         <FileText
@@ -221,7 +221,7 @@ export function MarkdownPreview({
             {file.slice(folder.length)}
           </div>
           {folder && (
-            <div className="truncate text-[11px] text-muted-foreground">
+            <div className="truncate text-xs text-muted-foreground">
               {folder}
             </div>
           )}
@@ -242,7 +242,7 @@ export function MarkdownPreview({
             onExpand(true);
         }}
       >
-        <div ref={content} className="p-3">
+        <div ref={content} className="p-4">
           {children}
         </div>
         {collapsed && (

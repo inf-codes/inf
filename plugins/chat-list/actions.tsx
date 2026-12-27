@@ -74,7 +74,8 @@ export async function changeChat(
   }
 }
 
-const itemClass = "min-h-10 gap-2 px-2 text-[13px] md:pointer-fine:min-h-8";
+const itemClass =
+  "min-h-10 gap-2 px-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
 const menuClass = "w-fit min-w-44 max-w-[calc(100vw-2rem)]";
 
 // A dismissed dialog has no decision. Keep the preference unchanged until
@@ -307,7 +308,7 @@ export function ChatActions({
             </AlertDialogHeader>
             <Label
               htmlFor={skipId}
-              className="min-h-8 gap-2 text-[13px] font-normal"
+              className="min-h-8 gap-2 text-(length:--text-ui) font-normal"
             >
               <Checkbox
                 id={skipId}

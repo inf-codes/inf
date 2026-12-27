@@ -39,12 +39,12 @@ function Collection({
   const Icon = group === "components" ? Layers : Blocks;
   return (
     <section aria-label={t(`groups.${group}`)}>
-      <div className="mb-2 flex min-h-6 items-center justify-between gap-2 px-2 text-muted-foreground md:px-3">
-        <h2 className="flex items-center gap-1.5 font-medium">
+      <div className="mb-3 flex min-h-7 items-center justify-between gap-2">
+        <h2 className="ui-heading flex items-center gap-2 max-[380px]:text-sm max-[380px]:[&>:first-child]:hidden">
           {group === "tools" ? (
-            <span className="inf-mark w-4 text-foreground" aria-hidden="true" />
+            <span className="inf-mark w-5" aria-hidden="true" />
           ) : (
-            <Icon className="size-3.5" aria-hidden="true" />
+            <Icon className="size-4" aria-hidden="true" />
           )}
           {t(`groups.${group}`)}
         </h2>
@@ -53,14 +53,14 @@ function Collection({
             variant="link"
             size="xs"
             aria-expanded={expanded}
-            className="-my-1 px-1 text-[13px] font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground pointer-coarse:min-h-11"
+            className="-my-1 px-1 text-(length:--text-ui) font-medium text-muted-foreground hover:text-foreground pointer-coarse:min-h-11"
             onClick={() => setExpanded(!expanded)}
           >
             {t(expanded ? "showLess" : "showAll")}
           </Button>
         )}
       </div>
-      <ul className="grid grid-cols-1 gap-2 @min-[35rem]:grid-cols-2 @min-[54rem]:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-3 @min-[35rem]:grid-cols-2 @min-[54rem]:grid-cols-3">
         {(preview && !expanded ? results.slice(0, 6) : results).map(
           (result) => (
             <PluginCard
@@ -97,7 +97,7 @@ export function Results({
   const filtering = query.trim().length > 0 || !!category;
   if (!matches.length)
     return (
-      <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+      <div className="ui-empty mt-6 py-12">
         <SearchX className="size-5" aria-hidden="true" />
         <p role="status">{t(filtering ? "empty" : "noPlugins")}</p>
         <Button variant="link" className="min-h-11" onClick={clear}>
@@ -187,7 +187,7 @@ function Page({ state, dispatch }: PluginContext) {
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas text-(length:--text-ui)">
       {error && (
         <p
           role="alert"
@@ -203,7 +203,7 @@ function Page({ state, dispatch }: PluginContext) {
         ref={catalog}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
       >
-        <div className="mx-auto max-w-[74rem] p-4 md:px-6 md:py-9">
+        <div className="ui-reveal mx-auto max-w-[74rem] p-4 sm:p-6 lg:p-8">
           <h1 className="sr-only">{t("title")}</h1>
           {(!connected || !entries.length) && (
             <p className="mb-4 text-muted-foreground">
@@ -236,9 +236,7 @@ function Page({ state, dispatch }: PluginContext) {
                   searchInput.current?.focus();
                 }}
               />
-              <p className="mt-6 px-2 text-xs text-muted-foreground">
-                {t("hint")}
-              </p>
+              <p className="mt-6 text-xs text-muted-foreground">{t("hint")}</p>
             </>
           )}
         </div>

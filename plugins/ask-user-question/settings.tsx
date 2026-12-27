@@ -52,7 +52,7 @@ function MachineTimeout({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-t py-4">
+    <div className="ui-row">
       <Label htmlFor={id} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
         <device.Icon className="size-4 shrink-0" aria-hidden="true" />
         <bdi title={device.fullName}>{device.label}</bdi>
@@ -85,28 +85,30 @@ export function QuestionSettings({ state, dispatch }: PluginContext) {
   const nodes = state.plugins.get("ask-user-question") ?? [];
   return (
     <fieldset className="min-w-0">
-      <legend className="text-sm font-medium">{t("timeout")}</legend>
-      <p className="mt-1 mb-4 text-[13px] leading-5 text-muted-foreground">
+      <legend className="ui-heading">{t("timeout")}</legend>
+      <p className="mt-1 mb-4 text-(length:--text-ui) leading-5 text-muted-foreground">
         {t("hint")}
       </p>
       {nodes.length === 0 && (
-        <p role="status" className="text-sm">
+        <p role="status" className="ui-empty">
           {t("noMachines")}
         </p>
       )}
-      {nodes.map(({ nodeId, online, value }) =>
-        isObject(value) &&
-        typeof value.timeoutMinutes === "number" &&
-        minutes.includes(value.timeoutMinutes) ? (
-          <MachineTimeout
-            key={nodeId}
-            nodeId={nodeId}
-            online={online}
-            value={value.timeoutMinutes}
-            dispatch={dispatch}
-          />
-        ) : null,
-      )}
+      <div className="ui-group">
+        {nodes.map(({ nodeId, online, value }) =>
+          isObject(value) &&
+          typeof value.timeoutMinutes === "number" &&
+          minutes.includes(value.timeoutMinutes) ? (
+            <MachineTimeout
+              key={nodeId}
+              nodeId={nodeId}
+              online={online}
+              value={value.timeoutMinutes}
+              dispatch={dispatch}
+            />
+          ) : null,
+        )}
+      </div>
     </fieldset>
   );
 }

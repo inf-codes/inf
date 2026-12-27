@@ -32,10 +32,10 @@ import { AssistantResponse } from "./response";
 
 export function EmptyChat() {
   return (
-    <div className="flex min-h-0 flex-1 select-none items-center justify-center text-muted-foreground [container-type:size]">
+    <div className="empty-chat ui-reveal flex min-h-0 flex-1 select-none items-center justify-center text-foreground [container-type:size]">
       <span
         aria-hidden="true"
-        className="inf-wordmark h-8 [@container_(height<4rem)]:hidden"
+        className="inf-wordmark h-8 sm:h-10 [@container_(height<4rem)]:hidden"
       />
       <span className="sr-only">inf.codes</span>
     </div>
@@ -70,7 +70,7 @@ function ChatEntry({
               <HistoryFiles chat={chat} dispatch={dispatch} entry={entry} />
             ) : null}
             {text && (
-              <MessageBubble variant="solid" animateIn={false}>
+              <MessageBubble variant="soft" animateIn={false}>
                 <MessageBubbleContent
                   dir="auto"
                   className="whitespace-pre-wrap max-sm:max-w-full"
@@ -203,15 +203,15 @@ export const History = memo(function History({
       busy={busy || status === "earlier"}
       navigation="rail"
       className="min-h-0 flex-1"
-      viewportClassName="px-3 py-5 sm:px-5"
-      contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-4"
+      viewportClassName="px-3 py-6 sm:px-5"
+      contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-5"
     >
       {page?.hasMore && online && (
         <div className="text-center">
           <Button
             size="sm"
             variant="ghost"
-            className="min-h-10 text-[13px] text-muted-foreground sm:min-h-8"
+            className="min-h-10 text-(length:--text-ui) text-muted-foreground sm:min-h-8"
             disabled={status !== "ready"}
             onClick={() => void load(page.messages[0]?.id)}
           >
@@ -231,7 +231,7 @@ export const History = memo(function History({
       {online && status === "error" && (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-center gap-2 text-[13px]"
+          className="flex flex-wrap items-center justify-center gap-2 text-(length:--text-ui)"
         >
           {t("readError")}
           <Button variant="outline" onClick={() => void load()}>

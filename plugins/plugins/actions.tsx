@@ -59,7 +59,7 @@ export function PluginMenu({
           {settings.map((page) => (
             <DropdownMenuItem
               key={page.key}
-              className="min-h-8 text-[13px] [overflow-wrap:anywhere] pointer-coarse:min-h-11"
+              className="min-h-8 text-(length:--text-ui) [overflow-wrap:anywhere] pointer-coarse:min-h-11"
               onClick={() => openSettings(page.plugin, page.id)}
             >
               <Settings aria-hidden="true" />
@@ -72,7 +72,7 @@ export function PluginMenu({
             <DropdownMenuItem
               disabled={disabled}
               variant="destructive"
-              className="min-h-8 text-[13px] pointer-coarse:min-h-11"
+              className="min-h-8 text-(length:--text-ui) pointer-coarse:min-h-11"
               onClick={() => setConfirm(true)}
             >
               <Trash2 aria-hidden="true" />

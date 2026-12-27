@@ -136,10 +136,10 @@ function HistoryFile({
               <img
                 draggable={false}
                 src={content.src}
-                className="absolute inset-0 size-full object-cover object-top"
+                className="absolute inset-0 size-full object-cover object-top outline -outline-offset-1 outline-black/10 dark:outline-white/10"
                 alt=""
               />
-              <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-px text-[11px] text-white">
+              <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-px text-xs text-white">
                 #{number}
               </span>
             </>

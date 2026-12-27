@@ -76,7 +76,9 @@ test("the packaged desktop checks in the background and waits for a local restar
     await page.goto(`${origin}/${settings}`);
     const panel = page.getByRole("region", { name: "Обновления приложения" });
     const check = panel.getByRole("button", { name: "Проверить обновления" });
-    const auto = panel.getByRole("checkbox");
+    const auto = panel.getByRole("switch", {
+      name: "Автоматически загружать обновления",
+    });
     const count = (name: string) =>
       page.locator("body").getAttribute(`data-${name}`);
     await panel.getByText("inf.codes 1.0.0").waitFor();

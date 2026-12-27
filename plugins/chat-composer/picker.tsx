@@ -156,7 +156,7 @@ export function Picker({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col text-[13px]">
+    <div className="flex min-h-0 min-w-0 flex-col text-(length:--text-ui)">
       <div className="flex shrink-0 items-center gap-1 border-b pr-1 pl-3">
         <Search
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -167,7 +167,7 @@ export function Picker({
           type="search"
           aria-label={t("search")}
           placeholder={t("search")}
-          className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 md:h-9 md:text-[13px] dark:bg-transparent"
+          className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 md:h-9 md:text-(length:--text-ui) dark:bg-transparent"
           value={query}
           onKeyDown={navigate}
           onChange={(event) => {
@@ -207,7 +207,7 @@ export function Picker({
                     aria-label={t("selectAgent", { name: item.name })}
                     title={item.name}
                     aria-pressed={item.id === agent.id && !searching}
-                    className="size-10 p-0 aria-pressed:bg-foreground/10 md:size-8 [&_svg]:size-[18px]"
+                    className="size-10 p-0 aria-pressed:bg-accent md:size-8 [&_svg]:size-[18px]"
                     onClick={() => {
                       browse(item.id);
                       search("");
@@ -299,7 +299,7 @@ export function Picker({
                         <MenuOption
                           key={model.id}
                           type="button"
-                          className="h-11 w-full justify-start gap-2 px-2.5 text-[13px] font-normal md:h-9"
+                          className="h-11 w-full justify-start gap-2 px-2.5 text-(length:--text-ui) font-normal aria-pressed:font-medium md:h-9"
                           title={model.name}
                           aria-pressed={checked}
                           onClick={() => select(provider, model)}
@@ -336,7 +336,7 @@ export function Picker({
               {!searching && !loading && (!models?.length || fixed) && (
                 <MenuOption
                   type="button"
-                  className="w-full justify-start text-[13px]"
+                  className="w-full justify-start text-(length:--text-ui)"
                   onClick={() => select(agent)}
                 >
                   {t("providerDefault")}

@@ -155,7 +155,7 @@ function Workbench({ state }: PluginContext) {
                   variant="ghost"
                   size="sm"
                   onClick={() => navigateTo(back)}
-                  className="h-9 gap-1 px-2 text-[13px] text-muted-foreground md:h-7"
+                  className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
                 >
                   <ChevronLeft aria-hidden="true" />
                   {t("back")}

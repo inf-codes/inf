@@ -88,7 +88,7 @@ function Reasoning({
           <ThinkingShimmer>{summary}</ThinkingShimmer>
         )
       }
-      className="w-full min-w-0 text-[13px]"
+      className="w-full min-w-0 text-(length:--text-ui)"
     />
   );
 }
@@ -167,7 +167,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
     (turn.usage ||
       (!working && turn.status !== "completed") ||
       (current && !busy)) && (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
         {turn.status === "cancelled" && (
           <CircleStop aria-hidden="true" className="size-3.5" />
         )}
@@ -229,7 +229,10 @@ export function Timeline({ state, dispatch }: PluginContext) {
             </span>
           )}
         </MessageHeader>
-        <div ref={ref} className="w-full min-w-0 space-y-3 text-[13px]">
+        <div
+          ref={ref}
+          className="w-full min-w-0 space-y-3 text-(length:--text-ui)"
+        >
           {content && (
             <Reasoning
               thinking={content.thinking}

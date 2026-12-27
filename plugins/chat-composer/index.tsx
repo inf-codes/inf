@@ -39,7 +39,7 @@ function ArchivedChat({ chat }: { chat: ChatRow }) {
     }
   }
   return (
-    <div className="mx-auto mb-3 flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 px-4 text-[13px] text-muted-foreground">
+    <div className="mx-auto mb-3 flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2 px-4 text-(length:--text-ui) text-muted-foreground">
       <span>{t("archived")}</span>
       <Button
         size="sm"

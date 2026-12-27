@@ -500,7 +500,7 @@ function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
       {grouped && (
         <button
           type="button"
-          className="flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-(length:--text-ui) text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           aria-expanded={expanded}
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}
@@ -690,7 +690,7 @@ export function TurnActivity({
         <AgentProgress
           key={progress}
           label={progress}
-          className="max-w-full gap-2 text-[13px] [&>span:nth-child(2)]:min-w-0"
+          className="max-w-full gap-2 text-(length:--text-ui) [&>span:nth-child(2)]:min-w-0"
         />
       ) : (
         <p

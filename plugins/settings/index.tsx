@@ -6,6 +6,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
 import { Blocks, Settings as Gear, SlidersHorizontal } from "lucide-react";
 import { useEffect } from "react";
 import { ActivityButton } from "../workbench/activity";
@@ -41,7 +42,7 @@ function SettingsButton() {
       <ActivityButton
         label={t("title")}
         icon={Gear}
-        active={active?.plugin === "settings"}
+        active={!!active && active.plugin !== "devices"}
         onClick={() => openSettings("settings", "general")}
       />
     </>
@@ -51,7 +52,10 @@ function SettingsButton() {
 function Title() {
   const { t } = useTranslation("settings");
   return (
-    <h1 className="truncate text-[13px] font-medium" data-tauri-drag-region="">
+    <h1
+      className="truncate text-(length:--text-ui) font-medium"
+      data-tauri-drag-region=""
+    >
       {t("title")}
     </h1>
   );
@@ -66,28 +70,29 @@ function Settings() {
     <>
       <nav
         aria-label={t("section")}
-        className="workspace-sidebar gap-0.5 overflow-y-auto p-2.5 max-md:hidden"
+        className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
       >
         {pages.map((page, index) => (
           <div key={page.key}>
             {!page.order && !!pages[index - 1]?.order && (
-              <h3 className="mt-4 mb-1 px-2.5 text-xs font-medium text-muted-foreground">
+              <h3 className="mt-5 mb-2 px-3 text-xs font-semibold text-muted-foreground">
                 {t("pluginPages")}
               </h3>
             )}
             <Button
-              className="h-9 w-full justify-start gap-2.5 px-2.5 text-[13px] font-normal text-muted-foreground transition-colors aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
+              className="relative isolate h-10 w-full justify-start gap-3 px-3 text-sm font-normal text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
               aria-current={page.key === active.key ? "page" : undefined}
               onClick={() => openSettings(page.plugin, page.id)}
               variant="ghost"
             >
+              {page.key === active.key && <Selection group="settings-page" />}
               {page.icon ?? <Blocks className="size-4" aria-hidden="true" />}
               <span className="truncate">{page.title[lang]}</span>
             </Button>
           </div>
         ))}
       </nav>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
         <div className="border-b p-3 md:hidden">
           <SelectField
             aria-label={t("section")}
@@ -108,10 +113,8 @@ function Settings() {
           key={active.key}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
         >
-          <div className="mx-auto flex max-w-[46rem] flex-col gap-5 p-5 md:px-10 md:py-12">
-            <h2 className="text-xl font-semibold tracking-tight [overflow-wrap:anywhere]">
-              {active.title[lang]}
-            </h2>
+          <div className="ui-reveal mx-auto flex w-full max-w-3xl flex-col gap-5 p-4 pb-10 text-sm [overflow-wrap:anywhere] sm:p-6 md:gap-6 lg:p-10">
+            <h2 className="ui-title max-md:sr-only">{active.title[lang]}</h2>
             <SettingsContent fallback={<p role="alert">{t("failed")}</p>} />
           </div>
         </div>

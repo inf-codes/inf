@@ -28,24 +28,29 @@ export function VoiceSettings(context: PluginContext) {
         if (next === "off" || next === "local" || next === "codex")
           voice.set(next);
       }}
-      className="min-w-0 gap-4"
+      className="min-w-0 gap-3"
     >
-      <TabsList
-        aria-label={t("service")}
-        className="w-full group-data-horizontal/tabs:h-11 sm:w-[22rem] sm:group-data-horizontal/tabs:h-9"
-      >
-        {choices.map(({ id, icon: Icon }) => (
-          <TabsTrigger key={id} value={id} className="text-[13px]">
-            <Icon className="size-3.5 max-sm:hidden" aria-hidden="true" />
-            {t(id)}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      <div className="ui-card flex flex-wrap items-center justify-between gap-3 p-4">
+        <h3 className="text-sm font-medium">{t("service")}</h3>
+        <TabsList
+          aria-label={t("service")}
+          className="w-full group-data-horizontal/tabs:h-11 sm:w-[22rem] sm:group-data-horizontal/tabs:h-9"
+        >
+          {choices.map(({ id, icon: Icon }) => (
+            <TabsTrigger
+              key={id}
+              value={id}
+              className="text-(length:--text-ui)"
+            >
+              <Icon className="size-3.5 max-sm:hidden" aria-hidden="true" />
+              {t(id)}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </div>
       {choices.map(({ id, description }) => (
         <TabsContent key={id} value={id} className="min-w-0 space-y-5">
-          <p className="text-[13px] leading-5 text-muted-foreground">
-            {t(description)}
-          </p>
+          <p className="ui-hint">{t(description)}</p>
           {id === "local" && mode === "local" && <LocalModels {...context} />}
         </TabsContent>
       ))}

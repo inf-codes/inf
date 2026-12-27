@@ -139,7 +139,7 @@ export function ModelButton({
       size="sm"
       title={accessibleName}
       aria-label={accessibleName}
-      className="h-10 min-w-10 max-w-[min(100%,20rem)] shrink justify-start gap-1 px-1.5 text-[13px] font-normal text-muted-foreground sm:h-8 @max-[22rem]/editor:w-10 @max-[22rem]/editor:px-1"
+      className="h-10 min-w-10 max-w-[min(100%,20rem)] shrink justify-start gap-1 px-1.5 text-(length:--text-ui) font-normal text-muted-foreground sm:h-8 @max-[22rem]/editor:w-10 @max-[22rem]/editor:px-1"
     >
       {mode === "blocked" ? (
         <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -183,10 +183,12 @@ export function ModelButton({
           side="bottom"
           showCloseButton={false}
           initialFocus={false}
-          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-background pb-[env(safe-area-inset-bottom)]"
+          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)]"
         >
           <div className="flex items-center justify-between gap-2 border-b px-3">
-            <SheetTitle className="truncate text-[13px]">{title}</SheetTitle>
+            <SheetTitle className="truncate text-(length:--text-ui)">
+              {title}
+            </SheetTitle>
             <SheetClose
               aria-label={t("close")}
               render={

@@ -115,7 +115,7 @@ function Viewer({ src, name, dimensions }: Preview) {
         <DialogTitle dir="auto" className="truncate text-sm font-medium">
           {name}
         </DialogTitle>
-        <DialogDescription className="font-mono text-[11px] tabular-nums">
+        <DialogDescription className="font-mono text-xs tabular-nums">
           {dimensions || t("generated")}
         </DialogDescription>
       </div>
@@ -226,7 +226,7 @@ export function ImagePreview(props: Preview) {
       </DialogTrigger>
       <DialogContent
         showCloseButton={false}
-        className="h-dvh max-w-none grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-0 rounded-none bg-background p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none max-md:grid-cols-1 in-data-mobile-app:grid-cols-1"
+        className="h-dvh max-h-none max-w-none grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-0 rounded-none bg-background p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none max-md:grid-cols-1 in-data-mobile-app:grid-cols-1"
       >
         <Viewer {...props} />
       </DialogContent>

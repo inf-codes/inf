@@ -2,6 +2,7 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
+import { Switch } from "@inf.codes/ui/components/switch";
 import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { AccessNotice, Picker } from "../chat-composer/picker";
@@ -66,7 +67,7 @@ function MachinePage({
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-[13px] text-muted-foreground">
+        <p className="text-(length:--text-ui) text-muted-foreground">
           {t(online ? "settingsHint" : "offline", {
             node: computer(nodeId).label,
           })}
@@ -88,15 +89,15 @@ function MachinePage({
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-[13px]">
+        <p role="alert" className="text-(length:--text-ui)">
           {t(error)}
         </p>
       )}
       {providers.some((provider) => provider.bridge) && <AccessNotice />}
-      <div className="flex items-center justify-between gap-3 text-[13px]">
+      <div className="ui-card ui-row p-4">
         <div className="min-w-0">
-          <p className="font-medium">{t("newChat")}</p>
-          <p className="truncate text-muted-foreground">
+          <p className="text-sm font-medium">{t("newChat")}</p>
+          <p className="mt-1 text-(length:--text-ui) text-muted-foreground">
             {preferred
               ? [
                   selected?.name ?? preferred.provider,
@@ -127,7 +128,7 @@ function MachinePage({
           </Button>
         )}
       </div>
-      <ul className="divide-y border-y">
+      <ul className="ui-group @container">
         {providers.map((provider) => {
           const { id, kind, name, available, enabled } = provider;
           const visible = expanded === id && online && ready(provider);
@@ -145,11 +146,14 @@ function MachinePage({
             />
           );
           return (
-            <li key={id} className="py-3">
+            <li key={id} className="py-4">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                 <ProviderIcon provider={provider} />
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium" title={name}>
+                  <p
+                    className="text-sm font-medium [overflow-wrap:anywhere]"
+                    title={name}
+                  >
                     {name}
                   </p>
                   <p className="text-xs text-muted-foreground">
@@ -164,7 +168,7 @@ function MachinePage({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-10 gap-1 px-2 text-[13px] sm:h-8"
+                    className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:order-last @max-[21rem]:w-full @max-[21rem]:bg-muted sm:h-8"
                     aria-expanded={visible}
                     aria-label={t(
                       provider.bridge ? "providerSettings" : "providerModels",
@@ -174,35 +178,34 @@ function MachinePage({
                   >
                     {t(provider.bridge ? "configure" : "models")}
                     <ChevronDown
-                      className={visible ? "size-3.5 rotate-180" : "size-3.5"}
+                      className="size-3.5 motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
                       aria-hidden="true"
                     />
                   </Button>
                 )}
                 {available && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-10 text-[13px] sm:h-8"
-                    disabled={!online || !!pending}
-                    aria-label={t(enabled ? "disableNamed" : "enableNamed", {
-                      name,
-                    })}
-                    onClick={() => void change(provider)}
-                  >
+                  <span className="relative flex items-center">
                     {pending === id && (
                       <LoaderCircle
-                        className="animate-spin"
+                        className="absolute right-full mr-1 size-4 motion-safe:animate-spin"
                         aria-hidden="true"
                       />
                     )}
-                    {t(enabled ? "disable" : "enable")}
-                  </Button>
+                    <Switch
+                      checked={enabled}
+                      disabled={!online || !!pending}
+                      aria-label={name}
+                      title={t(enabled ? "disableNamed" : "enableNamed", {
+                        name,
+                      })}
+                      aria-busy={pending === id}
+                      onCheckedChange={() => void change(provider)}
+                    />
+                  </span>
                 )}
               </div>
               {visible && (
-                <div className="mt-4 max-w-md sm:ml-7">
+                <div className="ui-reveal mt-4 min-w-0 rounded-xl border bg-background p-3">
                   {provider.bridge ? (
                     <Diagnostics
                       key={id}
@@ -222,7 +225,7 @@ function MachinePage({
         })}
       </ul>
       {providers.length === 0 && online && (
-        <p role="status" className="text-sm text-muted-foreground">
+        <p role="status" className="ui-empty">
           {t("noProviders")}
         </p>
       )}
@@ -242,7 +245,7 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
   const node = target && nodes.includes(target) ? target : nodes[0];
   if (!node)
     return (
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="ui-empty">
         {t("noMachine")}
       </p>
     );
@@ -250,6 +253,7 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
     <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
       <SelectField
         aria-label={t("computer")}
+        className="h-10 w-full sm:h-8 sm:w-fit"
         value={node}
         onValueChange={(value) => {
           selectMachine(value);

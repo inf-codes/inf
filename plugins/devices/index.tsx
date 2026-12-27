@@ -89,14 +89,17 @@ function Machine({
   }
   const { Icon } = profile;
   return (
-    <li className="space-y-2 py-4 last:pb-0">
+    <li className="flex flex-col gap-3 py-4">
       <div className="flex items-center gap-3">
         <Icon
           className="size-[18px] shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1">
-          <p className="font-medium [overflow-wrap:anywhere]" dir="auto">
+          <p
+            className="text-sm font-medium [overflow-wrap:anywhere]"
+            dir="auto"
+          >
             {profile.label}
           </p>
           <p className="truncate text-xs text-muted-foreground">
@@ -167,10 +170,10 @@ function Page({ state, dispatch }: PluginContext) {
   const phoneId = state.phoneId;
   return (
     <>
-      <p className="text-sm text-muted-foreground">
+      <p className="ui-hint md:-mt-3">
         {t(!list.length ? "pair" : phoneId ? "mobileHint" : "hint")}
       </p>
-      <ul className="divide-y">
+      <ul className="ui-group">
         {list.map((device) => (
           <Machine key={device.id} device={device} dispatch={dispatch} />
         ))}
@@ -186,9 +189,9 @@ function Page({ state, dispatch }: PluginContext) {
         />
       )}
       {phoneId && (
-        <section className="mt-7 space-y-2">
-          <h3 className="text-base font-medium">{t("thisPhone")}</h3>
-          <ul className="divide-y">
+        <section className="space-y-3">
+          <h3 className="ui-heading">{t("thisPhone")}</h3>
+          <ul className="ui-group">
             {list.map(({ id, online, profile, customizable }) => {
               const phone = phoneDisplay(
                 phoneId,
@@ -202,7 +205,7 @@ function Page({ state, dispatch }: PluginContext) {
                   />
                   <div className="min-w-0 flex-1">
                     <p
-                      className="font-medium [overflow-wrap:anywhere]"
+                      className="text-sm font-medium [overflow-wrap:anywhere]"
                       dir="auto"
                     >
                       {phone.label}
@@ -234,7 +237,7 @@ function Page({ state, dispatch }: PluginContext) {
       {typeof document !== "undefined" &&
         document.documentElement.hasAttribute("data-mobile-app") && (
           <Button
-            className="mt-4 min-h-10"
+            className="min-h-10"
             variant="outline"
             onClick={() =>
               window.dispatchEvent(new Event("inf-mobile-settings"))

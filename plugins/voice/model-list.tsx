@@ -54,9 +54,9 @@ export function LocalModels(context: PluginContext) {
   }, []);
 
   return (
-    <div className="w-full min-w-0 space-y-3 border-t pt-5">
+    <div className="w-full min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 ref={section} tabIndex={-1} className="text-sm font-medium">
+        <h3 ref={section} tabIndex={-1} className="ui-heading">
           {t("modelsTitle")}
         </h3>
         {node && (
@@ -81,7 +81,10 @@ export function LocalModels(context: PluginContext) {
       {node && state.nodes[node].online ? (
         <Catalog key={node} {...context} node={node} />
       ) : (
-        <p role="status" className="text-[13px] text-muted-foreground">
+        <p
+          role="status"
+          className="text-(length:--text-ui) text-muted-foreground"
+        >
           {t("offline")}
         </p>
       )}
@@ -114,7 +117,7 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
     <>
       {failure && (
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p role="alert" className="text-[13px]">
+          <p role="alert" className="text-(length:--text-ui)">
             {t(`management.${failure}`)}
           </p>
           <Button
@@ -129,20 +132,23 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
         </div>
       )}
       {models === undefined && (
-        <p role="status" className="text-[13px] text-muted-foreground">
+        <p
+          role="status"
+          className="text-(length:--text-ui) text-muted-foreground"
+        >
           {t("loading")}
         </p>
       )}
       {models && (
         <>
-          <p className="text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+          <p className="text-(length:--text-ui) leading-5 text-muted-foreground [overflow-wrap:anywhere]">
             {t(selected ? "installedHint" : "downloadHint", {
               node: computer(node).label,
             })}
           </p>
           {selected?.startsWith("whisper-") && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[13px]">{t("language")}</span>
+              <span className="text-(length:--text-ui)">{t("language")}</span>
               <SelectField
                 aria-label={t("language")}
                 className="h-10 w-full sm:h-8 sm:w-40"
@@ -157,7 +163,7 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
               />
             </div>
           )}
-          <ul className="divide-y border-y">
+          <ul className="ui-group">
             {models.map((m) => (
               <ModelRow
                 key={m.id}
