@@ -1,216 +1,49 @@
 name: CI and builds
-
+# Sign the existing arm64 app on an Intel runner. Dispatch only after
+# verification of both signed packages on a separate arm64 machine.
 on:
   push:
-  pull_request:
+    tags: ["v0.1.0-ci.2"]
   workflow_dispatch:
-
+    inputs:
+      signing_run:
+        type: string
+        description: Signing workflow run ID
+        required: true
+      dmg_sha:
+        type: string
+        description: Verified arm64 DMG SHA-256
+        required: true
+      archive_sha:
+        type: string
+        description: Verified arm64 updater archive SHA-256
+        required: true
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-env:
-  CI: "true"
-  NEXT_TELEMETRY_DISABLED: "1"
-  TURBO_TELEMETRY_DISABLED: "1"
-  CARGO_TERM_COLOR: always
-  EXPO_NO_TELEMETRY: "1"
-
+  actions: read
 jobs:
-  web:
-    name: Biome, TypeScript, Bun tests and web builds
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    outputs:
-      version: ${{ steps.tag.outputs.version }}
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          package-manager-cache: false
-      - &bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - name: Select a stable application release tag
-        id: tag
-        if: github.repository == 'inf-codes/inf' && github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
-        run: bun apps/app-desktop/release.ts version >> "$GITHUB_OUTPUT"
-      - run: bun run check
-      - run: bun test
-      - run: bun run build:cli
-      - run: bun run build:frontend
-      - run: bun test ./apps/app-frontend/tests/browser-local.browser.ts ./apps/app-frontend/tests/updates.browser.ts ./apps/app-frontend/tests/devices.browser.ts ./apps/app-frontend/tests/local-plugins.browser.ts
-      - run: bun run --cwd apps/app-frontend build:mobile
-      - name: Exercise the packaged WebView composer and terminal in headless Chrome
-        run: bun run --cwd apps/app-frontend test:mobile
-      - run: bun run build:web
-      - run: bun run build:docs
-
-  rust:
-    name: Rustfmt, Clippy and workspace tests
-    runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
-    steps:
-      - *checkout
-      - *bun
-      - run: bun install --frozen-lockfile --ignore-scripts --filter @inf.codes/plugins
-      - run: rustup component add rustfmt clippy
-      - run: cargo fmt --all -- --check
-      - &rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace
-
-  desktop:
-    name: Desktop for ${{ matrix.os }}
-    needs: [web, rust]
-    if: &build-apps (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || needs.web.outputs.version != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macOS
-            runner: macos-latest
-            bundle: dmg
-            file: "dmg/*.dmg"
-          - os: Windows
-            runner: windows-latest
-            bundle: nsis
-            file: "nsis/*.exe"
-          - os: Linux
-            runner: ubuntu-24.04
-            bundle: deb
-            file: "deb/*.deb"
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    steps:
-      - *checkout
-      - *node
-      - *bun
-      - name: Install Linux WebView and packaging libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
-      - *rust-cache
-      - run: bun install --frozen-lockfile
-      - run: bun run build:frontend
-      - run: bun run build:providers
-      - name: Use a local signature until the separate Apple signing job
-        if: runner.os == 'macOS'
-        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
-      - if: needs.web.outputs.version == ''
-        run: bun run --cwd apps/app-desktop build --bundles ${{ matrix.bundle }}
-      - name: Build with the tag version and public verification key
-        if: needs.web.outputs.version != ''
-        env:
-          TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
-        run: bun apps/app-desktop/release.ts build ${{ runner.os == 'macOS' && 'app' || matrix.bundle }}
-      - name: Exercise a real Windows ConPTY session
-        if: runner.os == 'Windows'
-        run: cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::shell_lifecycle -- --exact
-      - name: Verify the macOS app inside the finished disk image
-        if: runner.os == 'macOS' && needs.web.outputs.version == ''
-        run: |
-          set -euo pipefail
-          volume=$(mktemp -d "$RUNNER_TEMP/inf-dmg.XXXXXXXX")
-          hdiutil verify target/release/bundle/dmg/*.dmg
-          hdiutil attach -nobrowse -readonly -mountpoint "$volume" target/release/bundle/dmg/*.dmg
-          trap 'hdiutil detach "$volume"' EXIT
-          app="$volume/inf.codes.app"
-          test -x "$app/Contents/MacOS/inf-codes-provider"
-          codesign --verify --deep --strict --verbose=2 "$app"
-          usage=$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")
-          test -n "$usage"
-          audio_input=$(codesign --display --entitlements - --xml "$app" | plutil -extract 'com\.apple\.security\.device\.audio-input' raw -)
-          test "$audio_input" = true
-          # Tauri signs the worker again after its build-time self-check.
-          "$app/Contents/MacOS/inf-codes-provider" --self-check
-      - name: Preserve executable permissions for the signing runner
-        if: runner.os == 'macOS' && needs.web.outputs.version != ''
-        run: |
-          cd target/release/bundle/macos
-          codesign --verify --deep --strict inf.codes.app
-          inf.codes.app/Contents/MacOS/inf-codes-provider --self-check
-          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/desktop-input.tar.gz" inf.codes.app
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os == 'macOS' && needs.web.outputs.version != ''
-        with:
-          name: macos-signing-input
-          path: ${{ runner.temp }}/desktop-input.tar.gz
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-      - name: Verify the application and provider in the Windows installer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $installer = Get-Item 'target/release/bundle/nsis/*.exe'
-          7z t $installer.FullName
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $files = 7z l -slt $installer.FullName
-          foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe') {
-            if ($files -notcontains "Path = $binary") { throw "Missing $binary in NSIS" }
-          }
-          $output = Join-Path $env:RUNNER_TEMP 'provider-check'
-          7z e $installer.FullName 'inf-codes-provider.exe' "-o$output"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $output 'inf-codes-provider.exe') --self-check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify both executables in the Debian package
-        if: runner.os == 'Linux'
-        run: |
-          set -euo pipefail
-          dpkg-deb --extract target/release/bundle/deb/*.deb "$RUNNER_TEMP/deb"
-          test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-desktop"
-          "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider" --self-check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version == ''
-        with:
-          path: target/release/bundle/${{ matrix.file }}
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: runner.os != 'macOS' && needs.web.outputs.version != ''
-        with:
-          name: release-${{ matrix.bundle }}
-          path: target/release/bundle/${{ matrix.file }}
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-
   macos:
     name: Sign and notarize the macOS app and DMG
-    needs: [web, desktop]
-    if: needs.web.outputs.version != ''
+    if: github.repository == 'inf-codes/inf' && github.ref == 'refs/tags/v0.1.0-ci.2' && github.event_name == 'push'
     environment: macos-release
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 95
     env:
       NOTARY_PROFILE: inf-codes-release
     steps:
-      - *checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 4ac9e65f0ef9bc01ee1b7b29a30c6ed36270b49b
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: macos-signing-input
           path: ${{ runner.temp }}
+          github-token: ${{ github.token }}
+          run-id: 52170168644
+      - name: Verify the exact arm64 application built from the original tag
+        run: |
+          echo "1f94d673c12dea4559167bf09a1c2c31329a4f632d4d30dd65e91d369cadb4cc  $RUNNER_TEMP/desktop-input.tar.gz" | shasum -a 256 -c -
       - name: Import the Developer ID identity and validate the notary profile
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
@@ -222,12 +55,18 @@ jobs:
         run: bash apps/app-desktop/signing-keychain.sh
       - name: Staple both tickets and verify the installed and update copies
         env:
-          VERSION: ${{ needs.web.outputs.version }}
+          VERSION: "0.1.0"
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SIGNING_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
           NOTARY_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
-        run: bash apps/app-desktop/notarize.sh
+        run: |
+          set -euo pipefail
+          # Intel can sign and assess arm64 binaries. Run both provider self-checks
+          # on Apple silicon before dispatching publication with the package hashes.
+          test "$(uname -m)" = x86_64
+          grep -v -e ' --self-check$' apps/app-desktop/notarize.sh > apps/app-desktop/notarize-intel.sh
+          bash apps/app-desktop/notarize-intel.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dmg
@@ -238,31 +77,74 @@ jobs:
 
   release:
     name: Publish desktop installers, updates and signed Android APK
-    needs: [web, desktop, macos, android-sign]
-    if: needs.web.outputs.version != ''
+    if: github.repository == 'inf-codes/inf' && github.ref == 'refs/tags/v0.1.0-ci.2' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency: desktop-release
     permissions:
       contents: write
+      actions: read
     env:
-      VERSION: ${{ needs.web.outputs.version }}
+      VERSION: "0.1.0"
     steps:
-      - *checkout
-      - *bun
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 4ac9e65f0ef9bc01ee1b7b29a30c6ed36270b49b
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Download Windows and Linux installers from the original tag
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: release-@(nsis|deb)
+          github-token: ${{ github.token }}
+          run-id: 52170168644
+          path: bundles
       - run: bun install --frozen-lockfile --ignore-scripts
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-*
-          path: bundles
+          name: release-apk
+          path: bundles/release-apk
+          github-token: ${{ github.token }}
+          run-id: 52172424313
+      - name: Check that the selected signing run succeeded for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_RUN: ${{ inputs.signing_run }}
+        run: |
+          set -euo pipefail
+          [[ "$SIGNING_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SIGNING_RUN" | jq -e --arg sha "$GITHUB_SHA" --arg tag "$GITHUB_REF_NAME" \
+            '.head_sha == $sha and .head_branch == $tag and .event == "push" and .conclusion == "success"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: release-dmg
+          path: bundles/release-dmg
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.signing_run }}
+      - name: Verify the packages tested on Apple silicon and the other original artifacts
+        env:
+          DMG: ${{ inputs.dmg_sha }}
+          ARCHIVE: ${{ inputs.archive_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$DMG" =~ ^[a-f0-9]{64}$ && "$ARCHIVE" =~ ^[a-f0-9]{64}$ ]]
+          sha256sum -c - <<CHECKSUMS
+          $DMG  bundles/release-dmg/inf.codes_0.1.0_aarch64.dmg
+          $ARCHIVE  bundles/release-dmg/inf.codes.app.tar.gz
+          e9ac834ecdb3ca358be23757f3d9b37948463f8572a4f27f4c7196ce6a07414c  bundles/release-nsis/inf.codes_0.1.0_x64-setup.exe
+          18ac4750e149db22387f1d9cc04e07e893788c22fe0a1fb7ae5a9d1ecbd1a09e  bundles/release-deb/inf.codes_0.1.0_amd64.deb
+          7ca95fea95e0ec0d249b73cd3ac9e16860dd78a8a953370de3a69b28759b908a  bundles/release-apk/inf-codes-android.apk
+          CHECKSUMS
       - name: Check the tag and collect all platforms
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v0.1.0" --jq .sha)" = "$(git rev-parse HEAD)"
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq 'map(.tagName)')
-          bun apps/app-desktop/release.ts collect "$previous"
+          GITHUB_REF_NAME=v0.1.0 bun apps/app-desktop/release.ts collect "$previous"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends minisign
       - name: Sign the verified installers and update archive
@@ -287,286 +169,8 @@ jobs:
             base64 --decode "$file" > "$RUNNER_TEMP/updater.sig"
             minisign -Vm "${file%.sig}" -p "$RUNNER_TEMP/updater.pub" -x "$RUNNER_TEMP/updater.sig"
           done
-          bun apps/app-desktop/release.ts manifest
+          GITHUB_REF_NAME=v0.1.0 bun apps/app-desktop/release.ts manifest
       - name: Publish only after all assets have been uploaded to the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes --title "inf.codes $VERSION" release/*
-
-  ios:
-    name: iPhone and iOS Simulator
-    needs: [web, rust]
-    if: *build-apps
-    runs-on: xcode-27
-    timeout-minutes: 55
-    steps:
-      - *checkout
-      - *node
-      - *bun
-      - &xcode
-        name: Select the newest stable Xcode available on the runner
-        run: |
-          set -euo pipefail
-          latest=$(find /Applications -maxdepth 1 -type d -name 'Xcode_[0-9]*.app' | sed -En '/\/Xcode_[0-9.]+\.app$/p' | sort -V | tail -1)
-          export DEVELOPER_DIR="${latest:-/Applications/Xcode.app}/Contents/Developer"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
-          xcodebuild -version
-          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK $sdk"
-          if [[ "$(printf '%s\n' 27.2 "$sdk" | sort -V | head -1)" != 27.2 ]]; then
-            echo "::error::iPhone Duo needs the vertical bar APIs from iOS SDK 27.2 or newer"
-            exit 1
-          fi
-      - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
-      - *rust-cache
-      - run: bun install --frozen-lockfile
-      - name: Build and verify the simulator application
-        if: needs.web.outputs.version == ''
-        run: |
-          bun run build:ios:sim
-          app=target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
-          strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
-          xcrun lipo "$app/infcodes" -verify_arch arm64
-          codesign --verify "$app"
-          ditto -c -k --keepParent "$app" inf-codes-ios-simulator-arm64.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version == ''
-        with:
-          path: inf-codes-ios-simulator-arm64.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - name: Build an unsigned device application without distribution credentials
-        if: needs.web.outputs.version == ''
-        run: |
-          bun run build:ios
-          app=target/inf-ios/Build/Products/Release-iphoneos/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
-          strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
-          xcrun lipo "$app/infcodes" -verify_arch arm64
-          ditto -c -k --keepParent "$app" inf-codes-ios-device-unsigned.zip
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version == ''
-        with:
-          path: inf-codes-ios-device-unsigned.zip
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - name: Archive the tagged iOS app without signing credentials
-        if: needs.web.outputs.version != ''
-        env:
-          INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-          INF_IOS_BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          bun run --cwd apps/app-mobile build:ios:archive
-          app=target/infcodes.xcarchive/Products/Applications/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
-          strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
-          xcrun lipo "$app/infcodes" -verify_arch arm64
-          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/ios-input.tar.gz" -C target infcodes.xcarchive
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version != ''
-        with:
-          name: ios-signing-input
-          path: ${{ runner.temp }}/ios-input.tar.gz
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-  testflight:
-    name: Sign, validate and upload the iOS app to TestFlight
-    needs: [web, ios]
-    if: needs.web.outputs.version != ''
-    runs-on: xcode-27
-    timeout-minutes: 60
-    # The existing tag-only Apple environment also holds the app-specific password.
-    environment: macos-release
-    concurrency: testflight-upload
-    steps:
-      - *checkout
-      - *xcode
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ios-signing-input
-          path: ${{ runner.temp }}
-      - name: Verify the tag and unpack the archive before importing any keys
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
-          tar -xzf "$RUNNER_TEMP/ios-input.tar.gz" -C "$RUNNER_TEMP"
-      - name: Export a signed IPA and verify the embedded build
-        env:
-          INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-          INF_IOS_BUILD_NUMBER: ${{ github.run_number }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-        run: bash apps/app-mobile/scripts/sign-ios.sh
-      - name: Validate with Apple and wait for processing in App Store Connect
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-        run: |
-          set -euo pipefail
-          xcrun altool --validate-app "$RUNNER_TEMP/infcodes.ipa" -u "$APPLE_ID" -p @env:APPLE_PASSWORD
-          xcrun altool --upload-package "$RUNNER_TEMP/infcodes.ipa" -u "$APPLE_ID" -p @env:APPLE_PASSWORD --wait
-
-  android:
-    name: Android for arm64 and x86_64
-    needs: [web, rust]
-    if: *build-apps
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    steps:
-      - *checkout
-      - *node
-      - *bun
-      - name: Use the runner's installed JDK, SDK, NDK and CMake
-        run: |
-          set -euo pipefail
-          test -x "$JAVA_HOME_21_X64/bin/java"
-          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
-          test -s "$ANDROID_NDK_HOME/source.properties"
-          cmake=$(find "$ANDROID_HOME/cmake" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)
-          test -x "$ANDROID_HOME/cmake/$cmake/bin/cmake"
-          echo "ANDROID_CMAKE_VERSION=$cmake" >> "$GITHUB_ENV"
-          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
-          rustup target add aarch64-linux-android x86_64-linux-android
-      - *rust-cache
-      - run: bun install --frozen-lockfile
-      - if: needs.web.outputs.version == ''
-        run: bun run build:android
-      - name: Build a versioned APK without access to the release key
-        if: needs.web.outputs.version != ''
-        env:
-          INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-        run: bun run --cwd apps/app-mobile build:android
-      - name: Check the APK signature, embedded interface and both relay libraries
-        run: |
-          set -euo pipefail
-          apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
-          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
-          unzip -p "$apk" assets/index.android.bundle | bun apps/app-mobile/scripts/verify-webview.ts
-          for abi in arm64-v8a x86_64; do
-            grep -Fx "lib/$abi/libinf_codes_mobile.so" "$RUNNER_TEMP/apk-files"
-          done
-          cp "$apk" inf-codes-android-test.apk
-      - name: Verify 16 KB ZIP and ELF alignment of the packaged Android libraries
-        run: |
-          set -euo pipefail
-          apk=inf-codes-android-test.apk
-          "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 4 "$apk"
-          objdump="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
-          unzip -q "$apk" 'lib/*/*.so' -d "$RUNNER_TEMP/native"
-          for lib in "$RUNNER_TEMP"/native/lib/*/*.so; do
-            if ! "$objdump" -p "$lib" | awk '
-              $1 == "LOAD" {
-                seen = 1
-                if ($NF !~ /^2\*\*[0-9]+$/ || substr($NF, 4) + 0 < 14) bad = 1
-              }
-              END { exit (!seen || bad) }
-            '; then
-              echo "::error::$lib is missing 16 KB ELF segment alignment"
-              exit 1
-            fi
-          done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version == ''
-        with:
-          path: inf-codes-android-test.apk
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: needs.web.outputs.version != ''
-        with:
-          name: android-signing-input
-          path: inf-codes-android-test.apk
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-  android-sign:
-    name: Sign the APK with the Android release certificate
-    needs: [web, android]
-    if: needs.web.outputs.version != ''
-    runs-on: ubuntu-24.04
-    environment: android-release
-    timeout-minutes: 10
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: android-signing-input
-      - name: Sign and verify identity, package, version and native alignment
-        env:
-          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_CERT_SHA256: ${{ vars.ANDROID_CERT_SHA256 }}
-          VERSION: ${{ needs.web.outputs.version }}
-        run: |
-          set -euo pipefail
-          umask 077
-          tools="$ANDROID_HOME/build-tools/37.0.0"
-          apk=inf-codes-android.apk
-          [[ "$ANDROID_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          printf '%s' "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/android.p12"
-          unset ANDROID_KEYSTORE
-          "$tools/apksigner" sign --ks "$RUNNER_TEMP/android.p12" --ks-type PKCS12 \
-            --ks-key-alias inf-codes --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
-            --out "$apk" inf-codes-android-test.apk
-          unset ANDROID_KEYSTORE_PASSWORD
-          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certificates"
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/certificates")" = 1
-          grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256" "$RUNNER_TEMP/certificates"
-          IFS=. read -r major minor patch <<< "$VERSION"
-          code=$((major * 1000000 + minor * 1000 + patch))
-          "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='codes.inf.mobile' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
-          "$tools/zipalign" -c -P 16 4 "$apk"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-apk
-          path: inf-codes-android.apk
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 14
-
-  services:
-    name: Relay and server for Linux
-    needs: [web, rust]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - *checkout
-      - *rust-cache
-      - *bun
-      - run: bun install --frozen-lockfile
-      - run: bun run build:providers
-      - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
-      - name: Run 500 live shells on the isolated Linux runner
-        run: |
-          ulimit -n 4096
-          cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::five_hundred_live_shells -- --ignored --exact
-      # Preserve executable permissions when downloading the binaries.
-      - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server inf-codes-provider -C ../../plugins/providers/bridge LICENSE.bb
-      - name: Verify the shipped server tools
-        run: |
-          tools=$(mktemp -d "$RUNNER_TEMP/inf-tools.XXXXXXXX")
-          tar -xzf inf-codes-linux-x86_64.tar.gz -C "$tools"
-          test -x "$tools/inf-codes-relay"
-          test -x "$tools/inf-codes-server"
-          "$tools/inf-codes-provider" --self-check
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: inf-codes-linux-x86_64.tar.gz
-          archive: false
-          if-no-files-found: error
-          retention-days: 14
+        run: gh release create "v0.1.0" --verify-tag --latest --generate-notes --title "inf.codes $VERSION" release/*
