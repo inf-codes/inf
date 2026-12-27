@@ -123,9 +123,44 @@ for (const lang of ["ru", "en"] as const) {
           .locator('link[rel="canonical"]')
           .evaluate((link: HTMLLinkElement) => link.href),
       ).toBe(`https://inf.codes${home}`);
-      expect(await page.locator(".start").getAttribute("href")).toBe(
-        `https://docs.inf.codes${home}`,
+      const start = page.locator(".start");
+      expect(await start.getAttribute("href")).toBe("#downloads");
+      await start.focus();
+      await page.keyboard.press("Enter");
+      await page.waitForURL(new URL(`${home}#downloads`, web).href);
+      const downloads = page.getByRole("region", {
+        name: lang === "en" ? "Download" : "Скачать",
+      });
+      await downloads.waitFor();
+      await page.keyboard.press("Tab");
+      expect(await page.locator(":focus").getAttribute("href")).toBe(
+        `https://docs.inf.codes${prefix}/mobile`,
       );
+      for (const platform of ["macOS", "Windows", "Linux", "Android"]) {
+        await page.keyboard.press("Tab");
+        const link = downloads.getByRole("link", {
+          name: new RegExp(platform),
+        });
+        expect(await link.getAttribute("href")).toBe(
+          `/download/${platform.toLowerCase()}`,
+        );
+        expect(await link.evaluate((el) => el.matches(":focus-visible"))).toBe(
+          true,
+        );
+        const box = await link.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+      }
+      await page.keyboard.press("Tab");
+      const beta = downloads.getByRole("link", { name: /iOS.*TestFlight/ });
+      expect(await beta.getAttribute("href")).toBe(
+        "https://testflight.apple.com/join/Cdt2XC8z",
+      );
+      expect(await beta.evaluate((el) => el.matches(":focus-visible"))).toBe(
+        true,
+      );
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBe(await page.evaluate(() => window.innerWidth));
       const previews = new Set<string>();
       for (const [index, guide] of guides.entries()) {
         const button = page.locator("button[aria-pressed]").nth(index);
@@ -161,7 +196,7 @@ for (const lang of ["ru", "en"] as const) {
       await page.locator("summary").first().click();
       expect(
         await page.locator("details[open] a").first().getAttribute("href"),
-      ).toContain("github.com/inf-codes/inf");
+      ).toBe(`https://docs.inf.codes${home}`);
       await page.locator("a[hreflang]").click();
       await page.waitForURL(new URL(other, web).href);
       expect(await page.locator("html").getAttribute("lang")).not.toBe(lang);
@@ -215,6 +250,9 @@ for (const lang of ["ru", "en"] as const) {
         .locator(`a[href="https://inf.codes${home}"]`)
         .first()
         .waitFor();
+      await page
+        .locator(`article a[href="https://inf.codes${home}#downloads"]`)
+        .waitFor();
       await page.keyboard.press("Control+k");
       const dialog = page.getByRole("dialog");
       await dialog.getByRole("combobox").fill("Codex");
@@ -253,6 +291,8 @@ for (const [base, origin] of [
     if (base === web) {
       expect(paths).toContain("/privacy");
       expect(paths).toContain("/en/privacy");
+      const invalid = await fetch(new URL("/download/unknown", base));
+      expect(invalid.status).toBe(404);
     }
     if (base === docs) {
       for (const topic of [

@@ -256,7 +256,7 @@ h1 {
   transition: transform 0.28s var(--ease);
 }
 .start:where(:hover) svg {
-  transform: translateX(3px);
+  transform: translateY(2px);
 }
 .source {
   border: 1px solid #f1f5ff50;
@@ -451,12 +451,74 @@ h1 {
 body:has(.viewer[open]) {
   overflow: hidden;
 }
+.downloads,
 .faq {
   margin-block: clamp(84px, 9vw, 146px) clamp(72px, 8vw, 130px);
   display: grid;
   grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.45fr);
   gap: 56px;
   align-items: start;
+}
+.downloads p {
+  margin-block: 22px 6px;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+  letter-spacing: -0.015em;
+  max-width: 35ch;
+}
+.installer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: clamp(18px, 1.55vw, 22px);
+  letter-spacing: -0.032em;
+  font-weight: 520;
+}
+.installer:first-child {
+  padding-top: 0;
+}
+.installer small {
+  display: block;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 420;
+  letter-spacing: -0.012em;
+}
+.installer > :last-child {
+  text-align: right;
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.format {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-width: 104px;
+  min-height: 44px;
+  padding-inline: 12px;
+  border-radius: 11px;
+  background: var(--hover);
+  border: 1px solid var(--line);
+  transition:
+    background-color 0.18s,
+    color 0.18s;
+}
+.format svg {
+  width: 18px;
+  height: 18px;
+}
+.installer:is(:hover, :focus-visible) .format {
+  color: var(--page);
+  background: var(--ink);
+}
+.installer + .guide {
+  margin-top: 14px;
+  color: var(--muted);
 }
 h2 {
   font-size: clamp(40px, 4.2vw, 62px);
@@ -586,6 +648,7 @@ footer a:hover {
   .panorama {
     translate: 0 -70%;
   }
+  .downloads,
   .faq {
     gap: 32px;
     grid-template-columns: 0.6fr 1.4fr;
@@ -658,9 +721,15 @@ footer a:hover {
     font-size: 16px;
     max-width: 490px;
   }
+  .downloads,
   .faq {
     grid-template-columns: 1fr;
     gap: 18px;
+  }
+  .downloads p {
+    margin-top: 14px;
+    max-width: 52ch;
+    font-size: 16px;
   }
   footer {
     gap: 16px;

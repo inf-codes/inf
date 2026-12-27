@@ -12,7 +12,12 @@ export const content = {
       "Запускайте Codex и Claude Code на своих компьютерах. Продолжайте работу в чате и терминале с телефона.",
     navigation: "Навигация",
     skip: "К содержанию",
-    start: "Начать работу",
+    download: "Скачать",
+    install:
+      "Сначала установите inf.codes на компьютер. Чтобы продолжить с телефона, подключите его по QR-коду.",
+    pair: "Как подключить телефон",
+    releases: "Все версии и подписи",
+    iosPending: "Бета скоро откроется",
     features: "Возможности",
     docs: "Документация",
     questions: "Вопросы",
@@ -46,9 +51,9 @@ export const content = {
     faq: [
       {
         title: "Как начать работу?",
-        body: "Пока приложение собирается из исходников на GitHub. После запуска откройте настройки, выберите компьютер и включите установленного на нём агента.",
-        link: "Инструкция по сборке",
-        url: `${repo}#запуск`,
+        body: "Установите inf.codes на компьютер. В настройках выберите этот компьютер и включите установленного на нём агента. Создайте чат и выберите проект и модель под полем сообщения.",
+        link: "Первые шаги",
+        url: `${help}/`,
       },
       {
         title: "Какие устройства поддерживаются?",
@@ -84,7 +89,12 @@ export const content = {
       "Run Codex and Claude Code on your computers. Pick up the same chats and terminals on your phone.",
     navigation: "Navigation",
     skip: "Skip to content",
-    start: "Get started",
+    download: "Download",
+    install:
+      "Install inf.codes on your computer first. To continue on your phone, pair it with the computer using a QR code.",
+    pair: "How to pair a phone",
+    releases: "All releases and signatures",
+    iosPending: "Beta coming soon",
     features: "Features",
     docs: "Documentation",
     questions: "FAQ",
@@ -118,9 +128,9 @@ export const content = {
     faq: [
       {
         title: "How do I get started?",
-        body: "For now, build the app from source on GitHub. Once it opens, go to settings, select a computer and enable an agent installed on it.",
-        link: "Build instructions (in Russian)",
-        url: `${repo}#запуск`,
+        body: "Install inf.codes on your computer. In settings, select that computer and enable an agent installed on it. Start a chat and choose a project and model below the message box.",
+        link: "Getting started",
+        url: `${help}/en`,
       },
       {
         title: "Which devices can I use?",

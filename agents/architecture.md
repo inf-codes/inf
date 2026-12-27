@@ -38,6 +38,11 @@ inf.codes — клиент для работы с несколькими маш�
   `/privacy` и `/en/privacy`. Пути страниц и языковые версии для метаданных
   и sitemap заданы в `apps/web/app/language.ts`. В справке поиск выполняет
   маршрут Next.js `/api/search`.
+- Кнопки в `#downloads` на лендинге ведут на `/download/macos`,
+  `/download/windows`, `/download/linux` и `/download/android`. Сервер
+  направляет браузер на установщик из последнего полного стабильного
+  [выпуска](updates.md). Для iOS используется публичная ссылка TestFlight.
+  До одобрения первой сборки Apple рядом со ссылкой указан статус беты.
 - [Выкладка сайтов](../deployment/sites/README.md) использует отдельный проект
   Docker Compose и задачу `deploy-sites` в том же workflow, что и relay. На хост
   передаётся только SHA. Обе сборки Next.js доступны через nginx.

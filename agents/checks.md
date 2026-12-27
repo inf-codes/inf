@@ -203,7 +203,7 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
 ## Релиз приложений и обновления desktop
 
 ```sh
-bun test apps/app-desktop/release.test.ts apps/app-mobile/tests/release.test.ts
+bun test apps/app-desktop/release.test.ts apps/app-mobile/tests/release.test.ts apps/web/tests/installers.test.ts
 cargo test --locked -p inf-codes-bridge --features desktop desktop::updates
 bun run build:frontend
 bun test ./apps/app-frontend/tests/updates.browser.ts
@@ -219,7 +219,9 @@ actionlint .github/workflows/ci.yml
 версию, номер сборки, arm64, `verticalBarEdge` и содержимое `main.jsbundle`.
 Для тегов проверьте подпись Android и оба номера версии на раннере `android-sign`.
 После публикации проверьте скачивание всех четырёх установщиков без входа
-в GitHub. Для iOS отдельно проверьте обработку в App Store Connect, доступ
+в GitHub. Сверьте редиректы `/download/{macos,windows,linux,android}` с
+опубликованными файлами. Тест лендинга проверяет переход к кнопкам с клавиатуры
+на обоих языках. Для iOS отдельно проверьте обработку в App Store Connect, доступ
 внешней группе и установку по публичной ссылке TestFlight.
 
 Chrome открывает production-сборку с тестовым мостом Tauri. Сценарий

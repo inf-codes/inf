@@ -1,8 +1,8 @@
 import { Mascot } from "@inf.codes/ui/components/mascot";
 import {
-  ArrowRightIcon,
   ArrowTopRightIcon,
   ArrowUpIcon,
+  DownloadIcon,
   GitHubLogoIcon,
   GlobeIcon,
   PlusIcon,
@@ -18,6 +18,7 @@ import {
   languages,
   repo,
 } from "../content";
+import { installers } from "../installers";
 import { pageInfo, pages, privacyPaths } from "../language";
 import { Privacy, privacy } from "../privacy";
 import { Showroom } from "../showroom";
@@ -128,7 +129,6 @@ export default async function Landing({ params }: Props) {
 
 function Home({ lang }: { lang: Language }) {
   const t = content[lang];
-  const docs = help + languages[lang];
   return (
     <>
       <div className="sky">
@@ -140,9 +140,9 @@ function Home({ lang }: { lang: Language }) {
           </h1>
           <p>{t.description}</p>
           <div className="actions">
-            <a className="action start" href={docs}>
-              {t.start}
-              <ArrowRightIcon aria-hidden="true" />
+            <a className="action start" href="#downloads">
+              <DownloadIcon aria-hidden="true" />
+              {t.download}
             </a>
             <a className="action source" href={repo}>
               <GitHubLogoIcon aria-hidden="true" />
@@ -161,6 +161,53 @@ function Home({ lang }: { lang: Language }) {
           <Showroom lang={lang} />
         </section>
       </div>
+      <section
+        className="downloads frame"
+        id="downloads"
+        aria-labelledby="download-title"
+      >
+        <div>
+          <h2 id="download-title">{t.download}</h2>
+          <p>{t.install}</p>
+          <a
+            className="guide"
+            href={`${help}${lang === "en" ? "/en" : ""}/mobile`}
+          >
+            {t.pair}
+            <ArrowTopRightIcon aria-hidden="true" />
+          </a>
+        </div>
+        <div>
+          {installers.map(({ id, name, requirements, suffix }) => (
+            <a className="installer" key={id} href={`/download/${id}`}>
+              <span>
+                {name}
+                <small>{requirements}</small>
+              </span>
+              <span className="format">
+                {suffix.split(".").at(-1)?.toUpperCase()}
+                <DownloadIcon aria-hidden="true" />
+              </span>
+            </a>
+          ))}
+          <a
+            className="installer"
+            href="https://testflight.apple.com/join/Cdt2XC8z"
+          >
+            <span>
+              iOS<small>{t.iosPending}</small>
+            </span>
+            <span className="format">
+              TestFlight
+              <ArrowTopRightIcon aria-hidden="true" />
+            </span>
+          </a>
+          <a className="guide" href={`${repo}/releases`}>
+            {t.releases}
+            <ArrowTopRightIcon aria-hidden="true" />
+          </a>
+        </div>
+      </section>
       <section className="faq frame" id="faq" aria-labelledby="questions">
         <h2 id="questions">{t.questions}</h2>
         <div>
