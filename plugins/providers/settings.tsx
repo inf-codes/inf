@@ -5,17 +5,13 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
-import {
-  ChevronDown,
-  Cpu,
-  LoaderCircle,
-  RotateCw,
-  Terminal,
-} from "lucide-react";
+import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { catalog } from "./catalog";
+import { Diagnostics } from "./diagnostics";
+import { ProviderIcon } from "./icons";
 import { type Provider, readProviders, ready } from "./model";
-import { Picker } from "./picker";
+import { AccessNotice, Picker } from "./picker";
 import { setDefault, useDefault } from "./preferences";
 
 let machine: string | undefined;
@@ -93,6 +89,7 @@ function MachinePage({
           {t(error)}
         </p>
       )}
+      {providers.some((provider) => provider.bridge) && <AccessNotice />}
       <div className="flex items-center justify-between gap-3 text-[13px]">
         <div className="min-w-0">
           <p className="font-medium">{t("newChat")}</p>
@@ -103,6 +100,7 @@ function MachinePage({
                   preferred.model,
                   preferred.effort,
                   preferred.serviceTier,
+                  preferred.promptMode && t("plan"),
                 ]
                   .filter(Boolean)
                   .join(" · ")
@@ -130,14 +128,23 @@ function MachinePage({
         {providers.map((provider) => {
           const { id, kind, name, available, enabled } = provider;
           const visible = expanded === id && online && ready(provider);
-          const Icon = kind === "acp" ? Terminal : Cpu;
+          const picker = visible && (
+            <Picker
+              fixed={id}
+              onChoose={(next) => {
+                setDefault(nodeId, next);
+                show(undefined);
+              }}
+              choice={preferred?.provider === id ? preferred : null}
+              nodeId={nodeId}
+              providers={providers}
+              dispatch={dispatch}
+            />
+          );
           return (
             <li key={id} className="py-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <Icon
-                  className="size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
+                <ProviderIcon provider={provider} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium" title={name}>
                     {name}
@@ -156,10 +163,13 @@ function MachinePage({
                     size="sm"
                     className="h-10 gap-1 px-2 text-[13px] sm:h-8"
                     aria-expanded={visible}
-                    aria-label={t("providerModels", { name })}
+                    aria-label={t(
+                      provider.bridge ? "providerSettings" : "providerModels",
+                      { name },
+                    )}
                     onClick={() => show(visible ? undefined : id)}
                   >
-                    {t("models")}
+                    {t(provider.bridge ? "configure" : "models")}
                     <ChevronDown
                       className={visible ? "size-3.5 rotate-180" : "size-3.5"}
                       aria-hidden="true"
@@ -190,17 +200,18 @@ function MachinePage({
               </div>
               {visible && (
                 <div className="mt-4 max-w-md sm:ml-7">
-                  <Picker
-                    fixed={id}
-                    onChoose={(next) => {
-                      setDefault(nodeId, next);
-                      show(undefined);
-                    }}
-                    choice={preferred?.provider === id ? preferred : null}
-                    nodeId={nodeId}
-                    providers={providers}
-                    dispatch={dispatch}
-                  />
+                  {provider.bridge ? (
+                    <Diagnostics
+                      key={id}
+                      id={id}
+                      nodeId={nodeId}
+                      dispatch={dispatch}
+                    >
+                      {picker}
+                    </Diagnostics>
+                  ) : (
+                    picker
+                  )}
                 </div>
               )}
             </li>
@@ -232,7 +243,7 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
       </p>
     );
   return (
-    <div className="grid min-w-0 gap-4">
+    <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
       <NativeSelect
         className="max-w-full [&>select]:h-10 [&>select]:truncate sm:[&>select]:h-8"
         aria-label={t("computer")}

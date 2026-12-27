@@ -12,16 +12,20 @@ import {
   LoaderCircle,
   RotateCw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { catalog } from "./catalog";
+import { ProviderIcon } from "./icons";
 import {
   type Choice,
   type Model,
   type Provider,
   ready,
+  type SessionOptions,
   searchModels,
+  selectedOptions,
 } from "./model";
 
 interface Props {
@@ -35,25 +39,47 @@ interface Props {
 }
 
 const selectClass =
-  "w-full [&>select]:h-10 [&>select]:w-full [&>select]:truncate sm:[&>select]:h-8";
+  "min-w-0 flex-1 [&>select]:h-10 [&>select]:w-full [&>select]:truncate sm:[&>select]:h-8";
+const bottomInset = "pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-3";
+
+export function AccessNotice() {
+  const { t } = useTranslation("providers");
+  return (
+    <div
+      role="note"
+      className="flex items-start gap-2 rounded-lg bg-foreground/5 p-2.5 text-xs leading-4"
+    >
+      <ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
+      <div>
+        <p className="font-medium">{t("accessTitle")}</p>
+        <p className="mt-1 text-muted-foreground">{t("access")}</p>
+      </div>
+    </div>
+  );
+}
 
 function Option({
   label,
   options,
   value,
   change,
+  fallback,
 }: {
   label: string;
-  options: string[];
+  options: (string | { value: string; name: string })[];
   value?: string;
   change: (value: string) => void;
+  fallback?: string;
 }) {
   const { t } = useTranslation("providers");
   const field = useId();
   if (!options.length) return null;
   return (
     <div className="flex items-center justify-between gap-2 text-[13px]">
-      <Label className="text-[13px] font-normal" htmlFor={field}>
+      <Label
+        className="min-w-0 text-[13px] font-normal [overflow-wrap:anywhere]"
+        htmlFor={field}
+      >
         {label}
       </Label>
       <NativeSelect
@@ -62,12 +88,20 @@ function Option({
         value={value ?? ""}
         onChange={(event) => change(event.currentTarget.value)}
       >
-        <NativeSelectOption value="">{t("automatic")}</NativeSelectOption>
-        {options.map((option) => (
-          <NativeSelectOption key={option} value={option}>
-            {option}
-          </NativeSelectOption>
-        ))}
+        <NativeSelectOption value="">
+          {fallback ?? t("automatic")}
+        </NativeSelectOption>
+        {options.map((option) => {
+          const item =
+            typeof option === "string"
+              ? { value: option, name: option }
+              : option;
+          return (
+            <NativeSelectOption key={item.value} value={item.value}>
+              {item.name}
+            </NativeSelectOption>
+          );
+        })}
       </NativeSelect>
     </div>
   );
@@ -91,6 +125,10 @@ function Models({
   const [id, select] = useState(choice?.model ?? "");
   const [effort, setEffort] = useState(choice?.effort);
   const [tier, setTier] = useState(choice?.serviceTier);
+  const [plan, setPlan] = useState(choice?.promptMode === "plan");
+  const [session, setSession] = useState<SessionOptions>(
+    choice?.sessionOptions ?? {},
+  );
 
   // The key changes when either the host or provider changes. Late replies
   // from a previous menu can never become choices on a different computer.
@@ -122,12 +160,16 @@ function Models({
     effort && active?.efforts.includes(effort) ? effort : undefined;
   const selectedTier =
     tier && active?.serviceTiers.includes(tier) ? tier : undefined;
+  const canPlan = provider.bridge && provider.kind === "codex";
+  const fields = provider.bridge ? (active?.sessionOptions ?? []) : [];
+  const sessionOptions = selectedOptions(fields, session);
 
   function pick(modelId: string) {
     if (modelId === id) return;
     select(modelId);
     setEffort(undefined);
     setTier(undefined);
+    setSession({});
   }
   function apply() {
     onChoose({
@@ -135,6 +177,8 @@ function Models({
       ...(id && { model: id }),
       ...(selectedEffort && { effort: selectedEffort }),
       ...(selectedTier && { serviceTier: selectedTier }),
+      ...(canPlan && plan && { promptMode: "plan" }),
+      ...(Object.keys(sessionOptions).length > 0 && { sessionOptions }),
     });
   }
 
@@ -242,21 +286,74 @@ function Models({
       />
       <Option
         label={t("serviceTier")}
-        options={active?.serviceTiers ?? []}
+        options={
+          active?.serviceTiers.some((tier) => tier !== "default")
+            ? active.serviceTiers
+            : []
+        }
         value={selectedTier}
         change={setTier}
       />
-      {(selectedTier === "fast" || selectedTier === "ultrafast") && (
+      {canPlan && (
+        <Option
+          label={t("promptMode")}
+          fallback={t("standard")}
+          options={[{ value: "plan", name: t("plan") }]}
+          value={plan ? "plan" : ""}
+          change={(value) => setPlan(value === "plan")}
+        />
+      )}
+      {fields.map((field) => {
+        const boolean = typeof field.currentValue === "boolean";
+        const options = boolean
+          ? [
+              { value: "true", name: t("on") },
+              { value: "false", name: t("off") },
+            ]
+          : (field.options ?? []);
+        const initial =
+          options.find((item) => item.value === String(field.currentValue))
+            ?.name ?? String(field.currentValue);
+        const saved = sessionOptions[field.id];
+        return (
+          <Option
+            key={field.id}
+            label={field.name}
+            options={options}
+            fallback={t("automaticValue", { value: initial })}
+            value={saved === undefined ? "" : String(saved)}
+            change={(value) =>
+              setSession((previous) => {
+                const next = { ...previous };
+                if (!value) delete next[field.id];
+                else next[field.id] = boolean ? value === "true" : value;
+                return next;
+              })
+            }
+          />
+        );
+      })}
+      {(selectedTier === "fast" ||
+        selectedTier === "ultrafast" ||
+        sessionOptions.fast === true) && (
         <p className="text-xs text-muted-foreground">{t("premium")}</p>
       )}
-      <Button
-        type="button"
-        className="h-10 w-full sm:h-8"
-        disabled={models === undefined || (!!id && !selected)}
-        onClick={apply}
+      <div
+        className={
+          fixed
+            ? undefined
+            : `sticky bottom-0 z-10 bg-popover pt-1.5 ${bottomInset}`
+        }
       >
-        {t(fixed ? "useDefault" : "apply")}
-      </Button>
+        <Button
+          type="button"
+          className="h-10 w-full sm:h-8"
+          disabled={models === undefined || (!!id && !selected)}
+          onClick={apply}
+        >
+          {t(fixed ? "useDefault" : "apply")}
+        </Button>
+      </div>
     </>
   );
 }
@@ -274,33 +371,52 @@ export function Picker({
   const [selected, change] = useState(fixed ?? choice?.provider ?? "");
   const provider = providers.find((item) => item.id === selected);
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
+    <div
+      className={`flex min-w-0 flex-col gap-2.5 ${!fixed && !ready(provider) ? bottomInset : ""}`}
+    >
       {!fixed && (
-        <NativeSelect
-          className={selectClass}
-          value={selected}
-          aria-label={t("provider")}
-          onChange={(event) => change(event.currentTarget.value)}
-        >
-          <NativeSelectOption value="">{t("manual")}</NativeSelectOption>
-          {selected && !provider && (
-            <NativeSelectOption value={selected} disabled>
-              {selected}
-            </NativeSelectOption>
-          )}
-          {providers
-            .filter((item) => ready(item) || item.id === selected)
-            .map((item) => (
-              <NativeSelectOption
-                key={item.id}
-                value={item.id}
-                disabled={!ready(item)}
-              >
-                {item.name}
+        <div className="flex items-center gap-2">
+          {provider && <ProviderIcon provider={provider} />}
+          <NativeSelect
+            className={selectClass}
+            value={selected}
+            aria-label={t("provider")}
+            onChange={(event) => change(event.currentTarget.value)}
+          >
+            <NativeSelectOption value="">{t("manual")}</NativeSelectOption>
+            {selected && !provider && (
+              <NativeSelectOption value={selected} disabled>
+                {selected}
               </NativeSelectOption>
-            ))}
-        </NativeSelect>
+            )}
+            {providers
+              .filter((item) => ready(item) || item.id === selected)
+              .map((item) => (
+                <NativeSelectOption
+                  key={item.id}
+                  value={item.id}
+                  disabled={!ready(item)}
+                >
+                  {item.name}
+                </NativeSelectOption>
+              ))}
+          </NativeSelect>
+          {manage && provider && (
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-10 text-muted-foreground sm:size-8"
+              aria-label={t("manage")}
+              title={t("manage")}
+              onClick={manage}
+            >
+              <SlidersHorizontal aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       )}
+      {!fixed && provider?.bridge && <AccessNotice />}
       {choice && selected && selected !== choice.provider && !fixed && (
         <p className="text-xs text-muted-foreground">{t("switchSession")}</p>
       )}
@@ -336,7 +452,7 @@ export function Picker({
           )}
         </>
       )}
-      {manage && (
+      {manage && !provider && (
         <Button
           variant="ghost"
           type="button"

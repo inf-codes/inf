@@ -57,7 +57,7 @@
 Доступные уровни сервиса берите из модели. Значение `ultrafast` принимает
 только Codex.
 
-Признак `bridge` означает, что на узле есть процесс для протокола bb.
+Признак `bridge` означает, что на узле есть процесс для протокола провайдеров v2.
 Только в этом режиме разрешены `promptMode: "plan"` и `sessionOptions`.
 Допустимы ключи `reasoning`, `reasoning_effort`, `thought_level`, `effort`,
 `verbosity`, `speed`, `service_tier`, `fast`, `thinking`, `thinking_level` и

@@ -1,0 +1,245 @@
+import { expect, mock, test } from "bun:test";
+import { registerTranslations } from "@inf.codes/i18n";
+import { mergeState } from "@inf.codes/plugin-sdk";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Diagnostics, ReportView, readReport } from "./diagnostics";
+import { ProviderIcon } from "./icons";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import {
+  mode,
+  readChoice,
+  readModels,
+  readProviders,
+  readQuestion,
+  readTurn,
+  selectedOptions,
+  sendAction,
+} from "./model";
+import { AccessNotice } from "./picker";
+
+registerTranslations("providers", { en, ru });
+
+const pi = {
+  id: "pi",
+  kind: "pi" as const,
+  available: true,
+  enabled: true,
+  name: "Pi",
+  bridge: true,
+};
+const choice = {
+  provider: "codex",
+  promptMode: "plan" as const,
+  sessionOptions: { thinking: false, verbosity: "short" },
+};
+const question = {
+  id: "form",
+  questions: [
+    {
+      id: "where",
+      prompt: "Which folder?",
+      shortLabel: "Folder",
+      multiSelect: false,
+      allowFreeText: true,
+      required: true,
+      options: [],
+    },
+    {
+      id: "what",
+      prompt: "Which files?",
+      shortLabel: "Files",
+      multiSelect: true,
+      allowFreeText: false,
+      required: false,
+      options: [{ label: "Tests", value: "test", description: "Only tests" }],
+    },
+  ],
+};
+
+test("Pi, pending inputs, retries, forks and activity metadata survive a snapshot", () => {
+  const value = {
+    id: "turn",
+    status: "waiting",
+    ...choice,
+    question,
+    retryOf: "prior",
+    forkOf: "parent",
+    activityRevision: 7,
+    activities: [{ type: "text", text: "draft" }],
+  };
+  const state = mergeState({
+    local: "mac",
+    nodes: {
+      mac: {
+        online: true,
+        snapshot: {
+          revision: 1,
+          plugins: { providers: { items: [pi], turns: { chat: value } } },
+        },
+      },
+    },
+  });
+  expect(readProviders(state, "mac")).toEqual([pi]);
+  const turn = readTurn(state, "mac", "chat");
+  expect(turn?.question).toEqual(question);
+  expect(turn?.retryOf).toBe("prior");
+  expect(turn?.forkOf).toBe("parent");
+  expect(turn?.activityRevision).toBe(7);
+  expect(turn?.activities).toEqual(value.activities);
+  expect(turn?.choice).toEqual(choice);
+  expect(readQuestion({ ...question, questions: [] })).toBeUndefined();
+  expect(
+    readQuestion({
+      ...question,
+      questions: [...question.questions, ...question.questions],
+    }),
+  ).toBeUndefined();
+  expect(
+    readQuestion({
+      ...question,
+      questions: [{ id: "field", prompt: "?", options: [] }],
+    }),
+  ).toBeUndefined();
+});
+
+test("plan mode and typed options only apply to compatible providers and the current model", () => {
+  const codex = { ...pi, id: "codex", kind: "codex" as const };
+  expect(mode(choice, codex)).toBe("send");
+  expect(mode(choice, { ...codex, bridge: false })).toBe("blocked");
+  expect(mode({ ...choice, provider: "pi" }, pi)).toBe("blocked");
+  expect(
+    mode({ provider: "pi", sessionOptions: { thinking: false } }, pi),
+  ).toBe("send");
+  const parsed = readChoice({
+    ...choice,
+    sessionOptions: {
+      ...choice.sessionOptions,
+      permissionMode: "full",
+      unknown: true,
+      effort: "--flag",
+    },
+  });
+  expect(parsed).toEqual(choice);
+  const fields = readModels([
+    {
+      id: "v1",
+      sessionOptions: [
+        { id: "thinking", name: "Think", currentValue: true },
+        {
+          id: "verbosity",
+          name: "Verbosity",
+          currentValue: "short",
+          options: [
+            { value: "short", name: "Short" },
+            { value: "-flag", name: "Unsafe" },
+          ],
+        },
+        { id: "verbosity", currentValue: false },
+        { id: "permissionMode", currentValue: false },
+      ],
+    },
+  ])[0].sessionOptions;
+  expect(fields.map((item) => item.id)).toEqual(["thinking", "verbosity"]);
+  expect(fields[1].options).toEqual([{ value: "short", name: "Short" }]);
+  expect(
+    selectedOptions(fields, { ...choice.sessionOptions, fast: true }),
+  ).toEqual(choice.sessionOptions);
+  expect(
+    selectedOptions(fields, { thinking: "false", verbosity: "removed" }),
+  ).toEqual({});
+  expect(selectedOptions([], choice.sessionOptions)).toEqual({});
+  expect(sendAction(choice, "chat", "ask").payload).toMatchObject(choice);
+});
+
+test("provider details and access notice are read-only and use local monochrome marks", () => {
+  const dispatch = mock(async () => null);
+  const html = renderToStaticMarkup(
+    <>
+      <AccessNotice />
+      <Diagnostics dispatch={dispatch} id="pi" nodeId="mac">
+        Models
+      </Diagnostics>
+      <ProviderIcon provider={pi} />
+    </>,
+  );
+  expect(dispatch).not.toHaveBeenCalled();
+  expect(html).toContain(en.accessTitle);
+  expect(html).not.toMatch(/\bbb\b/i);
+  expect(html).toContain("Full");
+  expect(html).toContain("Auto");
+  expect(html).toContain('viewBox="100 100 600 600"');
+  expect(html).toContain('fill="currentColor"');
+});
+
+test("diagnostics show safe metadata, handle unavailable reports and discard private values", () => {
+  const health = readReport("health", {
+    supported: true,
+    health: {
+      status: "ready",
+      installedVersion: "1.2",
+      minimumSupportedVersion: "1.0",
+      planLabel: "Test",
+      canInstall: false,
+      canUpdate: true,
+      accountEmail: "hidden",
+      loginCommand: "never render",
+      statusMessage: "internal",
+    },
+  });
+  expect(health).toEqual({
+    kind: "health",
+    status: "ready",
+    installed: "1.2",
+    minimum: "1.0",
+    plan: "Test",
+    canInstall: false,
+    canUpdate: true,
+  });
+  const usage = readReport("usage", {
+    supported: true,
+    usage: {
+      status: "ok",
+      planLabel: "Test",
+      windows: [
+        null,
+        {
+          label: "Monthly",
+          usedPercent: 54.2,
+          resetsAt: "invalid",
+          cost: { usedUsdCents: 125, limitUsdCents: 500 },
+        },
+      ],
+    },
+  });
+  expect(usage).toEqual({
+    kind: "usage",
+    status: "ok",
+    plan: "Test",
+    windows: [
+      { label: "Monthly", usedPercent: 54.2, cost: { used: 1.25, limit: 5 } },
+    ],
+  });
+  expect(renderToStaticMarkup(<ReportView report={usage} />)).toContain(
+    'value="54.2"',
+  );
+  const commands = readReport("commands", [
+    { name: "list", description: "List items", inputHint: "<path>" },
+    { name: "/list", description: "List items", inputHint: "<path>" },
+    null,
+  ]);
+  expect(commands).toEqual({
+    kind: "commands",
+    commands: [
+      { name: "/list", description: "List items", inputHint: "<path>" },
+    ],
+  });
+  expect(renderToStaticMarkup(<ReportView report={commands} />)).toContain(
+    "&lt;path&gt;",
+  );
+  expect(readReport("health", { supported: false })).toEqual({
+    kind: "unsupported",
+  });
+  expect(readReport("usage", { supported: true })).toEqual({ kind: "failed" });
+  expect(readReport("commands", null)).toEqual({ kind: "failed" });
+});

@@ -14,7 +14,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
-import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
+import {
+  Bot,
+  ChevronDown,
+  ListChecks,
+  TriangleAlert,
+  X,
+  Zap,
+} from "lucide-react";
 import {
   useLayoutEffect,
   useMemo,
@@ -22,6 +29,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useChatComposer } from "../chats/model";
+import { ProviderIcon } from "./icons";
 import {
   type Choice,
   mode,
@@ -105,8 +113,10 @@ export function ProviderButton({ state, dispatch }: PluginContext) {
   }
   const label =
     choice?.model || provider?.name || choice?.provider || t("choose");
-  const Icon = status === "blocked" ? TriangleAlert : Bot;
   const expanded = menu === scope && !disabled;
+  useLayoutEffect(() => {
+    if (!expanded && menu) open(undefined);
+  }, [menu, expanded]);
   const description =
     status === "blocked"
       ? t("unavailable", { node: nodeId })
@@ -123,10 +133,21 @@ export function ProviderButton({ state, dispatch }: PluginContext) {
       size="sm"
       title={description}
       aria-label={description}
-      className="h-10 min-w-0 max-w-[min(100%,19rem)] flex-1 justify-start gap-1.5 px-1.5 text-[13px] font-normal text-muted-foreground sm:h-8 sm:flex-initial"
+      className="h-10 min-w-11 max-w-[min(100%,19rem)] flex-1 justify-start gap-1.5 px-1.5 text-[13px] font-normal text-muted-foreground sm:h-8 sm:flex-initial max-sm:@container"
     >
-      <Icon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="truncate">{label}</span>
+      {status === "blocked" ? (
+        <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
+      ) : provider ? (
+        <ProviderIcon provider={provider} />
+      ) : (
+        <Bot className="size-4 shrink-0" aria-hidden="true" />
+      )}
+      <span className="hidden truncate @min-[5rem]:inline sm:inline">
+        {label}
+      </span>
+      {choice?.promptMode === "plan" && (
+        <ListChecks className="hidden size-3.5 sm:inline" aria-hidden="true" />
+      )}
       {choice?.effort && (
         <span className="hidden truncate text-xs sm:inline">
           {choice.effort}
@@ -163,7 +184,7 @@ export function ProviderButton({ state, dispatch }: PluginContext) {
           side="bottom"
           showCloseButton={false}
           initialFocus={false}
-          className="max-h-[85dvh] gap-3 overflow-y-auto overscroll-contain rounded-t-xl px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))] [&_input]:text-base [&_select]:text-base"
+          className="max-h-[85dvh] gap-3 overflow-y-auto overscroll-contain rounded-t-xl px-4 pt-3 [&_input]:text-base [&_select]:text-base"
         >
           <div className="flex items-center justify-between gap-2">
             <SheetTitle className="truncate">{title}</SheetTitle>
@@ -193,9 +214,11 @@ export function ProviderButton({ state, dispatch }: PluginContext) {
         align="start"
         sideOffset={10}
         initialFocus={false}
-        className="w-[min(22rem,calc(100vw-1rem))] max-h-[min(78dvh,var(--available-height))] overflow-y-auto overscroll-contain p-3"
+        className="w-[min(22rem,calc(100vw-1rem))] max-h-[min(88dvh,var(--available-height))] overflow-y-auto overscroll-contain p-3 pb-0"
       >
-        <PopoverTitle className="truncate text-[13px]">{title}</PopoverTitle>
+        <PopoverTitle className="shrink-0 truncate text-[13px]">
+          {title}
+        </PopoverTitle>
         {content}
       </PopoverContent>
     </Popover>
