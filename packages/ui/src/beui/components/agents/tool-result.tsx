@@ -196,14 +196,15 @@ export function ToolResult({
   const contentId = `${baseId}-content`;
   const viewportRef = useRef<HTMLDivElement>(null);
   const { copied, copy: handleCopy } = useCopy({ text: copyText, onCopy });
-  // Opens when the tool starts running; folds when it stops, if asked to.
+  // With defaultOpen=false streaming updates must respect the user's choice.
   const [currentOpen, setOpen] = useStatusOpen({
     status,
     open,
     defaultOpen,
     onOpenChange,
     decide: (previous, next) => {
-      if (previous !== "running" && next === "running") return true;
+      if (defaultOpen && previous !== "running" && next === "running")
+        return true;
       if (previous === "running" && next !== "running" && collapseOnComplete)
         return false;
       return undefined;
@@ -288,6 +289,7 @@ export function ToolResult({
       </button>
 
       <AgentDisclosure
+        unmountOnExit
         id={contentId}
         role="region"
         aria-labelledby={triggerId}

@@ -164,7 +164,8 @@ export function MessageScroller({
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(followOutput);
   const programmaticScrollRef = useRef(false);
-  const scrollTimerRef = useRef<number | undefined>(undefined);
+  const pendingScroll = useRef<(() => void) | null>(null);
+  const lastExtent = useRef(0);
   const frameRef = useRef<number | undefined>(undefined);
   const railFrameRef = useRef<number | undefined>(undefined);
   const railIdRef = useRef(new WeakMap<HTMLElement, string>());
@@ -326,21 +327,23 @@ export function MessageScroller({
   // `scrollend`; the timer is the fallback where that event doesn't exist.
   const releaseAfterScroll = useCallback(
     (viewport: HTMLElement, behavior: ScrollBehavior) => {
-      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      pendingScroll.current?.();
+      let timer: number;
+      const cleanup = () => {
+        viewport.removeEventListener("scrollend", release);
+        window.clearTimeout(timer);
+        pendingScroll.current = null;
+      };
       const release = () => {
         programmaticScrollRef.current = false;
-        viewport.removeEventListener("scrollend", release);
-        if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+        cleanup();
       };
-      if (behavior !== "smooth") {
-        scrollTimerRef.current = window.setTimeout(release, 0);
-        return;
-      }
-      const hasScrollEnd = "onscrollend" in window;
-      if (hasScrollEnd) viewport.addEventListener("scrollend", release);
-      scrollTimerRef.current = window.setTimeout(
+      pendingScroll.current = cleanup;
+      const supportsEnd = "onscrollend" in viewport && behavior === "smooth";
+      if (supportsEnd) viewport.addEventListener("scrollend", release);
+      timer = window.setTimeout(
         release,
-        hasScrollEnd ? 1200 : 320,
+        behavior !== "smooth" ? 0 : supportsEnd ? 1200 : 320,
       );
     },
     [],
@@ -366,14 +369,20 @@ export function MessageScroller({
     const viewport = viewportRef.current;
     if (!viewport || programmaticScrollRef.current) return;
 
-    const distance =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    setFollowing(distance <= followThreshold);
+    // Closing an approval can clamp scrollTop before the resize callback.
+    // Stay pinned until the reader actually scrolls away.
+    const extent = viewport.scrollHeight - viewport.clientHeight;
+    if (followingRef.current && extent !== lastExtent.current) return;
+    setFollowing(extent - viewport.scrollTop <= followThreshold);
     updateActiveRailItem();
   }, [followThreshold, setFollowing, updateActiveRailItem]);
 
   const leaveLiveEdge = useCallback(() => {
+    pendingScroll.current?.();
     programmaticScrollRef.current = false;
+    const viewport = viewportRef.current;
+    if (viewport)
+      lastExtent.current = viewport.scrollHeight - viewport.clientHeight;
   }, []);
 
   useLayoutEffect(() => {
@@ -390,15 +399,22 @@ export function MessageScroller({
     const content = contentRef.current;
     if (!content || typeof ResizeObserver === "undefined") return;
 
+    const viewport = viewportRef.current;
+    if (!viewport) return;
     const observer = new ResizeObserver(() => {
       scheduleRailSync();
-      if (!followOutput || !followingRef.current) return;
-      scrollToEnd(reduce || !smooth ? "auto" : "smooth");
+      lastExtent.current = viewport.scrollHeight - viewport.clientHeight;
+      if (!followOutput || !followingRef.current || !viewport.clientHeight)
+        return;
+      // Do not restart a smooth animation on every streaming token. Reserve
+      // smooth scrolling for explicit navigation by rail or jump button.
+      scrollToEnd("auto");
     });
     observer.observe(content);
+    observer.observe(viewport);
 
     return () => observer.disconnect();
-  }, [followOutput, reduce, scheduleRailSync, scrollToEnd, smooth]);
+  }, [followOutput, scheduleRailSync, scrollToEnd]);
 
   useEffect(() => {
     if (navigation !== "rail") {
@@ -438,7 +454,7 @@ export function MessageScroller({
 
   useEffect(
     () => () => {
-      if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current);
+      pendingScroll.current?.();
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
       if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
     },

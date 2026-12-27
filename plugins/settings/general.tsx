@@ -6,10 +6,7 @@ import {
 import { PluginSlot } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Label } from "@inf.codes/ui/components/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { Check } from "lucide-react";
 import { useId } from "react";
 import { setTheme, themes, useTheme } from "./theme";
@@ -23,26 +20,16 @@ export function General() {
       <p className="text-sm text-muted-foreground">{t("hint")}</p>
       <div className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
         <Label htmlFor={preference}>{t("language")}</Label>
-        <NativeSelect
+        <SelectField
           id={preference}
-          className="[&_select]:min-h-10 sm:[&_select]:min-h-8"
-          defaultValue={getLanguagePreference()}
-          onChange={(event) => {
-            const value = event.currentTarget.value;
-            if (value === "ru" || value === "en" || value === "system")
-              void setLanguage(value);
-          }}
-        >
-          {(["system", "ru", "en"] as const).map((item) => (
-            <NativeSelectOption
-              key={item}
-              value={item}
-              lang={item === "system" ? undefined : item}
-            >
-              {t(item)}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
+          value={getLanguagePreference()}
+          onValueChange={(value) => void setLanguage(value)}
+          items={(["system", "ru", "en"] as const).map((item) => ({
+            value: item,
+            label: t(item),
+            lang: item === "system" ? undefined : item,
+          }))}
+        />
       </div>
       <fieldset className="min-w-0">
         <legend className="mb-3 text-sm font-medium">{t("appearance")}</legend>

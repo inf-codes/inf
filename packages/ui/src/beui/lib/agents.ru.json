@@ -1,0 +1,171 @@
+{
+  "toolApproval": {
+    "title": "Разрешить запуск инструмента?",
+    "viewDetails": "Подробнее",
+    "allowOnce": "Разрешить один раз",
+    "alwaysAllow": "Всегда разрешать",
+    "deny": "Запретить",
+    "pending": "Требуется подтверждение",
+    "approving": "Подтверждаем",
+    "approved": "Разрешено",
+    "denied": "Запрещено",
+    "running": "Выполняется",
+    "complete": "Выполнено",
+    "error": "Ошибка"
+  },
+  "imageGeneration": {
+    "queued": "В очереди",
+    "generating": "Создание изображения",
+    "refining": "Уточнение деталей",
+    "complete": "Изображение готово",
+    "error": "Не удалось создать изображение",
+    "labelWithPrompt": "{status} · {prompt}",
+    "quotedPrompt": "\"{prompt}\"",
+    "retry": "Повторить"
+  },
+  "voiceNote": {
+    "record": "Записать голос",
+    "send": "Распознать речь",
+    "discard": "Отменить запись",
+    "recording": "Идёт запись",
+    "sent": "Запись отправлена"
+  },
+  "contextMeter": {
+    "trigger": "Контекст заполнен на {percent}%, использовано {used} из {limit} токенов",
+    "collapse": "Скрыть подробности",
+    "tokens": "/ {limit} токенов",
+    "free": "Свободно",
+    "warning": "Контекст скоро заполнится.",
+    "danger": "Контекст почти заполнен. Агент может потерять ранние сообщения.",
+    "compact": "Сжать",
+    "compacting": "Сжатие",
+    "warningReached": "Контекст заполнен на {percent}%"
+  },
+  "messageBubble": {
+    "showMore": "Развернуть",
+    "showLess": "Свернуть"
+  },
+  "todoList": {
+    "title": "Задачи",
+    "label": "Список задач агента",
+    "progress": "Выполнено {completed} из {total}",
+    "empty": "Пока нет задач",
+    "pending": "В очереди",
+    "inProgress": "В работе",
+    "completed": "Готово",
+    "cancelled": "Отменено"
+  },
+  "citations": {
+    "title": "Источники",
+    "viewCitation": "Открыть источник {index}"
+  },
+  "streamingResponse": {
+    "copy": "Скопировать ответ",
+    "copied": "Скопировано",
+    "retry": "Повторить запрос",
+    "helpful": "Полезный ответ",
+    "notHelpful": "Бесполезный ответ",
+    "source": "Источники · {count}",
+    "sources": "Источники · {count}"
+  },
+  "promptInput": {
+    "placeholder": "Дайте задание агенту…",
+    "label": "Сообщение",
+    "addToPrompt": "Добавить к сообщению",
+    "chooseModel": "Выбрать модель",
+    "send": "Отправить",
+    "stop": "Остановить",
+    "commands": "Команды"
+  },
+  "fileDiff": {
+    "applying": "Применение изменений",
+    "applied": "Изменения применены",
+    "changes": "Изменения файла",
+    "copy": "Скопировать изменения",
+    "copied": "Скопировано"
+  },
+  "toolResult": {
+    "running": "Выполняется",
+    "success": "Выполнено",
+    "error": "Ошибка",
+    "cancelled": "Отменено",
+    "copy": "Скопировать результат",
+    "copied": "Скопировано",
+    "retry": "Запустить ещё раз"
+  },
+  "codeBlock": {
+    "writing": "Пишет код",
+    "ready": "Готово",
+    "copy": "Скопировать код",
+    "copied": "Скопировано"
+  },
+  "message": {
+    "user": "Сообщение пользователя",
+    "assistant": "Сообщение ассистента",
+    "typing": "Пишет ответ"
+  },
+  "messageScroller": {
+    "label": "Переписка",
+    "jumpToLatest": "К последнему сообщению",
+    "navigationLabel": "Навигация по сообщениям",
+    "preview": "Сообщение",
+    "goToUser": "К сообщению пользователя, {index} из {total}",
+    "goToAssistant": "К ответу ассистента, {index} из {total}",
+    "goToMessage": "К сообщению {index} из {total}"
+  },
+  "approvalCard": {
+    "title": "Требуется подтверждение",
+    "approve": "Подтвердить",
+    "submit": "Отправить ответ",
+    "requestChanges": "Попросить исправить",
+    "reject": "Отклонить",
+    "dismiss": "Закрыть",
+    "previousQuestion": "Предыдущий вопрос",
+    "nextQuestion": "Следующий вопрос",
+    "customPlaceholder": "Ваш вариант…",
+    "questionProgress": "Вопрос {current} из {total}",
+    "stepCount": "{current}/{total}",
+    "inputRequired": "Нужен ответ",
+    "submitting": "Отправляем",
+    "approved": "Подтверждено",
+    "rejected": "Отклонено",
+    "changesRequested": "Запрошены изменения",
+    "answered": "Ответ отправлен"
+  },
+  "agentActivity": {
+    "thinking": "Думает…",
+    "searching": "Ищет в интернете…",
+    "runningTools": "Запускает инструменты…",
+    "workingTrace": "Выполняет задачу…",
+    "workingMixed": "Работает…",
+    "thoughtFor": "Время размышления · {duration}",
+    "seconds": "{seconds} с",
+    "minutes": "{minutes} мин",
+    "minutesSeconds": "{minutes} мин {seconds} с",
+    "searched": "Поиск в интернете",
+    "ranToolsOne": "Запущено инструментов · {count}",
+    "ranToolsOther": "Запущено инструментов · {count}",
+    "traceSummary": "{toolCalls}, {messages}",
+    "toolCallsOne": "Вызовов · {count}",
+    "toolCallsOther": "Вызовов · {count}",
+    "messagesOne": "Сообщений · {count}",
+    "messagesOther": "Сообщений · {count}",
+    "completedStepsOne": "Выполнено шагов · {count}",
+    "completedStepsOther": "Выполнено шагов · {count}",
+    "moreResults": "Ещё {count}",
+    "read": "Чтение",
+    "edit": "Изменение",
+    "write": "Запись",
+    "run": "Запуск"
+  },
+  "loadingStates": {
+    "thinking": "Думает…",
+    "churning": "Работает",
+    "inProgress": "{label}, в работе",
+    "reasoning": "Рассуждает",
+    "phraseThinking": "Думает",
+    "phraseReading": "Читает контекст",
+    "phraseConnecting": "Сопоставляет детали",
+    "phraseForming": "Готовит ответ"
+  }
+}

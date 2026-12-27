@@ -5,10 +5,7 @@ import {
   useSettings,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { Blocks, Settings as Gear, SlidersHorizontal } from "lucide-react";
 import { useEffect } from "react";
 import { ActivityButton } from "../workbench/activity";
@@ -88,23 +85,20 @@ function Settings() {
       </nav>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="border-b p-3 md:hidden">
-          <NativeSelect
+          <SelectField
             aria-label={t("section")}
             value={active.key}
-            className="w-full [&>select]:h-10 [&>select]:truncate"
-            onChange={(e) => {
-              const item = pages.find(
-                (page) => page.key === e.currentTarget.value,
-              );
+            className="h-10 w-full"
+            onValueChange={(value) => {
+              const item = pages.find((page) => page.key === value);
               if (item) openSettings(item.plugin, item.id);
             }}
-          >
-            {pages.map((page) => (
-              <NativeSelectOption key={page.key} value={page.key}>
-                {page.title[lang]}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
+            items={pages.map((page) => ({
+              value: page.key,
+              label: page.title[lang],
+              icon: page.icon,
+            }))}
+          />
         </div>
         <div
           key={active.key}

@@ -74,6 +74,8 @@ export interface PromptModel {
 }
 
 export interface PromptAction {
+  /** Open the same list as typing /, including for a controlled textarea. */
+  opensCommands?: boolean;
   /** Unique key, passed to `onAction` when the item is chosen. */
   value: string;
   /** Item text in the add menu. */
@@ -87,6 +89,8 @@ export interface PromptAction {
 }
 
 export interface PromptCommand {
+  /** A local command acts on the editor without sending the slash to the provider. */
+  run?: () => void;
   /** What follows the slash: typing `/value` finds it, and picking it writes `/value ` into the prompt. */
   value: string;
   /** Name shown in the command list. Also matched while typing. */
@@ -126,6 +130,8 @@ export interface PromptInputProps
   onCommand?: (command: string) => void;
   /** Called with the trimmed prompt and selected model on Enter or the send button. */
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
+  /** A message may consist of just an attachment. */
+  hasAttachments?: boolean;
   /** Swaps send for a stop button and blocks new prompts. Default: false */
   loading?: boolean;
   /** Called when the stop button is pressed while loading. */
@@ -136,6 +142,11 @@ export interface PromptInputProps
   maxRows?: number;
   /** Extra controls placed between the add menu and the model menu. */
   leadingAction?: ReactNode;
+  /** Keep plugin actions mounted while the composer switches to stop mode. */
+  trailingAction?: ReactNode;
+  submitAction?: ReactNode;
+  /** Disables submission while keeping the draft editable. */
+  submitDisabled?: boolean;
   /** Override any built-in string. */
   labels?: Partial<PromptInputMessages>;
   /** Classes merged onto the form element. */
@@ -151,6 +162,7 @@ export function PromptInput({
   defaultModel,
   onModelChange,
   actions = [],
+  hasAttachments = false,
   onAction,
   commands = NO_COMMANDS,
   onCommand,
@@ -160,6 +172,9 @@ export function PromptInput({
   minRows = 2,
   maxRows = 8,
   leadingAction,
+  trailingAction,
+  submitAction,
+  submitDisabled = false,
   labels,
   className,
   disabled,
@@ -183,7 +198,11 @@ export function PromptInput({
   const currentModel = models.find(
     (option) => option.value === currentModelValue,
   );
-  const canSubmit = Boolean(currentValue.trim()) && !disabled && !loading;
+  const canSubmit =
+    (hasAttachments || Boolean(currentValue.trim())) &&
+    !disabled &&
+    !loading &&
+    !submitDisabled;
 
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
@@ -191,7 +210,7 @@ export function PromptInput({
   const [dismissedAt, setDismissedAt] = useState(-1);
   const baseId = useId();
   const slash = commands.length
-    ? /(?:^|\s)\/([\w-]*)$/.exec(currentValue.slice(0, caret))
+    ? /(?:^|\s)\/([\w.:-]*)$/.exec(currentValue.slice(0, caret))
     : null;
   const query = slash ? slash[1].toLowerCase() : "";
   const slashAt = slash ? caret - slash[1].length - 1 : -1;
@@ -212,14 +231,25 @@ export function PromptInput({
   // only trail behind fast arrowing.
   const [glide, setGlide] = useState(false);
 
+  useLayoutEffect(() => {
+    if (!slashOpen || glide || !activeCommand) return;
+    document
+      .getElementById(`${baseId}-command-${activeCommand.value}`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [activeCommand?.value, slashOpen, glide, baseId]);
+
   const pickCommand = (command: PromptCommand) => {
-    const inserted = `/${command.value} `;
+    const inserted = command.run ? "" : `/${command.value} `;
     const next =
       currentValue.slice(0, slashAt) + inserted + currentValue.slice(caret);
     const nextCaret = slashAt + inserted.length;
     setValue(next);
     setCaret(nextCaret);
     onCommand?.(command.value);
+    if (command.run) {
+      command.run();
+      return;
+    }
     requestAnimationFrame(() => {
       textareaRef.current?.focus({ preventScroll: true });
       textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
@@ -252,6 +282,24 @@ export function PromptInput({
     return () => observer.disconnect();
   }, [resizeTextarea]);
 
+  function openCommands() {
+    // Programmatic updates do not send a textarea selection event in WebKit.
+    const textarea = textareaRef.current;
+    const start = textarea?.selectionStart ?? currentValue.length;
+    const before = currentValue.slice(0, start);
+    const suffix = currentValue.slice(textarea?.selectionEnd ?? start);
+    const prefix = before.replace(/(^|\s)\/[\w.:-]*$/u, "$1");
+    const slash = !prefix || /\s$/u.test(prefix) ? "/" : " /";
+    const position = prefix.length + slash.length;
+    setValue(prefix + slash + suffix);
+    setDismissedAt(-1);
+    setCaret(position);
+    requestAnimationFrame(() => {
+      textarea?.focus({ preventScroll: true });
+      textarea?.setSelectionRange(position, position);
+    });
+  }
+
   const setValue = (next: string) => {
     if (value === undefined) setInternalValue(next);
     onValueChange?.(next);
@@ -265,7 +313,7 @@ export function PromptInput({
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = currentValue.trim();
-    if (!prompt || disabled || loading) return;
+    if (!canSubmit) return;
 
     onSubmit?.(prompt, currentModelValue);
     if (value === undefined) setInternalValue("");
@@ -304,15 +352,21 @@ export function PromptInput({
     ) {
       return;
     }
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      window.matchMedia("(pointer: coarse)").matches
+    )
+      return;
     event.preventDefault();
-    submit();
+    if (!event.repeat) submit();
   };
 
   return (
     <form
       onSubmit={submit}
       className={cn(
-        "relative w-full rounded-3xl border border-border/80 bg-background p-2 transition-colors focus-within:border-foreground/25",
+        "@container relative w-full rounded-3xl border border-border/80 bg-background p-2 transition-colors focus-within:border-foreground/25",
         disabled && "opacity-60",
         className,
       )}
@@ -357,7 +411,7 @@ export function PromptInput({
                 id={listId}
                 role="listbox"
                 aria-label={t("commands")}
-                className="relative max-h-60 overflow-y-auto overscroll-contain"
+                className="relative max-h-[min(15rem,38dvh)] overflow-y-auto overscroll-contain"
               >
                 <AnimatePresence initial={false} mode="popLayout">
                   {matches.map((command, index) => {
@@ -434,15 +488,16 @@ export function PromptInput({
           activeCommand ? optionId(activeCommand.value) : undefined
         }
         onChange={(event) => {
+          setDismissedAt(-1);
           setValue(event.target.value);
           setCaret(event.target.selectionStart);
         }}
         onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onKeyDown={handleKeyDown}
-        className="scrollbar-hide block w-full resize-none overflow-y-auto bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
+        className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
       />
 
-      <div className="mt-1 flex min-h-8 items-center gap-1">
+      <div className="mt-1 flex min-h-8 min-w-0 flex-wrap items-center gap-1 [&:has([data-voice-open])]:items-end">
         {actions.length ? (
           // The library menu: arrow keys and typeahead, a highlight that
           // glides between rows, and no animation when the keyboard opens it.
@@ -465,7 +520,11 @@ export function PromptInput({
                 <DropdownMenuItem
                   key={action.value}
                   disabled={action.disabled}
-                  onSelect={() => onAction?.(action.value)}
+                  onSelect={() =>
+                    action.opensCommands
+                      ? openCommands()
+                      : onAction?.(action.value)
+                  }
                   textValue={
                     typeof action.label === "string" ? action.label : undefined
                   }
@@ -557,98 +616,118 @@ export function PromptInput({
           </DropdownMenu>
         ) : null}
 
-        <span className="relative ml-auto flex">
-          <Tooltip content={loading ? t("stop") : t("send")} side="top">
-            <Button
-              type={loading ? "button" : "submit"}
-              size="icon"
-              disabled={loading ? !onStop : !canSubmit}
-              aria-label={loading ? t("stop") : t("send")}
-              onClick={loading ? onStop : undefined}
-              className={cn(
-                "size-8 rounded-full",
-                // Nothing to send: a quiet gray chip, not a dimmed primary. It
-                // lights up the moment there is a prompt.
-                !loading &&
-                  !canSubmit &&
-                  "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
-              )}
-            >
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.span
-                  key={loading ? "stop" : "send"}
-                  // A little blur melts the arrow into the square, so the swap
-                  // reads as one icon changing rather than two crossing.
-                  initial={
-                    reduce
-                      ? { opacity: 1 }
-                      : { opacity: 0, y: 3, scale: 0.8, filter: "blur(2px)" }
-                  }
-                  animate={{ opacity: 1, y: 0, scale: 1, filter: "blur(0px)" }}
-                  exit={
-                    reduce
-                      ? { opacity: 0 }
-                      : { opacity: 0, y: -3, scale: 0.8, filter: "blur(2px)" }
-                  }
-                  transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                  className="grid place-items-center"
-                >
-                  {loading ? (
-                    <Square className="size-3 fill-current" />
-                  ) : (
-                    <ArrowUp className="size-4" />
+        <div className="ml-auto flex max-w-full items-center gap-1.5 [&:has([data-voice-open])]:mt-12">
+          {trailingAction}
+          <span className="relative flex">
+            {submitAction ?? (
+              <Tooltip content={loading ? t("stop") : t("send")} side="top">
+                <Button
+                  type={loading ? "button" : "submit"}
+                  size="icon"
+                  disabled={loading ? !onStop : !canSubmit}
+                  aria-label={loading ? t("stop") : t("send")}
+                  onClick={loading ? onStop : undefined}
+                  className={cn(
+                    "size-8 rounded-full",
+                    // Nothing to send: a quiet gray chip, not a dimmed primary. It
+                    // lights up the moment there is a prompt.
+                    !loading &&
+                      !canSubmit &&
+                      "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
                   )}
-                </motion.span>
-              </AnimatePresence>
-            </Button>
-          </Tooltip>
-          {/* While the agent works, a thin arc circles the stop button. */}
-          <AnimatePresence>
-            {loading ? (
-              <motion.svg
-                key="working"
-                aria-hidden="true"
-                viewBox="0 0 40 40"
-                initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
-                animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
-                exit={{
-                  opacity: 0,
-                  transition: { duration: 0.15, ease: EASE_OUT },
-                }}
-                transition={{
-                  opacity: { duration: 0.2, ease: EASE_OUT },
-                  scale: { duration: 0.2, ease: EASE_OUT },
-                  rotate: {
-                    duration: 1,
-                    ease: "linear",
-                    repeat: Number.POSITIVE_INFINITY,
-                  },
-                }}
-                className="pointer-events-none absolute -inset-1 size-10 text-primary"
-              >
-                <circle
-                  cx="20"
-                  cy="20"
-                  r="19"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeOpacity={0.15}
-                  strokeWidth="1.5"
-                />
-                <circle
-                  cx="20"
-                  cy="20"
-                  r="19"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeDasharray="30 90"
-                />
-              </motion.svg>
-            ) : null}
-          </AnimatePresence>
-        </span>
+                >
+                  <AnimatePresence initial={false} mode="popLayout">
+                    <motion.span
+                      key={loading ? "stop" : "send"}
+                      // A little blur melts the arrow into the square, so the swap
+                      // reads as one icon changing rather than two crossing.
+                      initial={
+                        reduce
+                          ? { opacity: 1 }
+                          : {
+                              opacity: 0,
+                              y: 3,
+                              scale: 0.8,
+                              filter: "blur(2px)",
+                            }
+                      }
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        scale: 1,
+                        filter: "blur(0px)",
+                      }}
+                      exit={
+                        reduce
+                          ? { opacity: 0 }
+                          : {
+                              opacity: 0,
+                              y: -3,
+                              scale: 0.8,
+                              filter: "blur(2px)",
+                            }
+                      }
+                      transition={reduce ? { duration: 0 } : SPRING_SWAP}
+                      className="grid place-items-center"
+                    >
+                      {loading ? (
+                        <Square className="size-3 fill-current" />
+                      ) : (
+                        <ArrowUp className="size-4" />
+                      )}
+                    </motion.span>
+                  </AnimatePresence>
+                </Button>
+              </Tooltip>
+            )}
+            {/* While the agent works, a thin arc circles the stop button. */}
+            <AnimatePresence>
+              {loading ? (
+                <motion.svg
+                  key="working"
+                  aria-hidden="true"
+                  viewBox="0 0 40 40"
+                  initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
+                  animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
+                  exit={{
+                    opacity: 0,
+                    transition: { duration: 0.15, ease: EASE_OUT },
+                  }}
+                  transition={{
+                    opacity: { duration: 0.2, ease: EASE_OUT },
+                    scale: { duration: 0.2, ease: EASE_OUT },
+                    rotate: {
+                      duration: 1,
+                      ease: "linear",
+                      repeat: Number.POSITIVE_INFINITY,
+                    },
+                  }}
+                  className="pointer-events-none absolute -inset-1 size-10 text-primary"
+                >
+                  <circle
+                    cx="20"
+                    cy="20"
+                    r="19"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeOpacity={0.15}
+                    strokeWidth="1.5"
+                  />
+                  <circle
+                    cx="20"
+                    cy="20"
+                    r="19"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeDasharray="30 90"
+                  />
+                </motion.svg>
+              ) : null}
+            </AnimatePresence>
+          </span>
+        </div>
       </div>
     </form>
   );

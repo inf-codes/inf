@@ -8,6 +8,7 @@ import { EASE_OUT } from "../../lib/ease";
 export interface AgentDisclosureProps
   extends Omit<HTMLMotionProps<"div">, "animate" | "initial"> {
   open: boolean;
+  unmountOnExit?: boolean;
   openHeight?: CSSProperties["height"];
 }
 
@@ -19,6 +20,8 @@ export interface AgentDisclosureProps
  */
 export function AgentDisclosure({
   open,
+  unmountOnExit = false,
+  children,
   openHeight = "auto",
   className,
   style,
@@ -62,6 +65,8 @@ export function AgentDisclosure({
         pointerEvents: open ? undefined : "none",
         transformOrigin: "top",
       }}
-    />
+    >
+      {collapsed && unmountOnExit ? null : children}
+    </motion.div>
   );
 }
