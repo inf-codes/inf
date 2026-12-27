@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import {
+  type Plugin,
+  type PluginContext,
+  PluginSlot,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -230,6 +234,9 @@ function Editor({ state, dispatch }: PluginContext) {
       ) : (
         <EmptyChat />
       )}
+      <div className="mx-auto max-h-[35%] w-full max-w-[48rem] shrink-0 overflow-y-auto px-4 empty:hidden">
+        <PluginSlot name="widgets" />
+      </div>
       <Composer
         nodeId={nodeId}
         nodes={nodes}

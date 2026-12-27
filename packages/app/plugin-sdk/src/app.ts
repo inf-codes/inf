@@ -2,6 +2,8 @@ import type { ComponentType } from "react";
 import type { Json } from "./state";
 
 export interface AppProps {
+  /** Renders contributions targeting "<this-plugin-id>.<name>". */
+  Slot: ComponentType<{ name: string }>;
   local: string | null;
   locale: "ru" | "en";
   /** Present only when this app is rendering a registered settings page. */

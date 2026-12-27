@@ -9,6 +9,7 @@ export {
   ComposerActions,
   type Plugin,
   PluginHost,
+  PluginSlot,
   type RegisteredPage,
   SettingsContent,
   Slot,

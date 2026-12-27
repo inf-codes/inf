@@ -62,7 +62,7 @@ impl Bundle {
         ensure!(self.app.is_some() || self.server.is_some(), "Empty plugin");
         ensure!(
             self.app.is_some() == (manifest.slot.is_some() || !manifest.settings.is_empty())
-                && manifest.slot.as_ref().is_none_or(|slot| valid_id(slot)),
+                && manifest.slot.as_deref().is_none_or(valid_slot),
             "Invalid UI slot"
         );
         let mut pages = std::collections::BTreeSet::new();
@@ -100,6 +100,13 @@ impl Bundle {
         let text = serde_json::to_string(self)?;
         ensure!(text.len() <= MAX_BUNDLE, "Plugin too large");
         Ok((hex::encode(Sha256::digest(text.as_bytes())), text))
+    }
+}
+
+fn valid_slot(slot: &str) -> bool {
+    match slot.split_once('.') {
+        Some((owner, name)) => valid_id(owner) && valid_id(name),
+        None => valid_id(slot),
     }
 }
 

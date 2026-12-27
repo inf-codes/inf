@@ -66,6 +66,34 @@ fn first_launch_activates_every_builtin_and_only_the_sidebar_can_be_toggled() {
 }
 
 #[test]
+fn nested_ui_slots_are_scoped_to_one_owner() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    for (index, slot) in ["chats.widgets", "chat-count.details", "root"]
+        .iter()
+        .enumerate()
+    {
+        let mut item = package(&format!("widget-{index}"), "module.exports={}", &[]);
+        item.manifest.slot = Some((*slot).into());
+        server.plugins.add(&server.host, item).unwrap();
+    }
+    for slot in [
+        "chats.",
+        ".widgets",
+        "a.b.c",
+        "chats/other",
+        "x.0",
+        "a.HEADER",
+    ] {
+        let mut item = package("bad-widget", "module.exports={}", &[]);
+        item.manifest.slot = Some(slot.into());
+        assert_eq!(
+            server.plugins.add(&server.host, item),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+}
+
+#[test]
 fn required_plugins_cannot_be_disabled_removed_or_overridden() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;
@@ -76,6 +104,7 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
         "node",
         "window",
         "devices",
+        "settings",
         "workbench",
         "prompts",
     ] {

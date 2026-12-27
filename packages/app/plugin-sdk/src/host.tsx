@@ -48,6 +48,7 @@ interface Registry {
 
 const RegistryContext = createContext<Registry | null>(null);
 const Parents = createContext<readonly string[]>([]);
+const Owner = createContext<string | null>(null);
 const InsertDraft = createContext<((text: string) => void) | null>(null);
 
 export function useSettings() {
@@ -63,7 +64,9 @@ export function SettingsContent({ fallback }: { fallback?: ReactNode }) {
   const PageComponent = page.Component;
   return (
     <Boundary key={page.key} fallback={fallback}>
-      <PageComponent {...registry.context} id={page.plugin} page={page.id} />
+      <Owner value={page.plugin}>
+        <PageComponent {...registry.context} id={page.plugin} page={page.id} />
+      </Owner>
     </Boundary>
   );
 }
@@ -142,10 +145,17 @@ class Boundary extends Component<
   }
 }
 
+/** Publish a slot under the rendering plugin's ID, including on settings pages. */
+export function PluginSlot({ name }: { name: string }) {
+  const owner = useContext(Owner);
+  if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name)) return null;
+  return <Slot name={`${owner}.${name}`} />;
+}
+
 export function Slot({ name }: { name: string }) {
   const registry = useContext(RegistryContext);
   const parents = useContext(Parents);
-  if (!registry || parents.includes(name)) return null;
+  if (!registry || parents.includes(name) || parents.length >= 12) return null;
 
   const plugins = registry.slots.get(name);
   if (!plugins) return null;
@@ -154,7 +164,9 @@ export function Slot({ name }: { name: string }) {
     <Parents value={[...parents, name]}>
       {plugins.map(({ id, Component }) => (
         <Boundary key={id}>
-          <Component {...registry.context} id={id} />
+          <Owner value={id}>
+            <Component {...registry.context} id={id} />
+          </Owner>
         </Boundary>
       ))}
     </Parents>

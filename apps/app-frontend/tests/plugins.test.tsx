@@ -7,6 +7,7 @@ import {
   type NetworkView,
   type Plugin,
   type PluginContext,
+  PluginSlot,
   Slot,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
@@ -51,6 +52,47 @@ test("no plugin means no visible shell, even when the network has data", () => {
   expect(
     render([{ id: "hidden", slot: "toolbar", Component: () => "hidden" }]),
   ).toBe("");
+});
+
+test("plugin slots are local to the owner, support siblings and stop cycles", () => {
+  const host: Plugin = {
+    id: "host",
+    Component: () => (
+      <section>
+        <PluginSlot name="details" />
+      </section>
+    ),
+  };
+  const first: Plugin = {
+    id: "first",
+    slot: "host.details",
+    Component: () => (
+      <div>
+        One
+        <PluginSlot name="details" />
+      </div>
+    ),
+  };
+  const second: Plugin = {
+    id: "second",
+    slot: "host.details",
+    Component: () => <p>Two</p>,
+  };
+  const nested: Plugin = {
+    id: "nested",
+    slot: "first.details",
+    Component: () => (
+      <>
+        Three
+        <Slot name="host.details" />
+      </>
+    ),
+  };
+  expect(render([host, first, second, nested])).toBe(
+    "<section><div>OneThree</div><p>Two</p></section>",
+  );
+  expect(render([host, nested])).toBe("<section></section>");
+  expect(render([first, second, nested])).toBe("");
 });
 
 test("plugins own all markup and can insert other plugins without recursive slots", () => {
