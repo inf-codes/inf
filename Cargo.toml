@@ -16,10 +16,10 @@ anyhow = "1.0.105"
 base64 = "0.23.1"
 futures-util = { version = "0.3.34", features = ["sink"] }
 hex = "0.4.3"
-s5-bridge = { path = "packages/app/bridge" }
-s5-protocol = { path = "packages/relay/protocol" }
-s5-runtime = { path = "packages/app/runtime" }
-s5-sync = { path = "packages/relay/sync" }
+inf-codes-bridge = { path = "packages/app/bridge" }
+inf-codes-protocol = { path = "packages/relay/protocol" }
+inf-codes-runtime = { path = "packages/app/runtime" }
+inf-codes-sync = { path = "packages/relay/sync" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 tauri = "2.13.1"

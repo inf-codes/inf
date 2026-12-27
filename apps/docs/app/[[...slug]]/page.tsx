@@ -21,7 +21,7 @@ async function getPage(params: Props["params"]) {
 
 export async function generateMetadata({ params }: Props) {
   const { data } = await getPage(params);
-  return { title: `${data.title} · s5.ai`, description: data.description };
+  return { title: `${data.title} · inf.codes`, description: data.description };
 }
 
 export default async function Page({ params }: Props) {

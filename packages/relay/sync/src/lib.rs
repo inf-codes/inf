@@ -4,9 +4,9 @@ mod network;
 mod transport;
 
 pub use host::Host;
+pub use inf_codes_protocol::{Action, ActionError, Outcome, Snapshot};
 pub use link::Remote;
 pub use network::{Config, Network, NodeState, View};
-pub use s5_protocol::{Action, ActionError, Outcome, Snapshot};
 pub use transport::Endpoint;
 
 use std::time::Duration;

@@ -1,4 +1,4 @@
 {
-  "extends": "@s5/tsconfig/bun.json",
+  "extends": "@inf.codes/tsconfig/bun.json",
   "include": ["src", "tests"]
 }

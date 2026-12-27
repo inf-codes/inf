@@ -1,4 +1,4 @@
-import { defineServer } from "@s5/plugin-sdk/server";
+import { defineServer } from "@inf.codes/plugin-sdk/server";
 
 export default defineServer({
   count(api) {

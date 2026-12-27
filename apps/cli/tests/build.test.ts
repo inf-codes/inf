@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
-import { createClient } from "@s5/plugin-sdk/rpc";
+import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { buildPackage } from "../src/build";
 
 test("the example builds to portable server and React bundles with shared UI dependencies", async () => {
@@ -10,7 +10,7 @@ test("the example builds to portable server and React bundles with shared UI dep
   expect(manifest.id).toBe("chat-count");
   expect(server).toContain("module.exports");
   expect(server).toContain("chats");
-  expect(app).toContain("@s5/ui/components/button");
+  expect(app).toContain("@inf.codes/ui/components/button");
   expect(app).toContain("react");
   expect(server).not.toContain("require(");
 });

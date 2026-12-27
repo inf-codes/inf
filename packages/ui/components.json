@@ -13,11 +13,11 @@
   "iconLibrary": "lucide",
   "rtl": false,
   "aliases": {
-    "components": "@s5/ui/components",
-    "utils": "@s5/ui/lib/utils",
-    "ui": "@s5/ui/components",
-    "lib": "@s5/ui/lib",
-    "hooks": "@s5/ui/hooks"
+    "components": "@inf.codes/ui/components",
+    "utils": "@inf.codes/ui/lib/utils",
+    "ui": "@inf.codes/ui/components",
+    "lib": "@inf.codes/ui/lib",
+    "hooks": "@inf.codes/ui/hooks"
   },
   "menuColor": "default",
   "menuAccent": "subtle",

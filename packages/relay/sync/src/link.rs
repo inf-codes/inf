@@ -1,6 +1,6 @@
 use crate::{Action, ActionError, Endpoint, Host, Outcome, Retry, Snapshot, transport::Session};
 use anyhow::{Context, Result, bail, ensure};
-use s5_protocol::{MAX_MESSAGE, Packet};
+use inf_codes_protocol::{MAX_MESSAGE, Packet};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

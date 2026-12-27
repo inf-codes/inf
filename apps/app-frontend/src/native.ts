@@ -1,4 +1,4 @@
-import type { Dispatch, Json, NetworkView } from "@s5/plugin-sdk";
+import type { Dispatch, Json, NetworkView } from "@inf.codes/plugin-sdk";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 export const dispatch: Dispatch = (target, action) =>

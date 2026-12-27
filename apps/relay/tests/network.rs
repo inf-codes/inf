@@ -1,6 +1,6 @@
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
-use s5_relay::Relay;
-use s5_sync::{Action, ActionError, Host, Network, View};
+use inf_codes_relay::Relay;
+use inf_codes_sync::{Action, ActionError, Host, Network, View};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
@@ -63,7 +63,7 @@ fn server(config: &Value, title: &str) -> Arc<Network> {
 
 fn pairing_link(config: &Value) -> Url {
     let fragment = BASE64_URL_SAFE_NO_PAD.encode(config.to_string());
-    Url::parse(&format!("s5ai://pair#{fragment}")).unwrap()
+    Url::parse(&format!("inf.codes://pair#{fragment}")).unwrap()
 }
 
 fn rename(title: &str) -> Action {
@@ -169,10 +169,10 @@ async fn invalid_configs_cannot_impersonate_nodes_or_reuse_keys() {
     mac["peers"][0]["key"] = mac["peers"][1]["key"].clone();
     assert!(invalid(mac));
     for link in [
-        "s5ai://pair",
-        "s5ai://pair?secret=test",
-        "s5ai://other#123",
-        "s5ai://pair#invalid",
+        "inf.codes://pair",
+        "inf.codes://pair?secret=test",
+        "inf.codes://other#123",
+        "inf.codes://pair#invalid",
     ] {
         assert!(Network::mobile(&Url::parse(link).unwrap()).is_err());
     }

@@ -10,7 +10,10 @@ export default function Layout({ children }: { children: ReactNode }) {
     <html lang="ru" suppressHydrationWarning>
       <body>
         <RootProvider i18n={{ translations }}>
-          <DocsLayout tree={source.pageTree} nav={{ title: "s5.ai", url: "/" }}>
+          <DocsLayout
+            tree={source.pageTree}
+            nav={{ title: "inf.codes", url: "/" }}
+          >
             {children}
           </DocsLayout>
         </RootProvider>

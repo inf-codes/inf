@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
-use s5_protocol::{MAX_FRAME, MAX_MESSAGE, PATH, READY};
+use inf_codes_protocol::{MAX_FRAME, MAX_MESSAGE, PATH, READY};
 use serde::{Serialize, de::DeserializeOwned};
 use std::time::Duration;
 use tokio::{net::TcpStream, time::timeout};

@@ -1,5 +1,5 @@
-use s5_relay::Relay;
-use s5_sync::{Action, ActionError, Endpoint, Host, Remote, Snapshot};
+use inf_codes_relay::Relay;
+use inf_codes_sync::{Action, ActionError, Endpoint, Host, Remote, Snapshot};
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -196,7 +196,7 @@ async fn concurrent_calls_receive_their_own_results_and_oversized_actions_stay_l
     };
     assert_eq!(
         phone
-            .dispatch(echo(json!("x".repeat(s5_protocol::MAX_MESSAGE))))
+            .dispatch(echo(json!("x".repeat(inf_codes_protocol::MAX_MESSAGE))))
             .await,
         Err(ActionError::InvalidPayload)
     );

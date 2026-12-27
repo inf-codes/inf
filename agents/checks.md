@@ -12,7 +12,7 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 
 Команда `check` запускает Biome и TypeScript через Turbo. Команда `test`
 покрывает Bun и весь Cargo workspace. Для быстрой проверки обмена между
-машинами используйте `cargo test --locked -p s5-relay --tests`.
+машинами используйте `cargo test --locked -p inf-codes-relay --tests`.
 
 ## Сборки
 

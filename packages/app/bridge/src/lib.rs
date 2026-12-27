@@ -1,4 +1,4 @@
-use s5_sync::{Action, ActionError, Network, Outcome, View};
+use inf_codes_sync::{Action, ActionError, Network, Outcome, View};
 use std::sync::{Arc, Mutex};
 use tauri::{
     Builder, State, Wry,
@@ -100,7 +100,7 @@ pub fn builder() -> Builder<Wry> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s5_sync::{Config, Host};
+    use inf_codes_sync::{Config, Host};
     use serde_json::{Value, json};
     use std::time::Duration;
     use tokio::{sync::mpsc, time::timeout};

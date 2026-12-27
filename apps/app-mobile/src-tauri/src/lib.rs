@@ -1,5 +1,5 @@
-use s5_bridge::Bridge;
-use s5_sync::Network;
+use inf_codes_bridge::Bridge;
+use inf_codes_sync::Network;
 use tauri::{AppHandle, Manager, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -11,7 +11,7 @@ fn pair(app: &AppHandle, links: Vec<Url>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    s5_bridge::builder()
+    inf_codes_bridge::builder()
         .plugin(tauri_plugin_deep_link::init())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -23,5 +23,5 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("failed to run s5.ai");
+        .expect("failed to run inf.codes");
 }

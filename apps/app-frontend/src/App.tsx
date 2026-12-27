@@ -4,7 +4,7 @@ import {
   type NetworkView,
   type Plugin,
   PluginHost,
-} from "@s5/plugin-sdk";
+} from "@inf.codes/plugin-sdk";
 import { useMemo } from "react";
 
 interface Props {

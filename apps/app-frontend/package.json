@@ -8,14 +8,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@s5/plugin-sdk": "workspace:*",
-    "@s5/ui": "workspace:*",
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "react": "catalog:",
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
     "@types/bun": "catalog:",
     "@types/node": "catalog:",

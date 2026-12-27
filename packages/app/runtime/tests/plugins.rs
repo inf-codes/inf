@@ -1,7 +1,7 @@
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
-use s5_relay::Relay;
-use s5_runtime::{Bundle, Server};
-use s5_sync::{Action, ActionError, Config, Network, View};
+use inf_codes_relay::Relay;
+use inf_codes_runtime::{Bundle, Server};
+use inf_codes_sync::{Action, ActionError, Config, Network, View};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
@@ -232,7 +232,7 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
         tasks.spawn(async move { server.replicate().await });
     }
     let url = Url::parse(&format!(
-        "s5ai://pair#{}",
+        "inf.codes://pair#{}",
         BASE64_URL_SAFE_NO_PAD.encode(mobile.to_string())
     ))
     .unwrap();

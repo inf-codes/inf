@@ -1,6 +1,6 @@
 use crate::plugins::Bundle;
+use inf_codes_sync::{Action, ActionError, Host, Outcome};
 use rquickjs::{Context, Function, Promise, Runtime};
-use s5_sync::{Action, ActionError, Host, Outcome};
 use std::{
     cell::RefCell,
     time::{Duration, Instant},

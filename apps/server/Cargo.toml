@@ -1,13 +1,13 @@
 [package]
-name = "s5-server"
+name = "inf-codes-server"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dependencies]
 anyhow.workspace = true
-s5-runtime.workspace = true
-s5-sync.workspace = true
+inf-codes-runtime.workspace = true
+inf-codes-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["signal"] }

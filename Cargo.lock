@@ -1839,6 +1839,116 @@ dependencies = [
 ]
 
 [[package]]
+name = "inf-codes-bridge"
+version = "0.1.0"
+dependencies = [
+ "inf-codes-sync",
+ "serde_json",
+ "tauri",
+ "tokio",
+]
+
+[[package]]
+name = "inf-codes-desktop"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "inf-codes-bridge",
+ "inf-codes-runtime",
+ "inf-codes-sync",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
+name = "inf-codes-mobile"
+version = "0.1.0"
+dependencies = [
+ "inf-codes-bridge",
+ "inf-codes-sync",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-deep-link",
+]
+
+[[package]]
+name = "inf-codes-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "inf-codes-relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "futures-util",
+ "hex",
+ "inf-codes-protocol",
+ "inf-codes-sync",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+]
+
+[[package]]
+name = "inf-codes-runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64 0.23.1",
+ "getrandom 0.4.4",
+ "hex",
+ "inf-codes-relay",
+ "inf-codes-sync",
+ "rquickjs",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "inf-codes-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "inf-codes-runtime",
+ "inf-codes-sync",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "inf-codes-sync"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "futures-util",
+ "hex",
+ "inf-codes-protocol",
+ "rustls",
+ "serde",
+ "serde_json",
+ "snow",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+]
+
+[[package]]
 name = "infer"
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2987,116 +3097,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "s5-bridge"
-version = "0.1.0"
-dependencies = [
- "s5-sync",
- "serde_json",
- "tauri",
- "tokio",
-]
-
-[[package]]
-name = "s5-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "s5-bridge",
- "s5-runtime",
- "s5-sync",
- "serde_json",
- "tauri",
- "tauri-build",
-]
-
-[[package]]
-name = "s5-mobile"
-version = "0.1.0"
-dependencies = [
- "s5-bridge",
- "s5-sync",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-deep-link",
-]
-
-[[package]]
-name = "s5-protocol"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "s5-relay"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "futures-util",
- "hex",
- "s5-protocol",
- "s5-sync",
- "serde",
- "serde_json",
- "tokio",
- "tokio-tungstenite",
- "url",
-]
-
-[[package]]
-name = "s5-runtime"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "base64 0.23.1",
- "getrandom 0.4.4",
- "hex",
- "rquickjs",
- "rusqlite",
- "s5-relay",
- "s5-sync",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "s5-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "s5-runtime",
- "s5-sync",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "s5-sync"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "futures-util",
- "hex",
- "rustls",
- "s5-protocol",
- "serde",
- "serde_json",
- "snow",
- "tokio",
- "tokio-tungstenite",
- "url",
-]
 
 [[package]]
 name = "same-file"

@@ -1,5 +1,5 @@
-import "@s5/ui/globals.css";
-import type { Plugin } from "@s5/plugin-sdk";
+import "@inf.codes/ui/globals.css";
+import type { Plugin } from "@inf.codes/plugin-sdk";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";

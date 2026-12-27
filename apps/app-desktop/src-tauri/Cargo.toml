@@ -1,5 +1,5 @@
 [package]
-name = "s5-desktop"
+name = "inf-codes-desktop"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -9,8 +9,8 @@ tauri-build = { workspace = true, features = [] }
 
 [dependencies]
 anyhow.workspace = true
-s5-bridge.workspace = true
-s5-runtime.workspace = true
-s5-sync.workspace = true
+inf-codes-bridge.workspace = true
+inf-codes-runtime.workspace = true
+inf-codes-sync.workspace = true
 serde_json.workspace = true
 tauri = { workspace = true, features = [] }

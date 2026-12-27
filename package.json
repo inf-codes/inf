@@ -1,5 +1,5 @@
 {
-  "name": "s5.ai",
+  "name": "inf.codes",
   "private": true,
   "packageManager": "bun@1.5.0",
   "workspaces": {
@@ -36,7 +36,7 @@
     "start:docs": "turbo run start --filter=docs",
     "start:relay": "bun run --cwd apps/relay start",
     "relay:pair": "bun packages/relay/pairing/pair.ts",
-    "start:server": "cargo run --locked --release --bin s5-server --",
+    "start:server": "cargo run --locked --release --bin inf-codes-server --",
     "cli": "bun apps/cli/src/index.ts",
     "build:cli": "turbo run build --filter=cli",
     "build": "bun run build:desktop",

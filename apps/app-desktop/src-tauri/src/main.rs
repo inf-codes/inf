@@ -3,14 +3,14 @@
 mod plugins;
 
 use anyhow::{Context, Result};
-use s5_bridge::Bridge;
-use s5_runtime::Server;
-use s5_sync::Config;
+use inf_codes_bridge::Bridge;
+use inf_codes_runtime::Server;
+use inf_codes_sync::Config;
 use std::{env, path::Path};
 use tauri::Manager;
 
 fn config(app: &tauri::App) -> Result<Config> {
-    if let Some(path) = env::var_os("S5_NODE_CONFIG") {
+    if let Some(path) = env::var_os("INF_CODES_NODE_CONFIG") {
         return Config::load(Path::new(&path));
     }
     let file = app.path().app_config_dir()?.join("node.local.json");
@@ -21,7 +21,7 @@ fn config(app: &tauri::App) -> Result<Config> {
 }
 
 fn main() {
-    s5_bridge::builder()
+    inf_codes_bridge::builder()
         .setup(|app| {
             let config = config(app)?;
             let window = app
@@ -41,5 +41,5 @@ fn main() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("failed to run s5.ai");
+        .expect("failed to run inf.codes");
 }

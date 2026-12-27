@@ -1,5 +1,5 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { Button } from "@s5/ui/components/button";
+import { Button } from "@inf.codes/ui/components/button";
 import { cn } from "cn";
 import { XIcon } from "lucide-react";
 import type * as React from "react";

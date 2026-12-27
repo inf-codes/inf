@@ -1,5 +1,5 @@
-import { defineApp } from "@s5/plugin-sdk/app";
-import { Button } from "@s5/ui/components/button";
+import { defineApp } from "@inf.codes/plugin-sdk/app";
+import { Button } from "@inf.codes/ui/components/button";
 import { useState } from "react";
 
 export default defineApp(function ChatCount({ call, nodes }) {

@@ -7,10 +7,10 @@
     "build": "bun build src/index.ts --target=bun --outdir=dist"
   },
   "dependencies": {
-    "@s5/plugin-sdk": "workspace:*"
+    "@inf.codes/plugin-sdk": "workspace:*"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "s5.ai",
+      "name": "inf.codes",
       "devDependencies": {
         "@biomejs/biome": "2.6.12",
         "turbo": "2.11.17",
@@ -18,14 +18,14 @@
     "apps/app-frontend": {
       "name": "app-frontend",
       "dependencies": {
-        "@s5/plugin-sdk": "workspace:*",
-        "@s5/ui": "workspace:*",
+        "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
         "@tauri-apps/api": "2.13.0",
         "react": "catalog:",
         "react-dom": "catalog:",
       },
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@tailwindcss/vite": "4.3.5",
         "@types/bun": "catalog:",
         "@types/node": "catalog:",
@@ -46,10 +46,10 @@
     "apps/cli": {
       "name": "cli",
       "dependencies": {
-        "@s5/plugin-sdk": "workspace:*",
+        "@inf.codes/plugin-sdk": "workspace:*",
       },
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
@@ -57,7 +57,7 @@
     "apps/docs": {
       "name": "docs",
       "dependencies": {
-        "@s5/ui": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
         "fumadocs-core": "17.0.7",
         "fumadocs-mdx": "16.1.7",
         "fumadocs-ui": "17.0.7",
@@ -66,7 +66,7 @@
         "react-dom": "catalog:",
       },
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@tailwindcss/postcss": "4.3.5",
         "@types/mdx": "2.0.14",
         "@types/node": "catalog:",
@@ -84,22 +84,22 @@
       "name": "server",
     },
     "examples/chat-count": {
-      "name": "@s5/example-chat-count",
+      "name": "@inf.codes/example-chat-count",
       "dependencies": {
-        "@s5/plugin-sdk": "workspace:*",
-        "@s5/ui": "workspace:*",
+        "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
         "react": "catalog:",
       },
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@types/react": "catalog:",
         "typescript": "catalog:",
       },
     },
     "packages/app/plugin-sdk": {
-      "name": "@s5/plugin-sdk",
+      "name": "@inf.codes/plugin-sdk",
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@types/react": "catalog:",
         "typescript": "catalog:",
       },
@@ -108,18 +108,18 @@
       },
     },
     "packages/relay/pairing": {
-      "name": "@s5/pairing",
+      "name": "@inf.codes/pairing",
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
     "packages/tsconfig": {
-      "name": "@s5/tsconfig",
+      "name": "@inf.codes/tsconfig",
     },
     "packages/ui": {
-      "name": "@s5/ui",
+      "name": "@inf.codes/ui",
       "dependencies": {
         "@base-ui/react": "1.10.0",
         "@fontsource-variable/geist": "6.0.0",
@@ -131,7 +131,7 @@
         "tw-animate-css": "1.5.0",
       },
       "devDependencies": {
-        "@s5/tsconfig": "workspace:*",
+        "@inf.codes/tsconfig": "workspace:*",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
         "typescript": "catalog:",
@@ -318,6 +318,16 @@
 
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
 
+    "@inf.codes/example-chat-count": ["@inf.codes/example-chat-count@workspace:examples/chat-count"],
+
+    "@inf.codes/pairing": ["@inf.codes/pairing@workspace:packages/relay/pairing"],
+
+    "@inf.codes/plugin-sdk": ["@inf.codes/plugin-sdk@workspace:packages/app/plugin-sdk"],
+
+    "@inf.codes/tsconfig": ["@inf.codes/tsconfig@workspace:packages/tsconfig"],
+
+    "@inf.codes/ui": ["@inf.codes/ui@workspace:packages/ui"],
+
     "@isaacs/nonrecursive-glob-match": ["@isaacs/nonrecursive-glob-match@1.1.13", "", {}, "sha512-ap2HdFYRGVOtvlEWco4U6rroKG8eFIjVCZPggbCBzctGQ/b/U6AFpfYiQazEkpo7aHxf6e7rJjjuRttbcgCylQ=="],
 
     "@jridgewell/gen-mapping": ["@jridgewell/gen-mapping@0.3.13", "", { "dependencies": { "@jridgewell/sourcemap-codec": "^1.5.0", "@jridgewell/trace-mapping": "^0.3.24" } }, "sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA=="],
@@ -423,16 +433,6 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-LQWydeQypYkdXkFeOVqhzvqajAsiVGaUdwOSa4lojwYv17SNCpelIPhLeTiZt3suqe8SEk1toilbAw77g3pRAw=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
-
-    "@s5/example-chat-count": ["@s5/example-chat-count@workspace:examples/chat-count"],
-
-    "@s5/pairing": ["@s5/pairing@workspace:packages/relay/pairing"],
-
-    "@s5/plugin-sdk": ["@s5/plugin-sdk@workspace:packages/app/plugin-sdk"],
-
-    "@s5/tsconfig": ["@s5/tsconfig@workspace:packages/tsconfig"],
-
-    "@s5/ui": ["@s5/ui@workspace:packages/ui"],
 
     "@sec-ant/readable-stream": ["@sec-ant/readable-stream@0.4.1", "", {}, "sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg=="],
 

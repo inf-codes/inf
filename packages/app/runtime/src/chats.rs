@@ -1,6 +1,6 @@
 use crate::storage::Store;
 use anyhow::{Result, anyhow};
-use s5_sync::{ActionError, Host};
+use inf_codes_sync::{ActionError, Host};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{

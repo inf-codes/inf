@@ -72,7 +72,7 @@ export function pair(url: string, ids: string[], phoneIds = ["mobile"]) {
 
   const links = phones.map((phone) => {
     const fragment = Buffer.from(JSON.stringify(phone)).toString("base64url");
-    const link = `s5ai://pair#${fragment}`;
+    const link = `inf.codes://pair#${fragment}`;
     if (link.length > 16_384) throw new Error("Pairing link too long");
     return { id: phone.id, link };
   });
@@ -92,7 +92,7 @@ if (import.meta.main) {
     ids.length ? ids : ["desktop"],
     values.phone,
   );
-  const directory = resolve(".s5.local");
+  const directory = resolve(".inf.codes.local");
 
   // Refuse to overwrite any existing group, including an incomplete one.
   mkdirSync(directory, { mode: 0o700 });
@@ -101,7 +101,7 @@ if (import.meta.main) {
       flag: "wx",
       mode: 0o600,
     });
-    console.log(`Created .s5.local/${name}`);
+    console.log(`Created .inf.codes.local/${name}`);
   };
 
   save("relay.json", JSON.stringify(rooms));

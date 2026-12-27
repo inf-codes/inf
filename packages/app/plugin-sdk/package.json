@@ -1,5 +1,5 @@
 {
-  "name": "@s5/plugin-sdk",
+  "name": "@inf.codes/plugin-sdk",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,7 +15,7 @@
     "react": "catalog:"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@types/react": "catalog:",
     "typescript": "catalog:"
   }

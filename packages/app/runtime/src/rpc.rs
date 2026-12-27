@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::post,
 };
-use s5_sync::{Action, ActionError, Outcome};
+use inf_codes_sync::{Action, ActionError, Outcome};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -223,7 +223,7 @@ async fn single(server: &Server, mut input: Value) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s5_sync::Config;
+    use inf_codes_sync::Config;
 
     #[tokio::test]
     async fn rpc_checks_auth_and_rejects_browser_origins() {

@@ -1,11 +1,11 @@
 [package]
-name = "s5-bridge"
+name = "inf-codes-bridge"
 version = "0.1.0"
 edition = "2024"
 publish = false
 
 [dependencies]
-s5-sync.workspace = true
+inf-codes-sync.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 

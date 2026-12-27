@@ -1,13 +1,13 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "s5.ai",
-  "identifier": "ai.s5.desktop",
+  "productName": "inf.codes",
+  "identifier": "codes.inf.desktop",
   "build": {
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../../app-frontend/dist"
   },
   "app": {
-    "windows": [{ "title": "s5.ai" }],
+    "windows": [{ "title": "inf.codes" }],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost",
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420"

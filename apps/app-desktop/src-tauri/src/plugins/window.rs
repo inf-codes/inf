@@ -1,5 +1,5 @@
 use anyhow::{Result, anyhow};
-use s5_sync::{ActionError, Host};
+use inf_codes_sync::{ActionError, Host};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tauri::{WebviewWindow, WindowEvent};
@@ -44,7 +44,7 @@ pub fn observe(host: &Arc<Host>, window: &WebviewWindow) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s5_sync::Action;
+    use inf_codes_sync::Action;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]

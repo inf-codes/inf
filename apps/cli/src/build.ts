@@ -1,6 +1,6 @@
 import { realpath } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
-import type { Json } from "@s5/plugin-sdk/rpc";
+import type { Json } from "@inf.codes/plugin-sdk/rpc";
 
 interface Source {
   api: number;
@@ -25,7 +25,7 @@ async function compile(root: string, file: string | undefined, app: boolean) {
     target: "browser",
     format: "cjs",
     external: app
-      ? ["react", "react/jsx-runtime", "@s5/ui/components/button"]
+      ? ["react", "react/jsx-runtime", "@inf.codes/ui/components/button"]
       : [],
     minify: true,
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -41,10 +41,10 @@ async function compile(root: string, file: string | undefined, app: boolean) {
 export async function buildPackage(directory: string) {
   const root = await realpath(directory);
   const { server, app, ...manifest } = (await Bun.file(
-    join(root, "s5.plugin.json"),
+    join(root, "inf.codes.plugin.json"),
   ).json()) as Source;
   if (!manifest.id || manifest.api !== 1 || (!server && !app)) {
-    throw new Error("Invalid s5.plugin.json");
+    throw new Error("Invalid inf.codes.plugin.json");
   }
 
   const bundle = {

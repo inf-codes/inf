@@ -1,6 +1,6 @@
 use crate::{Action, ActionError, Outcome, Snapshot};
 use anyhow::{Result, ensure};
-use s5_protocol::{MAX_MESSAGE, Packet};
+use inf_codes_protocol::{MAX_MESSAGE, Packet};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::watch;

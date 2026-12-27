@@ -1,5 +1,5 @@
 {
-  "name": "@s5/tsconfig",
+  "name": "@inf.codes/tsconfig",
   "private": true,
   "exports": {
     "./*.json": "./*.json"

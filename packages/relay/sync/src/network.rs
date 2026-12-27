@@ -69,7 +69,7 @@ impl Config {
     fn from_link(link: &Url) -> Result<Self> {
         ensure!(
             link.as_str().len() <= 16_384
-                && link.scheme() == "s5ai"
+                && link.scheme() == "inf.codes"
                 && link.host_str() == Some("pair")
                 && link.path().is_empty()
                 && link.username().is_empty()

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "cargo run --locked --release --bin s5-relay -- ../../.s5.local/relay.json",
-    "build": "cargo build --locked --release --bin s5-relay"
+    "start": "cargo run --locked --release --bin inf-codes-relay -- ../../.inf.codes.local/relay.json",
+    "build": "cargo build --locked --release --bin inf-codes-relay"
   }
 }

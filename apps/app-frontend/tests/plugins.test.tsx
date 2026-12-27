@@ -8,8 +8,8 @@ import {
   type Plugin,
   type PluginContext,
   Slot,
-} from "@s5/plugin-sdk";
-import { Button } from "@s5/ui/components/button";
+} from "@inf.codes/plugin-sdk";
+import { Button } from "@inf.codes/ui/components/button";
 import { renderToStaticMarkup } from "react-dom/server";
 import { App } from "../src/App";
 

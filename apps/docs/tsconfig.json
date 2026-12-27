@@ -1,5 +1,5 @@
 {
-  "extends": "@s5/tsconfig/next.json",
+  "extends": "@inf.codes/tsconfig/next.json",
   "compilerOptions": {
     "paths": { "@/*": ["./*"] }
   },

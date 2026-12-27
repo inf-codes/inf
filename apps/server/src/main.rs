@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use s5_sync::{Action, Config, Network};
+use inf_codes_sync::{Action, Config, Network};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{env, io, path::Path};
@@ -24,10 +24,10 @@ async fn handle(network: &Network, input: &str) -> Value {
 async fn main() -> Result<()> {
     let path = env::args_os()
         .nth(1)
-        .or_else(|| env::var_os("S5_NODE_CONFIG"))
-        .context("Pass the node configuration file or set S5_NODE_CONFIG")?;
+        .or_else(|| env::var_os("INF_CODES_NODE_CONFIG"))
+        .context("Pass the node configuration file or set INF_CODES_NODE_CONFIG")?;
     let config = Config::load(Path::new(&path))?;
-    let server = s5_runtime::Server::open(config, |_| Ok(()))?;
+    let server = inf_codes_runtime::Server::open(config, |_| Ok(()))?;
     let network = server.network.clone();
     let mut services = tokio::spawn(server.services()?);
     let mut changes = network.subscribe();
@@ -68,7 +68,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_console_accepts_targeted_calls_and_rejects_unknown_commands() {
-        let network = s5_runtime::Server::in_memory(Config::local())
+        let network = inf_codes_runtime::Server::in_memory(Config::local())
             .unwrap()
             .network;
         let state = handle(&network, r#"{"type":"state"}"#).await;

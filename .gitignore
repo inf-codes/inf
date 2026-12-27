@@ -58,8 +58,8 @@ coverage/
 !.env.template
 !.env.*.template
 pairing.local.txt
-.s5.local/
-.s5/
+.inf.codes.local/
+.inf.codes/
 node.local.json
 relay.local.json
 

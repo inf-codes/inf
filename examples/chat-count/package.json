@@ -1,17 +1,17 @@
 {
-  "name": "@s5/example-chat-count",
+  "name": "@inf.codes/example-chat-count",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@s5/plugin-sdk": "workspace:*",
-    "@s5/ui": "workspace:*",
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
     "react": "catalog:"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@types/react": "catalog:",
     "typescript": "catalog:"
   }

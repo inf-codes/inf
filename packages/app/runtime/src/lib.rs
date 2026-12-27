@@ -5,9 +5,9 @@ mod rpc;
 mod storage;
 
 use anyhow::{Result, anyhow};
+use inf_codes_sync::ActionError;
+use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, Plugins};
-use s5_sync::ActionError;
-use s5_sync::{Config, Host, Network};
 use serde_json::json;
 use std::{
     env::consts::{ARCH, OS},
@@ -73,7 +73,7 @@ fn identity(id: &str) -> Result<Host> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use s5_sync::Action;
+    use inf_codes_sync::Action;
 
     #[test]
     fn ping_returns_the_same_identity_as_the_snapshot() {

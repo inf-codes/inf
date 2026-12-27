@@ -1,12 +1,12 @@
 {
-  "name": "@s5/pairing",
+  "name": "@inf.codes/pairing",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@types/bun": "catalog:",
     "typescript": "catalog:"
   }

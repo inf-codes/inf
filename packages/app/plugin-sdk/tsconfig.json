@@ -1,4 +1,4 @@
 {
-  "extends": "@s5/tsconfig/react.json",
+  "extends": "@inf.codes/tsconfig/react.json",
   "include": ["src"]
 }

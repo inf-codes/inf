@@ -1,6 +1,6 @@
 use crate::{engine, storage::Store};
 use anyhow::{Result, anyhow, ensure};
-use s5_sync::{Action, ActionError, Host, Network, Outcome};
+use inf_codes_sync::{Action, ActionError, Host, Network, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

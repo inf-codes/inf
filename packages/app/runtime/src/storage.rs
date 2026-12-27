@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
+use inf_codes_sync::{ActionError, Config, Host, Outcome};
 use rusqlite::{Connection, OptionalExtension, params};
-use s5_sync::{ActionError, Config, Host, Outcome};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     env, fs,
@@ -9,11 +9,11 @@ use std::{
 };
 
 pub fn home() -> Result<PathBuf> {
-    let path = env::var_os("S5_HOME")
+    let path = env::var_os("INF_CODES_HOME")
         .map(PathBuf::from)
-        .or_else(|| env::home_dir().map(|dir| dir.join(".s5")))
-        .ok_or_else(|| anyhow::anyhow!("Set S5_HOME to a private directory"))?;
-    ensure!(path.is_absolute(), "S5_HOME must be absolute");
+        .or_else(|| env::home_dir().map(|dir| dir.join(".inf.codes")))
+        .ok_or_else(|| anyhow::anyhow!("Set INF_CODES_HOME to a private directory"))?;
+    ensure!(path.is_absolute(), "INF_CODES_HOME must be absolute");
     private_dir(&path)?;
     Ok(path)
 }

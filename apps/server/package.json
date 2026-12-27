@@ -2,7 +2,7 @@
   "name": "server",
   "private": true,
   "scripts": {
-    "build": "cargo build --locked --release --bin s5-server",
-    "start": "cargo run --locked --release --bin s5-server --"
+    "build": "cargo build --locked --release --bin inf-codes-server",
+    "start": "cargo run --locked --release --bin inf-codes-server --"
   }
 }

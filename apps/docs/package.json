@@ -9,7 +9,7 @@
     "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
-    "@s5/ui": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
     "fumadocs-core": "17.0.7",
     "fumadocs-mdx": "16.1.7",
     "fumadocs-ui": "17.0.7",
@@ -18,7 +18,7 @@
     "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@s5/tsconfig": "workspace:*",
+    "@inf.codes/tsconfig": "workspace:*",
     "@tailwindcss/postcss": "4.3.5",
     "@types/mdx": "2.0.14",
     "@types/node": "catalog:",

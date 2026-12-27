@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
-use s5_protocol::{MAX_FRAME, PATH, READY};
+use inf_codes_protocol::{MAX_FRAME, PATH, READY};
 use serde::Deserialize;
 use std::{
     collections::HashMap,
@@ -46,8 +46,8 @@ pub struct Relay {
 
 impl Relay {
     pub fn new(config: &str) -> Result<Self> {
-        let pairs: Vec<Keys> =
-            serde_json::from_str(config).map_err(|_| anyhow::anyhow!("Invalid S5_RELAY_PAIRS"))?;
+        let pairs: Vec<Keys> = serde_json::from_str(config)
+            .map_err(|_| anyhow::anyhow!("Invalid INF_CODES_RELAY_PAIRS"))?;
         ensure!(!pairs.is_empty(), "Missing relay credentials");
 
         let mut slots = HashMap::new();

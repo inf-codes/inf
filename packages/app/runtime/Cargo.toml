@@ -1,5 +1,5 @@
 [package]
-name = "s5-runtime"
+name = "inf-codes-runtime"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -11,13 +11,13 @@ getrandom = "0.4.4"
 hex.workspace = true
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-s5-sync.workspace = true
+inf-codes-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
 tokio.workspace = true
 
 [dev-dependencies]
-s5-relay = { path = "../../../apps/relay" }
+inf-codes-relay = { path = "../../../apps/relay" }
 base64.workspace = true
 url.workspace = true

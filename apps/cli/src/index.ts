@@ -1,16 +1,16 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { createClient } from "@s5/plugin-sdk/rpc";
+import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { buildPackage } from "./build";
 
-const help = `s5 [--node <local-id>] [--target <remote-id>] <plugin> <method> [json]
-s5 plugins add <path>          Build and trust a local package
-s5 plugins install <id>        Enable a package across the group
-s5 plugins enable|disable|uninstall <id>
-s5 plugins list
-s5 node view
-s5 rpc <json | ->              Send a raw JSON-RPC request`;
+const help = `inf.codes [--node <local-id>] [--target <remote-id>] <plugin> <method> [json]
+inf.codes plugins add <path>          Build and trust a local package
+inf.codes plugins install <id>        Enable a package across the group
+inf.codes plugins enable|disable|uninstall <id>
+inf.codes plugins list
+inf.codes node view
+inf.codes rpc <json | ->              Send a raw JSON-RPC request`;
 
 export async function run(args: string[]) {
   const { positionals, values } = parseArgs({
@@ -31,7 +31,7 @@ export async function run(args: string[]) {
     throw new Error(help);
   const id = values.node;
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) throw new Error("Invalid node ID");
-  const home = process.env.S5_HOME ?? join(homedir(), ".s5");
+  const home = process.env.INF_CODES_HOME ?? join(homedir(), ".inf.codes");
   const file = Bun.file(join(home, "run", `${id}.json`));
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
