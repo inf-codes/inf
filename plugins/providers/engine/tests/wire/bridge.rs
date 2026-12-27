@@ -152,6 +152,15 @@ pub(super) fn mock(mode: &str) {
     delta(
         json!({"kind":"item.open","key":{"providerItemId":"call"},"item":{"type":"command","command":"example"}}),
     );
+    if mode == "resume" {
+        // Some bridges put the id and final status on the item itself.
+        delta(
+            json!({"kind":"item.open","item":{"id":"shell","type":"command","command":"echo demo"}}),
+        );
+        delta(
+            json!({"kind":"item.close","item":{"id":"shell","type":"command","status":"failed"}}),
+        );
+    }
     approval(3, "other", json!(["allow_once", "deny"]));
     assert_eq!(read()["result"]["decision"], "deny");
     approval(4, "saved", json!(["allow_for_session", "deny"]));

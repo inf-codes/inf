@@ -139,9 +139,6 @@ impl Active {
         if !key["parentRef"].is_null() {
             return Ok(());
         }
-        let id = text(key, "providerItemId")
-            .or_else(|| text(key, "channel"))
-            .unwrap_or_default();
         let kind = text(delta, "kind").unwrap_or_default();
         let channel = text(delta, "channel")
             .or_else(|| text(item, "type"))
@@ -150,6 +147,9 @@ impl Active {
             channel,
             "agentMessage" | "reasoningText" | "reasoningSummary" | "reasoning" | "plan"
         ) {
+            let id = text(key, "providerItemId")
+                .or_else(|| text(key, "channel"))
+                .unwrap_or_default();
             if kind == "item.open" {
                 self.streamed.remove(id);
                 return Ok(());
@@ -172,23 +172,23 @@ impl Active {
             };
             client.emit(event).await?;
         } else if matches!(kind, "item.open" | "item.close" | "item.progress") {
+            let id = crate::activity::item_id(delta)
+                .or_else(|| text(key, "channel"))
+                .or_else(|| text(item, "type"))
+                .unwrap_or("tool");
             let name = text(item, "tool")
                 .or_else(|| text(item, "command"))
                 .or_else(|| text(&delta["presentation"], "title"))
                 .or_else(|| text(item, "type"))
                 .unwrap_or("tool");
-            let status = text(delta, "status").unwrap_or(if kind == "item.close" {
+            let status = crate::activity::item_status(delta).unwrap_or(if kind == "item.close" {
                 "completed"
             } else {
                 "in_progress"
             });
             client
                 .emit(Event::Tool {
-                    id: if id.is_empty() {
-                        text(item, "type").unwrap_or("tool").into()
-                    } else {
-                        id.into()
-                    },
+                    id: id.into(),
                     name: name.into(),
                     status: status.into(),
                 })

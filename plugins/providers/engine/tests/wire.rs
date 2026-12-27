@@ -400,6 +400,28 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                 assert!(events.iter().any(|e|matches!(e,Event::Activity{activity} if activity["kind"]=="command" && activity["id"]=="call")));
             }
             assert!(events.iter().any(|item| matches!(item, Event::Tool { .. })));
+            if mode == "resume" && matches!(id, "claude-code" | "bridge") {
+                let statuses = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Tool { id, status, .. } if id == "shell" => Some(status.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(statuses, ["in_progress", "failed"]);
+                let commands = events
+                    .iter()
+                    .filter_map(|event| match event {
+                        Event::Activity { activity }
+                            if activity["kind"] == "command" && activity["id"] == "shell" =>
+                        {
+                            activity["text"].as_str()
+                        }
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(commands, ["echo demo"]);
+            }
             if mode == "subagents" {
                 let agents: Vec<_> = events
                     .iter()

@@ -215,6 +215,17 @@ pub fn claude(mode: &str) {
     stream(
         json!({"type":"content_block_start","content_block":{"type":"tool_use","id":"1","name":"Read"}}),
     );
+    if mode == "resume" {
+        let mut call = json!({"type":"tool_use","id":"shell","name":"Bash","input":{}});
+        stream(json!({"type":"content_block_start","content_block":call}));
+        call["input"]["command"] = json!("echo demo");
+        for _ in 0..2 {
+            write(json!({"type":"assistant","message":{"content":[call]}}));
+        }
+        write(
+            json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"shell","is_error":true}]}}),
+        );
+    }
     if mode == "subagents" {
         write(
             json!({"type":"assistant","message":{"content":[{"type":"tool_use","id":"spawn","name":"Agent","input":{"description":"Check tests","subagent_type":"QA","run_in_background":true,"prompt":"private details"}}]}}),

@@ -35,14 +35,23 @@ fn excerpt(value: &str) -> String {
     safe::redact(value, 8192)
 }
 
+// Rich activity and the generic tool lifecycle must refer to the same call.
+pub(crate) fn item_id(delta: &Value) -> Option<&str> {
+    text(&delta["key"], "providerItemId").or_else(|| text(&delta["item"], "id"))
+}
+
+pub(crate) fn item_status(delta: &Value) -> Option<&str> {
+    text(delta, "status").or_else(|| text(&delta["item"], "status"))
+}
+
 fn project(d: &Value) -> Vec<Value> {
     let mut list = Vec::new();
     let item = &d["item"];
     let mut add = |mut row: Value| {
-        if let Some(id) = text(&d["key"], "providerItemId").or_else(|| text(item, "id")) {
+        if let Some(id) = item_id(d) {
             row["id"] = json!(safe::redact(id, 128));
         }
-        if let Some(status) = text(d, "status").or_else(|| text(item, "status")) {
+        if let Some(status) = item_status(d) {
             row["status"] = json!(safe::redact(status, 48));
         }
         list.push(row);

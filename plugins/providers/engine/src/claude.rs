@@ -113,11 +113,16 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
         .collect())
 }
 
+struct ActiveTool {
+    name: String,
+    command_recorded: bool,
+}
+
 #[derive(Default)]
 struct Stream {
     subagents: crate::activity::Subagents,
     session: Option<String>,
-    tools: BTreeMap<String, String>,
+    tools: BTreeMap<String, ActiveTool>,
     partial_text: bool,
     partial_thinking: bool,
     any_text: bool,
@@ -133,15 +138,27 @@ impl Stream {
                 let Some(id) = text(block, "id") else {
                     return Ok(());
                 };
-                let name = text(block, "name").unwrap_or("tool");
-                if self.tools.insert(id.into(), name.into()).is_none() {
-                    if let Some(command) = text(&block["input"], "command") {
-                        crate::activity::publish(client,&json!({"kind":"item.open","item":{"id":id,"type":"command","command":command}})).await?;
-                    }
+                // content_block_start can have empty input. Capture the command
+                // once the assistant block supplies it, without a second launch.
+                let first = !self.tools.contains_key(id);
+                let tool = self.tools.entry(id.into()).or_insert_with(|| ActiveTool {
+                    name: text(block, "name").unwrap_or("tool").into(),
+                    command_recorded: false,
+                });
+                if !tool.command_recorded
+                    && let Some(command) = text(&block["input"], "command")
+                {
+                    crate::activity::publish(
+                        client,
+                        &json!({"kind":"item.open","item":{"id":id,"type":"command","command":command}}),
+                    ).await?;
+                    tool.command_recorded = true;
+                }
+                if first {
                     client
                         .emit(Event::Tool {
                             id: id.into(),
-                            name: name.into(),
+                            name: tool.name.clone(),
                             status: "in_progress".into(),
                         })
                         .await?;
@@ -149,7 +166,7 @@ impl Stream {
             }
             Some("tool_result") => {
                 if let Some(id) = text(block, "tool_use_id")
-                    && let Some(name) = self.tools.remove(id)
+                    && let Some(ActiveTool { name, .. }) = self.tools.remove(id)
                 {
                     let status = if block["is_error"] == true {
                         "failed"
