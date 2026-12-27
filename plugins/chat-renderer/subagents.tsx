@@ -9,6 +9,51 @@ import { NavigationContext } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
 import { useTurnDetails } from "./details";
 
+function useOpenAgent(turnId: string) {
+  const { nodeId, id } = useChatComposer();
+  const navigation = useContext(NavigationContext);
+  if (!id || !navigation) return;
+  return (agent: Subagent) =>
+    navigation.select({ nodeId, id, subagent: { turnId, id: agent.id } });
+}
+
+export function AgentLaunch({
+  agent,
+  index,
+  turnId,
+}: {
+  agent: Subagent;
+  index: number;
+  turnId: string;
+}) {
+  const { t } = useTranslation("chat-renderer");
+  const { online } = useChatComposer();
+  const open = useOpenAgent(turnId);
+  const labels = useAgentLabels();
+  return (
+    <button
+      type="button"
+      className="flex min-h-10 max-w-full items-center gap-2 rounded-sm text-left text-[13px] leading-5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8"
+      disabled={!open}
+      onClick={() => open?.(agent)}
+      title={agent.task}
+    >
+      <GitFork aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="min-w-0">
+        {t("agents.launched")}{" "}
+        <bdi className="font-medium text-foreground/90">
+          {labels.name(agent, index)}
+        </bdi>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <AgentMark status={agent.status} online={online} />
+        {labels.status(agent.status, online)}
+      </span>
+      <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+    </button>
+  );
+}
+
 export function AgentPanel({
   agents,
   online,
@@ -19,8 +64,7 @@ export function AgentPanel({
   turnId: string;
 }) {
   const { t } = useTranslation("chat-renderer");
-  const { nodeId, id } = useChatComposer();
-  const navigation = useContext(NavigationContext);
+  const open = useOpenAgent(turnId);
   const labels = useAgentLabels();
   if (!agents.length) return null;
   const running = agents.filter((agent) => agent.status === "running").length;
@@ -75,15 +119,8 @@ export function AgentPanel({
                 type="button"
                 variant="ghost"
                 className="-mx-1.5 h-10 min-w-0 justify-start gap-2 px-1.5 text-xs font-normal md:pointer-fine:h-7"
-                disabled={!id || !navigation}
-                onClick={() =>
-                  id &&
-                  navigation?.select({
-                    nodeId,
-                    id,
-                    subagent: { turnId, id: agent.id },
-                  })
-                }
+                disabled={!open}
+                onClick={() => open?.(agent)}
               >
                 <AgentMark status={agent.status} online={online} />
                 <span
@@ -126,7 +163,7 @@ export function Subagents({ state, dispatch }: PluginContext) {
     id,
     !active(turn) ? turn?.id : undefined,
     online,
-    true,
+    active(turn) ? undefined : turn,
   );
   const agents = details?.subagents ?? turn?.subagents;
   if (!turn || !agents?.length) return null;

@@ -55,6 +55,7 @@
     "parentWaiting": "Respond in the main chat",
     "activity": "Activity log",
     "started": "Started",
+    "launched": "Started subagent",
     "resumed": "Resumed",
     "noSteps": "The provider didn’t report individual actions.",
     "pendingSteps": "Actions will appear here as the provider reports them.",

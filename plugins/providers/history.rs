@@ -10,6 +10,14 @@ use std::collections::BTreeMap;
 // events. Reserve enough space for both in a single bounded RPC response.
 const MAX_HISTORY: usize = 208 * 1024;
 
+// Offsets count UTF-16 code units, the index used by String.slice on both
+// clients. Order breaks ties between tool and activity projections.
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+pub(super) struct Position {
+    offset: usize,
+    order: u64,
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct History {
@@ -19,9 +27,36 @@ pub(super) struct History {
     size: usize,
     #[serde(skip)]
     dirty: bool,
+    #[serde(skip)]
+    cursor: Position,
+    #[serde(skip)]
+    calls: BTreeMap<String, Position>,
 }
 
 impl History {
+    pub(super) fn advance(&mut self, delta: &str) {
+        self.cursor.offset += delta.encode_utf16().count();
+    }
+
+    pub(super) fn position(&mut self, id: Option<&str>) -> Position {
+        self.cursor.order += 1;
+        let Some(id) = id.filter(|id| !id.is_empty()) else {
+            return self.cursor;
+        };
+        // A late result, a status update and the original call occupy one
+        // place even when their first event has left the live window.
+        if let Some(position) = self.calls.get(id) {
+            return *position;
+        }
+        // A positioned event costs more than 64 bytes. Bound the index even
+        // when the journal fills up, but still correlate live calls after
+        // a single large command exhausts the output budget.
+        if self.calls.len() < MAX_HISTORY / 64 {
+            self.calls.insert(id.to_owned(), self.cursor);
+        }
+        self.cursor
+    }
+
     pub(super) fn has_image(&self) -> bool {
         self.events
             .iter()

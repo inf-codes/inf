@@ -309,6 +309,69 @@ fn simultaneous_codex_model_menus_share_the_first_process_and_refresh_starts_a_n
 }
 
 #[tokio::test]
+async fn tool_positions_survive_stream_trimming_reverse_completion_and_history_reload() {
+    let script = r#"
+read -r _ || exit 1
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read -r _ || exit 2
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"demo","models":{"currentModelId":"demo"}}}'
+read -r _ || exit 3
+update() {
+    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"demo","update":%s}}\n' "$1"
+}
+update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"PREFIX"}}'
+update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Раз🔎"}}'
+update '{"sessionUpdate":"tool_call","toolCallId":"a","title":"Shell","rawInput":{"command":"pwd"}}'
+update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Два"}}'
+update '{"sessionUpdate":"tool_call","toolCallId":"b","title":"Read"}'
+update '{"sessionUpdate":"tool_call","toolCallId":"c","title":"Shell","rawInput":{"command":"pwd"}}'
+update '{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Три"}}'
+update '{"sessionUpdate":"tool_call_update","toolCallId":"c","status":"completed","rawOutput":"last"}'
+update '{"sessionUpdate":"tool_call_update","toolCallId":"b","status":"completed","rawOutput":"file"}'
+update '{"sessionUpdate":"tool_call_update","toolCallId":"a","status":"completed","rawOutput":"first"}'
+echo '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"demo","toolCall":{"title":"Continue"},"options":[{"optionId":"accept","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}'
+read -r _ || exit 4
+echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+"#;
+    let prefix = "ю".repeat(8192);
+    let owner = server_with(Kind::Acp, &script.replace("PREFIX", &prefix));
+    let host = &owner.host;
+    let id = chat(host);
+    host.dispatch(send(&id, "timeline")).unwrap();
+    let live = wait(host, &id, "waiting").await;
+    let full = format!("{prefix}Раз🔎ДваТри");
+    let tail = live["text"].as_str().unwrap();
+    assert!(full.ends_with(tail));
+    assert_eq!(tail.len(), 16 * 1024);
+    assert_eq!(
+        live["textStart"],
+        full.encode_utf16().count() - tail.encode_utf16().count()
+    );
+    let tools = &live["tools"];
+    assert_eq!(tools[0]["position"]["offset"], 8192 + 5);
+    assert_eq!(tools[1]["position"]["offset"], 8192 + 8);
+    assert_eq!(tools[2]["position"]["offset"], 8192 + 8);
+    assert!(tools[1]["position"]["order"].as_u64() < tools[2]["position"]["order"].as_u64());
+    for (row, tool) in [0, 2, 2, 1, 0].into_iter().enumerate() {
+        assert_eq!(live["activities"][row]["position"], tools[tool]["position"]);
+    }
+
+    host.dispatch(answer(&id, &live, false)).unwrap();
+    let settled = wait(host, &id, "completed").await;
+    assert!(settled.get("textStart").is_none());
+    let page = host
+        .dispatch(action("chats", "messages", json!({"id":id})))
+        .unwrap();
+    assert_eq!(page["messages"][1]["text"], full);
+    let saved = host
+        .dispatch(providers("details", json!({"id":id,"turnId":live["id"]})))
+        .unwrap();
+    assert_eq!(saved["tools"], *tools);
+    assert_eq!(saved["activities"], live["activities"]);
+    assert!(!saved.to_string().contains("Раз🔎"));
+}
+
+#[tokio::test]
 async fn native_resume_preserves_history_exactly_once_and_cancellation_invalidates_permissions() {
     let owner = server();
     let host = &owner.host;
@@ -481,11 +544,13 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     assert_eq!(waiting["permissions"], json!([]));
     assert_eq!(waiting["activityRevision"], 6);
     let step = json!({"id":1,"kind":"read","status":"completed"});
+    let first = json!({"offset":0,"order":2});
+    let second = json!({"offset":0,"order":3});
     assert_eq!(
         waiting["subagents"],
         json!([
-            {"id":"agent-2","task":"Inspect files","status":"running"},
-            {"id":"agent-1","task":"Review changes","status":"running","step":step}
+            {"id":"agent-2","task":"Inspect files","status":"running","position":second},
+            {"id":"agent-1","task":"Review changes","status":"running","step":step,"position":first}
         ])
     );
     assert!(!waiting.to_string().contains("private-child-id"));
@@ -496,6 +561,9 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
         ))
         .unwrap();
     assert_eq!(active["subagents"], waiting["subagents"]);
+    assert_eq!(active["activities"][2]["position"], first);
+    assert_eq!(active["activities"][3]["position"], second);
+    assert!(active["activities"][4].get("position").is_none());
     assert_eq!(active["activities"][4]["step"]["status"], "running");
     assert_eq!(active["activities"][5]["step"], step);
     assert_eq!(active["activities"][5]["id"], "agent-1");
@@ -535,8 +603,8 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     assert_eq!(
         completed["subagents"],
         json!([
-            {"id":"agent-2","task":"Inspect files","status":"interrupted"},
-            {"id":"agent-1","task":"Review changes","status":"completed","result":"Checks passed","step":step}
+            {"id":"agent-2","task":"Inspect files","status":"interrupted","position":second},
+            {"id":"agent-1","task":"Review changes","status":"completed","result":"Checks passed","step":step,"position":first}
         ])
     );
     assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));

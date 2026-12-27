@@ -29,6 +29,7 @@ impl Runtime {
         turn.settle_subagents();
         turn.error = error;
         turn.text.clear();
+        turn.text_start = None;
         turn.thinking.clear();
         turn.permissions.clear();
         turn.question = None;
@@ -99,9 +100,13 @@ impl Runtime {
                         terminal = Some((TurnStatus::Failed, Some("output_limit".into())));
                     } else {
                         answer.push_str(&delta);
+                        turn.history.advance(&delta);
                         turn.text.push_str(&delta);
                         if turn.text.len() > 16 * 1024 {
-                            turn.text = tail(&turn.text, 16 * 1024).to_owned();
+                            let start = turn.text.ceil_char_boundary(turn.text.len() - 16 * 1024);
+                            *turn.text_start.get_or_insert(0) +=
+                                turn.text[..start].encode_utf16().count();
+                            turn.text.drain(..start);
                         }
                     }
                 }
@@ -119,8 +124,10 @@ impl Runtime {
                     }
                 }
                 Event::Tool { id, name, status } => {
+                    let id = id.chars().take(128).collect::<String>();
                     let tool = Tool {
-                        id: id.chars().take(128).collect(),
+                        position: Some(turn.history.position(Some(&id))),
+                        id,
                         name: name.chars().take(128).collect(),
                         status: status.chars().take(48).collect(),
                     };

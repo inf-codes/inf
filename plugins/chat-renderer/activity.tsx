@@ -1,6 +1,11 @@
 import { registerTranslations, useTranslation } from "@inf.codes/i18n";
 import { isObject, type Json } from "@inf.codes/plugin-sdk";
-import type { Turn } from "@inf.codes/plugin-sdk/chat";
+import {
+  readTurnPosition,
+  type Subagent,
+  type Turn,
+  type TurnPosition,
+} from "@inf.codes/plugin-sdk/chat";
 import type { AgentCodeLanguage } from "@inf.codes/ui/agents/agent-code";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
@@ -12,8 +17,9 @@ import {
   ToolResultOutput,
   type ToolResultStatus,
 } from "@inf.codes/ui/agents/tool-result";
+import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { ChevronDown, Globe2, Terminal } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { GeneratedImage, ImageCard } from "./image-generation";
 import {
   type Generation,
@@ -23,6 +29,8 @@ import {
 } from "./images";
 import en from "./locales/activity.en.json";
 import ru from "./locales/activity.ru.json";
+import { AgentLaunch } from "./subagents";
+import { interleave, type ReplyText } from "./timeline";
 
 const namespace = "provider-activity";
 registerTranslations(namespace, { en, ru });
@@ -182,6 +190,7 @@ function toolStatus(value: Json | undefined): ToolResultStatus | undefined {
 interface Tool {
   kind: "tool";
   key: string;
+  position?: TurnPosition;
   command?: string;
   title?: string;
   output: string;
@@ -190,6 +199,7 @@ interface Tool {
 interface ImageBlock {
   kind: "imageGeneration";
   key: string;
+  position?: TurnPosition;
   value: Generation;
 }
 type Block =
@@ -208,8 +218,22 @@ type Block =
       value: NonNullable<ReturnType<typeof inlineRaster>>;
     };
 
-export function projectActivities(activities: Json[] | undefined) {
-  const blocks: Block[] = [];
+type Marker =
+  | { kind: "plan"; key: string }
+  | { kind: "progress"; key: string }
+  | { kind: "subagent"; key: string; agent: Subagent; index: number };
+type Entry = (
+  | Block
+  | { kind: "trace"; key: string; tool: Turn["tools"][number] }
+  | Marker
+) & { position?: TurnPosition };
+
+export function projectActivities(
+  activities: Json[] | undefined,
+  traces: Turn["tools"] = [],
+  agents: Subagent[] = [],
+) {
+  const blocks: Entry[] = [];
   const tools = new Map<string, Tool>();
   const images = new Map<string, ImageBlock>();
   let steps: {
@@ -219,12 +243,15 @@ export function projectActivities(activities: Json[] | undefined) {
   }[] = [];
   let plan = "";
   let progress = "";
+  let planPosition: TurnPosition | undefined;
+  let progressPosition: TurnPosition | undefined;
 
   for (const row of activities ?? []) {
     if (!isObject(row)) continue;
     const body = text(row.text);
     const id = text(row.id, 128);
     const key = JSON.stringify([row.kind, id, blocks.length]);
+    const position = readTurnPosition(row.position);
     switch (row.kind) {
       case "command":
       case "output":
@@ -234,7 +261,7 @@ export function projectActivities(activities: Json[] | undefined) {
         const group = id ? JSON.stringify(["tool", id]) : "";
         let tool = group ? tools.get(group) : undefined;
         if (!tool) {
-          tool = { kind: "tool", key: group || key, output: "" };
+          tool = { kind: "tool", key: group || key, output: "", position };
           blocks.push(tool);
           if (group) tools.set(group, tool);
         }
@@ -264,7 +291,10 @@ export function projectActivities(activities: Json[] | undefined) {
         break;
       }
       case "status":
-        if (body.trim()) progress = body.trim();
+        if (body.trim()) {
+          progress = body.trim();
+          progressPosition = position;
+        }
         break;
       case "plan": {
         const items = Array.isArray(row.steps)
@@ -284,6 +314,7 @@ export function projectActivities(activities: Json[] | undefined) {
           : [];
         if (items.length) steps = items;
         if (body.trim()) plan = body;
+        if (items.length || body.trim()) planPosition = position;
         break;
       }
       case "code":
@@ -299,7 +330,7 @@ export function projectActivities(activities: Json[] | undefined) {
           languages.get(text(row.language, 32).toLowerCase()) ??
           languages.get(file?.split(".").at(-1)?.toLowerCase() ?? "") ??
           "text";
-        blocks.push({ kind: row.kind, key, body, file, language });
+        blocks.push({ kind: row.kind, key, body, file, language, position });
         break;
       }
       case "imageGeneration": {
@@ -312,6 +343,7 @@ export function projectActivities(activities: Json[] | undefined) {
             kind: "imageGeneration",
             key: value.id,
             value,
+            position,
           };
           images.set(value.id, block);
           blocks.push(block);
@@ -320,10 +352,37 @@ export function projectActivities(activities: Json[] | undefined) {
       }
       case "image": {
         const value = inlineRaster(row.image);
-        if (value) blocks.push({ kind: "image", key, value });
+        if (value) blocks.push({ kind: "image", key, value, position });
         break;
       }
     }
+  }
+  if (steps.length || plan)
+    blocks.unshift({ kind: "plan", key: "plan", position: planPosition });
+  if (progress)
+    blocks.push({
+      kind: "progress",
+      key: "progress",
+      position: progressPosition,
+    });
+  for (const tool of traces) {
+    if (tool.position)
+      blocks.push({
+        kind: "trace",
+        key: `trace-${tool.id}`,
+        position: tool.position,
+        tool,
+      });
+  }
+  for (const [index, agent] of agents.entries()) {
+    if (agent.position)
+      blocks.push({
+        kind: "subagent",
+        key: `agent-${agent.id}`,
+        position: agent.position,
+        agent,
+        index,
+      });
   }
   return { blocks, steps, plan, progress };
 }
@@ -359,14 +418,25 @@ interface CommandRun {
   commands: Tool[];
 }
 
-export function groupCommands(blocks: Block[]) {
-  const groups: (Block | CommandRun)[] = [];
+interface TraceRun {
+  kind: "traces";
+  key: string;
+  tools: Turn["tools"];
+}
+
+export function groupCommands(blocks: (Entry | ReplyText)[]) {
+  const groups: (Block | ReplyText | CommandRun | TraceRun | Marker)[] = [];
   for (const block of blocks) {
+    const previous = groups.at(-1);
+    if (block.kind === "trace") {
+      if (previous?.kind === "traces") previous.tools.push(block.tool);
+      else groups.push({ kind: "traces", key: block.key, tools: [block.tool] });
+      continue;
+    }
     if (block.kind !== "tool" || !block.command) {
       groups.push(block);
       continue;
     }
-    const previous = groups.at(-1);
     if (previous?.kind === "commands") previous.commands.push(block);
     else groups.push({ kind: "commands", key: block.key, commands: [block] });
   }
@@ -491,29 +561,43 @@ function ActivityBlock({
 
 export function TurnActivity({
   activities,
+  agents,
+  turnId,
+  answer = "",
+  textStart,
+  streaming = false,
+  traces,
+  renderTraces,
   busy,
   imageSource,
   showSources = false,
 }: {
   activities: Json[] | undefined;
+  agents?: Subagent[];
+  turnId?: string;
+  answer?: string;
+  textStart?: number;
+  streaming?: boolean;
+  traces?: Turn["tools"];
+  renderTraces?: (tools: Turn["tools"]) => ReactNode;
   busy: boolean;
   imageSource?: ImageSource;
   showSources?: boolean;
 }) {
   const { t } = useTranslation(namespace);
   const { blocks, steps, plan, progress } = useMemo(
-    () => projectActivities(activities),
-    [activities],
+    () => projectActivities(activities, traces, agents),
+    [activities, traces, agents],
   );
   const sources = useMemo(
     () => (showSources ? citationSources(activities) : []),
     [activities, showSources],
   );
-  if (!blocks.length && !steps.length && !plan && !progress && !sources.length)
-    return null;
+  if (!blocks.length && !answer && !sources.length) return null;
+  const rows = groupCommands(interleave(blocks, answer, textStart));
 
-  return (
-    <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+  const planBlock = (
+    <Fragment key="plan">
       {steps.length > 0 && (
         <TodoList
           title={t("plan")}
@@ -535,37 +619,76 @@ export function TurnActivity({
           {plan}
         </p>
       )}
-      {groupCommands(blocks).map((block) =>
-        block.kind === "commands" ? (
-          <Commands key={block.key} commands={block.commands} busy={busy} />
-        ) : block.kind === "imageGeneration" ? (
-          <GeneratedImage
-            key={block.key}
-            image={block.value}
-            source={imageSource}
-          />
-        ) : (
-          <ActivityBlock key={block.key} block={block} busy={busy} />
-        ),
+    </Fragment>
+  );
+  const progressBlock = (
+    <div
+      key="progress"
+      className="@container flex min-w-0 flex-wrap items-center justify-between gap-3"
+    >
+      {busy ? (
+        <AgentProgress
+          key={progress}
+          label={progress}
+          className="max-w-full gap-2 text-[13px] [&>span:nth-child(2)]:min-w-0"
+        />
+      ) : (
+        <p
+          dir="auto"
+          className="text-xs whitespace-pre-wrap text-muted-foreground"
+        >
+          {progress}
+        </p>
       )}
-      {progress && (
-        <div className="@container flex min-w-0 flex-wrap items-center justify-between gap-3">
-          {busy ? (
-            <AgentProgress
-              key={progress}
-              label={progress}
-              className="max-w-full gap-2 text-[13px] [&>span:nth-child(2)]:min-w-0"
-            />
-          ) : (
-            <p
-              dir="auto"
-              className="text-xs whitespace-pre-wrap text-muted-foreground"
-            >
-              {progress}
-            </p>
-          )}
-        </div>
-      )}
+    </div>
+  );
+  return (
+    <div className="min-w-0 space-y-3 [overflow-wrap:anywhere]">
+      {rows.map((block, index) => {
+        switch (block.kind) {
+          case "text":
+            return (
+              <ChatResponse
+                key={block.key}
+                text={block.body}
+                streaming={streaming && index === rows.length - 1}
+              />
+            );
+          case "traces":
+            return (
+              <Fragment key={block.key}>{renderTraces?.(block.tools)}</Fragment>
+            );
+          case "plan":
+            return planBlock;
+          case "subagent":
+            return (
+              turnId && (
+                <AgentLaunch
+                  key={block.key}
+                  agent={block.agent}
+                  index={block.index}
+                  turnId={turnId}
+                />
+              )
+            );
+          case "progress":
+            return progressBlock;
+          case "commands":
+            return (
+              <Commands key={block.key} commands={block.commands} busy={busy} />
+            );
+          case "imageGeneration":
+            return (
+              <GeneratedImage
+                key={block.key}
+                image={block.value}
+                source={imageSource}
+              />
+            );
+          default:
+            return <ActivityBlock key={block.key} block={block} busy={busy} />;
+        }
+      })}
       {sources.length > 0 && (
         <Citations citations={sources} title={t("sources")} />
       )}

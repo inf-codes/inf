@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { isObject } from "./catalog";
 import type { Action, AppState, Dispatch, Json } from "./state";
 
 // In-process contract. A provider adapter normalizes its wire format once,
@@ -86,6 +87,7 @@ export type SubagentStep = {
 export type Subagent = {
   id: string;
   status: (typeof subagentStates)[number];
+  position?: TurnPosition;
   name?: string;
   task?: string;
   result?: string;
@@ -104,14 +106,40 @@ export type SubagentLog = {
   truncated: boolean;
 };
 
+/** Absolute UTF-16 offset in the answer and arrival order at that offset. */
+export type TurnPosition = { offset: number; order: number };
+
+export function readTurnPosition(
+  value: Json | undefined,
+): TurnPosition | undefined {
+  if (!isObject(value)) return;
+  const { offset, order } = value;
+  if (
+    typeof offset === "number" &&
+    Number.isSafeInteger(offset) &&
+    offset >= 0 &&
+    typeof order === "number" &&
+    Number.isSafeInteger(order) &&
+    order >= 0
+  )
+    return { offset, order };
+}
+
 export interface Turn {
   id: string;
   choice: Choice;
   status: (typeof statuses)[number];
   text: string;
+  /** Absolute UTF-16 offset of the first character in a trimmed live reply. */
+  textStart?: number;
   thinking: string;
   permissionMode?: PermissionMode;
-  tools: { id: string; name: string; status: string }[];
+  tools: {
+    id: string;
+    name: string;
+    status: string;
+    position?: TurnPosition;
+  }[];
   permissions: { id: string; tool: string; description: string }[];
   question?: Question;
   subagents?: Subagent[];

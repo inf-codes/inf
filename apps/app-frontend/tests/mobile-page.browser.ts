@@ -104,6 +104,215 @@ test("the packaged mobile composer can open commands, resize and send", async ()
   }
 }, 20000);
 
+test.each(["messages", "details"])(
+  "the reply keeps commands between messages with delayed %s and after reopening",
+  async (slow) => {
+    const html = (require("../dist-mobile/page.js") as string)
+      .replace(channelMarker, "timeline")
+      .replace(localeMarker, "ru");
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 1100, height: 760 },
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(4000);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("**/*", (route) =>
+        route.request().url() === appOrigin
+          ? route.fulfill({ contentType: "text/html", body: html })
+          : route.abort(),
+      );
+      await page.addInitScript((slow) => {
+        const now = Date.now();
+        const first = "Проверю рабочую папку 🔎";
+        const second = "Теперь запущу тесты.";
+        const liveText = `${first}${second}Все тесты прошли.`;
+        const text = `${liveText} Готово.`;
+        const a = { offset: first.length, order: 1 };
+        const b = { offset: first.length + second.length, order: 5 };
+        const agents = ["Альфа", "Бета", "Гамма"].map((name, i) => ({
+          id: `agent-${i + 1}`,
+          name,
+          task: `Проверка ${name}`,
+          position: { offset: first.length, order: i + 2 },
+          status: "running",
+        }));
+        const command = { kind: "command", status: "completed" };
+        const activities = [
+          { ...command, id: "a", text: "pwd", position: a },
+          { ...command, id: "b", text: "bun test", position: b },
+          { kind: "output", id: "a", text: "workspace", position: a },
+        ];
+        const turn = {
+          id: "t",
+          provider: "codex",
+          status: "completed",
+          subagents: agents.map((agent) => ({ ...agent, status: "completed" })),
+        };
+        const archived = sessionStorage.getItem("saved") === "yes";
+        let phase = archived ? 3 : 0;
+        function publish() {
+          const chats = [
+            {
+              id: "1",
+              title: "Проверка",
+              updatedAt: now,
+              messageCount: phase >= 2 ? 2 : 1,
+            },
+          ];
+          const live = {
+            ...turn,
+            status: "running",
+            text: phase ? liveText : first,
+            activities: phase ? activities : activities.slice(0, 1),
+            subagents: phase ? [...agents].reverse() : [],
+          };
+          const turns: Json = archived ? {} : { "1": phase >= 2 ? turn : live };
+          window.__infReceive?.({
+            type: "view",
+            view: {
+              local: null,
+              nodes: {
+                mac: {
+                  online: true,
+                  snapshot: {
+                    revision: phase + 1,
+                    plugins: { chats, providers: { items: [], turns } },
+                  },
+                },
+              },
+            },
+          });
+        }
+        window.addEventListener("advance", () => {
+          phase++;
+          if (phase === 2) sessionStorage.setItem("saved", "yes");
+          publish();
+        });
+        window.ReactNativeWebView = {
+          postMessage(raw) {
+            const message: PageMessage = JSON.parse(raw);
+            if (message.type === "ready") return publish();
+            if (message.type !== "dispatch") return;
+            const { id, action } = message;
+            const reply = (Ok: Json) => {
+              const finish = () =>
+                window.__infReceive?.({ type: "response", id, result: { Ok } });
+              if (phase === 2 && action.action === slow) {
+                window.addEventListener("release", finish, { once: true });
+                document.body.dataset.pending = "true";
+                return;
+              }
+              finish();
+              if (
+                phase === 2 &&
+                ["messages", "details"].includes(action.action)
+              )
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => {
+                    document.body.dataset.received = action.action;
+                  }),
+                );
+            };
+            if (action.action === "messages") {
+              const messages = [
+                {
+                  id: 1,
+                  createdAt: now,
+                  turnId: "t",
+                  text: "Проверь проект",
+                  role: "user",
+                },
+              ];
+              if (phase >= 2)
+                messages.push({
+                  id: 2,
+                  createdAt: now,
+                  turnId: "t",
+                  text,
+                  role: "assistant",
+                });
+              reply({ messages, hasMore: false });
+            } else if (action.action === "details") {
+              reply({ ...turn, activities });
+            } else reply(null);
+          },
+        };
+      }, slow);
+      await page.goto(appOrigin);
+      const open = () =>
+        page
+          .locator(".workspace-sidebar")
+          .getByText("Проверка", { exact: true })
+          .click();
+      const main = page.locator("main");
+      const advance = (name = "advance") =>
+        page.evaluate((event) => window.dispatchEvent(new Event(event)), name);
+      const ordered = async (saved: boolean) => {
+        const rows = [
+          main.getByText("Проверю рабочую папку 🔎", { exact: true }),
+          main.getByRole("button", { name: /pwd/ }),
+          ...["Альфа", "Бета", "Гамма"].map((name) =>
+            main.getByRole("button", {
+              name: new RegExp(`Запущен подагент.*${name}`),
+            }),
+          ),
+          main.getByText("Теперь запущу тесты.", { exact: true }),
+          main.getByRole("button", { name: /bun test/ }),
+          main.getByText(
+            saved ? "Все тесты прошли. Готово." : "Все тесты прошли.",
+            { exact: true },
+          ),
+        ];
+        const top = await Promise.all(
+          rows.map(async (row) => {
+            await row.waitFor();
+            return (await row.boundingBox())?.y;
+          }),
+        );
+        for (let i = 1; i < top.length; i++)
+          expect(top[i]).toBeGreaterThan(top[i - 1] ?? Infinity);
+      };
+      await open();
+      const first = main.getByRole("button", { name: /pwd/ });
+      await first.click();
+      await advance();
+      await main.getByText("workspace", { exact: true }).waitFor();
+      await first.click();
+      await ordered(false);
+      await advance();
+      await page
+        .locator("body[data-pending][data-received]")
+        .waitFor({ state: "attached" });
+      await main.getByRole("button", { name: "Скопировать ответ" }).waitFor();
+      await ordered(slow === "details");
+      await advance("release");
+      await ordered(true);
+      await page.reload();
+      await open();
+      await page.setViewportSize({ width: 360, height: 740 });
+      await ordered(true);
+      expect(
+        await main.getByRole("button", { name: "Скопировать ответ" }).count(),
+      ).toBe(1);
+      const launches = main.getByRole("button", { name: /Запущен подагент/ });
+      expect(await launches.count()).toBe(3);
+      expect(await launches.nth(1).innerText()).toContain("Готово");
+      await launches.nth(1).click();
+      await main.getByText("Проверка Бета", { exact: true }).waitFor();
+      expect(
+        await main.getByText("Проверка Альфа", { exact: true }).count(),
+      ).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  25000,
+);
+
 test("nested subagents fold in place and show only the selected journal without losing a draft", async () => {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "agents")

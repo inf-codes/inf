@@ -1,15 +1,23 @@
 import { type Dispatch, useChatService } from "@inf.codes/plugin-sdk";
-import type { TurnDetails } from "@inf.codes/plugin-sdk/chat";
-import { useEffect, useRef, useState } from "react";
+import {
+  active,
+  type Turn,
+  type TurnDetails,
+} from "@inf.codes/plugin-sdk/chat";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+
 export function useTurnDetails(
   dispatch: Dispatch,
   nodeId: string,
   id: string | undefined,
   turnId: string | undefined,
   online: boolean,
-  immediate = false,
+  current?: Turn,
+  saved = false,
 ) {
   const service = useChatService();
+  const busy = active(current);
+  const immediate = !!current;
   const ref = useRef<HTMLDivElement>(null);
   const [record, setRecord] = useState<{
     dispatch: Dispatch;
@@ -19,13 +27,48 @@ export function useTurnDetails(
   }>();
   const key = JSON.stringify([nodeId, id, turnId]);
   const details =
+    !busy &&
     record?.dispatch === dispatch &&
     record.service === service &&
     record.key === key
       ? record.value
       : undefined;
+  // The terminal snapshot clears the live buffers. messages and details
+  // arrive independently, so keep the last displayed content until both
+  // halves are available. Never use an old permission or status.
+  const live = useRef<{
+    dispatch: Dispatch;
+    service: typeof service;
+    key: string;
+    value: Pick<
+      Turn,
+      "text" | "textStart" | "thinking" | "tools" | "activities" | "subagents"
+    >;
+  }>(null);
+  useLayoutEffect(() => {
+    if (busy && current) {
+      const { text, textStart, thinking, tools, activities, subagents } =
+        current;
+      live.current = {
+        dispatch,
+        service,
+        key,
+        value: { text, textStart, thinking, tools, activities, subagents },
+      };
+    } else if (details && (saved || !live.current?.value.text)) {
+      live.current = null;
+    }
+  }, [busy, current, details, dispatch, key, saved, service]);
+  const preview =
+    !busy &&
+    current?.error !== "storage_failed" &&
+    live.current?.dispatch === dispatch &&
+    live.current.service === service &&
+    live.current.key === key
+      ? live.current.value
+      : undefined;
   useEffect(() => {
-    if (!service || !id || !turnId || !online || details) return;
+    if (!service || !id || !turnId || !online || busy || details) return;
     let cancelled = false;
     const load = () => {
       if (cancelled) return;
@@ -50,6 +93,17 @@ export function useTurnDetails(
       cancelled = true;
       observer?.disconnect();
     };
-  }, [service, dispatch, nodeId, id, turnId, online, immediate, details, key]);
-  return { ref, details };
+  }, [
+    service,
+    dispatch,
+    nodeId,
+    id,
+    turnId,
+    online,
+    busy,
+    immediate,
+    details,
+    key,
+  ]);
+  return { ref, details, preview };
 }

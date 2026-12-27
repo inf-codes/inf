@@ -13,7 +13,6 @@ import {
   MessageHeader,
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
-import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { CircleStop } from "lucide-react";
 import { useContext, useMemo } from "react";
 import {
@@ -29,15 +28,19 @@ import { generation } from "./images";
 import { Interactions } from "./interactions";
 import { AgentPanel } from "./subagents";
 
-function Reasoning({ turn, working }: { turn: Turn; working: boolean }) {
+function Reasoning({
+  thinking,
+  tools,
+  working,
+}: {
+  thinking?: string;
+  tools: Turn["tools"];
+  working: boolean;
+}) {
   const { t } = useTranslation("chat-renderer");
-  const tools = useMemo(
-    () => unmatchedTools(turn.tools, turn.activities),
-    [turn.tools, turn.activities],
-  );
   const items = useMemo<AgentActivityItem[]>(
     () => [
-      ...(turn.thinking
+      ...(thinking
         ? [
             {
               type: "text" as const,
@@ -47,7 +50,7 @@ function Reasoning({ turn, working }: { turn: Turn; working: boolean }) {
                   dir="auto"
                   className="whitespace-pre-wrap [overflow-wrap:anywhere]"
                 >
-                  {turn.thinking}
+                  {thinking}
                 </div>
               ),
             },
@@ -61,11 +64,11 @@ function Reasoning({ turn, working }: { turn: Turn; working: boolean }) {
         detail: t(`tool.${tool.status}`, { defaultValue: tool.status }),
       })),
     ],
-    [t, turn.thinking, tools],
+    [t, thinking, tools],
   );
   if (!items.length) return null;
   const summary = tools.length
-    ? t(turn.thinking ? "reasoningTools" : "tools", {
+    ? t(thinking ? "reasoningTools" : "tools", {
         total: tools.length,
       })
     : t("thinking");
@@ -76,7 +79,7 @@ function Reasoning({ turn, working }: { turn: Turn; working: boolean }) {
       summary={summary}
       maxHeight={220}
       renderWorkingStatus={() =>
-        turn.thinking && !tools.length ? (
+        thinking && !tools.length ? (
           <ReasoningText
             variant="swap"
             phrases={[t("thinkingNow"), t("preparing")]}
@@ -105,22 +108,28 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const current = turnId === latest?.id ? latest : undefined;
   const busy = active(current);
   const visible = saved || turnId !== lastReply;
-  const { ref, details } = useTurnDetails(
+  const { ref, details, preview } = useTurnDetails(
     dispatch,
     nodeId,
     id,
-    visible && !busy ? turnId : undefined,
+    visible ? turnId : undefined,
     online,
-    !!current,
+    current,
+    !!saved,
   );
   const turn = details ?? current;
+  const content = details ?? preview ?? current;
+  const traces = useMemo(
+    () => unmatchedTools(content?.tools ?? [], content?.activities),
+    [content?.tools, content?.activities],
+  );
   const sources = useMemo(
-    () => citationSources(turn?.activities),
-    [turn?.activities],
+    () => citationSources(content?.activities),
+    [content?.activities],
   );
 
   if (!id || !turnId || !visible) return null;
-  const text = saved?.text ?? current?.text ?? "";
+  const text = saved?.text ?? preview?.text ?? current?.text ?? "";
   const provider = service
     ?.agents(state, nodeId)
     .find((item) => item.id === turn?.choice.provider);
@@ -184,7 +193,13 @@ export function Timeline({ state, dispatch }: PluginContext) {
           )}
         </MessageHeader>
         <div ref={ref} className="w-full min-w-0 space-y-3 text-[13px]">
-          {turn && <Reasoning turn={turn} working={working && !text} />}
+          {content && (
+            <Reasoning
+              thinking={content.thinking}
+              tools={traces.filter((tool) => !tool.position)}
+              working={working && !text}
+            />
+          )}
           {details?.steers.map((message, index) => (
             <p
               key={`${turnId}-steer-${index}-${message.slice(0, 8)}`}
@@ -197,52 +212,70 @@ export function Timeline({ state, dispatch }: PluginContext) {
               {message}
             </p>
           ))}
-          {!current && details?.subagents?.length ? (
+          {!current && details?.subagents?.some((agent) => !agent.position) ? (
             <AgentPanel
-              agents={details.subagents}
+              agents={details.subagents.filter((agent) => !agent.position)}
               online={online}
               turnId={turnId}
             />
           ) : null}
-          {turn && (
-            <TurnActivity
-              activities={turn.activities}
-              busy={working}
-              imageSource={
-                service &&
-                turn && {
-                  action: service.action,
-                  dispatch,
-                  nodeId,
-                  chatId: id,
-                  turnId,
-                  online,
-                  status: turn.status,
-                }
-              }
-              showSources={!text}
-            />
-          )}
           {details?.truncated && (
             <p className="text-xs text-muted-foreground">
               {t("partialHistory")}
             </p>
           )}
-          {text && (
+          {(content || text) && (
             <StreamingResponse
               status={busy ? "streaming" : error ? "error" : "complete"}
               copyText={text}
               sources={sources}
               announce={false}
+              showActions={!!text}
               trailingActions={footer}
             >
-              <ChatResponse text={text} streaming={busy} />
+              <TurnActivity
+                activities={content?.activities}
+                agents={turn?.subagents ?? preview?.subagents}
+                turnId={turnId}
+                answer={text}
+                textStart={saved ? 0 : (preview ?? current)?.textStart}
+                streaming={busy}
+                traces={traces}
+                renderTraces={(tools) => (
+                  <Reasoning
+                    tools={tools}
+                    working={
+                      working &&
+                      tools.some((tool) =>
+                        ["running", "pending", "in_progress"].includes(
+                          tool.status,
+                        ),
+                      )
+                    }
+                  />
+                )}
+                busy={working}
+                imageSource={
+                  service &&
+                  turn && {
+                    action: service.action,
+                    dispatch,
+                    nodeId,
+                    chatId: id,
+                    turnId,
+                    online,
+                    status: turn.status,
+                  }
+                }
+                showSources={!text}
+              />
             </StreamingResponse>
           )}
           {working &&
             !text &&
             !turn?.thinking &&
             !turn?.tools.length &&
+            !turn?.subagents?.some((agent) => agent.position) &&
             !turn?.activities?.some(generation) && (
               <ThinkingShimmer>
                 {t(current?.forkOf ? "forking" : "status.running")}

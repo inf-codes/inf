@@ -111,6 +111,8 @@ struct Tool {
     id: String,
     name: String,
     status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    position: Option<history::Position>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -142,6 +144,8 @@ struct Turn {
     fork_of: Option<String>,
     status: TurnStatus,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text_start: Option<usize>,
     thinking: String,
     tools: Vec<Tool>,
     #[serde(default)]
@@ -212,6 +216,7 @@ impl Request {
             fork_of: None,
             status: TurnStatus::Running,
             text: String::new(),
+            text_start: None,
             thinking: String::new(),
             tools: Vec::new(),
             activities: Vec::new(),

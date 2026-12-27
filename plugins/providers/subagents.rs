@@ -12,6 +12,8 @@ pub(super) const SETTLED_BYTES: usize = 64 * 1024;
 pub(super) struct Subagent {
     id: String,
     status: TurnStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    position: Option<super::history::Position>,
     #[serde(skip_serializing_if = "Option::is_none")]
     name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,7 +63,9 @@ impl TurnStatus {
 }
 
 impl Turn {
-    pub(super) fn merge_subagent(&mut self, data: Value) -> Option<Value> {
+    pub(super) fn merge_subagent(&mut self, mut data: Value) -> Option<Value> {
+        // Only the owning turn knows how much text preceded this launch.
+        data.as_object_mut()?.remove("position");
         let mut next: Subagent = serde_json::from_value(data).ok()?;
         if next.id.is_empty()
             || next.id.len() > 128
@@ -107,10 +111,14 @@ impl Turn {
                 return None;
             }
             let old = self.subagents.remove(index);
+            next.position = old.position;
             next.name = next.name.or(old.name);
             next.task = next.task.or(old.task);
             next.result = next.result.or(old.result);
             next.step = old.step;
+        } else {
+            next.position = Some(self.history.position(None));
+            event["position"] = json!(next.position);
         }
 
         // Most recently updated first within each group. A burst of completed
@@ -201,7 +209,9 @@ mod tests {
     #[test]
     fn sparse_updates_and_evicted_activities_keep_a_single_child_summary() {
         let mut turn = turn();
-        turn.activity(json!({"kind":"subagent","id":"a","name":"Worker","task":"Check","status":"running","session":"secret"}));
+        turn.history.advance("🔎");
+        turn.activity(json!({"kind":"subagent","id":"a","name":"Worker","task":"Check","status":"running","session":"secret","position":{"offset":999,"order":99}}));
+        turn.history.advance("more");
         turn.activity(json!({"kind":"subagent","id":"b","status":"running"}));
         turn.activity(json!({"kind":"subagent","id":"a","status":"waiting"}));
         assert_eq!(json!(turn)["subagents"][0]["id"], "a");
@@ -222,8 +232,8 @@ mod tests {
         assert_eq!(
             snapshot["subagents"],
             json!([
-                {"id":"b","status":"running"},
-                {"id":"a","status":"completed","name":"Worker","task":"Check","result":"Ready"}
+                {"id":"b","status":"running","position":{"offset":6,"order":2}},
+                {"id":"a","status":"completed","name":"Worker","task":"Check","result":"Ready","position":{"offset":2,"order":1}}
             ])
         );
         assert!(!snapshot.to_string().contains("secret"));
@@ -265,7 +275,7 @@ mod tests {
         assert_eq!(json!(turn)["subagents"][1]["step"]["status"], "completed");
         turn.status = TurnStatus::Completed;
         turn.settle_subagents();
-        let mut remaining = 120;
+        let mut remaining = 190;
         let snapshot = turn.snapshot(&mut remaining);
         assert_eq!(snapshot["subagents"][1]["result"], "OK");
         assert!(snapshot["subagents"][1].get("step").is_none());

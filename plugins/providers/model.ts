@@ -5,6 +5,7 @@ import {
   type PermissionMode,
   permissionModes,
   type Question,
+  readTurnPosition,
   type SessionOption,
   type SessionOptions,
   type Subagent,
@@ -78,6 +79,7 @@ export function readSubagents(input: Json | undefined) {
     agents.set(agent.id, {
       id: agent.id,
       status,
+      position: readTurnPosition(agent.position),
       name: agentLabel(agent.name, 160),
       task: agentLabel(agent.task, 512),
       result: agentLabel(agent.result, 1024),
@@ -367,6 +369,7 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
     permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,
     text: typeof raw.text === "string" ? raw.text : "",
+    textStart: tokenCount(raw.textStart) ? raw.textStart : undefined,
     thinking: typeof raw.thinking === "string" ? raw.thinking : "",
     question: readQuestion(raw.question),
     subagents: readSubagents(raw.subagents),
@@ -387,7 +390,14 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
           typeof tool.id === "string" &&
           typeof tool.name === "string" &&
           typeof tool.status === "string"
-            ? [{ id: tool.id, name: tool.name, status: tool.status }]
+            ? [
+                {
+                  id: tool.id,
+                  name: tool.name,
+                  status: tool.status,
+                  position: readTurnPosition(tool.position),
+                },
+              ]
             : [],
         )
       : [],

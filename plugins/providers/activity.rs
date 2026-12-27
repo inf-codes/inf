@@ -119,7 +119,15 @@ impl Turn {
         self.record_activity(activity);
     }
 
-    pub(super) fn record_activity(&mut self, activity: Value) {
+    pub(super) fn record_activity(&mut self, mut activity: Value) {
+        let kind = activity["kind"].as_str().unwrap_or_default();
+        if !matches!(kind, "context" | "citation" | "subagent") {
+            let id = match kind {
+                "status" | "plan" => None,
+                _ => activity["id"].as_str(),
+            };
+            activity["position"] = json!(self.history.position(id));
+        }
         self.activity_revision = self.activity_revision.saturating_add(1);
         self.history
             .record(json!({"type":"activity","activity":activity}));

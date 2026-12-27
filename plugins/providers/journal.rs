@@ -527,8 +527,8 @@ mod tests {
         assert_eq!(
             current["subagents"],
             json!([
-                {"id":"first","status":"interrupted","task":"Inspect"},
-                {"id":"second","status":"completed","result":"Ready"}
+                {"id":"first","status":"interrupted","task":"Inspect","position":{"offset":0,"order":1}},
+                {"id":"second","status":"completed","result":"Ready","position":{"offset":0,"order":2}}
             ])
         );
         assert_eq!(current["model"], "demo");
@@ -591,6 +591,7 @@ mod tests {
         begin(&store, &host, &request, &first).unwrap();
         // Fill the portion of the journal available to ordinary events.
         first.history.thinking(&"x".repeat(192 * 1024 - 48));
+        first.history.advance("ans");
         first.activity(json!({"kind":"subagent","id":"worker","task":"Review","status":"running"}));
         first.activity(
             json!({"kind":"subagent","id":"worker","status":"completed","result":"Done"}),
@@ -600,8 +601,10 @@ mod tests {
         finish(&store, &host, &request.id, &first, "answer".into()).unwrap();
         drop(host);
 
-        let expected =
-            json!([{"id":"worker","status":"completed","task":"Review","result":"Done"}]);
+        let expected = json!([{
+            "id":"worker","status":"completed","task":"Review","result":"Done",
+            "position":{"offset":3,"order":1}
+        }]);
         let host = open(&store);
         assert_eq!(
             host.snapshot().plugins["providers"]["turns"][&request.id]["subagents"],

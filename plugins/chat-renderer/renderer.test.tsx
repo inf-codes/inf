@@ -11,7 +11,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ChatContextMeter, ContextUsage } from "../chat-composer/context-meter";
 import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
-import { blankDraft, ComposerContext, SurfaceContext } from "../chats/model";
+import {
+  blankDraft,
+  ComposerContext,
+  SavedReply,
+  SurfaceContext,
+} from "../chats/model";
+import { parseDetails } from "../providers/details";
+import { readTurnValue } from "../providers/model";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { Subagents } from "./subagents";
@@ -40,7 +47,7 @@ const turn: Turn = {
   context: { used: 800, limit: 10_000 },
 };
 
-function render(current: Turn | undefined) {
+function render(current: Turn | undefined, savedText?: string) {
   const state = mergeState({ local: "mac", nodes: {} });
   const dispatch = mock(
     async (_node: string, _action: Action): Promise<Json> => null,
@@ -79,7 +86,21 @@ function render(current: Turn | undefined) {
             onSend() {},
           }}
         >
-          <Timeline state={state} dispatch={dispatch} />
+          <SavedReply
+            value={
+              savedText !== undefined && current
+                ? {
+                    id: 2,
+                    turnId: current.id,
+                    role: "assistant",
+                    text: savedText,
+                    createdAt: 1,
+                  }
+                : undefined
+            }
+          >
+            <Timeline state={state} dispatch={dispatch} />
+          </SavedReply>
           <Subagents state={state} dispatch={dispatch} />
           <ChatContextMeter state={state} dispatch={dispatch} />
         </SurfaceContext>
@@ -92,6 +113,109 @@ function render(current: Turn | undefined) {
   expect(dispatch).not.toHaveBeenCalled();
   return html;
 }
+
+test("live and saved replies keep calls between Markdown fragments despite late results", () => {
+  const first = "Сначала **ищу** 🔎";
+  const second = "Потом проверю";
+  const answer = `${first}${second}Готово`;
+  const a = { offset: first.length, order: 1 };
+  const b = { offset: first.length + second.length, order: 3 };
+  const command = { kind: "command", text: "pwd", status: "completed" };
+  const raw = {
+    provider: "example",
+    id: "turn",
+    tools: [
+      { id: "a", name: "Shell", status: "completed", position: a },
+      { id: "b", name: "Shell", status: "completed", position: b },
+    ],
+    activities: [
+      { ...command, id: "a", position: a },
+      { ...command, id: "b", position: b },
+      { kind: "output", id: "b", text: "last", position: b },
+      { kind: "output", id: "a", text: "first", position: a },
+    ],
+  };
+  const live = readTurnValue({ ...raw, text: answer, status: "running" });
+  const saved = parseDetails({ ...raw, text: "", status: "completed" }, "turn");
+  for (const html of [render(live), render(saved, answer)]) {
+    // The animation renders a second, hidden copy of each label. Count the
+    // disclosure buttons rather than the number of copies of their text.
+    expect(
+      html.match(
+        /<strong>ищу<\/strong>|🔎|aria-expanded="false"|Потом проверю|Готово/gu,
+      ),
+    ).toEqual([
+      "<strong>ищу</strong>",
+      "🔎",
+      'aria-expanded="false"',
+      second,
+      'aria-expanded="false"',
+      "Готово",
+    ]);
+    expect(html).not.toContain("Shell");
+    expect(
+      html
+        .match(/<button\b[^>]*>[\s\S]*?<\/button>/g)
+        ?.filter((row) => row.includes(">pwd<")),
+    ).toHaveLength(2);
+  }
+});
+
+test("standalone tools use the first invocation order alongside detailed results", () => {
+  const data = readTurnValue({
+    provider: "example",
+    id: "turn",
+    status: "running",
+    text: "ТекстДальше",
+    textStart: 50,
+    tools: [
+      {
+        id: "a",
+        name: "Read",
+        status: "running",
+        position: { offset: 55, order: 1 },
+      },
+      {
+        id: "b",
+        name: "Shell",
+        status: "completed",
+        position: { offset: 55, order: 2 },
+      },
+    ],
+    activities: [
+      {
+        kind: "command",
+        id: "c",
+        text: "prior",
+        position: { offset: 12, order: 0 },
+      },
+      {
+        kind: "command",
+        id: "b",
+        text: "check",
+        position: { offset: 55, order: 2 },
+      },
+      {
+        kind: "result",
+        id: "d",
+        text: "details",
+        title: "Late",
+        position: { offset: 55, order: 3 },
+      },
+    ],
+  });
+  const html = render(data);
+  const positions = [
+    ">prior<",
+    "Текст",
+    ">Read<",
+    ">check<",
+    ">Late<",
+    "Дальше",
+  ].map((item) => html.indexOf(item));
+  expect(positions).not.toContain(-1);
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+});
 
 test("a third-party chat service can supply the renderer without a provider UI", () => {
   const html = render(turn);
