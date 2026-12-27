@@ -132,6 +132,7 @@ export async function submitDraft(
   projectId?: string,
 ): Promise<Draft> {
   if (
+    selected?.subagent ||
     (delivery && delivery.mode !== "send") ||
     !canSend(draft, !!target) ||
     (selected && target !== selected.nodeId)

@@ -15,7 +15,12 @@ import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
 import { PermissionMenu } from "../chat-composer/permission-menu";
 import renderer from "../chat-renderer";
-import { NavigationContext, type Selection } from "../workbench/context";
+import {
+  initialHistory,
+  NavigationContext,
+  navigate,
+  type Selection,
+} from "../workbench/context";
 import editor from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -38,6 +43,44 @@ const draft: Draft = {
   status: "idle",
 };
 const conversation = { nodeId: "mac", id: "1" };
+
+test("children are read-only navigation entries and share only the parent's draft", async () => {
+  const dispatch = mock(async () => null);
+  const child = {
+    ...conversation,
+    subagent: { turnId: "turn", id: "agent-1" },
+  };
+  expect(draftKey(child)).toBe(draftKey(conversation));
+  expect(await submitDraft(dispatch, "mac", child, draft, () => {})).toBe(
+    draft,
+  );
+  expect(dispatch).not.toHaveBeenCalled();
+
+  const other = { ...child, nodeId: "server" };
+  const sibling = { ...child, subagent: { ...child.subagent, id: "agent-2" } };
+  const later = {
+    ...sibling,
+    subagent: { ...sibling.subagent, turnId: "later" },
+  };
+  const history = [other, conversation, child, sibling, later].reduce(
+    (history, entry) => navigate(history, entry),
+    initialHistory,
+  );
+  expect(history.items).toEqual([
+    null,
+    other,
+    conversation,
+    child,
+    sibling,
+    later,
+  ]);
+  expect(navigate(history, later)).toBe(history);
+  expect(navigate(history, -1).cursor).toBe(4);
+  expect(navigate(history, { forget: [conversation] })).toEqual({
+    items: [null, other, null],
+    cursor: 2,
+  });
+});
 
 test("first send creates on the chosen host, records the identity, then sends unmodified text", async () => {
   const calls: string[] = [];

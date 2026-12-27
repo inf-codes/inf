@@ -1,5 +1,6 @@
 {
   "newChat": "New chat",
+  "parentChat": "Back to chat",
   "rename": "Rename chat",
   "renameOn": "The name will change on {{node}}.",
   "chatTitle": "Name",

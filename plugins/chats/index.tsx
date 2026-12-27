@@ -14,7 +14,7 @@ import {
 } from "@inf.codes/ui/components/dialog";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { PencilLine, Plus } from "lucide-react";
+import { CornerLeftUp, PencilLine, Plus } from "lucide-react";
 import {
   useCallback,
   useId,
@@ -147,6 +147,21 @@ function Toolbar(context: PluginContext) {
   const [editing, setEditing] = useState<string>();
   const chat = activeChat(chats(context), selected);
   const title = chat?.item.title ?? t(selected ? "loading" : "newChat");
+  if (selected?.subagent) {
+    return (
+      <Button
+        variant="ghost"
+        className="h-10 min-w-0 shrink justify-start gap-2 px-2 text-[13px] md:h-8"
+        onClick={() => select({ nodeId: selected.nodeId, id: selected.id })}
+      >
+        <CornerLeftUp className="size-3.5" aria-hidden="true" />
+        <span className="sr-only">{t("parentChat")} </span>
+        <span dir="auto" className="truncate">
+          {title}
+        </span>
+      </Button>
+    );
+  }
   return (
     <div
       className="flex min-w-0 flex-1 items-center gap-1"
@@ -291,7 +306,7 @@ function Editor({ state, dispatch }: PluginContext) {
   );
 
   async function send() {
-    if (recording || chat?.item.archived) return;
+    if (recording || chat?.item.archived || selected?.subagent) return;
     if (!canSend(draft, online) || (delivery && delivery.mode !== "send"))
       return;
     const pending: Draft = { ...draft, status: "sending" };
@@ -328,11 +343,12 @@ function Editor({ state, dispatch }: PluginContext) {
           selected || locked || recording
             ? undefined
             : (id) => setDestination({ nodeId, projectId: id }),
-        locked: locked || !!chat?.item.archived,
+        locked: locked || !!chat?.item.archived || !!selected?.subagent,
         insert,
         voiceBusy: setRecording,
         steer:
           selected &&
+          !selected.subagent &&
           !recording &&
           !draft.files?.length &&
           delivery?.mode === "busy" &&
@@ -364,10 +380,14 @@ function Editor({ state, dispatch }: PluginContext) {
         }}
       >
         <PluginSlot name="renderer" />
-        <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden">
-          <PluginSlot name="widgets" />
-        </div>
-        <PluginSlot name="composer" />
+        {!selected?.subagent && (
+          <>
+            <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden">
+              <PluginSlot name="widgets" />
+            </div>
+            <PluginSlot name="composer" />
+          </>
+        )}
       </SurfaceContext>
     </ComposerContext>
   );

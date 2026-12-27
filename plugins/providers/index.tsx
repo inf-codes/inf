@@ -1,7 +1,7 @@
 import type { Plugin } from "@inf.codes/plugin-sdk";
 import { Bot } from "lucide-react";
 import { ProviderController } from "./composer";
-import { fetchDetails } from "./details";
+import { fetchDetails, fetchSubagentLog } from "./details";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { readProviders, readTurn } from "./model";
@@ -16,6 +16,7 @@ export default {
     agents: (state, nodeId) => readProviders(state, nodeId).map(agentInfo),
     turn: readTurn,
     details: fetchDetails,
+    subagentLog: fetchSubagentLog,
     action: (action, payload) => ({ plugin: "providers", action, payload }),
   },
   settings: [

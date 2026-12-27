@@ -5,6 +5,7 @@ import {
   localeMarker,
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
+import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
 
 // Use the exact document Expo embeds. Serving dist-mobile/index.html would
@@ -97,6 +98,177 @@ test("the packaged mobile composer can open commands, resize and send", async ()
       target: "mac",
       payload: { id: "test", text: "Hello!" },
     });
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test("nested subagents fold in place and show only the selected journal without losing a draft", async () => {
+  const html = (require("../dist-mobile/page.js") as string)
+    .replace(channelMarker, "agents")
+    .replace(localeMarker, "en");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 720 },
+    });
+    page.setDefaultTimeout(4000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) =>
+      route.request().url() === appOrigin
+        ? route.fulfill({ contentType: "text/html", body: html })
+        : route.abort(),
+    );
+    await page.addInitScript(() => {
+      const now = Date.now();
+      let revision = 0;
+      const read = { id: 1, kind: "read", label: "view.ts", status: "running" };
+      const command = {
+        id: 2,
+        kind: "command",
+        label: "bun test",
+        status: "completed",
+      };
+      const child = {
+        id: "agent-1",
+        name: "Inspector",
+        status: "running",
+        task: "Check layout",
+      };
+      function turn(): Record<string, Json> {
+        return {
+          id: "turn",
+          status: revision > 2 ? "waiting" : "running",
+          provider: "codex",
+          activityRevision: revision,
+          subagents: [
+            { ...child, step: revision > 2 ? command : read },
+            {
+              id: "agent-2",
+              name: "Reviewer",
+              status: "completed",
+              result: "Looks good",
+            },
+          ],
+        };
+      }
+      function publish() {
+        const chats = [
+          { id: "1", title: "Sidebar", updatedAt: now, messageCount: 0 },
+        ];
+        const turns: Json = revision ? { "1": turn() } : {};
+        window.__infReceive?.({
+          type: "view",
+          view: {
+            local: null,
+            nodes: {
+              mac: {
+                online: true,
+                snapshot: {
+                  revision: revision + 1,
+                  plugins: { chats, providers: { items: [], turns } },
+                },
+              },
+            },
+          },
+        });
+      }
+      window.addEventListener("advance", () => {
+        revision++;
+        publish();
+      });
+      window.ReactNativeWebView = {
+        postMessage(raw) {
+          const request: PageMessage = JSON.parse(raw);
+          if (request.type === "ready") return publish();
+          if (request.type !== "dispatch") return;
+          const { id, action } = request;
+          if (action.action === "details") {
+            document.body.dataset.requested = "true";
+            const agent = {
+              kind: "subagent",
+              id: child.id,
+              status: "running",
+              at: now,
+            };
+            const activities: Json[] = [
+              agent,
+              { ...agent, step: read },
+              {
+                ...agent,
+                id: "agent-2",
+                step: { ...read, label: "sibling-file.ts" },
+              },
+            ];
+            if (revision > 2)
+              activities.push(
+                { ...agent, step: { ...read, status: "completed" } },
+                { ...agent, step: command },
+              );
+            window.__infReceive?.({
+              type: "response",
+              id,
+              result: { Ok: { ...turn(), activities } },
+            });
+          } else {
+            const Ok =
+              action.action === "messages"
+                ? { messages: [], hasMore: false }
+                : null;
+            window.__infReceive?.({ type: "response", id, result: { Ok } });
+          }
+        },
+      };
+    });
+    await page.goto(appOrigin);
+    const advance = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("advance")));
+    const side = page.locator(".workspace-sidebar");
+    const input = page.locator("[data-chat-composer] textarea");
+    await side.getByText("Sidebar", { exact: true }).click();
+    await input.fill("Keep me");
+    await advance();
+    const toggle = side.locator("button[aria-label*=subagents]");
+    await toggle.waitFor();
+    const bounds = await toggle.boundingBox();
+    await toggle.hover();
+    await page.mouse.down();
+    expect(await toggle.boundingBox()).toEqual(bounds);
+    await page.mouse.up();
+    await advance();
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(await toggle.boundingBox()).toEqual(bounds);
+    expect(await side.getByText("Inspector").isVisible()).toBe(false);
+    expect(await page.locator("body[data-requested]").count()).toBe(0);
+    await toggle.press("Enter");
+    await side.getByText("Inspector").click();
+    const main = page.locator("main");
+    await main.getByText("Started", { exact: true }).waitFor();
+    expect(await input.count()).toBe(0);
+    await advance();
+    await main.getByText(/bun test/).waitFor();
+    await main.locator("ol time").nth(2).waitFor();
+    expect(await main.getByText(/view\.ts/).count()).toBe(1);
+    expect(await main.getByText(/sibling-file/).count()).toBe(0);
+    await main.getByText("Respond in the main chat").click();
+    expect(await input.inputValue()).toBe("Keep me");
+
+    await toggle.click();
+    await page.setViewportSize({ width: 320, height: 660 });
+    await page.getByRole("button", { name: "Show sidebar" }).click();
+    const drawer = page.getByRole("dialog");
+    await drawer.getByRole("button", { name: /Show subagents/ }).click();
+    await drawer.getByText("Reviewer").click();
+    await main.getByText("Looks good").waitFor();
+    await drawer.waitFor({ state: "hidden" });
+    expect(await main.getByText(/view\.ts/).count()).toBe(0);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(320);
+    await page.getByRole("button", { name: /Back to chat/ }).click();
+    expect(await input.inputValue()).toBe("Keep me");
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

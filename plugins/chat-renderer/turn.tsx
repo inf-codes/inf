@@ -197,7 +197,11 @@ export function Timeline({ state, dispatch }: PluginContext) {
             </p>
           ))}
           {!current && details?.subagents?.length ? (
-            <AgentPanel agents={details.subagents} online={online} />
+            <AgentPanel
+              agents={details.subagents}
+              online={online}
+              turnId={turnId}
+            />
           ) : null}
           {turn && (
             <TurnActivity

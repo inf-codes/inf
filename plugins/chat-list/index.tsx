@@ -1,5 +1,10 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import {
+  type Plugin,
+  type PluginContext,
+  useChatService,
+} from "@inf.codes/plugin-sdk";
+import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { SelectField } from "@inf.codes/ui/components/select";
@@ -32,10 +37,17 @@ import {
   searchChats,
   unassigned,
 } from "./filters";
+import { SubagentRows } from "./subagents";
 
 export { chats, searchChats };
 
-type Navigation = Pick<WorkbenchNavigation, "selected" | "select" | "newChat">;
+type Navigation = Pick<
+  WorkbenchNavigation,
+  "selected" | "select" | "newChat"
+> & {
+  turnFor?: (row: ChatRow) => Turn | undefined;
+  dispatch?: PluginContext["dispatch"];
+};
 
 function Group({
   group,
@@ -43,6 +55,8 @@ function Group({
   names,
   selected,
   select,
+  turnFor,
+  dispatch,
 }: Navigation & {
   group: "today" | "earlier";
   rows: ChatRow[];
@@ -82,10 +96,14 @@ function Group({
         {rows.map((row) => {
           const { nodeId, item, key, online } = row;
           const project = names.get(projectKey(row));
-          const active = selected?.nodeId === nodeId && selected.id === item.id;
+          const turn = turnFor?.(row);
+          const active =
+            selected?.nodeId === nodeId &&
+            selected.id === item.id &&
+            !selected.subagent;
           const Device = online ? (project ? Folder : Monitor) : WifiOff;
           return (
-            <li key={key} className="min-w-0">
+            <li key={key} className="relative min-w-0">
               <ChatActions row={row}>
                 <Button
                   type="button"
@@ -127,13 +145,26 @@ function Group({
                   </span>
                   <span
                     dir="auto"
-                    className="truncate leading-5"
+                    className={cn(
+                      "truncate leading-5",
+                      !!turn?.subagents?.length && "mr-14",
+                    )}
                     title={item.title}
                   >
                     {item.title}
                   </span>
                 </Button>
               </ChatActions>
+              {!!turn?.subagents?.length && (
+                <SubagentRows
+                  key={turn.id}
+                  dispatch={dispatch}
+                  row={row}
+                  turn={turn}
+                  selected={selected}
+                  select={select}
+                />
+              )}
             </li>
           );
         })}
@@ -325,6 +356,7 @@ export function Sidebar({
 
 function ChatList({ state, dispatch }: PluginContext) {
   const { selected, select, newChat } = useWorkbench();
+  const service = useChatService();
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const projectRows = useMemo(
     () => projects({ state, dispatch }),
@@ -339,6 +371,8 @@ function ChatList({ state, dispatch }: PluginContext) {
       selected={selected}
       select={select}
       newChat={newChat}
+      dispatch={dispatch}
+      turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
     />
   );
 }

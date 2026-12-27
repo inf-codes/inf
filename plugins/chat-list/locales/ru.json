@@ -1,5 +1,7 @@
 {
   "chats": "Чаты",
+  "expandAgents": "Показать подагентов чата \"{{title}}\" ({{total}})",
+  "collapseAgents": "Свернуть подагентов чата \"{{title}}\" ({{total}})",
   "newChat": "Новый чат",
   "computer": "Фильтр по устройству",
   "allDevices": "Все устройства",

@@ -1,35 +1,27 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import { active, type Subagent } from "@inf.codes/plugin-sdk/chat";
-import {
-  Check,
-  ChevronDown,
-  CircleAlert,
-  CirclePause,
-  GitFork,
-  LoaderCircle,
-  Square,
-} from "lucide-react";
+import { Button } from "@inf.codes/ui/components/button";
+import { ChevronDown, ChevronRight, GitFork, LoaderCircle } from "lucide-react";
+import { useContext } from "react";
 import { useChatComposer } from "../chats/model";
+import { NavigationContext } from "../workbench/context";
+import { AgentMark, useAgentLabels } from "./agent-status";
 import { useTurnDetails } from "./details";
-
-const marks = {
-  running: LoaderCircle,
-  waiting: CirclePause,
-  completed: Check,
-  failed: CircleAlert,
-  cancelled: Square,
-  interrupted: CircleAlert,
-};
 
 export function AgentPanel({
   agents,
   online,
+  turnId,
 }: {
   agents: Subagent[];
   online: boolean;
+  turnId: string;
 }) {
   const { t } = useTranslation("chat-renderer");
+  const { nodeId, id } = useChatComposer();
+  const navigation = useContext(NavigationContext);
+  const labels = useAgentLabels();
   if (!agents.length) return null;
   const running = agents.filter((agent) => agent.status === "running").length;
   const completed = agents.filter(
@@ -74,36 +66,38 @@ export function AgentPanel({
       </summary>
       <ul className="divide-y divide-border/60 px-3 pb-1 motion-safe:animate-in motion-safe:fade-in-0">
         {agents.map((agent, index) => {
-          const progress =
-            agent.status === "running" || agent.status === "waiting";
-          const Icon = progress && !online ? CirclePause : marks[agent.status];
           return (
             <li
               key={agent.id}
               className="flex min-w-0 flex-col gap-1 py-2 [overflow-wrap:anywhere]"
             >
-              <div className="flex min-w-0 items-center gap-2">
-                <Icon
-                  aria-hidden="true"
-                  className={`size-3.5 shrink-0 ${agent.status === "running" && online ? "motion-safe:animate-spin" : ""}`}
-                />
+              <Button
+                type="button"
+                variant="ghost"
+                className="-mx-1.5 h-10 min-w-0 justify-start gap-2 px-1.5 text-xs font-normal md:pointer-fine:h-7"
+                disabled={!id || !navigation}
+                onClick={() =>
+                  id &&
+                  navigation?.select({
+                    nodeId,
+                    id,
+                    subagent: { turnId, id: agent.id },
+                  })
+                }
+              >
+                <AgentMark status={agent.status} online={online} />
                 <span
                   className="truncate font-medium text-foreground"
                   dir="auto"
                   title={agent.name}
                 >
-                  {agent.name ?? t("agents.agent", { number: index + 1 })}
+                  {labels.name(agent, index)}
                 </span>
                 <span className="ml-auto shrink-0">
-                  {t(
-                    progress && !online
-                      ? "notConnected"
-                      : agent.status === "waiting"
-                        ? "agents.waiting"
-                        : `status.${agent.status}`,
-                  )}
+                  {labels.status(agent.status, online)}
                 </span>
-              </div>
+                <ChevronRight className="size-3" aria-hidden="true" />
+              </Button>
               {agent.task && (
                 <p dir="auto" className="pl-5.5 leading-5 text-foreground/85">
                   {agent.task}
@@ -139,6 +133,7 @@ export function Subagents({ state, dispatch }: PluginContext) {
   return (
     <AgentPanel
       key={JSON.stringify([nodeId, id, turn.id])}
+      turnId={turn.id}
       agents={agents}
       online={online}
     />

@@ -2,6 +2,7 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { useChatComposer, useChatSurface } from "../chats/model";
+import { SubagentView } from "./subagent-view";
 import { Subagents } from "./subagents";
 import { EmptyChat, History } from "./thread";
 import { Timeline } from "./turn";
@@ -12,7 +13,19 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
   const { chat, selected, delivery } = useChatSurface();
   return (
     <ChatLocale locale={i18n.language}>
-      {chat ? (
+      {chat && selected?.subagent ? (
+        <SubagentView
+          key={JSON.stringify([
+            chat.key,
+            selected.subagent.turnId,
+            selected.subagent.id,
+          ])}
+          chat={chat}
+          child={selected.subagent}
+          state={state}
+          dispatch={dispatch}
+        />
+      ) : chat ? (
         <History
           key={chat.key}
           chat={chat}

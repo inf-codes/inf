@@ -1,6 +1,6 @@
 import { expect, mock, test } from "bun:test";
 import { type Action, isObject, type Json } from "@inf.codes/plugin-sdk";
-import { fetchDetails, parseDetails } from "./details";
+import { fetchDetails, fetchSubagentLog, parseDetails } from "./details";
 import { readContext, readSubagents } from "./model";
 
 const raw = {
@@ -10,6 +10,80 @@ const raw = {
   activities: [],
   events: [{ type: "steer", text: "follow up" }],
 };
+
+test("the child journal keeps invocation order, scopes updates and only caches settled turns", async () => {
+  const first = {
+    id: 1,
+    kind: "read",
+    label: "src.ts",
+    status: "running",
+  } as const;
+  const end = { ...first, status: "completed" } as const;
+  const child = { kind: "subagent", id: "agent-1", status: "running" };
+  const info = {
+    ...raw,
+    truncated: true,
+    subagents: [
+      { ...child, task: "Check" },
+      { ...child, id: "agent-2" },
+    ],
+    activities: [
+      { ...child, at: 1 },
+      { ...child, name: "One" },
+      { ...child, step: first, at: 2 },
+      { ...child, id: "agent-2", step: { ...first, label: "sibling" } },
+      { ...child, kind: "command", text: "parent" },
+      {
+        ...child,
+        step: { id: 2, kind: "command", label: "bun test", status: "failed" },
+        at: 3,
+      },
+      { ...child, step: { ...end, output: "private" }, at: 4 },
+      { ...child, step: { ...end, id: 0 } },
+      { ...child, step: { ...end, id: 3, kind: "unexpected" } },
+      { ...child, status: "waiting", at: -1 },
+    ],
+  };
+  let live = true;
+  const dispatch = mock(
+    async (_target: string, _action: Action): Promise<Json> => ({
+      ...info,
+      status: live ? "running" : "completed",
+    }),
+  );
+  const read = () =>
+    fetchSubagentLog(dispatch, "mac", "chat", "t", "agent-1", live);
+  const log = await read();
+  expect(log?.agent.task).toBe("Check");
+  expect(log?.truncated).toBe(true);
+  expect(log?.entries).toEqual([
+    { status: "running", at: 1 },
+    { status: "completed", step: end, at: 2 },
+    {
+      status: "failed",
+      step: { id: 2, kind: "command", label: "bun test", status: "failed" },
+      at: 3,
+    },
+    { status: "waiting", at: undefined },
+  ]);
+  expect(dispatch).toHaveBeenLastCalledWith("mac", {
+    plugin: "providers",
+    action: "details",
+    payload: { id: "chat", turnId: "t" },
+  });
+  await read();
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  live = false;
+  await read();
+  await read();
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(
+    await fetchSubagentLog(dispatch, "mac", "chat", "wrong", "agent-1", true),
+  ).toBeUndefined();
+  expect(
+    await fetchSubagentLog(dispatch, "mac", "chat", "t", "missing", false),
+  ).toBeUndefined();
+});
 
 test("only a matching settled turn is cached, never a live request", async () => {
   for (const status of ["running", "waiting", "cancelling"])

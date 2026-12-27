@@ -1,5 +1,7 @@
 {
   "chats": "Chats",
+  "expandAgents": "Show subagents for \"{{title}}\" ({{total}})",
+  "collapseAgents": "Collapse subagents for \"{{title}}\" ({{total}})",
   "newChat": "New chat",
   "computer": "Filter by device",
   "allDevices": "All devices",

@@ -65,12 +65,43 @@ export const subagentStates = [
   "failed",
   "interrupted",
 ] as const;
+export const subagentStepKinds = [
+  "command",
+  "read",
+  "search",
+  "edit",
+  "web",
+  "tool",
+  "plan",
+  "progress",
+] as const;
+
+export type SubagentStep = {
+  id: number;
+  kind: (typeof subagentStepKinds)[number];
+  status: (typeof subagentStates)[number];
+  label?: string;
+};
+
 export type Subagent = {
   id: string;
   status: (typeof subagentStates)[number];
   name?: string;
   task?: string;
   result?: string;
+  step?: SubagentStep;
+};
+
+export type SubagentEntry = {
+  at?: number;
+  status: Subagent["status"];
+  step?: SubagentStep;
+};
+
+export type SubagentLog = {
+  agent: Subagent;
+  entries: SubagentEntry[];
+  truncated: boolean;
 };
 
 export interface Turn {
@@ -149,5 +180,14 @@ export interface ChatService {
     id: string,
     turnId: string,
   ): Promise<TurnDetails | undefined>;
+  /** Read-only child activity, also available before the parent turn settles. */
+  subagentLog?(
+    dispatch: Dispatch,
+    nodeId: string,
+    id: string,
+    turnId: string,
+    agentId: string,
+    live: boolean,
+  ): Promise<SubagentLog | undefined>;
   action(operation: ChatOperation, payload: Json): Action;
 }

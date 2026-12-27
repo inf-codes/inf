@@ -8,8 +8,10 @@ import {
   type SessionOption,
   type SessionOptions,
   type Subagent,
+  type SubagentStep,
   statuses,
   subagentStates,
+  subagentStepKinds,
   type Turn,
 } from "@inf.codes/plugin-sdk/chat";
 
@@ -44,10 +46,20 @@ export interface Provider {
 function agentLabel(value: Json | undefined, length: number) {
   return typeof value === "string"
     ? value
-        .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
+        .replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]/gu, "")
         .trim()
         .slice(0, length) || undefined
     : undefined;
+}
+
+export function readSubagentStep(
+  raw: Json | undefined,
+): SubagentStep | undefined {
+  if (!isObject(raw) || !tokenCount(raw.id) || !raw.id) return;
+  const status = subagentStates.find((s) => s === raw.status);
+  const kind = subagentStepKinds.find((k) => k === raw.kind);
+  if (!status || !kind) return;
+  return { id: raw.id, status, kind, label: agentLabel(raw.label, 512) };
 }
 
 export function readSubagents(input: Json | undefined) {
@@ -69,6 +81,7 @@ export function readSubagents(input: Json | undefined) {
       name: agentLabel(agent.name, 160),
       task: agentLabel(agent.task, 512),
       result: agentLabel(agent.result, 1024),
+      step: readSubagentStep(agent.step),
     });
     if (agents.size === 16) break;
   }

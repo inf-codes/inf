@@ -3,6 +3,7 @@ import { createContext, useContext } from "react";
 export interface Selection {
   nodeId: string;
   id: string;
+  subagent?: { turnId: string; id: string };
 }
 
 export interface Navigation {
@@ -54,7 +55,13 @@ export function navigate(
       items: [...retained, removed(current) ? null : current, ...after],
     };
   }
-  if (items[cursor]?.nodeId === to?.nodeId && items[cursor]?.id === to?.id)
+  const current = items[cursor];
+  if (
+    current?.nodeId === to?.nodeId &&
+    current?.id === to?.id &&
+    current?.subagent?.turnId === to?.subagent?.turnId &&
+    current?.subagent?.id === to?.subagent?.id
+  )
     return history;
   const next = [...items.slice(0, cursor + 1), to].slice(-100);
   return { items: next, cursor: next.length - 1 };
