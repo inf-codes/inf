@@ -1,18 +1,18 @@
-use crate::{Action, ActionError, Endpoint, Outcome, Retry, Snapshot, transport::Session};
+use crate::{Action, ActionError, Outcome, Snapshot};
 use anyhow::{Result, ensure};
-use s5_protocol::{MAX_MESSAGE, Request, Update};
+use s5_protocol::{MAX_MESSAGE, Packet};
 use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::watch;
 
-type Handler = Box<dyn Fn(&Desktop, Value) -> Outcome + Send + Sync>;
+type Handler = Box<dyn Fn(&Host, Value) -> Outcome + Send + Sync>;
 
-pub struct Desktop {
+pub struct Host {
     state: watch::Sender<Snapshot>,
     handlers: BTreeMap<(&'static str, &'static str), Handler>,
 }
 
-impl Default for Desktop {
+impl Default for Host {
     fn default() -> Self {
         Self {
             state: watch::Sender::new(Snapshot::default()),
@@ -21,13 +21,13 @@ impl Default for Desktop {
     }
 }
 
-impl Desktop {
+impl Host {
     /// Only explicitly registered actions can be invoked remotely.
     pub fn register(
         &mut self,
         plugin: &'static str,
         action: &'static str,
-        handler: impl Fn(&Desktop, Value) -> Outcome + Send + Sync + 'static,
+        handler: impl Fn(&Host, Value) -> Outcome + Send + Sync + 'static,
     ) -> Result<()> {
         ensure!(
             valid_name(plugin) && valid_name(action),
@@ -47,6 +47,12 @@ impl Desktop {
             .get(&(action.plugin.as_str(), action.action.as_str()))
             .ok_or(ActionError::Unavailable)?;
         handler(self, action.payload)
+    }
+
+    pub(crate) async fn execute(self: Arc<Self>, action: Action) -> Outcome {
+        tokio::task::spawn_blocking(move || self.dispatch(action))
+            .await
+            .map_err(|_| ActionError::Failed)?
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -69,51 +75,17 @@ impl Desktop {
             let mut next = state.clone();
             next.revision += 1;
             next.plugins.insert(plugin.into(), value);
-            let update = Update::Snapshot { state: next };
+            let update = Packet::Snapshot { state: next };
             if !serde_json::to_vec(&update).is_ok_and(|bytes| bytes.len() <= MAX_MESSAGE) {
                 result = Err(ActionError::InvalidPayload);
                 return false;
             }
-            if let Update::Snapshot { state: next } = update {
+            if let Packet::Snapshot { state: next } = update {
                 *state = next;
             }
             true
         });
         result
-    }
-
-    pub async fn run(self: Arc<Self>, endpoint: Endpoint) {
-        let mut retry = Retry::default();
-        loop {
-            if let Ok(session) = endpoint.connect(false).await {
-                retry = Retry::default();
-                let _ = self.serve(session).await;
-            }
-            retry.wait().await;
-        }
-    }
-
-    async fn serve(&self, mut session: Session) -> Result<()> {
-        let mut changes = self.subscribe();
-        let initial = changes.borrow_and_update().clone();
-        session.send(&Update::Snapshot { state: initial }).await?;
-        let mut last_id = 0;
-        loop {
-            tokio::select! {
-                changed = changes.changed() => {
-                    changed?;
-                    let state = changes.borrow_and_update().clone();
-                    session.send(&Update::Snapshot { state }).await?;
-                }
-                request = session.receive::<Request>() => {
-                    let Request { id, action } = request?;
-                    ensure!(id > last_id, "Stale action ID");
-                    last_id = id;
-                    let outcome = self.dispatch(action);
-                    session.send(&Update::Result { id, outcome }).await?;
-                }
-            }
-        }
     }
 }
 
@@ -131,7 +103,7 @@ mod tests {
 
     #[test]
     fn unchanged_or_invalid_publications_preserve_the_last_snapshot() {
-        let server = Desktop::default();
+        let server = Host::default();
         server
             .publish("window", json!({ "focused": true }))
             .unwrap();
@@ -152,7 +124,7 @@ mod tests {
 
     #[test]
     fn registrations_cannot_replace_another_plugin_action() {
-        let mut server = Desktop::default();
+        let mut server = Host::default();
         server
             .register("window", "focus", |_, _| Ok(json!(1)))
             .unwrap();

@@ -22,13 +22,6 @@ pub struct Action {
     pub payload: Value,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Request {
-    pub id: u64,
-    pub action: Action,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ActionError {
@@ -44,7 +37,8 @@ pub type Outcome = Result<Value, ActionError>;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum Update {
+pub enum Packet {
     Snapshot { state: Snapshot },
+    Request { id: u64, action: Action },
     Result { id: u64, outcome: Outcome },
 }

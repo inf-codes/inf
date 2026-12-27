@@ -15,4 +15,6 @@ tokio.workspace = true
 tokio-tungstenite.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 s5-sync.workspace = true
+url.workspace = true

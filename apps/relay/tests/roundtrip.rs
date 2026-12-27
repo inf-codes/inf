@@ -1,5 +1,5 @@
 use s5_relay::Relay;
-use s5_sync::{Action, ActionError, Desktop, Endpoint, Mobile, Snapshot};
+use s5_sync::{Action, ActionError, Endpoint, Host, Remote, Snapshot};
 use serde_json::{Value, json};
 use std::{
     sync::{
@@ -26,8 +26,8 @@ fn endpoint(url: &str, role: char, key: char) -> Endpoint {
 
 fn pairs() -> Value {
     json!([
-        { "desktop": "a".repeat(64), "mobile": "b".repeat(64) },
-        { "desktop": "c".repeat(64), "mobile": "d".repeat(64) }
+        { "left": "a".repeat(64), "right": "b".repeat(64) },
+        { "left": "c".repeat(64), "right": "d".repeat(64) }
     ])
 }
 
@@ -39,8 +39,8 @@ async fn relay(tasks: &mut JoinSet<()>) -> String {
     url
 }
 
-fn desktop(name: &str) -> Arc<Desktop> {
-    let mut server = Desktop::default();
+fn desktop(name: &str) -> Arc<Host> {
+    let mut server = Host::default();
     server.publish("project", json!({ "name": name })).unwrap();
     server
         .register("project", "rename", |desktop, payload| {
@@ -77,9 +77,9 @@ async fn wait_for(rx: &mut watch::Receiver<Option<Snapshot>>, expected: Option<&
 #[test]
 fn malformed_or_reused_credentials_cannot_open_rooms() {
     assert!(Relay::new("[]").is_err());
-    assert!(Relay::new(r#"[{"desktop":"weak","mobile":"weak"}]"#).is_err());
+    assert!(Relay::new(r#"[{"left":"weak","right":"weak"}]"#).is_err());
     let mut duplicate = pairs();
-    duplicate[1]["mobile"] = duplicate[0]["desktop"].clone();
+    duplicate[1]["right"] = duplicate[0]["left"].clone();
     assert!(Relay::new(&duplicate.to_string()).is_err());
 }
 
@@ -118,7 +118,7 @@ async fn desktop_and_phone_exchange_full_snapshots_and_authorized_actions() {
     let mut tasks = JoinSet::new();
     let url = relay(&mut tasks).await;
     let desktop = desktop("One");
-    let phone = Arc::new(Mobile::default());
+    let phone = Arc::new(Remote::default());
     let mut state = phone.subscribe();
     assert_eq!(
         phone.dispatch(rename("Lost")).await,
@@ -159,7 +159,7 @@ async fn stopping_the_relay_closes_established_sessions() {
     let mut listeners = JoinSet::new();
     let url = relay(&mut listeners).await;
     let mut clients = JoinSet::new();
-    let phone = Arc::new(Mobile::default());
+    let phone = Arc::new(Remote::default());
     let mut state = phone.subscribe();
     clients.spawn(desktop("Online").run(endpoint(&url, 'a', '1')));
     clients.spawn(phone.clone().run(endpoint(&url, 'b', '1')));
@@ -177,7 +177,7 @@ async fn stopping_the_relay_closes_established_sessions() {
 async fn concurrent_calls_receive_their_own_results_and_oversized_actions_stay_local() {
     let mut tasks = JoinSet::new();
     let url = relay(&mut tasks).await;
-    let mut server = Desktop::default();
+    let mut server = Host::default();
     server
         .publish("project", json!({ "name": "Ready" }))
         .unwrap();
@@ -185,7 +185,7 @@ async fn concurrent_calls_receive_their_own_results_and_oversized_actions_stay_l
         .register("project", "echo", |_, value| Ok(value))
         .unwrap();
     tasks.spawn(Arc::new(server).run(endpoint(&url, 'a', '1')));
-    let phone = Arc::new(Mobile::default());
+    let phone = Arc::new(Remote::default());
     let mut state = phone.subscribe();
     tasks.spawn(phone.clone().run(endpoint(&url, 'b', '1')));
     wait_for(&mut state, Some("Ready")).await;
@@ -214,8 +214,8 @@ async fn concurrent_calls_receive_their_own_results_and_oversized_actions_stay_l
 async fn connections_are_isolated_and_reconnect_starts_from_the_new_desktop() {
     let mut tasks = JoinSet::new();
     let url = relay(&mut tasks).await;
-    let phone_a = Arc::new(Mobile::default());
-    let phone_b = Arc::new(Mobile::default());
+    let phone_a = Arc::new(Remote::default());
+    let phone_b = Arc::new(Remote::default());
     let mut a = phone_a.subscribe();
     let mut b = phone_b.subscribe();
     tasks.spawn(phone_a.clone().run(endpoint(&url, 'b', '1')));
@@ -243,7 +243,7 @@ async fn connections_are_isolated_and_reconnect_starts_from_the_new_desktop() {
 async fn a_disconnected_phone_does_not_repeat_an_action_with_an_unknown_outcome() {
     let mut tasks = JoinSet::new();
     let url = relay(&mut tasks).await;
-    let mut desktop = Desktop::default();
+    let mut desktop = Host::default();
     desktop
         .publish("project", json!({ "name": "Before" }))
         .unwrap();
@@ -266,7 +266,7 @@ async fn a_disconnected_phone_does_not_repeat_an_action_with_an_unknown_outcome(
         })
         .unwrap();
     tasks.spawn(Arc::new(desktop).run(endpoint(&url, 'a', '1')));
-    let phone = Arc::new(Mobile::default());
+    let phone = Arc::new(Remote::default());
     let mut state = phone.subscribe();
     let connection = tasks.spawn(phone.clone().run(endpoint(&url, 'b', '1')));
     wait_for(&mut state, Some("Before")).await;

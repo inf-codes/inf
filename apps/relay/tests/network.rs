@@ -1,0 +1,186 @@
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
+use s5_relay::Relay;
+use s5_sync::{Action, ActionError, Host, Network, View};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
+use url::Url;
+
+const DEVICES: [&str; 4] = ["mac", "server", "laptop", "mobile"];
+
+async fn setup(tasks: &mut JoinSet<()>) -> [Value; 4] {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+    let mut configs = DEVICES.map(|id| json!({"id": id, "peers": [], "relay": url}));
+    let mut rooms = Vec::new();
+    for (i, a) in DEVICES.iter().enumerate() {
+        for (j, b) in DEVICES.iter().enumerate().skip(i + 1) {
+            let left = format!("{:064x}", rooms.len() * 3);
+            let right = format!("{:064x}", rooms.len() * 3 + 1);
+            let key = format!("{:064x}", rooms.len() * 3 + 2);
+            configs[i]["peers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id": b, "key": key, "token": left}));
+            configs[j]["peers"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"id": a, "key": key, "token": right}));
+            rooms.push(json!({"left": left, "right": right}));
+        }
+    }
+    let relay = Relay::new(&json!(rooms).to_string()).unwrap();
+    tasks.spawn(async move { relay.serve(listener).await.unwrap() });
+    configs
+}
+
+fn server(config: &Value, title: &str) -> Arc<Network> {
+    let mut host = Host::default();
+    host.publish("chats", json!([{"id": "same", "title": title}]))
+        .unwrap();
+    host.register("chats", "rename", |host, title| {
+        host.publish("chats", json!([{"id": "same", "title": title}]))?;
+        Ok(title)
+    })
+    .unwrap();
+    Arc::new(
+        Network::server(
+            Arc::new(host),
+            serde_json::from_value(config.clone()).unwrap(),
+        )
+        .unwrap(),
+    )
+}
+
+fn pairing_link(config: &Value) -> Url {
+    let fragment = BASE64_URL_SAFE_NO_PAD.encode(config.to_string());
+    Url::parse(&format!("s5ai://pair#{fragment}")).unwrap()
+}
+
+fn rename(title: &str) -> Action {
+    Action {
+        plugin: "chats".into(),
+        action: "rename".into(),
+        payload: json!(title),
+    }
+}
+
+async fn expect_node(rx: &mut watch::Receiver<View>, id: &str, title: &str, online: bool) {
+    timeout(
+        Duration::from_secs(8),
+        rx.wait_for(|view| {
+            view.nodes.get(id).is_some_and(|node| {
+                node.online == online
+                    && node.snapshot.as_ref().is_some_and(|snapshot| {
+                        snapshot
+                            .plugins
+                            .get("chats")
+                            .is_some_and(|chats| chats[0]["title"] == title)
+                    })
+            })
+        }),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("missing expected {id} snapshot"))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn every_device_sees_all_three_servers_and_actions_stay_on_their_target() {
+    let mut tasks = JoinSet::new();
+    let [a, b, c, d] = setup(&mut tasks).await;
+    let mac = server(&a, "M");
+    let server_node = server(&b, "S");
+    let laptop = server(&c, "L");
+    let phone = Arc::new(Network::mobile(&pairing_link(&d)).unwrap());
+    tasks.spawn(mac.clone().run());
+    tasks.spawn(server_node.clone().run());
+    let old_laptop = tasks.spawn(laptop.clone().run());
+    tasks.spawn(phone.clone().run());
+    let devices = [&mac, &server_node, &laptop, &phone];
+    let mut views = devices.map(|device| device.subscribe());
+    for rx in &mut views {
+        for (id, title) in [("mac", "M"), ("server", "S"), ("laptop", "L")] {
+            expect_node(rx, id, title, true).await;
+        }
+        assert_eq!(rx.borrow().nodes.len(), 3);
+    }
+    assert_eq!(views[0].borrow().local.as_deref(), Some("mac"));
+    assert_eq!(views[3].borrow().local, None);
+
+    let (to_mac, to_server, to_laptop) = tokio::join!(
+        server_node.dispatch("mac", rename("M2")),
+        mac.dispatch("server", rename("S2")),
+        phone.dispatch("laptop", rename("L2")),
+    );
+    assert_eq!(to_mac, Ok(json!("M2")));
+    assert_eq!(to_server, Ok(json!("S2")));
+    assert_eq!(to_laptop, Ok(json!("L2")));
+    for rx in &mut views {
+        for (id, title) in [("mac", "M2"), ("server", "S2"), ("laptop", "L2")] {
+            expect_node(rx, id, title, true).await;
+        }
+    }
+    assert_eq!(
+        mac.dispatch("mobile", rename("no")).await,
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        phone.dispatch("other", rename("no")).await,
+        Err(ActionError::Unavailable)
+    );
+
+    old_laptop.abort();
+    expect_node(&mut views[3], "laptop", "L2", false).await;
+    assert_eq!(
+        phone.dispatch("laptop", rename("stale")).await,
+        Err(ActionError::Offline)
+    );
+    phone.dispatch("server", rename("S3")).await.unwrap();
+    expect_node(&mut views[0], "server", "S3", true).await;
+    tasks.spawn(server(&c, "Reconnected").run());
+    expect_node(&mut views[3], "laptop", "Reconnected", true).await;
+}
+
+#[tokio::test]
+async fn invalid_configs_cannot_impersonate_nodes_or_reuse_keys() {
+    let mut tasks = JoinSet::new();
+    let [mut mac, _, _, mut phone] = setup(&mut tasks).await;
+    assert!(Network::mobile(&pairing_link(&mac)).is_err());
+    let invalid = |config| {
+        Network::server(
+            Arc::new(Host::default()),
+            serde_json::from_value(config).unwrap(),
+        )
+        .is_err()
+    };
+    assert!(invalid(phone.clone()));
+    phone["peers"][0]["id"] = json!("mobile");
+    assert!(Network::mobile(&pairing_link(&phone)).is_err());
+    mac["peers"][0]["key"] = mac["peers"][1]["key"].clone();
+    assert!(invalid(mac));
+    for link in [
+        "s5ai://pair",
+        "s5ai://pair?secret=test",
+        "s5ai://other#123",
+        "s5ai://pair#invalid",
+    ] {
+        assert!(Network::mobile(&Url::parse(link).unwrap()).is_err());
+    }
+}
+
+#[tokio::test]
+async fn both_hosts_can_send_large_initial_snapshots_at_the_same_time() {
+    let mut tasks = JoinSet::new();
+    let [a, b, _, _] = setup(&mut tasks).await;
+    let first = "a".repeat(900_000);
+    let second = "b".repeat(900_000);
+    let mac = server(&a, &first);
+    let linux = server(&b, &second);
+    let mut on_mac = mac.subscribe();
+    let mut on_linux = linux.subscribe();
+    tasks.spawn(mac.run());
+    tasks.spawn(linux.run());
+    expect_node(&mut on_mac, "server", &second, true).await;
+    expect_node(&mut on_linux, "mac", &first, true).await;
+}

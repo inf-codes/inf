@@ -29,8 +29,8 @@ const HEARTBEAT: Duration = Duration::from_secs(15);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Keys {
-    desktop: String,
-    mobile: String,
+    left: String,
+    right: String,
 }
 
 type Room = Arc<Mutex<Option<oneshot::Sender<Peer>>>>;
@@ -53,7 +53,7 @@ impl Relay {
         let mut slots = HashMap::new();
         for pair in pairs {
             let room = Room::default();
-            for key in [pair.desktop, pair.mobile] {
+            for key in [pair.left, pair.right] {
                 let mut bytes = [0; 32];
                 hex::decode_to_slice(key, &mut bytes).context("Expected a 32-byte key")?;
                 let slot = Slot {

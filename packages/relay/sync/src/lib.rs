@@ -1,9 +1,11 @@
-mod desktop;
-mod mobile;
+mod host;
+mod link;
+mod network;
 mod transport;
 
-pub use desktop::Desktop;
-pub use mobile::Mobile;
+pub use host::Host;
+pub use link::Remote;
+pub use network::{Config, Network, NodeState, View};
 pub use s5_protocol::{Action, ActionError, Outcome, Snapshot};
 pub use transport::Endpoint;
 

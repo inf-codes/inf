@@ -58,29 +58,6 @@ impl Endpoint {
         })
     }
 
-    pub fn from_pairing_link(link: &Url) -> Result<Self> {
-        ensure!(
-            link.scheme() == "s5ai"
-                && link.host_str() == Some("pair")
-                && link.username().is_empty()
-                && link.password().is_none()
-                && link.port().is_none()
-                && link.path().is_empty(),
-            "Invalid pairing link"
-        );
-        let mut params = link.query_pairs();
-        let (name, url) = params.next().context("Missing relay endpoint")?;
-        ensure!(
-            name == "relay" && params.next().is_none(),
-            "Invalid pairing parameters"
-        );
-        let (token, key) = link
-            .fragment()
-            .and_then(|s| s.split_once('.'))
-            .context("Missing keys")?;
-        Self::new(&url, token, key)
-    }
-
     pub(crate) async fn connect(&self, initiator: bool) -> Result<Session> {
         let mut request = self.url.as_str().into_client_request()?;
         request
@@ -204,28 +181,22 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn pairing_links_only_accept_a_private_fragment_and_a_valid_relay() {
+    fn relay_credentials_stay_out_of_urls_and_remote_connections_require_tls() {
         let token = "ab".repeat(32);
         let key = "ef".repeat(32);
         let url = "wss://relay.example.com/v1/state";
-        let link = format!("s5ai://pair?relay={url}#{token}.{key}");
-        let endpoint = Endpoint::from_pairing_link(&Url::parse(&link).unwrap()).unwrap();
+        let endpoint = Endpoint::new(url, &token, &key).unwrap();
         assert_eq!(endpoint.url.as_str(), url);
         assert!(endpoint.authorization.is_sensitive());
         assert_eq!(endpoint.key, [0xef; 32]);
         for invalid in [
-            link.replace("s5ai:", "https:"),
-            link.replace("pair?", "other?"),
-            link.replace("wss:", "ws:"),
-            link.replace("relay=", "other="),
-            link.replace('#', "&keys="),
-            link.replace('#', "&other=1#"),
-            link.replace(&key, "1234"),
-            link.replace(&token, "short"),
-            link.replace("v1/state", "v2/state"),
-            link.replace("relay.example", "user@relay.example"),
+            url.replace("wss:", "ws:"),
+            url.replace("v1/state", "v2/state"),
+            url.replace("relay.example", "user@relay.example"),
+            format!("{url}?token={token}"),
+            format!("{url}#{key}"),
         ] {
-            assert!(Endpoint::from_pairing_link(&Url::parse(&invalid).unwrap()).is_err());
+            assert!(Endpoint::new(&invalid, &token, &key).is_err());
         }
     }
 
