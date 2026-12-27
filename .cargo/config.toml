@@ -1,0 +1,4 @@
+[env]
+# Keep packaged GGUF inference portable across CPUs. ggml's automatic sccache
+# launcher also tries to cache the embedded Metal assembly on macOS.
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF -DTRANSCRIBE_X86_CONSERVATIVE=ON -DGGML_CCACHE=OFF"

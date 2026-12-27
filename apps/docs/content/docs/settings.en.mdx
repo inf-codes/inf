@@ -28,16 +28,27 @@ Changing the device theme leaves your selection in inf.codes unchanged.
 
 ## Voice input
 
-Open **General → Voice input**. Select **Codex** to show the microphone in
-the message field. Select **Off** to hide it. This setting applies to this
-device. You can still use a different [agent for chat replies](/en/agents).
+Open **Settings → Voice input** and choose where to transcribe your speech.
+This setting applies to this device. You can choose any [agent for chat replies](/en/agents).
 
-1. Sign in to Codex on the selected computer. Select the microphone in chat
-   and allow microphone access.
+- **Local**. Choose the computer hosting the chat and select **Download** next
+  to a model. Try **Parakeet TDT v3** for multilingual dictation or **Whisper Tiny**
+  if you have limited disk space. Whisper also lets you set the dictation language.
+  The first model is selected automatically. Use **Select** to switch models.
+- **Codex**. Sign in to Codex on the computer hosting the chat. The computer
+  sends the recording to OpenAI for transcription.
+- **Off** hides the microphone.
+
+In Local mode, the computer downloads the model once from Hugging Face.
+If you dictate on a phone, the recording goes to that computer. The app
+never sends it to OpenAI, even if transcription fails. Removing a model
+with the trash icon affects every device using it on that computer.
+
+1. Select the microphone in chat and allow microphone access.
 2. Dictate your message. To cancel, select the trash icon or press **Esc**.
-3. Select the square stop button. The computer sends the recording to OpenAI
-   for transcription. If you reach the limit, recording stops automatically
-   and the app asks you to confirm transcription.
+3. Select the square stop button to transcribe the recording. If you reach
+   the limit, recording stops automatically and the app asks you to confirm
+   transcription.
 4. Review the text in the draft and select **Send**.
 
 If transcription fails, a notification appears at the top. Your existing

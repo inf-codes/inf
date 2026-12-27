@@ -1,5 +1,9 @@
 import { type Dispatch, isObject, type Json } from "@inf.codes/plugin-sdk";
 import { type AudioEnvironment, VoiceLevel } from "./level";
+import type { Language } from "./preferences";
+
+export type VoiceTarget =
+  { mode: "codex" } | { mode: "local"; model: string; language: Language };
 
 const MAX_BYTES = 680_000;
 const MAX_MS = 120_000;
@@ -17,6 +21,10 @@ const remoteErrors = [
   "invalid_audio",
   "failed",
   "rate_limited",
+  "model_missing",
+  "model_invalid",
+  "model_load",
+  "busy",
 ] as const;
 type RemoteError = (typeof remoteErrors)[number];
 
@@ -113,6 +121,7 @@ export class VoiceSession {
     private readonly dispatch: Dispatch,
     private readonly changed: (next: CaptureState) => void,
     private readonly insert: (text: string) => void,
+    private readonly target: VoiceTarget,
     private readonly browser: Environment = globalThis,
   ) {}
 
@@ -241,10 +250,17 @@ export class VoiceSession {
       }
       const audio = await base64(blob);
       if (this.ended) return;
+      const { target } = this;
+      const payload: Record<string, Json> = { audio, mimeType };
+      if (target.mode === "local") {
+        payload.model = target.model;
+        if (target.model.startsWith("whisper-") && target.language !== "auto")
+          payload.language = target.language;
+      }
       const reply = await this.dispatch(this.nodeId, {
         plugin: "voice",
-        action: "transcribe",
-        payload: { audio, mimeType },
+        action: target.mode === "local" ? "transcribeLocal" : "transcribe",
+        payload,
       });
       if (this.ended) return;
       const result = transcript(reply);
@@ -255,8 +271,8 @@ export class VoiceSession {
       }
     } catch (reason) {
       this.end(
-        reason === "offline"
-          ? "offline"
+        reason === "offline" || reason === "busy"
+          ? reason
           : reason === "outcome_unknown"
             ? "unknown"
             : "failed",

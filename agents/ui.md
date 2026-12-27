@@ -44,7 +44,8 @@
 
 Страницы настроек используют
 `#/settings/<plugin>/<page>`, включая `settings/general`, `devices/machines`
-("Inf Devices") и `projects/folders` ([управление проектами](projects.md)).
+("Inf Devices"), `projects/folders` ([управление проектами](projects.md))
+и `voice/dictation` ([голосовой ввод](voice-input.md)).
 Переход на страницу скрывает чат, сохраняя черновик.
 Отключение расширения на его странице настроек переводит на общие настройки.
 

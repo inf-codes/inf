@@ -14,6 +14,13 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 покрывает Bun и весь Cargo workspace. Для быстрой проверки обмена между
 машинами используйте `cargo test --locked -p inf-codes-relay --tests`.
 
+Для [голосового ввода](voice-input.md) нужны CMake и компилятор C++17.
+Запустите `cargo test --locked -p inf-codes-runtime --lib voice::`
+и `bun test plugins/voice plugins/providers/bridge/voice.test.ts`.
+В `test:mobile` сценарий `voice.browser.ts` проверяет отдельную страницу
+настроек, установку и смену модели, диктовку через оба сервиса и сохранение
+черновика при ошибке. Проверка с настоящими весами запускается отдельно.
+
 Для [лимитов запуска](concurrency-limit.md) выполните
 `cargo test --locked -p inf-codes-runtime concurrency_limit`.
 Тесты используют локальные процессы и relay на loopback. Они проверяют

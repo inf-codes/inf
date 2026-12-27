@@ -14,16 +14,26 @@ hex.workspace = true
 portable-pty = "0.9.0"
 qrcode = { version = "0.15.0", default-features = false }
 regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+ring = "0.17.14"
 rquickjs = "0.15.0"
+rubato = { version = "0.16.2", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 inf-codes-providers.workspace = true
 inf-codes-sync.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
+symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mkv", "ogg"] }
+symphonia-adapter-libopus = "0.3.0"
 tempfile = "3.27.0"
 tokio.workspace = true
+transcribe-cpp = "0.6.0"
 url.workspace = true
+
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+trash = { version = "5.4.2", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"] }
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs"] }

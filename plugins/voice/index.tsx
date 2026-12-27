@@ -1,7 +1,14 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { type Dispatch, type Plugin, useRoute } from "@inf.codes/plugin-sdk";
+import {
+  type Dispatch,
+  type Plugin,
+  type PluginContext,
+  useRoute,
+  useSettings,
+} from "@inf.codes/plugin-sdk";
 import { VoiceNote } from "@inf.codes/ui/agents/voice-note";
 import { toast } from "@inf.codes/ui/components/toast";
+import { Mic } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -10,11 +17,26 @@ import {
   useState,
 } from "react";
 import { useChatComposer } from "../chats/model";
-import { type CaptureState, VoiceSession } from "./recording";
-import { useVoice, VoiceSettings } from "./settings";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import {
+  installedModels,
+  selectedModel,
+  usePreference,
+  useVoice,
+} from "./preferences";
+import { type CaptureState, VoiceSession, type VoiceTarget } from "./recording";
+import { requestSetup, VoiceSettings } from "./settings";
 
-function Capture({ dispatch }: { dispatch: Dispatch }) {
+function Capture({
+  dispatch,
+  target,
+}: {
+  dispatch: Dispatch;
+  target: VoiceTarget | null;
+}) {
   const { t } = useTranslation("voice");
+  const { openSettings } = useSettings();
   const { nodeId, online, locked, voiceBusy, insert } = useChatComposer();
   const active = useRef<VoiceSession | null>(null);
   const append = useRef(insert);
@@ -59,6 +81,11 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
   function start() {
     if (active.current || !nodeId || !online || locked) return;
     toast.close("voice-error");
+    if (!target) {
+      requestSetup(nodeId);
+      openSettings("voice", "dictation");
+      return;
+    }
     const session = new VoiceSession(
       nodeId,
       dispatch,
@@ -83,6 +110,7 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
       (text) => {
         if (active.current === session) append.current(text);
       },
+      target,
     );
     active.current = session;
     voiceBusy(true);
@@ -101,7 +129,9 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
       }
       disabled={!nodeId || !online || locked}
       labels={{
-        record: t(online ? "start" : "offline", { node: nodeId }),
+        record: t(!online ? "offline" : target ? "start" : "setup", {
+          node: nodeId,
+        }),
         recording: t("recording"),
         discard: t(state.phase === "transcribing" ? "discard" : "cancel"),
         send: t(state.phase === "ready" ? "transcribe" : "stop", {
@@ -116,13 +146,28 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
   );
 }
 
-function VoiceButton({ dispatch }: { dispatch: Dispatch }) {
+function VoiceButton({ dispatch, state }: PluginContext) {
   const input = useVoice();
   const route = useRoute();
   const { nodeId, id, online } = useChatComposer();
+  const preference = usePreference(nodeId);
   if (input === "off" || route !== "/") return null;
+  const ready = installedModels(state.nodes[nodeId]?.snapshot?.plugins.voice);
+  const model = selectedModel(ready, preference);
+  const target: VoiceTarget | null =
+    input === "codex"
+      ? { mode: "codex" }
+      : model
+        ? { mode: "local", model, language: preference.language }
+        : null;
+  // The session keeps the exact model chosen at start. The computer can
+  // publish a missing/corrupt model before returning the transcription error.
   return (
-    <Capture key={JSON.stringify([nodeId, id, online])} dispatch={dispatch} />
+    <Capture
+      key={JSON.stringify([nodeId, id, online, input])}
+      dispatch={dispatch}
+      target={target}
+    />
   );
 }
 
@@ -130,5 +175,13 @@ export default {
   id: "voice",
   slot: "chat-composer.voice",
   Component: VoiceButton,
-  contributions: { "settings.general": VoiceSettings },
+  settings: [
+    {
+      id: "dictation",
+      order: 6,
+      title: { ru: ru.title, en: en.title },
+      icon: <Mic aria-hidden="true" />,
+      Component: VoiceSettings,
+    },
+  ],
 } satisfies Plugin;

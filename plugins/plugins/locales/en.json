@@ -147,14 +147,15 @@
       ]
     },
     "voice": {
-      "overview": "Voice input adds a transcript to your draft so you can edit it before sending. The selected computer uses Codex to send the recording to OpenAI for transcription.",
+      "overview": "Voice input adds a transcript to your draft. Transcribe on the selected computer or send the recording to OpenAI through Codex.",
       "features": [
-        "Dictate in a new or existing chat.",
+        "Use local models without a Codex account.",
         "Cancel a recording before transcription.",
         "Keep your original draft if transcription fails."
       ],
       "steps": [
-        "Sign in to Codex on the selected computer. In Settings, open General and choose Codex for voice input.",
+        "Open Settings → Voice input.",
+        "Choose Local and download a model to the computer hosting the chat. To use Codex, select Codex and sign in on that computer.",
         "Select the microphone in the message field and allow audio recording.",
         "Dictate your message, select the square stop button and review the draft."
       ]

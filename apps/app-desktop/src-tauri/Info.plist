@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>inf.codes records your voice when you tap the microphone and sends the audio to the selected computer for transcription with Codex.</string>
+  <string>inf.codes records your voice when you tap the microphone. The selected computer transcribes it locally or sends it to OpenAI if you choose Codex.</string>
 </dict>
 </plist>

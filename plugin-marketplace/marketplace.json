@@ -79,20 +79,27 @@
     {
       "id": "voice",
       "source": "builtin:voice",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "api": 1,
       "required": true,
       "slot": "chat-composer.voice",
-      "methods": ["transcribe"],
+      "methods": [
+        "transcribe",
+        "transcribeLocal",
+        "models",
+        "installModel",
+        "cancelDownload",
+        "removeModel"
+      ],
       "calls": [],
       "title": "Голосовой ввод",
-      "description": "Диктуйте сообщения в чате. Выберите Codex для расшифровки в общих настройках.",
+      "description": "Диктуйте задачи в чате. Распознавайте речь локально на выбранном компьютере или через Codex.",
       "category": "Чаты",
       "tags": ["голос", "микрофон", "диктовка"],
       "locales": {
         "en": {
           "title": "Voice input",
-          "description": "Dictate chat drafts. Choose Codex for transcription in General settings.",
+          "description": "Dictate tasks in chat. Transcribe speech locally on the selected computer or through Codex.",
           "category": "Chats",
           "tags": ["voice", "microphone", "dictation"]
         }

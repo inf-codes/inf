@@ -6,6 +6,7 @@ import {
   mergeState,
   PluginHost,
   PluginSlot,
+  settingsPages,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ComposerContext } from "../chats/model";
@@ -13,12 +14,22 @@ import { General } from "../settings/general";
 import voice from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
-import { type CaptureState, transcript, VoiceSession } from "./recording";
-import { createVoiceStore } from "./settings";
+import { readModels } from "./models";
+import {
+  createVoiceStore,
+  installedModels,
+  selectedModel,
+} from "./preferences";
+import {
+  type CaptureState,
+  transcript,
+  VoiceSession,
+  type VoiceTarget,
+} from "./recording";
 
 registerTranslations("voice", { en, ru });
 
-test("voice is opt-in, lives in General, and renders neither microphone nor RPC on first launch", () => {
+test("voice has its own page, leaves General alone and requests nothing by default", () => {
   const dispatch = mock(async () => null);
   const scope = {
     online: true,
@@ -44,15 +55,28 @@ test("voice is opt-in, lives in General, and renders neither microphone nor RPC 
     />,
   );
   expect(voice.slot).toBe("chat-composer.voice");
-  expect(html).toContain(i18n.t("title", { ns: "voice" }));
-  expect(html).toContain(i18n.t("off", { ns: "voice" }));
+  expect(html).not.toContain(i18n.t("title", { ns: "voice" }));
+  const [page] = settingsPages([voice]);
+  expect(page.key).toBe("voice/dictation");
+  expect(page.title).toEqual({ ru: ru.title, en: en.title });
+  const settings = renderToStaticMarkup(
+    <page.Component
+      dispatch={dispatch}
+      state={mergeState({ local: null, nodes: {} })}
+      id="voice"
+      page="dictation"
+    />,
+  );
+  expect(settings).toContain(i18n.t("off", { ns: "voice" }));
+  expect(settings).toContain(i18n.t("local", { ns: "voice" }));
+  expect(settings).toContain("Codex");
   expect(html).not.toContain("lucide-mic");
   expect(dispatch).not.toHaveBeenCalled();
   expect(scope.insert).not.toHaveBeenCalled();
   expect(scope.voiceBusy).not.toHaveBeenCalled();
 });
 
-test("only an explicit local Codex preference enables voice, storage failures stay local", () => {
+test("voice modes are opt-in and storage failures stay local", () => {
   const values = new Map([["inf.codes.voice", "other"]]);
   const browser = {
     localStorage: {
@@ -71,6 +95,24 @@ test("only an explicit local Codex preference enables voice, storage failures st
   expect(changed).toHaveBeenCalledTimes(1);
   expect(createVoiceStore(browser).get()).toBe("codex");
   unsubscribe();
+  store.set("local");
+  store.choose("laptop", "whisper-tiny", "ru");
+  store.choose("work", "parakeet-tdt-0.6b-v3-int8");
+  const restored = createVoiceStore(browser);
+  expect(restored.get()).toBe("local");
+  expect(restored.preference("laptop")).toEqual({
+    model: "whisper-tiny",
+    language: "ru",
+  });
+  expect(restored.preference("work").model).toBe("parakeet-tdt-0.6b-v3-int8");
+  expect(restored.preference("other").model).toBeUndefined();
+  expect(
+    selectedModel(
+      installedModels({ installed: [null, "other", "whisper-tiny"] }),
+      restored.preference("laptop"),
+    ),
+  ).toBe("whisper-tiny");
+  expect(selectedModel([], restored.preference("work"))).toBeUndefined();
   store.set("off");
   expect(createVoiceStore(browser).get()).toBe("off");
   expect(changed).toHaveBeenCalledTimes(1);
@@ -82,6 +124,33 @@ test("only an explicit local Codex preference enables voice, storage failures st
   expect(restricted.get()).toBe("off");
   restricted.set("codex");
   expect(restricted.get()).toBe("codex");
+});
+
+test("the model list only accepts distinct IDs, known states and bounded progress", () => {
+  const model = {
+    id: "parakeet-tdt-0.6b-v3-int8",
+    name: "Parakeet TDT v3",
+    licence: "CC-BY-4.0",
+    bytes: 100,
+    received: 10,
+    status: "downloading" as const,
+  };
+  expect(readModels({ models: [model] })).toEqual([model]);
+  expect(readModels({ models: [model, model] })).toBeNull();
+  for (const invalid of [
+    { id: "../bad" },
+    { bytes: 0 },
+    { received: 101 },
+    { received: -1 },
+    { status: "new" },
+  ])
+    expect(readModels({ models: [{ ...model, ...invalid }] })).toBeNull();
+  expect(readModels(null)).toBeNull();
+  for (const [lng, messages] of Object.entries({ en, ru })) {
+    for (const [id, label] of Object.entries(messages.hintByModel)) {
+      expect(i18n.t(`hintByModel.${id}`, { lng, ns: "voice" })).toBe(label);
+    }
+  }
 });
 
 function deferred<T>() {
@@ -100,6 +169,7 @@ function capture(
     stopError?: boolean;
     response?: Promise<Json>;
     context?: typeof AudioContext;
+    target?: VoiceTarget;
   } = {},
 ) {
   const states: CaptureState[] = [];
@@ -151,6 +221,7 @@ function capture(
     dispatch,
     (next) => states.push(next),
     insert,
+    options.target ?? { mode: "codex" },
     {
       navigator: { mediaDevices: { getUserMedia: request } },
       MediaRecorder: Recorder as unknown as typeof MediaRecorder,
@@ -368,6 +439,55 @@ test("explicit stop releases the microphone and transcribes exactly once on the 
   }
 });
 
+test("local speech never calls the Codex action and only sends explicit Whisper languages", async () => {
+  for (const [model, language, expected] of [
+    ["whisper-tiny", "ru", { language: "ru" }],
+    ["whisper-large-v3-turbo", "auto", {}],
+    ["parakeet-tdt-0.6b-v3-int8", "en", {}],
+  ] as const) {
+    const input = capture({ target: { mode: "local", model, language } });
+    await input.session.start();
+    input.recorder().chunk(4);
+    input.session.stop();
+    await flush();
+    expect(input.dispatch).toHaveBeenCalledTimes(1);
+    expect(input.dispatch).toHaveBeenCalledWith("laptop", {
+      plugin: "voice",
+      action: "transcribeLocal",
+      payload: {
+        audio: "AAAAAA==",
+        mimeType: "audio/webm",
+        model,
+        ...expected,
+      },
+    });
+    expect(input.insert).toHaveBeenCalledWith("test transcript");
+  }
+});
+
+test("a missing or unusable local model preserves the draft without cloud fallback", async () => {
+  for (const error of [
+    "model_missing",
+    "model_invalid",
+    "model_load",
+    "busy",
+    "timeout",
+  ] as const) {
+    const input = capture({
+      target: { mode: "local", model: "whisper-tiny", language: "auto" },
+      response: Promise.resolve({ error }),
+    });
+    await input.session.start();
+    input.recorder().chunk(4);
+    input.session.stop();
+    await flush();
+    expect(input.dispatch).toHaveBeenCalledTimes(1);
+    expect(input.dispatch.mock.calls[0][1].action).toBe("transcribeLocal");
+    expect(input.insert).not.toHaveBeenCalled();
+    expect(input.states.at(-1)).toEqual({ phase: "error", error });
+  }
+});
+
 test("cancelling while awaiting microphone permission or recording releases late tracks and sends nothing", async () => {
   const permission = deferred<void>();
   const pending = capture({ permission: permission.result });
@@ -478,6 +598,10 @@ test("only a valid non-empty transcript can be inserted and both locales cover e
     "invalid_audio",
     "failed",
     "rate_limited",
+    "model_missing",
+    "model_invalid",
+    "model_load",
+    "busy",
   ] as const) {
     expect(transcript({ error })).toEqual({ error });
     expect(en.errors).toHaveProperty(error);
