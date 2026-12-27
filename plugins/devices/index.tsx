@@ -157,7 +157,7 @@ function Page({ state, dispatch }: PluginContext) {
         <Phones
           key={state.local}
           local={state.local}
-          phoneSlot={state.phoneSlot}
+          canPairPhone={state.canPairPhone}
           devices={state.devices}
           dispatch={dispatch}
         />

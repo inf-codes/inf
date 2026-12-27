@@ -1,5 +1,5 @@
 use crate::{
-    Action, ActionError, Endpoint, Host, LocalPhone, Outcome, Remote, Snapshot, link::Link,
+    Action, ActionError, Endpoint, Host, LocalPhones, Outcome, Remote, Snapshot, link::Link,
 };
 use anyhow::{Context, Result, ensure};
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
@@ -63,12 +63,8 @@ impl Config {
         Ok(config)
     }
 
-    pub fn is_local_desktop(&self) -> bool {
-        self.directory.is_none()
-            && self.id == "desktop"
-            && self.group == "local"
-            && self.kind == Kind::Server
-            && self.peers.is_empty()
+    pub fn can_pair_phone(&self) -> bool {
+        self.kind == Kind::Server && self.relay == crate::PRODUCTION_RELAY
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -151,13 +147,15 @@ pub struct NodeState {
 pub struct Device {
     pub kind: Kind,
     pub connected_at: Option<u64>,
+    /// Only direct, locally issued grants can be revoked here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub managed: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
-    /// Only a default, locally managed desktop can issue and revoke a phone grant.
-    #[serde(rename = "phoneSlot", skip_serializing_if = "Option::is_none")]
-    pub phone_slot: Option<String>,
+    #[serde(rename = "canPairPhone", skip_serializing_if = "std::ops::Not::not")]
+    pub can_pair_phone: bool,
     /// Local metadata only. Never replicated in a host's snapshot.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub devices: BTreeMap<String, Device>,
@@ -207,7 +205,7 @@ pub struct Network {
     host: Option<(String, Arc<Host>)>,
     remotes: BTreeMap<String, Arc<Remote>>,
     links: Vec<(String, Link)>,
-    phone: Option<LocalPhone>,
+    phones: Option<LocalPhones>,
     state: watch::Sender<View>,
 }
 
@@ -268,6 +266,7 @@ impl Network {
                     Device {
                         kind: peer.kind,
                         connected_at: None,
+                        managed: false,
                     },
                 );
             }
@@ -287,7 +286,7 @@ impl Network {
             host: host.map(|host| (config.id, host)),
             remotes,
             links,
-            phone: None,
+            phones: None,
             state: watch::Sender::new(view),
         })
     }
@@ -296,19 +295,18 @@ impl Network {
         self.state.subscribe()
     }
 
-    pub fn register_phone(
-        &mut self,
-        id: &'static str,
-        saved: Option<Endpoint>,
-    ) -> Result<LocalPhone> {
+    pub fn register_phones(&mut self, saved: BTreeMap<String, Endpoint>) -> Result<LocalPhones> {
         let (local, _) = self.host.as_ref().context("Expected a local server")?;
         ensure!(
-            valid_id(id) && id != local && self.phone.is_none() && self.links.is_empty(),
-            "Phone pairing requires an unconfigured server"
+            self.phones.is_none()
+                && saved.keys().all(|id| valid_id(id)
+                    && id != local
+                    && !self.state.borrow().devices.contains_key(id)),
+            "Invalid or repeated phone registration"
         );
-        let phone = LocalPhone::new(id, self.state.clone(), saved);
-        self.phone = Some(phone.clone());
-        Ok(phone)
+        let phones = LocalPhones::new(self.state.clone(), saved);
+        self.phones = Some(phones.clone());
+        Ok(phones)
     }
 
     /// Local-only commands are intentionally absent from Host. A paired
@@ -376,8 +374,8 @@ impl Network {
             local,
             join_all(remotes),
             async {
-                if let (Some(phone), Some((local, host))) = (&self.phone, &self.host) {
-                    phone.run(local, host).await;
+                if let (Some(phones), Some((local, host))) = (&self.phones, &self.host) {
+                    phones.run(local, host).await;
                 }
             },
             join_all(self.links.iter().map(|(id, link)| link.run_with(|| {
@@ -399,7 +397,7 @@ impl Network {
     }
 }
 
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=32).contains(&id.len())
         && id.as_bytes()[0].is_ascii_lowercase()
         && id

@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch, NetworkView } from "@inf.codes/plugin-sdk";
+import {
+  type Dispatch,
+  isObject,
+  type NetworkView,
+} from "@inf.codes/plugin-sdk";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,26 +52,39 @@ function CodeImage({ phone, code }: { phone: string; code: Code }) {
   );
 }
 
-function ConnectPhone({ local, phone, dispatch }: Target) {
+function ConnectPhone({
+  local,
+  devices,
+  dispatch,
+}: Omit<Target, "phone"> & Pick<NetworkView, "devices">) {
   const { t } = useTranslation("devices");
   const [open, setOpen] = useState(false);
-  const [code, setCode] = useState<Code | "failed">();
-  const send = useEffectEvent((action: "pair" | "cancel") =>
-    dispatch(local, { plugin: "devices", action }),
+  const [code, setCode] = useState<(Code & { id: string }) | "failed">();
+  const send = useEffectEvent((action: "pair" | "cancel", payload?: string) =>
+    dispatch(local, { plugin: "devices", action, payload }),
   );
+  const paired = !!(code && code !== "failed" && devices?.[code.id]?.managed);
+
+  useEffect(() => {
+    if (paired) {
+      setOpen(false);
+      setCode(undefined);
+    }
+  }, [paired]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
     const request = send("pair");
-    void request.then(readCode).then(
-      (code) => {
-        if (active) setCode(code);
-      },
-      () => {
+    void request
+      .then((response) => {
+        if (!isObject(response) || typeof response.id !== "string")
+          throw Error("Invalid invitation");
+        if (active) setCode({ id: response.id, ...readCode(response.qr) });
+      })
+      .catch(() => {
         if (active) setCode("failed");
-      },
-    );
+      });
     function dismiss() {
       setCode(undefined);
       setOpen(false);
@@ -82,7 +99,12 @@ function ConnectPhone({ local, phone, dispatch }: Target) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", hide);
       // Wait for creation even if the owner closed the dialog immediately.
-      void request.then(() => send("cancel")).catch(() => {});
+      void request
+        .then((response) => {
+          if (isObject(response) && typeof response.id === "string")
+            return send("cancel", response.id);
+        })
+        .catch(() => {});
     };
   }, [open]);
 
@@ -108,9 +130,9 @@ function ConnectPhone({ local, phone, dispatch }: Target) {
           <DialogTitle>{t("connectPhone")}</DialogTitle>
           <DialogDescription>{t("scan")}</DialogDescription>
         </DialogHeader>
-        {open && code && code !== "failed" ? (
+        {open && !paired && code && code !== "failed" ? (
           <>
-            <CodeImage phone={phone} code={code} />
+            <CodeImage phone={code.id} code={code} />
             <p className="text-center text-xs text-muted-foreground">
               {t("pairHint")}
             </p>
@@ -156,7 +178,7 @@ function RevokePhone({ local, phone, dispatch }: Target) {
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("revokeTitle")}</AlertDialogTitle>
+          <AlertDialogTitle>{t("revokeTitle", { phone })}</AlertDialogTitle>
           <AlertDialogDescription>{t("revokeHint")}</AlertDialogDescription>
         </AlertDialogHeader>
         {status === "failed" && (
@@ -237,9 +259,9 @@ function PairCode({
 export function Phones({
   local,
   devices,
-  phoneSlot,
+  canPairPhone,
   dispatch,
-}: Pick<NetworkView, "devices" | "phoneSlot"> & {
+}: Pick<NetworkView, "devices" | "canPairPhone"> & {
   local: string;
   dispatch: Dispatch;
 }) {
@@ -259,15 +281,17 @@ export function Phones({
 
   return (
     <section className="mt-7 space-y-2">
-      <h3 className="text-base font-medium">{t("phones")}</h3>
-      {entries.length === 0 &&
-        (phoneSlot ? (
-          <ConnectPhone local={local} phone={phoneSlot} dispatch={dispatch} />
-        ) : (
-          <p className="text-sm text-muted-foreground">{t("setup")}</p>
-        ))}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-base font-medium">{t("phones")}</h3>
+        {canPairPhone && (
+          <ConnectPhone local={local} devices={devices} dispatch={dispatch} />
+        )}
+      </div>
+      {entries.length === 0 && !canPairPhone && (
+        <p className="text-sm text-muted-foreground">{t("setup")}</p>
+      )}
       <ul className="divide-y">
-        {entries.map(([id, { connectedAt }]) => (
+        {entries.map(([id, { connectedAt, managed }]) => (
           <li key={id} className="space-y-3 py-3">
             <div className="flex items-center gap-3">
               <Smartphone
@@ -290,7 +314,7 @@ export function Phones({
                       })}
                 </p>
               </div>
-              {id === phoneSlot ? (
+              {managed ? (
                 <RevokePhone local={local} phone={id} dispatch={dispatch} />
               ) : (
                 connectedAt === null && (

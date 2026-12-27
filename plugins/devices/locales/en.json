@@ -20,7 +20,7 @@
   "pairHint": "Confirm within a minute. This code grants access to chats and the terminal on this computer. Keep it private.",
   "pairFailed": "Could not create an invitation. Close this window and try again.",
   "revoke": "Revoke access",
-  "revokeTitle": "Disconnect this phone from your computer?",
+  "revokeTitle": "Revoke access for {{phone}}?",
   "revokeHint": "The phone will lose access to chats and the terminal. To reconnect, scan a new QR code.",
   "revokeFailed": "Could not revoke access. Try again.",
   "cancel": "Cancel",

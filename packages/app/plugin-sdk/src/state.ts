@@ -10,11 +10,18 @@ export interface Snapshot {
 
 export interface NetworkView {
   local: string | null;
-  /** Set only on a desktop that manages its own phone pairing. */
-  phoneSlot?: string;
+  /** The local server can issue an independent invitation for another phone. */
+  canPairPhone?: boolean;
   /** Only the local server exposes directly connected peers. */
   devices?: Readonly<
-    Record<string, { kind: "phone" | "server"; connectedAt: number | null }>
+    Record<
+      string,
+      {
+        kind: "phone" | "server";
+        connectedAt: number | null;
+        managed?: boolean;
+      }
+    >
   >;
   nodes: Readonly<
     Record<string, { online: boolean; snapshot: Snapshot | null }>

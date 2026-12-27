@@ -23,7 +23,7 @@ pub fn connected(view: &View) -> Value {
 // QR data is a bearer credential. Return it only on an explicit local request,
 // never from a replicated handler, and never cache it in the device list.
 pub(crate) fn install(network: &mut Network, config: Config, store: Arc<Store>) -> Result<()> {
-    if config.is_local_desktop() {
+    if config.can_pair_phone() {
         pairing::install(network, store, config.id.clone(), PRODUCTION_RELAY, encode)?;
     }
     network.register_local("devices", "list", |view, input| {
