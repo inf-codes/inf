@@ -157,8 +157,7 @@ impl Runtime {
         }
         let turn = state.turns.get_mut(&req.id).expect("live turn");
         turn.history.record(json!({"type":"steer","text":req.text}));
-        turn.history
-            .checkpoint(&self.store, &turn.id)
+        turn.checkpoint(&self.store)
             .map_err(|_| ActionError::OutcomeUnknown)?;
         Ok(json!(true))
     }

@@ -70,6 +70,7 @@ case "$start" in
 esac
 echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"turn.open","providerTurnId":"provider-turn"},{"kind":"item.textDelta","channel":"reasoningText","text":"first"},{"kind":"item.textDelta","channel":"reasoningText","text":" second"}]}}'
 echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"contextWindow","used":123,"size":4096},{"kind":"turn.diff","diff":"+added"}]}}'
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.open","key":{"providerItemId":"launch"},"item":{"type":"delegation","childRef":"private-child-id","label":"Review changes","background":false}},{"kind":"item.open","key":{"providerItemId":"background"},"item":{"type":"delegation","childRef":"private-background-id","label":"Inspect files","background":true}}]}}'
 echo '{"jsonrpc":"2.0","id":97,"method":"interaction/request","params":{"providerThreadId":"root-native","turnId":"provider-turn","payload":{"kind":"user_question","questions":[{"id":"q1","prompt":"Which?","required":true,"multiSelect":false,"allowFreeText":false,"options":[{"label":"One","value":"1"},{"label":"Two","value":"2"}]}]}}}'
 read -r answer || exit 7
 case "$answer" in
@@ -81,7 +82,7 @@ case "$steer" in
     *turn/steer*provider-turn*continue*) ;;
     *) exit 10 ;;
 esac
-echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.textDelta","channel":"agentMessage","text":"done"},{"kind":"usage","last":{"inputTokens":7,"outputTokens":3}},{"kind":"turn.boundary","status":"completed"}]}}'
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.close","status":"completed","key":{"providerItemId":"launch"},"item":{"type":"delegation","childRef":"private-child-id","label":"Review changes","background":false,"summary":"Checks passed"}},{"kind":"item.textDelta","channel":"agentMessage","text":"done"},{"kind":"usage","last":{"inputTokens":7,"outputTokens":3}},{"kind":"turn.boundary","status":"completed"}]}}'
 "#;
 
 fn bridge_server() -> Server {
@@ -467,7 +468,22 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     host.dispatch(request).unwrap();
     let waiting = wait(host, &id, "waiting").await;
     assert_eq!(waiting["permissions"], json!([]));
-    assert_eq!(waiting["activityRevision"], 2);
+    assert_eq!(waiting["activityRevision"], 4);
+    assert_eq!(
+        waiting["subagents"],
+        json!([
+            {"id":"agent-2","task":"Inspect files","status":"running"},
+            {"id":"agent-1","task":"Review changes","status":"running"}
+        ])
+    );
+    assert!(!waiting.to_string().contains("private-child-id"));
+    let active = host
+        .dispatch(providers(
+            "details",
+            json!({"id":id,"turnId":waiting["id"]}),
+        ))
+        .unwrap();
+    assert_eq!(active["subagents"], waiting["subagents"]);
     assert_eq!(
         waiting["activities"][0],
         json!({"kind":"context","used":123,"limit":4096})
@@ -498,7 +514,14 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
     let completed = wait(host, &id, "completed").await;
     assert_eq!(completed["activities"], json!([]));
-    assert_eq!(completed["activityRevision"], 2);
+    assert_eq!(completed["activityRevision"], 5);
+    assert_eq!(
+        completed["subagents"],
+        json!([
+            {"id":"agent-2","task":"Inspect files","status":"interrupted"},
+            {"id":"agent-1","task":"Review changes","status":"completed","result":"Checks passed"}
+        ])
+    );
     assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
     let mut conflict = steer;
     conflict.payload["text"] = json!("another");
@@ -510,7 +533,17 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
         ))
         .unwrap();
     assert_eq!(details["thinking"], "first second");
-    assert_eq!(details["activities"], waiting["activities"]);
+    assert_eq!(
+        &details["activities"].as_array().unwrap()[..2],
+        waiting["activities"].as_array().unwrap()
+    );
+    assert_eq!(details["activities"][2]["kind"], "subagent");
+    assert_eq!(details["activities"][3]["kind"], "subagent");
+    assert_eq!(details["activities"][4]["kind"], "subagent");
+    assert_eq!(details["activities"][4]["status"], "completed");
+    assert_eq!(details["subagents"], completed["subagents"]);
+    assert!(!details.to_string().contains("private-child-id"));
+    assert!(!details.to_string().contains("private-background-id"));
     assert_eq!(details["promptMode"], "plan");
     assert_eq!(details["sessionOptions"], json!({"thinking":true}));
     assert_eq!(details["usage"], json!({"input":7,"output":3}));
@@ -539,8 +572,10 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     let forked = wait(host, child, "completed").await;
     assert_eq!(forked["forkOf"], completed["id"]);
     assert_ne!(forked["id"], completed["id"]);
+    assert_eq!(forked["subagents"], completed["subagents"]);
     host.dispatch(send(child, "new")).unwrap();
-    wait(host, child, "completed").await;
+    let resumed = wait(host, child, "completed").await;
+    assert!(resumed.get("subagents").is_none());
     let history = |id: &str| {
         host.dispatch(action("chats", "messages", json!({"id":id})))
             .unwrap()
@@ -559,16 +594,13 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     assert_eq!(history(&id)["messages"].as_array().unwrap().len(), 2);
 }
 
-#[tokio::test]
-async fn one_phone_can_start_a_turn_and_another_can_answer_a_live_permission() {
+async fn phones(owner: &Server) -> (JoinSet<()>, Arc<Remote>, Arc<Remote>) {
     let mut tasks = JoinSet::new();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/v1/state", listener.local_addr().unwrap());
     let pairs = json!([{"left":"1".repeat(64),"right":"2".repeat(64)},{"left":"3".repeat(64),"right":"4".repeat(64)}]);
     let relay = Relay::new(&pairs.to_string()).unwrap();
     tasks.spawn(async move { relay.serve(listener).await.unwrap() });
-    let owner = server();
-    let id = chat(&owner.host);
     let endpoint =
         |token: &str, key: &str| Endpoint::new(&url, &token.repeat(64), &key.repeat(64)).unwrap();
     let mut connect = |left: &str, right: &str, key: &str| {
@@ -583,39 +615,79 @@ async fn one_phone_can_start_a_turn_and_another_can_answer_a_live_permission() {
         for phone in [&first, &second] {
             phone.subscribe().wait_for(Option::is_some).await.unwrap();
         }
+    })
+    .await
+    .unwrap();
+    (tasks, first, second)
+}
+
+async fn remote_turn(phone: &Remote, id: &str, status: &str) -> Value {
+    phone
+        .subscribe()
+        .wait_for(|snapshot| {
+            snapshot
+                .as_ref()
+                .is_some_and(|s| s.plugins["providers"]["turns"][id]["status"] == status)
+        })
+        .await
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .plugins["providers"]["turns"][id]
+        .clone()
+}
+
+#[tokio::test]
+async fn one_phone_can_start_a_turn_and_another_can_answer_a_live_permission() {
+    let owner = server();
+    let id = chat(&owner.host);
+    let (_tasks, first, second) = phones(&owner).await;
+    timeout(Duration::from_secs(6), async {
         let receipt = first.dispatch(send(&id, "phone")).await.unwrap();
-        let mut changes = second.subscribe();
-        let turn = changes
-            .wait_for(|snapshot| {
-                snapshot
-                    .as_ref()
-                    .is_some_and(|s| s.plugins["providers"]["turns"][&id]["status"] == "waiting")
-            })
-            .await
-            .unwrap()
-            .as_ref()
-            .unwrap()
-            .plugins["providers"]["turns"][&id]
-            .clone();
+        let turn = remote_turn(&second, &id, "waiting").await;
         assert_eq!(turn["id"], receipt["turnId"]);
         assert_eq!(
             second.dispatch(answer(&id, &turn, true)).await.unwrap(),
             true
         );
-        first
-            .subscribe()
-            .wait_for(|snapshot| {
-                snapshot
-                    .as_ref()
-                    .is_some_and(|s| s.plugins["providers"]["turns"][&id]["status"] == "completed")
-            })
-            .await
-            .unwrap();
+        remote_turn(&first, &id, "completed").await;
         let history = first
             .dispatch(action("chats", "messages", json!({"id":id})))
             .await
             .unwrap();
         assert_eq!(history["messages"][1]["text"], "fresh allowed");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn paired_phones_share_subagent_status_and_turn_cancellation() {
+    let owner = bridge_server();
+    let id = chat(&owner.host);
+    let (_tasks, first, second) = phones(&owner).await;
+    timeout(Duration::from_secs(6), async {
+        let mut request = send(&id, "phone");
+        request.payload["promptMode"] = json!("plan");
+        request.payload["sessionOptions"] = json!({"thinking":true});
+        let receipt = first.dispatch(request).await.unwrap();
+        let turn = remote_turn(&second, &id, "waiting").await;
+        assert_eq!(turn["id"], receipt["turnId"]);
+        assert_eq!(turn["subagents"][0]["status"], "running");
+        assert_eq!(turn["subagents"][1]["task"], "Review changes");
+        assert!(!turn.to_string().contains("private-child-id"));
+        let target = json!({"id":id,"turnId":turn["id"]});
+        second
+            .dispatch(providers("cancel", target.clone()))
+            .await
+            .unwrap();
+        let stopped = remote_turn(&first, &id, "cancelled").await;
+        let cards = stopped["subagents"].as_array().unwrap();
+        assert_eq!(cards.len(), 2);
+        assert!(cards.iter().all(|card| card["status"] == "cancelled"));
+        let details = first.dispatch(providers("details", target)).await.unwrap();
+        assert_eq!(details["subagents"], stopped["subagents"]);
+        assert!(!details.to_string().contains("private-background-id"));
     })
     .await
     .unwrap();

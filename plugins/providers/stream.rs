@@ -26,6 +26,7 @@ impl Runtime {
     ) {
         let turn = state.turns.get_mut(chat).expect("live turn");
         turn.status = status;
+        turn.settle_subagents();
         turn.error = error;
         turn.text.clear();
         turn.thinking.clear();
@@ -58,7 +59,7 @@ impl Runtime {
                 _ = checkpoint.tick() => {
                     let mut state = self.state.lock().expect("provider state");
                     let turn = state.turns.get_mut(&chat).expect("live turn");
-                    if turn.history.checkpoint(&self.store, &turn.id).is_err() {
+                    if turn.checkpoint(&self.store).is_err() {
                         self.finish(&mut state, &host, &chat, TurnStatus::Failed, Some("storage_failed".into()), answer);
                         break;
                     }
@@ -181,7 +182,7 @@ impl Runtime {
                         .record(json!({"type":"usage","usage":turn.usage}));
                 }
             }
-            if publish_now && turn.history.checkpoint(&self.store, &turn.id).is_err() {
+            if publish_now && turn.checkpoint(&self.store).is_err() {
                 terminal = Some((TurnStatus::Failed, Some("storage_failed".into())));
             }
             if let Some((status, error)) = terminal {

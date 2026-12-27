@@ -67,26 +67,37 @@ impl History {
             self.record(json!({"type":"thinking","delta":delta}));
         }
     }
+}
 
-    pub(super) fn checkpoint(&mut self, store: &Store, id: &str) -> Result<(), ActionError> {
-        if self.dirty {
-            let body = serde_json::to_string(self).map_err(|_| ActionError::Failed)?;
+impl Turn {
+    pub(super) fn checkpoint(&mut self, store: &Store) -> Result<(), ActionError> {
+        if self.history.dirty {
+            // Write the child projection together with the event log. Avoid
+            // persisting the transient prompt, permission or response buffers.
+            let body = serde_json::to_string(&self.history).map_err(|_| ActionError::Failed)?;
+            let children =
+                serde_json::to_string(&self.subagents).map_err(|_| ActionError::Failed)?;
+            let revision = i64::try_from(self.activity_revision).unwrap_or(i64::MAX);
             let updated = store
                 .with_connection(|db| {
                     db.execute(
-                        "UPDATE provider_turns SET history=?2 WHERE turn_id=?1 AND active=1",
-                        params![id, body],
+                        "UPDATE provider_turns SET history=?2,
+                         state=json_set(state,'$.subagents',json(?3),'$.activityRevision',?4)
+                         WHERE turn_id=?1 AND active=1",
+                        params![self.id, body, children, revision],
                     )
                 })
                 .map_err(|_| ActionError::Failed)?;
             if updated != 1 {
                 return Err(ActionError::Failed);
             }
-            self.dirty = false;
+            self.history.dirty = false;
         }
         Ok(())
     }
+}
 
+impl History {
     fn details(&self, turn: &Turn, prompt_id: i64) -> Outcome {
         let mut result = json!(turn);
         // The text is already in chats.messages (or in the live snapshot).
@@ -167,7 +178,7 @@ impl Runtime {
             })
             .map_err(|_| ActionError::Failed)?
             .ok_or(ActionError::Unavailable)?;
-        let turn: Turn = serde_json::from_str(&state).map_err(|_| ActionError::Failed)?;
+        let turn = Turn::from_record(&state).map_err(|_| ActionError::Failed)?;
         if let Some(turn) = live.filter(|_| turn.status == super::TurnStatus::Running) {
             return turn.history.details(&turn, prompt_id);
         }

@@ -10,6 +10,8 @@ mod interactions;
 mod journal;
 #[path = "stream.rs"]
 mod stream;
+#[path = "subagents.rs"]
+mod subagents;
 
 pub(crate) use journal::busy;
 
@@ -121,6 +123,8 @@ struct Turn {
     tools: Vec<Tool>,
     #[serde(default)]
     activities: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    subagents: Vec<subagents::Subagent>,
     #[serde(default)]
     activity_revision: u64,
     permissions: Vec<Permission>,
@@ -184,6 +188,7 @@ impl Request {
             thinking: String::new(),
             tools: Vec::new(),
             activities: Vec::new(),
+            subagents: Vec::new(),
             activity_revision: 0,
             permissions: Vec::new(),
             question: None,
@@ -218,10 +223,15 @@ impl State {
     }
 
     fn publish(&self, host: &Host) -> Result<(), ActionError> {
-        host.publish(
-            "providers",
-            json!({"items":self.items(),"turns":self.turns}),
-        )
+        let mut budget = subagents::SETTLED_BYTES;
+        let turns = self
+            .turns
+            .iter()
+            .map(|(chat, turn)| (chat.clone(), turn.snapshot(&mut budget)))
+            .collect();
+        let mut snapshot = json!({"items":self.items()});
+        snapshot["turns"] = Value::Object(turns);
+        host.publish("providers", snapshot)
     }
 
     fn available(&self, id: &str) -> Result<&Provider, ActionError> {

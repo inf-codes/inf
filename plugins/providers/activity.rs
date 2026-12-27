@@ -14,8 +14,10 @@ fn normalize(mut activity: Value) -> Option<Value> {
         | "image" | "status" => {}
         _ => return None,
     }
+    let output = item["kind"] == "output";
     item.retain(|key, value| match key.as_str() {
         "kind" | "id" | "title" | "text" | "status" | "language" => value.is_string(),
+        "snapshot" => output && value.is_boolean(),
         "used" | "limit" => value.is_u64(),
         "path" => {
             let Some(name) = value
@@ -80,14 +82,21 @@ fn normalize(mut activity: Value) -> Option<Value> {
 
 impl Turn {
     pub(super) fn activity(&mut self, data: Value) {
-        let Some(activity) = normalize(data) else {
+        let normalized = if data["kind"] == "subagent" {
+            self.merge_subagent(data)
+        } else {
+            normalize(data)
+        };
+        let Some(activity) = normalized else {
             return;
         };
         self.activity_revision = self.activity_revision.saturating_add(1);
         self.history
             .record(json!({"type":"activity","activity":activity}));
-        // Large artifacts and image data are only available through details.
-        if activity.get("image").is_some()
+        // The snapshot already has merged child cards. Avoid duplicating them
+        // in the small activity window or displacing unrelated commands.
+        if activity["kind"] == "subagent"
+            || activity.get("image").is_some()
             || serde_json::to_vec(&activity).expect("activity").len() + 2 > LIVE_BYTES
         {
             return;
@@ -112,6 +121,20 @@ impl Turn {
 mod tests {
     use super::*;
     use crate::providers::Request;
+
+    #[test]
+    fn full_output_snapshots_and_repeated_deltas_remain_distinguishable() {
+        for snapshot in [true, false] {
+            let value = json!({"kind":"output","text":"again","snapshot":snapshot});
+            assert_eq!(normalize(value.clone()), Some(value));
+        }
+        for event in [
+            json!({"kind":"result","snapshot":true}),
+            json!({"kind":"output","snapshot":"true"}),
+        ] {
+            assert!(normalize(event).unwrap().get("snapshot").is_none());
+        }
+    }
 
     #[test]
     fn large_artifacts_remain_private_and_unknown_fields_never_reach_the_snapshot() {

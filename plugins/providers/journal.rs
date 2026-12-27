@@ -62,7 +62,7 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
     })?;
     let turns = turns
         .into_iter()
-        .map(|(chat, json)| Ok((chat, serde_json::from_str(&json)?)))
+        .map(|(chat, json)| Ok((chat, Turn::from_record(&json)?)))
         .collect::<Result<_>>()?;
     Ok((turns, disabled))
 }
@@ -276,7 +276,12 @@ mod tests {
             .record(json!({"type":"tool","tool":{"id":"a","name":"read","status":"pending"}}));
         turn.history
             .record(json!({"type":"usage","usage":{"input":2,"output":1}}));
-        turn.history.checkpoint(&store, &turn.id).unwrap();
+        turn.activity(json!({"kind":"subagent","id":"first","status":"running","task":"Inspect"}));
+        turn.activity(json!({"kind":"subagent","id":"first","status":"waiting"}));
+        turn.activity(
+            json!({"kind":"subagent","id":"second","status":"completed","result":"Ready"}),
+        );
+        turn.checkpoint(&store).unwrap();
         save_session(&store, &turn.id, "private-session").unwrap();
         toggle(&store, "disabled", false).unwrap();
         drop(host);
@@ -285,6 +290,14 @@ mod tests {
         let snapshot = reopened.snapshot();
         let current = &snapshot.plugins["providers"]["turns"][&request.id];
         assert_eq!(current["status"], "interrupted");
+        assert_eq!(current["activityRevision"], 3);
+        assert_eq!(
+            current["subagents"],
+            json!([
+                {"id":"first","status":"interrupted","task":"Inspect"},
+                {"id":"second","status":"completed","result":"Ready"}
+            ])
+        );
         assert_eq!(current["model"], "demo");
         assert_eq!(current["effort"], "medium");
         assert_eq!(current["serviceTier"], "default");
@@ -329,10 +342,60 @@ mod tests {
             })
             .unwrap();
         assert_eq!(details["status"], "interrupted");
+        assert_eq!(details["subagents"], current["subagents"]);
         assert_eq!(details["thinking"], "preserved");
         assert_eq!(details["tools"][0]["id"], "a");
         assert_eq!(details["usage"], json!({"input":2,"output":1}));
         assert!(!details.to_string().contains("private-session"));
+    }
+
+    #[test]
+    fn children_survive_a_full_timeline_and_a_later_turn_without_leaking_into_it() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        let mut first = request.new_turn().unwrap();
+        begin(&store, &host, &request, &first).unwrap();
+        // Fill the portion of the journal available to ordinary events.
+        first.history.thinking(&"x".repeat(192 * 1024 - 48));
+        first.activity(json!({"kind":"subagent","id":"worker","task":"Review","status":"running"}));
+        first.activity(
+            json!({"kind":"subagent","id":"worker","status":"completed","result":"Done"}),
+        );
+        first.activities.clear();
+        first.status = TurnStatus::Completed;
+        finish(&store, &host, &request.id, &first, "answer".into()).unwrap();
+        drop(host);
+
+        let expected =
+            json!([{"id":"worker","status":"completed","task":"Review","result":"Done"}]);
+        let host = open(&store);
+        assert_eq!(
+            host.snapshot().plugins["providers"]["turns"][&request.id]["subagents"],
+            expected
+        );
+        request.request_id = "second".into();
+        let mut next = request.new_turn().unwrap();
+        begin(&store, &host, &request, &next).unwrap();
+        next.status = TurnStatus::Completed;
+        finish(&store, &host, &request.id, &next, "next".into()).unwrap();
+        drop(host);
+
+        let host = open(&store);
+        let current = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(current["id"], next.id);
+        assert!(current.get("subagents").is_none());
+        let details = host
+            .dispatch(Action {
+                plugin: "providers".into(),
+                action: "details".into(),
+                payload: json!({"id":request.id,"turnId":first.id}),
+            })
+            .unwrap();
+        assert_eq!(details["truncated"], true);
+        assert_eq!(details["activities"], json!([]));
+        assert_eq!(details["subagents"], expected);
+        assert_eq!(details["activityRevision"], 2);
     }
 
     #[test]
