@@ -119,8 +119,12 @@ export function Timeline({ state, dispatch }: PluginContext) {
   );
   const turn = details ?? current;
   const content = details ?? preview ?? current;
-  const traces = useMemo(
-    () => unmatchedTools(content?.tools ?? [], content?.activities),
+  const legacyTools = useMemo(
+    () =>
+      unmatchedTools(
+        content?.tools.filter((tool) => !tool.position) ?? [],
+        content?.activities,
+      ),
     [content?.tools, content?.activities],
   );
   const sources = useMemo(
@@ -196,7 +200,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
           {content && (
             <Reasoning
               thinking={content.thinking}
-              tools={traces.filter((tool) => !tool.position)}
+              tools={legacyTools}
               working={working && !text}
             />
           )}
@@ -240,21 +244,25 @@ export function Timeline({ state, dispatch }: PluginContext) {
                 answer={text}
                 textStart={saved ? 0 : (preview ?? current)?.textStart}
                 streaming={busy}
-                traces={traces}
+                tools={content?.tools}
+                runningCommands={content?.runningCommands}
                 renderTraces={(tools) => (
                   <Reasoning
                     tools={tools}
                     working={
                       working &&
                       tools.some((tool) =>
-                        ["running", "pending", "in_progress"].includes(
-                          tool.status,
-                        ),
+                        [
+                          "running",
+                          "pending",
+                          "in_progress",
+                          "inProgress",
+                        ].includes(tool.status),
                       )
                     }
                   />
                 )}
-                busy={working}
+                busy={busy && online}
                 imageSource={
                   service &&
                   turn && {

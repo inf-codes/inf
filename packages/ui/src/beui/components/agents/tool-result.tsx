@@ -255,7 +255,12 @@ export function ToolResult({
           {icon ?? <KindIcon kind={kind} />}
         </span>
         <span className="flex min-w-0 flex-1 items-baseline gap-2">
-          <span className="min-w-0 truncate font-medium text-foreground/90">
+          <span
+            className={cn(
+              "min-w-0 truncate font-medium text-foreground/90",
+              kind === "terminal" && "max-w-1/2 shrink-0",
+            )}
+          >
             <ActionSwapRollText value={titleKey}>{title}</ActionSwapRollText>
           </span>
           {meta ? (

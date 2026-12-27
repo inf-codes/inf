@@ -42,18 +42,39 @@ export function useTurnDetails(
     key: string;
     value: Pick<
       Turn,
-      "text" | "textStart" | "thinking" | "tools" | "activities" | "subagents"
+      | "text"
+      | "textStart"
+      | "thinking"
+      | "tools"
+      | "activities"
+      | "subagents"
+      | "runningCommands"
     >;
   }>(null);
   useLayoutEffect(() => {
     if (busy && current) {
-      const { text, textStart, thinking, tools, activities, subagents } =
-        current;
+      const {
+        text,
+        textStart,
+        thinking,
+        tools,
+        activities,
+        subagents,
+        runningCommands,
+      } = current;
       live.current = {
         dispatch,
         service,
         key,
-        value: { text, textStart, thinking, tools, activities, subagents },
+        value: {
+          text,
+          textStart,
+          thinking,
+          tools,
+          activities,
+          subagents,
+          runningCommands,
+        },
       };
     } else if (details && (saved || !live.current?.value.text)) {
       live.current = null;

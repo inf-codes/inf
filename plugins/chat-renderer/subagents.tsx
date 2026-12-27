@@ -8,6 +8,7 @@ import { useChatComposer } from "../chats/model";
 import { NavigationContext } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
 import { useTurnDetails } from "./details";
+import { RunningCommands } from "./running-commands";
 
 function useOpenAgent(turnId: string) {
   const { nodeId, id } = useChatComposer();
@@ -153,7 +154,7 @@ export function AgentPanel({
   );
 }
 
-export function Subagents({ state, dispatch }: PluginContext) {
+export function TurnWidgets({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
@@ -165,14 +166,27 @@ export function Subagents({ state, dispatch }: PluginContext) {
     online,
     active(turn) ? undefined : turn,
   );
-  const agents = details?.subagents ?? turn?.subagents;
-  if (!turn || !agents?.length) return null;
+  if (!turn) return null;
+  const agents = details?.subagents ?? turn.subagents;
+  const commands = active(turn) ? turn.runningCommands : undefined;
+  const key = JSON.stringify([nodeId, id, turn.id]);
   return (
-    <AgentPanel
-      key={JSON.stringify([nodeId, id, turn.id])}
-      turnId={turn.id}
-      agents={agents}
-      online={online}
-    />
+    <>
+      {agents?.length ? (
+        <AgentPanel
+          key={key}
+          turnId={turn.id}
+          agents={agents}
+          online={online}
+        />
+      ) : null}
+      {commands?.length ? (
+        <RunningCommands
+          key={`commands-${key}`}
+          commands={commands}
+          online={online}
+        />
+      ) : null}
+    </>
   );
 }

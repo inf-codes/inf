@@ -159,6 +159,9 @@ impl Turn {
 
     pub(super) fn snapshot(&self, settled_bytes: &mut usize) -> Value {
         let mut snapshot = json!(self);
+        if self.status.active() {
+            self.running_commands.project(&mut snapshot);
+        }
         let Some(items) = snapshot.get_mut("subagents").and_then(Value::as_array_mut) else {
             return snapshot;
         };

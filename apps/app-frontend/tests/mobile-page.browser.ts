@@ -124,11 +124,12 @@ test.each(["messages", "details"])(
           ? route.fulfill({ contentType: "text/html", body: html })
           : route.abort(),
       );
+      await page.clock.install();
       await page.addInitScript((slow) => {
         const now = Date.now();
         const first = "Проверю рабочую папку 🔎";
         const second = "Теперь запущу тесты.";
-        const liveText = `${first}${second}Все тесты прошли.`;
+        const liveText = `${first}${second}Жду результат.`;
         const text = `${liveText} Готово.`;
         const a = { offset: first.length, order: 1 };
         const b = { offset: first.length + second.length, order: 5 };
@@ -153,6 +154,10 @@ test.each(["messages", "details"])(
         };
         const archived = sessionStorage.getItem("saved") === "yes";
         let phase = archived ? 3 : 0;
+        const check = { id: "b", text: "bun test", position: b };
+        let startedAt = now;
+        let output = "Подготовка";
+        let revision = 0;
         function publish() {
           const chats = [
             {
@@ -166,7 +171,13 @@ test.each(["messages", "details"])(
             ...turn,
             status: "running",
             text: phase ? liveText : first,
-            activities: phase ? activities : activities.slice(0, 1),
+            activities: phase
+              ? [activities[0], { ...check, kind: "command" }, activities[2]]
+              : activities.slice(0, 1),
+            tools: phase
+              ? [{ id: "b", name: "Shell", position: b, status: "in_progress" }]
+              : [],
+            runningCommands: phase ? [{ ...check, startedAt, output }] : [],
             subagents: phase ? [...agents].reverse() : [],
           };
           const turns: Json = archived ? {} : { "1": phase >= 2 ? turn : live };
@@ -178,7 +189,7 @@ test.each(["messages", "details"])(
                 mac: {
                   online: true,
                   snapshot: {
-                    revision: phase + 1,
+                    revision: ++revision,
                     plugins: { chats, providers: { items: [], turns } },
                   },
                 },
@@ -188,7 +199,12 @@ test.each(["messages", "details"])(
         }
         window.addEventListener("advance", () => {
           phase++;
+          if (phase === 1) startedAt = Date.now();
           if (phase === 2) sessionStorage.setItem("saved", "yes");
+          publish();
+        });
+        window.addEventListener("output", () => {
+          output = "Подготовка\nПроверено 12 файлов\n";
           publish();
         });
         window.ReactNativeWebView = {
@@ -261,10 +277,9 @@ test.each(["messages", "details"])(
           ),
           main.getByText("Теперь запущу тесты.", { exact: true }),
           main.getByRole("button", { name: /bun test/ }),
-          main.getByText(
-            saved ? "Все тесты прошли. Готово." : "Все тесты прошли.",
-            { exact: true },
-          ),
+          main.getByText(saved ? "Жду результат. Готово." : "Жду результат.", {
+            exact: true,
+          }),
         ];
         const top = await Promise.all(
           rows.map(async (row) => {
@@ -282,7 +297,34 @@ test.each(["messages", "details"])(
       await main.getByText("workspace", { exact: true }).waitFor();
       await first.click();
       await ordered(false);
+      const panel = main
+        .locator("details")
+        .filter({ hasText: "Долгие команды" });
+      expect(await panel.count()).toBe(0);
+      await main
+        .locator('[data-state="running"] > button')
+        .filter({ hasText: "bun test" })
+        .waitFor();
+      await page.clock.fastForward(6100);
+      if (slow === "messages")
+        await page.setViewportSize({ width: 360, height: 844 });
+      await panel.locator("summary").click();
+      await panel.getByText("Подготовка", { exact: true }).waitFor();
+      await advance("output");
+      await panel.getByText("Проверено 12 файлов", { exact: true }).waitFor();
+      expect(await panel.getByText("Подготовка", { exact: true }).count()).toBe(
+        0,
+      );
+      const box = await panel.boundingBox();
+      const composer = await page.locator("[data-chat-composer]").boundingBox();
+      expect(box && composer && box.y + box.height <= composer.y).toBe(true);
+      expect(
+        await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
+      ).toBe(true);
+      if (slow === "messages")
+        await page.setViewportSize({ width: 1100, height: 760 });
       await advance();
+      await panel.waitFor({ state: "detached" });
       await page
         .locator("body[data-pending][data-received]")
         .waitFor({ state: "attached" });

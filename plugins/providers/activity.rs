@@ -126,7 +126,9 @@ impl Turn {
                 "status" | "plan" => None,
                 _ => activity["id"].as_str(),
             };
-            activity["position"] = json!(self.history.position(id));
+            let position = self.history.position(id);
+            self.running_commands.observe(&activity, position);
+            activity["position"] = json!(position);
         }
         self.activity_revision = self.activity_revision.saturating_add(1);
         self.history

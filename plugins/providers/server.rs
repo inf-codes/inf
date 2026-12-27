@@ -2,6 +2,8 @@
 mod actions;
 #[path = "activity.rs"]
 mod activity;
+#[path = "commands.rs"]
+mod commands;
 #[path = "history.rs"]
 mod history;
 #[path = "images.rs"]
@@ -148,6 +150,8 @@ struct Turn {
     text_start: Option<usize>,
     thinking: String,
     tools: Vec<Tool>,
+    #[serde(skip)]
+    running_commands: commands::RunningCommands,
     #[serde(default)]
     activities: Vec<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -219,6 +223,7 @@ impl Request {
             text_start: None,
             thinking: String::new(),
             tools: Vec::new(),
+            running_commands: Default::default(),
             activities: Vec::new(),
             context: None,
             subagents: Vec::new(),

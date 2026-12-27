@@ -170,17 +170,22 @@ function toolStatus(value: Json | undefined): ToolResultStatus | undefined {
     case "completed":
     case "complete":
     case "success":
+    case "done":
       return "success";
     case "active":
     case "running":
     case "in_progress":
     case "inProgress":
+    case "started":
       return "running";
     case "failed":
     case "error":
       return "error";
     case "cancelled":
     case "canceled":
+    case "interrupted":
+    case "declined":
+    case "denied":
       return "cancelled";
     default:
       return;
@@ -230,8 +235,9 @@ type Entry = (
 
 export function projectActivities(
   activities: Json[] | undefined,
-  traces: Turn["tools"] = [],
+  calls: Turn["tools"] = [],
   agents: Subagent[] = [],
+  running: Turn["runningCommands"] = [],
 ) {
   const blocks: Entry[] = [];
   const tools = new Map<string, Tool>();
@@ -258,12 +264,16 @@ export function projectActivities(
       case "result": {
         if (!body) break;
         const result = row.kind === "result";
-        const group = id ? JSON.stringify(["tool", id]) : "";
-        let tool = group ? tools.get(group) : undefined;
+        let tool = id ? tools.get(id) : undefined;
         if (!tool) {
-          tool = { kind: "tool", key: group || key, output: "", position };
+          tool = {
+            kind: "tool",
+            key: id ? JSON.stringify(["tool", id]) : key,
+            output: "",
+            position,
+          };
           blocks.push(tool);
-          if (group) tools.set(group, tool);
+          if (id) tools.set(id, tool);
         }
         const status = toolStatus(row.status);
         if (status) tool.status = status;
@@ -365,8 +375,33 @@ export function projectActivities(
       key: "progress",
       position: progressPosition,
     });
-  for (const tool of traces) {
-    if (tool.position)
+  // A noisy command can outlive both live windows. Keep its original
+  // disclosure and position even if all that remains is its output.
+  for (const command of running) {
+    let tool = tools.get(command.id);
+    if (!tool) {
+      tool = {
+        kind: "tool",
+        key: JSON.stringify(["tool", command.id]),
+        output: "",
+      };
+      tools.set(command.id, tool);
+      blocks.push(tool);
+    }
+    tool.command ??= command.text;
+    tool.output ||= command.output ?? "";
+    tool.status ??= "running";
+    tool.position ??= command.position;
+  }
+  // The provider can send the status on the generic call instead of on
+  // the command row. Merge it before hiding the duplicate presentation.
+  for (const call of calls) {
+    const tool = tools.get(call.id);
+    if (tool && (!tool.status || tool.status === "running"))
+      tool.status = toolStatus(call.status) ?? tool.status;
+  }
+  for (const tool of unmatchedTools(calls, activities)) {
+    if (tool.position && !tools.has(tool.id))
       blocks.push({
         kind: "trace",
         key: `trace-${tool.id}`,
@@ -394,6 +429,7 @@ export function unmatchedTools(
   tools: Turn["tools"],
   activities: Json[] | undefined,
 ) {
+  if (!tools.length) return tools;
   const detailed = new Set<string>();
   for (const row of activities ?? []) {
     if (!isObject(row) || typeof row.id !== "string" || !row.id) continue;
@@ -566,7 +602,8 @@ export function TurnActivity({
   answer = "",
   textStart,
   streaming = false,
-  traces,
+  tools,
+  runningCommands,
   renderTraces,
   busy,
   imageSource,
@@ -578,7 +615,8 @@ export function TurnActivity({
   answer?: string;
   textStart?: number;
   streaming?: boolean;
-  traces?: Turn["tools"];
+  tools?: Turn["tools"];
+  runningCommands?: Turn["runningCommands"];
   renderTraces?: (tools: Turn["tools"]) => ReactNode;
   busy: boolean;
   imageSource?: ImageSource;
@@ -586,8 +624,8 @@ export function TurnActivity({
 }) {
   const { t } = useTranslation(namespace);
   const { blocks, steps, plan, progress } = useMemo(
-    () => projectActivities(activities, traces, agents),
-    [activities, traces, agents],
+    () => projectActivities(activities, tools, agents, runningCommands),
+    [activities, tools, agents, runningCommands],
   );
   const sources = useMemo(
     () => (showSources ? citationSources(activities) : []),

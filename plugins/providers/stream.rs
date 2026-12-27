@@ -34,6 +34,7 @@ impl Runtime {
         turn.permissions.clear();
         turn.question = None;
         turn.tools.clear();
+        turn.running_commands = Default::default();
         // Keep only small image references across the live -> saved handoff.
         // The text and all other activities are loaded from the transcript.
         turn.activities
@@ -125,6 +126,7 @@ impl Runtime {
                 }
                 Event::Tool { id, name, status } => {
                     let id = id.chars().take(128).collect::<String>();
+                    turn.running_commands.status(&id, &status);
                     let tool = Tool {
                         position: Some(turn.history.position(Some(&id))),
                         id,

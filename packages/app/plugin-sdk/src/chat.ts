@@ -109,6 +109,14 @@ export type SubagentLog = {
 /** Absolute UTF-16 offset in the answer and arrival order at that offset. */
 export type TurnPosition = { offset: number; order: number };
 
+export type RunningCommand = {
+  id: string;
+  text: string;
+  startedAt: number;
+  position: TurnPosition;
+  output?: string;
+};
+
 export function readTurnPosition(
   value: Json | undefined,
 ): TurnPosition | undefined {
@@ -143,6 +151,7 @@ export interface Turn {
   permissions: { id: string; tool: string; description: string }[];
   question?: Question;
   subagents?: Subagent[];
+  runningCommands?: RunningCommand[];
   activityRevision?: number;
   activities?: Json[];
   context?: { used: number; limit?: number };

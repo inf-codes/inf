@@ -5,6 +5,7 @@ import {
   type PermissionMode,
   permissionModes,
   type Question,
+  type RunningCommand,
   readTurnPosition,
   type SessionOption,
   type SessionOptions,
@@ -337,6 +338,43 @@ function tokenCount(value: Json | undefined): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
+function readRunningCommands(input: Json | undefined) {
+  if (!Array.isArray(input)) return;
+  const commands = new Map<string, RunningCommand>();
+  for (const row of input.slice(0, 16)) {
+    if (!isObject(row)) continue;
+    const { id, startedAt } = row;
+    const position = readTurnPosition(row.position);
+    const text = agentLabel(row.text, 512);
+    if (
+      typeof id !== "string" ||
+      !id.trim() ||
+      id.length > 128 ||
+      !tokenCount(startedAt) ||
+      !startedAt ||
+      !position ||
+      !text
+    )
+      continue;
+    const last =
+      typeof row.output === "string"
+        ? row.output
+            .slice(-256)
+            .trimEnd()
+            .split(/[\r\n]/)
+            .at(-1)
+        : undefined;
+    commands.set(id, {
+      id,
+      text,
+      startedAt,
+      position,
+      output: agentLabel(last, 256),
+    });
+  }
+  return [...commands.values()];
+}
+
 export function readContext(value: Json | undefined, events?: Json[]) {
   const meter =
     isObject(value) && tokenCount(value.used)
@@ -373,6 +411,7 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
     thinking: typeof raw.thinking === "string" ? raw.thinking : "",
     question: readQuestion(raw.question),
     subagents: readSubagents(raw.subagents),
+    runningCommands: readRunningCommands(raw.runningCommands),
     activityRevision:
       typeof raw.activityRevision === "number"
         ? raw.activityRevision

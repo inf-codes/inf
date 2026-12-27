@@ -340,6 +340,8 @@ echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
     host.dispatch(send(&id, "timeline")).unwrap();
     let live = wait(host, &id, "waiting").await;
     let full = format!("{prefix}Раз🔎ДваТри");
+    // Both shell calls completed via a separate tool status.
+    assert!(live.get("runningCommands").is_none());
     let tail = live["text"].as_str().unwrap();
     assert!(full.ends_with(tail));
     assert_eq!(tail.len(), 16 * 1024);
@@ -369,6 +371,45 @@ echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
     assert_eq!(saved["tools"], *tools);
     assert_eq!(saved["activities"], live["activities"]);
     assert!(!saved.to_string().contains("Раз🔎"));
+}
+
+#[tokio::test]
+async fn live_commands_are_scoped_to_the_owner_and_stop_with_the_turn() {
+    let script = r#"
+read -r _ || exit 1
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read -r _ || exit 2
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"demo","models":{"currentModelId":"demo"}}}'
+read -r _ || exit 3
+echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"demo","update":{"sessionUpdate":"tool_call","toolCallId":"a","title":"Shell","rawInput":{"command":"bun test"}}}}'
+echo '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"demo","toolCall":{"title":"Continue"},"options":[{"optionId":"accept","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}'
+read -r _ || exit 4
+echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}'
+"#;
+    let owner = server_with(Kind::Acp, script);
+    let host = &owner.host;
+    let id = chat(host);
+    let other = chat(host);
+    host.dispatch(send(&id, "active")).unwrap();
+    let live = wait(host, &id, "waiting").await;
+    let command = &live["runningCommands"][0];
+    assert_eq!(command["text"], "bun test");
+    assert_eq!(command["id"], live["tools"][0]["id"]);
+    assert_eq!(command["position"], live["activities"][0]["position"]);
+    assert!(command["startedAt"].as_u64().unwrap() > 0);
+    assert!(
+        host.snapshot().plugins["providers"]["turns"]
+            .get(&other)
+            .is_none()
+    );
+    host.dispatch(answer(&id, &live, false)).unwrap();
+    let settled = wait(host, &id, "completed").await;
+    assert!(settled.get("runningCommands").is_none());
+    let details = host
+        .dispatch(providers("details", json!({"id":id,"turnId":live["id"]})))
+        .unwrap();
+    assert!(details.get("runningCommands").is_none());
+    assert_eq!(details["activities"][0]["text"], "bun test");
 }
 
 #[tokio::test]

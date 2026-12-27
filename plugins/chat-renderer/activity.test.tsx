@@ -85,6 +85,43 @@ test("repeated output deltas stay intact and snapshots replace, even after trunc
   expect(complete.blocks[0].key).toBe(blocks[0].key);
 });
 
+test("the tool lifecycle supplies missing command statuses without hiding newer results", () => {
+  const command = { kind: "command", id: "c", text: "bun test" };
+  const output = { kind: "output", id: "c", text: "line" };
+  const position = { offset: 5, order: 2 };
+  const call = { id: "c", name: "Shell", status: "in_progress", position };
+  const running = {
+    id: "c",
+    text: command.text,
+    position,
+    startedAt: 123,
+    output: "line",
+  };
+  const live = projectActivities([{ ...command, position }, output], [call]);
+  expect(live.blocks).toHaveLength(1);
+  expect(live.blocks[0]).toMatchObject({
+    command: command.text,
+    status: "running",
+  });
+  for (const events of [[output], []]) {
+    const clipped = projectActivities(events, [call], [], [running]);
+    expect(clipped.blocks).toHaveLength(1);
+    expect(clipped.blocks[0]).toMatchObject({
+      key: live.blocks[0].key,
+      position,
+      command: command.text,
+      output: "line",
+      status: "running",
+    });
+  }
+  expect(
+    projectActivities([command], [{ ...call, status: "completed" }]).blocks[0],
+  ).toMatchObject({ status: "success" });
+  expect(
+    projectActivities([{ ...command, status: "failed" }], [call]).blocks[0],
+  ).toMatchObject({ status: "error" });
+});
+
 test("plans use the last snapshot and context stays out of the timeline", () => {
   const events: Json[] = [
     { kind: "context", used: 1, limit: 10 },

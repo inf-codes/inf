@@ -7,7 +7,7 @@ import {
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { SubagentView } from "./subagent-view";
-import { Subagents } from "./subagents";
+import { TurnWidgets } from "./subagents";
 import { EmptyChat, History } from "./thread";
 import { Timeline } from "./turn";
 
@@ -59,6 +59,6 @@ export default {
   contributions: {
     "chat-renderer.timeline": Timeline,
     "chat-renderer.response": Timeline,
-    "chats.widgets": Subagents,
+    "chats.widgets": TurnWidgets,
   },
 } satisfies Plugin;

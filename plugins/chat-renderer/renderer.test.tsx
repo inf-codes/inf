@@ -21,7 +21,7 @@ import { parseDetails } from "../providers/details";
 import { readTurnValue } from "../providers/model";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
-import { Subagents } from "./subagents";
+import { TurnWidgets } from "./subagents";
 import { Timeline } from "./turn";
 
 registerTranslations("chat-renderer", { en, ru });
@@ -101,7 +101,7 @@ function render(current: Turn | undefined, savedText?: string) {
           >
             <Timeline state={state} dispatch={dispatch} />
           </SavedReply>
-          <Subagents state={state} dispatch={dispatch} />
+          <TurnWidgets state={state} dispatch={dispatch} />
           <ChatContextMeter state={state} dispatch={dispatch} />
         </SurfaceContext>
       </ComposerContext>
@@ -237,6 +237,38 @@ test("a third-party chat service can supply the renderer without a provider UI",
       ?.filter((row) => row.includes(">pwd<")),
   ).toHaveLength(2);
   expect(render(undefined)).toBe("");
+});
+
+test("only active, long-running commands appear in the widget with their latest line", () => {
+  const command = {
+    id: "slow",
+    startedAt: Date.now() - 70_000,
+    position: { offset: 1, order: 1 },
+    text: "bun test",
+    output: "first\nlatest\n",
+  };
+  const read = (status: Turn["status"]) =>
+    readTurnValue({
+      provider: "example",
+      id: "turn",
+      status,
+      text: "AB",
+      runningCommands: [
+        command,
+        command,
+        { ...command, id: "quick", startedAt: Date.now(), text: "pwd" },
+        { ...command, id: "malformed", startedAt: -1 },
+      ],
+    });
+  const live = read("running");
+  expect(live?.runningCommands).toHaveLength(2);
+  const html = render(live);
+  expect(html).toContain("1:10");
+  expect(html).toContain(">latest<");
+  expect(html).not.toContain("first\n");
+  expect(html).not.toContain("<code>pwd</code>");
+  expect(render(read("completed"))).not.toContain(">latest<");
+  expect(render(read("cancelled"))).not.toContain(">latest<");
 });
 
 test("context stays separate from activity, with no manufactured percent or subagents", () => {

@@ -15,6 +15,7 @@
   "respondFailed": "Couldn’t send the decision. Check whether the request is still open.",
   "thinking": "Reasoning",
   "tools": "Tool calls · {{total}}",
+  "longCommands": "Long-running commands",
   "usage": "Tokens · {{input}} in, {{output}} out",
   "status": {
     "running": "Working…",
