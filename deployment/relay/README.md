@@ -17,6 +17,7 @@ TLS и передаёт WebSocket в Docker Compose на `127.0.0.1:8787`. Об�
 2. В репозитории ограничьте окружение `relay-production` веткой `main`.
    Сохраните конфигурацию relay в GitHub Secrets из закрытого каталога группы.
    Файлы устройств и приглашения в CI и на сервер не передавайте.
+
    ```sh
    gh secret set RELAY_CONFIG_JSON --repo inf-codes/inf --env relay-production < .inf.codes.local/relay.json
    ```
