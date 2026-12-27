@@ -12,6 +12,7 @@ import { ActivityButton } from "../workbench/activity";
 import { General } from "./general";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
+import { UpdateIndicator } from "./updates";
 
 function SettingsButton() {
   const { t } = useTranslation("settings");
@@ -35,12 +36,15 @@ function SettingsButton() {
     return () => window.removeEventListener("keydown", key);
   }, [openSettings]);
   return (
-    <ActivityButton
-      label={t("title")}
-      icon={Gear}
-      active={active?.plugin === "settings"}
-      onClick={() => openSettings("settings", "general")}
-    />
+    <>
+      <UpdateIndicator />
+      <ActivityButton
+        label={t("title")}
+        icon={Gear}
+        active={active?.plugin === "settings"}
+        onClick={() => openSettings("settings", "general")}
+      />
+    </>
   );
 }
 

@@ -12,6 +12,7 @@ import { Check } from "lucide-react";
 import { useId } from "react";
 import { confirmation, useDeleteConfirmation } from "../chat-list/confirmation";
 import { setTheme, themes, useTheme } from "./theme";
+import { UpdateSettings } from "./updates";
 
 export function General() {
   const { t } = useTranslation("settings");
@@ -22,6 +23,7 @@ export function General() {
   return (
     <div className="space-y-5">
       <p className="text-sm text-muted-foreground">{t("hint")}</p>
+      <UpdateSettings />
       <div className="flex flex-wrap items-center justify-between gap-3 border-y py-4">
         <Label htmlFor={preference}>{t("language")}</Label>
         <SelectField

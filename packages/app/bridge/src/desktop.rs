@@ -8,6 +8,8 @@ use tauri::{
 use tokio::sync::watch;
 
 mod links;
+#[path = "../../../../plugins/settings/desktop.rs"]
+mod updates;
 
 type Task = Mutex<Option<JoinHandle<()>>>;
 
@@ -96,11 +98,16 @@ async fn dispatch(bridge: State<'_, Bridge>, target: String, action: Action) -> 
 pub fn builder() -> Builder<Wry> {
     Builder::default()
         .manage(Bridge::default())
+        .manage(updates::Pending::default())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             subscribe,
             dispatch,
             links::open_web_link,
-            links::save_chat_image
+            links::save_chat_image,
+            updates::desktop_update_info,
+            updates::check_desktop_update,
+            updates::install_desktop_update
         ])
 }
 

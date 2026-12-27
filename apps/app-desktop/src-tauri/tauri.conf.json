@@ -6,6 +6,15 @@
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../../app-frontend/dist"
   },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/inf-codes/inf/releases/latest/download/latest.json"
+      ],
+      "pubkey": "",
+      "requireSignedVersion": true
+    }
+  },
   "app": {
     "windows": [
       {

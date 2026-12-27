@@ -1,0 +1,249 @@
+import { useTranslation } from "@inf.codes/i18n";
+import { Button } from "@inf.codes/ui/components/button";
+import { Checkbox } from "@inf.codes/ui/components/checkbox";
+import { Label } from "@inf.codes/ui/components/label";
+import { toast } from "@inf.codes/ui/components/toast";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
+import { CircleArrowUp } from "lucide-react";
+import { useEffect, useId, useRef, useSyncExternalStore } from "react";
+import { ActivityButton } from "../workbench/activity";
+
+const preference = "inf.codes.automatic-updates";
+const interval = 6 * 60 * 60 * 1000;
+
+type Info = { current: string; ready: string | null };
+type Snapshot = Info & {
+  automatic: boolean;
+  status:
+    | "idle"
+    | "checking"
+    | "current"
+    | "downloading"
+    | "progress"
+    | "verifying"
+    | "ready"
+    | "installing"
+    | "checkFailed"
+    | "downloadFailed"
+    | "signatureFailed"
+    | "installFailed";
+  percent?: number;
+};
+
+let state: Snapshot | null = null;
+const listeners = new Set<() => void>();
+
+function publish(next: Snapshot) {
+  state = next;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function useUpdates() {
+  return useSyncExternalStore(
+    subscribe,
+    () => state,
+    () => null,
+  );
+}
+
+function busy({ status }: Snapshot) {
+  return [
+    "checking",
+    "downloading",
+    "progress",
+    "verifying",
+    "installing",
+  ].includes(status);
+}
+
+async function check() {
+  if (!state || state.ready || busy(state)) return;
+  publish({ ...state, status: "checking" });
+  let active = true;
+  try {
+    const onProgress = new Channel<number | null>((percent) => {
+      if (!active || !state) return;
+      publish({
+        ...state,
+        status:
+          percent === null
+            ? "downloading"
+            : percent === 100
+              ? "verifying"
+              : "progress",
+        percent: percent ?? undefined,
+      });
+    });
+    const ready = await invoke<string | null>("check_desktop_update", {
+      onProgress,
+    });
+    publish({ ...state, ready, status: ready ? "ready" : "current" });
+  } catch (error) {
+    publish({
+      ...state,
+      status:
+        error === "signature"
+          ? "signatureFailed"
+          : error === "download"
+            ? "downloadFailed"
+            : "checkFailed",
+    });
+  } finally {
+    active = false;
+  }
+}
+
+async function install(locale: string) {
+  if (!state?.ready || busy(state)) return;
+  publish({ ...state, status: "installing" });
+  try {
+    await invoke("install_desktop_update", { version: state.ready, locale });
+    // The native command returns normally if the user chooses "Later".
+    publish({ ...state, status: "ready" });
+  } catch {
+    publish({ ...state, status: "installFailed" });
+  }
+}
+
+function setAutomatic(automatic: boolean) {
+  if (!state) return;
+  try {
+    localStorage.setItem(preference, String(automatic));
+  } catch {
+    // The choice still applies to this session.
+  }
+  publish({ ...state, automatic });
+  if (automatic) void check();
+}
+
+function watch() {
+  if (
+    !isTauri() ||
+    window.top !== window ||
+    document.documentElement.hasAttribute("data-mobile-app")
+  )
+    return;
+  let stopped = false;
+  const poll = () => {
+    if (state?.automatic) void check();
+  };
+  const retry = () => {
+    if (state?.status === "checkFailed" || state?.status === "downloadFailed")
+      poll();
+  };
+  void invoke<Info | null>("desktop_update_info")
+    .then((info) => {
+      if (stopped || !info || state) return;
+      let automatic = true;
+      try {
+        automatic = localStorage.getItem(preference) !== "false";
+      } catch {
+        // Use the default when storage is disabled.
+      }
+      publish({ ...info, automatic, status: info.ready ? "ready" : "idle" });
+      poll();
+    })
+    .catch(() => {
+      // A shell without the native updater has no update controls.
+    });
+  const timer = window.setInterval(poll, interval);
+  window.addEventListener("online", retry);
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+    window.removeEventListener("online", retry);
+  };
+}
+
+export function UpdateIndicator() {
+  const snapshot = useUpdates();
+  const { t, i18n } = useTranslation("settings");
+  const ready = snapshot?.ready;
+  const notified = useRef<string | null>(null);
+  useEffect(watch, []);
+  useEffect(() => {
+    if (snapshot?.status === "installFailed") {
+      toast.add({
+        id: "desktop-update-error",
+        type: "error",
+        title: t("updates.installFailed"),
+      });
+    } else {
+      toast.close("desktop-update-error");
+    }
+  }, [snapshot?.status, t]);
+  useEffect(() => {
+    if (ready && notified.current !== ready) {
+      notified.current = ready;
+      toast.add({
+        id: "desktop-update",
+        title: t("updates.ready", { version: ready }),
+      });
+    }
+  }, [ready, t]);
+  if (!ready) return null;
+  return (
+    <ActivityButton
+      icon={CircleArrowUp}
+      label={t("updates.ready", { version: ready })}
+      disabled={snapshot.status === "installing"}
+      onClick={() => void install(i18n.language)}
+    />
+  );
+}
+
+export function UpdateSettings() {
+  const snapshot = useUpdates();
+  const { t, i18n } = useTranslation("settings");
+  const id = useId();
+  if (!snapshot) return null;
+  const { automatic, current, ready, status, percent } = snapshot;
+  return (
+    <section
+      aria-label={t("updates.title")}
+      className="space-y-3 border-t pt-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-44 text-sm">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h3 className="font-medium">inf.codes {current}</h3>
+            {ready && (
+              <a
+                className="rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                href={`https://github.com/inf-codes/inf/releases/tag/v${ready}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {t("updates.notes")}
+              </a>
+            )}
+          </div>
+          <p
+            role="status"
+            aria-live={status === "progress" ? "off" : "polite"}
+            className="text-muted-foreground text-[13px]"
+          >
+            {status !== "idle" &&
+              t(`updates.${status}`, { version: ready, percent })}
+          </p>
+        </div>
+        <Button
+          variant={ready ? "default" : "outline"}
+          disabled={busy(snapshot)}
+          onClick={() => (ready ? void install(i18n.language) : void check())}
+        >
+          {t(ready ? "updates.install" : "updates.check")}
+        </Button>
+      </div>
+      <Label htmlFor={id} className="min-h-7 justify-between gap-3 leading-5">
+        {t("updates.automatic")}
+        <Checkbox id={id} checked={automatic} onCheckedChange={setAutomatic} />
+      </Label>
+    </section>
+  );
+}
