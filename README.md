@@ -103,6 +103,12 @@ bun run cli --node mac plugins install chat-count
 и файлы Markdown в ответах агента. Плагин включён сразу. Для всей группы
 используйте `bun run cli plugins disable inline-vis` и `bun run cli plugins enable inline-vis`.
 
+[Секреты](agents/secrets.md) включены по умолчанию. Команда
+`bun run cli secret request SERVICE_TOKEN --chat-id "$CHAT_ID" --write-env .env.local`
+откроет форму в чате и дождётся ответа. Значение вводят только в форме.
+Отключить плагин для группы можно в каталоге или командой
+`bun run cli plugins disable secrets`.
+
 ## Мобильная сборка
 
 Expo в `apps/app-mobile` открывает локальную сборку общего React-клиента

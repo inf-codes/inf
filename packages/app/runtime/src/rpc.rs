@@ -130,7 +130,9 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
-            ("plugins", "add" | "import") => Err(ActionError::Forbidden),
+            // Credentials only travel from the built-in form to the chat
+            // owner. Neither argv nor a raw local JSON-RPC call is a form.
+            ("secrets", "submit") | ("plugins", "add" | "import") => Err(ActionError::Forbidden),
             ("node", "view") if target == local && payload.is_null() => {
                 Ok(json!(self.network.subscribe().borrow().clone()))
             }
@@ -229,6 +231,21 @@ async fn single(server: &Server, mut input: Value) -> Option<Value> {
 mod tests {
     use super::*;
     use inf_codes_sync::Config;
+
+    #[tokio::test]
+    async fn secret_values_cannot_be_submitted_via_local_rpc() {
+        let server = Server::in_memory(Config::local()).unwrap();
+        for target in [None, Some("other".to_string())] {
+            let params = Params {
+                target,
+                payload: json!({}),
+            };
+            assert_eq!(
+                server.call("secrets.submit", params).await,
+                Err(ActionError::Forbidden)
+            );
+        }
+    }
 
     #[tokio::test]
     async fn only_a_local_import_can_bind_a_plugin_to_a_verified_marketplace_source() {

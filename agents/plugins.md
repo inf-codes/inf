@@ -28,7 +28,7 @@
 ## Реализация
 
 - `packages/app/runtime` подключает из `plugins/` серверные модули
-  `node`, `projects`, `chats`, `inline-vis`, `memory`, `providers`, `terminal`, `voice`, `plugins`
+  `node`, `projects`, `chats`, `inline-vis`, `memory`, `providers`, `secrets`, `terminal`, `voice`, `plugins`
   и [`concurrency-limit`](concurrency-limit.md). Десктоп
   регистрирует `window`. Клиент также поставляет `workbench`, `settings`,
   `devices`, `chat-composer`, `chat-renderer` и `chat-list`.
@@ -39,6 +39,9 @@
   Свойство `builtin` у `PluginSlot` выбирает по ID только включённый штатный
   плагин в этом слоте. Сторонние плагины не получают содержимое блока и
   не могут вызвать `inline-vis.preview` через интерфейс или серверный SDK.
+- Штатный плагин [`secrets`](secrets.md) связывает запрос агента с формой
+  в `chats.widgets`. Его методы закрыты для сторонних плагинов. Ввод значений
+  доступен только из доверенного интерфейса, локальный RPC блокирует `secrets.submit`.
 - Изменения каталога упорядочены по паре `(revision, writer)` отдельно для
   каждого ID. При обновлении пропавший из сборки штатный плагин убирается из
   каталога. Его локальные данные остаются в SQLite. Установленные внешние пакеты

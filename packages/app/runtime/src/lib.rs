@@ -18,6 +18,8 @@ mod projects;
 #[path = "../../../../plugins/providers/server.rs"]
 mod providers;
 mod rpc;
+#[path = "../../../../plugins/secrets/server.rs"]
+mod secrets;
 mod storage;
 #[path = "../../../../plugins/terminal/server.rs"]
 mod terminal;
@@ -66,6 +68,7 @@ impl Server {
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
         inline_vis::install(&mut host, store.clone(), providers.workspace())?;
+        secrets::install(&mut host, store.clone(), providers.workspace())?;
         memory::install(&mut host, store.clone())?;
         let limits = concurrency_limit::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers, limits.clone())?;

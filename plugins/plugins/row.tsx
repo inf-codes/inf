@@ -41,6 +41,7 @@ const icons = new Map([
   ["plugins", Plug],
   ["projects", FolderOpen],
   ["providers", Bot],
+  ["secrets", LockKeyhole],
   ["settings", Settings],
   ["terminal", SquareTerminal],
   ["voice", Mic],

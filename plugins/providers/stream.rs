@@ -1,5 +1,6 @@
 use super::{Permission, Runtime, State, Tool, TurnStatus, Usage, interactions::Question, journal};
 use crate::chats::{ASSISTANT_LIMIT, encoded_len};
+use crate::secrets::agent as secrets;
 use inf_codes_providers::Event;
 use inf_codes_sync::Host;
 use serde_json::json;
@@ -56,12 +57,24 @@ impl Runtime {
         let mut answer = String::new();
         let mut encoded_size = 0;
         let mut dirty = false;
+        let mut secret_call: Option<secrets::Call> = None;
         let mut tick = time::interval(Duration::from_millis(50));
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         let mut checkpoint = time::interval(Duration::from_secs(1));
         checkpoint.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
-            let event = tokio::select! {
+            let mut event = tokio::select! {
+                result = secrets::Call::wait(&host, secret_call.as_ref()) => {
+                    let call = secret_call.take().expect("pending secret request");
+                    let mut state = self.state.lock().expect("provider state");
+                    state.running[&chat].tool_result(&call.id, result);
+                    let turn = state.turns.get_mut(&chat).expect("live turn");
+                    if turn.status == TurnStatus::Waiting {
+                        turn.status = TurnStatus::Running;
+                        let _ = state.publish(&host);
+                    }
+                    continue;
+                }
                 _ = checkpoint.tick() => {
                     let mut state = self.state.lock().expect("provider state");
                     let turn = state.turns.get_mut(&chat).expect("live turn");
@@ -79,6 +92,36 @@ impl Runtime {
                 }
                 next = events.recv() => next,
             };
+            if let Some(Event::ToolCall {
+                id,
+                name,
+                arguments,
+            }) = &mut event
+                && name == secrets::TOOL
+            {
+                let turn_id = self.state.lock().expect("provider state").turns[&chat]
+                    .id
+                    .clone();
+                let opened =
+                    secrets::Call::open(&host, &chat, &turn_id, id.clone(), arguments.take()).await;
+                let mut state = self.state.lock().expect("provider state");
+                let turn = state.turns.get_mut(&chat).expect("live turn");
+                match opened {
+                    Ok(call) if turn.status == TurnStatus::Running => {
+                        secret_call = Some(call);
+                        turn.status = TurnStatus::Waiting;
+                        let _ = state.publish(&host);
+                    }
+                    Ok(call) => {
+                        call.withdraw(&host);
+                        state.running[&chat].tool_result(id, Err("The turn is no longer active."));
+                    }
+                    Err(message) => {
+                        state.running[&chat].tool_result(id, Err(message));
+                    }
+                }
+                continue;
+            }
             let mut state = self.state.lock().expect("provider state");
             let turn = state.turns.get_mut(&chat).expect("live turn");
             let event = event.unwrap_or(Event::Failed {
@@ -100,7 +143,14 @@ impl Runtime {
                     state.running[&chat].tool_result(&id, Err("Unknown tool."));
                     continue;
                 }
-                Event::ToolWithdrawn { .. } => continue,
+                Event::ToolWithdrawn { id } => {
+                    if let Some(call) = secret_call.take_if(|call| call.id == id) {
+                        call.withdraw(&host);
+                        turn.status = TurnStatus::Running;
+                        let _ = state.publish(&host);
+                    }
+                    continue;
+                }
                 Event::Text { delta } => {
                     encoded_size += encoded_len(&delta);
                     if encoded_size > ASSISTANT_LIMIT {

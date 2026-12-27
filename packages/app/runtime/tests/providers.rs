@@ -21,6 +21,8 @@ mod images;
 mod permissions;
 #[path = "providers/projects.rs"]
 mod projects;
+#[path = "providers/secrets.rs"]
+mod secrets;
 
 // Fixed local test process. No input is executed. A permission request keeps
 // the turn open while the test exercises other RPC and replicated state.

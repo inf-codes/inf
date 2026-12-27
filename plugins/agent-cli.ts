@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { memoryHelp, parseMemory } from "./memory/cli";
+import { parseSecret, runSecret, secretHelp } from "./secrets/cli";
 
 const nodeId = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -28,11 +29,11 @@ export async function runAgentCli(args: string[], embedded = false) {
     index++;
   }
   const plugin = args[index];
-  if (plugin !== "memory") return false;
+  if (plugin !== "memory" && plugin !== "secret") return false;
   if (duplicate) throw Error("Specify a single node and a single target");
   const rest = args.slice(index + 1);
   if (!rest.length || rest.includes("--help") || rest.includes("-h")) {
-    console.log(memoryHelp);
+    console.log(plugin === "secret" ? secretHelp : memoryHelp);
     return true;
   }
   const chatId = process.env.INF_CODES_AGENT_CHAT;
@@ -53,10 +54,16 @@ export async function runAgentCli(args: string[], embedded = false) {
     join(home, "run", `${node}.json`);
   if (!isAbsolute(path)) throw Error("Expected an absolute local RPC path");
   const file = Bun.file(path);
-  const { method, payload } = parseMemory(rest, chatId);
+  const command =
+    plugin === "secret"
+      ? parseSecret(rest, chatId, process.env.INF_CODES_AGENT_TURN)
+      : parseMemory(rest, chatId);
   if (!(await file.exists())) throw Error("Local node unavailable");
   const client = createClient(await file.json());
-  const result = await client.call(plugin, method, payload, target);
+  const result =
+    "names" in command
+      ? await runSecret(client.call, command, target)
+      : await client.call(plugin, command.method, command.payload, target);
   console.log(JSON.stringify(result));
   return true;
 }

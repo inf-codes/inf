@@ -382,7 +382,7 @@ function Editor({ state, dispatch }: PluginContext) {
         <PluginSlot name="renderer" />
         {!selected?.subagent && (
           <>
-            <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden">
+            <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16">
               <PluginSlot name="widgets" />
             </div>
             <PluginSlot name="composer" />

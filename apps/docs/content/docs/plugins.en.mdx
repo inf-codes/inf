@@ -66,6 +66,24 @@ the file, select **Refresh file**.
 Turn the plugin off in the catalog to see the original reply text on all
 your devices. Turn it back on to restore previews in existing chats too.
 
+## Enter API keys and passwords
+
+**Secrets** is on by default. When an agent needs credentials, ask it to open
+a secret request. A form appears above the message box. Keep the values out
+of your messages.
+
+1. Check why the agent needs the credentials and which computer and file will receive them.
+2. Fill in the masked fields. Select the eye icon next to a field to check its value.
+3. Choose **Save to file** or **Cancel**. The request expires after 10 minutes.
+
+The agent receives the file path, variable names and change counts. The
+values stay out of chat history. Programs with access to the file can read
+them as plain text. Choose a private file in the project, such as
+`.env.local`, and make sure Git ignores it.
+
+Turn off **Secrets** in the catalog to stop new requests across the device
+group. Pending forms close and existing files stay in place.
+
 ## Install an additional plugin
 
 1. Choose a plugin in the **Catalog** and check its source and permissions.

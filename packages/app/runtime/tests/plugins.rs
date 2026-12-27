@@ -48,7 +48,7 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
             plugin["required"],
             !matches!(
                 id.as_str(),
-                "chat-list" | "concurrency-limit" | "inline-vis" | "memory"
+                "chat-list" | "concurrency-limit" | "inline-vis" | "memory" | "secrets"
             )
         );
     }
@@ -304,6 +304,11 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "chats.upload",
         "chats.attachment",
         "voice.transcribe",
+        "secrets.request",
+        "secrets.details",
+        "secrets.submit",
+        "secrets.cancel",
+        "secrets.status",
         "providers.respond",
         "providers.answer",
         "providers.retry",

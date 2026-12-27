@@ -145,6 +145,19 @@
         "Dictate your message, select the square stop button and review the draft."
       ]
     },
+    "secrets": {
+      "overview": "When an agent needs a key or password, a form appears above the message field. Check the computer and file path first. Programs with access to that file can read the stored values.",
+      "features": [
+        "Each variable has a masked field with its own reveal button.",
+        "Update existing assignments and append missing variables to a dotenv file.",
+        "The agent receives the file path, variable names and counts without the values."
+      ],
+      "steps": [
+        "Ask the agent to request the variables through Secrets.",
+        "Check the purpose and file path, then fill in the fields.",
+        "Choose Save to file or Cancel. Turning the plugin off cancels pending requests."
+      ]
+    },
     "providers": {
       "overview": "Models and agents run on the computer you select for a chat. Each computer has its own providers, so the list of models can vary between computers.",
       "features": [
@@ -310,6 +323,7 @@
     "plugins": "Toolbar",
     "projects": "Project picker in chat",
     "providers": "Agent selection in chat",
+    "secrets": "Form above the message field",
     "settings": "Settings button",
     "terminal": "Panel below the chat",
     "voice": "Microphone in the message field",

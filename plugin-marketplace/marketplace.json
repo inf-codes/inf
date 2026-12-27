@@ -99,6 +99,28 @@
       }
     },
     {
+      "id": "secrets",
+      "source": "builtin:secrets",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.widgets",
+      "methods": ["request", "details", "submit", "cancel", "status"],
+      "calls": [],
+      "title": "Секреты",
+      "description": "Сохраняйте ключи API и пароли в .env через форму в чате. Значения не попадают в переписку.",
+      "category": "Безопасность",
+      "tags": ["ключи", "пароли", "токены", "dotenv", "секреты"],
+      "locales": {
+        "en": {
+          "title": "Secrets",
+          "description": "Save API keys and passwords to a dotenv file through a private form in chat. Values stay out of chat history.",
+          "category": "Security",
+          "tags": ["keys", "passwords", "tokens", "dotenv", "secrets"]
+        }
+      }
+    },
+    {
       "id": "providers",
       "source": "builtin:providers",
       "version": "1.0.0",

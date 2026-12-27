@@ -93,6 +93,7 @@ const tools = new Set([
   "memory",
   "projects",
   "providers",
+  "secrets",
   "terminal",
   "voice",
 ]);

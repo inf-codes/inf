@@ -145,7 +145,7 @@ if (import.meta.main) {
     selfCheck();
   } else if (process.argv[2] === "--probe-hosts") {
     await probeHosts();
-  } else if (process.argv[2] === "memory") {
+  } else if (process.argv[2] === "memory" || process.argv[2] === "secret") {
     try {
       await runAgentCli(process.argv.slice(2), true);
     } catch (error) {

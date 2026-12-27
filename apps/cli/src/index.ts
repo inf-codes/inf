@@ -20,6 +20,7 @@ inf.codes plugins install <id[@marketplace]> [--yes]
 inf.codes plugins enable|disable|uninstall <id>
 inf.codes plugins list
 inf.codes memory --help              Search and manage global or project memory
+inf.codes secret request --help      Request credentials in a chat's masked form
 inf.codes marketplace list
 inf.codes marketplace add <path:directory | https://host/marketplace.json>
 inf.codes marketplace refresh [name]
@@ -110,6 +111,8 @@ export async function run(args: string[]) {
   if (values.refresh) throw Error("Use --refresh with acp registry");
   if (plugin === "plugins" && method === "import")
     throw new Error("Use plugins install id@marketplace to review the package");
+  if (plugin === "secrets" && method === "submit")
+    throw Error("Enter values only in the chat's secret form");
   if (plugin === "marketplace") {
     if (values.target)
       throw new Error("Marketplaces are managed locally without --target");

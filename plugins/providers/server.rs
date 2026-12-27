@@ -602,10 +602,16 @@ impl Runtime {
             return;
         }
 
+        let mut dynamic_tools = Vec::new();
+        let secrets = crate::secrets::agent::instructions(host);
+        if secrets.is_some() {
+            dynamic_tools.push(crate::secrets::agent::definition());
+        }
         let memory = crate::memory::instructions(host, &self.store, project.as_deref());
         let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
-        let instructions = previews
+        let instructions = secrets
             .into_iter()
+            .chain(previews)
             .chain(memory)
             .collect::<Vec<_>>()
             .join("\n\n");
@@ -620,7 +626,7 @@ impl Runtime {
                 Some(context)
             });
         let run = engine.start(inf_codes_providers::Turn {
-            dynamic_tools: Vec::new(),
+            dynamic_tools,
             provider: request.provider,
             context,
             prompt: request.text,
