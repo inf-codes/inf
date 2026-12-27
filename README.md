@@ -1,206 +1,155 @@
-# inf.codes
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packages/ui/brand/inf-pixel-mark-white.svg">
+    <img src="packages/ui/brand/inf-pixel-mark.svg" width="102" alt="">
+  </picture>
+  <br>
+  inf.codes
+</h1>
 
-Рабочее место для чатов с агентами на нескольких компьютерах. На macOS,
-Windows и Linux приложение запускает локальный сервер. На iPhone и Android
-тот же интерфейс подключается к серверам через relay. Каждый чат и рабочая
-папка остаются на своём компьютере.
+<p align="center">
+  Run Codex or Claude Code on your computer.<br>
+  Use the same chat and terminal on your phone.
+</p>
 
-## Запуск
+<p align="center">
+  <a href="#downloads">Downloads</a> ·
+  <a href="#start-your-first-chat">First chat</a> ·
+  <a href="https://docs.inf.codes/en">Docs</a> ·
+  <a href="https://inf.codes/en">Website</a>
+</p>
 
-Нужны Bun из `package.json`, стабильный Rust, CMake 3.16 или новее,
-компилятор C++17 для локального распознавания речи и
-[системные зависимости Tauri](https://v2.tauri.app/start/prerequisites/).
-Встроенному процессу провайдеров на Mac нужна macOS 13 или новее.
-Установите CMake через `brew install cmake`. Проверьте, что
-`cmake --version` работает в том же терминале, где запускаете сборку.
-Выполняйте команды из корня монорепозитория.
+<p align="center">
+  <img src="apps/web/app/assets/chat-desktop-en.webp" width="73.5%" alt="Codex adding a keyboard shortcut for project search on a Mac. The sidebar lists chats from both Mac and Linux.">
+  <img src="apps/web/app/assets/terminal-phone-en.webp" width="25%" alt="The same chat on a phone with 12 passing tests in the Mac terminal.">
+</p>
+
+## Downloads
+
+You only need the desktop app to get started. Add the mobile app to [connect your phone](#continue-on-your-phone).
+
+| Platform                      | Format     | Status      |
+| ----------------------------- | ---------- | ----------- |
+| macOS 13+ (Apple silicon)     | DMG        | Coming soon |
+| Windows (x64)                 | EXE        | Coming soon |
+| Linux (Debian or Ubuntu, x64) | DEB        | Coming soon |
+| Android (arm64, x86_64)       | APK        | Coming soon |
+| iPhone and iPad               | TestFlight | Coming soon |
+
+<a name="запуск"></a>
+
+<details>
+<summary>Build from source</summary>
+
+Install the Bun version in [package.json](package.json), stable Rust, CMake 3.16 or later,
+a C++17 compiler and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+To build a desktop installer, run these commands from the repository root.
 
 ```sh
 bun install --frozen-lockfile
-bun run dev
+bun run build
 ```
 
-Команда запускает десктоп с общим React-интерфейсом и штатными плагинами.
-При первой сборке адаптеров потребуется сеть. Для запуска собранного клиента
-используйте `bun run start`, для получения установщика — `bun run build`.
-[Лендинг](https://inf.codes) и [справка](https://docs.inf.codes) собираются
-отдельно через `bun run build:web` и `bun run build:docs`. Для просмотра
-production-сборок используйте `PORT=3100 bun run start:web` и
-`PORT=3101 bun run start:docs`.
+Use `bun run start` to run the desktop app directly. The first build needs an internet
+connection to fetch the agent adapters.
 
-Для обычного чата достаточно одного приложения. Для работы с агентом установите
-его CLI на компьютере, где будет выполняться задача, и авторизуйтесь в этом CLI.
-В настройках откройте "Провайдеры". Рабочую папку выберите при создании чата.
-[Голосовой ввод](agents/voice-input.md) включается отдельно. Можно скачать
-модель на выбранный компьютер или использовать Codex для расшифровки.
+- **iOS** requires Xcode, CocoaPods and the `aarch64-apple-ios` Rust target.
+  Set `APPLE_DEVELOPMENT_TEAM` and configure signing in Xcode for `bun run build:ios`.
+  For the simulator, use `bun run build:ios:sim` with the matching simulator target.
+- **Android** requires a JDK, the Android SDK and NDK, `ANDROID_NDK_HOME` and the
+  `aarch64-linux-android` and `x86_64-linux-android` Rust targets.
+  Run `bun run build:android` for a test APK.
 
-## Несколько компьютеров и телефонов
+Before committing, run `bun run check` and `bun run test`. Build the website and help center
+separately with `bun run build:web` and `bun run build:docs`.
 
-Для подключения к одному компьютеру откройте на нём "Настройки → Inf Devices
-→ Подключить телефон". В мобильном приложении отсканируйте QR-код и подтвердите
-подключение в течение минуты. Повторите с новым кодом для каждого телефона.
-Все они могут работать одновременно. Профиль `desktop` сохраняет свои чаты
-и проекты. Действие "Отозвать доступ" отключает только выбранный телефон
-и делает его код недействительным.
+See the [build and test notes](agents/checks.md#сборки), [architecture](agents/architecture.md)
+and [release instructions](agents/updates.md) in Russian.
 
-По умолчанию компьютеры и телефоны используют публичный
-`wss://relay.inf.codes/v1/state`. Для новой группы не нужны регистрация
-и доступ к VPS. В закрытом каталоге выполните один раз команду для своих
-устройств. В примере три компьютера и два телефона.
+</details>
+
+## Start your first chat
+
+1. On the computer with your project, install [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) or [Claude Code](https://code.claude.com/docs/en/quickstart) and sign in.
+2. In inf.codes, open **Settings → Providers**. Choose your computer, select **Check installed CLIs** and enable your agent.
+3. Select **New chat** and choose your computer below the message box. Select the folder icon, choose **Add project** and pick your project folder.
+4. Choose a model, review the permissions and ask a question about your code.
+
+   > Where does this project handle keyboard shortcuts? Show me how to add one for project search.
+
+Your [chat list](https://docs.inf.codes/en/chats) shows conversations from all connected computers.
+Each computer keeps its own files and chat history. The agent runs on the computer you choose
+and sends the context it needs to your provider.
+
+To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
+
+## Continue on your phone
+
+Leave inf.codes running on your computer and keep it online.
+
+1. On the computer, open **Settings → Inf Devices → Phones** and select **Connect phone**.
+2. Open inf.codes on your phone, tap **Scan QR code** and point the camera at the computer screen.
+3. Check the computer name and tap **Connect** within a minute. Open **Chats** and select your conversation.
+
+**Keep the QR code private.** A paired phone can read chats and run commands as you.
+To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices](https://docs.inf.codes/en/mobile).
+
+## What to try next
+
+- [Follow a test run](https://docs.inf.codes/en/terminal). Start your tests in **Terminal** below the chat.
+  On your phone, select the same computer and terminal tab to see the results.
+- [Preview a local site](https://docs.inf.codes/en/browser). Open the site in **Browser** and select **Send to phone**.
+  On your phone, tap the globe and choose the same computer.
+- [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
+  in **Settings → Voice input**, then tap the microphone in chat.
+- [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
+  interactive previews on or off for all your devices.
+
+<details>
+<summary>Set up a device group and use the CLI</summary>
+
+For a group of computers, create a separate configuration for each device.
+Run this once in a private checkout. The default relay requires no account or inbound ports.
 
 ```sh
 bun run relay:pair mac server laptop --phone iphone --phone pixel
 ```
 
-В `.inf.codes.local/` появятся отдельные файлы. Утилита откажется перезаписывать
-существующий каталог. Передавайте каждый файл только его владельцу по защищённому
-каналу. Ссылка телефона даёт доступ к данным и действиям на всех машинах группы.
+Send each file in `.inf.codes.local/` only to its intended device over a private channel.
+The command won't overwrite an existing directory.
 
-- На Mac передайте путь к его файлу через
-  `INF_CODES_NODE_CONFIG="$PWD/.inf.codes.local/mac.json" bun run start`.
-  Установленное приложение также читает `node.local.json` в каталоге
-  конфигурации приложения. На ноутбуке используйте `laptop.json`.
-- Компьютер без графического интерфейса запускайте через
-  `bun run start:server .inf.codes.local/server.json`.
-- Для QR-кода оставьте личное приглашение `iphone.txt` рядом с `mac.json`
-  на доверенном компьютере. Откройте "Настройки → Inf Devices → Телефоны"
-  и нажмите "Показать QR-код". На телефоне отсканируйте его из inf.codes,
-  проверьте список машин и подтвердите подключение. Для второго телефона
-  используйте `pixel.txt`. Можно открыть саму ссылку на телефоне.
-- Посмотреть активные подключения к локальному компьютеру можно через
-  `bun run cli --node mac devices list`. В приватном терминале без GUI
-  код показывает `bun run cli --node mac devices qr iphone`. Не записывайте
-  вывод в журнал. Код и ссылка дают доступ, пока действуют ключи группы.
-  Скрытие кода через минуту или отключение телефона не отзывают доступ.
+- On the Mac, run `INF_CODES_NODE_CONFIG="$PWD/.inf.codes.local/mac.json" bun run start`.
+  The installed app also reads `node.local.json` in its configuration directory.
+  Use `laptop.json` on the laptop.
+- On a computer without a desktop, run `bun run start:server .inf.codes.local/server.json`.
+- On a trusted computer, place `iphone.txt` next to `mac.json`. In **Inf Devices → Phones**,
+  select **Show QR code** for that phone. Use a separate invitation for each phone.
+  Group invitations grant access to every computer in the group. Hiding the code
+  or disconnecting the phone leaves the invitation valid until the group keys change.
 
-Участники сами подключаются к relay. Входящие порты на рабочих компьютерах
-не требуются. Приглашения и ключи Noise остаются у участников.
+See [device connections](agents/sync.md) to use the public relay or
+[host your own relay](deployment/relay/README.md) and pass its WSS URL
+ending in `/v1/state` as the first argument to `relay:pair`.
 
-Для [собственного relay](deployment/relay/README.md) передайте первым
-аргументом `relay:pair` адрес WSS с путём `/v1/state`. Только для отдельного
-частного сервера утилита создаст ещё и `relay.json`. Для теста на одном
-компьютере укажите `ws://127.0.0.1:8787/v1/state` и используйте
-`bun run start:relay`. Путь к конфигурации можно задать через
-`INF_CODES_RELAY_CONFIG`, адрес и порт через `INF_CODES_RELAY_HOST`
-и `INF_CODES_RELAY_PORT`.
+To try the [example plugin](examples/chat-count), open **Plugins → Catalog → Install from folder**
+on a computer. Select the folder, review the permissions and choose **Install**.
+Only install code you trust. Changes apply to the entire group.
 
-## Плагины и CLI
-
-Для проверки своего плагина на компьютере откройте **Плагины → Каталог →
-Установить из папки**. Выберите папку с `inf.codes.plugin.json`, например
-[`examples/chat-count`](examples/chat-count). Проверьте разрешения и нажмите
-**Установить**. Плагин включится на всех устройствах группы. Если вы выбрали
-`chat-count`, в чате над полем ввода появится кнопка **Посчитать чаты**.
-
-Приложение собирает исходники встроенным Bun. Для примера достаточно файлов
-`inf.codes.plugin.json`, `app.tsx` и `server.ts` даже вне репозитория.
-Если вы используете сторонние библиотеки, установите их заранее.
-После правок выберите папку повторно и нажмите **Обновить**. Для локального
-пакета можно оставить прежние ID и версию. Публикация в маркетплейсе не нужна.
-
-Штатные расширения находятся в `plugins/`, их каталог — в
-`plugin-marketplace/`. При запущенном локальном узле `mac` можно выполнить
-следующие команды из корня проекта.
+With the local computer running, you can also use the CLI. Omit `--node mac`
+and `--target server` for a single computer without a named group.
 
 ```sh
 bun run cli --node mac --target server node ping
+bun run cli --node mac devices list
 bun run cli --node mac provider list --all
 bun run cli --node mac concurrency-limit status --json
 bun run cli --node mac memory catalog
-bun run cli memory --help
 bun run cli --node mac plugins add examples/chat-count
 bun run cli --node mac plugins install chat-count
 ```
 
-Для одиночного запуска без именованной группы опустите `--node mac`
-и `--target server`. CLI получает параметры локального JSON-RPC из
-`$INF_CODES_HOME/run/`. Каталог данных по умолчанию — `~/.inf.codes`.
-Добавляйте только доверенный код. После добавления пакет можно установить
-с телефона. Изменения каталога появятся на подключённых клиентах без перезапуска.
+[Plugin SDK](agents/plugins.md) · [Concurrency limits](agents/concurrency-limit.md) ·
+[Agent memory](agents/memory.md) · [Secrets](agents/secrets.md) ·
+[Inline visualizations](agents/inline-vis.md) · [Providers](agents/provider-engine.md)
 
-Плагин [Параллельные запуски](agents/concurrency-limit.md) включён сразу.
-`bun run cli concurrency-limit global 4` ограничивает число работающих
-агентов во всей группе. `bun run cli concurrency-limit host mac auto`
-возвращает автоматический лимит на компьютере `mac`.
-
-Встроенная [память агента](agents/memory.md) включена сразу. Команда
-`bun run cli plugins disable memory` отключает её для группы, а
-`bun run cli plugins enable memory` снова открывает доступ к записям.
-Содержимое памяти хранится отдельно на каждом компьютере.
-
-[Визуализации в чате](agents/inline-vis.md) показывают интерактивный HTML
-и файлы Markdown в ответах агента. Плагин включён сразу. Для всей группы
-используйте `bun run cli plugins disable inline-vis` и `bun run cli plugins enable inline-vis`.
-
-[Секреты](agents/secrets.md) включены по умолчанию. Команда
-`bun run cli secret request SERVICE_TOKEN --chat-id "$CHAT_ID" --write-env .env.local`
-откроет форму в чате и дождётся ответа. Значение вводят только в форме.
-Отключить плагин для группы можно в каталоге или командой
-`bun run cli plugins disable secrets`.
-
-## Мобильная сборка
-
-Expo в `apps/app-mobile` открывает локальную сборку общего React-клиента
-в WebView. Нативный модуль подключает Rust-клиент relay. Expo Go для
-этого проекта не подходит. Turbo сначала собирает `app-frontend` в режиме
-`mobile`. Нативные проекты генерируются при сборке, отдельно подготовить
-их можно через `bun run init:ios` или `bun run init:android`.
-
-- Для iOS нужны Xcode, CocoaPods и Rust target `aarch64-apple-ios`.
-  `bun run build:ios` создаёт Release для устройства в `target/inf-ios`.
-  По умолчанию он без подписи. Для установки укажите `APPLE_DEVELOPMENT_TEAM`
-  и подготовьте подпись в Xcode.
-- Для симулятора на Apple Silicon нужен target `aarch64-apple-ios-sim`,
-  на Intel — `x86_64-apple-ios`. `bun run build:ios:sim` создаёт
-  `target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app`.
-- Для Android нужны JDK, Android SDK, `ANDROID_NDK_HOME` с установленным NDK
-  и Rust targets `aarch64-linux-android`, `x86_64-linux-android`.
-  `bun run build:android` собирает тестовый APK для обеих архитектур в
-  `apps/app-mobile/android/app/build/outputs/apk/release/`. Сгенерированный
-  проект Expo использует тестовую подпись. Для Google Play нужен свой ключ.
-
-## Скачать сборку
-
-Стабильные версии для компьютера и Android выходят в
-[GitHub Releases](https://github.com/inf-codes/inf/releases). На Mac с Apple
-Silicon откройте DMG и перенесите inf.codes в "Программы". Для Windows x64
-выберите EXE, для Linux x64 с поддержкой Debian-пакетов — DEB. Первый раз
-установите приложение вручную. Следующие версии оно скачает в фоне и
-предложит перезапуск. Автозагрузка настраивается в "Настройки → Основные".
-Для Android скачайте подписанный APK. Он подходит для arm64 и x86_64.
-Для iPhone и iPad используется TestFlight.
-
-В [GitHub Actions](https://github.com/inf-codes/inf/actions/workflows/ci.yml)
-откройте успешный запуск ветки `main` и раздел Artifacts. Тестовые сборки
-хранятся 14 дней. Доступны DMG для macOS, EXE для Windows, DEB для Linux,
-тестовый APK, два ZIP для iOS и архив серверных программ. В этих сборках
-автообновления отключены, для macOS используется локальная подпись.
-Сборки iOS включают поддержку панели Duo. ZIP для симулятора содержит
-приложение arm64. Версия для физического устройства требует подписи.
-
-## Выпуск приложений
-
-Отправка нового тега `vX.Y.Z` в `inf-codes/inf` запускает выпуск. Выберите
-проверенный коммит и версию выше предыдущей. Версия в приложении и именах
-пакетов берётся из тега. Менять вручную `Cargo.toml` не требуется.
-
-После тестов и сборки GitHub Actions подписывает
-приложение для macOS сертификатом Developer ID, получает билеты Apple
-для приложения и DMG, затем подписывает пакеты обновления отдельным
-ключом Tauri. Для APK используется постоянный сертификат Android.
-В релиз попадают установщики, архив приложения macOS, подписи и `latest.json`.
-Отдельное задание подписывает IPA и отправляет его в TestFlight.
-Внешнее тестирование открывается после проверки Apple.
-[Настройки подписи и порядок проверок](agents/updates.md).
-
-## Разработка
-
-- [Архитектура и структура пакетов](agents/architecture.md)
-- [Плагины, SDK и точки расширения](agents/plugins.md)
-- [Соединения и восстановление](agents/sync.md)
-- [Провайдеры и локальные процессы](agents/provider-engine.md)
-- [Проверки и сборки](agents/checks.md)
-
-Общие компоненты shadcn лежат в `packages/ui`. Для добавления компонента
-используйте `bun run ui:add <имя>`. Перед коммитом выполните
-`bun run check` и `bun run test`.
+</details>
