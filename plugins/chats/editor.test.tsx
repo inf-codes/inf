@@ -7,11 +7,13 @@ import {
   PluginHost,
   Slot,
 } from "@inf.codes/plugin-sdk";
+import type { ModelSelector } from "@inf.codes/plugin-sdk/chat";
 import { renderToStaticMarkup } from "react-dom/server";
 import composer from "../chat-composer";
 import { Composer } from "../chat-composer/composer";
 import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
+import { PermissionMenu } from "../chat-composer/permission-menu";
 import renderer from "../chat-renderer";
 import { NavigationContext, type Selection } from "../workbench/context";
 import editor from "./index";
@@ -203,6 +205,66 @@ test("offline and ambiguous sends retain the draft and disable the submission co
     expect(html).toMatch(disabled);
   }
   expect(render(true, draft)).not.toMatch(disabled);
+});
+
+test("recording keeps the draft mounted, hides its controls and blocks sending", () => {
+  const render = (recording: boolean) =>
+    renderToStaticMarkup(
+      <Composer
+        online
+        nodes={["mac"]}
+        nodeId="mac"
+        draft={draft}
+        onSend={() => {}}
+        update={() => {}}
+        recording={recording}
+      />,
+    );
+  expect(render(true)).toContain("preserved body");
+  expect(render(true)).toMatch(/data-prompt-body="" inert=""/);
+  expect(render(true)).toMatch(
+    /<button(?=[^>]*type="submit")(?=[^>]* disabled="")[^>]*>/,
+  );
+  expect(render(false)).not.toContain(' inert=""');
+  expect(render(false)).toContain('data-prompt-toolbar=""');
+  expect(render(false)).toContain('multiple=""');
+});
+
+test("permissions require both agent support and a connected controller", () => {
+  const setPermissionMode = mock(() => {});
+  const selector: ModelSelector = {
+    choice: { provider: "codex" },
+    providers: [
+      {
+        id: "codex",
+        name: "Codex",
+        enabled: true,
+        available: true,
+        permissionModes: ["accept-edits", "auto", "full"],
+      },
+    ],
+    choose: mock(() => {}),
+    load: mock(async () => []),
+    setPermissionMode,
+  };
+  const render = (props: Partial<ModelSelector>, disabled = false) =>
+    renderToStaticMarkup(
+      <PermissionMenu
+        selector={{ ...selector, ...props }}
+        disabled={disabled}
+      />,
+    );
+  expect(render({})).toContain('data-permission="accept-edits"');
+  expect(render({ permissionMode: "full" })).toContain(
+    'data-permission="full"',
+  );
+  expect(render({ permissionMode: "auto" }, true)).toContain("disabled");
+  expect(render({ setPermissionMode: undefined })).toBe("");
+  expect(render({ choice: null })).toBe("");
+  expect(
+    render({ providers: [{ ...selector.providers[0], permissionModes: [] }] }),
+  ).toBe("");
+  expect(setPermissionMode).not.toHaveBeenCalled();
 });
 
 function page(...ids: number[]) {

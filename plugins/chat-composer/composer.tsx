@@ -12,12 +12,21 @@ import {
   ListChecks,
   Monitor,
   MonitorOff,
+  Paperclip,
   Settings2,
   Slash,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { canSend, type Delivery, type Draft } from "../chats/model";
+import { inlineFile, messageText } from "../chats/attachments";
+import {
+  type ChatSurface,
+  canSend,
+  type Delivery,
+  type Draft,
+} from "../chats/model";
+import { useAttachments } from "./attachments";
 import { ModelButton } from "./model-button";
+import { PermissionMenu } from "./permission-menu";
 
 // Load slash commands on demand. A plugin sees only the request for a catalog,
 // never the unsent draft. Ignore replies from a previously selected machine.
@@ -73,7 +82,7 @@ interface ComposerProps {
   mode?: Delivery["mode"];
   recording?: boolean;
   draft: Draft;
-  update: (draft: Draft) => void;
+  update: ChatSurface["update"];
   nodeId: string;
   nodes: string[];
   online: boolean;
@@ -98,6 +107,7 @@ export function Composer({
 
   const wrapper = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const attachments = useAttachments(wrapper, nodeId, draft, update, recording);
   const pending = useRef(0);
   const [fileError, setFileError] = useState(false);
   const [showModels, setShowModels] = useState(0);
@@ -105,6 +115,12 @@ export function Composer({
   const localCommands: PromptCommand[] = [
     {
       value: "attach",
+      label: t("addFiles"),
+      icon: <Paperclip aria-hidden="true" />,
+      run: attachments.open,
+    },
+    {
+      value: "insert",
       label: t("attach"),
       icon: <FileText aria-hidden="true" />,
       run: () => input.current?.click(),
@@ -153,9 +169,13 @@ export function Composer({
   ];
   const { text, status } = draft;
   const sending = status === "sending";
-  const length = Array.from(text).length;
+  const length = Array.from(messageText(draft)).length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
-  const allowed = !recording && mode === "send" && canSend(draft, online);
+  const allowed =
+    !recording &&
+    !attachments.reading &&
+    mode === "send" &&
+    canSend(draft, online);
   const statusLabel = nodeId
     ? t(online ? "connected" : "disconnected", { node: nodeId })
     : t("noComputer");
@@ -175,7 +195,12 @@ export function Composer({
   }
 
   function change(text: string) {
-    update({ text, status: unknown ? status : "idle" });
+    if (sending) return;
+    update((previous) => ({
+      ...previous,
+      text: previous.files?.length ? text : text.replaceAll(inlineFile, ""),
+      status: unknown ? status : "idle",
+    }));
   }
 
   useLayoutEffect(() => {
@@ -183,13 +208,11 @@ export function Composer({
     return () => {
       pending.current++;
     };
-  }, [nodeId, draft, onTarget]);
+  }, [nodeId, draft]);
 
   function focus() {
     requestAnimationFrame(() =>
-      wrapper.current
-        ?.querySelector("textarea")
-        ?.focus({ preventScroll: true }),
+      attachments.editor.current?.focus({ preventScroll: true }),
     );
   }
 
@@ -213,7 +236,7 @@ export function Composer({
   return (
     <div ref={wrapper} className="shrink-0 px-3 pb-2 pt-2 text-[13px] sm:px-5">
       <div className="@container/editor mx-auto max-w-3xl">
-        {(unknown || status === "failed") && (
+        {(unknown || status === "failed" || status === "uploadFailed") && (
           <div
             role="alert"
             className="mb-2 flex flex-wrap items-center gap-2 text-[13px]"
@@ -224,7 +247,7 @@ export function Composer({
                 type="button"
                 variant="outline"
                 disabled={!online}
-                onClick={() => update({ text, status: "idle" })}
+                onClick={() => update({ ...draft, status: "idle" })}
               >
                 {t("checked")}
               </Button>
@@ -237,6 +260,7 @@ export function Composer({
             {t("fileError")}
           </p>
         )}
+        {attachments.input}
         <input
           ref={input}
           type="file"
@@ -250,6 +274,9 @@ export function Composer({
           }}
         />
         <PromptInput
+          recording={recording}
+          editorRef={attachments.editor}
+          attachments={attachments.props}
           value={text}
           onValueChange={change}
           onSubmit={() => {
@@ -257,18 +284,25 @@ export function Composer({
           }}
           minRows={1}
           maxRows={6}
-          readOnly={sending}
+          readOnly={sending || unknown}
           aria-invalid={length > 4096}
           aria-label={t("message")}
           placeholder={t(onTarget ? "firstMessage" : "message")}
           labels={{ send: t(sending ? "sending" : "send") }}
           submitDisabled={!allowed}
           loading={mode === "busy"}
-          className="border-foreground/10 bg-foreground/2 focus-within:border-foreground/20 @max-[32rem]/editor:has-[[data-context-meter]]:mt-10"
+          className="border-foreground/10 bg-background focus-within:border-foreground/20 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
           commands={sending || unknown ? undefined : availableCommands}
           actions={[
             {
               value: "attach",
+              icon: <Paperclip aria-hidden="true" />,
+              label: t("addFiles"),
+              description: t("filesHint"),
+              disabled: !attachments.available,
+            },
+            {
+              value: "insert",
               icon: <FileText aria-hidden="true" />,
               label: t("attach"),
               description: t("attachHint"),
@@ -283,7 +317,8 @@ export function Composer({
             },
           ]}
           onAction={(action) => {
-            if (action === "attach") input.current?.click();
+            if (action === "attach") attachments.open();
+            if (action === "insert") input.current?.click();
           }}
           leadingAction={
             <>
@@ -301,8 +336,14 @@ export function Composer({
                   size="sm"
                   aria-label={`${t("computer")} · ${statusLabel}`}
                   title={statusLabel}
-                  className="h-10 max-w-[28%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[29rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[29rem]/editor:[&_[data-slot=select-icon]]:hidden"
-                  disabled={recording || sending || !nodes.length || unknown}
+                  className="h-10 max-w-[18%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[33rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[33rem]/editor:[&_[data-slot=select-icon]]:hidden"
+                  disabled={
+                    recording ||
+                    sending ||
+                    attachments.reading ||
+                    !nodes.length ||
+                    unknown
+                  }
                   value={nodeId}
                   items={[
                     ...(!nodes.includes(nodeId)
@@ -327,13 +368,13 @@ export function Composer({
                 <span
                   role="status"
                   title={statusLabel}
-                  className="inline-flex max-w-[25%] items-center gap-1.5 px-1.5 text-muted-foreground"
+                  className="inline-flex max-w-[18%] min-w-0 shrink-0 items-center gap-1.5 px-1.5 text-muted-foreground"
                 >
                   {machineIcon(online)}
                   <span className="sr-only">{statusLabel}</span>
                   <span
                     aria-hidden="true"
-                    className="truncate @max-[29rem]/editor:hidden"
+                    className="truncate @max-[33rem]/editor:hidden"
                   >
                     {nodeId}
                   </span>
@@ -352,6 +393,18 @@ export function Composer({
           }
           trailingAction={
             <>
+              {selector && (
+                <PermissionMenu
+                  selector={selector}
+                  disabled={
+                    mode !== "send" ||
+                    sending ||
+                    unknown ||
+                    !online ||
+                    recording
+                  }
+                />
+              )}
               <PluginSlot name="context" />
               <PluginSlot name="voice" />
               <PluginSlot name="steer" />

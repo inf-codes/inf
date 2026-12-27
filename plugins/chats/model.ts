@@ -10,6 +10,14 @@ import {
 import type { ModelSelector } from "@inf.codes/plugin-sdk/chat";
 import { createContext, useContext } from "react";
 import type { Selection } from "../workbench/context";
+import {
+  type Attachment,
+  inlineFile,
+  type LocalFile,
+  messageText,
+  readAttachments,
+  uploadAttachments,
+} from "./attachments";
 
 interface Chat {
   archived?: boolean;
@@ -23,8 +31,15 @@ interface Chat {
 export type ChatRow = Sourced<Chat>;
 
 export interface Draft {
+  files?: LocalFile[];
   text: string;
-  status: "idle" | "sending" | "failed" | "unknownSend" | "unknownCreate";
+  status:
+    | "idle"
+    | "sending"
+    | "failed"
+    | "uploadFailed"
+    | "unknownSend"
+    | "unknownCreate";
 }
 
 // Only an in-process plugin can contribute a delivery mechanism. It receives
@@ -59,7 +74,7 @@ export interface ChatSurface {
   recording: boolean;
   draft: Draft;
   delivery?: Delivery;
-  update: (draft: Draft) => void;
+  update: (draft: Draft | ((previous: Draft) => Draft)) => void;
   onTarget?: (nodeId: string) => void;
   onSend: () => void;
 }
@@ -97,9 +112,11 @@ export const blankDraft: Draft = { text: "", status: "idle" };
 export function canSend(draft: Draft, online: boolean) {
   return (
     online &&
-    (draft.status === "idle" || draft.status === "failed") &&
-    !!draft.text.trim() &&
-    Array.from(draft.text).length <= 4096
+    (draft.status === "idle" ||
+      draft.status === "failed" ||
+      draft.status === "uploadFailed") &&
+    (!!draft.text.trim() || !!draft.files?.length) &&
+    Array.from(messageText(draft)).length <= 4096
   );
 }
 
@@ -120,10 +137,19 @@ export async function submitDraft(
     (selected && target !== selected.nodeId)
   )
     return draft;
-  const { text } = draft;
+  const text = messageText(draft);
   let id = selected?.id;
   if (!id) {
-    const title = Array.from(text.trim().replace(/\s+/gu, " "))
+    const title = Array.from(
+      (
+        (draft.files?.length
+          ? draft.text.replaceAll(inlineFile, " ")
+          : text
+        ).trim() ||
+        draft.files?.[0]?.name ||
+        ""
+      ).replace(/\s+/gu, " "),
+    )
       .slice(0, 80)
       .join("");
     let result: Json;
@@ -135,41 +161,78 @@ export async function submitDraft(
       });
     } catch (reason) {
       return {
-        text,
+        ...draft,
         status: reason === "outcome_unknown" ? "unknownCreate" : "failed",
       };
     }
     if (!isObject(result) || typeof result.id !== "string" || !result.id) {
-      return { text, status: "unknownCreate" };
+      return { ...draft, status: "unknownCreate" };
     }
     id = result.id;
     created({ id, nodeId: target });
     delivery?.created?.(id);
   }
+  const message = delivery?.action?.(id, text) ?? {
+    plugin: "chats",
+    action: "send",
+    payload: { id, text },
+  };
+  let action: Action;
   try {
-    const sent = await dispatch(
+    action = await uploadAttachments(
+      dispatch,
       target,
-      delivery?.action?.(id, text) ?? {
-        plugin: "chats",
-        action: "send",
-        payload: { id, text },
-      },
+      id,
+      message,
+      draft.files ?? [],
     );
+  } catch {
+    // At this point no send was attempted, so retrying the upload is safe.
+    return { ...draft, status: "uploadFailed" };
+  }
+  try {
+    const sent = await dispatch(target, action);
     if (
       !isObject(sent) ||
       typeof sent.id !== "number" ||
       !Number.isSafeInteger(sent.id) ||
       sent.id < 1 ||
-      sent.text !== text
+      sent.text !== text ||
+      (draft.files?.length &&
+        !confirmedAttachments(sent.attachments, action.payload, draft.files))
     ) {
-      return { text, status: "unknownSend" };
+      return { ...draft, status: "unknownSend" };
     }
     return blankDraft;
   } catch (reason) {
     return {
-      text,
+      ...draft,
       status: reason === "outcome_unknown" ? "unknownSend" : "failed",
     };
+  }
+}
+
+function confirmedAttachments(
+  value: Json | undefined,
+  payload: Json | undefined,
+  files: LocalFile[],
+) {
+  if (!isObject(payload) || !Array.isArray(payload.attachments)) return false;
+  const ids = payload.attachments;
+  try {
+    const saved = readAttachments(value);
+    return (
+      saved.length === files.length &&
+      saved.every(
+        (item, i) =>
+          item.id === ids[i] &&
+          item.size === files[i].size &&
+          item.name === files[i].name &&
+          item.mimeType === files[i].mimeType,
+      )
+    );
+  } catch {
+    return false;
   }
 }
 
@@ -179,7 +242,7 @@ export async function steerDraft(
   draft: Draft,
   action: (text: string) => Action,
 ): Promise<Draft> {
-  if (!canSend(draft, !!nodeId)) return draft;
+  if (draft.files?.length || !canSend(draft, !!nodeId)) return draft;
   try {
     const result = await dispatch(nodeId, action(draft.text));
     return result === true
@@ -194,6 +257,7 @@ export async function steerDraft(
 }
 
 export interface Message {
+  attachments?: Attachment[];
   id: number;
   text: string;
   createdAt: number;
@@ -290,7 +354,9 @@ export function readPage(value: Json): Page {
       !timestamp(raw.createdAt)
     )
       throw new Error("Invalid message");
+    const attachments = readAttachments(raw.attachments);
     messages.push({
+      ...(attachments.length > 0 && { attachments }),
       id: raw.id,
       text: raw.text,
       createdAt: raw.createdAt,

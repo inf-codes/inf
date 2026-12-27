@@ -29,5 +29,35 @@
   "manageProviders": "Manage providers",
   "archived": "This chat is archived.",
   "restore": "Restore chat",
-  "restoreFailed": "Couldn’t restore this chat."
+  "restoreFailed": "Couldn’t restore this chat.",
+  "addFiles": "Attach images and files",
+  "filesHint": "Screenshots, photos, code or text",
+  "fileLimit": "Attach up to 16 files, 1.8 MB total after compression.",
+  "fileRead": "Couldn’t read this file. Try selecting it again.",
+  "fileType": "Choose a PNG, JPEG, WebP or UTF-8 text file.",
+  "uploadFailed": "The files didn’t upload. Your draft is saved. Try sending again.",
+  "preparingFiles": "Preparing attachments…",
+  "dropFiles": "Drop to attach files",
+  "resized": "Large images were compressed for sending.",
+  "removeFile": "Remove {{name}}",
+  "attachments": "Attachments",
+  "imageToken": "Image #{{number}}",
+  "fileToken": "File #{{number}}",
+  "closePreview": "Close preview",
+  "dismiss": "Dismiss",
+  "permissionMode": "Permission mode",
+  "access": {
+    "accept-edits": {
+      "title": "Accept Edits",
+      "detail": "Allow edits in the working folder. The agent may ask before other actions."
+    },
+    "auto": {
+      "title": "Approve for me",
+      "detail": "Let the provider review requests automatically. It may still ask about high-risk actions."
+    },
+    "full": {
+      "title": "Full Access",
+      "detail": "For this request, the agent can run commands and modify files anywhere on this computer without asking."
+    }
+  }
 }

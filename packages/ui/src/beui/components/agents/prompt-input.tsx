@@ -6,12 +6,13 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
   type FormEvent,
-  type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type TextareaHTMLAttributes,
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
@@ -35,6 +36,12 @@ import {
 } from "../motion/menu/menu-item-highlight";
 import { Tooltip } from "../motion/tooltip";
 import { ClipResizeFrame } from "./clip-resize-frame";
+import {
+  objectMarker,
+  PromptEditor,
+  type PromptEditorHandle,
+  type PromptToken,
+} from "./prompt-editor";
 
 /** One identity for the default, so the filtered list stays stable. */
 const NO_COMMANDS: PromptCommand[] = [];
@@ -132,6 +139,13 @@ export interface PromptInputProps
   onSubmit?: (value: string, model?: string) => void | Promise<void>;
   /** A message may consist of just an attachment. */
   hasAttachments?: boolean;
+  recording?: boolean;
+  editorRef?: Ref<PromptEditorHandle>;
+  attachments?: {
+    preview: ReactNode;
+    tokens: PromptToken[];
+    onEdit: (text: string, ids: string[]) => void;
+  };
   /** Swaps send for a stop button and blocks new prompts. Default: false */
   loading?: boolean;
   /** Called when the stop button is pressed while loading. */
@@ -162,7 +176,10 @@ export function PromptInput({
   defaultModel,
   onModelChange,
   actions = [],
-  hasAttachments = false,
+  recording = false,
+  editorRef,
+  attachments,
+  hasAttachments = !!attachments?.tokens.length,
   onAction,
   commands = NO_COMMANDS,
   onCommand,
@@ -187,6 +204,26 @@ export function PromptInput({
   const reduce = useReducedMotion() ?? false;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const measurementRef = useRef<HTMLDivElement>(null);
+  const inlineRef = useRef<PromptEditorHandle>(null);
+  const editor = () => inlineRef.current ?? textareaRef.current;
+  useImperativeHandle(
+    editorRef,
+    () => ({
+      get selectionStart() {
+        return editor()?.selectionStart ?? 0;
+      },
+      get selectionEnd() {
+        return editor()?.selectionEnd ?? 0;
+      },
+      focus(options) {
+        editor()?.focus(options);
+      },
+      setSelectionRange(start, end) {
+        editor()?.setSelectionRange(start, end);
+      },
+    }),
+    [],
+  );
   const [internalValue, setInternalValue] = useState(defaultValue);
   const [internalModel, setInternalModel] = useState(
     defaultModel ?? models[0]?.value,
@@ -199,6 +236,7 @@ export function PromptInput({
     (option) => option.value === currentModelValue,
   );
   const canSubmit =
+    !recording &&
     (hasAttachments || Boolean(currentValue.trim())) &&
     !disabled &&
     !loading &&
@@ -221,7 +259,8 @@ export function PromptInput({
           command.label.toLowerCase().includes(query),
       )
     : NO_COMMANDS;
-  const slashOpen = matches.length > 0 && slashAt !== dismissedAt && !disabled;
+  const slashOpen =
+    !recording && matches.length > 0 && slashAt !== dismissedAt && !disabled;
   const commandRows = matches.map((command) => ({ id: command.value }));
   const { activeIndex, moveTo, moveActive } = useRowCursor(commandRows, query);
   const activeCommand = slashOpen ? matches[activeIndex] : undefined;
@@ -251,8 +290,8 @@ export function PromptInput({
       return;
     }
     requestAnimationFrame(() => {
-      textareaRef.current?.focus({ preventScroll: true });
-      textareaRef.current?.setSelectionRange(nextCaret, nextCaret);
+      editor()?.focus({ preventScroll: true });
+      editor()?.setSelectionRange(nextCaret, nextCaret);
     });
   };
 
@@ -266,9 +305,10 @@ export function PromptInput({
       Math.max(measurement.scrollHeight, minRows * lineHeight),
       maxRows * lineHeight,
     );
-    const height = `${nextHeight}px`;
+    // The mirror measures text only. Include vertical padding in the border-box.
+    const height = `calc(${nextHeight}px + 0.75rem)`;
     if (textarea.style.height !== height) textarea.style.height = height;
-  }, [currentValue, maxRows, minRows]);
+  }, [currentValue, maxRows, minRows, hasAttachments]);
 
   useLayoutEffect(() => {
     resizeTextarea();
@@ -284,19 +324,30 @@ export function PromptInput({
 
   function openCommands() {
     // Programmatic updates do not send a textarea selection event in WebKit.
-    const textarea = textareaRef.current;
+    const textarea = editor();
     const start = textarea?.selectionStart ?? currentValue.length;
     const before = currentValue.slice(0, start);
-    const suffix = currentValue.slice(textarea?.selectionEnd ?? start);
+    const end = textarea?.selectionEnd ?? start;
+    const suffix = currentValue.slice(end);
     const prefix = before.replace(/(^|\s)\/[\w.:-]*$/u, "$1");
     const slash = !prefix || /\s$/u.test(prefix) ? "/" : " /";
     const position = prefix.length + slash.length;
-    setValue(prefix + slash + suffix);
+    const next = prefix + slash + suffix;
+    const replaced =
+      currentValue.slice(start, end).split(objectMarker).length - 1;
+    if (replaced && attachments) {
+      // Replacing a selection that spans tokens also removes those files.
+      const ids = attachments.tokens.map((token) => token.id);
+      ids.splice(before.split(objectMarker).length - 1, replaced);
+      attachments.onEdit(next, ids);
+    } else {
+      setValue(next);
+    }
     setDismissedAt(-1);
     setCaret(position);
     requestAnimationFrame(() => {
-      textarea?.focus({ preventScroll: true });
-      textarea?.setSelectionRange(position, position);
+      editor()?.focus({ preventScroll: true });
+      editor()?.setSelectionRange(position, position);
     });
   }
 
@@ -317,16 +368,11 @@ export function PromptInput({
 
     onSubmit?.(prompt, currentModelValue);
     if (value === undefined) setInternalValue("");
-    textareaRef.current?.focus({ preventScroll: true });
+    editor()?.focus({ preventScroll: true });
   };
 
-  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    onKeyDown?.(event);
-    if (
-      slashOpen &&
-      !event.defaultPrevented &&
-      !event.nativeEvent.isComposing
-    ) {
+  const handleKeyDown = (event: KeyboardEvent) => {
+    if (slashOpen && !event.defaultPrevented && !event.isComposing) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setGlide(false);
@@ -348,7 +394,7 @@ export function PromptInput({
       event.defaultPrevented ||
       event.key !== "Enter" ||
       event.shiftKey ||
-      event.nativeEvent.isComposing
+      event.isComposing
     ) {
       return;
     }
@@ -366,367 +412,424 @@ export function PromptInput({
     <form
       onSubmit={submit}
       className={cn(
-        "@container relative w-full rounded-3xl border border-border/80 bg-background p-2 transition-colors focus-within:border-foreground/25",
+        "@container relative grid w-full rounded-3xl border border-border/80 bg-background p-2 transition-[grid-template-rows,border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none [--voice-row:2.5rem] sm:[--voice-row:2rem]",
+        recording
+          ? "grid-rows-[minmax(var(--voice-row),0fr)]"
+          : "grid-rows-[minmax(var(--voice-row),1fr)]",
         disabled && "opacity-60",
         className,
       )}
     >
       <div
-        ref={measurementRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-sm leading-6 [overflow-wrap:break-word]"
+        data-prompt-body=""
+        inert={recording}
+        className={cn(
+          "min-h-0 min-w-0 transition-opacity duration-150 ease-out motion-reduce:transition-none",
+          recording
+            ? "overflow-clip opacity-0 duration-75"
+            : "opacity-100 delay-75 motion-reduce:delay-0",
+        )}
       >
-        {`${currentValue}\u200b`}
-      </div>
+        <div
+          ref={measurementRef}
+          aria-hidden="true"
+          className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-sm leading-6 [overflow-wrap:break-word]"
+        >
+          {`${currentValue}\u200b`}
+        </div>
 
-      {/* The list rises a few px out of the input as it fades in, and drops
+        {/* The list rises a few px out of the input as it fades in, and drops
           back faster. Focus stays in the input, which drives it with the arrow
           keys. As you filter, its top edge glides (the list is anchored at its
           bottom, above the input), leaving rows fade and the rest slide into
           place, instead of the edge and rows jumping. */}
-      <AnimatePresence>
-        {slashOpen ? (
-          <motion.div
-            key="commands"
-            initial={
-              reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={
-              reduce
-                ? { opacity: 0, pointerEvents: "none", transition: LIST_OUT }
-                : {
-                    opacity: 0,
-                    y: 4,
-                    pointerEvents: "none",
-                    transition: LIST_OUT,
-                  }
-            }
-            transition={LIST_IN}
-            style={{ transformOrigin: "bottom left" }}
-            className="absolute inset-x-0 bottom-full z-20 mb-2"
-          >
-            <ClipResizeFrame edge="top" contentClassName="p-2">
-              <div
-                id={listId}
-                role="listbox"
-                aria-label={t("commands")}
-                className="relative max-h-[min(15rem,38dvh)] overflow-y-auto overscroll-contain"
-              >
-                <AnimatePresence initial={false} mode="popLayout">
-                  {matches.map((command, index) => {
-                    const active = index === activeIndex;
-                    return (
-                      <motion.button
-                        layout={reduce ? false : "position"}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0, transition: ROW_OUT }}
-                        transition={ROW_MOVE}
-                        key={command.value}
-                        id={optionId(command.value)}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        tabIndex={-1}
-                        onPointerMove={() => {
-                          if (active) return;
-                          setGlide(true);
-                          moveTo(command.value);
-                        }}
-                        onPointerDown={(event) => event.preventDefault()}
-                        onClick={() => pickCommand(command)}
-                        className={cn(
-                          MENU_ITEM_CLASS,
-                          "cursor-default gap-2.5 text-foreground",
-                        )}
-                      >
-                        {active ? (
-                          <MenuItemHighlight
-                            layoutId={`${baseId}-command-highlight`}
-                            reduce={reduce}
-                            instant={!glide}
-                          />
-                        ) : null}
-                        {command.icon ? (
-                          <span
-                            aria-hidden="true"
-                            className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
-                          >
-                            {command.icon}
-                          </span>
-                        ) : null}
-                        <span className="shrink-0">{command.label}</span>
-                        {command.description ? (
-                          <span className="min-w-0 truncate text-xs text-muted-foreground">
-                            {command.description}
-                          </span>
-                        ) : null}
-                        <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
-                          /{command.value}
-                        </span>
-                      </motion.button>
-                    );
-                  })}
-                </AnimatePresence>
-              </div>
-            </ClipResizeFrame>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-      <textarea
-        ref={textareaRef}
-        value={currentValue}
-        disabled={disabled}
-        placeholder={placeholder ?? t("placeholder")}
-        aria-label={ariaLabel ?? t("label")}
-        rows={minRows}
-        {...textareaProps}
-        aria-autocomplete={commands.length ? "list" : undefined}
-        aria-controls={slashOpen ? listId : undefined}
-        aria-activedescendant={
-          activeCommand ? optionId(activeCommand.value) : undefined
-        }
-        onChange={(event) => {
-          setDismissedAt(-1);
-          setValue(event.target.value);
-          setCaret(event.target.selectionStart);
-        }}
-        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
-        onKeyDown={handleKeyDown}
-        className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 pt-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
-      />
-
-      <div className="mt-1 flex min-h-8 min-w-0 flex-wrap items-center gap-1 [&:has([data-voice-open])]:items-end">
-        {actions.length ? (
-          // The library menu: arrow keys and typeahead, a highlight that
-          // glides between rows, and no animation when the keyboard opens it.
-          <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
-            <Tooltip content={t("addToPrompt")} side="top">
-              <AddButton
-                open={actionsOpen}
-                reduce={reduce}
-                disabled={disabled || loading}
-                aria-label={t("addToPrompt")}
-              />
-            </Tooltip>
-            <DropdownMenuContent
-              side="top"
-              align="start"
-              sideOffset={8}
-              className="w-72"
-            >
-              {actions.map((action) => (
-                <DropdownMenuItem
-                  key={action.value}
-                  disabled={action.disabled}
-                  onSelect={() =>
-                    action.opensCommands
-                      ? openCommands()
-                      : onAction?.(action.value)
-                  }
-                  textValue={
-                    typeof action.label === "string" ? action.label : undefined
-                  }
-                  className="items-start"
-                >
-                  {action.icon ? (
-                    <span aria-hidden="true" className="mt-0.5 flex shrink-0">
-                      {action.icon}
-                    </span>
-                  ) : null}
-                  {/* One line each: a menu row is read at a glance. */}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{action.label}</span>
-                    {action.description ? (
-                      <span className="block truncate text-xs leading-4 text-muted-foreground">
-                        {action.description}
-                      </span>
-                    ) : null}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-        {leadingAction}
-        {models.length ? (
-          // The same menu as the plus: a model is a pick from a short list,
-          // with the check at the end of the chosen row.
-          <DropdownMenu open={modelsOpen} onOpenChange={setModelsOpen}>
-            <DropdownMenuTrigger disabled={disabled || loading}>
-              <button
-                type="button"
-                disabled={disabled || loading}
-                className="inline-flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
-              >
-                {currentModel?.icon ? (
-                  <span
-                    aria-hidden="true"
-                    className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-3.5"
-                  >
-                    {currentModel.icon}
-                  </span>
-                ) : null}
-                <span className="truncate">
-                  {currentModel?.label ?? t("chooseModel")}
-                </span>
-                <motion.span
-                  aria-hidden="true"
-                  animate={{ rotate: modelsOpen ? 180 : 0 }}
-                  transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                  className="flex shrink-0"
-                >
-                  <ChevronDown className="size-3.5" />
-                </motion.span>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              side="top"
-              align="start"
-              sideOffset={8}
-              className="w-56"
-            >
-              <DropdownMenuRadioGroup
-                value={currentModelValue ?? ""}
-                onValueChange={setModel}
-              >
-                {models.map((option) => (
-                  <DropdownMenuRadioItem
-                    key={option.value}
-                    value={option.value}
-                    disabled={option.disabled}
-                    closeOnSelect
-                    textValue={
-                      typeof option.label === "string"
-                        ? option.label
-                        : undefined
+        <AnimatePresence>
+          {slashOpen ? (
+            <motion.div
+              key="commands"
+              initial={
+                reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
+              }
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={
+                reduce
+                  ? { opacity: 0, pointerEvents: "none", transition: LIST_OUT }
+                  : {
+                      opacity: 0,
+                      y: 4,
+                      pointerEvents: "none",
+                      transition: LIST_OUT,
                     }
-                  >
-                    {option.icon ? (
-                      <span aria-hidden="true" className="flex shrink-0">
-                        {option.icon}
-                      </span>
-                    ) : null}
-                    <span className="min-w-0 truncate">{option.label}</span>
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        ) : null}
-
-        <div className="ml-auto flex max-w-full items-center gap-1.5 [&:has([data-voice-open])]:mt-12">
-          {trailingAction}
-          <span className="relative flex">
-            {submitAction ?? (
-              <Tooltip content={loading ? t("stop") : t("send")} side="top">
-                <Button
-                  type={loading ? "button" : "submit"}
-                  size="icon"
-                  disabled={loading ? !onStop : !canSubmit}
-                  aria-label={loading ? t("stop") : t("send")}
-                  onClick={loading ? onStop : undefined}
-                  className={cn(
-                    "size-8 rounded-full",
-                    // Nothing to send: a quiet gray chip, not a dimmed primary. It
-                    // lights up the moment there is a prompt.
-                    !loading &&
-                      !canSubmit &&
-                      "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
-                  )}
+              }
+              transition={LIST_IN}
+              style={{ transformOrigin: "bottom left" }}
+              className="absolute inset-x-0 bottom-full z-20 mb-2"
+            >
+              <ClipResizeFrame edge="top" contentClassName="p-2">
+                <div
+                  id={listId}
+                  role="listbox"
+                  aria-label={t("commands")}
+                  className="relative max-h-[min(15rem,38dvh)] overflow-y-auto overscroll-contain"
                 >
                   <AnimatePresence initial={false} mode="popLayout">
-                    <motion.span
-                      key={loading ? "stop" : "send"}
-                      // A little blur melts the arrow into the square, so the swap
-                      // reads as one icon changing rather than two crossing.
-                      initial={
-                        reduce
-                          ? { opacity: 1 }
-                          : {
-                              opacity: 0,
-                              y: 3,
-                              scale: 0.8,
-                              filter: "blur(2px)",
-                            }
-                      }
-                      animate={{
-                        opacity: 1,
-                        y: 0,
-                        scale: 1,
-                        filter: "blur(0px)",
-                      }}
-                      exit={
-                        reduce
-                          ? { opacity: 0 }
-                          : {
-                              opacity: 0,
-                              y: -3,
-                              scale: 0.8,
-                              filter: "blur(2px)",
-                            }
-                      }
-                      transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                      className="grid place-items-center"
-                    >
-                      {loading ? (
-                        <Square className="size-3 fill-current" />
-                      ) : (
-                        <ArrowUp className="size-4" />
-                      )}
-                    </motion.span>
+                    {matches.map((command, index) => {
+                      const active = index === activeIndex;
+                      return (
+                        <motion.button
+                          layout={reduce ? false : "position"}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0, transition: ROW_OUT }}
+                          transition={ROW_MOVE}
+                          key={command.value}
+                          id={optionId(command.value)}
+                          type="button"
+                          role="option"
+                          aria-selected={active}
+                          tabIndex={-1}
+                          onPointerMove={() => {
+                            if (active) return;
+                            setGlide(true);
+                            moveTo(command.value);
+                          }}
+                          onPointerDown={(event) => event.preventDefault()}
+                          onClick={() => pickCommand(command)}
+                          className={cn(
+                            MENU_ITEM_CLASS,
+                            "cursor-default gap-2.5 text-foreground",
+                          )}
+                        >
+                          {active ? (
+                            <MenuItemHighlight
+                              layoutId={`${baseId}-command-highlight`}
+                              reduce={reduce}
+                              instant={!glide}
+                            />
+                          ) : null}
+                          {command.icon ? (
+                            <span
+                              aria-hidden="true"
+                              className="flex shrink-0 text-muted-foreground [&_svg]:size-4"
+                            >
+                              {command.icon}
+                            </span>
+                          ) : null}
+                          <span className="shrink-0">{command.label}</span>
+                          {command.description ? (
+                            <span className="min-w-0 truncate text-xs text-muted-foreground">
+                              {command.description}
+                            </span>
+                          ) : null}
+                          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
+                            /{command.value}
+                          </span>
+                        </motion.button>
+                      );
+                    })}
                   </AnimatePresence>
-                </Button>
+                </div>
+              </ClipResizeFrame>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+        {attachments?.preview}
+        {attachments?.tokens.length ? (
+          <PromptEditor
+            ref={inlineRef}
+            value={currentValue}
+            readOnly={disabled || textareaProps.readOnly}
+            attributes={{
+              role: "textbox",
+              "aria-multiline": "true",
+              "aria-label": ariaLabel ?? t("label"),
+              "aria-readonly": String(!!(disabled || textareaProps.readOnly)),
+              ...(textareaProps["aria-invalid"] && { "aria-invalid": "true" }),
+              ...(slashOpen && {
+                "aria-controls": listId,
+                "aria-autocomplete": "list",
+              }),
+              ...(activeCommand && {
+                "aria-activedescendant": optionId(activeCommand.value),
+              }),
+            }}
+            maxRows={maxRows}
+            minRows={minRows}
+            tokens={attachments.tokens}
+            onCaret={setCaret}
+            onKey={handleKeyDown}
+            onEdit={(text, ids) => {
+              setDismissedAt(-1);
+              attachments.onEdit(text, ids);
+            }}
+          />
+        ) : (
+          <textarea
+            ref={textareaRef}
+            value={currentValue}
+            disabled={disabled}
+            placeholder={placeholder ?? t("placeholder")}
+            aria-label={ariaLabel ?? t("label")}
+            rows={minRows}
+            {...textareaProps}
+            aria-autocomplete={commands.length ? "list" : undefined}
+            aria-controls={slashOpen ? listId : undefined}
+            aria-activedescendant={
+              activeCommand ? optionId(activeCommand.value) : undefined
+            }
+            onChange={(event) => {
+              setDismissedAt(-1);
+              setValue(event.target.value);
+              setCaret(event.target.selectionStart);
+            }}
+            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onKeyDown={(event) => {
+              onKeyDown?.(event);
+              if (!event.defaultPrevented) handleKeyDown(event.nativeEvent);
+            }}
+            className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
+          />
+        )}
+
+        <div
+          data-prompt-toolbar=""
+          className="mt-2 flex min-h-8 min-w-0 flex-nowrap items-center gap-1 @max-[23rem]:gap-0.5"
+        >
+          {actions.length ? (
+            // The library menu: arrow keys and typeahead, a highlight that
+            // glides between rows, and no animation when the keyboard opens it.
+            <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
+              <Tooltip content={t("addToPrompt")} side="top">
+                <AddButton
+                  open={actionsOpen}
+                  reduce={reduce}
+                  disabled={disabled || loading}
+                  aria-label={t("addToPrompt")}
+                />
               </Tooltip>
-            )}
-            {/* While the agent works, a thin arc circles the stop button. */}
-            <AnimatePresence>
-              {loading ? (
-                <motion.svg
-                  key="working"
-                  aria-hidden="true"
-                  viewBox="0 0 40 40"
-                  initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
-                  animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
-                  exit={{
-                    opacity: 0,
-                    transition: { duration: 0.15, ease: EASE_OUT },
-                  }}
-                  transition={{
-                    opacity: { duration: 0.2, ease: EASE_OUT },
-                    scale: { duration: 0.2, ease: EASE_OUT },
-                    rotate: {
-                      duration: 1,
-                      ease: "linear",
-                      repeat: Number.POSITIVE_INFINITY,
-                    },
-                  }}
-                  className="pointer-events-none absolute -inset-1 size-10 text-primary"
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                sideOffset={8}
+                className="w-72"
+              >
+                {actions.map((action) => (
+                  <DropdownMenuItem
+                    key={action.value}
+                    disabled={action.disabled}
+                    onSelect={() =>
+                      action.opensCommands
+                        ? openCommands()
+                        : onAction?.(action.value)
+                    }
+                    textValue={
+                      typeof action.label === "string"
+                        ? action.label
+                        : undefined
+                    }
+                    className="items-start"
+                  >
+                    {action.icon ? (
+                      <span aria-hidden="true" className="mt-0.5 flex shrink-0">
+                        {action.icon}
+                      </span>
+                    ) : null}
+                    {/* One line each: a menu row is read at a glance. */}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{action.label}</span>
+                      {action.description ? (
+                        <span className="block truncate text-xs leading-4 text-muted-foreground">
+                          {action.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+          {leadingAction}
+          {models.length ? (
+            // The same menu as the plus: a model is a pick from a short list,
+            // with the check at the end of the chosen row.
+            <DropdownMenu open={modelsOpen} onOpenChange={setModelsOpen}>
+              <DropdownMenuTrigger disabled={disabled || loading}>
+                <button
+                  type="button"
+                  disabled={disabled || loading}
+                  className="inline-flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.06] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
                 >
-                  <circle
-                    cx="20"
-                    cy="20"
-                    r="19"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeOpacity={0.15}
-                    strokeWidth="1.5"
-                  />
-                  <circle
-                    cx="20"
-                    cy="20"
-                    r="19"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                    strokeDasharray="30 90"
-                  />
-                </motion.svg>
-              ) : null}
-            </AnimatePresence>
-          </span>
+                  {currentModel?.icon ? (
+                    <span
+                      aria-hidden="true"
+                      className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-3.5"
+                    >
+                      {currentModel.icon}
+                    </span>
+                  ) : null}
+                  <span className="truncate">
+                    {currentModel?.label ?? t("chooseModel")}
+                  </span>
+                  <motion.span
+                    aria-hidden="true"
+                    animate={{ rotate: modelsOpen ? 180 : 0 }}
+                    transition={reduce ? { duration: 0 } : SPRING_SWAP}
+                    className="flex shrink-0"
+                  >
+                    <ChevronDown className="size-3.5" />
+                  </motion.span>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                side="top"
+                align="start"
+                sideOffset={8}
+                className="w-56"
+              >
+                <DropdownMenuRadioGroup
+                  value={currentModelValue ?? ""}
+                  onValueChange={setModel}
+                >
+                  {models.map((option) => (
+                    <DropdownMenuRadioItem
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
+                      closeOnSelect
+                      textValue={
+                        typeof option.label === "string"
+                          ? option.label
+                          : undefined
+                      }
+                    >
+                      {option.icon ? (
+                        <span aria-hidden="true" className="flex shrink-0">
+                          {option.icon}
+                        </span>
+                      ) : null}
+                      <span className="min-w-0 truncate">{option.label}</span>
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
+
+          <div
+            data-prompt-controls=""
+            className="ml-auto flex shrink-0 items-center gap-1 @max-[23rem]:gap-0"
+          >
+            {trailingAction}
+            <span className="relative flex">
+              {submitAction ?? (
+                <Tooltip content={loading ? t("stop") : t("send")} side="top">
+                  <Button
+                    type={loading ? "button" : "submit"}
+                    size="icon"
+                    disabled={loading ? !onStop : !canSubmit}
+                    aria-label={loading ? t("stop") : t("send")}
+                    onClick={loading ? onStop : undefined}
+                    className={cn(
+                      "size-8 rounded-full",
+                      // Nothing to send: a quiet gray chip, not a dimmed primary. It
+                      // lights up the moment there is a prompt.
+                      !loading &&
+                        !canSubmit &&
+                        "bg-foreground/[0.06] text-muted-foreground disabled:opacity-100",
+                    )}
+                  >
+                    <AnimatePresence initial={false} mode="popLayout">
+                      <motion.span
+                        key={loading ? "stop" : "send"}
+                        // A little blur melts the arrow into the square, so the swap
+                        // reads as one icon changing rather than two crossing.
+                        initial={
+                          reduce
+                            ? { opacity: 1 }
+                            : {
+                                opacity: 0,
+                                y: 3,
+                                scale: 0.8,
+                                filter: "blur(2px)",
+                              }
+                        }
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          scale: 1,
+                          filter: "blur(0px)",
+                        }}
+                        exit={
+                          reduce
+                            ? { opacity: 0 }
+                            : {
+                                opacity: 0,
+                                y: -3,
+                                scale: 0.8,
+                                filter: "blur(2px)",
+                              }
+                        }
+                        transition={reduce ? { duration: 0 } : SPRING_SWAP}
+                        className="grid place-items-center"
+                      >
+                        {loading ? (
+                          <Square className="size-3 fill-current" />
+                        ) : (
+                          <ArrowUp className="size-4" />
+                        )}
+                      </motion.span>
+                    </AnimatePresence>
+                  </Button>
+                </Tooltip>
+              )}
+              {/* While the agent works, a thin arc circles the stop button. */}
+              <AnimatePresence>
+                {loading ? (
+                  <motion.svg
+                    key="working"
+                    aria-hidden="true"
+                    viewBox="0 0 40 40"
+                    initial={{ opacity: 0, scale: reduce ? 1 : 0.9 }}
+                    animate={{ opacity: 1, scale: 1, rotate: reduce ? 0 : 360 }}
+                    exit={{
+                      opacity: 0,
+                      transition: { duration: 0.15, ease: EASE_OUT },
+                    }}
+                    transition={{
+                      opacity: { duration: 0.2, ease: EASE_OUT },
+                      scale: { duration: 0.2, ease: EASE_OUT },
+                      rotate: {
+                        duration: 1,
+                        ease: "linear",
+                        repeat: Number.POSITIVE_INFINITY,
+                      },
+                    }}
+                    className="pointer-events-none absolute -inset-1 size-10 text-primary"
+                  >
+                    <circle
+                      cx="20"
+                      cy="20"
+                      r="19"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeOpacity={0.15}
+                      strokeWidth="1.5"
+                    />
+                    <circle
+                      cx="20"
+                      cy="20"
+                      r="19"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeDasharray="30 90"
+                    />
+                  </motion.svg>
+                ) : null}
+              </AnimatePresence>
+            </span>
+          </div>
         </div>
       </div>
     </form>

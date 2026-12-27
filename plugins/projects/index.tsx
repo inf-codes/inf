@@ -107,7 +107,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
       type="button"
       size="sm"
       variant="ghost"
-      className="h-10 min-w-0 max-w-[23%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[32rem]/editor:w-8 @max-[32rem]/editor:px-1"
+      className="h-10 min-w-0 max-w-[21%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[36rem]/editor:w-8 @max-[36rem]/editor:px-1"
       title={tooltip}
       aria-label={tooltip}
     >
@@ -116,10 +116,10 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
         className="size-3.5 shrink-0"
         strokeWidth={1.6}
       />
-      <span className="truncate @max-[32rem]/editor:hidden">{label}</span>
+      <span className="truncate @max-[36rem]/editor:hidden">{label}</span>
       {editable && (
         <ChevronDown
-          className="size-3 shrink-0 @max-[32rem]/editor:hidden"
+          className="size-3 shrink-0 @max-[36rem]/editor:hidden"
           aria-hidden="true"
         />
       )}

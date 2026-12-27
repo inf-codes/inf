@@ -68,5 +68,9 @@
   "reasoningTools": "Рассуждения и вызовы инструментов · {{total}}",
   "thinkingNow": "Думает",
   "preparing": "Готовит ответ",
-  "forking": "Создаём ветку…"
+  "forking": "Создаём ветку…",
+  "attachments": "Вложения",
+  "closePreview": "Закрыть просмотр",
+  "imageToken": "Изображение #{{number}}",
+  "fileToken": "Файл #{{number}}"
 }

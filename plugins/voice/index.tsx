@@ -1,8 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, type Plugin, useRoute } from "@inf.codes/plugin-sdk";
 import { VoiceNote } from "@inf.codes/ui/agents/voice-note";
-import { Button } from "@inf.codes/ui/components/button";
-import { X } from "lucide-react";
+import { toast } from "@inf.codes/ui/components/toast";
 import {
   useCallback,
   useEffect,
@@ -19,7 +18,9 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
   const { nodeId, online, locked, voiceBusy, insert } = useChatComposer();
   const active = useRef<VoiceSession | null>(null);
   const append = useRef(insert);
-  const [state, setState] = useState<CaptureState>({ phase: "idle" });
+  const [state, setState] = useState<Exclude<CaptureState, { phase: "error" }>>(
+    { phase: "idle" },
+  );
 
   useLayoutEffect(() => {
     append.current = insert;
@@ -36,7 +37,7 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
     [voiceBusy],
   );
 
-  const busy = state.phase !== "idle" && state.phase !== "error";
+  const busy = state.phase !== "idle";
   useEffect(() => {
     if (!busy) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -57,12 +58,23 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
 
   function start() {
     if (active.current || !nodeId || !online || locked) return;
+    toast.close("voice-error");
     const session = new VoiceSession(
       nodeId,
       dispatch,
       (next) => {
         if (active.current !== session) return;
-        setState(next);
+        if (next.phase === "error") {
+          toast.add({
+            id: "voice-error",
+            type: "error",
+            title: t(`errors.${next.error}`),
+            priority: "high",
+          });
+          setState({ phase: "idle" });
+        } else {
+          setState(next);
+        }
         if (next.phase === "idle" || next.phase === "error") {
           active.current = null;
           voiceBusy(false);
@@ -77,36 +89,9 @@ function Capture({ dispatch }: { dispatch: Dispatch }) {
     void session.start();
   }
 
-  if (state.phase === "error") {
-    return (
-      <div
-        className="relative flex size-9 shrink-0 items-center justify-center sm:size-8"
-        data-voice-open=""
-      >
-        <p
-          role="alert"
-          className="absolute right-0 bottom-full mb-1 flex min-h-10 w-[min(20rem,calc(100dvw-6rem),calc(100cqw-3.5rem))] items-center justify-end text-right text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]"
-        >
-          {t(`errors.${state.error}`)}
-        </p>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="size-full rounded-full text-muted-foreground hover:text-foreground"
-          aria-label={t("dismiss")}
-          title={t("dismiss")}
-          onClick={() => setState({ phase: "idle" })}
-        >
-          <X className="size-4" aria-hidden="true" />
-        </Button>
-      </div>
-    );
-  }
-
   return (
     <VoiceNote
-      floating
+      inComposer
       phase={state.phase}
       startedAt={state.phase === "recording" ? state.startedAt : undefined}
       statusLabel={

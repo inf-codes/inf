@@ -68,5 +68,9 @@
   "reasoningTools": "Reasoning and tools · {{total}}",
   "thinkingNow": "Thinking",
   "preparing": "Preparing a reply",
-  "forking": "Creating a branch…"
+  "forking": "Creating a branch…",
+  "attachments": "Attachments",
+  "closePreview": "Close preview",
+  "imageToken": "Image #{{number}}",
+  "fileToken": "File #{{number}}"
 }

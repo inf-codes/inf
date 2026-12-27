@@ -1,0 +1,226 @@
+import { useTranslation } from "@inf.codes/i18n";
+import type { Dispatch } from "@inf.codes/plugin-sdk";
+import { FilePreview } from "@inf.codes/ui/components/file-preview";
+import {
+  FileText,
+  Image as ImageIcon,
+  LoaderCircle,
+  RotateCw,
+  WifiOff,
+} from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type Attachment,
+  downloadAttachment,
+  imageUrl,
+} from "../chats/attachments";
+import type { ChatRow, Message } from "../chats/model";
+
+// Keep capacity free on the relay for a live turn and stops/approvals.
+// A queued preview checks its abort signal before requesting its first byte.
+const downloads = new WeakMap<Dispatch, Promise<void>>();
+export function queuedDownload(dispatch: Dispatch, load: () => Promise<void>) {
+  const next = (downloads.get(dispatch) ?? Promise.resolve()).then(load);
+  downloads.set(
+    dispatch,
+    next.catch(() => {}),
+  );
+  return next;
+}
+
+type Preview = { src?: string; text?: Uint8Array };
+type Source = { chat: ChatRow; dispatch: Dispatch; entry: Message };
+
+function HistoryFile({
+  file,
+  number,
+  chat,
+  entry,
+  dispatch,
+}: Source & { file: Attachment; number: number }) {
+  const { t } = useTranslation("chat-renderer");
+  const {
+    online,
+    nodeId,
+    item: { id },
+  } = chat;
+  const { id: messageId } = entry;
+  const { id: attachmentId, name, mimeType, size } = file;
+  const ref = useRef<HTMLLIElement>(null);
+  const [content, setContent] = useState<Preview>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!online || content) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const load = () => {
+      if (signal.aborted) return;
+      setFailed(false);
+      void queuedDownload(dispatch, async () => {
+        const result = await downloadAttachment(
+          dispatch,
+          nodeId,
+          id,
+          messageId,
+          { id: attachmentId, name, mimeType, size },
+          signal,
+        );
+        if (!signal.aborted)
+          setContent(
+            mimeType === "text/plain"
+              ? { text: result.bytes }
+              : { src: imageUrl(result) },
+          );
+      }).catch(() => {
+        if (!signal.aborted) setFailed(true);
+      });
+    };
+    const observer =
+      typeof IntersectionObserver !== "undefined" && ref.current
+        ? new IntersectionObserver(
+            (entries, instance) => {
+              if (entries.some((entry) => entry.isIntersecting)) {
+                instance.disconnect();
+                load();
+              }
+            },
+            { rootMargin: "180px" },
+          )
+        : undefined;
+    if (observer && ref.current) observer.observe(ref.current);
+    else queueMicrotask(load);
+    return () => {
+      controller.abort();
+      observer?.disconnect();
+    };
+  }, [
+    online,
+    nodeId,
+    id,
+    messageId,
+    attachmentId,
+    name,
+    mimeType,
+    size,
+    dispatch,
+    content,
+    attempt,
+  ]);
+  const image = mimeType !== "text/plain";
+  const style =
+    "relative grid place-items-center overflow-hidden rounded-xl border border-foreground/10 bg-foreground/5 outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring " +
+    (image ? "h-24 w-32 max-w-full sm:h-32 sm:w-44" : "h-12 max-w-52 px-3");
+  return (
+    <li ref={ref} className="min-w-0 max-w-full">
+      {content ? (
+        <FilePreview
+          className={style}
+          name={name}
+          closeLabel={t("closePreview")}
+          image={content.src}
+          text={content.text}
+        >
+          {content.src ? (
+            <>
+              <img
+                draggable={false}
+                src={content.src}
+                className="absolute inset-0 size-full object-cover object-top"
+                alt=""
+              />
+              <span className="absolute bottom-1 left-1 rounded-full bg-black/70 px-1.5 py-px text-[11px] text-white">
+                #{number}
+              </span>
+            </>
+          ) : (
+            <span className="flex min-w-0 max-w-full items-center gap-1.5 text-xs">
+              <FileText aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">{name}</span>
+            </span>
+          )}
+        </FilePreview>
+      ) : (
+        <button
+          type="button"
+          className={style}
+          disabled={!failed || !online}
+          title={name}
+          aria-label={[
+            !online ? t("notConnected") : failed ? t("retry") : t("loading"),
+            name,
+          ].join(" ")}
+          onClick={() => setAttempt((n) => n + 1)}
+        >
+          {!online ? (
+            <WifiOff aria-hidden="true" className="size-4" />
+          ) : failed ? (
+            <RotateCw aria-hidden="true" className="size-4" />
+          ) : (
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-4 motion-safe:animate-spin"
+            />
+          )}
+          <span className="max-w-28 truncate text-xs text-muted-foreground">
+            {name}
+          </span>
+        </button>
+      )}
+    </li>
+  );
+}
+
+export function HistoryFiles(source: Source) {
+  const { t } = useTranslation("chat-renderer");
+  const { entry, chat } = source;
+  return (
+    <ul
+      aria-label={t("attachments")}
+      className="flex max-w-full flex-wrap justify-end gap-1.5"
+    >
+      {entry.attachments?.map((file, index) => (
+        <HistoryFile
+          key={JSON.stringify([chat.key, entry.id, file.id])}
+          file={file}
+          number={index + 1}
+          {...source}
+        />
+      ))}
+    </ul>
+  );
+}
+
+export function AnnotatedText({ entry }: { entry: Message }) {
+  const { t } = useTranslation("chat-renderer");
+  if (!entry.attachments?.length) return entry.text;
+  const parts: ReactNode[] = [];
+  let previous = 0;
+  for (const match of entry.text.matchAll(/\[(Image|File) #([1-9]\d?)\]/g)) {
+    const index = Number(match[2]);
+    const file = entry.attachments[index - 1];
+    if (!file || (file.mimeType === "text/plain") !== (match[1] === "File"))
+      continue;
+    const Icon = match[1] === "Image" ? ImageIcon : FileText;
+    parts.push(entry.text.slice(previous, match.index));
+    parts.push(
+      <span
+        key={match.index}
+        title={file.name}
+        className="mr-1.5 inline-flex items-center gap-1 rounded-full border border-current/10 bg-current/5 px-1.5 align-middle text-xs leading-5"
+      >
+        <Icon aria-hidden="true" className="size-3" />
+        {t(match[1] === "Image" ? "imageToken" : "fileToken", {
+          number: index,
+        })}
+      </span>,
+    );
+    previous = match.index + match[0].length;
+  }
+  return (
+    <>
+      {parts}
+      {entry.text.slice(previous)}
+    </>
+  );
+}

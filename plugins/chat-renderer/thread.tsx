@@ -28,6 +28,7 @@ import {
   readPage,
   SavedReply,
 } from "../chats/model";
+import { AnnotatedText, HistoryFiles } from "./attachments";
 
 export function EmptyChat() {
   return (
@@ -38,7 +39,17 @@ export function EmptyChat() {
   );
 }
 
-function ChatEntry({ entry, animate }: { entry: Entry; animate: boolean }) {
+function ChatEntry({
+  entry,
+  animate,
+  chat,
+  dispatch,
+}: {
+  entry: Entry;
+  animate: boolean;
+  chat: ChatRow;
+  dispatch: Dispatch;
+}) {
   const { t } = useTranslation("chat-renderer");
   const { text, role } = entry;
   const mine = role === "user";
@@ -51,14 +62,21 @@ function ChatEntry({ entry, animate }: { entry: Entry; animate: boolean }) {
       <MessageContent>
         <span className="sr-only">{t(role)}</span>
         {mine ? (
-          <MessageBubble variant="solid" animateIn={false}>
-            <MessageBubbleContent
-              dir="auto"
-              className="whitespace-pre-wrap max-sm:max-w-full"
-            >
-              {text}
-            </MessageBubbleContent>
-          </MessageBubble>
+          <>
+            {entry.attachments?.length ? (
+              <HistoryFiles chat={chat} dispatch={dispatch} entry={entry} />
+            ) : null}
+            {text && (
+              <MessageBubble variant="solid" animateIn={false}>
+                <MessageBubbleContent
+                  dir="auto"
+                  className="whitespace-pre-wrap max-sm:max-w-full"
+                >
+                  <AnnotatedText entry={entry} />
+                </MessageBubbleContent>
+              </MessageBubble>
+            )}
+          </>
         ) : (
           <StreamingResponse status="complete" announce={false} copyText={text}>
             <ChatResponse text={text} />
@@ -198,6 +216,8 @@ export const History = memo(function History({
           <ChatEntry
             key={entry.id}
             entry={entry}
+            chat={chat}
+            dispatch={dispatch}
             animate={entry.id > initialCount.current}
           />
         ))}

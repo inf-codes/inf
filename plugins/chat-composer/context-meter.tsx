@@ -13,7 +13,7 @@ export function ContextUsage({
   return (
     <div
       data-context-meter=""
-      className="flex items-center @max-[32rem]/editor:absolute @max-[32rem]/editor:right-0 @max-[32rem]/editor:-top-10"
+      className="flex items-center @max-[38rem]/editor:absolute @max-[38rem]/editor:right-0 @max-[38rem]/editor:-top-10"
     >
       {value.limit ? (
         <ContextMeter

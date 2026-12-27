@@ -1,4 +1,5 @@
 {
+  "notifications": "Уведомления",
   "back": "Назад",
   "extensionError": "Не удалось открыть плагин {{name}}",
   "retry": "Повторить",

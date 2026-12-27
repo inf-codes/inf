@@ -15,6 +15,7 @@ import {
   SheetDescription,
   SheetTitle,
 } from "@inf.codes/ui/components/sheet";
+import { Toaster } from "@inf.codes/ui/components/toast";
 import { TooltipProvider } from "@inf.codes/ui/components/tooltip";
 import { ChevronLeft, ChevronRight, House, PanelLeft, X } from "lucide-react";
 import {
@@ -131,6 +132,7 @@ function Workbench({ state }: PluginContext) {
   return (
     <NavigationContext value={value}>
       <TooltipProvider delay={350}>
+        <Toaster close={t("close")} notifications={t("notifications")} />
         <div
           className="workbench"
           data-sidebar={(page ? !!settings : visible) && !narrow}

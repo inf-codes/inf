@@ -258,11 +258,15 @@ function Editor({ state, dispatch }: PluginContext) {
     active.current = key;
   }, [key]);
 
-  function update(value: Draft) {
+  function update(value: Draft | ((previous: Draft) => Draft)) {
     // Typing pins the chosen node. Losing a connection must never silently
     // redirect the first message of a new conversation to a different machine.
     if (!selected && nodeId) setTarget(nodeId);
-    setDrafts((all) => ({ ...all, [key]: value }));
+    setDrafts((all) => ({
+      ...all,
+      [key]:
+        typeof value === "function" ? value(all[key] ?? blankDraft) : value,
+    }));
   }
 
   const insert = useCallback(
@@ -272,11 +276,15 @@ function Editor({ state, dispatch }: PluginContext) {
       if (key === "new" && nodeId) setTarget(nodeId);
       setDrafts((all) => {
         const current = all[key] ?? blankDraft;
-        if (current.status !== "idle" && current.status !== "failed")
+        if (
+          current.status !== "idle" &&
+          current.status !== "failed" &&
+          current.status !== "uploadFailed"
+        )
           return all;
         const separator = !current.text || /\s$/.test(current.text) ? "" : " ";
         const text = current.text + separator + phrase;
-        return { ...all, [key]: { text, status: "idle" } };
+        return { ...all, [key]: { ...current, text, status: "idle" } };
       });
     },
     [key, nodeId, setTarget],
@@ -326,6 +334,7 @@ function Editor({ state, dispatch }: PluginContext) {
         steer:
           selected &&
           !recording &&
+          !draft.files?.length &&
           delivery?.mode === "busy" &&
           canSend(draft, online)
             ? (action) => {

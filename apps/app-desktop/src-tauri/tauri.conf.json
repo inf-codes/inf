@@ -11,6 +11,7 @@
       {
         "title": "inf.codes",
         "width": 1240,
+        "dragDropEnabled": false,
         "height": 780,
         "minWidth": 480,
         "minHeight": 420,
