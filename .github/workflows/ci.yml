@@ -58,7 +58,9 @@ jobs:
 
   rust:
     name: Rustfmt, Clippy and workspace tests
-    runs-on: macos-latest
+    # Keep the shared gate off the Apple silicon queue. The desktop and
+    # iOS jobs below still build and exercise the actual arm64 packages.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
