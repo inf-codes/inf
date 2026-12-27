@@ -15,7 +15,13 @@ import {
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
 import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { type Delivery, useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { modelLabel, reasoningBars, reasoningName } from "./models";
@@ -87,6 +93,13 @@ export function ModelButton({
   const computer = useComputers();
   const scope = JSON.stringify([nodeId, id, projectId]);
   const search = useRef<HTMLInputElement>(null);
+  const [pane, setPane] = useState<HTMLElement>();
+  const bindTrigger = useCallback((button: HTMLButtonElement | null) => {
+    // The portal spans the WebView, but the chat already excludes the system bar.
+    setPane(
+      button?.closest<HTMLElement>("[data-mobile-app] main") ?? undefined,
+    );
+  }, []);
   const { choice, providers, manage, load } = selector;
   const provider = providers.find((item) => item.id === choice?.provider);
   const disabled = !online || locked || mode === "busy";
@@ -183,7 +196,7 @@ export function ModelButton({
           side="bottom"
           showCloseButton={false}
           initialFocus={false}
-          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)]"
+          className="max-h-[85dvh] gap-0 overflow-y-auto overscroll-contain rounded-t-2xl bg-popover pb-[env(safe-area-inset-bottom)] in-data-[vertical-bar=left]:ml-(--bar-inset) in-data-[vertical-bar=right]:mr-(--bar-inset)"
         >
           <div className="flex items-center justify-between gap-2 border-b px-3">
             <SheetTitle className="truncate text-(length:--text-ui)">
@@ -209,10 +222,11 @@ export function ModelButton({
     );
   return (
     <Popover key={scope} open={expanded} onOpenChange={toggle}>
-      <PopoverTrigger render={trigger} />
+      <PopoverTrigger ref={bindTrigger} render={trigger} />
       <PopoverContent
         side="top"
-        align="start"
+        align={pane ? "center" : "start"}
+        collisionBoundary={pane}
         collisionAvoidance={{ align: "shift" }}
         sideOffset={10}
         initialFocus={search}

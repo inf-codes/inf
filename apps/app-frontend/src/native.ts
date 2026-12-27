@@ -28,9 +28,12 @@ function mobilePage() {
   const page = pageBridge(post, (bar) => {
     const { dataset, style } = document.documentElement;
     if (bar.edge === "none") {
+      if (!dataset.verticalBar) return;
       delete dataset.verticalBar;
+      window.dispatchEvent(new Event("resize"));
       return;
     }
+    let changed = dataset.verticalBar !== bar.edge;
     dataset.verticalBar = bar.edge;
     for (const key of [
       "inset",
@@ -43,9 +46,14 @@ function mobilePage() {
     ] as const) {
       const value = bar[key];
       const name = `--bar-${key}`;
-      if (value === undefined) style.removeProperty(name);
-      else style.setProperty(name, `${value}px`);
+      const next = value === undefined ? "" : `${value}px`;
+      if (style.getPropertyValue(name) === next) continue;
+      style.setProperty(name, next);
+      changed = true;
     }
+    // A fold can resize the usable pane without moving a popup's anchor
+    // or resizing the WebView. Let positioned overlays remeasure it.
+    if (changed) window.dispatchEvent(new Event("resize"));
   });
   window.__infReceive = page.receive;
   window.addEventListener("inf-mobile-settings", () =>
