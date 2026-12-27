@@ -30,7 +30,9 @@ test "$(plutil -extract Entitlements.beta-reports-active raw profile.plist)" = t
 identity=$(plutil -extract DeveloperCertificates.0 raw profile.plist | base64 --decode | shasum -a 1 | awk '{print toupper($1)}')
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profiles"
-cp -n distribution.mobileprovision "$profiles/$uuid.mobileprovision"
+if [[ ! -e "$profiles/$uuid.mobileprovision" ]]; then
+  cp -n distribution.mobileprovision "$profiles/$uuid.mobileprovision"
+fi
 cmp distribution.mobileprovision "$profiles/$uuid.mobileprovision"
 
 curl -fsS --retry 3 https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o issuer.cer
