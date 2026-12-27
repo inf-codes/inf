@@ -9,6 +9,9 @@ on:
       - "**/Cargo.toml"
       - "apps/relay/**"
       - "packages/relay/protocol/**"
+      - "!deployment/relay/**/*.md"
+      - "!apps/relay/**/*.md"
+      - "!packages/relay/protocol/**/*.md"
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -43,6 +46,7 @@ jobs:
           docker compose up --detach --wait --wait-timeout 45
           test "$(docker compose port relay 8787)" = "127.0.0.1:8787"
           test "$(docker compose exec -T relay id -u)" = 10001
+          cargo test --locked -p inf-codes-relay --test public compose_accepts_new_public_pairs -- --ignored
 
   deploy:
     needs: verify

@@ -10,7 +10,7 @@ IFS= read -rt 10 -n 65537 rooms
 (( ${#rooms} <= 65536 )) || exit 1
 jq -es '
   length == 1 and (.[0] |
-    type == "array" and length > 0 and
+    type == "array" and
     all(.[]; type == "object" and keys == ["left", "right"]) and
     ([.[] | .left, .right] |
       all(.[]; type == "string" and test("^[a-fA-F0-9]{64}\\z")) and
@@ -23,7 +23,7 @@ export GIT_DIR="$PWD/source.git"
 git fetch --quiet --no-tags https://github.com/inf-codes/inf.git refs/heads/main
 git merge-base --is-ancestor "$revision" FETCH_HEAD
 git diff --quiet "$revision" FETCH_HEAD -- .github/workflows/relay.yml deployment/relay \
-  apps/relay packages/relay/protocol Cargo.lock ':(glob)**/Cargo.toml' || {
+  apps/relay packages/relay/protocol Cargo.lock ':(glob)**/Cargo.toml' ':(exclude,glob)**/*.md' || {
   echo "A newer relay revision is already on main"
   exit 1
 }

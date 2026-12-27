@@ -1940,6 +1940,7 @@ dependencies = [
  "inf-codes-sync",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tokio-tungstenite",
  "url",

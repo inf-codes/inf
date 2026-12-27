@@ -1,21 +1,22 @@
+mod rooms;
+
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{
     SinkExt, Stream, StreamExt,
     stream::{SplitSink, SplitStream},
 };
 use inf_codes_protocol::{MAX_FRAME, PATH, READY};
-use serde::Deserialize;
+use rooms::{Permit, Rooms};
 use std::{
-    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::{TcpListener, TcpStream},
-    sync::{OwnedSemaphorePermit, Semaphore, oneshot},
+    sync::{Semaphore, oneshot},
     task::JoinSet,
-    time::{Instant, interval_at, timeout},
+    time::{Instant, interval_at, sleep_until, timeout},
 };
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async_with_config,
@@ -29,48 +30,31 @@ use tokio_tungstenite::{
 
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const HEARTBEAT: Duration = Duration::from_secs(15);
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Keys {
-    left: String,
-    right: String,
-}
+const BYTES_PER_SECOND: u64 = 4 * 1024 * 1024;
+const BURST: Duration = Duration::from_millis(250);
 
 type Room = Arc<Mutex<Option<oneshot::Sender<Peer>>>>;
 
-struct Slot {
-    room: Room,
-    available: Arc<Semaphore>,
-}
-
 pub struct Relay {
-    slots: HashMap<[u8; 32], Slot>,
+    rooms: Rooms,
 }
 
 impl Relay {
+    /// Private relays only admit preconfigured credentials.
     pub fn new(config: &str) -> Result<Self> {
-        let pairs: Vec<Keys> = serde_json::from_str(config)
-            .map_err(|_| anyhow::anyhow!("Invalid INF_CODES_RELAY_PAIRS"))?;
-        ensure!(!pairs.is_empty(), "Missing relay credentials");
-
-        let mut slots = HashMap::new();
-        for pair in pairs {
-            let room = Room::default();
-            for key in [pair.left, pair.right] {
-                let mut bytes = [0; 32];
-                hex::decode_to_slice(key, &mut bytes).context("Expected a 32-byte key")?;
-                let slot = Slot {
-                    room: room.clone(),
-                    available: Arc::new(Semaphore::new(1)),
-                };
-                ensure!(slots.insert(bytes, slot).is_none(), "Repeated relay key");
-            }
-        }
-        Ok(Self { slots })
+        Ok(Self {
+            rooms: Rooms::new(config, 0)?,
+        })
     }
 
-    fn authorize(&self, req: &Request) -> Result<(Room, OwnedSemaphorePermit), StatusCode> {
+    /// Public pairs need no registration. Existing provisioned pairs keep working.
+    pub fn public(config: &str) -> Result<Self> {
+        Ok(Self {
+            rooms: Rooms::new(config, 1024)?,
+        })
+    }
+
+    fn authorize(&self, req: &Request) -> Result<(Room, Permit), StatusCode> {
         if req.uri().path() != PATH || req.uri().query().is_some() {
             return Err(StatusCode::NOT_FOUND);
         }
@@ -80,15 +64,7 @@ impl Relay {
             .and_then(|header| header.to_str().ok())
             .and_then(|s| s.strip_prefix("Bearer "))
             .ok_or(StatusCode::UNAUTHORIZED)?;
-        let mut key = [0; 32];
-        hex::decode_to_slice(token, &mut key).map_err(|_| StatusCode::UNAUTHORIZED)?;
-        let slot = self.slots.get(&key).ok_or(StatusCode::UNAUTHORIZED)?;
-        let permit = slot
-            .available
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| StatusCode::CONFLICT)?;
-        Ok((slot.room.clone(), permit))
+        self.rooms.reserve(token)
     }
 
     pub async fn serve(self, listener: TcpListener) -> Result<()> {
@@ -127,6 +103,9 @@ impl Relay {
             }
         };
         let config = WebSocketConfig::default()
+            .read_buffer_size(8192)
+            .write_buffer_size(0)
+            .max_write_buffer_size(MAX_FRAME * 2)
             .max_message_size(Some(MAX_FRAME))
             .max_frame_size(Some(MAX_FRAME));
         let socket = accept_hdr_async_with_config(stream, callback, Some(config)).await?;
@@ -144,7 +123,7 @@ impl Relay {
 
 struct Peer {
     socket: WebSocketStream<TcpStream>,
-    _permit: OwnedSemaphorePermit,
+    _permit: Permit,
     last_seen: Instant,
 }
 
@@ -225,6 +204,7 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
 ) -> Result<()> {
     let mut last_seen = Instant::now();
     let mut tick = interval_at(last_seen + HEARTBEAT, HEARTBEAT);
+    let mut budget = Budget::default();
     loop {
         let frame = tokio::select! {
             data = next_binary(&mut source, &mut last_seen) => data?,
@@ -234,7 +214,28 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
                 Message::Ping(Default::default())
             }
         };
+        if frame.is_binary() {
+            let now = Instant::now();
+            let deadline = budget.charge(now, frame.len());
+            if deadline > now {
+                sleep_until(deadline).await;
+            }
+        }
         timeout(IO_TIMEOUT, destination.send(frame)).await??;
+    }
+}
+
+// Pace each direction independently with a one-snapshot burst. Pausing reads
+// applies backpressure instead of accumulating queued frames on the relay.
+#[derive(Default)]
+struct Budget(Option<Instant>);
+
+impl Budget {
+    fn charge(&mut self, now: Instant, bytes: usize) -> Instant {
+        let cost = Duration::from_nanos(bytes.max(1024) as u64 * 1_000_000_000 / BYTES_PER_SECOND);
+        let next = self.0.unwrap_or(now).max(now) + cost;
+        self.0 = Some(next);
+        next.checked_sub(BURST).unwrap_or(now)
     }
 }
 
@@ -242,6 +243,21 @@ async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
 mod tests {
     use super::*;
     use tokio_tungstenite::tungstenite::protocol::Role;
+
+    #[test]
+    fn traffic_budget_limits_sustained_bytes_and_tiny_frames_without_banking_idle_time() {
+        let mut budget = Budget::default();
+        let now = Instant::now();
+        for _ in 0..16 {
+            assert!(budget.charge(now, 64 * 1024) <= now);
+        }
+        assert!(budget.charge(now, 1) > now);
+        let later = now + Duration::from_secs(5);
+        for _ in 0..1024 {
+            assert!(budget.charge(later, 0) <= later);
+        }
+        assert!(budget.charge(later, 0) > later);
+    }
 
     #[tokio::test]
     async fn a_stalled_receiver_does_not_block_the_reverse_direction() {
