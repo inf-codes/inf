@@ -32,6 +32,23 @@ fn change(method: &str, id: &str) -> Action {
 }
 
 #[test]
+fn fresh_install_has_no_visible_plugins_even_after_creating_a_chat() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    server
+        .host
+        .dispatch(action("chats", "create", json!({"title":"Hidden"})))
+        .unwrap();
+    let catalog = server
+        .host
+        .dispatch(action("plugins", "list", Value::Null))
+        .unwrap();
+    assert_eq!(catalog["chats"]["status"], "enabled");
+    for id in ["chat-list", "devices"] {
+        assert_eq!(catalog[id]["status"], "available");
+    }
+}
+
+#[test]
 fn required_plugins_cannot_be_disabled_removed_or_overridden() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;

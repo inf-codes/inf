@@ -179,7 +179,7 @@ impl Default for Catalog {
             "chat-list",
             "Список чатов",
             false,
-            Status::Enabled,
+            Status::Available,
             &[],
             Some("root"),
         );
