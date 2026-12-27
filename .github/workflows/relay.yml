@@ -3,12 +3,12 @@ name: Relay image and Kubernetes manifests
 on:
   push:
     paths: &paths
-      - '.github/workflows/relay.yml'
-      - 'deployment/relay/**'
-      - 'Cargo.lock'
-      - '**/Cargo.toml'
-      - 'apps/relay/**'
-      - 'packages/relay/protocol/**'
+      - ".github/workflows/relay.yml"
+      - "deployment/relay/**"
+      - "Cargo.lock"
+      - "**/Cargo.toml"
+      - "apps/relay/**"
+      - "packages/relay/protocol/**"
   pull_request:
     paths: *paths
   workflow_dispatch:
