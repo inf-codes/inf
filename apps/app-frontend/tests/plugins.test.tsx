@@ -1,0 +1,96 @@
+import { expect, mock, test } from "bun:test";
+import {
+  type Action,
+  collection,
+  type Json,
+  mergeState,
+  type NetworkView,
+  type Plugin,
+  type PluginContext,
+  Slot,
+} from "@s5/plugin-sdk";
+import { Button } from "@s5/ui/components/button";
+import { renderToStaticMarkup } from "react-dom/server";
+import { App } from "../src/App";
+
+const view: NetworkView = {
+  local: "mac",
+  nodes: {
+    mac: {
+      online: true,
+      snapshot: {
+        revision: 19,
+        plugins: { chats: [{ id: "1", title: "First" }] },
+      },
+    },
+    server: {
+      online: true,
+      snapshot: {
+        revision: 1,
+        plugins: { chats: [{ id: "1", title: "Second" }] },
+      },
+    },
+    laptop: { online: false, snapshot: null },
+  },
+};
+const dispatch = mock(async (_target: string, _action: Action) => null);
+function rows(context: PluginContext) {
+  return collection(context, "chats", (items: Json) =>
+    Array.isArray(items) ? (items as { id: string; title: string }[]) : [],
+  );
+}
+
+function render(plugins: Plugin[]) {
+  return renderToStaticMarkup(
+    <App view={view} dispatch={dispatch} plugins={plugins} />,
+  );
+}
+
+test("no plugin means no visible shell, even when the network has data", () => {
+  expect(render([])).toBe("");
+  expect(
+    render([{ id: "hidden", slot: "toolbar", Component: () => "hidden" }]),
+  ).toBe("");
+});
+
+test("plugins own all markup and can insert other plugins without recursive slots", () => {
+  const toolbar: Plugin = {
+    id: "toolbar",
+    Component: () => <Slot name="actions" />,
+  };
+  const button: Plugin = {
+    id: "button",
+    slot: "actions",
+    Component: (context) => (
+      <Button>
+        {rows(context).length} chats
+        <Slot name="root" />
+      </Button>
+    ),
+  };
+  const html = render([toolbar, button]);
+  expect(html).toContain('data-slot="button"');
+  expect(html).toContain("2 chats");
+  expect(() => render([toolbar, toolbar])).toThrow("duplicate plugin ID");
+});
+
+test("two chats with the same local ID keep independent keys and call the right server", async () => {
+  const [first, second] = rows({ state: mergeState(view), dispatch });
+  expect(first.key).not.toEqual(second.key);
+  await second.call("rename", { id: second.item.id, title: "Changed" });
+  expect(dispatch).toHaveBeenLastCalledWith("server", {
+    plugin: "chats",
+    action: "rename",
+    payload: { id: "1", title: "Changed" },
+  });
+});
+
+test("an offline source stays identifiable and a fresh snapshot replaces old rows", () => {
+  const updated = structuredClone(view);
+  updated.nodes.mac.online = false;
+  updated.nodes.server.snapshot = { revision: 0, plugins: { chats: [] } };
+  const list = rows({ state: mergeState(updated), dispatch });
+  expect(list).toHaveLength(1);
+  expect(list[0].online).toBe(false);
+  expect(list[0].nodeId).toBe("mac");
+});

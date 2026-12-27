@@ -1,0 +1,29 @@
+{
+  "name": "app-frontend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "bun run typecheck && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@s5/plugin-sdk": "workspace:*",
+    "@s5/ui": "workspace:*",
+    "@tauri-apps/api": "2.13.0",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@s5/tsconfig": "workspace:*",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "6.4.0",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:",
+    "vite": "8.4.6"
+  }
+}

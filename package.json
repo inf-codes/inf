@@ -22,11 +22,13 @@
     }
   },
   "scripts": {
+    "dev:frontend": "turbo run dev --filter=app-frontend",
     "dev:docs": "turbo run dev --filter=docs",
     "start:docs": "turbo run start --filter=docs",
     "start:relay": "bun run --cwd apps/relay start",
     "relay:pair": "bun packages/relay/pairing/pair.ts",
     "start:server": "cargo run --locked --release --bin s5-server --",
+    "build:frontend": "turbo run build --filter=app-frontend",
     "build:docs": "turbo run build --filter=docs",
     "build:relay": "turbo run build --filter=relay",
     "build:server": "turbo run build --filter=server",
