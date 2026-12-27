@@ -95,6 +95,11 @@ impl Runtime {
                 Event::Failed { message } => terminal = Some((TurnStatus::Failed, Some(message))),
                 Event::Cancelled => terminal = Some((TurnStatus::Cancelled, None)),
                 _ if turn.status == TurnStatus::Cancelling => continue,
+                Event::ToolCall { id, .. } => {
+                    state.running[&chat].tool_result(&id, Err("Unknown tool."));
+                    continue;
+                }
+                Event::ToolWithdrawn { .. } => continue,
                 Event::Text { delta } => {
                     encoded_size += encoded_len(&delta);
                     if encoded_size > ASSISTANT_LIMIT {

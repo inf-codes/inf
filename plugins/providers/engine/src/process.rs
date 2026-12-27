@@ -1,5 +1,9 @@
+mod tools;
+pub use tools::DynamicTool;
+pub(crate) use tools::tool_result;
+
 use crate::{
-    Control, Event, Kind, Model, Pending, ProviderConfig, Run, Turn, acp, bridge,
+    Control, Event, Interaction, Kind, Model, Pending, ProviderConfig, Run, Turn, acp, bridge,
     catalog::valid_option, claude, codex,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -59,6 +63,7 @@ pub(crate) struct Client {
     pub interrupt: Option<Value>,
     tx: mpsc::Sender<Event>,
     pub control: Control,
+    tools: tools::Tools,
     listing: bool,
     next: u64,
     line: Vec<u8>,
@@ -149,6 +154,7 @@ impl Client {
             cwd,
             tx,
             control,
+            tools: Default::default(),
             listing: turn.is_none(),
             interrupt: None,
             next: 0,
@@ -196,7 +202,7 @@ impl Client {
             return Ok(false);
         }
         let answer = self
-            .interaction(None, |id| Event::Permission {
+            .interaction(Interaction::Approval, |id| Event::Permission {
                 id,
                 tool: tool.into(),
                 description: description.into(),
@@ -210,18 +216,13 @@ impl Client {
             !self.listing && !*self.control.cancel.borrow(),
             "unexpected question"
         );
-        self.interaction(Some(questions.clone()), |id| Event::Question {
-            id,
-            questions,
+        self.interaction(Interaction::Question(questions.clone()), |id| {
+            Event::Question { id, questions }
         })
         .await
     }
 
-    async fn interaction(
-        &mut self,
-        questions: Option<Value>,
-        event: impl FnOnce(String) -> Event,
-    ) -> Result<Value> {
+    fn pending(&self, kind: Interaction) -> Result<(String, oneshot::Receiver<Value>)> {
         static ID: AtomicU64 = AtomicU64::new(1);
         let id = ID.fetch_add(1, Ordering::Relaxed).to_string();
         let (reply, rx) = oneshot::channel();
@@ -230,10 +231,19 @@ impl Client {
             ensure!(slot.is_none(), "concurrent approval");
             *slot = Some(Pending {
                 id: id.clone(),
-                questions,
+                kind,
                 reply,
             });
         }
+        Ok((id, rx))
+    }
+
+    async fn interaction(
+        &mut self,
+        kind: Interaction,
+        event: impl FnOnce(String) -> Event,
+    ) -> Result<Value> {
+        let (id, rx) = self.pending(kind)?;
         self.emit(event(id.clone())).await?;
         let allow = tokio::select! {
             _ = self.child.wait() => Err(anyhow::anyhow!("provider disconnected")),
@@ -267,13 +277,36 @@ impl Client {
     }
 
     pub async fn read(&mut self) -> Result<Value> {
+        loop {
+            if let Some(message) = self.read_or_reply().await? {
+                return Ok(message);
+            }
+        }
+    }
+
+    /// Return control to the bridge after a tool reply so it can immediately
+    /// resume live steering, even when the provider hasn't sent another frame.
+    pub(crate) async fn read_or_reply(&mut self) -> Result<Option<Value>> {
         // A live steer can interrupt this read halfway through a JSON line.
         // Keep the prefix on the client until the next complete frame.
         let mut bounded = (&mut self.stdout).take(self.read_limit + 1 - self.line.len() as u64);
-        let count = timeout(IDLE, bounded.read_until(b'\n', &mut self.line))
-            .await
-            .context("provider idle timeout")?
-            .context("provider output failed")?;
+        let read = bounded.read_until(b'\n', &mut self.line);
+        let count = if let Some(call) = &mut self.tools.pending {
+            // A user-facing tool owns its deadline. Keep reading provider events,
+            // including withdrawal, disconnection and a completed turn.
+            tokio::select! {
+                biased;
+                reply = &mut call.reply => {
+                    let request = self.tools.pending.take().expect("pending tool").request;
+                    self.respond(&request, reply.context("tool cancelled")?).await?;
+                    return Ok(None);
+                }
+                line = read => line,
+            }
+        } else {
+            timeout(IDLE, read).await.context("provider idle timeout")?
+        }
+        .context("provider output failed")?;
         ensure!(count > 0, "provider disconnected");
         ensure!(
             self.line.len() as u64 <= self.read_limit,
@@ -283,7 +316,7 @@ impl Client {
             serde_json::from_slice(&self.line).context("invalid provider response")?;
         self.line.clear();
         ensure!(value.is_object(), "invalid provider response");
-        Ok(value)
+        Ok(Some(value))
     }
 
     pub async fn request(&mut self, method: &str, params: Value) -> Result<u64> {

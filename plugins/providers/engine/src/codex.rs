@@ -94,6 +94,7 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
 async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
     initialize(client).await?;
     let mut params = json!({"cwd":client.cwd,"approvalPolicy":"on-request","sandbox":"read-only"});
+    client.configure_tools(&mut params, &turn.dynamic_tools, None);
     if let Some(context) = &turn.context {
         params["developerInstructions"] = json!(context.instructions);
     }
@@ -185,6 +186,9 @@ async fn item(
     item: &Value,
     streamed: &mut BTreeSet<String>,
 ) -> Result<()> {
+    if client.listed_tool(item) {
+        return Ok(());
+    }
     let Some(kind) = text(item, "type") else {
         return Ok(());
     };
@@ -262,10 +266,21 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
             continue;
         }
         if let Some(id) = message.get("id") {
-            approval(client, method, id, p).await?;
+            if method == "item/tool/call" {
+                client
+                    .tool_call(id, p, p["threadId"] == thread && p["turnId"] == active)
+                    .await?;
+            } else if client.tool_pending() {
+                client.unsupported(id).await?;
+            } else {
+                approval(client, method, id, p).await?;
+            }
             continue;
         }
         match method {
+            "notifications/cancelled" | "serverRequest/resolved" => {
+                client.withdraw_tool(&p["requestId"]).await?;
+            }
             "item/agentMessage/delta" => {
                 if let Some(delta) = text(p, "delta") {
                     streamed.insert(text(p, "itemId").unwrap_or_default().into());

@@ -14,6 +14,7 @@ pub mod voice;
 pub use activity::images::{GeneratedImage, ImageStatus, MAX_IMAGE_BYTES, MAX_IMAGES};
 pub use attachment::{Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, validate_attachments};
 pub use catalog::{Config, Engine, ProviderConfig};
+pub use process::DynamicTool;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, Mutex};
@@ -78,6 +79,8 @@ pub struct Turn {
     pub permission_mode: Option<PermissionMode>,
     pub prompt_mode: Option<String>,
     pub session_options: Option<Value>,
+    /// Only the trusted host constructs this list. It is never read from a prompt.
+    pub dynamic_tools: Vec<DynamicTool>,
 }
 
 pub struct AgentContext {
@@ -119,6 +122,14 @@ pub enum Event {
         id: String,
         questions: Value,
     },
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: Value,
+    },
+    ToolWithdrawn {
+        id: String,
+    },
     PermissionResolved {
         id: String,
     },
@@ -140,8 +151,14 @@ pub struct Run {
 
 struct Pending {
     id: String,
-    questions: Option<Value>,
+    kind: Interaction,
     reply: oneshot::Sender<Value>,
+}
+
+enum Interaction {
+    Approval,
+    Question(Value),
+    Tool,
 }
 
 #[derive(Clone)]
@@ -160,25 +177,35 @@ impl Control {
 
     /// Only the first answer to a live, matching request is accepted.
     pub fn respond(&self, id: &str, allow: bool) -> bool {
-        self.resolve(id, Value::Bool(allow))
+        self.resolve(id, Value::Bool(allow), |kind, _| {
+            matches!(kind, Interaction::Approval)
+        })
     }
 
     pub fn answer(&self, id: &str, answers: Value) -> bool {
-        answers.is_object() && self.resolve(id, answers)
+        self.resolve(id, answers, |kind, value| {
+            matches!(kind, Interaction::Question(questions) if bridge::valid_answers(questions, value))
+        })
     }
 
-    fn resolve(&self, id: &str, answer: Value) -> bool {
+    /// A result from a trusted tool handler cannot approve or answer a native interaction.
+    pub fn tool_result(&self, id: &str, result: Result<Value, &str>) -> bool {
+        self.resolve(id, process::tool_result(result), |kind, _| {
+            matches!(kind, Interaction::Tool)
+        })
+    }
+
+    fn resolve(
+        &self,
+        id: &str,
+        answer: Value,
+        accepts: impl FnOnce(&Interaction, &Value) -> bool,
+    ) -> bool {
         let mut pending = self.pending.lock().expect("pending approval");
         let Some(request) = pending.as_ref() else {
             return false;
         };
-        if *self.cancel.borrow()
-            || request.id != id
-            || !match &request.questions {
-                Some(questions) => bridge::valid_answers(questions, &answer),
-                None => answer.is_boolean(),
-            }
-        {
+        if *self.cancel.borrow() || request.id != id || !accepts(&request.kind, &answer) {
             return false;
         }
         pending.take().is_some_and(|p| p.reply.send(answer).is_ok())

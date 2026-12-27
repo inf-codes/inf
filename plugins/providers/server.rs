@@ -575,6 +575,7 @@ impl Runtime {
             },
         );
         let run = engine.start(inf_codes_providers::Turn {
+            dynamic_tools: Vec::new(),
             provider: request.provider,
             context,
             prompt: request.text,

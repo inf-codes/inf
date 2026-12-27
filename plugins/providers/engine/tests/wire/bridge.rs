@@ -119,6 +119,9 @@ pub(super) fn mock(mode: &str) {
         _ => {}
     }
     delta(json!({"kind":"turn.open","providerTurnId":"active"}));
+    if mode == "resume" {
+        super::tools::exercise(&open, true);
+    }
     if mode == "cancel" {
         delta(json!({"kind":"item.textDelta","channel":"agentMessage","text":"cancel me"}));
         interrupted();

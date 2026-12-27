@@ -80,6 +80,7 @@ impl Active {
         let thread = turn.thread_id.clone().unwrap_or_else(request_id);
         let options = options(entry, Some(turn));
         let mut params = json!({"cwd":client.cwd,"threadId":thread,"instructionMode":"append","options":options});
+        client.configure_tools(&mut params, &turn.dynamic_tools, Some(&capabilities));
         // ACP agents may ignore session instructions on resume. Send a fresh
         // context block with the input instead, exactly once per turn.
         if entry.kind != Kind::Acp
@@ -246,6 +247,9 @@ impl Active {
             }
             return Ok(false);
         }
+        if client.listed_tool(&d["item"]) {
+            return Ok(false);
+        }
         crate::activity::publish(client, d).await?;
         match kind {
             "turn.open" | "input.accepted" if self.injecting => {
@@ -312,13 +316,24 @@ impl Active {
                 && text(params, "providerThreadId") == Some(&self.native)
                 && text(params, "turnId")
                     .is_none_or(|id| self.provider_turn.as_deref().is_none_or(|t| t == id));
-            interaction::handle(client, id, method, params, active).await?;
+            if method == "item/tool/call" {
+                let same_turn = match text(params, "turnId") {
+                    Some(turn) => self.provider_turn.as_deref() == Some(turn),
+                    None => !self.require_turn_id && params.get("turnId") == Some(&Value::Null),
+                };
+                let live = active && same_turn && params["threadId"] == self.thread;
+                client.tool_call(id, params, live).await?;
+            } else {
+                interaction::handle(client, id, method, params, active && !client.tool_pending())
+                    .await?;
+            }
             return Ok(false);
         }
         if !same {
             return Ok(false);
         }
         match method {
+            "notifications/cancelled" => client.withdraw_tool(&params["requestId"]).await?,
             "thread/delta" => {
                 for delta in items(&params["deltas"]) {
                     if self.delta(client, delta, steer).await? {
@@ -345,12 +360,18 @@ pub(crate) async fn run(client: &mut Client, entry: &ProviderConfig, turn: &Turn
     let (steer, mut requests) = mpsc::channel::<String>(4);
     loop {
         tokio::select! {
-            message=client.read()=>{
-                if state.message(client,&message?,&steer).await?{return Ok(());}
+            message = client.read_or_reply() => {
+                if let Some(message) = message?
+                    && state.message(client, &message, &steer).await?
+                {
+                    return Ok(());
+                }
             },
-            Some(prompt)=requests.recv()=>{
-                let input=Value::Array(vec![crate::attachment::Format::Bridge.text(&prompt)]);
-                state.submit(client,input,true).await?;
+            // A completed tool response must reach the adapter before any
+            // newly enabled steering request can interrupt the write.
+            Some(prompt) = requests.recv(), if !client.tool_pending() => {
+                let input = Value::Array(vec![crate::attachment::Format::Bridge.text(&prompt)]);
+                state.submit(client, input, true).await?;
             },
         }
     }

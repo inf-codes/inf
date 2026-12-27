@@ -3,6 +3,8 @@
 mod bridge;
 #[path = "wire/cli.rs"]
 mod cli;
+#[path = "wire/tools.rs"]
+mod tools;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use inf_codes_providers::{
     Attachment, Config, Engine, Event, Kind, PermissionMode, ProviderConfig, Turn,
@@ -285,6 +287,7 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             },
             prompt_mode: (id == "bridge").then(|| "plan".into()),
             session_options: (id == "bridge").then(|| json!({"thinking":true})),
+            dynamic_tools: tools::definitions(mode),
         })
         .unwrap();
     let mut transcript = String::new();
@@ -307,12 +310,32 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             Event::Permission { id, .. } => {
                 assert!(!permission, "unexpected duplicate or persistent grant");
                 permission = true;
+                assert!(!run.control.tool_result(id, Ok(json!(true))));
                 assert!(!run.control.respond("wrong-id", true));
                 assert!(
                     run.control
                         .respond(id, !matches!(mode, "deny" | "auto" | "full"))
                 );
                 assert!(!run.control.respond(id, true));
+            }
+            Event::ToolCall {
+                id,
+                name,
+                arguments,
+            } => {
+                assert_eq!(name, "Choice");
+                assert!(!run.control.respond(id, true));
+                assert!(!run.control.answer(id, json!({})));
+                assert!(!run.control.tool_result("wrong", Ok(json!(false))));
+                if arguments["case"] == "answer" {
+                    assert!(run.control.tool_result(id, Ok(json!({"choice":"red"}))));
+                    assert!(!run.control.tool_result(id, Ok(json!(false))));
+                } else {
+                    assert_eq!(arguments["case"], "withdraw");
+                }
+            }
+            Event::ToolWithdrawn { id } => {
+                assert!(!run.control.tool_result(id, Ok(json!(false))));
             }
             Event::PermissionResolved { .. } => resolved = true,
             Event::Usage {
@@ -370,6 +393,9 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             assert_eq!(events.last(), Some(&Event::Done), "{events:?}");
             assert_eq!(transcript, "hello");
             assert!(permission && resolved && used);
+            if mode == "resume" && matches!(id, "codex" | "bridge") {
+                tools::verify(&events);
+            }
             if id == "bridge" {
                 assert!(events.iter().any(|e|matches!(e,Event::Activity{activity} if activity["kind"]=="command" && activity["id"]=="call")));
             }

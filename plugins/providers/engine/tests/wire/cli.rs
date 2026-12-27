@@ -46,6 +46,9 @@ pub fn codex(mode: &str) {
     assert_eq!(params["serviceTier"], "fast");
     super::assert_input("codex", mode, &params["input"]);
     reply(&turn, json!({"turn":{"id":"current"}}));
+    if mode == "resume" {
+        super::tools::exercise(&open, false);
+    }
     if mode == "disconnect" {
         return;
     }
