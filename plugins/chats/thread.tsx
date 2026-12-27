@@ -6,13 +6,7 @@ import {
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import {
-  ArrowUp,
-  Infinity as InfinityIcon,
-  Monitor,
-  Wifi,
-  WifiOff,
-} from "lucide-react";
+import { ArrowUp, Monitor, Wifi, WifiOff } from "lucide-react";
 import {
   memo,
   useCallback,
@@ -34,8 +28,8 @@ import {
 export function EmptyChat() {
   return (
     <div className="flex min-h-0 flex-1 select-none items-center justify-center gap-2.5 text-muted-foreground">
-      <InfinityIcon aria-hidden="true" className="size-10" strokeWidth={1.5} />
-      <span className="text-xl font-medium tracking-tight">inf.codes</span>
+      <span aria-hidden="true" className="inf-wordmark h-8" />
+      <span className="sr-only">inf.codes</span>
     </div>
   );
 }

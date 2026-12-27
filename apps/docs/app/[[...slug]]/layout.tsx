@@ -19,7 +19,12 @@ export default async function Layout({
           <DocsLayout
             tree={source.getPageTree(lang)}
             nav={{
-              title: "inf.codes",
+              title: (
+                <span className="inline-flex items-center gap-2">
+                  <span className="inf-mark h-4" aria-hidden="true" />
+                  inf.codes
+                </span>
+              ),
               url: lang === i18n.defaultLanguage ? "/" : `/${lang}`,
             }}
           >
