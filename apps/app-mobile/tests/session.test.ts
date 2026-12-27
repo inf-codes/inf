@@ -4,6 +4,7 @@ import { Client, preview, type Relay } from "../src/session";
 
 const sample = {
   local: null,
+  phoneId: "mobile",
   nodes: {
     mac: {
       online: true,
@@ -11,7 +12,11 @@ const sample = {
     },
   },
 };
-const idle = { local: null, nodes: { mac: { online: false, snapshot: null } } };
+const idle = {
+  local: null,
+  phoneId: sample.phoneId,
+  nodes: { mac: { online: false, snapshot: null } },
+};
 const command: Extract<PageMessage, { type: "dispatch" }> = {
   type: "dispatch",
   id: 2,
@@ -73,7 +78,9 @@ test("preview does not open a session and untrusted links never reach the page",
 test("background keeps a read-only snapshot, ignores stale readers and never replays requests", async () => {
   const { client, pending, events, errors } = setup();
   client.start("private");
-  pending[0].reply({ Ok: sample });
+  pending[0].reply({
+    Ok: { ...sample, devices: { hidden: {} }, canPairPhone: true },
+  });
   await Promise.resolve();
   expect(events.at(-1)).toEqual({ type: "view", view: sample });
   const sent = client.dispatch(command);
@@ -83,6 +90,7 @@ test("background keeps a read-only snapshot, ignores stale readers and never rep
     type: "view",
     view: {
       local: null,
+      phoneId: sample.phoneId,
       nodes: { mac: { ...sample.nodes.mac, online: false } },
     },
   };

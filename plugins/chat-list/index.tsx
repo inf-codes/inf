@@ -17,13 +17,13 @@ import {
   Folders,
   History,
   MessageCirclePlus,
-  Monitor,
   MonitorSmartphone,
   Search,
   WifiOff,
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 import { type ChatRow, chats } from "../chats/model";
+import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
 import {
   useWorkbench,
@@ -63,6 +63,7 @@ function Group({
   names: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
+  const computer = useComputers();
   const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
   if (!rows.length) return null;
@@ -101,7 +102,8 @@ function Group({
             selected?.nodeId === nodeId &&
             selected.id === item.id &&
             !selected.subagent;
-          const Device = online ? (project ? Folder : Monitor) : WifiOff;
+          const machine = computer(nodeId);
+          const Device = online ? (project ? Folder : machine.Icon) : WifiOff;
           return (
             <li key={key} className="relative min-w-0">
               <ChatActions row={row}>
@@ -130,8 +132,8 @@ function Group({
                         <span aria-hidden="true">·</span>
                       </>
                     )}
-                    <span className="truncate" title={nodeId}>
-                      {nodeId}
+                    <span className="truncate" title={machine.fullName}>
+                      {machine.label}
                     </span>
                     {online && turn?.status === "queued" && (
                       <span className="shrink-0">{t("queued")}</span>
@@ -187,11 +189,12 @@ export function Sidebar({
   ...navigation
 }: Navigation & { list: ChatRow[]; nodes: string[]; projects?: ProjectRow[] }) {
   const { t } = useTranslation("chat-list");
+  const computer = useComputers();
   const [query, setQuery] = useState("");
-  const [computer, setComputer] = useState("");
+  const [selectedComputer, setComputer] = useState("");
   const [project, setProject] = useState("");
   const [archived, setArchived] = useState(false);
-  const target = nodes.includes(computer) ? computer : "";
+  const target = nodes.includes(selectedComputer) ? selectedComputer : "";
   const available = useMemo(
     () => projectChoices(allProjects, target),
     [allProjects, target],
@@ -207,6 +210,7 @@ export function Sidebar({
     archived,
     project: projectFilter,
     names,
+    computerName: (id) => computer(id).label,
   });
   const midnight = new Date().setHours(0, 0, 0, 0);
   const today = filtered.filter(({ item }) => item.updatedAt >= midnight);
@@ -271,11 +275,14 @@ export function Sidebar({
                 <MonitorSmartphone className="size-3.5" aria-hidden="true" />
               ),
             },
-            ...nodes.map((node) => ({
-              value: node,
-              label: node,
-              icon: <Monitor className="size-3.5" aria-hidden="true" />,
-            })),
+            ...nodes.map((node) => {
+              const { Icon, label } = computer(node);
+              return {
+                value: node,
+                label,
+                icon: <Icon className="size-3.5" aria-hidden="true" />,
+              };
+            }),
           ]}
         />
         <SelectField
@@ -298,7 +305,9 @@ export function Sidebar({
             },
             ...available.map(({ key, item, nodeId }) => ({
               value: key,
-              label: target ? item.name : `${item.name} · ${nodeId}`,
+              label: target
+                ? item.name
+                : `${item.name} · ${computer(nodeId).label}`,
               icon: <Folder className="size-3.5" aria-hidden="true" />,
             })),
           ]}

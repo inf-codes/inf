@@ -9,9 +9,11 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { Monitor, MonitorSmartphone, Server } from "lucide-react";
+import { MonitorSmartphone } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
+import { computerDisplay, phoneDisplay } from "./display";
+import { EditDevice } from "./edit-device";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { Phones } from "./phones";
@@ -27,6 +29,8 @@ export function devices({ nodes, local }: NetworkView) {
         : "";
       return {
         id,
+        profile: computerDisplay(id, node),
+        customizable: isObject(node.snapshot?.plugins.devices),
         system,
         online: node.online,
         desktop: isObject(node.snapshot?.plugins.window),
@@ -49,7 +53,7 @@ function Machine({
   dispatch: Dispatch;
 }) {
   const { t } = useTranslation("devices");
-  const { id, online, desktop, local, system } = device;
+  const { id, online, desktop, local, system, profile } = device;
   const [busy, setBusy] = useState<"ping" | "focus" | null>(null);
   const [result, setResult] = useState<
     number | "focused" | "unknown" | "failed" | null
@@ -83,7 +87,7 @@ function Machine({
       setBusy(null);
     }
   }
-  const Icon = desktop ? Monitor : Server;
+  const { Icon } = profile;
   return (
     <li className="space-y-2 py-4 last:pb-0">
       <div className="flex items-center gap-3">
@@ -92,9 +96,17 @@ function Machine({
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1">
-          <p className="font-medium [overflow-wrap:anywhere]">{id}</p>
+          <p className="font-medium [overflow-wrap:anywhere]" dir="auto">
+            {profile.label}
+          </p>
           <p className="truncate text-xs text-muted-foreground">
-            {[local ? t("local") : null, system].filter(Boolean).join(" · ")}
+            {[
+              profile.label !== id ? id : null,
+              local ? t("local") : null,
+              system,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <Badge variant={online ? "secondary" : "outline"}>
@@ -107,6 +119,15 @@ function Machine({
           />
           {t(online ? "online" : "offline")}
         </Badge>
+        {device.customizable && (
+          <EditDevice
+            device={profile}
+            target={id}
+            action="profile"
+            dispatch={dispatch}
+            online={online}
+          />
+        )}
       </div>
       <div className="flex flex-wrap gap-2 sm:pl-7">
         <Button
@@ -143,10 +164,11 @@ function Machine({
 function Page({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("devices");
   const list = devices(state);
+  const phoneId = state.phoneId;
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        {t(list.length ? "hint" : "pair")}
+        {t(!list.length ? "pair" : phoneId ? "mobileHint" : "hint")}
       </p>
       <ul className="divide-y">
         {list.map((device) => (
@@ -159,8 +181,55 @@ function Page({ state, dispatch }: PluginContext) {
           local={state.local}
           canPairPhone={state.canPairPhone}
           devices={state.devices}
+          profiles={state.nodes[state.local]?.snapshot?.plugins.devices}
           dispatch={dispatch}
         />
+      )}
+      {phoneId && (
+        <section className="mt-7 space-y-2">
+          <h3 className="text-base font-medium">{t("thisPhone")}</h3>
+          <ul className="divide-y">
+            {list.map(({ id, online, profile, customizable }) => {
+              const phone = phoneDisplay(
+                phoneId,
+                state.nodes[id].snapshot?.plugins.devices,
+              );
+              return (
+                <li key={id} className="flex items-center gap-3 py-3">
+                  <phone.Icon
+                    className="size-[18px] shrink-0 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className="font-medium [overflow-wrap:anywhere]"
+                      dir="auto"
+                    >
+                      {phone.label}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {[
+                        phone.label !== phone.id ? phone.id : null,
+                        list.length > 1 ? profile.fullName : profile.label,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                  {customizable && (
+                    <EditDevice
+                      device={phone}
+                      target={id}
+                      action="ownPhone"
+                      dispatch={dispatch}
+                      online={online}
+                    />
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
       {typeof document !== "undefined" &&
         document.documentElement.hasAttribute("data-mobile-app") && (

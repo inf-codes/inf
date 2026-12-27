@@ -5,6 +5,7 @@ import { SelectField } from "@inf.codes/ui/components/select";
 import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { AccessNotice, Picker } from "../chat-composer/picker";
+import { useComputers } from "../devices/display";
 import { catalog } from "./catalog";
 import { Diagnostics } from "./diagnostics";
 import { ProviderIcon } from "./icons";
@@ -29,6 +30,7 @@ function MachinePage({
   dispatch: Dispatch;
 }) {
   const { t } = useTranslation("providers");
+  const computer = useComputers();
   const preferred = useDefault(nodeId);
   const load = useModelLoader(dispatch);
   const [pending, setPending] = useState<string>();
@@ -65,7 +67,9 @@ function MachinePage({
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[13px] text-muted-foreground">
-          {t(online ? "settingsHint" : "offline", { node: nodeId })}
+          {t(online ? "settingsHint" : "offline", {
+            node: computer(nodeId).label,
+          })}
         </p>
         <Button
           type="button"
@@ -107,7 +111,7 @@ function MachinePage({
           </p>
           {preferred && !ready(selected) && (
             <p className="text-muted-foreground">
-              {t("unavailable", { node: nodeId })}
+              {t("unavailable", { node: computer(nodeId).label })}
             </p>
           )}
         </div>
@@ -228,6 +232,7 @@ function MachinePage({
 
 export function ProviderSettings({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("providers");
+  const computer = useComputers();
   const nodes = Object.keys(state.nodes).sort(
     (a, b) =>
       Number(b === state.local) - Number(a === state.local) ||
@@ -250,12 +255,16 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
           selectMachine(value);
           setTarget(value);
         }}
-        items={nodes.map((nodeId) => ({
-          value: nodeId,
-          label: state.nodes[nodeId].online
-            ? nodeId
-            : `${nodeId} · ${t("notConnected")}`,
-        }))}
+        items={nodes.map((nodeId) => {
+          const { Icon, label } = computer(nodeId);
+          return {
+            value: nodeId,
+            icon: <Icon aria-hidden="true" />,
+            label: state.nodes[nodeId].online
+              ? label
+              : [label, t("notConnected")].join(" · "),
+          };
+        })}
       />
       <MachinePage
         key={node}

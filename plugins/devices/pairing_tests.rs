@@ -12,16 +12,26 @@ struct Desktop {
 
 impl Desktop {
     fn new(store: Arc<Store>, relay: &str) -> Self {
-        let host = Arc::new(Host::default());
+        let mut host = Host::default();
+        profiles::register(&mut host, store.clone(), &Config::local()).unwrap();
         host.publish("test", json!("desktop snapshot")).unwrap();
-        let mut network = Network::server(host, Config::local()).unwrap();
+        let host = Arc::new(host);
+        let mut network = Network::server(host.clone(), Config::local()).unwrap();
+        profiles::install_local(&mut network, host.clone(), store.clone()).unwrap();
         let phone = Arc::new(Mutex::new(None));
         let receiver = phone.clone();
-        install(&mut network, store, "desktop".into(), relay, move |link| {
-            let client = Network::mobile(&Url::parse(link).unwrap()).unwrap();
-            *receiver.lock().unwrap() = Some(Arc::new(client));
-            super::super::encode(link)
-        })
+        install(
+            &mut network,
+            host,
+            store,
+            "desktop".into(),
+            relay,
+            move |link| {
+                let client = Network::mobile(&Url::parse(link).unwrap()).unwrap();
+                *receiver.lock().unwrap() = Some(Arc::new(client));
+                super::super::encode(link)
+            },
+        )
         .unwrap();
         Self {
             network: Arc::new(network),
@@ -60,12 +70,28 @@ async fn online(phone: &Network, expected: bool) {
             let node = &view.nodes["desktop"];
             node.online == expected
                 && node.snapshot.as_ref().is_some_and(|s| {
-                    s.plugins.len() == 1 && s.plugins["test"] == "desktop snapshot"
+                    s.plugins.len() == 2 && s.plugins["test"] == "desktop snapshot"
                 })
         }),
     )
     .await
     .expect("phone connection did not change")
+    .unwrap();
+}
+
+async fn profiles_on(node: &Network, expected: Value) {
+    let mut views = node.subscribe();
+    timeout(
+        Duration::from_secs(8),
+        views.wait_for(|view| {
+            view.nodes["desktop"]
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.plugins["devices"] == expected)
+        }),
+    )
+    .await
+    .expect("display details did not converge")
     .unwrap();
 }
 
@@ -121,10 +147,50 @@ async fn lifecycle(url: &str) {
     call(&desktop.network, "cancel", json!(first))
         .await
         .unwrap();
+    let computer = json!({"name":"Рабочий Mac", "icon":"laptop"});
+    let personal = json!({"name":"Мой iPhone", "icon":"smartphone"});
+    let work = json!({"name":"Рабочий телефон", "icon":"briefcase"});
+    assert_eq!(
+        phone.subscribe().borrow().phone_id.as_deref(),
+        Some(first.as_str())
+    );
+    call(&phone, "profile", computer.clone()).await.unwrap();
+    call(
+        &desktop.network,
+        "phoneProfile",
+        json!({"id":first, "profile":personal}),
+    )
+    .await
+    .unwrap();
+    let first_view = json!({"computer":computer, "phones":{(first.clone()):personal}});
+    profiles_on(&phone, first_view.clone()).await;
     let (second, other) = desktop.pair().await;
     assert_ne!(first, second);
     tasks.spawn(other.clone().run());
     online(&other, true).await;
+    profiles_on(&other, json!({"computer":computer, "phones":{}})).await;
+    assert_eq!(
+        call(&other, "phoneProfile", json!({"id":first, "profile":work})).await,
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        call(
+            &other,
+            "ownPhone",
+            json!({"id":first, "name":"spoof", "icon":"cloud"})
+        )
+        .await,
+        Err(ActionError::InvalidPayload)
+    );
+    call(&other, "ownPhone", work.clone()).await.unwrap();
+    let second_view = json!({"computer":computer, "phones":{(second.clone()):work}});
+    profiles_on(&other, second_view.clone()).await;
+    profiles_on(
+        &desktop.network,
+        json!({"computer":computer, "phones":{(first.clone()):personal,(second.clone()):work}}),
+    )
+    .await;
+    profiles_on(&phone, first_view.clone()).await;
     assert_eq!(saved(&store, url).unwrap().0.len(), 2);
     assert_eq!(
         desktop.network.subscribe().borrow().devices[&first].connected_at,
@@ -148,6 +214,8 @@ async fn lifecycle(url: &str) {
     tasks.spawn(reopened.network.clone().run());
     online(&phone, true).await;
     online(&other, true).await;
+    profiles_on(&phone, first_view).await;
+    profiles_on(&other, second_view.clone()).await;
     let connected_at = reopened.network.subscribe().borrow().devices[&second]
         .connected_at
         .unwrap();
@@ -155,6 +223,16 @@ async fn lifecycle(url: &str) {
         .await
         .unwrap();
     online(&phone, false).await;
+    profiles_on(&reopened.network, second_view).await;
+    assert_eq!(
+        call(
+            &reopened.network,
+            "phoneProfile",
+            json!({"id":first, "profile":personal})
+        )
+        .await,
+        Err(ActionError::InvalidPayload)
+    );
     assert_eq!(
         saved(&store, url).unwrap().0.keys().collect::<Vec<_>>(),
         vec![&second]
@@ -169,6 +247,16 @@ async fn lifecycle(url: &str) {
     assert_ne!(third, second);
     tasks.spawn(fresh.clone().run());
     online(&fresh, true).await;
+    profiles_on(&fresh, json!({"computer":computer, "phones":{}})).await;
+    call(&other, "ownPhone", json!({"name":"","icon":null}))
+        .await
+        .unwrap();
+    call(&reopened.network, "profile", json!({"name":"","icon":null}))
+        .await
+        .unwrap();
+    for client in [&fresh, &other, &reopened.network] {
+        profiles_on(client, json!({"computer":{}, "phones":{}})).await;
+    }
     assert_eq!(
         reopened.network.subscribe().borrow().devices[&second].connected_at,
         Some(connected_at)
@@ -176,6 +264,59 @@ async fn lifecycle(url: &str) {
     assert!(other.subscribe().borrow().nodes["desktop"].online);
     assert!(!phone.subscribe().borrow().nodes["desktop"].online);
     assert!(!discarded.subscribe().borrow().nodes["desktop"].online);
+}
+
+#[tokio::test]
+async fn profiles_validate_names_and_icons_and_do_not_change_routing() {
+    let server = crate::Server::in_memory(Config::local()).unwrap();
+    let node = &server.network;
+    for invalid in [
+        json!({"name":"a".repeat(49)}),
+        json!({"name":"line\nbreak"}),
+        json!({"name":"a\u{202e}b"}),
+        json!({"name":"test","icon":"https://example.com/image.svg"}),
+        json!({"name":"test","icon":"constructor"}),
+        json!({"name":"test","icon":"monitor","id":"other"}),
+    ] {
+        assert_eq!(
+            call(node, "profile", invalid).await,
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    let valid = json!({"name":"  Дом 🏠  ", "icon":"house"});
+    assert_eq!(
+        call(node, "ownPhone", valid.clone()).await,
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        call(
+            node,
+            "phoneProfile",
+            json!({"id":"desktop","profile": valid})
+        )
+        .await,
+        Err(ActionError::InvalidPayload)
+    );
+    call(node, "profile", valid).await.unwrap();
+    let snapshot = server.host.snapshot();
+    assert_eq!(
+        snapshot.plugins["devices"]["computer"],
+        json!({"name":"Дом 🏠","icon":"house"})
+    );
+    assert_eq!(snapshot.plugins["node"]["id"], "desktop");
+    let ping = Action {
+        plugin: "node".into(),
+        action: "ping".into(),
+        payload: Value::Null,
+    };
+    assert_eq!(
+        node.dispatch("desktop", ping.clone()).await.unwrap()["id"],
+        "desktop"
+    );
+    assert_eq!(
+        node.dispatch("Дом 🏠", ping).await,
+        Err(ActionError::Unavailable)
+    );
 }
 
 #[tokio::test(start_paused = true)]
@@ -232,8 +373,7 @@ async fn configured_server_keeps_static_phones_separate_from_local_grants() {
         "peers": [{"id": "mobile", "kind": "phone", "token": "b".repeat(64), "key": "c".repeat(64)}]
     }))
     .unwrap();
-    let mut node = Network::server(Arc::new(Host::default()), config.clone()).unwrap();
-    super::super::install(&mut node, config, Arc::new(Store::memory().unwrap())).unwrap();
+    let node = crate::Server::in_memory(config).unwrap().network;
     let action = |name: &str, payload| Action {
         plugin: "devices".into(),
         action: name.to_owned(),

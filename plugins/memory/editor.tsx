@@ -16,6 +16,7 @@ import { Switch } from "@inf.codes/ui/components/switch";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { History, Trash2 } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import {
   isMemory,
   kinds,
@@ -135,6 +136,7 @@ export function Editor({
   refresh,
 }: Props) {
   const { t } = useTranslation("memory");
+  const computer = useComputers();
   const uid = useId();
   const [scope, setScope] = useState(item?.projectId ?? defaultScope);
   const [record, setRecord] = useState<Memory>();
@@ -285,7 +287,7 @@ export function Editor({
                   (scopeName ?? t("removed")) +
                   " · " +
                   t("version", { version: item.version })
-                : t("description", { node })}
+                : t("description", { node: computer(node).label })}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -424,7 +426,7 @@ export function Editor({
           {(!online || error || missing) && (
             <p role="alert" className="text-sm text-destructive">
               {!online
-                ? t("offline", { node })
+                ? t("offline", { node: computer(node).label })
                 : t(missing ? "missing" : (error ?? "failed"))}
             </p>
           )}

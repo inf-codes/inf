@@ -10,7 +10,6 @@ import {
   Bot,
   FileText,
   ListChecks,
-  Monitor,
   MonitorOff,
   Paperclip,
   Settings2,
@@ -24,6 +23,7 @@ import {
   type Delivery,
   type Draft,
 } from "../chats/model";
+import { useComputers } from "../devices/display";
 import { useAttachments } from "./attachments";
 import { ModelButton } from "./model-button";
 import { PermissionMenu } from "./permission-menu";
@@ -104,6 +104,7 @@ export function Composer({
   onSend,
 }: ComposerProps) {
   const { t } = useTranslation("chat-composer");
+  const computer = useComputers();
 
   const wrapper = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -177,10 +178,10 @@ export function Composer({
     mode === "send" &&
     canSend(draft, online);
   const statusLabel = nodeId
-    ? t(online ? "connected" : "disconnected", { node: nodeId })
+    ? t(online ? "connected" : "disconnected", { node: computer(nodeId).label })
     : t("noComputer");
-  function machineIcon(available: boolean) {
-    const Icon = available ? Monitor : MonitorOff;
+  function machineIcon(id: string, available: boolean) {
+    const Icon = available ? computer(id).Icon : MonitorOff;
     return (
       <span
         aria-hidden="true"
@@ -354,16 +355,16 @@ export function Composer({
                       ? [
                           {
                             value: nodeId,
-                            label: nodeId || t("computer"),
-                            icon: machineIcon(false),
+                            label: computer(nodeId).label || t("computer"),
+                            icon: machineIcon(nodeId, false),
                             disabled: true,
                           },
                         ]
                       : []),
                     ...nodes.map((node) => ({
                       value: node,
-                      label: node,
-                      icon: machineIcon(true),
+                      label: computer(node).label,
+                      icon: machineIcon(node, true),
                     })),
                   ]}
                   onValueChange={onTarget}
@@ -374,13 +375,13 @@ export function Composer({
                   title={statusLabel}
                   className="inline-flex max-w-[18%] min-w-0 shrink-0 items-center gap-1.5 px-1.5 text-muted-foreground"
                 >
-                  {machineIcon(online)}
+                  {machineIcon(nodeId, online)}
                   <span className="sr-only">{statusLabel}</span>
                   <span
                     aria-hidden="true"
                     className="truncate @max-[33rem]/editor:hidden"
                   >
-                    {nodeId}
+                    {computer(nodeId).label}
                   </span>
                 </span>
               )}

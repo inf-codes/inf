@@ -17,6 +17,7 @@ import {
 import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type Delivery, useChatComposer } from "../chats/model";
+import { useComputers } from "../devices/display";
 import { modelLabel, reasoningBars, reasoningName } from "./models";
 import { modelNamespace, Picker } from "./picker";
 
@@ -83,6 +84,7 @@ export function ModelButton({
 }) {
   const { nodeId, id, online, locked, projectId } = useChatComposer();
   const { t } = useTranslation(modelNamespace);
+  const computer = useComputers();
   const scope = JSON.stringify([nodeId, id, projectId]);
   const search = useRef<HTMLInputElement>(null);
   const { choice, providers, manage, load } = selector;
@@ -116,7 +118,7 @@ export function ModelButton({
   }, [menu, expanded]);
   const description =
     mode === "blocked"
-      ? `${label} · ${t("unavailable", { node: nodeId })}`
+      ? `${label} · ${t("unavailable", { node: computer(nodeId).label })}`
       : choice
         ? t("picker", { model: label })
         : t("choose");
@@ -151,7 +153,7 @@ export function ModelButton({
       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
     </Button>
   );
-  const title = t("pickerTitle", { node: nodeId });
+  const title = t("pickerTitle", { node: computer(nodeId).label });
   const content = (
     <Picker
       providers={providers}

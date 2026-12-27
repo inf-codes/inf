@@ -9,9 +9,10 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { toast } from "@inf.codes/ui/components/toast";
-import { LockKeyhole, Monitor } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useChatSurface } from "../chats/model";
+import { useComputers } from "../devices/display";
 import { type Field, SecretField, validValue } from "./field";
 
 type Ticket = { chatId: string; requestId: string };
@@ -54,6 +55,7 @@ function RequestForm({
   nodeId: string;
 }) {
   const { t } = useTranslation("secrets");
+  const device = useComputers()(nodeId);
   const [request, setRequest] = useState<ReturnType<typeof details>>();
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -171,8 +173,8 @@ function RequestForm({
           className="flex min-w-0 items-center gap-1 text-muted-foreground"
           dir="ltr"
         >
-          <Monitor className="size-3.5 shrink-0" aria-hidden="true" />
-          {nodeId}
+          <device.Icon className="size-3.5 shrink-0" aria-hidden="true" />
+          <bdi>{device.fullName}</bdi>
         </span>
       </div>
       {request ? (

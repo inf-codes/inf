@@ -3,8 +3,9 @@ import type { PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { toast } from "@inf.codes/ui/components/toast";
-import { Monitor, PencilLine, Plus, RotateCw, Trash2 } from "lucide-react";
+import { PencilLine, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { AddProject } from "./add-project";
 import { EditProject, type ProjectEdit } from "./edit-project";
 import type { ProjectFolder } from "./model";
@@ -79,6 +80,7 @@ function MachineProjects({
   select: (id: string) => void;
 }) {
   const { t } = useTranslation("projects");
+  const computer = useComputers();
   const online = state.nodes[nodeId].online;
   const { folders, retry } = useFolders({ state, dispatch }, nodeId, online);
   const add = useRef<HTMLButtonElement>(null);
@@ -99,13 +101,16 @@ function MachineProjects({
           className="h-10 w-full sm:h-8 sm:w-fit"
           value={nodeId}
           onValueChange={select}
-          items={nodes.map((id) => ({
-            value: id,
-            label: state.nodes[id].online
-              ? id
-              : t("notConnected", { node: id }),
-            icon: <Monitor aria-hidden="true" />,
-          }))}
+          items={nodes.map((id) => {
+            const { Icon, label } = computer(id);
+            return {
+              value: id,
+              label: state.nodes[id].online
+                ? label
+                : t("notConnected", { node: label }),
+              icon: <Icon aria-hidden="true" />,
+            };
+          })}
         />
         <Button
           type="button"
@@ -125,12 +130,12 @@ function MachineProjects({
       </div>
       {!online ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("offline", { node: nodeId })}
+          {t("offline", { node: computer(nodeId).label })}
         </p>
       ) : folders === null ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="alert" className="text-sm">
-            {t("unavailable", { node: nodeId })}
+            {t("unavailable", { node: computer(nodeId).label })}
           </p>
           <Button
             type="button"
@@ -153,7 +158,9 @@ function MachineProjects({
           role="status"
           className="border-t py-4 text-sm text-muted-foreground"
         >
-          {folders ? t("empty", { node: nodeId }) : t("loading")}
+          {folders
+            ? t("empty", { node: computer(nodeId).label })
+            : t("loading")}
         </p>
       )}
       {dialog?.action === "add" ? (

@@ -31,6 +31,7 @@ export function preview(relay: Relay, link: string) {
 function offline(view: NetworkView): NetworkView {
   return {
     local: null,
+    phoneId: view.phoneId,
     nodes: Object.fromEntries(
       Object.entries(view.nodes).map(([id, node]) => [
         id,
@@ -83,16 +84,18 @@ export class Client {
         const fresh = response.Ok as unknown as NetworkView;
         // A foreground reconnect begins with a fresh empty view. Keep the
         // previous state read-only until the host sends its next snapshot.
+        const previous =
+          fresh.phoneId === this.view.phoneId ? this.view.nodes : {};
         const nodes = Object.fromEntries(
           Object.entries(fresh.nodes).map(([id, node]) => [
             id,
             {
               ...node,
-              snapshot: node.snapshot ?? this.view.nodes[id]?.snapshot ?? null,
+              snapshot: node.snapshot ?? previous[id]?.snapshot ?? null,
             },
           ]),
         );
-        this.view = { local: null, nodes };
+        this.view = { local: null, phoneId: fresh.phoneId, nodes };
         this.receiver?.({ type: "view", view: this.view });
       }
     } catch {

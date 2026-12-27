@@ -4,6 +4,7 @@ import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { Check, Gauge, LoaderCircle } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { useComputers } from "../devices/display";
 import {
   change,
   maximum,
@@ -120,7 +121,7 @@ function LimitField({
         </div>
         <Input
           id={id}
-          aria-label={hostId ? t("hostLabel", { node: hostId }) : title}
+          aria-label={hostId ? t("hostLabel", { node: title }) : title}
           aria-describedby={`${id}-hint ${id}-message`}
           aria-invalid={status === "invalid"}
           aria-busy={saving}
@@ -161,6 +162,7 @@ function LimitField({
 
 export function LimitSettings({ state, dispatch }: PluginContext) {
   const { t } = useTranslation(pluginId);
+  const computer = useComputers();
   const [confirmed, setConfirmed] = useState<{
     id: string;
     config: Settings;
@@ -201,7 +203,7 @@ export function LimitSettings({ state, dispatch }: PluginContext) {
             role="status"
             className="pb-4 text-[13px] [overflow-wrap:anywhere]"
           >
-            {t("coordinator", { node: coordinator })}
+            {t("coordinator", { node: computer(coordinator).label })}
           </p>
         )}
       </section>
@@ -215,7 +217,7 @@ export function LimitSettings({ state, dispatch }: PluginContext) {
             <LimitField
               key={host.id}
               hostId={host.id}
-              title={host.id}
+              title={computer(host.id).label}
               hint={
                 <>
                   <p>

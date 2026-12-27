@@ -24,7 +24,6 @@ import {
   ChevronDown,
   Folder,
   ListFilter,
-  Monitor,
   PencilLine,
   Plus,
   Search,
@@ -33,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import type { Project } from "../projects/model";
 import type { Session } from "./model";
 
@@ -48,6 +48,8 @@ export function Computer({
   select: (node: string) => void;
 }) {
   const { t } = useTranslation("terminal");
+  const computer = useComputers();
+  const active = computer(current.node);
   const status = (item: Machine) => t(item.online ? "online" : "offline");
   return (
     <DropdownMenu>
@@ -59,36 +61,43 @@ export function Computer({
             variant="ghost"
             size="sm"
             aria-label={t("machine", {
-              node: current.node,
+              node: active.fullName,
               status: status(current),
             })}
           />
         }
       >
         <span className="relative shrink-0">
-          <Monitor aria-hidden="true" />
+          <active.Icon aria-hidden="true" />
           <span className="terminal-dot" data-online={current.online} />
         </span>
-        <span className="truncate">{current.node}</span>
+        <span className="truncate" title={active.fullName}>
+          {active.label}
+        </span>
         <ChevronDown className="size-3" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{t("server")}</DropdownMenuLabel>
-          {nodes.map((item) => (
-            <DropdownMenuItem
-              key={item.node}
-              onClick={() => select(item.node)}
-              className="min-h-9 gap-2"
-            >
-              <Monitor aria-hidden="true" />
-              <span className="truncate">{item.node}</span>
-              <span className="ml-auto text-xs text-muted-foreground">
-                {status(item)}
-              </span>
-              {item.node === current.node && <Check aria-hidden="true" />}
-            </DropdownMenuItem>
-          ))}
+          {nodes.map((item) => {
+            const device = computer(item.node);
+            return (
+              <DropdownMenuItem
+                key={item.node}
+                onClick={() => select(item.node)}
+                className="min-h-9 gap-2"
+              >
+                <device.Icon aria-hidden="true" />
+                <span className="truncate" title={device.fullName}>
+                  {device.label}
+                </span>
+                <span className="ml-auto text-xs text-muted-foreground">
+                  {status(item)}
+                </span>
+                {item.node === current.node && <Check aria-hidden="true" />}
+              </DropdownMenuItem>
+            );
+          })}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -107,7 +116,8 @@ export function Create({
   open: (id?: string) => void;
 }) {
   const { t } = useTranslation("terminal");
-  const label = t("newOn", { node });
+  const computer = useComputers();
+  const label = t("newOn", { node: computer(node).fullName });
   return (
     <div className="flex shrink-0 items-center">
       <Button

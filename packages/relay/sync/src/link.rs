@@ -202,12 +202,12 @@ impl Link {
         let mut changes = self.host.as_ref().map(|host| host.subscribe());
         if let Some(rx) = &mut changes {
             let state = rx.borrow_and_update().clone();
-            writer.send(&Packet::Snapshot { state }).await?;
+            writer.send(&self.outgoing(state)).await?;
         }
         loop {
             let packet = tokio::select! {
                 Some((id, outcome)) = replies.recv() => Packet::Result { id, outcome },
-                state = next_change(&mut changes) => Packet::Snapshot { state: state? },
+                state = next_change(&mut changes) => self.outgoing(state?),
                 Some(call) = actions.recv(), if self.remote.is_some() => {
                     let Some(packet) = calls.lock().expect("pending calls").request(call) else {
                         continue;
@@ -218,6 +218,13 @@ impl Link {
             // Only this loop writes. Complete the whole packet before polling
             // another update, so chunks from competing producers never interleave.
             writer.send(&packet).await?;
+        }
+    }
+
+    fn outgoing(&self, snapshot: Snapshot) -> Packet {
+        let host = self.host.as_ref().expect("only hosts publish snapshots");
+        Packet::Snapshot {
+            state: host.outgoing(snapshot),
         }
     }
 

@@ -1,9 +1,12 @@
 #[path = "pairing.rs"]
 mod pairing;
+#[path = "profiles.rs"]
+mod profiles;
+pub(crate) use profiles::register;
 
 use crate::storage::Store;
 use anyhow::Result;
-use inf_codes_sync::{ActionError, Config, Kind, Network, PRODUCTION_RELAY, View};
+use inf_codes_sync::{ActionError, Config, Host, Kind, Network, PRODUCTION_RELAY, View};
 use qrcode::{Color, EcLevel, QrCode};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -22,9 +25,22 @@ pub fn connected(view: &View) -> Value {
 
 // QR data is a bearer credential. Return it only on an explicit local request,
 // never from a replicated handler, and never cache it in the device list.
-pub(crate) fn install(network: &mut Network, config: Config, store: Arc<Store>) -> Result<()> {
+pub(crate) fn install(
+    network: &mut Network,
+    host: Arc<Host>,
+    config: Config,
+    store: Arc<Store>,
+) -> Result<()> {
+    profiles::install_local(network, host.clone(), store.clone())?;
     if config.can_pair_phone() {
-        pairing::install(network, store, config.id.clone(), PRODUCTION_RELAY, encode)?;
+        pairing::install(
+            network,
+            host,
+            store,
+            config.id.clone(),
+            PRODUCTION_RELAY,
+            encode,
+        )?;
     }
     network.register_local("devices", "list", |view, input| {
         if !input.is_null() {
@@ -88,6 +104,7 @@ mod tests {
         let mut network = Network::server(host.clone(), Config::local()).unwrap();
         install(
             &mut network,
+            host.clone(),
             Config::local(),
             Arc::new(Store::memory().unwrap()),
         )

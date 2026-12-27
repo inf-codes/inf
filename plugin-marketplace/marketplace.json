@@ -305,16 +305,16 @@
       "api": 1,
       "required": true,
       "slot": "activityBar",
-      "methods": [],
+      "methods": ["profile", "ownPhone"],
       "calls": ["node.ping", "window.focus"],
       "title": "Inf Devices",
-      "description": "Показывает подключённые машины. Проверьте связь или выведите окно приложения на нужном компьютере.",
+      "description": "Подключайте телефоны, выбирайте названия и иконки устройств, проверяйте связь с компьютерами.",
       "category": "Подключение",
       "tags": ["компьютеры", "сервер", "окно", "сеть"],
       "locales": {
         "en": {
           "title": "Inf Devices",
-          "description": "See which machines are online, check their connection or bring a desktop window to the front.",
+          "description": "Pair phones, customize device names and icons, and check connections to your computers.",
           "category": "Connectivity",
           "tags": ["computers", "server", "window", "network"]
         }

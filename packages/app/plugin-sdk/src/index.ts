@@ -16,6 +16,7 @@ export {
   settingsPages,
   useChatService,
   useInsertDraft,
+  useNetworkView,
   useSettings,
 } from "./host";
 export { navigateTo, useRoute } from "./navigation";

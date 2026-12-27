@@ -10,6 +10,7 @@ import {
 } from "@inf.codes/ui/components/tabs";
 import { LoaderCircle, RotateCw } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 
 const sections = ["health", "usage", "commands"] as const;
 type Section = (typeof sections)[number];
@@ -264,6 +265,7 @@ export function Diagnostics({
   id: string;
 }) {
   const { t } = useTranslation("providers");
+  const computer = useComputers();
   const [reports, setReports] = useState<Partial<Record<Section, Report>>>({});
   const pending = useRef(new Set<Section>());
 
@@ -323,7 +325,7 @@ export function Diagnostics({
           >
             <div className="mb-2 flex items-center justify-between gap-2">
               <span className="text-muted-foreground">
-                {t(`info.${section}`)} · {nodeId}
+                {t(`info.${section}`)} · {computer(nodeId).label}
               </span>
               <Button
                 type="button"

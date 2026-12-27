@@ -10,6 +10,8 @@ export interface Snapshot {
 
 export interface NetworkView {
   local: string | null;
+  /** The phone's own identifier. Other phones are never listed on mobile. */
+  phoneId?: string;
   /** The local server can issue an independent invitation for another phone. */
   canPairPhone?: boolean;
   /** Only the local server exposes directly connected peers. */

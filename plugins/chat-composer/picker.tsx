@@ -28,6 +28,7 @@ import {
   Search,
 } from "lucide-react";
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { useCatalog } from "./model-catalog";
 import { modelNamespace } from "./model-i18n";
 import { AccessNotice, ExtraOptions, ModelControls } from "./model-options";
@@ -54,6 +55,7 @@ export function Picker({
   inputRef,
 }: Props) {
   const { t } = useTranslation(modelNamespace);
+  const computer = useComputers();
   const agents = providers.filter(ready);
   const [browsing, browse] = useState(fixed ?? choice?.provider);
   const agent =
@@ -345,7 +347,9 @@ export function Picker({
         ) : (
           <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-3 overflow-y-auto p-4">
             <p role="status" className="text-muted-foreground">
-              {t(choice ? "unavailable" : "noneReady", { node: nodeId })}
+              {t(choice ? "unavailable" : "noneReady", {
+                node: computer(nodeId).label,
+              })}
             </p>
             {choice && (
               <Button type="button" onClick={() => choose(null)}>

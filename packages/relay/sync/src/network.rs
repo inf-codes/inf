@@ -67,6 +67,15 @@ impl Config {
         self.kind == Kind::Server && self.relay == crate::PRODUCTION_RELAY
     }
 
+    /// Return only IDs so a profile handler never needs a copy of the peer keys.
+    pub fn configured_phones(&self) -> HashSet<String> {
+        self.peers
+            .iter()
+            .filter(|peer| peer.kind == Kind::Phone)
+            .map(|peer| peer.id.clone())
+            .collect()
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(valid_id(&self.id), "Invalid node ID");
         ensure!(
@@ -154,6 +163,9 @@ pub struct Device {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
+    /// A mobile client knows its own ID, never the list of other phones.
+    #[serde(rename = "phoneId", skip_serializing_if = "Option::is_none")]
+    pub phone_id: Option<String>,
     #[serde(rename = "canPairPhone", skip_serializing_if = "std::ops::Not::not")]
     pub can_pair_phone: bool,
     /// Local metadata only. Never replicated in a host's snapshot.
@@ -239,6 +251,8 @@ impl Network {
                     snapshot: Some(Arc::new(host.snapshot())),
                 },
             );
+        } else {
+            view.phone_id = Some(config.id.clone());
         }
         for peer in config.peers {
             ensure!(
@@ -276,7 +290,10 @@ impl Network {
                     endpoint,
                     // Both peers agree on the initiator without a shared coordinator.
                     initiator: config.id < peer.id,
-                    host: host.clone(),
+                    host: host.as_ref().map(|host| match peer.kind {
+                        Kind::Phone => host.for_phone(&peer.id),
+                        Kind::Server => host.clone(),
+                    }),
                     remote,
                 },
             ));

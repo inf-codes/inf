@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
+import { useComputers } from "../devices/display";
 import { AddProject } from "./add-project";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -38,6 +39,7 @@ const itemStyle = "min-h-10 gap-2 pl-2 text-[13px] md:pointer-fine:min-h-8";
 
 function ProjectPicker({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("projects");
+  const computer = useComputers();
   const { nodeId, id, projectId, onProject, online, locked } =
     useChatComposer();
   const [open, setOpen] = useState(false);
@@ -104,9 +106,9 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
     </Button>
   );
   const notice = !online
-    ? t("offline", { node: nodeId })
+    ? t("offline", { node: computer(nodeId).label })
     : folders === null
-      ? t("unavailable", { node: nodeId })
+      ? t("unavailable", { node: computer(nodeId).label })
       : undefined;
   const loading = !notice && !folders && (
     <span
@@ -131,7 +133,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
         >
           <PopoverTitle>{folder?.name ?? label}</PopoverTitle>
           <p className="text-xs text-muted-foreground">
-            {t("directory", { node: nodeId })}
+            {t("directory", { node: computer(nodeId).label })}
           </p>
           {!projectId ? (
             <p className="text-[13px]">{t("noFolder")}</p>
@@ -180,7 +182,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
         >
           <DropdownMenuGroup>
             <DropdownMenuLabel className="truncate px-2 py-1.5">
-              {t("title", { node: nodeId })}
+              {t("title", { node: computer(nodeId).label })}
             </DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={projectId ?? ""}

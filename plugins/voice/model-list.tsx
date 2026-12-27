@@ -13,8 +13,9 @@ import {
 } from "@inf.codes/ui/components/alert-dialog";
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { Check, Download, Monitor, RotateCw, Trash2, X } from "lucide-react";
+import { Check, Download, RotateCw, Trash2, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { NavigationContext } from "../workbench/context";
 import { inProgress, type Model, useModels } from "./models";
 import { selectedModel, usePreference, voice } from "./preferences";
@@ -29,6 +30,7 @@ export function requestSetup(node: string) {
 export function LocalModels(context: PluginContext) {
   const { t } = useTranslation("voice");
   const { state } = context;
+  const computer = useComputers();
   const navigation = useContext(NavigationContext);
   const nodes = Object.keys(state.nodes).sort(
     (a, b) =>
@@ -63,13 +65,16 @@ export function LocalModels(context: PluginContext) {
             className="h-10 w-full sm:h-8 sm:w-40"
             value={node}
             onValueChange={setTarget}
-            items={nodes.map((id) => ({
-              value: id,
-              label: state.nodes[id].online
-                ? id
-                : t("notConnected", { node: id }),
-              icon: <Monitor aria-hidden="true" />,
-            }))}
+            items={nodes.map((id) => {
+              const { Icon, label } = computer(id);
+              return {
+                value: id,
+                label: state.nodes[id].online
+                  ? label
+                  : t("notConnected", { node: label }),
+                icon: <Icon aria-hidden="true" />,
+              };
+            })}
           />
         )}
       </div>
@@ -86,6 +91,7 @@ export function LocalModels(context: PluginContext) {
 
 function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
   const { t } = useTranslation("voice");
+  const computer = useComputers();
   const preference = usePreference(node);
   const { models, pending, error, refresh, change } = useModels(
     dispatch,
@@ -130,7 +136,9 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
       {models && (
         <>
           <p className="text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">
-            {t(selected ? "installedHint" : "downloadHint", { node })}
+            {t(selected ? "installedHint" : "downloadHint", {
+              node: computer(node).label,
+            })}
           </p>
           {selected?.startsWith("whisper-") && (
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -299,6 +307,7 @@ function RemoveModel({
 }) {
   const { t } = useTranslation("voice");
   const [open, setOpen] = useState(false);
+  const computer = useComputers();
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger
@@ -320,7 +329,7 @@ function RemoveModel({
         <AlertDialogHeader>
           <AlertDialogTitle>{t("removeTitle", { name })}</AlertDialogTitle>
           <AlertDialogDescription>
-            {t("removeHint", { node })}
+            {t("removeHint", { node: computer(node).fullName })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

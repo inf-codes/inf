@@ -13,6 +13,7 @@ import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { LoaderCircle } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import {
   changeProject,
   type ProjectFailure,
@@ -47,6 +48,7 @@ export function EditProject({
   checkList,
 }: Props) {
   const { t } = useTranslation("projects");
+  const computer = useComputers();
   const nameId = useId();
   const errorId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -109,7 +111,7 @@ export function EditProject({
           </DialogTitle>
           <DialogDescription>
             {t(deleting ? "deleteDescription" : "renameDescription", {
-              node: nodeId,
+              node: computer(nodeId).fullName,
             })}
             <span
               dir="ltr"
@@ -150,7 +152,7 @@ export function EditProject({
           )}
           {notice && (
             <p id={errorId} role="alert" className="text-[13px] leading-5">
-              {t(notice, { node: nodeId })}
+              {t(notice, { node: computer(nodeId).label })}
             </p>
           )}
           <DialogFooter>

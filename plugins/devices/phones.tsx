@@ -2,6 +2,7 @@ import { useTranslation } from "@inf.codes/i18n";
 import {
   type Dispatch,
   isObject,
+  type Json,
   type NetworkView,
 } from "@inf.codes/plugin-sdk";
 import {
@@ -24,8 +25,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
-import { QrCode, Smartphone } from "lucide-react";
+import { QrCode } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { phoneDisplay } from "./display";
+import { EditDevice } from "./edit-device";
 import { qrMatrix, qrPath } from "./qr";
 
 type Target = { local: string; phone: string; dispatch: Dispatch };
@@ -147,7 +150,12 @@ function ConnectPhone({
   );
 }
 
-function RevokePhone({ local, phone, dispatch }: Target) {
+function RevokePhone({
+  local,
+  phone,
+  dispatch,
+  label,
+}: Target & { label: string }) {
   const { t } = useTranslation("devices");
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<"busy" | "failed">();
@@ -173,12 +181,23 @@ function RevokePhone({ local, phone, dispatch }: Target) {
         setOpen(next);
       }}
     >
-      <AlertDialogTrigger render={<Button type="button" variant="outline" />}>
+      <AlertDialogTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-10 sm:min-h-8"
+            aria-label={[t("revoke"), label].join(" · ")}
+          />
+        }
+      >
         {t("revoke")}
       </AlertDialogTrigger>
       <AlertDialogContent className="w-[calc(100%-2rem)]">
         <AlertDialogHeader>
-          <AlertDialogTitle>{t("revokeTitle", { phone })}</AlertDialogTitle>
+          <AlertDialogTitle className="[overflow-wrap:anywhere]">
+            {t("revokeTitle", { phone: label })}
+          </AlertDialogTitle>
           <AlertDialogDescription>{t("revokeHint")}</AlertDialogDescription>
         </AlertDialogHeader>
         {status === "failed" && (
@@ -260,9 +279,11 @@ export function Phones({
   local,
   devices,
   canPairPhone,
+  profiles,
   dispatch,
 }: Pick<NetworkView, "devices" | "canPairPhone"> & {
   local: string;
+  profiles?: Json;
   dispatch: Dispatch;
 }) {
   const { t, i18n } = useTranslation("devices");
@@ -291,54 +312,81 @@ export function Phones({
         <p className="text-sm text-muted-foreground">{t("setup")}</p>
       )}
       <ul className="divide-y">
-        {entries.map(([id, { connectedAt, managed }]) => (
-          <li key={id} className="space-y-3 py-3">
-            <div className="flex items-center gap-3">
-              <Smartphone
-                className="size-[18px] shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="font-medium [overflow-wrap:anywhere]">{id}</p>
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  {connectedAt !== null && (
-                    <span className="size-1.5 shrink-0 rounded-full bg-[var(--online)]" />
-                  )}
-                  {connectedAt === null
-                    ? t("offline")
-                    : t("since", {
-                        time: new Date(connectedAt).toLocaleString(
-                          i18n.language,
-                          { dateStyle: "short", timeStyle: "short" },
-                        ),
-                      })}
-                </p>
-              </div>
-              {managed ? (
-                <RevokePhone local={local} phone={id} dispatch={dispatch} />
-              ) : (
-                connectedAt === null && (
-                  <Button
-                    variant="outline"
-                    aria-expanded={visible === id}
-                    onClick={() => select(visible === id ? undefined : id)}
+        {entries.map(([id, { connectedAt, managed }]) => {
+          const device = phoneDisplay(id, profiles);
+          return (
+            <li key={id} className="space-y-3 py-3">
+              <div className="flex items-center gap-3">
+                <device.Icon
+                  className="size-[18px] shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <div className="min-w-0 flex-1">
+                  <p
+                    className="font-medium [overflow-wrap:anywhere]"
+                    dir="auto"
                   >
-                    <QrCode aria-hidden="true" />
-                    {t(visible === id ? "hideQr" : "showQr")}
-                  </Button>
-                )
+                    {device.label}
+                  </p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                    {device.label !== id && (
+                      <span>{connectedAt === null ? `${id} ·` : id}</span>
+                    )}
+                    {connectedAt !== null && (
+                      <span className="size-1.5 shrink-0 rounded-full bg-[var(--online)]" />
+                    )}
+                    {connectedAt === null
+                      ? t("offline")
+                      : t("since", {
+                          time: new Date(connectedAt).toLocaleString(
+                            i18n.language,
+                            { dateStyle: "short", timeStyle: "short" },
+                          ),
+                        })}
+                  </p>
+                </div>
+                {isObject(profiles) && (
+                  <EditDevice
+                    device={device}
+                    target={local}
+                    action="phoneProfile"
+                    dispatch={dispatch}
+                    online
+                  />
+                )}
+              </div>
+              <div className="empty:hidden sm:pl-7">
+                {managed ? (
+                  <RevokePhone
+                    local={local}
+                    phone={id}
+                    label={device.fullName}
+                    dispatch={dispatch}
+                  />
+                ) : (
+                  connectedAt === null && (
+                    <Button
+                      variant="outline"
+                      aria-expanded={visible === id}
+                      onClick={() => select(visible === id ? undefined : id)}
+                    >
+                      <QrCode aria-hidden="true" />
+                      {t(visible === id ? "hideQr" : "showQr")}
+                    </Button>
+                  )
+                )}
+              </div>
+              {visible === id && (
+                <PairCode
+                  local={local}
+                  phone={id}
+                  dispatch={dispatch}
+                  close={close}
+                />
               )}
-            </div>
-            {visible === id && (
-              <PairCode
-                local={local}
-                phone={id}
-                dispatch={dispatch}
-                close={close}
-              />
-            )}
-          </li>
-        ))}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

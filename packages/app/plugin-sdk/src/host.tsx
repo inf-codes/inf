@@ -11,7 +11,7 @@ import {
 import type { SettingsPage } from "./catalog";
 import type { ChatService } from "./chat";
 import { navigateTo, settingsRoute, useRoute } from "./navigation";
-import type { PluginContext } from "./state";
+import type { NetworkView, PluginContext } from "./state";
 
 export interface Plugin {
   /** Trusted data adapter for the chat UI. Sandboxed packages cannot set this. */
@@ -57,6 +57,11 @@ const InsertDraft = createContext<((text: string) => void) | null>(null);
 
 export function useChatService() {
   return useContext(RegistryContext)?.chat;
+}
+
+/** Nested controls in trusted builtins share the same view as their plugin. */
+export function useNetworkView(): NetworkView | undefined {
+  return useContext(RegistryContext)?.context.state;
 }
 
 export function useSettings() {

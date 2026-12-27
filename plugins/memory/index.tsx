@@ -7,13 +7,13 @@ import {
   Brain,
   ChevronLeft,
   ChevronRight,
-  Monitor,
   Pin,
   Plus,
   RotateCw,
   Search,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
 import { Editor } from "./editor";
 import en from "./locales/en.json";
@@ -34,6 +34,7 @@ function Machine({
 }) {
   const { t } = useTranslation("memory");
   const { state, dispatch } = context;
+  const computer = useComputers();
   const { online, snapshot } = state.nodes[node];
   const revision = snapshot?.plugins.memory;
   const folders = projects(context)
@@ -111,13 +112,16 @@ function Machine({
           value={node}
           onValueChange={choose}
           className="h-10 min-w-0 sm:h-8"
-          items={nodes.map((id) => ({
-            value: id,
-            label: state.nodes[id].online
-              ? id
-              : t("disconnected", { node: id }),
-            icon: <Monitor aria-hidden="true" />,
-          }))}
+          items={nodes.map((id) => {
+            const { Icon, label } = computer(id);
+            return {
+              value: id,
+              label: state.nodes[id].online
+                ? label
+                : t("disconnected", { node: label }),
+              icon: <Icon aria-hidden="true" />,
+            };
+          })}
         />
         <Button
           type="button"
@@ -169,7 +173,7 @@ function Machine({
       )}
       {!online ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {t("offline", { node })}
+          {t("offline", { node: computer(node).label })}
         </p>
       ) : page === null ? (
         <div

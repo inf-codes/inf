@@ -319,6 +319,14 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "secrets.submit",
         "secrets.cancel",
         "secrets.status",
+        "devices.profile",
+        "devices.phoneProfile",
+        "devices.ownPhone",
+        "devices.pair",
+        "devices.cancel",
+        "devices.revoke",
+        "devices.list",
+        "devices.qr",
         "providers.respond",
         "providers.answer",
         "ask-user-question.configure",
@@ -421,6 +429,53 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
     tasks.spawn(phone.clone().run());
     wait(&mut rx, "mac", "chats", "enabled").await;
     wait(&mut rx, "linux", "chats", "enabled").await;
+    // A configured phone edits only its own profile on the chosen host.
+    // A server-to-server link must not receive the phone's name.
+    let profile = json!({"name":"Private phone", "icon":"tablet"});
+    phone
+        .dispatch("mac", action("devices", "ownPhone", profile.clone()))
+        .await
+        .unwrap();
+    phone
+        .dispatch(
+            "mac",
+            action(
+                "devices",
+                "profile",
+                json!({"name":"Studio", "icon":"laptop"}),
+            ),
+        )
+        .await
+        .unwrap();
+    let mut linux_view = linux.network.subscribe();
+    for (receiver, expected) in [
+        (&mut rx, json!({"iphone":profile})),
+        (&mut linux_view, json!({})),
+    ] {
+        timeout(
+            Duration::from_secs(5),
+            receiver.wait_for(|view| {
+                view.nodes["mac"].snapshot.as_ref().is_some_and(|s| {
+                    let devices = &s.plugins["devices"];
+                    devices["computer"]["name"] == "Studio" && devices["phones"] == expected
+                })
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    }
+    assert_eq!(
+        linux
+            .network
+            .dispatch("mac", action("devices", "ownPhone", profile))
+            .await,
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        linux.host.snapshot().plugins["devices"]["phones"],
+        json!({})
+    );
     phone
         .dispatch(
             "mac",

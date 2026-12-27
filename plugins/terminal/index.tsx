@@ -26,6 +26,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
 import { list, metadata, type Session, session } from "./model";
 import { Screen } from "./screen";
@@ -55,6 +56,7 @@ function Panel({
 }: PluginContext & Controls) {
   const { t } = useTranslation("terminal");
   const { node, online } = current;
+  const computer = useComputers();
   const meta = metadata(state.nodes[node]?.snapshot?.plugins.terminal);
   const [items, setItems] = useState<Session[]>();
   const [failed, setFailed] = useState(false);
@@ -299,7 +301,9 @@ function Panel({
       </div>
       {expanded &&
         (!online ? (
-          <div className="terminal-empty">{t("disconnected", { node })}</div>
+          <div className="terminal-empty">
+            {t("disconnected", { node: computer(node).label })}
+          </div>
         ) : failed && !active ? (
           <div className="terminal-empty">
             <Button

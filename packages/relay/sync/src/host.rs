@@ -10,6 +10,7 @@ use tokio::sync::watch;
 
 type Handler = Arc<dyn Fn(&Host, Value) -> Outcome + Send + Sync>;
 type ExtensionHandler = Arc<dyn Fn(&Host, Action) -> Outcome + Send + Sync>;
+type Projection = fn(&mut Value, Option<&str>);
 
 #[derive(Clone)]
 pub struct Host {
@@ -17,6 +18,8 @@ pub struct Host {
     handlers: BTreeMap<(&'static str, &'static str), Handler>,
     queries: BTreeSet<(&'static str, &'static str)>,
     extensions: Option<ExtensionHandler>,
+    projections: BTreeMap<&'static str, Projection>,
+    phone: Option<String>,
 }
 
 impl Default for Host {
@@ -26,11 +29,46 @@ impl Default for Host {
             handlers: BTreeMap::new(),
             queries: BTreeSet::new(),
             extensions: None,
+            projections: BTreeMap::new(),
+            phone: None,
         }
     }
 }
 
 impl Host {
+    /// Bind identity to the authenticated link, never to an action payload.
+    /// The handlers and the state channel are shared with the local host.
+    pub(crate) fn for_phone(&self, id: &str) -> Arc<Self> {
+        Arc::new(Self {
+            phone: Some(id.to_owned()),
+            ..self.clone()
+        })
+    }
+
+    pub fn phone_id(&self) -> Option<&str> {
+        self.phone.as_deref()
+    }
+
+    /// Restrict a plugin's local data before sending any snapshot to a peer.
+    /// A projection may only remove data, so it cannot exceed the packet limit.
+    pub fn project(&mut self, plugin: &'static str, project: Projection) -> Result<()> {
+        ensure!(
+            valid_name(plugin) && !self.projections.contains_key(plugin),
+            "Invalid projection"
+        );
+        self.projections.insert(plugin, project);
+        Ok(())
+    }
+
+    pub(crate) fn outgoing(&self, mut snapshot: Snapshot) -> Snapshot {
+        for (plugin, project) in &self.projections {
+            if let Some(value) = snapshot.plugins.get_mut(*plugin) {
+                project(value, self.phone_id());
+            }
+        }
+        snapshot
+    }
+
     /// Only explicitly registered actions can be invoked remotely.
     pub fn register(
         &mut self,

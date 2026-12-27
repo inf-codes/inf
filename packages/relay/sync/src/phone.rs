@@ -163,7 +163,7 @@ impl LocalPhones {
         let link = Link {
             endpoint: (*endpoint).clone(),
             initiator: local < id.as_str(),
-            host: Some(host.clone()),
+            host: Some(host.for_phone(&id)),
             remote: None,
         };
         let mut updates = self.grants.subscribe();

@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { useChatComposer } from "../chats/model";
+import { useComputers } from "../devices/display";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
@@ -38,6 +39,7 @@ function Capture({
   const { t } = useTranslation("voice");
   const { openSettings } = useSettings();
   const { nodeId, online, locked, voiceBusy, insert } = useChatComposer();
+  const computer = useComputers();
   const active = useRef<VoiceSession | null>(null);
   const append = useRef(insert);
   const [state, setState] = useState<Exclude<CaptureState, { phase: "error" }>>(
@@ -130,12 +132,12 @@ function Capture({
       disabled={!nodeId || !online || locked}
       labels={{
         record: t(!online ? "offline" : target ? "start" : "setup", {
-          node: nodeId,
+          node: computer(nodeId).label,
         }),
         recording: t("recording"),
         discard: t(state.phase === "transcribing" ? "discard" : "cancel"),
         send: t(state.phase === "ready" ? "transcribe" : "stop", {
-          node: nodeId,
+          node: computer(nodeId).label,
         }),
       }}
       level={() => active.current?.level() ?? 0}

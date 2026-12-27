@@ -109,7 +109,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "inline-vis" => false,
             "concurrency-limit" => false,
             "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
-            "secrets" => false,
+            "secrets" | "devices" => false,
             "providers" => method == "list",
             "ask-user-question" => false,
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),

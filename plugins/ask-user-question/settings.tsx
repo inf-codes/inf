@@ -7,6 +7,7 @@ import {
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useId, useState } from "react";
+import { useComputers } from "../devices/display";
 
 const minutes = [30, 60, 240, 480, 1440, 4320, 10080];
 
@@ -22,6 +23,7 @@ function MachineTimeout({
   dispatch: Dispatch;
 }) {
   const { t } = useTranslation("ask-user-question");
+  const device = useComputers()(nodeId);
   const id = useId();
   const [status, setStatus] = useState<"saving" | "failed" | "unknown">();
 
@@ -52,7 +54,8 @@ function MachineTimeout({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-t py-4">
       <Label htmlFor={id} className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        <bdi>{nodeId}</bdi>
+        <device.Icon className="size-4 shrink-0" aria-hidden="true" />
+        <bdi title={device.fullName}>{device.label}</bdi>
         {!online && (
           <span className="text-muted-foreground">{t("offline")}</span>
         )}

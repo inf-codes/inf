@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useComputers } from "../devices/display";
 import { pickProjectFolder } from "./folder";
 import { createProject, type Project, type ProjectFailure } from "./model";
 
@@ -46,6 +47,7 @@ export function AddProject({
   checkList,
 }: Props) {
   const { t } = useTranslation("projects");
+  const computer = useComputers();
   const pathId = useId();
   const nameId = useId();
   const errorId = useId();
@@ -119,7 +121,7 @@ export function AddProject({
         <DialogHeader>
           <DialogTitle>{t("add")}</DialogTitle>
           <DialogDescription>
-            {t("description", { node: nodeId })}
+            {t("description", { node: computer(nodeId).label })}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -198,7 +200,9 @@ export function AddProject({
           </div>
           {(!available || error) && (
             <p id={errorId} role="alert" className="text-[13px] leading-5">
-              {t(error ?? (online ? "locked" : "offline"), { node: nodeId })}
+              {t(error ?? (online ? "locked" : "offline"), {
+                node: computer(nodeId).label,
+              })}
             </p>
           )}
           <DialogFooter>

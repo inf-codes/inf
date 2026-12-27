@@ -27,10 +27,12 @@ export function searchChats(
     archived = false,
     project = "",
     names,
+    computerName,
   }: {
     archived?: boolean;
     project?: string;
     names?: ReadonlyMap<string, string>;
+    computerName?: (id: string) => string;
   } = {},
 ) {
   const match = query.trim().toLowerCase();
@@ -45,6 +47,7 @@ export function searchChats(
     return (
       !match ||
       nodeId.toLowerCase().includes(match) ||
+      !!computerName?.(nodeId).toLowerCase().includes(match) ||
       item.title.toLowerCase().includes(match) ||
       !!names?.get(key)?.toLowerCase().includes(match)
     );

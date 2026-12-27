@@ -10,7 +10,8 @@ import {
   Keyboard,
   RotateCw,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
 import { decode, type Size, writer } from "./model";
 
 // When restoring history, suppress queries from programs that already got
@@ -80,7 +81,15 @@ export const Screen = memo(function Screen({
     "streamError" | "large" | "uncertain" | null
   >(null);
   const [truncated, setTruncated] = useState(false);
-  const label = t("input", { node });
+  const computer = useComputers();
+  const label = t("input", { node: computer(node).fullName });
+  // Renaming a machine must not detach the PTY or replay the scrollback.
+  const updateLabel = useEffectEvent(() => {
+    terminal.current?.textarea?.setAttribute("aria-label", label);
+  });
+  useEffect(() => {
+    terminal.current?.textarea?.setAttribute("aria-label", label);
+  }, [label]);
 
   useEffect(() => {
     const element = box.current;
@@ -116,7 +125,7 @@ export const Screen = memo(function Screen({
       let replay = true;
       let historyEnd: number | undefined;
       guardReplies(term, () => replay);
-      term.textarea?.setAttribute("aria-label", label);
+      updateLabel();
       term.textarea?.setAttribute("autocorrect", "off");
       term.textarea?.setAttribute("autocapitalize", "off");
       term.textarea?.setAttribute("spellcheck", "false");
@@ -243,7 +252,7 @@ export const Screen = memo(function Screen({
       out.detach();
       release();
     };
-  }, [node, id, exited, dispatch, failure, label]);
+  }, [node, id, exited, dispatch, failure]);
 
   if (failure)
     return (

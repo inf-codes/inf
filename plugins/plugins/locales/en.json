@@ -200,16 +200,16 @@
       ]
     },
     "devices": {
-      "overview": "Inf Devices helps you find a computer that is online right now. Check its connection or bring the inf.codes window to the front on its screen.",
+      "overview": "Use Inf Devices to choose device names and icons, pair multiple phones and check connections.",
       "features": [
         "See connected computers and their online status.",
-        "Check whether a specific computer responds.",
+        "Give each phone its own QR code and revoke access individually.",
         "Bring the inf.codes desktop app to the front on a computer where it is running."
       ],
       "steps": [
         "Select the devices icon on the toolbar or open Settings → Inf Devices.",
-        "Find a computer by name and check the connection.",
-        "If you are near the computer, use the action in its row to show its window."
+        "Select the pencil next to a device, enter a name, choose an icon and save.",
+        "To add a phone, select Connect phone on the computer and scan the new code in the mobile app."
       ]
     },
     "chat-composer": {

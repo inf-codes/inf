@@ -64,6 +64,7 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
+        devices::register(&mut host, store.clone(), &config)?;
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
@@ -78,7 +79,7 @@ impl Server {
         install(&mut host)?;
         let host = Arc::new(host);
         let mut network = Network::server(host.clone(), config.clone())?;
-        devices::install(&mut network, config, store)?;
+        devices::install(&mut network, host.clone(), config, store)?;
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {

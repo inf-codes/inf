@@ -1,4 +1,4 @@
-use super::Store;
+use super::{Host, Store, profiles};
 use anyhow::Result;
 use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use inf_codes_sync::{ActionError, Endpoint, LocalPhones, Network, Outcome, public_tokens};
@@ -23,6 +23,16 @@ fn phone_id(number: i64) -> String {
         "mobile".to_owned()
     } else {
         format!("mobile-{number}")
+    }
+}
+
+pub(super) fn number(id: &str) -> Option<i64> {
+    if id == "mobile" {
+        Some(1)
+    } else {
+        id.strip_prefix("mobile-")
+            .and_then(|n| n.parse::<i64>().ok())
+            .filter(|&n| n > 1 && phone_id(n) == id)
     }
 }
 
@@ -102,6 +112,7 @@ fn invite(
 
 pub(super) fn install(
     network: &mut Network,
+    host: Arc<Host>,
     store: Arc<Store>,
     server: String,
     relay: &str,
@@ -138,21 +149,8 @@ pub(super) fn install(
     })?;
     network.register_local("devices", "revoke", move |_, input| {
         let id = input.as_str().ok_or(ActionError::InvalidPayload)?;
-        let number = if id == "mobile" {
-            1
-        } else {
-            id.strip_prefix("mobile-")
-                .and_then(|n| n.parse::<i64>().ok())
-                .filter(|&n| n > 1 && phone_id(n) == id)
-                .ok_or(ActionError::InvalidPayload)?
-        };
-        phones.revoke(id, || {
-            store
-                .with_connection(|db| {
-                    db.execute("DELETE FROM device_phones WHERE number = ?1", [number])
-                })
-                .is_ok_and(|rows| rows == 1)
-        })?;
+        let number = number(id).ok_or(ActionError::InvalidPayload)?;
+        phones.revoke(id, || profiles::revoke(&store, &host, id, number))?;
         Ok(Value::Null)
     })
 }

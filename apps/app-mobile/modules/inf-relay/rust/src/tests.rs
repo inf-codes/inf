@@ -107,6 +107,8 @@ fn check_session(node: Value, invitation: &str) {
                 loop {
                     let view = client.read().await.unwrap();
                     assert!(view["local"].is_null());
+                    assert_eq!(view["phoneId"], "iphone");
+                    assert!(view.get("canPairPhone").is_none());
                     assert!(view.get("devices").is_none());
                     if view["nodes"]["mac"]["online"] == true
                         && view["nodes"]["mac"]["snapshot"]["plugins"]["chats"] == expected
