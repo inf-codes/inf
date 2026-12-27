@@ -17,6 +17,8 @@ mod ask_user_question;
 mod attachments;
 #[path = "providers/concurrency_limit.rs"]
 mod concurrency_limit;
+#[path = "providers/environment.rs"]
+mod environment;
 #[path = "providers/images.rs"]
 mod images;
 #[path = "providers/permissions.rs"]

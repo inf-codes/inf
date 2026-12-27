@@ -130,9 +130,10 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
-            // Credentials only travel from the built-in form to the chat
-            // owner. Neither argv nor a raw local JSON-RPC call is a form.
+            // Credentials only travel from built-in forms to the chosen host.
+            // Neither argv nor a raw local JSON-RPC call is a form.
             ("secrets", "submit")
+            | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
             | ("devices", "pair" | "cancel" | "revoke") => Err(ActionError::Forbidden),
             ("node", "view") if target == local && payload.is_null() => {
@@ -255,14 +256,16 @@ mod tests {
     async fn secret_values_cannot_be_submitted_via_local_rpc() {
         let server = Server::in_memory(Config::local()).unwrap();
         for target in [None, Some("other".to_string())] {
-            let params = Params {
-                target,
-                payload: json!({}),
-            };
-            assert_eq!(
-                server.call("secrets.submit", params).await,
-                Err(ActionError::Forbidden)
-            );
+            for method in ["secrets.submit", "providers.env", "providers.set-env"] {
+                let params = Params {
+                    target: target.clone(),
+                    payload: json!({}),
+                };
+                assert_eq!(
+                    server.call(method, params).await,
+                    Err(ActionError::Forbidden)
+                );
+            }
         }
     }
 

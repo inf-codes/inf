@@ -53,6 +53,7 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
                     | "concurrency-limit"
                     | "inline-vis"
                     | "memory"
+                    | "provider-limits"
                     | "secrets"
             )
         );
@@ -341,6 +342,8 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "providers.models",
         "providers.commands",
         "providers.usage",
+        "providers.env",
+        "providers.set-env",
         "providers.health",
         "providers.details",
         "providers.image",

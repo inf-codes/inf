@@ -150,6 +150,28 @@
       }
     },
     {
+      "id": "provider-limits",
+      "source": "builtin:provider-limits",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-list.footer",
+      "methods": [],
+      "calls": ["providers.usage"],
+      "title": "Лимиты провайдеров",
+      "description": "Смотрите расход и время сброса лимитов агента из списка чатов.",
+      "category": "Модели",
+      "tags": ["лимиты", "расход", "квоты"],
+      "locales": {
+        "en": {
+          "title": "Provider limits",
+          "description": "Check agent usage and reset times from the chat sidebar.",
+          "category": "Models",
+          "tags": ["limits", "usage", "quotas"]
+        }
+      }
+    },
+    {
       "id": "providers",
       "source": "builtin:providers",
       "version": "1.0.0",
@@ -172,6 +194,8 @@
         "fork",
         "commands",
         "usage",
+        "env",
+        "set-env",
         "health"
       ],
       "calls": [],

@@ -2,6 +2,7 @@ import { useTranslation } from "@inf.codes/i18n";
 import {
   type Plugin,
   type PluginContext,
+  PluginSlot,
   useChatService,
 } from "@inf.codes/plugin-sdk";
 import type { Turn } from "@inf.codes/plugin-sdk/chat";
@@ -378,6 +379,7 @@ export function Sidebar({
         <Group group="today" rows={today} names={names} {...navigation} />
         <Group group="earlier" rows={earlier} names={names} {...navigation} />
       </div>
+      <PluginSlot name="footer" builtin="provider-limits" />
     </section>
   );
 }

@@ -201,10 +201,22 @@
         "Choose Save to file or Cancel. Turning the plugin off cancels pending requests."
       ]
     },
+    "provider-limits": {
+      "overview": "Check provider limits on a computer without leaving the chat.",
+      "features": [
+        "See usage and reset times for each period.",
+        "Requests only run when you open or refresh a report."
+      ],
+      "steps": [
+        "Open the chat sidebar and select Limits at the bottom.",
+        "Select a computer and a provider. Use the refresh button to check again."
+      ]
+    },
     "providers": {
       "overview": "Models and agents run on the computer you select for a chat. Each computer has its own providers, so the list of models can vary between computers.",
       "features": [
         "Check which tools are available on each computer.",
+        "Set environment variables for individual agents on the selected computer.",
         "Find models and adjust supported options.",
         "Choose agent permissions before sending a request."
       ],
@@ -357,6 +369,7 @@
     }
   },
   "slots": {
+    "provider-limits": "Chat sidebar footer",
     "ask-user-question": "Question above the message box",
     "chat-composer": "Message editor",
     "chat-list": "Sidebar",

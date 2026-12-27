@@ -6,7 +6,9 @@ import modelEnglish from "../chat-composer/locales/models.en.json";
 import modelRussian from "../chat-composer/locales/models.ru.json";
 import { selectedOptions } from "../chat-composer/models";
 import { AccessNotice, Picker } from "../chat-composer/picker";
-import { Diagnostics, ReportView, readReport } from "./diagnostics";
+import { Limits } from "../provider-limits/usage";
+import { readReport } from "./diagnostics";
+import { Environment } from "./environment";
 import { ProviderIcon } from "./icons";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -160,9 +162,7 @@ test("provider details and access notice are read-only and use local monochrome 
   const html = renderToStaticMarkup(
     <>
       <AccessNotice />
-      <Diagnostics dispatch={dispatch} id="pi" nodeId="mac">
-        Models
-      </Diagnostics>
+      <Environment dispatch={dispatch} id="pi" nodeId="mac" />
       <ProviderIcon provider={pi} />
     </>,
   );
@@ -312,9 +312,11 @@ test("diagnostics show safe metadata, handle unavailable reports and discard pri
       { label: "Monthly", usedPercent: 54.2, cost: { used: 1.25, limit: 5 } },
     ],
   });
-  expect(renderToStaticMarkup(<ReportView report={usage} />)).toContain(
-    'value="54.2"',
-  );
+  expect(
+    renderToStaticMarkup(
+      <Limits windows={usage.kind === "usage" ? (usage.windows ?? []) : []} />,
+    ),
+  ).toContain('value="54.2"');
   const commands = readReport("commands", [
     { name: "list", description: "List items", inputHint: "<path>" },
     { name: "/list", description: "List items", inputHint: "<path>" },
@@ -326,9 +328,11 @@ test("diagnostics show safe metadata, handle unavailable reports and discard pri
       { name: "/list", description: "List items", inputHint: "<path>" },
     ],
   });
-  expect(renderToStaticMarkup(<ReportView report={commands} />)).toContain(
-    "&lt;path&gt;",
-  );
+  expect(
+    renderToStaticMarkup(
+      <Limits windows={[{ label: "<period>", usedPercent: 1 }]} />,
+    ),
+  ).toContain("&lt;period&gt;");
   expect(readReport("health", { supported: false })).toEqual({
     kind: "unsupported",
   });

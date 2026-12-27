@@ -17,6 +17,7 @@
 | `root`                                             | `workbench` задаёт раскладку и навигацию                            |
 | `activityBar`, `activityBar.footer`                | Инструменты и настройки                                             |
 | `primarySidebar`                                   | Список чатов. На телефоне открывается в Sheet                       |
+| `chat-list.footer`                                 | Кнопка штатного плагина `provider-limits` под списком чатов         |
 | `editor.toolbar`, `editor.content`                 | Заголовок, история и редактор чата                                  |
 | `workbench.bottom`                                 | Глобальная панель под редактором, включая [терминалы](terminal.md)  |
 | `composer-actions`                                 | Дополнительные действия в редакторе сообщения                       |

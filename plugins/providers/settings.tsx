@@ -3,21 +3,14 @@ import type { Dispatch, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
+import { ChevronDown, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { useState } from "react";
-import { AccessNotice, Picker } from "../chat-composer/picker";
 import { useComputers } from "../devices/display";
 import { catalog } from "./catalog";
-import { Diagnostics } from "./diagnostics";
+import { Environment } from "./environment";
 import { ProviderIcon } from "./icons";
 import { type Provider, readProviders, ready } from "./model";
-import { setDefault, useDefault } from "./preferences";
-import {
-  agentInfo,
-  selectMachine,
-  settingsMachine,
-  useModelLoader,
-} from "./presentation";
+import { selectMachine, settingsMachine } from "./presentation";
 
 function MachinePage({
   nodeId,
@@ -32,12 +25,9 @@ function MachinePage({
 }) {
   const { t } = useTranslation("providers");
   const computer = useComputers();
-  const preferred = useDefault(nodeId);
-  const load = useModelLoader(dispatch);
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
   const [expanded, show] = useState<string>();
-  const selected = providers.find((item) => item.id === preferred?.provider);
 
   async function change(provider?: Provider) {
     if (!online || pending) return;
@@ -93,61 +83,13 @@ function MachinePage({
           {t(error)}
         </p>
       )}
-      {providers.some((provider) => provider.bridge) && <AccessNotice />}
-      <div className="ui-card ui-row p-4">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">{t("newChat")}</p>
-          <p className="mt-1 text-(length:--text-ui) text-muted-foreground">
-            {preferred
-              ? [
-                  selected?.name ?? preferred.provider,
-                  preferred.modelName,
-                  preferred.effort,
-                  preferred.serviceTier,
-                  preferred.promptMode && t("plan"),
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : t("manual")}
-          </p>
-          {preferred && !ready(selected) && (
-            <p className="text-muted-foreground">
-              {t("unavailable", { node: computer(nodeId).label })}
-            </p>
-          )}
-        </div>
-        {preferred && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-10 shrink-0 sm:h-8"
-            onClick={() => setDefault(nodeId, null)}
-          >
-            {t("reset")}
-          </Button>
-        )}
-      </div>
       <ul className="ui-group @container">
         {providers.map((provider) => {
           const { id, kind, name, available, enabled } = provider;
           const visible = expanded === id && online && ready(provider);
-          const picker = visible && (
-            <Picker
-              fixed={id}
-              choose={(next) => {
-                setDefault(nodeId, next);
-                show(undefined);
-              }}
-              choice={preferred?.provider === id ? preferred : null}
-              nodeId={nodeId}
-              providers={[agentInfo(provider)]}
-              load={load}
-            />
-          );
           return (
             <li key={id} className="py-4">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2 @min-[21rem]:gap-x-3">
                 <ProviderIcon provider={provider} />
                 <div className="min-w-0 flex-1">
                   <p
@@ -168,17 +110,23 @@ function MachinePage({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:order-last @max-[21rem]:w-full @max-[21rem]:bg-muted sm:h-8"
+                    className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:bg-muted @max-[21rem]:px-2 sm:h-8"
                     aria-expanded={visible}
-                    aria-label={t(
-                      provider.bridge ? "providerSettings" : "providerModels",
-                      { name },
-                    )}
+                    aria-label={t("env.forProvider", { name })}
                     onClick={() => show(visible ? undefined : id)}
                   >
-                    {t(provider.bridge ? "configure" : "models")}
+                    <span className="@max-[21rem]:hidden">
+                      {t("env.button")}
+                    </span>
+                    <span className="flex items-center gap-1 @min-[21rem]:hidden">
+                      <Plus
+                        aria-hidden="true"
+                        className="size-3.5 in-aria-expanded:rotate-45 motion-safe:transition-transform ease-ui"
+                      />
+                      ENV
+                    </span>
                     <ChevronDown
-                      className="size-3.5 motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
+                      className="size-3.5 @max-[21rem]:hidden motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
                       aria-hidden="true"
                     />
                   </Button>
@@ -206,18 +154,12 @@ function MachinePage({
               </div>
               {visible && (
                 <div className="ui-reveal mt-4 min-w-0 rounded-xl border bg-background p-3">
-                  {provider.bridge ? (
-                    <Diagnostics
-                      key={id}
-                      id={id}
-                      nodeId={nodeId}
-                      dispatch={dispatch}
-                    >
-                      {picker}
-                    </Diagnostics>
-                  ) : (
-                    picker
-                  )}
+                  <Environment
+                    key={id}
+                    id={id}
+                    nodeId={nodeId}
+                    dispatch={dispatch}
+                  />
                 </div>
               )}
             </li>

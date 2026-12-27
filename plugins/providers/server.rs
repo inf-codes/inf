@@ -6,6 +6,8 @@ mod activity;
 mod ask_user_question;
 #[path = "commands.rs"]
 mod commands;
+#[path = "environment.rs"]
+mod environment;
 #[path = "history.rs"]
 mod history;
 #[path = "images.rs"]
@@ -729,6 +731,7 @@ pub(crate) fn install(
     limits: Arc<concurrency_limit::Limits>,
 ) -> Result<()> {
     let (turns, disabled) = journal::restore(&store)?;
+    let engine = environment::configure(engine, store.clone())?;
     let state = State {
         catalog: engine.list(),
         disabled,
@@ -757,10 +760,19 @@ pub(crate) fn install(
     })?;
     for method in ["models", "commands", "usage", "health"] {
         let r = runtime.clone();
-        host.register_query("providers", method, move |_, payload| {
-            r.query(method, parse(payload)?)
+        host.register_query("providers", method, move |host, payload| {
+            if method != "usage" {
+                return r.query(method, parse(payload)?);
+            }
+            let installation = crate::plugins::enabled(host, "provider-limits")?;
+            let result = r.query(method, parse(payload)?)?;
+            if crate::plugins::enabled(host, "provider-limits")? != installation {
+                return Err(ActionError::Unavailable);
+            }
+            Ok(result)
         })?;
     }
+    runtime.register_environment(host)?;
     runtime.register_actions(host)?;
     runtime.register_user_questions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {

@@ -21,6 +21,11 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 настроек, установку и смену модели, диктовку через оба сервиса и сохранение
 черновика при ошибке. Проверка с настоящими весами запускается отдельно.
 
+Для ENV и лимитов провайдера выполните
+`cargo test --locked -p inf-codes-runtime --test providers environment::`.
+В `test:mobile` сценарий `provider-limits.browser.ts` проверяет запрос по клику,
+смену компьютера и провайдера, отключение плагина, запись и удаление ENV.
+
 Для [лимитов запуска](concurrency-limit.md) выполните
 `cargo test --locked -p inf-codes-runtime concurrency_limit`.
 Тесты используют локальные процессы и relay на loopback. Они проверяют

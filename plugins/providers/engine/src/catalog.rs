@@ -80,8 +80,11 @@ fn builtins() -> Vec<ProviderConfig> {
     .collect()
 }
 
+type Environment = dyn Fn(&str) -> Result<BTreeMap<String, String>> + Send + Sync;
+
 #[derive(Clone)]
 pub struct Engine {
+    environment: Option<Arc<Environment>>,
     providers: Arc<[ProviderConfig]>,
     manual: Arc<BTreeSet<String>>,
     direct_bridge: bool,
@@ -208,11 +211,21 @@ impl Engine {
         })
     }
 
+    /// Resolve node-local overrides for each new process, including project clones.
+    pub fn with_environment(
+        mut self,
+        read: impl Fn(&str) -> Result<BTreeMap<String, String>> + Send + Sync + 'static,
+    ) -> Self {
+        self.environment = Some(Arc::new(read));
+        self
+    }
+
     pub fn empty() -> Self {
         Self {
             providers: Arc::from([]),
             manual: Default::default(),
             direct_bridge: false,
+            environment: None,
             agents: None,
             cwd: PathBuf::new(),
         }
@@ -297,6 +310,7 @@ impl Engine {
             providers: providers.into(),
             manual: Arc::new(seen),
             direct_bridge: false,
+            environment: None,
             agents: None,
             cwd,
         })
@@ -431,6 +445,10 @@ impl Engine {
             "Pi bridge unavailable"
         );
         entry.command = resolve(&entry.command).context("provider unavailable")?;
+        // Resolve the trusted binary and bridge before applying user variables.
+        if let Some(read) = &self.environment {
+            entry.env.extend(read(id)?);
+        }
         Ok(process::Launch { entry, worker })
     }
 

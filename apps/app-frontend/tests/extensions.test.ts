@@ -41,6 +41,9 @@ function fixture() {
         "chats.upload",
         "chats.attachment",
         "providers.image",
+        "providers.env",
+        "providers.set-env",
+        "providers.usage",
         "ask-user-question.configure",
         "ask-user-question.dismiss",
         "inline-vis.preview",
@@ -125,6 +128,9 @@ test("a frame receives only presence and revision, with calls scoped to the curr
     payload: null,
   });
   for (const [plugin, method] of [
+    ["providers", "env"],
+    ["providers", "set-env"],
+    ["providers", "usage"],
     ["devices", "qr"],
     ["devices", "list"],
     ["devices", "pair"],
