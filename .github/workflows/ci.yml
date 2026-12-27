@@ -100,7 +100,39 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build:frontend
       - run: bun run build:providers
+      - name: Use a local test signature for the macOS app and provider
+        if: runner.os == 'macOS'
+        run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
       - run: bun run --cwd apps/app-desktop build --bundles ${{ matrix.bundle }}
+      - name: Verify the macOS app inside the finished disk image
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          volume=$(mktemp -d "$RUNNER_TEMP/inf-dmg.XXXXXXXX")
+          hdiutil verify target/release/bundle/dmg/*.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" target/release/bundle/dmg/*.dmg
+          trap 'hdiutil detach "$volume"' EXIT
+          app="$volume/inf.codes.app"
+          test -x "$app/Contents/MacOS/inf-codes-provider"
+          codesign --verify --deep --strict --verbose=2 "$app"
+      - name: Verify the application and provider in the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-Item 'target/release/bundle/nsis/*.exe'
+          7z t $installer.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $files = 7z l -slt $installer.FullName
+          foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe') {
+            if ($files -notcontains "Path = $binary") { throw "Missing $binary in NSIS" }
+          }
+      - name: Verify both executables in the Debian package
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          dpkg-deb --extract target/release/bundle/deb/*.deb "$RUNNER_TEMP/deb"
+          test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-desktop"
+          test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: target/release/bundle/${{ matrix.file }}
@@ -112,7 +144,7 @@ jobs:
     name: iPhone and iOS Simulator
     needs: [web, rust]
     if: *deliver
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 55
     steps:
       - *checkout
@@ -121,12 +153,17 @@ jobs:
       - name: Select the newest stable Xcode available on the runner
         run: |
           set -euo pipefail
-          latest=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' | sed -En '/\/Xcode_[0-9.]+\.app$/p' | sort -V | tail -1)
+          latest=$(find /Applications -maxdepth 1 -type d -name 'Xcode_[0-9]*.app' | sed -En '/\/Xcode_[0-9.]+\.app$/p' | sort -V | tail -1)
           export DEVELOPER_DIR="${latest:-/Applications/Xcode.app}/Contents/Developer"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
           xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $sdk"
+          if [[ "$(printf '%s\n' 27.2 "$sdk" | sort -V | head -1)" != 27.2 ]]; then
+            echo "::error::iPhone Duo needs the vertical bar APIs from iOS SDK 27.2 or newer"
+            exit 1
+          fi
           rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - *rust-cache
       - run: bun install --frozen-lockfile
@@ -135,6 +172,8 @@ jobs:
           bun run build:ios:sim
           app=target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app
           test -s "$app/main.jsbundle"
+          strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
+          xcrun lipo "$app/infcodes" -verify_arch arm64
           codesign --verify "$app"
           ditto -c -k --keepParent "$app" inf-codes-ios-simulator-arm64.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -148,7 +187,8 @@ jobs:
           bun run build:ios
           app=target/inf-ios/Build/Products/Release-iphoneos/infcodes.app
           test -s "$app/main.jsbundle"
-          xcrun lipo -verify_arch arm64 "$app/infcodes"
+          strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
+          xcrun lipo "$app/infcodes" -verify_arch arm64
           ditto -c -k --keepParent "$app" inf-codes-ios-device-unsigned.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
