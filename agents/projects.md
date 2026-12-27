@@ -6,13 +6,13 @@
 
 ## Контракт
 
-| Метод | Параметры | Ответ |
-| --- | --- | --- |
-| `projects.create` | `{path, name?}` | `{id, name}` |
-| `projects.list` | `null` | `[{id, name, path}]` |
-| `chats.create` | `{title, projectId?}` | Заголовок нового чата |
-| `chats.archive` | `{id, archived}` | Заголовок с актуальным флагом |
-| `chats.delete` | `{id}` | `true` после успешной записи |
+| Метод             | Параметры             | Ответ                         |
+| ----------------- | --------------------- | ----------------------------- |
+| `projects.create` | `{path, name?}`       | `{id, name}`                  |
+| `projects.list`   | `null`                | `[{id, name, path}]`          |
+| `chats.create`    | `{title, projectId?}` | Заголовок нового чата         |
+| `chats.archive`   | `{id, archived}`      | Заголовок с актуальным флагом |
+| `chats.delete`    | `{id}`                | `true` после успешной записи  |
 
 Обязательный плагин `projects` публикует в `snapshot.plugins.projects` массив
 `{id, name}`. Путь хранится отдельно в SQLite. Его получает только доверенный

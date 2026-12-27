@@ -3,24 +3,24 @@
 inf.codes — клиент для работы с несколькими машинами из одного интерфейса.
 У проекта свой SDK и протокол.
 
-| Путь                               | Задача                                                          |
-| ---------------------------------- | --------------------------------------------------------------- |
-| `apps/app-frontend`                | Общий React-клиент, Vite, Tailwind и точки подключения плагинов |
-| `apps/app-desktop`                 | Tauri, собственный сервер и действия с нативным окном           |
-| `apps/app-mobile`                  | Tauri, вход по ссылке и подключение к нескольким серверам       |
-| `apps/server`                      | Тот же Rust-сервер для машин без графического интерфейса        |
-| `apps/cli`                         | JSON-RPC, сборка расширений и локальное управление источниками  |
-| `packages/i18n`                    | Выбор языка и регистрация переводов на i18next                  |
-| `apps/relay`                       | WebSocket-сервер для соединения пар за NAT                      |
-| `apps/docs`                        | Только пользовательская справка на Next.js и Fumadocs           |
-| `plugins/projects` | [Рабочие папки, архив и удаление](projects.md) на узле чата |
-| `plugins/chats`, `plugins/chat-composer`, `plugins/chat-renderer` | Состояние, ввод и [лента чата](provider-ui.md) |
-| `plugins/providers`, `plugins/voice` | [Адаптеры](provider-engine.md), [запросы](provider-runtime.md) и [диктовка](voice-input.md) |
-| `plugins/<id>`                     | Штатные плагины, их нативный код, интерфейс и переводы          |
-| `plugin-marketplace`               | Каталог штатных плагинов и спецификация сторонних источников    |
-| `packages/app`                     | Общая прикладная логика, мост Tauri и SDK плагинов              |
-| `packages/relay`                   | Протокол, синхронизация, выдача отдельных конфигураций          |
-| `packages/ui`, `packages/tsconfig` | shadcn и общая конфигурация TypeScript                          |
+| Путь                                                              | Задача                                                                                      |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `apps/app-frontend`                                               | Общий React-клиент, Vite, Tailwind и точки подключения плагинов                             |
+| `apps/app-desktop`                                                | Tauri, собственный сервер и действия с нативным окном                                       |
+| `apps/app-mobile`                                                 | Tauri, вход по ссылке и подключение к нескольким серверам                                   |
+| `apps/server`                                                     | Тот же Rust-сервер для машин без графического интерфейса                                    |
+| `apps/cli`                                                        | JSON-RPC, сборка расширений и локальное управление источниками                              |
+| `packages/i18n`                                                   | Выбор языка и регистрация переводов на i18next                                              |
+| `apps/relay`                                                      | WebSocket-сервер для соединения пар за NAT                                                  |
+| `apps/docs`                                                       | Только пользовательская справка на Next.js и Fumadocs                                       |
+| `plugins/projects`                                                | [Рабочие папки, архив и удаление](projects.md) на узле чата                                 |
+| `plugins/chats`, `plugins/chat-composer`, `plugins/chat-renderer` | Состояние, ввод и [лента чата](provider-ui.md)                                              |
+| `plugins/providers`, `plugins/voice`                              | [Адаптеры](provider-engine.md), [запросы](provider-runtime.md) и [диктовка](voice-input.md) |
+| `plugins/<id>`                                                    | Штатные плагины, их нативный код, интерфейс и переводы                                      |
+| `plugin-marketplace`                                              | Каталог штатных плагинов и спецификация сторонних источников                                |
+| `packages/app`                                                    | Общая прикладная логика, мост Tauri и SDK плагинов                                          |
+| `packages/relay`                                                  | Протокол, синхронизация, выдача отдельных конфигураций                                      |
+| `packages/ui`, `packages/tsconfig`                                | shadcn и общая конфигурация TypeScript                                                      |
 
 ## Решения
 
