@@ -43,6 +43,17 @@
         "@tauri-apps/cli": "catalog:",
       },
     },
+    "apps/cli": {
+      "name": "cli",
+      "dependencies": {
+        "@s5/plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@s5/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "apps/docs": {
       "name": "docs",
       "dependencies": {
@@ -71,6 +82,19 @@
     },
     "apps/server": {
       "name": "server",
+    },
+    "examples/chat-count": {
+      "name": "@s5/example-chat-count",
+      "dependencies": {
+        "@s5/plugin-sdk": "workspace:*",
+        "@s5/ui": "workspace:*",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@s5/tsconfig": "workspace:*",
+        "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
     },
     "packages/app/plugin-sdk": {
       "name": "@s5/plugin-sdk",
@@ -400,6 +424,8 @@
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
 
+    "@s5/example-chat-count": ["@s5/example-chat-count@workspace:examples/chat-count"],
+
     "@s5/pairing": ["@s5/pairing@workspace:packages/relay/pairing"],
 
     "@s5/plugin-sdk": ["@s5/plugin-sdk@workspace:packages/app/plugin-sdk"],
@@ -621,6 +647,8 @@
     "character-reference-invalid": ["character-reference-invalid@2.0.1", "", {}, "sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw=="],
 
     "class-variance-authority": ["class-variance-authority@0.7.1", "", { "dependencies": { "clsx": "^2.1.1" } }, "sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg=="],
+
+    "cli": ["cli@workspace:apps/cli"],
 
     "cli-cursor": ["cli-cursor@5.0.0", "", { "dependencies": { "restore-cursor": "^5.0.0" } }, "sha512-aCj4O5wKyszjMmDT4tZj93kxyydN/K5zPWSCe6/0AV/AA1pqe5ZBIw0a2ZfPQV7lL5/yb5HsUreJ6UFAF1tEQw=="],
 

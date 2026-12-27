@@ -1,0 +1,11 @@
+{
+  "id": "chat-count",
+  "title": "Счётчик чатов",
+  "version": "1.0.0",
+  "api": 1,
+  "slot": "root",
+  "app": "./app.tsx",
+  "server": "./server.ts",
+  "methods": ["count"],
+  "calls": ["chats.list"]
+}

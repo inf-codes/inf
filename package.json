@@ -5,6 +5,7 @@
   "workspaces": {
     "packages": [
       "apps/*",
+      "examples/*",
       "packages/*",
       "packages/app/*",
       "packages/relay/*"
@@ -36,6 +37,8 @@
     "start:relay": "bun run --cwd apps/relay start",
     "relay:pair": "bun packages/relay/pairing/pair.ts",
     "start:server": "cargo run --locked --release --bin s5-server --",
+    "cli": "bun apps/cli/src/index.ts",
+    "build:cli": "turbo run build --filter=cli",
     "build": "bun run build:desktop",
     "build:desktop": "turbo run build --filter=app-desktop",
     "build:frontend": "turbo run build --filter=app-frontend",
