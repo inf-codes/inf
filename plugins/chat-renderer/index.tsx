@@ -1,0 +1,45 @@
+import { useTranslation } from "@inf.codes/i18n";
+import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
+import { useChatComposer, useChatSurface } from "../chats/model";
+import { Subagents } from "./subagents";
+import { EmptyChat, History } from "./thread";
+import { Timeline } from "./turn";
+
+function ChatRenderer({ state, dispatch }: PluginContext) {
+  const { t, i18n } = useTranslation("chat-renderer");
+  const { nodeId } = useChatComposer();
+  const { chat, selected, delivery } = useChatSurface();
+  return (
+    <ChatLocale locale={i18n.language}>
+      {chat ? (
+        <History
+          key={chat.key}
+          chat={chat}
+          dispatch={dispatch}
+          busy={delivery?.mode === "busy"}
+        />
+      ) : selected ? (
+        <div
+          role="status"
+          className="grid min-h-0 flex-1 place-content-center text-[13px] text-muted-foreground"
+        >
+          {t(state.nodes[nodeId]?.online ? "loading" : "offlineHistory")}
+        </div>
+      ) : (
+        <EmptyChat />
+      )}
+    </ChatLocale>
+  );
+}
+
+export default {
+  id: "chat-renderer",
+  slot: "chats.renderer",
+  Component: ChatRenderer,
+  contributions: {
+    "chat-renderer.timeline": Timeline,
+    "chat-renderer.response": Timeline,
+    "chats.widgets": Subagents,
+  },
+} satisfies Plugin;

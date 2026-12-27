@@ -1,23 +1,21 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { ChevronDown, LoaderCircle, RotateCw } from "lucide-react";
 import { useState } from "react";
+import { AccessNotice, Picker } from "../chat-composer/picker";
 import { catalog } from "./catalog";
 import { Diagnostics } from "./diagnostics";
 import { ProviderIcon } from "./icons";
 import { type Provider, readProviders, ready } from "./model";
-import { AccessNotice, Picker } from "./picker";
 import { setDefault, useDefault } from "./preferences";
-
-let machine: string | undefined;
-export function selectMachine(nodeId: string) {
-  machine = nodeId;
-}
+import {
+  agentInfo,
+  selectMachine,
+  settingsMachine,
+  useModelLoader,
+} from "./presentation";
 
 function MachinePage({
   nodeId,
@@ -32,6 +30,7 @@ function MachinePage({
 }) {
   const { t } = useTranslation("providers");
   const preferred = useDefault(nodeId);
+  const load = useModelLoader(dispatch);
   const [pending, setPending] = useState<string>();
   const [error, setError] = useState<string>();
   const [expanded, show] = useState<string>();
@@ -131,14 +130,14 @@ function MachinePage({
           const picker = visible && (
             <Picker
               fixed={id}
-              onChoose={(next) => {
+              choose={(next) => {
                 setDefault(nodeId, next);
                 show(undefined);
               }}
               choice={preferred?.provider === id ? preferred : null}
               nodeId={nodeId}
-              providers={providers}
-              dispatch={dispatch}
+              providers={[agentInfo(provider)]}
+              load={load}
             />
           );
           return (
@@ -234,7 +233,7 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
       Number(b === state.local) - Number(a === state.local) ||
       a.localeCompare(b),
   );
-  const [target, setTarget] = useState(() => machine);
+  const [target, setTarget] = useState(() => settingsMachine);
   const node = target && nodes.includes(target) ? target : nodes[0];
   if (!node)
     return (
@@ -244,22 +243,20 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
     );
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
-      <NativeSelect
-        className="max-w-full [&>select]:h-10 [&>select]:truncate sm:[&>select]:h-8"
+      <SelectField
         aria-label={t("computer")}
         value={node}
-        onChange={(event) => {
-          selectMachine(event.target.value);
-          setTarget(event.target.value);
+        onValueChange={(value) => {
+          selectMachine(value);
+          setTarget(value);
         }}
-      >
-        {nodes.map((nodeId) => (
-          <NativeSelectOption key={nodeId} value={nodeId}>
-            {nodeId}
-            {!state.nodes[nodeId].online ? ` · ${t("notConnected")}` : ""}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
+        items={nodes.map((nodeId) => ({
+          value: nodeId,
+          label: state.nodes[nodeId].online
+            ? nodeId
+            : `${nodeId} · ${t("notConnected")}`,
+        }))}
+      />
       <MachinePage
         key={node}
         nodeId={node}

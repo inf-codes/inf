@@ -1,0 +1,216 @@
+import { useTranslation } from "@inf.codes/i18n";
+import { type Dispatch, PluginSlot } from "@inf.codes/plugin-sdk";
+import {
+  Message,
+  MessageBubble,
+  MessageBubbleContent,
+  MessageContent,
+  MessageGroup,
+  MessageScroller,
+} from "@inf.codes/ui/agents/message";
+import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
+import { Button } from "@inf.codes/ui/components/button";
+import { ChatResponse } from "@inf.codes/ui/components/chat-response";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import {
+  type ChatRow,
+  type Message as Entry,
+  joinPages,
+  LastReply,
+  type Page,
+  readPage,
+  SavedReply,
+} from "../chats/model";
+
+export function EmptyChat() {
+  return (
+    <div className="flex min-h-0 flex-1 select-none items-center justify-center gap-2.5 text-muted-foreground">
+      <span aria-hidden="true" className="inf-wordmark h-8" />
+      <span className="sr-only">inf.codes</span>
+    </div>
+  );
+}
+
+function ChatEntry({ entry, animate }: { entry: Entry; animate: boolean }) {
+  const { t } = useTranslation("chat-renderer");
+  const { text, role } = entry;
+  const mine = role === "user";
+  const message = (
+    <Message
+      from={role}
+      animateIn={animate}
+      className="[overflow-wrap:anywhere]"
+    >
+      <MessageContent>
+        <span className="sr-only">{t(role)}</span>
+        {mine ? (
+          <MessageBubble variant="solid" animateIn={false}>
+            <MessageBubbleContent
+              dir="auto"
+              className="whitespace-pre-wrap max-sm:max-w-full"
+            >
+              {text}
+            </MessageBubbleContent>
+          </MessageBubble>
+        ) : (
+          <StreamingResponse status="complete" announce={false} copyText={text}>
+            <ChatResponse text={text} />
+          </StreamingResponse>
+        )}
+      </MessageContent>
+    </Message>
+  );
+  return !mine && entry.turnId ? (
+    <SavedReply value={entry}>
+      <PluginSlot name="response" fallback={message} />
+    </SavedReply>
+  ) : (
+    message
+  );
+}
+
+export const History = memo(function History({
+  chat,
+  dispatch,
+  busy = false,
+}: {
+  chat: ChatRow;
+  dispatch: Dispatch;
+  busy?: boolean;
+}) {
+  const { t } = useTranslation("chat-renderer");
+  const {
+    nodeId,
+    item: { id, messageCount },
+    online,
+  } = chat;
+  const [page, setPage] = useState<Page>();
+  const [status, setStatus] = useState<
+    "loading" | "earlier" | "ready" | "error"
+  >("loading");
+  const request = useRef(0);
+  const viewport = useRef<HTMLElement>(null);
+  const initialCount = useRef(messageCount);
+  const anchor = useRef<number | null>(null);
+  const load = useCallback(
+    async (before?: number) => {
+      const current = ++request.current;
+      setStatus(before ? "earlier" : "loading");
+      try {
+        const result = await dispatch(nodeId, {
+          plugin: "chats",
+          action: "messages",
+          payload: before ? { id, before } : { id },
+        });
+        if (current !== request.current) return;
+        const incoming = readPage(result);
+        const box = viewport.current;
+        anchor.current =
+          before && box ? box.scrollHeight - box.scrollTop : null;
+        setPage((previous) => {
+          if (!previous) return incoming;
+          return before
+            ? joinPages(incoming, previous)
+            : joinPages(previous, incoming);
+        });
+        setStatus("ready");
+      } catch {
+        if (current === request.current) setStatus("error");
+      }
+    },
+    [nodeId, id, dispatch],
+  );
+
+  useEffect(() => {
+    let mounted = true;
+    if (online && messageCount > 0)
+      queueMicrotask(() => {
+        if (mounted) void load();
+      });
+    return () => {
+      mounted = false;
+      request.current++;
+    };
+  }, [load, messageCount, online]);
+
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    if (page && box && anchor.current !== null) {
+      box.scrollTop = box.scrollHeight - anchor.current;
+      anchor.current = null;
+    }
+  }, [page]);
+
+  if (!messageCount && !busy) return <EmptyChat />;
+  return (
+    <MessageScroller
+      viewportRef={viewport}
+      label={t("messages")}
+      busy={busy || status === "earlier"}
+      navigation="rail"
+      className="min-h-0 flex-1"
+      viewportClassName="px-3 py-5 sm:px-5"
+      contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-4"
+    >
+      {page?.hasMore && online && (
+        <div className="text-center">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="min-h-10 text-[13px] text-muted-foreground sm:min-h-8"
+            disabled={status !== "ready"}
+            onClick={() => void load(page.messages[0]?.id)}
+          >
+            {t(status === "earlier" ? "loading" : "earlier")}
+          </Button>
+        </div>
+      )}
+
+      {!page && (!online || status === "loading") && !busy ? (
+        <p
+          role="status"
+          className="py-12 text-center text-sm text-muted-foreground"
+        >
+          {t(online ? "loading" : "offlineHistory")}
+        </p>
+      ) : null}
+      {online && status === "error" && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-center gap-2 text-[13px]"
+        >
+          {t("readError")}
+          <Button variant="outline" onClick={() => void load()}>
+            {t("retry")}
+          </Button>
+        </div>
+      )}
+
+      <MessageGroup spacing="default">
+        {page?.messages.map((entry) => (
+          <ChatEntry
+            key={entry.id}
+            entry={entry}
+            animate={entry.id > initialCount.current}
+          />
+        ))}
+        <LastReply
+          value={
+            page?.messages
+              .filter((message) => message.role === "assistant")
+              .at(-1)?.turnId
+          }
+        >
+          <PluginSlot name="timeline" />
+        </LastReply>
+      </MessageGroup>
+    </MessageScroller>
+  );
+});

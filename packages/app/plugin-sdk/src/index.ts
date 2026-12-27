@@ -14,6 +14,7 @@ export {
   SettingsContent,
   Slot,
   settingsPages,
+  useChatService,
   useInsertDraft,
   useSettings,
 } from "./host";

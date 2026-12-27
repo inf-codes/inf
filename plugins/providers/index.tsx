@@ -1,18 +1,22 @@
 import type { Plugin } from "@inf.codes/plugin-sdk";
 import { Bot } from "lucide-react";
-import { ProviderButton } from "./composer";
+import { ProviderController } from "./composer";
+import { fetchDetails } from "./details";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
+import { readProviders, readTurn } from "./model";
+import { agentInfo } from "./presentation";
 import { ProviderSettings } from "./settings";
-import { Submit, Timeline } from "./turn";
 
 export default {
   id: "providers",
-  slot: "chats.composer",
-  Component: ProviderButton,
-  contributions: {
-    "chats.submit": Submit,
-    "chats.timeline": Timeline,
+  slot: "chats.runtime",
+  Component: ProviderController,
+  chat: {
+    agents: (state, nodeId) => readProviders(state, nodeId).map(agentInfo),
+    turn: readTurn,
+    details: fetchDetails,
+    action: (action, payload) => ({ plugin: "providers", action, payload }),
   },
   settings: [
     {

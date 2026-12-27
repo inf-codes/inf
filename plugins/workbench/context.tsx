@@ -8,6 +8,9 @@ export interface Selection {
 export interface Navigation {
   selected: Selection | null;
   select(value: Selection | null): void;
+  newChat?(nodeId?: string, projectId?: string): void;
+  destination?: { nodeId?: string; projectId?: string };
+  forget?(items: Selection[]): void;
   openSidebar(): void;
 }
 
@@ -28,12 +31,28 @@ export const initialHistory: History = { items: [null], cursor: 0 };
 
 export function navigate(
   history: History,
-  to: Selection | null | number,
+  to: Selection | null | number | { forget: Selection[] },
 ): History {
   const { items, cursor } = history;
   if (typeof to === "number") {
     const next = cursor + to;
     return next < 0 || next >= items.length ? history : { items, cursor: next };
+  }
+  if (to && "forget" in to) {
+    const removed = (s: Selection | null) =>
+      s && to.forget.some((v) => v.nodeId === s.nodeId && v.id === s.id);
+    if (!items.some(removed)) return history;
+    const retained = items.slice(0, cursor).filter((s) => !removed(s));
+    const current = items[cursor];
+    const after = items.slice(cursor + 1).filter((s) => !removed(s));
+    if (removed(current)) {
+      if (retained.at(-1) === null) retained.pop();
+      if (after[0] === null) after.shift();
+    }
+    return {
+      cursor: retained.length,
+      items: [...retained, removed(current) ? null : current, ...after],
+    };
   }
   if (items[cursor]?.nodeId === to?.nodeId && items[cursor]?.id === to?.id)
     return history;

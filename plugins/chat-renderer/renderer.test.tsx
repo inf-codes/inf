@@ -1,0 +1,128 @@
+import { expect, mock, test } from "bun:test";
+import { registerTranslations } from "@inf.codes/i18n";
+import {
+  type Action,
+  type Json,
+  mergeState,
+  PluginHost,
+} from "@inf.codes/plugin-sdk";
+import type { ChatService, Turn } from "@inf.codes/plugin-sdk/chat";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ChatContextMeter, ContextUsage } from "../chat-composer/context-meter";
+import composerEn from "../chat-composer/locales/en.json";
+import composerRu from "../chat-composer/locales/ru.json";
+import { blankDraft, ComposerContext, SurfaceContext } from "../chats/model";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import { Subagents } from "./subagents";
+import { Timeline } from "./turn";
+
+registerTranslations("chat-renderer", { en, ru });
+registerTranslations("chat-composer", { en: composerEn, ru: composerRu });
+
+const turn: Turn = {
+  id: "turn",
+  status: "completed",
+  text: "A **custom** response",
+  thinking: "",
+  choice: { provider: "example", model: "local" },
+  tools: ["run1", "run2"].map((id) => ({
+    id,
+    status: "completed",
+    name: "pwd",
+  })),
+  activities: ["run1", "run2"].flatMap((id): Json[] => [
+    { id, kind: "command", text: "pwd", status: "completed" },
+    { id, kind: "output", text: "secret output", snapshot: true },
+  ]),
+  permissions: [],
+  subagents: [{ id: "actual", name: "Indexer", status: "completed" }],
+  context: { used: 800, limit: 10_000 },
+};
+
+function render(current: Turn | undefined) {
+  const state = mergeState({ local: "mac", nodes: {} });
+  const dispatch = mock(
+    async (_node: string, _action: Action): Promise<Json> => null,
+  );
+  const service: ChatService = {
+    agents: () => [
+      { id: "example", name: "Example", available: true, enabled: true },
+    ],
+    turn: (_, node, id) =>
+      node === "mac" && id === "thread" ? current : undefined,
+    details: async () => undefined,
+    action: (action, payload) => ({ plugin: "example", action, payload }),
+  };
+  const host = {
+    id: "sample",
+    chat: service,
+    Component: () => (
+      <ComposerContext
+        value={{
+          nodeId: "mac",
+          online: true,
+          locked: false,
+          id: "thread",
+          insert() {},
+          voiceBusy() {},
+          bind: () => () => {},
+        }}
+      >
+        <SurfaceContext
+          value={{
+            selected: { nodeId: "mac", id: "thread" },
+            nodes: ["mac"],
+            recording: false,
+            draft: blankDraft,
+            update() {},
+            onSend() {},
+          }}
+        >
+          <Timeline state={state} dispatch={dispatch} />
+          <Subagents state={state} dispatch={dispatch} />
+          <ChatContextMeter state={state} dispatch={dispatch} />
+        </SurfaceContext>
+      </ComposerContext>
+    ),
+  };
+  const html = renderToStaticMarkup(
+    <PluginHost plugins={[host]} state={state} dispatch={dispatch} />,
+  );
+  expect(dispatch).not.toHaveBeenCalled();
+  return html;
+}
+
+test("a third-party chat service can supply the renderer without a provider UI", () => {
+  const html = render(turn);
+  expect(html).toContain("Example");
+  expect(html).toContain("<strong>custom</strong>");
+  expect(html).toContain("Indexer");
+  expect(html).toContain("<details");
+  expect(html).not.toContain("<details open");
+  expect(html).toContain("data-context-meter");
+  expect(html).not.toContain("message-avatar");
+  expect(html).not.toContain("<time");
+  expect(html).not.toContain("thumbs-up");
+  expect(html).not.toContain("thumbs-down");
+  expect(html).not.toContain("Tool calls");
+  expect(html).not.toContain("secret output");
+  expect(
+    html
+      .match(/<button\b[^>]*>[\s\S]*?<\/button>/g)
+      ?.filter((row) => row.includes(">pwd<")),
+  ).toHaveLength(2);
+  expect(render(undefined)).toBe("");
+});
+
+test("context stays separate from activity, with no manufactured percent or subagents", () => {
+  const bare = render({ ...turn, context: undefined, subagents: [] });
+  expect(bare).not.toContain("data-context-meter");
+  expect(bare).not.toContain("<details");
+  const noLimit = renderToStaticMarkup(<ContextUsage value={{ used: 123 }} />);
+  expect(noLimit).toContain("123");
+  expect(noLimit).not.toContain(">0%");
+  expect(
+    renderToStaticMarkup(<ContextUsage value={{ used: 800, limit: 10000 }} />),
+  ).toContain("8%");
+});

@@ -44,6 +44,7 @@ function subscribeViewport(notify: () => void) {
 function Workbench({ state }: PluginContext) {
   const { t } = useTranslation("workbench");
   const [history, go] = useReducer(navigate, initialHistory);
+  const [destination, setDestination] = useState<Navigation["destination"]>();
   const { active: settings } = useSettings();
   const route = useRoute();
   const page = settings ? "settings" : route === "/plugins" ? "plugins" : null;
@@ -76,6 +77,15 @@ function Workbench({ state }: PluginContext) {
   const value = useMemo<Navigation>(
     () => ({
       selected: history.items[history.cursor],
+      destination,
+      newChat(nodeId, projectId) {
+        setDestination({ nodeId, projectId });
+        go(null);
+        setDrawer(false);
+      },
+      forget(items) {
+        go({ forget: items });
+      },
       select(to) {
         go(to);
         setDrawer(false);
@@ -85,7 +95,7 @@ function Workbench({ state }: PluginContext) {
         setCollapsed(false);
       },
     }),
-    [history],
+    [history, destination],
   );
   function toggle() {
     if (narrow) setDrawer((prev) => !prev);

@@ -35,12 +35,13 @@ import {
   type Delivery,
   type Draft,
   draftKey,
+  SurfaceContext,
+  steerDraft,
   submitDraft,
   targets,
 } from "./model";
-import { Composer, EmptyChat, History } from "./thread";
 
-function Rename({ chat, close }: { chat: ChatRow; close: () => void }) {
+export function Rename({ chat, close }: { chat: ChatRow; close: () => void }) {
   const { t } = useTranslation("chats");
   const [title, setTitle] = useState(chat.item.title);
   const [status, setStatus] = useState<
@@ -159,7 +160,7 @@ function Toolbar(context: PluginContext) {
       >
         {title}
       </h1>
-      {chat && (
+      {chat && !chat.item.archived && (
         <ActivityButton
           compact
           icon={PencilLine}
@@ -183,18 +184,69 @@ function Toolbar(context: PluginContext) {
 }
 
 function Editor({ state, dispatch }: PluginContext) {
-  const { t } = useTranslation("chats");
-  const { selected, select } = useWorkbench();
+  const { selected, select, destination, forget } = useWorkbench();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [target, setTarget] = useState<string>();
+  const [target, setDestination] = useState<{
+    nodeId?: string;
+    projectId?: string;
+  }>({});
+  const seenDestination = useRef(destination);
+  const known = useRef(new Map<string, { nodeId: string; id: string }>());
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const nodes = useMemo(() => targets({ state, dispatch }), [state, dispatch]);
   const chat = activeChat(list, selected);
-  const nodeId = selected?.nodeId ?? target ?? nodes[0] ?? "";
+  const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
+  const projectId = selected ? chat?.item.projectId : target.projectId;
+  const setTarget = useCallback((nodeId: string) => {
+    setDestination((previous) =>
+      previous.nodeId === nodeId ? previous : { nodeId },
+    );
+  }, []);
+  useLayoutEffect(() => {
+    // Only prune a previously witnessed chat on an authoritative live snapshot.
+    // A create acknowledgement can arrive before the first matching snapshot.
+    const retained = known.current;
+    const current = new Set(
+      list.map((row) => draftKey({ nodeId: row.nodeId, id: row.item.id })),
+    );
+    const deleted: { nodeId: string; id: string }[] = [];
+    for (const [key, item] of retained) {
+      const node = state.nodes[item.nodeId];
+      if (
+        !current.has(key) &&
+        node?.online &&
+        Array.isArray(node.snapshot?.plugins.chats)
+      ) {
+        retained.delete(key);
+        deleted.push(item);
+      }
+    }
+    for (const row of list) {
+      const item = { nodeId: row.nodeId, id: row.item.id };
+      retained.set(draftKey(item), item);
+    }
+    if (!deleted.length) return;
+    forget?.(deleted);
+    setDrafts((previous) => {
+      const next = { ...previous };
+      for (const item of deleted) delete next[draftKey(item)];
+      return next;
+    });
+  }, [state, list, forget]);
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
   const key = draftKey(selected);
   const draft = drafts[key] ?? blankDraft;
   const [recording, setRecording] = useState(false);
+  const locked =
+    draft.status === "sending" ||
+    draft.status === "unknownCreate" ||
+    draft.status === "unknownSend";
+  useLayoutEffect(() => {
+    if (seenDestination.current === destination) return;
+    seenDestination.current = destination;
+    if (!destination || locked || recording) return;
+    setDestination(destination);
+  }, [destination, locked, recording]);
   const [delivery, setDelivery] = useState<Delivery>();
   const bind = useCallback((current: Delivery) => {
     setDelivery(current);
@@ -227,11 +279,11 @@ function Editor({ state, dispatch }: PluginContext) {
         return { ...all, [key]: { text, status: "idle" } };
       });
     },
-    [key, nodeId],
+    [key, nodeId, setTarget],
   );
 
   async function send() {
-    if (recording) return;
+    if (recording || chat?.item.archived) return;
     if (!canSend(draft, online) || (delivery && delivery.mode !== "send"))
       return;
     const pending: Draft = { ...draft, status: "sending" };
@@ -252,6 +304,7 @@ function Editor({ state, dispatch }: PluginContext) {
         if (active.current === key) select(created);
       },
       delivery,
+      projectId,
     );
     setDrafts((all) => ({ ...all, [destination]: result }));
   }
@@ -262,41 +315,51 @@ function Editor({ state, dispatch }: PluginContext) {
         nodeId,
         id: selected?.id,
         online,
-        locked:
-          draft.status === "sending" ||
-          draft.status === "unknownCreate" ||
-          draft.status === "unknownSend",
+        projectId,
+        onProject:
+          selected || locked || recording
+            ? undefined
+            : (id) => setDestination({ nodeId, projectId: id }),
+        locked: locked || !!chat?.item.archived,
         insert,
         voiceBusy: setRecording,
+        steer:
+          selected &&
+          !recording &&
+          delivery?.mode === "busy" &&
+          canSend(draft, online)
+            ? (action) => {
+                update({ ...draft, status: "sending" });
+                void steerDraft(dispatch, nodeId, draft, action).then(
+                  (result) => {
+                    setDrafts((all) => ({ ...all, [key]: result }));
+                  },
+                );
+              }
+            : undefined,
         bind,
       }}
     >
-      {chat ? (
-        <History key={chat.key} chat={chat} dispatch={dispatch} />
-      ) : selected ? (
-        <div
-          role="status"
-          className="grid min-h-0 flex-1 place-content-center text-[13px] text-muted-foreground"
-        >
-          {t(state.nodes[nodeId]?.online ? "loading" : "offlineHistory")}
+      <PluginSlot name="runtime" />
+      <SurfaceContext
+        value={{
+          chat,
+          selected,
+          nodes,
+          recording,
+          draft,
+          delivery,
+          update,
+          onTarget: selected ? undefined : setTarget,
+          onSend: () => void send(),
+        }}
+      >
+        <PluginSlot name="renderer" />
+        <div className="mx-auto max-h-[35%] w-[calc(100%-1.5rem)] sm:w-[calc(100%-2.5rem)] max-w-3xl shrink-0 space-y-1 overflow-y-auto overscroll-contain empty:hidden">
+          <PluginSlot name="widgets" />
         </div>
-      ) : (
-        <EmptyChat />
-      )}
-      <div className="mx-auto max-h-[35%] w-full max-w-[48rem] shrink-0 overflow-y-auto px-4 empty:hidden">
-        <PluginSlot name="widgets" />
-      </div>
-      <Composer
-        nodeId={nodeId}
-        nodes={nodes}
-        online={online}
-        recording={recording}
-        mode={delivery?.mode}
-        draft={draft}
-        update={update}
-        onTarget={selected ? undefined : setTarget}
-        onSend={() => void send()}
-      />
+        <PluginSlot name="composer" />
+      </SurfaceContext>
     </ComposerContext>
   );
 }

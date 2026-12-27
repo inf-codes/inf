@@ -1,12 +1,14 @@
-import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch } from "@inf.codes/plugin-sdk";
+import { registerTranslations, useTranslation } from "@inf.codes/i18n";
+import type {
+  AgentInfo,
+  Model,
+  ModelSelector,
+  SessionOptions,
+} from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
+import { SelectField } from "@inf.codes/ui/components/select";
 import {
   Check,
   LoaderCircle,
@@ -16,34 +18,22 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
-import { catalog } from "./catalog";
-import { ProviderIcon } from "./icons";
-import {
-  type Choice,
-  type Model,
-  type Provider,
-  ready,
-  type SessionOptions,
-  searchModels,
-  selectedOptions,
-} from "./model";
+import en from "./locales/models.en.json";
+import ru from "./locales/models.ru.json";
+import { ready, searchModels, selectedOptions } from "./models";
 
-interface Props {
+export const modelNamespace = "chat-models";
+registerTranslations(modelNamespace, { en, ru });
+
+interface Props extends ModelSelector {
   nodeId: string;
-  dispatch: Dispatch;
-  providers: Provider[];
-  choice: Choice | null;
-  onChoose: (next: Choice | null) => void;
-  manage?: () => void;
   fixed?: string;
 }
 
-const selectClass =
-  "min-w-0 flex-1 [&>select]:h-10 [&>select]:w-full [&>select]:truncate sm:[&>select]:h-8";
 const bottomInset = "pb-[calc(1rem+env(safe-area-inset-bottom))] md:pb-3";
 
 export function AccessNotice() {
-  const { t } = useTranslation("providers");
+  const { t } = useTranslation(modelNamespace);
   return (
     <div
       role="note"
@@ -71,7 +61,7 @@ function Option({
   change: (value: string) => void;
   fallback?: string;
 }) {
-  const { t } = useTranslation("providers");
+  const { t } = useTranslation(modelNamespace);
   const field = useId();
   if (!options.length) return null;
   return (
@@ -82,27 +72,21 @@ function Option({
       >
         {label}
       </Label>
-      <NativeSelect
+      <SelectField
         id={field}
-        className="max-w-[57%] [&>select]:h-10 sm:[&>select]:h-8 [&>select]:truncate [&>select]:w-full"
+        size="sm"
+        className="max-w-[57%]"
         value={value ?? ""}
-        onChange={(event) => change(event.currentTarget.value)}
-      >
-        <NativeSelectOption value="">
-          {fallback ?? t("automatic")}
-        </NativeSelectOption>
-        {options.map((option) => {
-          const item =
+        onValueChange={change}
+        items={[
+          { value: "", label: fallback ?? t("automatic") },
+          ...options.map((option) =>
             typeof option === "string"
-              ? { value: option, name: option }
-              : option;
-          return (
-            <NativeSelectOption key={item.value} value={item.value}>
-              {item.name}
-            </NativeSelectOption>
-          );
-        })}
-      </NativeSelect>
+              ? { value: option, label: option }
+              : { value: option.value, label: option.name },
+          ),
+        ]}
+      />
     </div>
   );
 }
@@ -110,14 +94,14 @@ function Option({
 function Models({
   nodeId,
   provider,
-  dispatch,
+  load,
   choice,
-  onChoose,
+  choose,
   fixed,
-}: Pick<Props, "nodeId" | "dispatch" | "choice" | "onChoose" | "fixed"> & {
-  provider: Provider;
+}: Pick<Props, "nodeId" | "load" | "choice" | "choose" | "fixed"> & {
+  provider: AgentInfo;
 }) {
-  const { t } = useTranslation("providers");
+  const { t } = useTranslation(modelNamespace);
   const [query, setQuery] = useState("");
   const [version, reload] = useState(0);
   const [models, setModels] = useState<Model[] | null>();
@@ -135,22 +119,20 @@ function Models({
   useEffect(() => {
     let live = true;
     setModels(undefined);
-    void catalog(dispatch)
-      .load(nodeId, provider.id, version > 0)
-      .then(
-        (list) => {
-          if (live) setModels(list);
-        },
-        (reason) => {
-          if (!live) return;
-          setModels(null);
-          setFailure(reason === "busy" ? "modelsBusy" : "modelsFailed");
-        },
-      );
+    void load(nodeId, provider.id, version > 0).then(
+      (list) => {
+        if (live) setModels(list);
+      },
+      (reason) => {
+        if (!live) return;
+        setModels(null);
+        setFailure(reason === "busy" ? "modelsBusy" : "modelsFailed");
+      },
+    );
     return () => {
       live = false;
     };
-  }, [nodeId, provider.id, dispatch, version]);
+  }, [nodeId, provider.id, load, version]);
 
   const selected = id ? models?.find((model) => model.id === id) : undefined;
   const matches = searchModels(models ?? [], query);
@@ -160,8 +142,8 @@ function Models({
     effort && active?.efforts.includes(effort) ? effort : undefined;
   const selectedTier =
     tier && active?.serviceTiers.includes(tier) ? tier : undefined;
-  const canPlan = provider.bridge && provider.kind === "codex";
-  const fields = provider.bridge ? (active?.sessionOptions ?? []) : [];
+  const canPlan = provider.plan;
+  const fields = provider.sessionOptions ? (active?.sessionOptions ?? []) : [];
   const sessionOptions = selectedOptions(fields, session);
 
   function pick(modelId: string) {
@@ -172,7 +154,7 @@ function Models({
     setSession({});
   }
   function apply() {
-    onChoose({
+    choose({
       provider: provider.id,
       ...(id && { model: id }),
       ...(selectedEffort && { effort: selectedEffort }),
@@ -360,14 +342,14 @@ function Models({
 
 export function Picker({
   nodeId,
-  dispatch,
+  load,
   providers,
   choice,
-  onChoose,
+  choose,
   manage,
   fixed,
 }: Props) {
-  const { t } = useTranslation("providers");
+  const { t } = useTranslation(modelNamespace);
   const [selected, change] = useState(fixed ?? choice?.provider ?? "");
   const provider = providers.find((item) => item.id === selected);
   return (
@@ -376,31 +358,26 @@ export function Picker({
     >
       {!fixed && (
         <div className="flex items-center gap-2">
-          {provider && <ProviderIcon provider={provider} />}
-          <NativeSelect
-            className={selectClass}
+          <SelectField
+            className="flex-1"
             value={selected}
             aria-label={t("provider")}
-            onChange={(event) => change(event.currentTarget.value)}
-          >
-            <NativeSelectOption value="">{t("manual")}</NativeSelectOption>
-            {selected && !provider && (
-              <NativeSelectOption value={selected} disabled>
-                {selected}
-              </NativeSelectOption>
-            )}
-            {providers
-              .filter((item) => ready(item) || item.id === selected)
-              .map((item) => (
-                <NativeSelectOption
-                  key={item.id}
-                  value={item.id}
-                  disabled={!ready(item)}
-                >
-                  {item.name}
-                </NativeSelectOption>
-              ))}
-          </NativeSelect>
+            onValueChange={change}
+            items={[
+              { value: "", label: t("manual") },
+              ...(selected && !provider
+                ? [{ value: selected, label: selected, disabled: true }]
+                : []),
+              ...providers
+                .filter((item) => ready(item) || item.id === selected)
+                .map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                  icon: item.icon,
+                  disabled: !ready(item),
+                })),
+            ]}
+          />
           {manage && provider && (
             <Button
               type="button"
@@ -416,7 +393,7 @@ export function Picker({
           )}
         </div>
       )}
-      {!fixed && provider?.bridge && <AccessNotice />}
+      {!fixed && provider?.acceptEdits && <AccessNotice />}
       {choice && selected && selected !== choice.provider && !fixed && (
         <p className="text-xs text-muted-foreground">{t("switchSession")}</p>
       )}
@@ -424,11 +401,11 @@ export function Picker({
         <Models
           key={JSON.stringify([nodeId, selected])}
           provider={provider}
-          dispatch={dispatch}
+          load={load}
           nodeId={nodeId}
           fixed={fixed}
           choice={choice?.provider === selected ? choice : null}
-          onChoose={onChoose}
+          choose={choose}
         />
       ) : selected ? (
         <p role="status" className="text-[13px] text-muted-foreground">
@@ -445,7 +422,7 @@ export function Picker({
             <Button
               type="button"
               className="h-10 sm:h-8"
-              onClick={() => onChoose(null)}
+              onClick={() => choose(null)}
             >
               {t("useManual")}
             </Button>

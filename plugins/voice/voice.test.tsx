@@ -43,7 +43,7 @@ test("voice is opt-in, lives in General, and renders neither microphone nor RPC 
       plugins={[{ id: "settings", Component: General }, chats, voice]}
     />,
   );
-  expect(voice.slot).toBe("chats.voice");
+  expect(voice.slot).toBe("chat-composer.voice");
   expect(html).toContain(i18n.t("title", { ns: "voice" }));
   expect(html).toContain(i18n.t("off", { ns: "voice" }));
   expect(html).not.toContain("lucide-mic");

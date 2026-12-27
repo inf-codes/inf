@@ -143,7 +143,7 @@ function VoiceButton({ dispatch }: { dispatch: Dispatch }) {
 
 export default {
   id: "voice",
-  slot: "chats.voice",
+  slot: "chat-composer.voice",
   Component: VoiceButton,
   contributions: { "settings.general": VoiceSettings },
 } satisfies Plugin;

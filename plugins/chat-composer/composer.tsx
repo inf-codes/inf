@@ -1,0 +1,375 @@
+import { useTranslation } from "@inf.codes/i18n";
+import { ComposerActions, PluginSlot } from "@inf.codes/plugin-sdk";
+import {
+  type PromptCommand,
+  PromptInput,
+} from "@inf.codes/ui/agents/prompt-input";
+import { Button } from "@inf.codes/ui/components/button";
+import { SelectField } from "@inf.codes/ui/components/select";
+import {
+  Bot,
+  FileText,
+  ListChecks,
+  Monitor,
+  MonitorOff,
+  Settings2,
+  Slash,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { canSend, type Delivery, type Draft } from "../chats/model";
+import { ModelButton } from "./model-button";
+
+// Load slash commands on demand. A plugin sees only the request for a catalog,
+// never the unsent draft. Ignore replies from a previously selected machine.
+function useCommands(catalog: Delivery["commands"], text: string) {
+  const [result, setResult] = useState<{
+    load: Delivery["commands"];
+    items: PromptCommand[];
+  }>();
+  const requested = /(?:^|\s)\/[\w.:-]*$/.test(text);
+  useEffect(() => {
+    if (!catalog || !requested || result?.load === catalog) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void catalog().then(
+        (items) => {
+          if (active) setResult({ load: catalog, items });
+        },
+        () => {
+          /* Keep typing available if the CLI has no catalog. */
+        },
+      );
+    }, 75);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [catalog, requested, result]);
+  return result && result.load === catalog ? result.items : undefined;
+}
+
+export function insertTextFile(
+  text: string,
+  name: string,
+  body: string,
+): string | undefined {
+  if (!body.trim() || body.includes("\0")) return;
+  const filename = name.replace(/[\p{Cc}\p{Cf}`]/gu, " ").trim();
+  const fence = "`".repeat(
+    Math.max(
+      3,
+      ...Array.from(body.matchAll(/`+/g), ([tick]) => tick.length + 1),
+    ),
+  );
+  const next = [text, [filename, fence, body, fence].join("\n")]
+    .filter(Boolean)
+    .join("\n\n");
+  return Array.from(next).length <= 4096 ? next : undefined;
+}
+
+interface ComposerProps {
+  selector?: Delivery["selector"];
+  commands?: Delivery["commands"];
+  mode?: Delivery["mode"];
+  recording?: boolean;
+  draft: Draft;
+  update: (draft: Draft) => void;
+  nodeId: string;
+  nodes: string[];
+  online: boolean;
+  onTarget?: (nodeId: string) => void;
+  onSend: () => void;
+}
+
+export function Composer({
+  selector,
+  commands,
+  mode = "send",
+  recording = false,
+  draft,
+  update,
+  nodeId,
+  nodes,
+  online,
+  onTarget,
+  onSend,
+}: ComposerProps) {
+  const { t } = useTranslation("chat-composer");
+
+  const wrapper = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const pending = useRef(0);
+  const [fileError, setFileError] = useState(false);
+  const [showModels, setShowModels] = useState(0);
+  const remoteCommands = useCommands(commands, draft.text);
+  const localCommands: PromptCommand[] = [
+    {
+      value: "attach",
+      label: t("attach"),
+      icon: <FileText aria-hidden="true" />,
+      run: () => input.current?.click(),
+    },
+  ];
+  if (selector && mode !== "busy" && online) {
+    localCommands.push({
+      value: "model",
+      label: t("chooseModel"),
+      icon: <Bot aria-hidden="true" />,
+      run: () => setShowModels((n) => n + 1),
+    });
+    const { choice } = selector;
+    if (
+      choice &&
+      selector.providers.some(
+        (agent) => agent.id === choice.provider && agent.plan,
+      )
+    ) {
+      localCommands.push({
+        value: "plan",
+        label: t(choice.promptMode ? "planOff" : "planOn"),
+        icon: <ListChecks aria-hidden="true" />,
+        run: () => {
+          selector.choose({
+            ...choice,
+            promptMode: choice.promptMode ? undefined : "plan",
+          });
+          focus();
+        },
+      });
+    }
+  }
+  if (selector?.manage)
+    localCommands.push({
+      value: "providers",
+      label: t("manageProviders"),
+      icon: <Settings2 aria-hidden="true" />,
+      run: selector.manage,
+    });
+  const availableCommands = [
+    ...localCommands,
+    ...(remoteCommands ?? []).filter(
+      (command) => !localCommands.some((item) => item.value === command.value),
+    ),
+  ];
+  const { text, status } = draft;
+  const sending = status === "sending";
+  const length = Array.from(text).length;
+  const unknown = status === "unknownSend" || status === "unknownCreate";
+  const allowed = !recording && mode === "send" && canSend(draft, online);
+  const statusLabel = nodeId
+    ? t(online ? "connected" : "disconnected", { node: nodeId })
+    : t("noComputer");
+  function machineIcon(available: boolean) {
+    const Icon = available ? Monitor : MonitorOff;
+    return (
+      <span
+        aria-hidden="true"
+        className="relative inline-flex size-4 shrink-0 items-center justify-center"
+      >
+        <Icon className="size-3.5" strokeWidth={1.6} />
+        <span
+          className={`absolute -right-0.5 bottom-0 size-1.5 rounded-full ring-2 ring-background ${available ? "bg-foreground" : "border border-muted-foreground bg-background"}`}
+        />
+      </span>
+    );
+  }
+
+  function change(text: string) {
+    update({ text, status: unknown ? status : "idle" });
+  }
+
+  useLayoutEffect(() => {
+    setFileError(false);
+    return () => {
+      pending.current++;
+    };
+  }, [nodeId, draft, onTarget]);
+
+  function focus() {
+    requestAnimationFrame(() =>
+      wrapper.current
+        ?.querySelector("textarea")
+        ?.focus({ preventScroll: true }),
+    );
+  }
+
+  async function addFile(file: File) {
+    const current = ++pending.current;
+    try {
+      if (file.size > 4096 * 4) throw Error();
+      const content = new TextDecoder("utf-8", { fatal: true }).decode(
+        await file.arrayBuffer(),
+      );
+      if (current !== pending.current) return;
+      const next = insertTextFile(text, file.name, content);
+      if (!next) throw Error();
+      change(next);
+      focus();
+    } catch {
+      if (current === pending.current) setFileError(true);
+    }
+  }
+
+  return (
+    <div ref={wrapper} className="shrink-0 px-3 pb-2 pt-2 text-[13px] sm:px-5">
+      <div className="@container/editor mx-auto max-w-3xl">
+        {(unknown || status === "failed") && (
+          <div
+            role="alert"
+            className="mb-2 flex flex-wrap items-center gap-2 text-[13px]"
+          >
+            {t(status)}
+            {unknown && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!online}
+                onClick={() => update({ text, status: "idle" })}
+              >
+                {t("checked")}
+              </Button>
+            )}
+          </div>
+        )}
+
+        {fileError && (
+          <p role="alert" className="mb-2 text-xs text-destructive">
+            {t("fileError")}
+          </p>
+        )}
+        <input
+          ref={input}
+          type="file"
+          className="hidden"
+          tabIndex={-1}
+          aria-label={t("attach")}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file && !sending && !unknown) void addFile(file);
+          }}
+        />
+        <PromptInput
+          value={text}
+          onValueChange={change}
+          onSubmit={() => {
+            if (allowed) onSend();
+          }}
+          minRows={1}
+          maxRows={6}
+          readOnly={sending}
+          aria-invalid={length > 4096}
+          aria-label={t("message")}
+          placeholder={t(onTarget ? "firstMessage" : "message")}
+          labels={{ send: t(sending ? "sending" : "send") }}
+          submitDisabled={!allowed}
+          loading={mode === "busy"}
+          className="border-foreground/10 bg-foreground/2 focus-within:border-foreground/20 @max-[32rem]/editor:has-[[data-context-meter]]:mt-10"
+          commands={sending || unknown ? undefined : availableCommands}
+          actions={[
+            {
+              value: "attach",
+              icon: <FileText aria-hidden="true" />,
+              label: t("attach"),
+              description: t("attachHint"),
+              disabled: sending || unknown,
+            },
+            {
+              value: "commands",
+              opensCommands: true,
+              icon: <Slash aria-hidden="true" />,
+              label: t("commands"),
+              disabled: sending || unknown,
+            },
+          ]}
+          onAction={(action) => {
+            if (action === "attach") input.current?.click();
+          }}
+          leadingAction={
+            <>
+              {!sending && (
+                <ComposerActions
+                  onInsert={(prompt) => {
+                    change(text ? `${text}\n${prompt}` : prompt);
+                    focus();
+                  }}
+                />
+              )}
+              {onTarget ? (
+                <SelectField
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`${t("computer")} · ${statusLabel}`}
+                  title={statusLabel}
+                  className="h-10 max-w-[28%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[29rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[29rem]/editor:[&_[data-slot=select-icon]]:hidden"
+                  disabled={recording || sending || !nodes.length || unknown}
+                  value={nodeId}
+                  items={[
+                    ...(!nodes.includes(nodeId)
+                      ? [
+                          {
+                            value: nodeId,
+                            label: nodeId || t("computer"),
+                            icon: machineIcon(false),
+                            disabled: true,
+                          },
+                        ]
+                      : []),
+                    ...nodes.map((node) => ({
+                      value: node,
+                      label: node,
+                      icon: machineIcon(true),
+                    })),
+                  ]}
+                  onValueChange={onTarget}
+                />
+              ) : (
+                <span
+                  role="status"
+                  title={statusLabel}
+                  className="inline-flex max-w-[25%] items-center gap-1.5 px-1.5 text-muted-foreground"
+                >
+                  {machineIcon(online)}
+                  <span className="sr-only">{statusLabel}</span>
+                  <span
+                    aria-hidden="true"
+                    className="truncate @max-[29rem]/editor:hidden"
+                  >
+                    {nodeId}
+                  </span>
+                </span>
+              )}
+              <PluginSlot name="project" />
+              {selector && (
+                <ModelButton
+                  selector={selector}
+                  showRequest={showModels}
+                  mode={mode}
+                />
+              )}
+              <PluginSlot name="actions" />
+            </>
+          }
+          trailingAction={
+            <>
+              <PluginSlot name="context" />
+              <PluginSlot name="voice" />
+              <PluginSlot name="steer" />
+            </>
+          }
+          submitAction={
+            mode === "busy" ? <PluginSlot name="submit" /> : undefined
+          }
+        />
+        {length > 3600 && (
+          <span
+            role="status"
+            className={`mt-1 block text-right text-xs tabular-nums ${length > 4096 ? "text-destructive" : "text-muted-foreground"}`}
+          >
+            {length} / 4096
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}

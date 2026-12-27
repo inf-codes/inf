@@ -1,4 +1,28 @@
 import {
+  active,
+  type Choice,
+  type Model,
+  type Question,
+  type SessionOption,
+  type SessionOptions,
+  type Subagent,
+  statuses,
+  subagentStates,
+  type Turn,
+} from "@inf.codes/plugin-sdk/chat";
+
+export {
+  active,
+  type Choice,
+  type Model,
+  type Question,
+  type SessionOption,
+  type SessionOptions,
+  type Subagent,
+  type Turn,
+} from "@inf.codes/plugin-sdk/chat";
+
+import {
   type Action,
   type AppState,
   isObject,
@@ -14,70 +38,38 @@ export interface Provider {
   bridge: boolean;
 }
 
-export type SessionOptions = Record<string, string | boolean>;
-export interface SessionOption {
-  id: string;
-  name: string;
-  currentValue: string | boolean;
-  options?: { value: string; name: string }[];
+function agentLabel(value: Json | undefined, length: number) {
+  return typeof value === "string"
+    ? value
+        .replace(/[\u202a-\u202e\u2066-\u2069]/g, "")
+        .trim()
+        .slice(0, length) || undefined
+    : undefined;
 }
 
-export type Choice = {
-  provider: string;
-  model?: string;
-  effort?: string;
-  serviceTier?: string;
-  promptMode?: "plan";
-  sessionOptions?: SessionOptions;
-};
-
-export interface Model {
-  id: string;
-  name: string;
-  default: boolean;
-  efforts: string[];
-  serviceTiers: string[];
-  sessionOptions: SessionOption[];
-}
-
-const statuses = [
-  "running",
-  "waiting",
-  "cancelling",
-  "cancelled",
-  "completed",
-  "failed",
-  "interrupted",
-] as const;
-
-export interface Question {
-  id: string;
-  questions: {
-    id: string;
-    prompt: string;
-    shortLabel?: string;
-    allowFreeText: boolean;
-    multiSelect: boolean;
-    required: boolean;
-    options: { label: string; value: string; description?: string }[];
-  }[];
-}
-
-export interface Turn {
-  id: string;
-  choice: Choice;
-  status: (typeof statuses)[number];
-  text: string;
-  thinking: string;
-  tools: { id: string; name: string; status: string }[];
-  permissions: { id: string; tool: string; description: string }[];
-  question?: Question;
-  activityRevision?: number;
-  activities?: Json[];
-  retryOf?: string;
-  forkOf?: string;
-  usage?: { input: number; output: number };
-  error?: string;
+export function readSubagents(input: Json | undefined) {
+  if (!Array.isArray(input)) return [];
+  const agents = new Map<string, Subagent>();
+  for (const agent of input) {
+    if (
+      !isObject(agent) ||
+      typeof agent.id !== "string" ||
+      !agent.id.trim() ||
+      agent.id.length > 256
+    )
+      continue;
+    const status = subagentStates.find((s) => s === agent.status);
+    if (!status || agents.has(agent.id)) continue;
+    agents.set(agent.id, {
+      id: agent.id,
+      status,
+      name: agentLabel(agent.name, 160),
+      task: agentLabel(agent.task, 512),
+      result: agentLabel(agent.result, 1024),
+    });
+    if (agents.size === 16) break;
+  }
+  return [...agents.values()];
 }
 
 export function readQuestion(raw: Json | undefined): Question | undefined {
@@ -272,32 +264,6 @@ export function readModels(value: Json): Model[] {
   );
 }
 
-export function searchModels(models: Model[], query: string) {
-  const parts = query.toLowerCase().trim().split(/\s+/);
-  return models.filter(({ id, name }) => {
-    const text = `${id} ${name}`.toLowerCase();
-    return parts.every((part) => text.includes(part));
-  });
-}
-
-// Do not carry overrides across providers or a refresh that removed a choice.
-export function selectedOptions(
-  fields: SessionOption[],
-  saved: SessionOptions,
-) {
-  const result: SessionOptions = {};
-  for (const field of fields) {
-    const value = saved[field.id];
-    if (
-      typeof field.currentValue === "boolean"
-        ? typeof value === "boolean"
-        : field.options?.some((choice) => choice.value === value)
-    )
-      result[field.id] = value;
-  }
-  return result;
-}
-
 export function readProviders(state: AppState, nodeId: string) {
   const data = state.nodes[nodeId]?.snapshot?.plugins.providers;
   if (!isObject(data) || !Array.isArray(data.items)) return [];
@@ -334,7 +300,34 @@ export function readTurn(
 ): Turn | undefined {
   const data = state.nodes[nodeId]?.snapshot?.plugins.providers;
   if (!id || !isObject(data) || !isObject(data.turns)) return;
-  const raw = data.turns[id];
+  return readTurnValue(data.turns[id]);
+}
+
+function tokenCount(value: Json | undefined): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function readContext(value: Json | undefined, events?: Json[]) {
+  const meter =
+    isObject(value) && tokenCount(value.used)
+      ? value
+      : events
+          ?.slice()
+          .reverse()
+          .find(
+            (event) =>
+              isObject(event) &&
+              event.kind === "context" &&
+              tokenCount(event.used),
+          );
+  if (!isObject(meter) || !tokenCount(meter.used)) return;
+  return {
+    used: meter.used,
+    limit: tokenCount(meter.limit) && meter.limit > 0 ? meter.limit : undefined,
+  };
+}
+
+export function readTurnValue(raw: Json | undefined): Turn | undefined {
   if (!isObject(raw) || typeof raw.id !== "string" || !raw.id) return;
   const choice = readChoice(raw);
   const status = statuses.find((name) => name === raw.status);
@@ -347,11 +340,16 @@ export function readTurn(
     text: typeof raw.text === "string" ? raw.text : "",
     thinking: typeof raw.thinking === "string" ? raw.thinking : "",
     question: readQuestion(raw.question),
+    subagents: readSubagents(raw.subagents),
     activityRevision:
       typeof raw.activityRevision === "number"
         ? raw.activityRevision
         : undefined,
     activities: Array.isArray(raw.activities) ? raw.activities : undefined,
+    context: readContext(
+      raw.context,
+      Array.isArray(raw.activities) ? raw.activities : undefined,
+    ),
     retryOf: typeof raw.retryOf === "string" ? raw.retryOf : undefined,
     forkOf: typeof raw.forkOf === "string" ? raw.forkOf : undefined,
     tools: Array.isArray(tools)
@@ -389,14 +387,6 @@ export function readTurn(
         : undefined,
     error: typeof raw.error === "string" ? raw.error : undefined,
   };
-}
-
-export function active(turn?: Turn) {
-  return (
-    turn?.status === "running" ||
-    turn?.status === "cancelling" ||
-    turn?.status === "waiting"
-  );
 }
 
 export function ready(provider?: Provider) {

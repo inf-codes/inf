@@ -2,6 +2,10 @@ import { expect, mock, test } from "bun:test";
 import { registerTranslations } from "@inf.codes/i18n";
 import { mergeState } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
+import modelEnglish from "../chat-composer/locales/models.en.json";
+import modelRussian from "../chat-composer/locales/models.ru.json";
+import { selectedOptions } from "../chat-composer/models";
+import { AccessNotice, Picker } from "../chat-composer/picker";
 import { Diagnostics, ReportView, readReport } from "./diagnostics";
 import { ProviderIcon } from "./icons";
 import en from "./locales/en.json";
@@ -13,10 +17,9 @@ import {
   readProviders,
   readQuestion,
   readTurn,
-  selectedOptions,
   sendAction,
 } from "./model";
-import { AccessNotice } from "./picker";
+import { agentInfo } from "./presentation";
 
 registerTranslations("providers", { en, ru });
 
@@ -164,12 +167,102 @@ test("provider details and access notice are read-only and use local monochrome 
     </>,
   );
   expect(dispatch).not.toHaveBeenCalled();
-  expect(html).toContain(en.accessTitle);
+  expect(html).toContain(modelEnglish.accessTitle);
   expect(html).not.toMatch(/\bbb\b/i);
   expect(html).toContain("Full");
   expect(html).toContain("Auto");
   expect(html).toContain('viewBox="100 100 600 600"');
   expect(html).toContain('fill="currentColor"');
+});
+
+test("the adapter advertises supported actions without exposing wire-specific fields", () => {
+  const codex = { ...pi, kind: "codex" as const, id: "codex" };
+  expect(agentInfo(codex)).toMatchObject({
+    plan: true,
+    sessionOptions: true,
+    acceptEdits: true,
+    fork: true,
+    steer: true,
+  });
+  expect(agentInfo({ ...codex, bridge: false })).toMatchObject({
+    plan: false,
+    sessionOptions: false,
+    acceptEdits: false,
+    fork: false,
+    steer: false,
+  });
+  expect(agentInfo(pi)).toMatchObject({ plan: false, fork: true, steer: true });
+  expect(agentInfo(pi)).not.toHaveProperty("kind");
+  expect(agentInfo(pi)).not.toHaveProperty("bridge");
+  const acp = { ...pi, kind: "acp" as const, id: "acp-custom" };
+  expect(agentInfo(acp)).toMatchObject({
+    plan: false,
+    fork: false,
+    steer: false,
+  });
+  for (const id of [
+    "acp-opencode",
+    "acp-omp",
+    "acp-hermes-agent",
+    "acp-antigravity",
+  ]) {
+    expect(agentInfo({ ...acp, id })).toMatchObject({
+      fork: true,
+      steer: false,
+    });
+    expect(agentInfo({ ...acp, id, bridge: false }).fork).toBe(false);
+  }
+});
+
+test("the composer accepts a third-party selector and leaves model loading to the client", () => {
+  const agent = {
+    id: "custom-agent",
+    name: "Custom agent",
+    enabled: true,
+    available: true,
+    icon: <span>Custom icon</span>,
+    plan: true,
+    acceptEdits: true,
+  };
+  const selector = {
+    nodeId: "desktop",
+    providers: [agent],
+    choice: { provider: agent.id },
+    load: mock(async () => []),
+    choose: mock(() => {}),
+  };
+  const html = renderToStaticMarkup(<Picker {...selector} />);
+  expect(html).toContain(agent.name);
+  expect(html).toContain("Custom icon");
+  expect(html).toContain(modelEnglish.promptMode);
+  expect(html).toContain(modelEnglish.standard);
+  expect(html).not.toContain("<select");
+  const plan = renderToStaticMarkup(
+    <Picker
+      {...selector}
+      choice={{ ...selector.choice, promptMode: "plan" }}
+    />,
+  );
+  expect(plan).toContain(modelEnglish.plan);
+  expect(html).toContain(modelEnglish.accessTitle);
+  expect(html).not.toContain(modelEnglish.manage);
+  const manual = renderToStaticMarkup(<Picker {...selector} choice={null} />);
+  expect(manual).toContain(modelEnglish.manualHint);
+  expect(manual).not.toContain(modelEnglish.accessTitle);
+  const limited = renderToStaticMarkup(
+    <Picker
+      {...selector}
+      providers={[{ ...agent, plan: false, acceptEdits: false }]}
+    />,
+  );
+  expect(limited).not.toContain(modelEnglish.plan);
+  expect(limited).not.toContain(modelEnglish.promptMode);
+  expect(limited).not.toContain(modelEnglish.accessTitle);
+  expect(selector.choose).not.toHaveBeenCalled();
+  expect(selector.load).not.toHaveBeenCalled();
+  expect(Object.keys(modelEnglish).sort()).toEqual(
+    Object.keys(modelRussian).sort(),
+  );
 });
 
 test("diagnostics show safe metadata, handle unavailable reports and discard private values", () => {

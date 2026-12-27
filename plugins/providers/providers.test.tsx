@@ -9,6 +9,13 @@ import {
   settingsPages,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Submit } from "../chat-composer/controls";
+import composerEn from "../chat-composer/locales/en.json";
+import composerRu from "../chat-composer/locales/ru.json";
+import { searchModels } from "../chat-composer/models";
+import rendererEn from "../chat-renderer/locales/en.json";
+import rendererRu from "../chat-renderer/locales/ru.json";
+import { Timeline } from "../chat-renderer/turn";
 import {
   blankDraft,
   ComposerContext,
@@ -26,12 +33,13 @@ import {
   readModels,
   readProviders,
   readTurn,
-  searchModels,
   sendAction,
   turnAction,
 } from "./model";
 import { ProviderSettings } from "./settings";
-import { Submit, Timeline } from "./turn";
+
+registerTranslations("chat-renderer", { en: rendererEn, ru: rendererRu });
+registerTranslations("chat-composer", { en: composerEn, ru: composerRu });
 
 registerTranslations(plugin.id, { en, ru });
 const choice = {
@@ -249,7 +257,16 @@ test("cancellation and each permission response are bound to a concrete turn", (
 test("rendering settings, the composer and approvals does not dispatch actions", () => {
   const dispatch = mock(async () => null);
   const state = fixture();
-  const host = { id: "chats", Component: () => <Slot name="chats.composer" /> };
+  const host = {
+    id: "chats",
+    Component: () => (
+      <>
+        <Slot name="chats.runtime" />
+        <Timeline state={state} dispatch={dispatch} />
+        <Submit state={state} dispatch={dispatch} />
+      </>
+    ),
+  };
   const content = renderToStaticMarkup(
     <ComposerContext
       value={{
@@ -264,16 +281,14 @@ test("rendering settings, the composer and approvals does not dispatch actions",
     >
       <ProviderSettings state={state} dispatch={dispatch} />
       <PluginHost plugins={[host, plugin]} state={state} dispatch={dispatch} />
-      <Timeline state={state} dispatch={dispatch} />
-      <Submit state={state} dispatch={dispatch} />
     </ComposerContext>,
   );
   expect(content).toContain("gpt-test");
   expect(content).toContain("Edit &lt;draft&gt;?");
   expect(content).toContain("Streaming &lt;data&gt;");
-  expect(content).toContain(i18n.t("allow", { ns: "providers" }));
-  expect(content).toContain(i18n.t("deny", { ns: "providers" }));
-  expect(content).toContain(i18n.t("stop", { ns: "providers" }));
+  expect(content).toContain(i18n.t("allow", { ns: "chat-renderer" }));
+  expect(content).toContain(i18n.t("deny", { ns: "chat-renderer" }));
+  expect(content).toContain(i18n.t("stop", { ns: "chat-composer" }));
   expect(content).not.toContain("Remote ACP");
   expect(settingsPages([plugin])[0].key).toBe("providers/models");
   expect(dispatch).not.toHaveBeenCalled();
@@ -294,10 +309,24 @@ test("persisted replies replace streaming content and stale approvals cannot be 
         voiceBusy: () => {},
       }}
     >
-      <LastReply value="turn-1">
-        <Timeline state={state} dispatch={dispatch} />
-      </LastReply>
-      <Submit state={state} dispatch={dispatch} />
+      <PluginHost
+        plugins={[
+          {
+            id: "host",
+            Component: () => (
+              <>
+                <LastReply value="turn-1">
+                  <Timeline state={state} dispatch={dispatch} />
+                </LastReply>
+                <Submit state={state} dispatch={dispatch} />
+              </>
+            ),
+          },
+          plugin,
+        ]}
+        state={state}
+        dispatch={dispatch}
+      />
     </ComposerContext>,
   );
   expect(content).not.toContain("Streaming");

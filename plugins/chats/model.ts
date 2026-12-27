@@ -7,10 +7,13 @@ import {
   type PluginContext,
   type Sourced,
 } from "@inf.codes/plugin-sdk";
+import type { ModelSelector } from "@inf.codes/plugin-sdk/chat";
 import { createContext, useContext } from "react";
 import type { Selection } from "../workbench/context";
 
 interface Chat {
+  archived?: boolean;
+  projectId?: string;
   id: string;
   title: string;
   updatedAt: number;
@@ -27,19 +30,45 @@ export interface Draft {
 // Only an in-process plugin can contribute a delivery mechanism. It receives
 // the text once, on submit, never on every keystroke.
 export interface Delivery {
+  selector?: ModelSelector;
   mode: "send" | "busy" | "blocked";
+  commands?: () => Promise<
+    { value: string; label: string; description?: string }[]
+  >;
   action?: (id: string, text: string) => Action;
   created?: (id: string) => void;
 }
 
 interface ComposerScope {
+  projectId?: string;
+  onProject?: (id?: string) => void;
   nodeId: string;
   id?: string;
   online: boolean;
   locked: boolean;
   insert: (text: string) => void;
   voiceBusy: (busy: boolean) => void;
+  steer?: (action: (text: string) => Action) => void;
   bind: (delivery: Delivery) => () => void;
+}
+
+export interface ChatSurface {
+  chat?: ChatRow;
+  selected: Selection | null;
+  nodes: string[];
+  recording: boolean;
+  draft: Draft;
+  delivery?: Delivery;
+  update: (draft: Draft) => void;
+  onTarget?: (nodeId: string) => void;
+  onSend: () => void;
+}
+
+export const SurfaceContext = createContext<ChatSurface | null>(null);
+export function useChatSurface() {
+  const value = useContext(SurfaceContext);
+  if (!value) throw Error("Missing chat surface");
+  return value;
 }
 
 export const ComposerContext = createContext<ComposerScope | null>(null);
@@ -83,6 +112,7 @@ export async function submitDraft(
   draft: Draft,
   created: (chat: Selection) => void,
   delivery?: Delivery,
+  projectId?: string,
 ): Promise<Draft> {
   if (
     (delivery && delivery.mode !== "send") ||
@@ -101,7 +131,7 @@ export async function submitDraft(
       result = await dispatch(target, {
         plugin: "chats",
         action: "create",
-        payload: { title },
+        payload: { title, ...(projectId && { projectId }) },
       });
     } catch (reason) {
       return {
@@ -143,13 +173,35 @@ export async function submitDraft(
   }
 }
 
-interface Message {
+export async function steerDraft(
+  dispatch: Dispatch,
+  nodeId: string,
+  draft: Draft,
+  action: (text: string) => Action,
+): Promise<Draft> {
+  if (!canSend(draft, !!nodeId)) return draft;
+  try {
+    const result = await dispatch(nodeId, action(draft.text));
+    return result === true
+      ? blankDraft
+      : { text: draft.text, status: "unknownSend" };
+  } catch (reason) {
+    return {
+      text: draft.text,
+      status: reason === "outcome_unknown" ? "unknownSend" : "failed",
+    };
+  }
+}
+
+export interface Message {
   id: number;
   text: string;
   createdAt: number;
   role: "user" | "assistant";
   turnId?: string;
 }
+
+export const SavedReply = createContext<Message | undefined>(undefined);
 
 export const LastReply = createContext<string | undefined>(undefined);
 
@@ -182,6 +234,9 @@ function readChats(value: Json): Chat[] {
     return [
       {
         id: chat.id,
+        ...(chat.archived === true && { archived: true }),
+        ...(typeof chat.projectId === "string" &&
+          chat.projectId && { projectId: chat.projectId }),
         title: chat.title,
         updatedAt: chat.updatedAt,
         messageCount:

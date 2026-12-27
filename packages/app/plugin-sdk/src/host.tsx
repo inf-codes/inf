@@ -9,10 +9,13 @@ import {
   useMemo,
 } from "react";
 import type { SettingsPage } from "./catalog";
+import type { ChatService } from "./chat";
 import { navigateTo, settingsRoute, useRoute } from "./navigation";
 import type { PluginContext } from "./state";
 
 export interface Plugin {
+  /** Trusted data adapter for the chat UI. Sandboxed packages cannot set this. */
+  chat?: ChatService;
   id: string;
   slot?: string;
   optional?: boolean;
@@ -41,6 +44,7 @@ interface Settings {
 }
 
 interface Registry {
+  chat?: ChatService;
   context: PluginContext;
   slots: ReadonlyMap<string, readonly Plugin[]>;
   settings: Settings;
@@ -50,6 +54,10 @@ const RegistryContext = createContext<Registry | null>(null);
 const Parents = createContext<readonly string[]>([]);
 const Owner = createContext<string | null>(null);
 const InsertDraft = createContext<((text: string) => void) | null>(null);
+
+export function useChatService() {
+  return useContext(RegistryContext)?.chat;
+}
 
 export function useSettings() {
   const registry = useContext(RegistryContext);
@@ -146,24 +154,26 @@ class Boundary extends Component<
 }
 
 /** Publish a slot under the rendering plugin's ID, including on settings pages. */
-export function PluginSlot({ name }: { name: string }) {
+type SlotProps = { name: string; fallback?: ReactNode };
+
+export function PluginSlot({ name, fallback }: SlotProps) {
   const owner = useContext(Owner);
   if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name)) return null;
-  return <Slot name={`${owner}.${name}`} />;
+  return <Slot name={`${owner}.${name}`} fallback={fallback} />;
 }
 
-export function Slot({ name }: { name: string }) {
+export function Slot({ name, fallback }: SlotProps) {
   const registry = useContext(RegistryContext);
   const parents = useContext(Parents);
   if (!registry || parents.includes(name) || parents.length >= 12) return null;
 
   const plugins = registry.slots.get(name);
-  if (!plugins) return null;
+  if (!plugins) return fallback ?? null;
 
   return (
     <Parents value={[...parents, name]}>
       {plugins.map(({ id, Component }) => (
-        <Boundary key={id}>
+        <Boundary key={id} fallback={plugins.length === 1 ? fallback : null}>
           <Owner value={id}>
             <Component {...registry.context} id={id} />
           </Owner>
@@ -178,6 +188,11 @@ export function PluginHost({
   ...context
 }: PluginContext & { plugins: readonly Plugin[] }) {
   const slots = useMemo(() => indexPlugins(plugins), [plugins]);
+  const chat = useMemo(() => {
+    const adapters = plugins.filter((plugin) => plugin.chat);
+    if (adapters.length > 1) throw Error("Multiple chat services registered");
+    return adapters[0]?.chat;
+  }, [plugins]);
   const pages = useMemo(() => settingsPages(plugins), [plugins]);
   const route = useRoute();
   const selected =
@@ -204,6 +219,7 @@ export function PluginHost({
     <RegistryContext
       value={{
         slots,
+        chat,
         context,
         settings: { pages, active, openSettings, closeSettings },
       }}

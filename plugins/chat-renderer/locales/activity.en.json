@@ -1,0 +1,18 @@
+{
+  "command": "Command",
+  "output": "Tool output",
+  "recorded": "Recorded",
+  "changes": "File changes",
+  "generated": "Generated image",
+  "plan": "Plan",
+  "failed": "Failed",
+  "stopped": "Stopped",
+  "sources": "Sources",
+  "ranCommands_one": "Ran {{count}} command",
+  "ranCommands_other": "Ran {{count}} commands",
+  "runningCommands_one": "Running {{count}} command",
+  "runningCommands_other": "Running {{count}} commands",
+  "commands_one": "{{count}} command",
+  "commands_other": "{{count}} commands",
+  "failedCount": "{{count}} failed"
+}

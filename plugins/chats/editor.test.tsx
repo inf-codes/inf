@@ -8,6 +8,11 @@ import {
   Slot,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
+import composer from "../chat-composer";
+import { Composer } from "../chat-composer/composer";
+import composerEn from "../chat-composer/locales/en.json";
+import composerRu from "../chat-composer/locales/ru.json";
+import renderer from "../chat-renderer";
 import { NavigationContext, type Selection } from "../workbench/context";
 import editor from "./index";
 import en from "./locales/en.json";
@@ -21,7 +26,8 @@ import {
   readPage,
   submitDraft,
 } from "./model";
-import { Composer } from "./thread";
+
+registerTranslations(composer.id, { ru: composerRu, en: composerEn });
 
 registerTranslations(editor.id, { en, ru });
 
@@ -159,15 +165,16 @@ test("the editor provides a working composer and title even when the sidebar is 
     renderToStaticMarkup(
       <NavigationContext value={{ selected, select() {}, openSidebar() {} }}>
         <PluginHost
-          plugins={[host, editor]}
+          plugins={[host, editor, composer, renderer]}
           state={state}
           dispatch={dispatch}
         />
       </NavigationContext>,
     );
   expect(render(null)).toContain("inf.codes");
-  expect(render(null)).toContain(i18n.t("firstMessage", { ns: "chats" }));
-  expect(render(null)).toContain('data-slot="native-select"');
+  expect(render(null)).toContain(i18n.t("firstMessage", { ns: composer.id }));
+  expect(render(null)).toContain('data-slot="select-trigger"');
+  expect(render(null)).not.toContain("<select");
   expect(render(conversation)).toContain("&lt;plan&gt;");
   expect(render(conversation)).toContain(i18n.t("rename", { ns: "chats" }));
   expect(render(conversation)).not.toContain('data-slot="native-select"');

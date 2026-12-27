@@ -15,6 +15,13 @@
 | `primarySidebar`                    | Список чатов. На телефоне открывается в Sheet   |
 | `editor.toolbar`, `editor.content`  | Заголовок, история и редактор чата              |
 | `composer-actions`                  | Дополнительные действия в редакторе сообщения   |
+| `chats.runtime`                     | Регистрация способа отправки и адаптера провайдера |
+| `chats.renderer`                    | Штатный плагин `chat-renderer` с историей и лентой |
+| `chat-renderer.timeline`, `chat-renderer.response` | Текущая и сохранённая реплики с действиями |
+| `chats.composer` | Штатный плагин `chat-composer` с полем, выбором компьютера и модели |
+| `chat-composer.project` | Проект и рабочая папка для нового чата |
+| `chat-composer.voice`, `chat-composer.context` | Микрофон и расход контекста |
+| `chat-composer.steer`, `chat-composer.submit` | Уточнение во время работы и остановка |
 | `chats.widgets`                     | Встраиваемые панели над редактором сообщения    |
 | `extensions`                        | Приложения из каталога, запросившие слот `root` |
 | `title.plugins`, `page.plugins`     | Заголовок и содержимое каталога                 |
