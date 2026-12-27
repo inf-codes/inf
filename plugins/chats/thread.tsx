@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { ComposerActions, type Dispatch } from "@inf.codes/plugin-sdk";
+import {
+  ComposerActions,
+  type Dispatch,
+  PluginSlot,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   NativeSelect,
@@ -19,8 +23,10 @@ import {
 import {
   type ChatRow,
   canSend,
+  type Delivery,
   type Draft,
   joinPages,
+  LastReply,
   type Page,
   readPage,
 } from "./model";
@@ -53,6 +59,8 @@ export const History = memo(function History({
   >("loading");
   const request = useRef(0);
   const viewport = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
   const anchor = useRef<number | null>(null);
   const load = useCallback(
     async (before?: number) => {
@@ -103,6 +111,19 @@ export const History = memo(function History({
     }
   }, [page]);
 
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    const list = content.current;
+    if (!box || !list) return;
+    const observer = new ResizeObserver(() => {
+      if (following.current && box.clientHeight)
+        box.scrollTop = box.scrollHeight;
+    });
+    observer.observe(list);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [messageCount > 0]);
+
   const format = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: "medium",
     timeStyle: "short",
@@ -112,9 +133,15 @@ export const History = memo(function History({
   return (
     <div
       ref={viewport}
+      onScroll={(event) => {
+        const box = event.currentTarget;
+        if (box.clientHeight)
+          following.current =
+            box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+      }}
       className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 [overflow-anchor:none] sm:px-6"
     >
-      <div className="mx-auto max-w-[46rem] space-y-4 py-6">
+      <div ref={content} className="mx-auto max-w-[46rem] space-y-4 py-6">
         {page?.hasMore && online && (
           <div className="text-center">
             <Button
@@ -134,10 +161,14 @@ export const History = memo(function History({
             aria-live="polite"
             className="space-y-5"
           >
-            {page.messages.map(({ id, text, createdAt }) => (
-              <li key={id} className="flex flex-col items-end gap-1">
+            {page.messages.map(({ id, text, createdAt, role }) => (
+              <li
+                key={id}
+                className={`flex flex-col gap-1 ${role === "assistant" ? "items-start" : "items-end"}`}
+              >
+                <span className="sr-only">{t(role)}</span>
                 <p
-                  className="max-w-[95%] rounded-xl border border-border/50 bg-accent/65 px-3.5 py-2.5 text-[14px] leading-[21px] whitespace-pre-wrap [overflow-wrap:anywhere] sm:max-w-[85%]"
+                  className={`text-[14px] leading-[21px] whitespace-pre-wrap [overflow-wrap:anywhere] ${role === "assistant" ? "w-full" : "max-w-[95%] rounded-xl border border-border/50 bg-accent/65 px-3.5 py-2.5 sm:max-w-[85%]"}`}
                   dir="auto"
                 >
                   {text}
@@ -170,12 +201,22 @@ export const History = memo(function History({
             </Button>
           </div>
         )}
+        <LastReply
+          value={
+            page?.messages
+              .filter((message) => message.role === "assistant")
+              .at(-1)?.turnId
+          }
+        >
+          <PluginSlot name="timeline" />
+        </LastReply>
       </div>
     </div>
   );
 });
 
 interface ComposerProps {
+  mode?: Delivery["mode"];
   draft: Draft;
   update: (draft: Draft) => void;
   nodeId: string;
@@ -186,6 +227,7 @@ interface ComposerProps {
 }
 
 export function Composer({
+  mode = "send",
   draft,
   update,
   nodeId,
@@ -201,7 +243,7 @@ export function Composer({
   const sending = status === "sending";
   const length = Array.from(text).length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
-  const allowed = canSend(draft, online);
+  const allowed = mode === "send" && canSend(draft, online);
   const Connection = online ? Wifi : WifiOff;
 
   function change(text: string) {
@@ -272,7 +314,7 @@ export function Composer({
               />
             )}
             {onTarget && (
-              <div className="relative min-w-0 max-w-[55%] text-muted-foreground">
+              <div className="relative min-w-0 max-w-[34%] text-muted-foreground">
                 <Monitor
                   aria-hidden="true"
                   strokeWidth={1.6}
@@ -298,21 +340,26 @@ export function Composer({
                 </NativeSelect>
               </div>
             )}
-            <Button
-              type="submit"
-              form={formId}
-              aria-label={t(sending ? "sending" : "send")}
-              title={t(sending ? "sending" : "send")}
-              size="icon"
-              className="ml-auto size-9 rounded-md disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100 sm:size-8"
-              disabled={!allowed}
-            >
-              <ArrowUp
-                className="size-[18px]"
-                strokeWidth={2}
-                aria-hidden="true"
-              />
-            </Button>
+            <PluginSlot name="composer" />
+            {mode === "busy" ? (
+              <PluginSlot name="submit" />
+            ) : (
+              <Button
+                type="submit"
+                form={formId}
+                aria-label={t(sending ? "sending" : "send")}
+                title={t(sending ? "sending" : "send")}
+                size="icon"
+                className="ml-auto size-9 rounded-md disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100 sm:size-8"
+                disabled={!allowed}
+              >
+                <ArrowUp
+                  className="size-[18px]"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
+              </Button>
+            )}
           </div>
         </div>
         <div className="flex min-h-8 items-center gap-1.5 px-1.5 pt-1 text-xs text-muted-foreground">

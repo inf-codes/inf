@@ -15,15 +15,24 @@ import {
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { PencilLine, Plus } from "lucide-react";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
 import {
   activeChat,
   blankDraft,
   type ChatRow,
+  ComposerContext,
   canSend,
   chats,
+  type Delivery,
   type Draft,
   draftKey,
   submitDraft,
@@ -185,6 +194,12 @@ function Editor({ state, dispatch }: PluginContext) {
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
   const key = draftKey(selected);
   const draft = drafts[key] ?? blankDraft;
+  const [delivery, setDelivery] = useState<Delivery>();
+  const bind = useCallback((current: Delivery) => {
+    setDelivery(current);
+    return () =>
+      setDelivery((previous) => (previous === current ? undefined : previous));
+  }, []);
   const active = useRef(key);
   useLayoutEffect(() => {
     active.current = key;
@@ -198,7 +213,8 @@ function Editor({ state, dispatch }: PluginContext) {
   }
 
   async function send() {
-    if (!canSend(draft, online)) return;
+    if (!canSend(draft, online) || (delivery && delivery.mode !== "send"))
+      return;
     const pending: Draft = { ...draft, status: "sending" };
     update(pending);
     let destination = key;
@@ -216,12 +232,24 @@ function Editor({ state, dispatch }: PluginContext) {
         }));
         if (active.current === key) select(created);
       },
+      delivery,
     );
     setDrafts((all) => ({ ...all, [destination]: result }));
   }
 
   return (
-    <>
+    <ComposerContext
+      value={{
+        nodeId,
+        id: selected?.id,
+        online,
+        locked:
+          draft.status === "sending" ||
+          draft.status === "unknownCreate" ||
+          draft.status === "unknownSend",
+        bind,
+      }}
+    >
       {chat ? (
         <History key={chat.key} chat={chat} dispatch={dispatch} />
       ) : selected ? (
@@ -241,12 +269,13 @@ function Editor({ state, dispatch }: PluginContext) {
         nodeId={nodeId}
         nodes={nodes}
         online={online}
+        mode={delivery?.mode}
         draft={draft}
         update={update}
         onTarget={selected ? undefined : setTarget}
         onSend={() => void send()}
       />
-    </>
+    </ComposerContext>
   );
 }
 

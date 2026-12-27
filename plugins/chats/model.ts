@@ -1,4 +1,5 @@
 import {
+  type Action,
   collection,
   type Dispatch,
   isObject,
@@ -6,6 +7,7 @@ import {
   type PluginContext,
   type Sourced,
 } from "@inf.codes/plugin-sdk";
+import { createContext, useContext } from "react";
 import type { Selection } from "../workbench/context";
 
 interface Chat {
@@ -20,6 +22,30 @@ export type ChatRow = Sourced<Chat>;
 export interface Draft {
   text: string;
   status: "idle" | "sending" | "failed" | "unknownSend" | "unknownCreate";
+}
+
+// Only an in-process plugin can contribute a delivery mechanism. It receives
+// the text once, on submit, never on every keystroke.
+export interface Delivery {
+  mode: "send" | "busy" | "blocked";
+  action?: (id: string, text: string) => Action;
+  created?: (id: string) => void;
+}
+
+interface ComposerScope {
+  nodeId: string;
+  id?: string;
+  online: boolean;
+  locked: boolean;
+  bind: (delivery: Delivery) => () => void;
+}
+
+export const ComposerContext = createContext<ComposerScope | null>(null);
+
+export function useChatComposer() {
+  const context = useContext(ComposerContext);
+  if (!context) throw Error("Missing chat editor");
+  return context;
 }
 
 export function activeChat(rows: ChatRow[], selected: Selection | null) {
@@ -54,8 +80,13 @@ export async function submitDraft(
   selected: Selection | null,
   draft: Draft,
   created: (chat: Selection) => void,
+  delivery?: Delivery,
 ): Promise<Draft> {
-  if (!canSend(draft, !!target) || (selected && target !== selected.nodeId))
+  if (
+    (delivery && delivery.mode !== "send") ||
+    !canSend(draft, !!target) ||
+    (selected && target !== selected.nodeId)
+  )
     return draft;
   const { text } = draft;
   let id = selected?.id;
@@ -81,13 +112,17 @@ export async function submitDraft(
     }
     id = result.id;
     created({ id, nodeId: target });
+    delivery?.created?.(id);
   }
   try {
-    const sent = await dispatch(target, {
-      plugin: "chats",
-      action: "send",
-      payload: { id, text },
-    });
+    const sent = await dispatch(
+      target,
+      delivery?.action?.(id, text) ?? {
+        plugin: "chats",
+        action: "send",
+        payload: { id, text },
+      },
+    );
     if (
       !isObject(sent) ||
       typeof sent.id !== "number" ||
@@ -110,7 +145,11 @@ interface Message {
   id: number;
   text: string;
   createdAt: number;
+  role: "user" | "assistant";
+  turnId?: string;
 }
+
+export const LastReply = createContext<string | undefined>(undefined);
 
 export interface Page {
   messages: Message[];
@@ -188,10 +227,19 @@ export function readPage(value: Json): Page {
       raw.id < 1 ||
       (previous && raw.id !== previous.id + 1) ||
       typeof raw.text !== "string" ||
+      (raw.role !== undefined &&
+        raw.role !== "user" &&
+        raw.role !== "assistant") ||
       !timestamp(raw.createdAt)
     )
       throw new Error("Invalid message");
-    messages.push({ id: raw.id, text: raw.text, createdAt: raw.createdAt });
+    messages.push({
+      id: raw.id,
+      text: raw.text,
+      createdAt: raw.createdAt,
+      role: raw.role ?? "user",
+      ...(typeof raw.turnId === "string" && { turnId: raw.turnId }),
+    });
   }
   if (value.hasMore && (!messages[0] || messages[0].id === 1))
     throw new Error("Missing history cursor");

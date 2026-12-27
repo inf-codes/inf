@@ -1,0 +1,331 @@
+import { expect, mock, test } from "bun:test";
+import { i18n, registerTranslations } from "@inf.codes/i18n";
+import {
+  type Action,
+  type Json,
+  mergeState,
+  PluginHost,
+  Slot,
+  settingsPages,
+} from "@inf.codes/plugin-sdk";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  blankDraft,
+  ComposerContext,
+  LastReply,
+  readPage,
+  submitDraft,
+} from "../chats/model";
+import { selection } from "./composer";
+import plugin from "./index";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import {
+  mode,
+  readChoice,
+  readModels,
+  readProviders,
+  readTurn,
+  searchModels,
+  sendAction,
+  turnAction,
+} from "./model";
+import { ProviderSettings } from "./settings";
+import { Submit, Timeline } from "./turn";
+
+registerTranslations(plugin.id, { en, ru });
+const choice = {
+  provider: "codex",
+  model: "gpt-test",
+  effort: "high",
+  serviceTier: "fast",
+};
+const local = {
+  id: "codex",
+  kind: "codex" as const,
+  name: "Codex",
+  available: true,
+  enabled: true,
+};
+const remote = {
+  id: "acp-agent",
+  kind: "acp" as const,
+  name: "Remote ACP",
+  available: true,
+  enabled: true,
+};
+const turn = {
+  id: "turn-1",
+  ...choice,
+  status: "waiting",
+  text: "Streaming <data>",
+  thinking: "Summary",
+  tools: [{ id: "1", name: "Read file", status: "running" }],
+  permissions: [{ id: "p1", tool: "Edit", description: "Edit <draft>?" }],
+  usage: { input: 120, output: 12 },
+};
+function host(
+  provider: typeof local | typeof remote,
+  turn: Json,
+  online = true,
+) {
+  return {
+    online,
+    snapshot: {
+      revision: 1,
+      plugins: { providers: { items: [provider], turns: { "42": turn } } },
+    },
+  };
+}
+function fixture(value: Json = turn, online = true) {
+  return mergeState({
+    local: "mac",
+    nodes: {
+      mac: host(local, value, online),
+      server: host(remote, {
+        ...turn,
+        id: "remote",
+        provider: remote.id,
+        status: "running",
+      }),
+    },
+  });
+}
+
+test("each picker sees only the target host's providers and chat, even for equal IDs", () => {
+  const state = fixture();
+  expect(readProviders(state, "mac")).toEqual([local]);
+  expect(readProviders(state, "server")).toEqual([remote]);
+  expect(readProviders(state, "missing")).toEqual([]);
+  expect(readTurn(state, "server", "42")?.id).toBe("remote");
+  expect(readTurn(state, "mac", "42")?.choice).toEqual(choice);
+  expect(readTurn(state, "mac", "other")).toBeUndefined();
+  expect(
+    readTurn(fixture({ id: "short", status: "invalid" }), "mac", "42"),
+  ).toBeUndefined();
+  expect(readChoice({ provider: "-arg" })).toBeNull();
+  expect(
+    readChoice({
+      provider: "codex",
+      model: "-x",
+      effort: "a\n",
+      serviceTier: "unknown",
+    }),
+  ).toEqual({ provider: "codex" });
+});
+
+test("model search matches display name and ID, filters flags and unsupported choices", () => {
+  const list = readModels([
+    { id: "a", name: "Other" },
+    {
+      id: "x/2",
+      name: "Example",
+      default: true,
+      efforts: ["low", "low", "--flag", "ю".repeat(33)],
+      serviceTiers: ["fast", "fast", "unknown"],
+    },
+    { id: "a", name: "Duplicate" },
+    { id: "--flag" },
+    { id: "ю".repeat(130) },
+    null,
+  ]);
+  expect(list.map((model) => model.id)).toEqual(["x/2", "a"]);
+  expect(list[0].efforts).toEqual(["low"]);
+  expect(list[0].serviceTiers).toEqual(["fast"]);
+  expect(searchModels(list, "  2 example  ")).toEqual([list[0]]);
+  expect(searchModels(list, "nope")).toEqual([]);
+  expect(() => readModels({})).toThrow();
+});
+
+test("new chat defaults never leak into an existing chat or shadow a newer remote turn", () => {
+  const current = { id: "turn-1", choice };
+  const preferred = { provider: "local" };
+  const manual = { turnId: current.id, choice: null };
+  expect(selection(undefined, undefined, undefined, preferred)).toBe(preferred);
+  expect(selection("42", undefined, undefined, preferred)).toBeNull();
+  expect(selection("42", current, manual, preferred)).toBeNull();
+  expect(
+    selection("42", { ...current, id: "turn-2" }, manual, preferred),
+  ).toEqual(choice);
+  const provider = readProviders(fixture(), "mac")[0];
+  expect(mode(null, undefined)).toBe("send");
+  expect(mode(choice, provider)).toBe("send");
+  expect(mode(choice, undefined)).toBe("blocked");
+  expect(mode(choice, { ...provider, available: false })).toBe("blocked");
+  expect(mode(choice, { ...provider, enabled: false })).toBe("blocked");
+  for (const status of ["running", "waiting", "cancelling"]) {
+    expect(
+      mode(
+        choice,
+        provider,
+        readTurn(fixture({ ...turn, status }), "mac", "42"),
+      ),
+    ).toBe("busy");
+  }
+});
+
+test("one provider prompt creates the chat once and never sends an extra note", async () => {
+  const draft = { ...blankDraft, text: "  exact prompt\n" };
+  const dispatch = mock(
+    async (_node: string, action: Action): Promise<Json> =>
+      action.action === "create"
+        ? { id: "42" }
+        : { id: 1, text: draft.text, role: "user", turnId: turn.id },
+  );
+  const created = mock((_id: string) => {});
+  const action = (id: string, text: string) => sendAction(choice, id, text);
+  const result = await submitDraft(dispatch, "mac", null, draft, () => {}, {
+    mode: "send",
+    action,
+    created,
+  });
+  expect(result).toBe(blankDraft);
+  expect(created).toHaveBeenCalledWith("42");
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch.mock.calls[1]).toEqual([
+    "mac",
+    {
+      plugin: "providers",
+      action: "send",
+      payload: {
+        id: "42",
+        text: draft.text,
+        ...choice,
+        requestId: expect.any(String),
+      },
+    },
+  ]);
+  expect(action("42", draft.text)).not.toEqual(dispatch.mock.calls[1][1]);
+  for (const mode of ["busy", "blocked"] as const) {
+    expect(
+      await submitDraft(dispatch, "mac", null, draft, () => {}, {
+        mode,
+        action,
+      }),
+    ).toBe(draft);
+  }
+  expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+test("a missing provider receipt preserves text and blocks automatic replay", async () => {
+  const dispatch = mock(async () => {
+    throw "outcome_unknown";
+  });
+  const draft = { ...blankDraft, text: "hello" };
+  const agent = {
+    mode: "send" as const,
+    action: (id: string, text: string) => sendAction(choice, id, text),
+  };
+  const chat = { nodeId: "mac", id: "42" };
+  const result = await submitDraft(
+    dispatch,
+    "mac",
+    chat,
+    draft,
+    () => {},
+    agent,
+  );
+  expect(result).toEqual({ text: draft.text, status: "unknownSend" });
+  await submitDraft(dispatch, "mac", chat, result, () => {}, agent);
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
+test("cancellation and each permission response are bound to a concrete turn", () => {
+  expect(turnAction("42", "turn-1")).toEqual({
+    plugin: "providers",
+    action: "cancel",
+    payload: { id: "42", turnId: "turn-1" },
+  });
+  for (const allow of [false, true])
+    expect(turnAction("42", "turn-1", { allow, permissionId: "p1" })).toEqual({
+      plugin: "providers",
+      action: "respond",
+      payload: { id: "42", turnId: "turn-1", permissionId: "p1", allow },
+    });
+});
+
+test("rendering settings, the composer and approvals does not dispatch actions", () => {
+  const dispatch = mock(async () => null);
+  const state = fixture();
+  const host = { id: "chats", Component: () => <Slot name="chats.composer" /> };
+  const content = renderToStaticMarkup(
+    <ComposerContext
+      value={{
+        nodeId: "mac",
+        id: "42",
+        online: true,
+        locked: false,
+        bind: () => () => {},
+      }}
+    >
+      <ProviderSettings state={state} dispatch={dispatch} />
+      <PluginHost plugins={[host, plugin]} state={state} dispatch={dispatch} />
+      <Timeline state={state} dispatch={dispatch} />
+      <Submit state={state} dispatch={dispatch} />
+    </ComposerContext>,
+  );
+  expect(content).toContain("gpt-test");
+  expect(content).toContain("Edit &lt;draft&gt;?");
+  expect(content).toContain("Streaming &lt;data&gt;");
+  expect(content).toContain(i18n.t("allow", { ns: "providers" }));
+  expect(content).toContain(i18n.t("deny", { ns: "providers" }));
+  expect(content).toContain(i18n.t("stop", { ns: "providers" }));
+  expect(content).not.toContain("Remote ACP");
+  expect(settingsPages([plugin])[0].key).toBe("providers/models");
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+test("persisted replies replace streaming content and stale approvals cannot be acted on", () => {
+  const state = fixture({ ...turn, status: "completed" });
+  const dispatch = mock(async () => null);
+  const content = renderToStaticMarkup(
+    <ComposerContext
+      value={{
+        nodeId: "mac",
+        id: "42",
+        online: true,
+        locked: false,
+        bind: () => () => {},
+      }}
+    >
+      <LastReply value="turn-1">
+        <Timeline state={state} dispatch={dispatch} />
+      </LastReply>
+      <Submit state={state} dispatch={dispatch} />
+    </ComposerContext>,
+  );
+  expect(content).not.toContain("Streaming");
+  expect(content).not.toContain("<button");
+  const messages = readPage({
+    hasMore: false,
+    messages: [
+      { id: 1, text: "Question", createdAt: 1 },
+      {
+        id: 2,
+        text: "Answer",
+        role: "assistant",
+        turnId: "turn-1",
+        createdAt: 2,
+      },
+    ],
+  }).messages;
+  expect(messages.map((item) => item.role)).toEqual(["user", "assistant"]);
+  expect(messages[1].turnId).toBe("turn-1");
+  expect(() =>
+    readPage({
+      hasMore: false,
+      messages: [{ id: 1, text: "?", role: "admin", createdAt: 0 }],
+    }),
+  ).toThrow();
+});
+
+test("provider dictionaries match down to interpolation variables", () => {
+  function template(value: Json): unknown {
+    if (typeof value === "string") return value.match(/{{\w+}}/g)?.sort() ?? [];
+    if (!value || typeof value !== "object") throw Error("Invalid translation");
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [key, template(child)]),
+    );
+  }
+  expect(template(en)).toEqual(template(ru));
+});
