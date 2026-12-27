@@ -17,7 +17,7 @@ pub(crate) use journal::busy;
 
 use crate::{chats, storage::Store};
 use anyhow::{Result, anyhow};
-use inf_codes_providers::{Control, Engine, Kind, Provider};
+use inf_codes_providers::{Control, Engine, Kind, PermissionMode, Provider};
 use inf_codes_sync::{ActionError, Host, Outcome};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -63,6 +63,7 @@ struct Request {
     effort: Option<String>,
     service_tier: Option<String>,
     prompt_mode: Option<String>,
+    permission_mode: Option<PermissionMode>,
     session_options: Option<Value>,
     #[serde(skip)]
     retry_of: Option<String>,
@@ -129,6 +130,8 @@ struct Turn {
     service_tier: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prompt_mode: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    permission_mode: Option<PermissionMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     session_options: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -201,6 +204,7 @@ impl Request {
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
             prompt_mode: self.prompt_mode.clone(),
+            permission_mode: self.permission_mode,
             session_options: self.session_options.clone(),
             retry_of: self.retry_of.clone(),
             fork_of: None,
@@ -461,6 +465,14 @@ impl Runtime {
             return Ok(receipt);
         }
         let provider = state.available(&request.provider)?;
+        // A bridge can disappear after discovery. A stale selection must
+        // not consume a request ID, a prompt or its pending uploads.
+        if let Some(mode) = request.permission_mode
+            && (!provider.permission_modes.contains(&mode)
+                || !self.engine.supports_permission_mode(&provider.id, mode))
+        {
+            return Err(ActionError::InvalidPayload);
+        }
         if (request.prompt_mode.is_some() || request.session_options.is_some())
             && !self.engine.has_bridge(&request.provider)
         {
@@ -528,6 +540,7 @@ impl Runtime {
             effort: request.effort,
             service_tier: request.service_tier,
             prompt_mode: request.prompt_mode,
+            permission_mode: request.permission_mode,
             session_options: request.session_options,
             thread_id: Some(chat.clone()),
             session_id,

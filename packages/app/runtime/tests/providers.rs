@@ -13,6 +13,8 @@ use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
 #[path = "providers/attachments.rs"]
 mod attachments;
+#[path = "providers/permissions.rs"]
+mod permissions;
 #[path = "providers/projects.rs"]
 mod projects;
 
@@ -188,7 +190,8 @@ async fn metadata_and_models_cannot_expose_or_overwrite_local_launch_options() {
     let list = host.dispatch(providers("list", Value::Null)).unwrap();
     assert_eq!(
         list,
-        json!([{"id":"test","kind":"acp","name":"Test ACP","available":true,"enabled":true,"bridge":false}])
+        json!([{"id":"test", "kind":"acp", "name":"Test ACP", "available":true,
+            "enabled":true, "bridge":false, "permissionModes":[]}])
     );
     assert_eq!(host.snapshot().plugins["providers"]["items"], list);
     let select = json!({"id":"test"});

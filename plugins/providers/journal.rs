@@ -207,6 +207,7 @@ pub(super) fn replay(store: &Store, request: &Request) -> Result<Option<Value>, 
         || turn.effort != request.effort
         || turn.service_tier != request.service_tier
         || turn.prompt_mode != request.prompt_mode
+        || turn.permission_mode != request.permission_mode
         || turn.session_options != request.session_options
         || turn.retry_of != request.retry_of
         || turn.fork_of.is_some()
@@ -349,6 +350,42 @@ mod tests {
             "promptMode":"plan", "sessionOptions":{"thinking":true}
         });
         (payload.clone(), serde_json::from_value(payload).unwrap())
+    }
+
+    #[test]
+    fn recovery_preserves_the_original_grant_and_legacy_turns_remain_unspecified() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        let mut old = request.new_turn().unwrap();
+        begin(&store, &host, &request, &old).unwrap();
+        old.status = TurnStatus::Completed;
+        finish(&store, &host, &request.id, &old, "done".into()).unwrap();
+
+        request.request_id = "explicit".into();
+        request.permission_mode = Some(inf_codes_providers::PermissionMode::Full);
+        let granted = request.new_turn().unwrap();
+        let (receipt, _) = begin(&store, &host, &request, &granted).unwrap();
+        drop(host);
+
+        let restored = open(&store);
+        let current = &restored.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(current["status"], "interrupted");
+        assert_eq!(current["permissionMode"], "full");
+        let details = |turn: &Turn| {
+            restored
+                .dispatch(Action {
+                    plugin: "providers".into(),
+                    action: "details".into(),
+                    payload: json!({"id":request.id, "turnId":turn.id}),
+                })
+                .unwrap()
+        };
+        assert!(details(&old).get("permissionMode").is_none());
+        assert_eq!(details(&granted)["permissionMode"], "full");
+        assert_eq!(replay(&store, &request).unwrap(), Some(receipt));
+        request.permission_mode = None;
+        assert_eq!(replay(&store, &request), Err(ActionError::InvalidPayload));
     }
 
     #[test]

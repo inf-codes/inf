@@ -42,6 +42,12 @@ pub(crate) struct Launch {
     pub worker: Option<Command>,
 }
 
+impl Launch {
+    pub fn supports_permission_mode(&self, mode: crate::PermissionMode) -> bool {
+        bridge::permission_modes(self.entry.kind, self.worker.is_some()).contains(&mode)
+    }
+}
+
 pub(crate) struct Client {
     child: Child,
     stdin: ChildStdin,

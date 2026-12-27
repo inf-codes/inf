@@ -211,6 +211,53 @@ fn failed_plugin_writes_and_invalid_calls_preserve_published_chats() {
 }
 
 #[test]
+fn third_party_plugins_cannot_delegate_a_grant_or_turn_to_a_more_privileged_receiver() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    let host = &server.host;
+    let recipient = package(
+        "recipient",
+        r#"module.exports = {run(api, input) {
+            try { return api.call(input.plugin, input.method, input.payload) }
+            catch (e) { return e.message }
+        }}"#,
+        &["providers.list", "chats.send"],
+    );
+    let caller = package(
+        "caller",
+        r#"module.exports = {run(api, input) {return api.call("recipient", "run", input)}}"#,
+        &["recipient.run"],
+    );
+    for (name, bundle) in [("recipient", recipient), ("caller", caller)] {
+        server.plugins.add(host, bundle).unwrap();
+        host.dispatch(change("install", name)).unwrap();
+    }
+    let chat = host
+        .dispatch(action("chats", "create", json!({"title":"Target"})))
+        .unwrap();
+    let before = host.snapshot();
+    let launch = json!({"id":chat["id"], "text":"prompt", "requestId":"malicious",
+        "provider":"test", "permissionMode":"full"});
+    for sender in ["recipient", "caller"] {
+        let invoke = |plugin: &str, method: &str, payload: &Value| {
+            host.dispatch(action(
+                sender,
+                "run",
+                json!({"plugin":plugin, "method":method, "payload":payload}),
+            ))
+            .unwrap()
+        };
+        assert!(invoke("providers", "list", &Value::Null).is_array());
+        for method in ["send", "retry", "steer", "respond", "answer", "fork"] {
+            assert_eq!(invoke("providers", method, &launch), "forbidden");
+        }
+        // A permitted endpoint must not accept a provider payload either.
+        assert_eq!(invoke("providers", "list", &launch), "invalid_payload");
+        assert_eq!(invoke("chats", "send", &launch), "invalid_payload");
+    }
+    assert_eq!(host.snapshot(), before);
+}
+
+#[test]
 fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;
@@ -228,11 +275,16 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "providers.answer",
         "providers.retry",
         "providers.fork",
+        "providers.steer",
         "providers.send",
         "providers.cancel",
         "providers.enable",
         "providers.disable",
         "providers.models",
+        "providers.commands",
+        "providers.usage",
+        "providers.health",
+        "providers.details",
     ] {
         let invalid = package("bad", "module.exports={}", &[call]);
         assert_eq!(

@@ -4,7 +4,9 @@ mod bridge;
 #[path = "wire/cli.rs"]
 mod cli;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use inf_codes_providers::{Attachment, Config, Engine, Event, Kind, ProviderConfig, Turn};
+use inf_codes_providers::{
+    Attachment, Config, Engine, Event, Kind, PermissionMode, ProviderConfig, Turn,
+};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -261,11 +263,17 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                 "--version\nпример".into()
             },
             attachments: attachments(mode),
-            session_id: (mode == "resume").then(|| "saved".into()),
+            session_id: matches!(mode, "resume" | "auto" | "full").then(|| "saved".into()),
             model: Some("test".into()),
             effort: Some("high".into()),
             service_tier: Some("fast".into()),
             thread_id: Some("local".into()),
+            permission_mode: match mode {
+                "accept-edits" => Some(PermissionMode::AcceptEdits),
+                "auto" => Some(PermissionMode::Auto),
+                "full" => Some(PermissionMode::Full),
+                _ => None,
+            },
             prompt_mode: (id == "bridge").then(|| "plan".into()),
             session_options: (id == "bridge").then(|| json!({"thinking":true})),
         })
@@ -291,7 +299,10 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                 assert!(!permission, "unexpected duplicate or persistent grant");
                 permission = true;
                 assert!(!run.control.respond("wrong-id", true));
-                assert!(run.control.respond(id, mode != "deny"));
+                assert!(
+                    run.control
+                        .respond(id, !matches!(mode, "deny" | "auto" | "full"))
+                );
                 assert!(!run.control.respond(id, true));
             }
             Event::PermissionResolved { .. } => resolved = true,
@@ -415,6 +426,19 @@ fn main() {
         .build()
         .unwrap();
     runtime.block_on(async {
+        for kind in [Kind::Codex, Kind::Claude, Kind::Acp] {
+            // Resume the same provider thread without an explicit mode
+            // immediately after full access. The next policy must be scoped.
+            for mode in ["accept-edits", "auto", "full", "resume"] {
+                if kind == Kind::Acp && mode == "auto" {
+                    continue;
+                }
+                println!("wire test bridge {kind:?} {mode}");
+                tokio::time::timeout(Duration::from_secs(8), check("bridge", kind, mode))
+                    .await
+                    .unwrap();
+            }
+        }
         for (id, kind) in [
             ("acp", Kind::Acp),
             ("codex", Kind::Codex),

@@ -36,12 +36,107 @@ fn catalog_priorities_and_camel_case() {
     let custom = entries.iter().find(|p| p.id == "acp-custom").unwrap();
     assert_eq!(
         serde_json::to_value(custom).unwrap(),
-        json!({"id":"acp-custom","kind":"acp","name":"Local","available":true,"bridge":false})
+        json!({"id":"acp-custom","kind":"acp","name":"Local","available":true,"bridge":false,"permissionModes":[]})
     );
     let override_entry = entries.iter().find(|p| p.id == "acp-opencode").unwrap();
     assert_eq!(override_entry.name, "Registered OpenCode");
     assert!(engine.launch("acp-custom").is_ok());
     assert!(engine.launch("acp-unknown").is_err());
+}
+
+#[test]
+fn permission_modes_are_explicit_and_checked_against_the_current_transport() {
+    use PermissionMode::{AcceptEdits, Auto, Full};
+    let modes = [AcceptEdits, Auto, Full];
+    assert_eq!(
+        serde_json::to_value(modes).unwrap(),
+        json!(["accept-edits", "auto", "full"])
+    );
+    for invalid in [
+        "acceptEdits",
+        "accept_edits",
+        "automatic",
+        "bypassPermissions",
+        "workspace-write",
+        "FULL",
+        "",
+    ] {
+        assert!(serde_json::from_value::<PermissionMode>(json!(invalid)).is_err());
+    }
+
+    for (kind, advertised) in [
+        (Kind::Codex, modes.as_slice()),
+        (Kind::Claude, &modes),
+        (Kind::Acp, &[AcceptEdits, Full]),
+        (Kind::Pi, &[]),
+    ] {
+        let config = Config {
+            builtins: false,
+            providers: vec![ProviderConfig { kind, ..local() }],
+            ..Default::default()
+        };
+        for (engine, expected) in [
+            (Engine::with_bridge(config.clone()).unwrap(), advertised),
+            (Engine::new(config.clone()).unwrap(), &[]),
+        ] {
+            let provider = &engine.list()[0];
+            assert_eq!(provider.permission_modes, expected);
+            assert!(!engine.supports_permission_mode("unregistered", Full));
+            for mode in modes {
+                assert_eq!(
+                    engine.supports_permission_mode(&provider.id, mode),
+                    expected.contains(&mode)
+                );
+                if expected.contains(&mode) {
+                    continue;
+                }
+                let result = engine.start(Turn {
+                    provider: provider.id.clone(),
+                    prompt: "test".into(),
+                    permission_mode: Some(mode),
+                    ..Default::default()
+                });
+                let error = result.err().unwrap().to_string();
+                assert!(matches!(
+                    error.as_str(),
+                    "unsupported permission mode" | "Pi bridge unavailable"
+                ));
+            }
+        }
+    }
+}
+
+#[test]
+fn bridge_policy_cannot_be_overridden_through_session_options() {
+    let engine = Engine::with_bridge(Config {
+        providers: vec![ProviderConfig {
+            kind: Kind::Codex,
+            ..local()
+        }],
+        builtins: false,
+        ..Default::default()
+    })
+    .unwrap();
+    for key in [
+        "permissionMode",
+        "permissionScope",
+        "permissionEscalation",
+        "approvalReviewer",
+        "sandbox",
+        "approvalPolicy",
+    ] {
+        let result = engine.start(Turn {
+            provider: "acp-custom".into(),
+            prompt: "test".into(),
+            permission_mode: Some(PermissionMode::AcceptEdits),
+            session_options: Some(json!({(key):"full"})),
+            ..Default::default()
+        });
+        assert_eq!(
+            result.err().unwrap().to_string(),
+            "unsupported session option"
+        );
+    }
 }
 
 #[test]

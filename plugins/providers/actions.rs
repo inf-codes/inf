@@ -1,4 +1,7 @@
-use super::{Request, Runtime, State, Turn, TurnStatus, chats, journal, parse, random_id, valid};
+use super::{
+    PermissionMode, Request, Runtime, State, Turn, TurnStatus, chats, journal, parse, random_id,
+    valid,
+};
 use anyhow::Result;
 use inf_codes_sync::{ActionError, Host, Outcome};
 use rusqlite::{OptionalExtension, params};
@@ -13,6 +16,7 @@ struct Retry {
     id: String,
     turn_id: String,
     request_id: String,
+    permission_mode: Option<PermissionMode>,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +110,8 @@ impl Runtime {
                 effort: turn.effort,
                 service_tier: turn.service_tier,
                 prompt_mode: turn.prompt_mode,
+                // The original grant applied only to the original turn.
+                permission_mode: req.permission_mode,
                 session_options: turn.session_options,
             },
         )
@@ -221,6 +227,7 @@ impl Runtime {
         turn.id = random_id()?;
         turn.fork_of = Some(req.turn_id.clone());
         turn.retry_of = None;
+        turn.permission_mode = None;
         turn.status = TurnStatus::Running;
         let snapshot = serde_json::to_string(&turn).map_err(|_| ActionError::Failed)?;
         let receipt = chats::fork(

@@ -48,21 +48,34 @@ pub(super) fn mock(mode: &str) {
         );
         return;
     }
-    let open = receive(if mode == "resume" {
+    let resume = matches!(mode, "resume" | "auto" | "full");
+    let open = receive(if resume {
         "thread/resume"
     } else {
         "thread/start"
     });
-    if mode == "resume" {
+    if resume {
         assert_eq!(open["params"]["providerThreadId"], "saved");
         delta(json!({"kind":"item.textDelta","channel":"agentMessage","text":"old transcript"}));
     }
     assert_eq!(open["params"]["threadId"], "local");
     let options = &open["params"]["options"];
-    assert_eq!(options["permissionMode"], "accept-edits");
-    assert_eq!(options["permissionScope"], "workspace");
-    assert_eq!(options["permissionEscalation"], "ask");
-    assert_eq!(options["approvalReviewer"], "user");
+    let expected = match mode {
+        "auto" => json!(["auto", "workspace", "ask", "automatic"]),
+        "full" => json!(["full", "full", null, null]),
+        _ => json!(["accept-edits", "workspace", "ask", "user"]),
+    };
+    for (index, key) in [
+        "permissionMode",
+        "permissionScope",
+        "permissionEscalation",
+        "approvalReviewer",
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(options.get(key), Some(&expected[index]));
+    }
     assert_eq!(options["model"], "test");
     assert_eq!(options["reasoningLevel"], "high");
     assert_eq!(options["serviceTier"], "fast");
@@ -150,7 +163,11 @@ pub(super) fn mock(mode: &str) {
     assert_eq!(decision["id"], 5);
     assert_eq!(
         decision["result"]["decision"],
-        if mode == "deny" { "deny" } else { "allow_once" }
+        if matches!(mode, "deny" | "auto" | "full") {
+            "deny"
+        } else {
+            "allow_once"
+        }
     );
     reply(&start, json!({"threadId":"local"}));
     delta(

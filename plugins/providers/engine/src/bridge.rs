@@ -10,7 +10,7 @@ pub(super) use metadata::{Query, models, query};
 pub(super) use stream::run;
 
 use crate::{
-    Kind, ProviderConfig, Turn,
+    Kind, PermissionMode, ProviderConfig, Turn,
     catalog::valid_option,
     process::{Client, items, result, text},
 };
@@ -69,12 +69,32 @@ fn provider_options(entry: &ProviderConfig) -> Value {
     args
 }
 
+pub(super) fn permission_modes(kind: Kind, has_bridge: bool) -> &'static [PermissionMode] {
+    use PermissionMode::{AcceptEdits, Auto, Full};
+    match (kind, has_bridge) {
+        (Kind::Codex | Kind::Claude, true) => &[AcceptEdits, Auto, Full],
+        (Kind::Acp, true) => &[AcceptEdits, Full],
+        // Pi's RPC transport does not apply the bridge's permission policy.
+        (Kind::Pi, true) | (_, false) => &[],
+    }
+}
+
 fn options(entry: &ProviderConfig, turn: Option<&Turn>) -> Value {
+    // Send a complete policy on every start, resume and turn. In particular,
+    // the absence of an explicit choice must never inherit earlier full access.
+    let mode = turn
+        .and_then(|t| t.permission_mode)
+        .unwrap_or(PermissionMode::AcceptEdits);
+    let (scope, escalation, reviewer) = match mode {
+        PermissionMode::AcceptEdits => ("workspace", Some("ask"), Some("user")),
+        PermissionMode::Auto => ("workspace", Some("ask"), Some("automatic")),
+        PermissionMode::Full => ("full", None, None),
+    };
     let mut options = json!({
-        "permissionMode":"accept-edits",
-        "permissionScope":"workspace",
-        "permissionEscalation":"ask",
-        "approvalReviewer":"user",
+        "permissionMode":mode,
+        "permissionScope":scope,
+        "permissionEscalation":escalation,
+        "approvalReviewer":reviewer,
         "providerOptions":provider_options(entry)
     });
     if let Some(turn) = turn {

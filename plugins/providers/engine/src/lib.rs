@@ -28,13 +28,23 @@ pub enum Kind {
     Acp,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PermissionMode {
+    AcceptEdits,
+    Auto,
+    Full,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Provider {
     pub id: String,
     pub name: String,
     pub kind: Kind,
     pub available: bool,
     pub bridge: bool,
+    pub permission_modes: Vec<PermissionMode>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -62,6 +72,7 @@ pub struct Turn {
     pub effort: Option<String>,
     pub service_tier: Option<String>,
     pub thread_id: Option<String>,
+    pub permission_mode: Option<PermissionMode>,
     pub prompt_mode: Option<String>,
     pub session_options: Option<Value>,
 }

@@ -1,4 +1,4 @@
-use crate::{Kind, Model, Provider, Run, Turn, bridge, process, sidecar};
+use crate::{Kind, Model, PermissionMode, Provider, Run, Turn, bridge, process, sidecar};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
@@ -332,12 +332,15 @@ impl Engine {
             .iter()
             .map(|p| {
                 let bridge = self.worker(p).is_some();
+                let available = resolve(&p.command).is_some() && (p.kind != Kind::Pi || bridge);
                 Provider {
                     id: p.id.clone(),
                     name: p.name.clone(),
                     kind: p.kind,
                     bridge,
-                    available: resolve(&p.command).is_some() && (p.kind != Kind::Pi || bridge),
+                    available,
+                    permission_modes: bridge::permission_modes(p.kind, bridge && available)
+                        .to_vec(),
                 }
             })
             .collect()
@@ -354,6 +357,13 @@ impl Engine {
 
     pub fn has_bridge(&self, id: &str) -> bool {
         self.launch(id).is_ok_and(|launch| launch.worker.is_some())
+    }
+
+    /// Check the current local launch configuration before journaling a turn.
+    /// The actual start validates again against the launch it will use.
+    pub fn supports_permission_mode(&self, id: &str, mode: PermissionMode) -> bool {
+        self.launch(id)
+            .is_ok_and(|launch| launch.supports_permission_mode(mode))
     }
 
     fn worker(&self, entry: &ProviderConfig) -> Option<tokio::process::Command> {
@@ -431,6 +441,12 @@ impl Engine {
 
     pub fn start(&self, turn: Turn) -> Result<Run> {
         let launch = self.launch(&turn.provider)?;
+        if let Some(mode) = turn.permission_mode {
+            ensure!(
+                launch.supports_permission_mode(mode),
+                "unsupported permission mode"
+            );
+        }
         ensure!(
             (!turn.prompt.trim().is_empty() || !turn.attachments.is_empty())
                 && turn.prompt.len() <= 1024 * 1024,
