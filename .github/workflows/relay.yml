@@ -1,4 +1,4 @@
-name: Relay image and Kubernetes manifests
+name: Relay
 
 on:
   push:
@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: relay-checks-${{ github.ref }}
-  cancel-in-progress: true
+  group: relay-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify:
@@ -28,31 +28,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate Deployment and Service offline against pinned schemas
+      - name: Test relay and sync
+        run: cargo test --locked -p inf-codes-relay -p inf-codes-sync
+      - name: Build and verify Compose with synthetic credentials
+        run: |
+          set -euo pipefail
+          export RELAY_TAG="$GITHUB_SHA"
+          export RELAY_CONFIG_FILE="$RUNNER_TEMP/relay-verify.json"
+          printf '[{"left":"%064d","right":"%064d"}]\n' 1 2 > "$RELAY_CONFIG_FILE"
+          chmod 0444 "$RELAY_CONFIG_FILE"
+          export COMPOSE_FILE=deployment/relay/compose.yaml
+          docker compose config --quiet
+          docker build --file deployment/relay/Dockerfile --tag "inf-codes-relay:$RELAY_TAG" .
+          docker compose up --detach --wait --wait-timeout 45
+          test "$(docker compose port relay 8787)" = "127.0.0.1:8787"
+          test "$(docker compose exec -T relay id -u)" = 10001
+
+  deploy:
+    needs: verify
+    if: >-
+      github.repository == 'inf-codes/inf' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions: {}
+    environment: relay-production
+    runs-on:
+      group: relay-production
+      labels: [self-hosted, linux, x64, inf-relay]
+    timeout-minutes: 17
+    steps:
+      - name: Deploy through the local relay service
         env:
-          SCHEMA_REVISION: d1c4696e4196b30341bd6831f1eaead0585ce936
+          RELAY_CONFIG_JSON: ${{ secrets.RELAY_CONFIG_JSON }}
         run: |
           set -euo pipefail
-          GOBIN="$RUNNER_TEMP" go install github.com/yannh/kubeconform/cmd/kubeconform@v0.7.0
-          for resource in deployment-apps-v1 service-v1; do
-            curl -fsSL --retry 3 --max-time 40 \
-              "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/$SCHEMA_REVISION/v1.34.0-standalone-strict/$resource.json" \
-              -o "$RUNNER_TEMP/$resource.json"
-          done
-          kubectl kustomize deployment/relay/k8s > "$RUNNER_TEMP/relay.yaml"
-          "$RUNNER_TEMP/kubeconform" -strict -summary -kubernetes-version 1.34.0 \
-            -schema-location "$RUNNER_TEMP/{{.ResourceKind}}{{.KindSuffix}}.json" "$RUNNER_TEMP/relay.yaml"
-      - name: Build the local image
-        run: docker build --file deployment/relay/Dockerfile --tag inf-codes-relay:verify .
-      - name: Start without network, host ports or real credentials
-        run: |
-          set -euo pipefail
-          rooms=$(printf '[{"left":"%064d","right":"%064d"}]' 1 2)
-          docker run --network=none --read-only --cap-drop=ALL \
-            --security-opt=no-new-privileges --env INF_CODES_RELAY_PAIRS="$rooms" \
-            --entrypoint /bin/sh inf-codes-relay:verify -ec '
-              test "$(id -u)" = 10001
-              result=0
-              timeout 2 inf-codes-relay || result=$?
-              test "$result" = 124
-            ' | grep -Fx 'Listening on 0.0.0.0:8787'
+          test -n "$RELAY_CONFIG_JSON"
+          rooms=$(jq -ces 'if length == 1 then .[0] else error("Invalid configuration") end' \
+            <<< "$RELAY_CONFIG_JSON" 2>/dev/null)
+          unset RELAY_CONFIG_JSON
+          printf '%s\n' "$GITHUB_SHA" "$rooms" | nc -N -U /run/inf-relay-deploy.sock | \
+            grep -Fx "ready $GITHUB_SHA"

@@ -1,47 +1,96 @@
-# Relay в Kubernetes
+# Relay на одном сервере
 
-Активный [workflow](../../.github/workflows/relay.yml) проверяет манифесты, собирает
-образ и на две секунды запускает процесс в контейнере без сети. Обращений к
-Kubernetes API, публикации образа и доступа к ключам в этой проверке нет.
+Клиенты подключаются к `wss://relay.inf.codes/v1/state`. nginx на хосте завершает
+TLS и передаёт WebSocket в Docker Compose на `127.0.0.1:8787`. Обе стороны пары
+должны попасть в один процесс. При его замене клиенты подключаются заново.
 
-## Локальная проверка
+## Проверка и выпуск
 
-Запускайте из корня монорепозитория. Для валидации нужны Docker с BuildKit,
-kubectl и kubeconform.
+[Relay](../../.github/workflows/relay.yml) проверяет Rust, образ и запуск Compose
+на одноразовой машине GitHub с синтетическими ключами. Для PR и веток кроме
+`main` на этом работа заканчивается. При push с изменениями relay в `main` или
+ручном запуске на этой ветке за проверкой следует деплой.
+
+1. В организации для группы раннеров `relay-production` разрешите только
+   `inf-codes/inf` и только `inf-codes/inf/.github/workflows/relay.yml@refs/heads/main`.
+   Для публичного репозитория включите Allow public repositories в этой группе.
+2. В репозитории ограничьте окружение `relay-production` веткой `main`.
+   Сохраните конфигурацию relay в GitHub Secrets из закрытого каталога группы.
+   Файлы устройств и приглашения в CI и на сервер не передавайте.
+   ```sh
+   gh secret set RELAY_CONFIG_JSON --repo inf-codes/inf --env relay-production < .inf.codes.local/relay.json
+   ```
+3. Раннер передаёт SHA и конфигурацию через локальный сокет. У него нет
+   `sudo`, членства в группе `docker` и доступа к рабочему файлу конфигурации.
+   Служба [deploy.sh](host/deploy.sh) сама получает публичный `main`, проверяет
+   принадлежность коммита ветке и отсутствие более новых изменений relay.
+   Она собирает образ из архива этого SHA, меняет конфигурацию и запускает
+   Compose. При сбое запуска или проверки через nginx восстанавливает
+   предыдущие образ и конфигурацию.
+
+После смены секрета запустите Relay на `main` вручную. Файлы `host/`, nginx
+и Compose устанавливает администратор. При изменении `compose.yaml` установите
+проверенную версию на хост до деплоя. Код из рабочей папки раннера не запускается
+от имени root.
+
+## Первичная настройка хоста
+
+Нужны Docker Engine с BuildKit и Compose, nginx, Certbot, Git, curl, jq,
+netcat-openbsd и systemd. Сначала проверьте отдельный SSH-вход по ключу.
+Откройте только SSH и TCP 80/443. Укажите A-запись домена на адрес хоста.
+
+- Уберите стандартный сайт nginx из активной конфигурации. Установите
+  [relay-http.conf](nginx/relay-http.conf) в `/etc/nginx/conf.d/`, создайте
+  `/var/www/letsencrypt`, проверьте `nginx -t` и перезагрузите конфигурацию.
+  Выпустите сертификат через
+  `certbot certonly --webroot -w /var/www/letsencrypt -d relay.inf.codes`.
+  Затем установите [relay-https.conf](nginx/relay-https.conf) и повторите
+  проверку и reload. Включите `certbot.timer` и deploy-hook
+  `nginx -t && systemctl reload nginx`. Проверьте `certbot renew --dry-run --run-deploy-hooks`.
+- Создайте `/etc/inf-codes/relay` с правами 0700. По защищённому каналу
+  установите туда только `relay.json` с владельцем `root:10001` и правами 0440.
+- Выполните из корня проверенного коммита на сервере от имени администратора
+  для первого запуска. Dockerfile ограничивает контекст через
+  [список разрешённых файлов](Dockerfile.dockerignore). Обновляйте его
+  при изменении состава Cargo workspace.
 
 ```sh
-docker build -f deployment/relay/Dockerfile -t inf-codes-relay:verify .
-kubectl kustomize deployment/relay/k8s | kubeconform -strict -summary -kubernetes-version 1.34.0
+set -eu
+dest=/opt/inf-codes/relay
+sha=$(git rev-parse HEAD)
+install -d -m 0755 "$dest"
+install -m 0644 deployment/relay/compose.yaml "$dest/"
+git init --bare --initial-branch=main "$dest/source.git"
+git archive "$sha" | docker build -f deployment/relay/Dockerfile -t "inf-codes-relay:$sha" -
+printf 'RELAY_TAG=%s\n' "$sha" > "$dest/.env"
+docker compose --project-directory "$dest" up -d --wait
 ```
 
-Контекст Docker ограничен списком разрешённых исходных файлов в
-`Dockerfile.dockerignore`. Не передавайте конфигурацию сопряжения в сборку.
-Обновляйте список вместе с составом Cargo workspace.
+Установите официальный Linux x64 runner с проверкой SHA-256 в
+`/home/inf-runner/actions-runner` от имени отдельного пользователя `inf-runner`.
+Зарегистрируйте его с меткой `inf-relay` в указанной группе и установите
+сервис через `svc.sh install inf-runner`. До запуска положите
+[runner.conf](host/runner.conf) в каталог переопределений его службы.
 
-## Что потребуется для запуска
+```sh
+install -m 0755 deployment/relay/host/deploy.sh /usr/local/sbin/inf-relay-deploy
+install -m 0644 deployment/relay/host/inf-relay-deploy* /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now inf-relay-deploy.socket
+```
 
-- Подготовьте в целевом namespace Secret `inf-codes-relay` с единственным ключом
-  `relay.json` из конфигурации группы. Приложение читает его из
-  `/etc/inf-codes/relay.json` при старте. Ключи устройств и ссылки подключения
-  храните у владельца группы. После смены Secret потребуется перезапуск Pod.
-- Укажите опубликованный образ по digest вместо `ghcr.io/inf-codes/relay:template`.
-  Для закрытого реестра настройте доступ на стороне кластера.
-- Сервис `inf-codes-relay` доступен внутри кластера на порту 8787.
-  Перед ним нужен TLS-терминатор с WebSocket Upgrade и передачей заголовка
-  Authorization по пути `/v1/state`. Адрес WSS должен совпадать с адресом группы.
-- Обе стороны соединения должны попасть в один процесс. Relay хранит ожидающие
-  подключения в памяти, поэтому у Deployment одна реплика и стратегия Recreate.
-  При обновлении будет короткий разрыв. Клиенты переподключаются сами.
-  TCP-пробы проверяют доступность порта. Обмен данными проверяют тесты relay.
+## Проверки на сервере
 
-## Шаблон релиза
+```sh
+cd /opt/inf-codes/relay
+docker compose ps
+docker compose images
+journalctl -u 'inf-relay-deploy@*' -n 40
+curl -sS --http1.1 -o /dev/null -w '%{http_code}\n' https://relay.inf.codes/v1/state \
+  -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+  -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
+```
 
-[release.yml.example](release.yml.example) находится вне директории workflows.
-Для будущего включения создайте защищённое окружение `relay-production` с
-подтверждением выпуска, переменной `RELAY_NAMESPACE` и секретом
-`RELAY_KUBECONFIG` в формате YAML с доступом только к нужным ресурсам.
-После ревью скопируйте шаблон в `.github/workflows/relay-release.yml`.
-
-Релиз предусмотрен только вручную из main с явным флагом deploy. Он запускает
-тесты, публикует образ в GHCR и подставляет полученный digest перед проверкой и
-применением манифеста. В репозитории эти действия выключены.
+Ожидаются один контейнер `healthy`, тег коммита и ответ 401 без токена.
+Для проверки данных соедините две стороны отдельной тестовой пары, дождитесь
+`ready`, передайте двоичные кадры в обе стороны и проверьте переподключение.
