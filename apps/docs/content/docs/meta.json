@@ -1,4 +1,12 @@
 {
   "title": "inf.codes",
-  "pages": ["index", "chats", "agents", "mobile", "plugins", "settings"]
+  "pages": [
+    "index",
+    "chats",
+    "terminal",
+    "agents",
+    "mobile",
+    "plugins",
+    "settings"
+  ]
 }

@@ -3,6 +3,7 @@ import {
   navigateTo,
   type Plugin,
   type PluginContext,
+  PluginSlot,
   Slot,
   useRoute,
   useSettings,
@@ -253,10 +254,13 @@ function Workbench({ state }: PluginContext) {
                     : "relative flex min-h-0 min-w-0 flex-1 flex-col"
                 }
               >
-                <Slot name="editor.content" />
-                <div className="max-h-[42%] shrink-0 overflow-auto empty:hidden">
-                  <Slot name="extensions" />
+                <div className="workspace-editor flex min-h-0 min-w-0 flex-1 flex-col">
+                  <Slot name="editor.content" />
+                  <div className="max-h-[42%] shrink-0 overflow-auto empty:hidden">
+                    <Slot name="extensions" />
+                  </div>
                 </div>
+                <PluginSlot name="bottom" />
               </main>
               {page && <Slot name={`page.${page}`} />}
             </div>

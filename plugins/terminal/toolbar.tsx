@@ -1,0 +1,374 @@
+import { useTranslation } from "@inf.codes/i18n";
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@inf.codes/ui/components/dropdown-menu";
+import { Input } from "@inf.codes/ui/components/input";
+import {
+  MenuHighlights,
+  MenuOption,
+} from "@inf.codes/ui/components/menu-motion";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
+import {
+  Check,
+  ChevronDown,
+  Folder,
+  ListFilter,
+  Monitor,
+  PencilLine,
+  Plus,
+  Search,
+  SquareTerminal,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useRef, useState } from "react";
+import type { Project } from "../projects/model";
+import type { Session } from "./model";
+
+export type Machine = { node: string; online: boolean };
+
+export function Computer({
+  nodes,
+  current,
+  select,
+}: {
+  nodes: Machine[];
+  current: Machine;
+  select: (node: string) => void;
+}) {
+  const { t } = useTranslation("terminal");
+  const status = (item: Machine) => t(item.online ? "online" : "offline");
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            className="terminal-host"
+            variant="ghost"
+            size="sm"
+            aria-label={t("machine", {
+              node: current.node,
+              status: status(current),
+            })}
+          />
+        }
+      >
+        <span className="relative shrink-0">
+          <Monitor aria-hidden="true" />
+          <span className="terminal-dot" data-online={current.online} />
+        </span>
+        <span className="truncate">{current.node}</span>
+        <ChevronDown className="size-3" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" className="w-60">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>{t("server")}</DropdownMenuLabel>
+          {nodes.map((item) => (
+            <DropdownMenuItem
+              key={item.node}
+              onClick={() => select(item.node)}
+              className="min-h-9 gap-2"
+            >
+              <Monitor aria-hidden="true" />
+              <span className="truncate">{item.node}</span>
+              <span className="ml-auto text-xs text-muted-foreground">
+                {status(item)}
+              </span>
+              {item.node === current.node && <Check aria-hidden="true" />}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+export function Create({
+  disabled,
+  node,
+  folders,
+  open,
+}: {
+  disabled: boolean;
+  node: string;
+  folders: Project[];
+  open: (id?: string) => void;
+}) {
+  const { t } = useTranslation("terminal");
+  const label = t("newOn", { node });
+  return (
+    <div className="flex shrink-0 items-center">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="terminal-icon"
+        title={label}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => open()}
+      >
+        <Plus aria-hidden="true" />
+      </Button>
+      {!!folders.length && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled}
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="terminal-arrow"
+                title={t("inProject")}
+                aria-label={t("inProject")}
+              />
+            }
+          >
+            <ChevronDown className="size-3.5" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" className="w-64">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t("inProject")}</DropdownMenuLabel>
+              {folders.map((project) => (
+                <DropdownMenuItem
+                  key={project.id}
+                  onClick={() => open(project.id)}
+                  className="min-h-9 gap-2"
+                >
+                  <Folder />
+                  <span className="truncate">{project.name}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  );
+}
+
+type TabsProps = {
+  items: Session[];
+  active?: Session;
+  select: (id: string) => void;
+  rename: (tab: Session) => void;
+  close: (tab: Session) => void;
+};
+
+export function Tabs({ items, active, select, rename, close }: TabsProps) {
+  const { t } = useTranslation("terminal");
+  const [menu, setMenu] = useState(false);
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const resultsBox = useRef<HTMLDivElement>(null);
+  const [limit, setLimit] = useState(40);
+  const match = query.trim().toLocaleLowerCase();
+  const results = match
+    ? items.filter((tab) => tab.title.toLocaleLowerCase().includes(match))
+    : items;
+  // Keep the active tab in view even with hundreds of sessions on this server.
+  const index = active ? items.indexOf(active) : 0;
+  const start = Math.max(0, Math.min(index - 2, items.length - 5));
+  function choose(id: string) {
+    setMenu(false);
+    select(id);
+  }
+
+  function search(text: string) {
+    setQuery(text);
+    setLimit(40);
+    resultsBox.current?.scrollTo(0, 0);
+  }
+
+  return (
+    <div className="terminal-tabs">
+      <div className="terminal-strip">
+        {items.slice(start, start + 5).map((tab) => (
+          <div
+            className="terminal-tab"
+            key={tab.id}
+            data-selected={tab === active}
+          >
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-w-0 shrink gap-1.5 px-2 font-normal"
+              aria-pressed={tab === active}
+              title={tab.title}
+              onClick={() => select(tab.id)}
+              onDoubleClick={() => rename(tab)}
+            >
+              <SquareTerminal className="size-3.5" aria-hidden="true" />
+              <span className="truncate">{tab.title}</span>
+              {tab.exitCode !== null && (
+                <span className="text-[11px]">({tab.exitCode})</span>
+              )}
+            </Button>
+            {tab === active && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                className="size-5 rounded-md"
+                aria-label={t("closeNamed", { title: tab.title })}
+                onClick={() => close(tab)}
+              >
+                <X aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
+      <Popover
+        open={menu}
+        onOpenChange={(value) => {
+          setMenu(value);
+          if (value) search("");
+        }}
+      >
+        <PopoverTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="sm"
+              type="button"
+              className="terminal-switch"
+              aria-label={t("switch", { total: items.length })}
+              title={t("all")}
+            />
+          }
+        >
+          <span className="terminal-title truncate">
+            {active?.title ?? t("title")}
+          </span>
+          <ListFilter aria-hidden="true" className="terminal-list-icon" />
+          <span className="terminal-count">{items.length}</span>
+          <ChevronDown aria-hidden="true" className="terminal-title size-3" />
+        </PopoverTrigger>
+        <PopoverContent
+          side="top"
+          align="end"
+          initialFocus={items.length > 6 ? input : false}
+          finalFocus={() =>
+            !document.activeElement?.closest(".terminal-screen")
+          }
+          className="max-h-[min(24rem,var(--available-height))] w-[min(21rem,calc(100vw-1rem))] gap-1 overflow-hidden"
+        >
+          <PopoverTitle className="sr-only">{t("all")}</PopoverTitle>
+          {items.length > 6 && (
+            <div className="flex shrink-0 items-center gap-2 border-b px-2 pb-1">
+              <Search
+                className="size-4 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                ref={input}
+                placeholder={t("search")}
+                aria-label={t("search")}
+                value={query}
+                onChange={(e) => search(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.nativeEvent.isComposing &&
+                    results[0]
+                  )
+                    choose(results[0].id);
+                }}
+                className="rounded-none border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+              />
+            </div>
+          )}
+          <MenuHighlights
+            ref={resultsBox}
+            className="min-h-0 overflow-y-auto overscroll-contain"
+            onScroll={({ currentTarget: box }) => {
+              if (
+                limit < results.length &&
+                box.scrollHeight - box.scrollTop - box.clientHeight < 120
+              )
+                setLimit(limit + 40);
+            }}
+          >
+            {!results.length && (
+              <div className="p-3 text-xs text-muted-foreground">
+                {t("noResults")}
+              </div>
+            )}
+            {results.slice(0, limit).map((tab) => (
+              <div key={tab.id} className="flex items-center rounded-lg">
+                <MenuOption
+                  type="button"
+                  size="sm"
+                  className="h-10 min-w-0 flex-1 justify-start gap-2 text-[13px] font-normal md:h-8"
+                  onClick={() => choose(tab.id)}
+                >
+                  {tab === active ? (
+                    <Check />
+                  ) : (
+                    <SquareTerminal className="text-muted-foreground" />
+                  )}
+                  <span className="truncate">{tab.title}</span>
+                  {tab.exitCode !== null && (
+                    <span className="text-xs text-muted-foreground">
+                      ({tab.exitCode})
+                    </span>
+                  )}
+                </MenuOption>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-9 md:size-7"
+                  aria-label={t("renameNamed", { title: tab.title })}
+                  onClick={() => {
+                    setMenu(false);
+                    rename(tab);
+                  }}
+                >
+                  <PencilLine />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  className="size-9 md:size-7"
+                  aria-label={t("closeNamed", { title: tab.title })}
+                  onClick={() => {
+                    setMenu(false);
+                    close(tab);
+                  }}
+                >
+                  <Trash2 />
+                </Button>
+              </div>
+            ))}
+            {limit < results.length && (
+              <MenuOption
+                type="button"
+                className="w-full text-xs"
+                onClick={() => setLimit(limit + 40)}
+              >
+                {t("more")}
+              </MenuOption>
+            )}
+          </MenuHighlights>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}

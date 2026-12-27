@@ -57,6 +57,7 @@ pub(super) fn spawn(
 ) -> Result<Process> {
     let runtime = tokio::runtime::Handle::try_current()?;
     let pair = native_pty_system().openpty(size)?;
+    output.resize(size);
     let shell = Shell(pair.slave.spawn_command(cmd)?);
     drop(pair.slave);
     let (input, rx) = mpsc::channel(16);
@@ -157,7 +158,10 @@ fn pump(
             tokio::select! {
                 input = rx.recv(), if pending.is_empty() => match input {
                     None => break,
-                    Some(Input::Resize(size)) => stream.get_ref().master.lock().expect("terminal master").resize(size)?,
+                    Some(Input::Resize(size)) => {
+                        stream.get_ref().master.lock().expect("terminal master").resize(size)?;
+                        output.resize(size);
+                    }
                     Some(Input::Data(bytes)) => pending = bytes,
                 },
                 writable = stream.writable(), if !pending.is_empty() => {
@@ -238,6 +242,7 @@ fn pump(
     let mut writer = master.take_writer()?;
     let (done, mut eof) = oneshot::channel();
     let (ready, started) = oneshot::channel();
+    let geometry = output.clone();
     std::thread::Builder::new()
         .name("terminal-output".into())
         .spawn(move || {
@@ -266,6 +271,7 @@ fn pump(
                             master.resize(size)?;
                             Ok::<_, anyhow::Error>(master)
                         }).await??;
+                        geometry.resize(size);
                     }
                     Some(Input::Data(data)) => {
                         writer = tokio::task::spawn_blocking(move || {

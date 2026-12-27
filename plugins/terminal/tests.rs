@@ -224,6 +224,11 @@ async fn project_and_resize_are_independent_of_chats() {
     .unwrap();
     let text = until(&node, "desktop", id, "37 105").await;
     assert!(text.contains(path.canonicalize().unwrap().to_str().unwrap()));
+    let tail = host
+        .dispatch(action("read", json!({"id":id,"cursor":text.len()})))
+        .unwrap();
+    assert_eq!(tail["cols"], 105);
+    assert_eq!(tail["rows"], 37);
     assert!(!json!(host.snapshot()).to_string().contains("37 105"));
     host.dispatch(action("close", json!({"id":id}))).unwrap();
 }

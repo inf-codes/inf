@@ -1,3 +1,5 @@
+@import "../terminal/style.css";
+
 :root:not([data-theme]),
 :root[data-theme="dark"],
 [data-theme-preview="dark"] {

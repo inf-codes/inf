@@ -1,0 +1,232 @@
+@import "@xterm/xterm/css/xterm.css";
+
+.terminal-panel {
+  container: terminal / inline-size;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  position: relative;
+  min-width: 0;
+  color: var(--muted-foreground);
+  background: var(--background);
+  border-top: 1px solid var(--border);
+}
+.terminal-panel[data-open="true"] {
+  max-height: min(72%, max(140px, 100% - 132px));
+  min-height: min(140px, 70%);
+}
+.workspace-editor:has(~ .terminal-panel[data-maximized="true"]) {
+  display: none;
+}
+.terminal-panel[data-maximized="true"] {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  max-height: none;
+  border-top: 0;
+}
+.terminal-grip {
+  position: absolute;
+  top: -4px;
+  inset-inline: 0;
+  height: 7px;
+  width: 100%;
+  opacity: 0;
+  cursor: row-resize;
+  touch-action: none;
+}
+.terminal-panel:has(> .terminal-grip:is(:focus-visible, :hover, :active)) {
+  border-color: var(--muted-foreground);
+}
+.terminal-toolbar,
+.terminal-tabs,
+.terminal-strip,
+.terminal-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 2px;
+}
+.terminal-toolbar {
+  background: var(--sidebar);
+  padding: 3px 8px;
+  flex: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.terminal-panel[data-open="true"] .terminal-toolbar {
+  padding-block: 5px;
+  border-bottom: 1px solid var(--border);
+}
+.terminal-toolbar button {
+  font-size: 12px;
+  font-weight: 450;
+}
+.terminal-toolbar button svg {
+  stroke-width: 1.65;
+}
+.terminal-launch {
+  justify-content: flex-start;
+  gap: 7px;
+  margin-right: auto;
+  padding-inline: 6px;
+}
+.terminal-host {
+  max-width: 30%;
+  gap: 6px;
+  padding-inline: 6px;
+}
+.terminal-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--sidebar);
+  background: var(--sidebar);
+  border: 1px solid currentColor;
+}
+.terminal-dot[data-online="true"] {
+  background: var(--foreground);
+  border-color: var(--foreground);
+}
+.terminal-tabs {
+  flex: 1;
+  gap: 6px;
+  margin-inline: 4px;
+}
+.terminal-strip {
+  flex: 1;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+}
+.terminal-tab {
+  gap: 0;
+  max-width: 11rem;
+  border-radius: 7px;
+}
+.terminal-tab[data-selected="true"] {
+  background: var(--muted);
+  color: var(--foreground);
+  padding-right: 4px;
+}
+.terminal-count {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.terminal-title {
+  display: none;
+}
+.terminal-arrow {
+  width: 20px;
+}
+.terminal-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 9px 5px 4px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  color: var(--foreground);
+  text-rendering: auto;
+  cursor: text;
+}
+.terminal-screen .xterm {
+  min-width: max-content;
+  min-height: 100%;
+  font-variant-ligatures: none;
+}
+.terminal-screen .xterm .xterm-viewport {
+  background-color: var(--background);
+  overscroll-behavior: contain;
+}
+.terminal-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.terminal-keys {
+  display: none;
+}
+@container terminal (width < 660px) {
+  .terminal-strip,
+  .terminal-list-icon {
+    display: none;
+  }
+  .terminal-title {
+    display: inline;
+  }
+  .terminal-switch {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    padding-inline: 6px;
+    gap: 5px;
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .terminal-tab,
+  .terminal-tabs {
+    margin: 0;
+  }
+  .terminal-switch .terminal-count {
+    margin-left: auto;
+    background: var(--background);
+  }
+  .terminal-screen {
+    margin: 8px 4px 4px 10px;
+  }
+  .terminal-host {
+    max-width: 27%;
+  }
+  .terminal-toolbar {
+    padding-inline: 4px;
+  }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  .terminal-toolbar button {
+    min-height: 36px;
+  }
+  .terminal-toolbar .terminal-icon {
+    width: 36px;
+  }
+  .terminal-toolbar .terminal-arrow {
+    width: 26px;
+  }
+  .terminal-keys {
+    display: flex;
+    flex: none;
+    align-items: center;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
+    border-top: 1px solid var(--border);
+    padding: 3px 5px;
+    gap: 2px;
+  }
+  .terminal-keys button {
+    height: 34px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .terminal-panel[data-open="true"] .terminal-toolbar {
+    animation: terminal-reveal 150ms ease-out;
+  }
+  @keyframes terminal-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+}
