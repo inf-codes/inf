@@ -201,6 +201,10 @@ body {
     padding: 0 4px;
     border-bottom: 1px solid var(--border);
   }
+  /* Keep the native traffic lights centered in 44px above the divider. */
+  [data-mac-window] .workspace-titlebar {
+    height: 45px;
+  }
   .workspace-body {
     flex-direction: column-reverse;
     padding: 0;
