@@ -107,6 +107,23 @@ export function Composer({
   const computer = useComputers();
 
   const wrapper = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const composer = wrapper.current;
+    const pane = composer?.parentElement;
+    if (!composer || !pane || onTarget) return;
+
+    const observer = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
+      pane.style.setProperty("--composer-height", `${height}px`);
+    });
+    observer.observe(composer, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      pane.style.removeProperty("--composer-height");
+    };
+  }, [onTarget]);
+
   const input = useRef<HTMLInputElement>(null);
   const attachments = useAttachments(wrapper, nodeId, draft, update, recording);
   const pending = useRef(0);
@@ -239,9 +256,9 @@ export function Composer({
       ref={wrapper}
       data-chat-composer=""
       data-new-chat={onTarget ? "" : undefined}
-      className="shrink-0 px-3 pb-3 pt-2 text-(length:--text-ui) sm:px-5 sm:pb-5"
+      className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-3 pb-3 pt-2 text-(length:--text-ui) sm:px-5 sm:pb-5"
     >
-      <div className="ui-reveal @container/editor mx-auto max-w-3xl">
+      <div className="ui-reveal @container/editor mx-auto max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2">
         {(unknown || status === "failed" || status === "uploadFailed") && (
           <div
             role="alert"
@@ -297,7 +314,7 @@ export function Composer({
           labels={{ send: t(sending ? "sending" : "send") }}
           submitDisabled={!allowed}
           loading={mode === "busy"}
-          className="border-input bg-card shadow-sm focus-within:border-foreground/45 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
+          className="pointer-events-auto border-input bg-card shadow-sm supports-backdrop-filter:bg-card/70 supports-backdrop-filter:backdrop-blur-lg focus-within:border-foreground/45 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
           commands={sending || unknown ? undefined : availableCommands}
           actions={[
             {
@@ -423,7 +440,7 @@ export function Composer({
         {length > 3600 && (
           <span
             role="status"
-            className={`mt-1 block text-right text-xs tabular-nums ${length > 4096 ? "text-destructive" : "text-muted-foreground"}`}
+            className={`mt-1 ml-auto block w-fit rounded-full bg-card px-2 text-xs tabular-nums ${length > 4096 ? "text-destructive" : "text-muted-foreground"}`}
           >
             {length} / 4096
           </span>

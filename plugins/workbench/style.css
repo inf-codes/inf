@@ -98,6 +98,18 @@ body {
 .workspace-editor {
   container: editor-pane / size;
 }
+/* Extend only the scrollport under the input. The rail and jump button
+   stay above it. Open widget panels keep their own space in the column. */
+.chat-history:has(+ :empty + [data-chat-composer]) {
+  --message-overlap: var(--composer-height, 0px);
+  margin-bottom: calc(-1 * var(--message-overlap));
+  padding-bottom: var(--message-overlap);
+}
+.chat-history .chat-viewport {
+  height: calc(100% + var(--message-overlap, 0px));
+  padding-bottom: calc(1.5rem + var(--message-overlap, 0px));
+  scroll-padding-bottom: var(--message-overlap, 0px);
+}
 @container editor-pane (height >= 32rem) and (width >= 30rem) {
   /* Center the empty state only when the logo and editor both fit. */
   .empty-chat:has(~ [data-new-chat]) {

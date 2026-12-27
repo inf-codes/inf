@@ -37,6 +37,14 @@ export type MessageScrollerMessages = typeof messageScrollerMessages;
 const PREVIEW_TITLE_LENGTH = 56;
 const PREVIEW_DESCRIPTION_LENGTH = 88;
 
+// Keep rail navigation centered above controls that overlay the scrollport.
+function visibleHeight(viewport: HTMLElement) {
+  const inset = Number.parseFloat(
+    getComputedStyle(viewport).scrollPaddingBottom,
+  );
+  return viewport.clientHeight - (inset || 0);
+}
+
 function truncateMessageText(text: string, limit: number) {
   if (text.length <= limit) return text;
   const excerpt = text.slice(0, limit);
@@ -227,7 +235,7 @@ export function MessageScroller({
       return;
     }
 
-    const viewportCenter = viewportRect.top + viewportRect.height / 2;
+    const viewportCenter = viewportRect.top + visibleHeight(viewport) / 2;
     let nearestId = targets[0]?.[0] ?? "";
     let nearestDistance = Number.POSITIVE_INFINITY;
 
@@ -483,7 +491,7 @@ export function MessageScroller({
         viewport.scrollTop +
         targetRect.top -
         viewportRect.top -
-        (viewport.clientHeight - targetRect.height) / 2;
+        (visibleHeight(viewport) - targetRect.height) / 2;
       const behavior = reduce || !smooth ? "auto" : "smooth";
 
       if (typeof viewport.scrollTo === "function") {
@@ -551,7 +559,11 @@ export function MessageScroller({
   return (
     <div
       data-slot="message-scroller"
-      className={cn("relative min-h-0", className)}
+      className={cn(
+        "relative min-h-0",
+        navigation === "rail" && "overflow-clip",
+        className,
+      )}
       {...props}
     >
       {navigation === "rail" ? (
@@ -563,7 +575,7 @@ export function MessageScroller({
           previewSide="before"
           highlightActive
           itemSize={14}
-          className="h-full min-h-0 overflow-hidden"
+          className="h-full min-h-0"
           previewContainerClassName="right-8 left-3"
           previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
           railClassName={cn(
@@ -593,7 +605,7 @@ export function MessageScroller({
                 ? { opacity: 0, transition: JUMP_OUT }
                 : { opacity: 0, y: 8, scale: 0.95, transition: JUMP_OUT }
             }
-            className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+            className="pointer-events-none absolute inset-x-0 bottom-[calc(0.75rem+var(--message-overlap,0px))] flex justify-center"
           >
             <Tooltip content={t("jumpToLatest")} side="top">
               <button

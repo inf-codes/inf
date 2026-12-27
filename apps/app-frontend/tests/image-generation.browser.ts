@@ -386,6 +386,34 @@ test("one image survives generation, download retry, preview and the handoff to 
     await preview.waitFor();
     expect(await original.getAttribute("href")).toBe(src);
     expect(await page.locator("body").getAttribute("data-reads")).toBe("2");
+
+    // Scroll a saved image behind the composer, then grow the draft at the end.
+    await page.setViewportSize({ width: 951, height: 480 });
+    const form = page.locator("[data-chat-composer] form");
+    const viewport = page.locator("section:has(> [role=log])");
+    expect(
+      await form.evaluate((el) => getComputedStyle(el).backdropFilter),
+    ).toContain("blur(");
+    await viewport.hover();
+    await page.mouse.wheel(0, -300);
+    const jump = page.getByRole("button", { name: "К последнему сообщению" });
+    await jump.waitFor();
+    const inputBox = await form.boundingBox();
+    const jumpBox = await jump.boundingBox();
+    if (!inputBox || !jumpBox) throw Error("Missing chat controls");
+    expect(jumpBox.y + jumpBox.height).toBeLessThan(inputBox.y);
+    expect(
+      await viewport.evaluate((el) => el.getBoundingClientRect().bottom),
+    ).toBeGreaterThanOrEqual(inputBox.y + inputBox.height);
+    await jump.click();
+    await form.locator("textarea").fill("Один\nДва\nТри");
+    await page.waitForFunction((start) => {
+      const field = document.querySelector("[data-chat-composer] form");
+      const last = document.querySelector("[role=log]");
+      if (!field || !last) return false;
+      const top = field.getBoundingClientRect().top;
+      return top < start && last.getBoundingClientRect().bottom <= top;
+    }, inputBox.y);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
