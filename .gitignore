@@ -1,0 +1,85 @@
+# Bun and Turborepo
+node_modules/
+.turbo/
+
+# Vite and TypeScript
+dist/
+.vite/
+.vite-temp/
+*.tsbuildinfo
+
+# Next.js and Fumadocs
+.next/
+.source/
+next-env.d.ts
+/apps/docs/out/
+.vercel/
+
+# Cargo and Tauri. Keep Cargo.lock and native project sources.
+/target/
+**/src-tauri/target/
+**/src-tauri/gen/schemas/
+
+# Android Studio, Gradle and Xcode
+.gradle/
+.kotlin/
+.cxx/
+.externalNativeBuild/
+*.iml
+**/gen/android/**/build/
+**/gen/android/local.properties
+**/gen/android/**/key.properties
+**/gen/android/**/keystore.properties
+**/gen/android/.tauri/
+**/gen/android/tauri.settings.gradle
+**/gen/android/app/tauri.properties
+**/gen/android/app/tauri.build.gradle.kts
+**/gen/android/app/proguard-tauri.pro
+**/gen/android/app/src/main/**/generated/
+**/gen/android/app/src/main/jniLibs/**/*.so
+**/gen/android/app/src/main/assets/tauri.conf.json
+**/gen/apple/build/
+**/gen/apple/Externals/
+**/gen/apple/Pods/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+
+# Test output and logs
+coverage/
+*.log
+*.log.*
+
+# Local environment. Keep shareable examples and templates.
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.template
+!.env.*.template
+pairing.local.txt
+
+# Private signing keys and provisioning profiles
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+*.provisionprofile
+
+# Local editor and OS files
+.idea/
+**/.vscode/*
+!**/.vscode/extensions.json
+!**/.vscode/tasks.json
+!**/.vscode/launch.json
+*.swp
+*.swo
+*~
+.DS_Store
+._*
+Thumbs.db
+Desktop.ini

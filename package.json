@@ -1,0 +1,32 @@
+{
+  "name": "s5.ai",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "workspaces": {
+    "packages": [
+      "apps/*",
+      "packages/*"
+    ],
+    "catalog": {
+      "@tauri-apps/cli": "2.13.1",
+      "@types/bun": "1.5.0",
+      "@types/node": "26.6.12",
+      "@types/react": "19.3.4",
+      "@types/react-dom": "19.3.0",
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "tailwindcss": "4.3.5",
+      "typescript": "7.1.2"
+    }
+  },
+  "scripts": {
+    "typecheck": "turbo run typecheck",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "check": "biome check . && turbo run typecheck"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "turbo": "2.11.17"
+  }
+}
