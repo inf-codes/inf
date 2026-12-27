@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "externalBin": [
+      "../../../plugins/providers/bridge/dist/inf-codes-provider"
+    ],
+    "resources": {
+      "../../../plugins/providers/bridge/LICENSE.bb": "licenses/bb.txt"
+    }
+  }
+}

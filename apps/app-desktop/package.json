@@ -4,7 +4,7 @@
   "scripts": {
     "dev": "tauri dev",
     "start": "cargo run --locked --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol",
-    "build": "tauri build",
+    "build": "tauri build --config src-tauri/tauri.providers.conf.json",
     "icon:macos": "bun icon-macos.ts",
     "tauri": "tauri"
   },

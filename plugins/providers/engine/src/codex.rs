@@ -66,6 +66,7 @@ fn model(row: &Value) -> Option<Model> {
         efforts,
         default: row["isDefault"] == true,
         service_tiers,
+        session_options: Vec::new(),
     })
 }
 
@@ -185,6 +186,13 @@ async fn item(
     };
     let id = text(item, "id").unwrap_or_default();
     let completed = method == "item/completed";
+    if kind != "agentMessage" && kind != "reasoning" {
+        crate::activity::publish(
+            client,
+            &json!({"kind":if completed{"item.close"}else{"item.open"},"item":item}),
+        )
+        .await?;
+    }
     match kind {
         "agentMessage" => {
             if completed
@@ -217,7 +225,7 @@ async fn item(
             client
                 .emit(Event::Tool {
                     id: id.into(),
-                    name: name.chars().take(240).collect(),
+                    name: name.into(),
                     status: status.into(),
                 })
                 .await?;
@@ -274,10 +282,27 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
             "item/started" | "item/completed" => {
                 item(client, method, &p["item"], &mut streamed).await?
             }
+            "item/commandExecution/outputDelta" | "item/fileChange/outputDelta" => {
+                crate::activity::publish(client,&json!({"kind":"item.outputDelta","text":p["delta"],"key":{"providerItemId":p["itemId"]}})).await?;
+            }
+            "turn/plan/updated" => {
+                crate::activity::publish(
+                    client,
+                    &json!({"kind":"item.close","item":{"type":"planSteps","steps":p["plan"]}}),
+                )
+                .await?;
+            }
+            "turn/diff/updated" => {
+                crate::activity::publish(client, &json!({"kind":"turn.diff","diff":p["diff"]}))
+                    .await?;
+            }
             "thread/tokenUsage/updated" => {
                 if let Some(tokens) = usage(&p["tokenUsage"]["last"], "inputTokens", "outputTokens")
                 {
                     client.emit(tokens).await?;
+                }
+                if p["tokenUsage"]["modelContextWindow"].is_u64() {
+                    crate::activity::publish(client,&json!({"kind":"contextWindow","used":p["tokenUsage"]["last"]["totalTokens"],"size":p["tokenUsage"]["modelContextWindow"]})).await?;
                 }
             }
             "turn/completed" if p["turn"]["id"] == active => {

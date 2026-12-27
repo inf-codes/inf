@@ -1,6 +1,6 @@
 use crate::{
-    Control, Event, Kind, Model, Pending, ProviderConfig, Run, Turn, acp, catalog::valid_option,
-    claude, codex,
+    Control, Event, Kind, Model, Pending, ProviderConfig, Run, Turn, acp, bridge,
+    catalog::valid_option, claude, codex,
 };
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -37,6 +37,11 @@ fn internal_key(key: &OsStr) -> bool {
         )
 }
 
+pub(crate) struct Launch {
+    pub entry: ProviderConfig,
+    pub worker: Option<Command>,
+}
+
 pub(crate) struct Client {
     child: Child,
     stdin: ChildStdin,
@@ -44,14 +49,16 @@ pub(crate) struct Client {
     pub cwd: String,
     pub interrupt: Option<Value>,
     tx: mpsc::Sender<Event>,
-    control: Control,
+    pub control: Control,
     listing: bool,
     next: u64,
+    line: Vec<u8>,
 }
 
 impl Client {
     fn open(
         entry: &ProviderConfig,
+        worker: Option<Command>,
         cwd: &Path,
         turn: Option<&Turn>,
         tx: mpsc::Sender<Event>,
@@ -61,9 +68,21 @@ impl Client {
             .to_str()
             .context("invalid provider workspace")?
             .to_owned();
-        let mut cmd = Command::new(&entry.command);
-        cmd.args(&entry.args)
-            .current_dir(&cwd)
+        let is_bridge = worker.is_some();
+        let mut cmd = worker.unwrap_or_else(|| Command::new(&entry.command));
+        if is_bridge {
+            let directory = entry
+                .command
+                .parent()
+                .context("missing provider directory")?;
+            let path = env::var_os("PATH").unwrap_or_default();
+            let paths = std::iter::once(directory.to_path_buf())
+                .chain(env::split_paths(&path).filter(|p| p.is_absolute() && p != directory));
+            cmd.env("PATH", env::join_paths(paths)?);
+        } else {
+            cmd.args(&entry.args);
+        }
+        cmd.current_dir(&cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -79,16 +98,19 @@ impl Client {
         }
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000);
-        match entry.kind {
-            Kind::Codex => {
-                cmd.arg("app-server");
+        if !is_bridge {
+            match entry.kind {
+                Kind::Codex => {
+                    cmd.arg("app-server");
+                }
+                Kind::Claude => claude::configure(&mut cmd, turn),
+                Kind::Acp if entry.id == "acp-opencode" => {
+                    cmd.env("OPENCODE_CLIENT", "acp")
+                        .env("OPENCODE_ENABLE_QUESTION_TOOL", "false");
+                }
+                Kind::Acp => {}
+                Kind::Pi => bail!("Pi bridge unavailable"),
             }
-            Kind::Claude => claude::configure(&mut cmd, turn),
-            Kind::Acp if entry.id == "acp-opencode" => {
-                cmd.env("OPENCODE_CLIENT", "acp")
-                    .env("OPENCODE_ENABLE_QUESTION_TOOL", "false");
-            }
-            Kind::Acp => {}
         }
         let mut child = cmd.spawn().context("provider launch failed")?;
         let stdin = child.stdin.take().context("missing provider stdin")?;
@@ -103,6 +125,7 @@ impl Client {
             listing: turn.is_none(),
             interrupt: None,
             next: 0,
+            line: Vec::new(),
         })
     }
 
@@ -113,6 +136,14 @@ impl Client {
 
     pub async fn emit(&self, event: Event) -> Result<()> {
         if !self.listing {
+            let event = match event {
+                Event::Tool { id, name, status } => Event::Tool {
+                    id: crate::activity::redact(&id, 128),
+                    name: crate::activity::redact(&name, 240),
+                    status: crate::activity::redact(&status, 48),
+                },
+                other => other,
+            };
             self.tx
                 .send(event)
                 .await
@@ -122,7 +153,6 @@ impl Client {
     }
 
     pub async fn permission(&mut self, tool: &str, description: &str) -> Result<bool> {
-        static ID: AtomicU64 = AtomicU64::new(1);
         // Model discovery is deliberately noninteractive and cannot grant tools.
         // Never allow an operation whose complete description would be truncated.
         if self.listing
@@ -133,6 +163,34 @@ impl Client {
         {
             return Ok(false);
         }
+        let answer = self
+            .interaction(None, |id| Event::Permission {
+                id,
+                tool: tool.into(),
+                description: description.into(),
+            })
+            .await?;
+        Ok(answer == true)
+    }
+
+    pub async fn question(&mut self, questions: Value) -> Result<Value> {
+        ensure!(
+            !self.listing && !*self.control.cancel.borrow(),
+            "unexpected question"
+        );
+        self.interaction(Some(questions.clone()), |id| Event::Question {
+            id,
+            questions,
+        })
+        .await
+    }
+
+    async fn interaction(
+        &mut self,
+        questions: Option<Value>,
+        event: impl FnOnce(String) -> Event,
+    ) -> Result<Value> {
+        static ID: AtomicU64 = AtomicU64::new(1);
         let id = ID.fetch_add(1, Ordering::Relaxed).to_string();
         let (reply, rx) = oneshot::channel();
         {
@@ -140,19 +198,15 @@ impl Client {
             ensure!(slot.is_none(), "concurrent approval");
             *slot = Some(Pending {
                 id: id.clone(),
+                questions,
                 reply,
             });
         }
-        self.emit(Event::Permission {
-            id: id.clone(),
-            tool: tool.into(),
-            description: description.into(),
-        })
-        .await?;
+        self.emit(event(id.clone())).await?;
         let allow = tokio::select! {
             _ = self.child.wait() => Err(anyhow::anyhow!("provider disconnected")),
             answer = timeout(Duration::from_secs(300), rx) => {
-                Ok(answer.is_ok_and(|r| r.unwrap_or(false)))
+                Ok(answer.ok().and_then(Result::ok).unwrap_or(Value::Null))
             }
         };
         self.control
@@ -177,15 +231,21 @@ impl Client {
     }
 
     pub async fn read(&mut self) -> Result<Value> {
-        let mut bytes = Vec::new();
-        let mut bounded = (&mut self.stdout).take(MAX_LINE + 1);
-        let count = timeout(IDLE, bounded.read_until(b'\n', &mut bytes))
+        // A live steer can interrupt this read halfway through a JSON line.
+        // Keep the prefix on the client until the next complete frame.
+        let mut bounded = (&mut self.stdout).take(MAX_LINE + 1 - self.line.len() as u64);
+        let count = timeout(IDLE, bounded.read_until(b'\n', &mut self.line))
             .await
             .context("provider idle timeout")?
             .context("provider output failed")?;
         ensure!(count > 0, "provider disconnected");
-        ensure!(count as u64 <= MAX_LINE, "provider output too large");
-        let value: Value = serde_json::from_slice(&bytes).context("invalid provider response")?;
+        ensure!(
+            self.line.len() as u64 <= MAX_LINE,
+            "provider output too large"
+        );
+        let value: Value =
+            serde_json::from_slice(&self.line).context("invalid provider response")?;
+        self.line.clear();
         ensure!(value.is_object(), "invalid provider response");
         Ok(value)
     }
@@ -228,19 +288,42 @@ fn control() -> (Control, watch::Receiver<bool>) {
         Control {
             cancel,
             pending: Default::default(),
+            steer: Default::default(),
         },
         rx,
     )
 }
 
-pub(crate) async fn models(entry: ProviderConfig, cwd: PathBuf) -> Result<Vec<Model>> {
+pub(crate) async fn query(launch: Launch, cwd: &Path, query: bridge::Query<'_>) -> Result<Value> {
+    let Launch { entry, worker } = launch;
+    if worker.is_none() {
+        return match query {
+            bridge::Query::Commands => Ok(json!([])),
+            bridge::Query::Fork { .. } => bail!("fork unsupported"),
+            _ => Ok(json!({"supported":false})),
+        };
+    }
     let (tx, _) = mpsc::channel(1);
-    let mut client = Client::open(&entry, &cwd, None, tx, control().0)?;
+    let mut client = Client::open(&entry, worker, cwd, None, tx, control().0)?;
+    let result = setup(bridge::query(&mut client, &entry, query)).await;
+    client.stop(false).await;
+    result
+}
+
+pub(crate) async fn models(launch: Launch, cwd: PathBuf) -> Result<Vec<Model>> {
+    let Launch { entry, worker } = launch;
+    let is_bridge = worker.is_some();
+    let (tx, _) = mpsc::channel(1);
+    let mut client = Client::open(&entry, worker, &cwd, None, tx, control().0)?;
     let result = timeout(STARTUP, async {
+        if is_bridge {
+            return bridge::models(&mut client, &entry).await;
+        }
         match entry.kind {
             Kind::Codex => codex::models(&mut client).await,
             Kind::Claude => claude::models(&mut client).await,
             Kind::Acp => acp::models(&mut client).await,
+            Kind::Pi => bail!("Pi bridge unavailable"),
         }
     })
     .await;
@@ -254,21 +337,32 @@ pub(crate) async fn models(entry: ProviderConfig, cwd: PathBuf) -> Result<Vec<Mo
     Ok(list)
 }
 
-pub(crate) fn start(entry: ProviderConfig, cwd: PathBuf, turn: Turn) -> Result<Run> {
+pub(crate) fn start(launch: Launch, cwd: PathBuf, turn: Turn) -> Result<Run> {
+    let Launch { entry, worker } = launch;
+    let is_bridge = worker.is_some();
     let handle = tokio::runtime::Handle::try_current().context("missing provider runtime")?;
     let (control, mut cancelled) = control();
     let (tx, events) = mpsc::channel(64);
-    let mut client = Client::open(&entry, &cwd, Some(&turn), tx.clone(), control.clone())?;
+    let mut client = Client::open(
+        &entry,
+        worker,
+        &cwd,
+        Some(&turn),
+        tx.clone(),
+        control.clone(),
+    )?;
     handle.spawn(async move {
         let result = tokio::select! {
             biased;
             _=cancelled.changed()=>Event::Cancelled,
             _=tx.closed()=>Event::Cancelled,
             result=async{
+                if is_bridge {return bridge::run(&mut client,&entry,&turn).await;}
                 match entry.kind {
                     Kind::Codex=>codex::run(&mut client,&turn).await,
                     Kind::Claude=>claude::run(&mut client,&turn).await,
                     Kind::Acp=>acp::run(&mut client,&turn).await,
+                    Kind::Pi=>bail!("Pi bridge unavailable"),
                 }
             }=>match result {
                 Ok(())=>Event::Done,
@@ -281,6 +375,7 @@ pub(crate) fn start(entry: ProviderConfig, cwd: PathBuf, turn: Turn) -> Result<R
             .lock()
             .expect("pending approval")
             .take();
+        client.control.steer.lock().expect("steer").take();
         client.stop(!matches!(result, Event::Done)).await;
         let _ = tx.send(result).await;
     });

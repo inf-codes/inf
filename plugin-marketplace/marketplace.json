@@ -2,6 +2,28 @@
   "name": "inf.codes",
   "plugins": [
     {
+      "id": "voice",
+      "source": "builtin:voice",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "chats.voice",
+      "methods": ["transcribe"],
+      "calls": [],
+      "title": "Голосовой ввод",
+      "description": "Диктуйте сообщения в чате. Выберите Codex для расшифровки в общих настройках.",
+      "category": "Чаты",
+      "tags": ["голос", "микрофон", "диктовка"],
+      "locales": {
+        "en": {
+          "title": "Voice input",
+          "description": "Dictate chat drafts. Choose Codex for transcription in General settings.",
+          "category": "Chats",
+          "tags": ["voice", "microphone", "dictation"]
+        }
+      }
+    },
+    {
       "id": "providers",
       "source": "builtin:providers",
       "version": "1.0.0",
@@ -15,17 +37,25 @@
         "disable",
         "send",
         "cancel",
-        "respond"
+        "respond",
+        "answer",
+        "details",
+        "steer",
+        "retry",
+        "fork",
+        "commands",
+        "usage",
+        "health"
       ],
       "calls": [],
       "title": "Провайдеры",
-      "description": "Выбирайте модели Codex, Claude Code и ACP на подключённых компьютерах и управляйте их работой в чате.",
+      "description": "Выбирайте модели Codex, Claude Code, Pi и ACP на подключённых компьютерах и управляйте их работой в чате.",
       "category": "Модели",
       "tags": ["модели", "агенты", "codex", "claude", "acp"],
       "locales": {
         "en": {
           "title": "Providers",
-          "description": "Choose Codex, Claude Code and ACP models on connected computers and manage runs in chat.",
+          "description": "Choose Codex, Claude Code, Pi and ACP models on connected computers and manage runs in chat.",
           "category": "Models",
           "tags": ["models", "agents", "codex", "claude", "acp"]
         }

@@ -65,6 +65,7 @@ export async function handleRequest(
     typeof method !== "string" ||
     !slug.test(method) ||
     plugin === "plugins" ||
+    plugin === "voice" ||
     (plugin === "providers" && method !== "list") ||
     (plugin === "node" && method === "view")
   )

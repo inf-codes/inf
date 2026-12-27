@@ -1,0 +1,146 @@
+use super::{cli, read, receive, reply, write};
+use serde_json::{Value, json};
+
+fn delta(value: Value) {
+    write(
+        json!({"jsonrpc":"2.0","method":"thread/delta","params":{"threadId":"local","deltas":[value]}}),
+    );
+}
+
+fn interrupted() {
+    let stop = receive("thread/stop");
+    assert_eq!(stop["params"]["threadId"], "local");
+    assert_eq!(stop["params"]["providerThreadId"], "saved");
+    assert_eq!(stop["params"]["activeTurnId"], "active");
+    assert_eq!(stop["params"]["intent"], "interrupt");
+    cli::interrupted();
+}
+
+fn approval(id: u64, session: &str, decisions: Value) {
+    write(
+        json!({"jsonrpc":"2.0","id":id,"method":"interaction/request","params":{
+            "threadId":"local","providerThreadId":session,"turnId":"active",
+            "payload":{"kind":"approval","subject":{"kind":"command","command":"example","cwd":null},
+            "availableDecisions":decisions}
+        }}),
+    );
+}
+
+pub(super) fn mock(mode: &str) {
+    let init = receive("initialize");
+    assert_eq!(init["params"]["protocolVersion"], 2);
+    assert_eq!(init["params"]["grammarVersions"], json!([3, 3]));
+    reply(
+        &init,
+        json!({"protocolVersion":2,"capabilities":{"grammarVersions":[3,3],"fork":"tip","steerMode":"inject"}}),
+    );
+    if mode == "models" {
+        let request = receive("model/list");
+        approval(1, "saved", json!(["allow_once", "deny"]));
+        assert_eq!(read()["result"]["decision"], "deny");
+        reply(
+            &request,
+            json!({"models":[{
+                "id":"test","model":"test","displayName":"Test","isDefault":true,
+                "supportedReasoningEfforts":[{"reasoningEffort":"high"}],"supportedServiceTiers":[{"id":"fast"}],
+                "sessionOptions":[{"id":"thinking","label":"Thinking","value":true},{"id":"permissionMode","value":"full"}]
+            }]}),
+        );
+        return;
+    }
+    let open = receive(if mode == "resume" {
+        "thread/resume"
+    } else {
+        "thread/start"
+    });
+    if mode == "resume" {
+        assert_eq!(open["params"]["providerThreadId"], "saved");
+        delta(json!({"kind":"item.textDelta","channel":"agentMessage","text":"old transcript"}));
+    }
+    assert_eq!(open["params"]["threadId"], "local");
+    let options = &open["params"]["options"];
+    assert_eq!(options["permissionMode"], "accept-edits");
+    assert_eq!(options["permissionScope"], "workspace");
+    assert_eq!(options["permissionEscalation"], "ask");
+    assert_eq!(options["approvalReviewer"], "user");
+    assert_eq!(options["model"], "test");
+    assert_eq!(options["reasoningLevel"], "high");
+    assert_eq!(options["serviceTier"], "fast");
+    assert_eq!(options["promptMode"], "plan");
+    assert_eq!(options["sessionOptions"], json!({"thinking":true}));
+    reply(
+        &open,
+        json!({"providerThreadId":"saved","sessionRestorable":true}),
+    );
+    let start = receive("turn/start");
+    let params = &start["params"];
+    assert_eq!(&params["options"], options);
+    assert_eq!(params["providerThreadId"], "saved");
+    assert_eq!(params["input"][0]["text"], "--version\nпример");
+    let id = params["clientRequestId"].as_str().unwrap();
+    assert!(
+        id.starts_with("creq_")
+            && id.len() == 15
+            && id[5..]
+                .chars()
+                .all(|c| "23456789abcdefghijkmnpqrstuvwxyz".contains(c))
+    );
+    match mode {
+        "disconnect" => return,
+        "bad-stream" => {
+            println!("untrusted raw provider diagnostic");
+            return;
+        }
+        "auth" => {
+            write(
+                json!({"method":"provider/recovery","params":{"threadId":"local","kind":"authRequired","message":"private details"}}),
+            );
+            return;
+        }
+        _ => {}
+    }
+    delta(json!({"kind":"turn.open","providerTurnId":"active"}));
+    if mode == "cancel" {
+        delta(json!({"kind":"item.textDelta","channel":"agentMessage","text":"cancel me"}));
+        interrupted();
+        return;
+    }
+    // Real hosts can interleave these messages with the response to turn/start.
+    delta(
+        json!({"kind":"item.textDelta","channel":"agentMessage","providerTurnId":"other","text":"foreign"}),
+    );
+    delta(
+        json!({"kind":"item.open","key":{"providerItemId":"call"},"item":{"type":"command","command":"example"}}),
+    );
+    approval(3, "other", json!(["allow_once", "deny"]));
+    assert_eq!(read()["result"]["decision"], "deny");
+    approval(4, "saved", json!(["allow_for_session", "deny"]));
+    assert_eq!(read()["result"]["decision"], "deny");
+    approval(
+        5,
+        "saved",
+        json!(["allow_for_session", "allow_once", "deny"]),
+    );
+    if mode == "cancel-approval" {
+        interrupted();
+        return;
+    }
+    if mode == "lost-approval" {
+        return;
+    }
+    let decision = read();
+    assert_eq!(decision["id"], 5);
+    assert_eq!(
+        decision["result"]["decision"],
+        if mode == "deny" { "deny" } else { "allow_once" }
+    );
+    reply(&start, json!({"threadId":"local"}));
+    delta(
+        json!({"kind":"item.textDelta","key":{"providerItemId":"message"},"channel":"agentMessage","text":"hello"}),
+    );
+    delta(
+        json!({"kind":"item.close","key":{"providerItemId":"message"},"item":{"type":"agentMessage","text":"hello"}}),
+    );
+    delta(json!({"kind":"usage","last":{"inputTokens":3,"outputTokens":2}}));
+    delta(json!({"kind":"turn.boundary","providerTurnId":"active","status":"completed"}));
+}

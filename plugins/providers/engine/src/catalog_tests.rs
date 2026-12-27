@@ -26,7 +26,7 @@ fn catalog_priorities_and_camel_case() {
     })
     .unwrap();
     let builtin = engine.list();
-    assert_eq!(builtin.len(), 9);
+    assert_eq!(builtin.len(), 10);
     assert_eq!(builtin[0].id, "codex");
     assert_eq!(builtin[1].id, "claude-code");
     engine.agents =
@@ -36,7 +36,7 @@ fn catalog_priorities_and_camel_case() {
     let custom = entries.iter().find(|p| p.id == "acp-custom").unwrap();
     assert_eq!(
         serde_json::to_value(custom).unwrap(),
-        json!({"id":"acp-custom","kind":"acp","name":"Local","available":true})
+        json!({"id":"acp-custom","kind":"acp","name":"Local","available":true,"bridge":false})
     );
     let override_entry = entries.iter().find(|p| p.id == "acp-opencode").unwrap();
     assert_eq!(override_entry.name, "Registered OpenCode");
@@ -54,7 +54,7 @@ fn broken_catalog_cannot_launch_a_shadowed_builtin() {
     engine.agents = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"));
     assert_eq!(
         engine.list().into_iter().map(|p| p.id).collect::<Vec<_>>(),
-        ["codex", "claude-code", "acp-custom"]
+        ["codex", "claude-code", "pi", "acp-custom"]
     );
     assert!(engine.launch("acp-opencode").is_err());
 }

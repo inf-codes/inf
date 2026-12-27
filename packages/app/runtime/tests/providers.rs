@@ -46,6 +46,61 @@ echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-
 echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":12,"outputTokens":9}}}'
 "#;
 
+const BRIDGE: &str = r#"
+read -r _ || exit 1
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2,"capabilities":{"grammarVersions":[3,3],"commands":{"list":true},"steerMode":"inject","fork":"tip"}}}'
+read -r method || exit 2
+case "$method" in
+    *commands/list*) echo '{"jsonrpc":"2.0","id":2,"result":{"commands":[{"name":"plan","description":"Draft plan"}]}}'; exit ;;
+    *provider/health*) echo '{"jsonrpc":"2.0","id":2,"result":{"supported":true,"health":{"status":"ready","accountEmail":"secret","loginCommand":"private"}}}'; exit ;;
+    *provider/usage*) echo '{"jsonrpc":"2.0","id":2,"result":{"supported":true,"usage":{"status":"ok","accountEmail":"secret","windows":[{"label":"Day","usedPercent":28}]}}}'; exit ;;
+    *thread/fork*root-native*) echo '{"jsonrpc":"2.0","id":2,"result":{"providerThreadId":"child-native"}}'; exit ;;
+    *thread/start*) echo '{"jsonrpc":"2.0","id":2,"result":{"providerThreadId":"root-native"}}' ;;
+    *thread/resume*child-native*)
+        echo '{"jsonrpc":"2.0","id":2,"result":{"providerThreadId":"child-native"}}'
+        read -r _ || exit 3
+        echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.textDelta","channel":"agentMessage","text":"branch"},{"kind":"turn.boundary","status":"completed"}]}}'
+        exit ;;
+    *) exit 4 ;;
+esac
+read -r start || exit 5
+case "$start" in
+    *turn/start*promptMode*plan*thinking*) ;;
+    *) exit 6 ;;
+esac
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"turn.open","providerTurnId":"provider-turn"},{"kind":"item.textDelta","channel":"reasoningText","text":"first"},{"kind":"item.textDelta","channel":"reasoningText","text":" second"}]}}'
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"contextWindow","used":123,"size":4096},{"kind":"turn.diff","diff":"+added"}]}}'
+echo '{"jsonrpc":"2.0","id":97,"method":"interaction/request","params":{"providerThreadId":"root-native","turnId":"provider-turn","payload":{"kind":"user_question","questions":[{"id":"q1","prompt":"Which?","required":true,"multiSelect":false,"allowFreeText":false,"options":[{"label":"One","value":"1"},{"label":"Two","value":"2"}]}]}}}'
+read -r answer || exit 7
+case "$answer" in
+    *q1*selected*2*user_answer*) ;;
+    *) exit 8 ;;
+esac
+read -r steer || exit 9
+case "$steer" in
+    *turn/steer*provider-turn*continue*) ;;
+    *) exit 10 ;;
+esac
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.textDelta","channel":"agentMessage","text":"done"},{"kind":"usage","last":{"inputTokens":7,"outputTokens":3}},{"kind":"turn.boundary","status":"completed"}]}}'
+"#;
+
+fn bridge_server() -> Server {
+    let engine = Engine::with_bridge(ProviderConfig {
+        builtins: false,
+        providers: vec![Agent {
+            id: "test".into(),
+            name: "Fake bridge".into(),
+            kind: Kind::Pi,
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), BRIDGE.into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    Server::in_memory_with_providers(Config::local(), engine).unwrap()
+}
+
 fn server() -> Server {
     server_with(Kind::Acp, AGENT)
 }
@@ -127,13 +182,27 @@ async fn metadata_and_models_cannot_expose_or_overwrite_local_launch_options() {
     let list = host.dispatch(providers("list", Value::Null)).unwrap();
     assert_eq!(
         list,
-        json!([{"id":"test","kind":"acp","name":"Test ACP","available":true,"enabled":true}])
+        json!([{"id":"test","kind":"acp","name":"Test ACP","available":true,"enabled":true,"bridge":false}])
     );
     assert_eq!(host.snapshot().plugins["providers"]["items"], list);
     let select = json!({"id":"test"});
     let models = host.dispatch(providers("models", select.clone())).unwrap();
     assert_eq!(models[0]["id"], "demo");
     assert_eq!(models[0]["default"], true);
+    for (name, expected) in [
+        ("commands", json!([])),
+        ("health", json!({"supported":false})),
+        ("usage", json!({"supported":false})),
+    ] {
+        assert_eq!(
+            host.dispatch(providers(name, select.clone())).unwrap(),
+            expected
+        );
+        assert_eq!(
+            host.dispatch(providers(name, json!({"id":"test","cwd":"/"}))),
+            Err(ActionError::InvalidPayload)
+        );
+    }
     let id = chat(host);
     let before = host.snapshot();
     for (field, value) in [
@@ -147,6 +216,10 @@ async fn metadata_and_models_cannot_expose_or_overwrite_local_launch_options() {
         ("text", "   "),
         ("requestId", ""),
         ("serviceTier", "ultrafast"),
+        ("threadId", "remote-id"),
+        ("retryOf", "unknown"),
+        ("promptMode", "unsafe"),
+        ("sessionOptions", "unsafe"),
     ] {
         let mut request = send(&id, "x");
         request.payload[field] = json!(value);
@@ -155,6 +228,17 @@ async fn metadata_and_models_cannot_expose_or_overwrite_local_launch_options() {
             Err(ActionError::InvalidPayload),
             "{field}"
         );
+    }
+    for options in [
+        json!({"permissionMode":"full"}),
+        json!({"cwd":"/"}),
+        json!({"env":{"KEY":"value"}}),
+        json!({"reasoning":"--flag"}),
+        json!({"thinking":42}),
+    ] {
+        let mut request = send(&id, "unsafe");
+        request.payload["sessionOptions"] = options;
+        assert_eq!(host.dispatch(request), Err(ActionError::InvalidPayload));
     }
     assert_eq!(host.snapshot(), before);
     assert_eq!(
@@ -258,6 +342,32 @@ async fn native_resume_preserves_history_exactly_once_and_cancellation_invalidat
     let next = wait(host, &id, "waiting").await;
     assert_eq!(next["text"], "resumed");
     assert_ne!(next["id"], turn["id"]);
+    let details = host
+        .dispatch(providers("details", json!({"id":id,"turnId":turn["id"]})))
+        .unwrap();
+    assert_eq!(details["promptId"], sent["id"]);
+    assert_eq!(details["status"], "completed");
+    assert_eq!(details["provider"], "test");
+    assert_eq!(details["model"], "demo");
+    assert_eq!(details["thinking"], "working");
+    assert_eq!(details["tools"][0]["name"], "Read");
+    assert_eq!(details["usage"], json!({"input":12,"output":9}));
+    assert_eq!(details["truncated"], false);
+    assert!(
+        details["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["type"] == "decision" && e["allow"] == false)
+    );
+    assert!(!details.to_string().contains("private-native-id"));
+    let wrong = providers("details", json!({"id":chat(host),"turnId":turn["id"]}));
+    assert_eq!(host.dispatch(wrong), Err(ActionError::Unavailable));
+    let steer = providers(
+        "steer",
+        json!({"id":id,"turnId":next["id"],"requestId":"s1","text":"later"}),
+    );
+    assert_eq!(host.dispatch(steer), Err(ActionError::Busy));
     assert_eq!(
         host.dispatch(answer(&id, &turn, true)),
         Err(ActionError::Unavailable)
@@ -308,6 +418,145 @@ async fn process_failure_does_not_repeat_the_request_or_invent_an_answer() {
     assert_eq!(turn["error"], "provider_disconnected");
     assert_eq!(host.dispatch(fail).unwrap(), receipt);
     assert_eq!(host.snapshot().plugins["chats"][0]["messageCount"], 1);
+    let retry = providers(
+        "retry",
+        json!({"id":id,"turnId":turn["id"],"requestId":"manual"}),
+    );
+    let second = host.dispatch(retry.clone()).unwrap();
+    assert_ne!(second["turnId"], receipt["turnId"]);
+    assert_eq!(second["text"], "disconnect");
+    let failed = wait(host, &id, "failed").await;
+    assert_eq!(failed["retryOf"], turn["id"]);
+    assert_eq!(host.dispatch(retry).unwrap(), second);
+    let stale = providers(
+        "retry",
+        json!({"id":id,"turnId":turn["id"],"requestId":"stale"}),
+    );
+    assert_eq!(host.dispatch(stale), Err(ActionError::Unavailable));
+    assert_eq!(host.snapshot().plugins["chats"][0]["messageCount"], 2);
+    let original = host
+        .dispatch(providers("details", json!({"id":id,"turnId":turn["id"]})))
+        .unwrap();
+    assert_eq!(original["error"], "provider_disconnected");
+}
+
+#[tokio::test]
+async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_turn() {
+    let owner = bridge_server();
+    let host = &owner.host;
+    let id = chat(host);
+    let provider = &host.snapshot().plugins["providers"]["items"][0];
+    assert_eq!(provider["kind"], "pi");
+    assert_eq!(provider["bridge"], true);
+    let info = |method| {
+        host.dispatch(providers(method, json!({"id":"test"})))
+            .unwrap()
+    };
+    assert_eq!(info("commands")[0]["name"], "plan");
+    let health = info("health");
+    assert_eq!(health["health"]["status"], "ready");
+    assert!(!health.to_string().contains("secret"));
+    assert!(!health.to_string().contains("private"));
+    let usage = info("usage");
+    assert_eq!(usage["usage"]["windows"][0]["usedPercent"], 28.0);
+    assert!(!usage.to_string().contains("secret"));
+
+    let mut request = send(&id, "first");
+    request.payload["promptMode"] = json!("plan");
+    request.payload["sessionOptions"] = json!({"thinking":true});
+    host.dispatch(request).unwrap();
+    let waiting = wait(host, &id, "waiting").await;
+    assert_eq!(waiting["permissions"], json!([]));
+    assert_eq!(waiting["activityRevision"], 2);
+    assert_eq!(
+        waiting["activities"][0],
+        json!({"kind":"context","used":123,"limit":4096})
+    );
+    assert_eq!(waiting["activities"][1]["kind"], "diff");
+    assert_eq!(waiting["question"]["questions"][0]["prompt"], "Which?");
+    let answer = |selected| {
+        providers(
+            "answer",
+            json!({
+                "id":id,"turnId":waiting["id"],"questionId":waiting["question"]["id"],
+                "answers":{"q1":{"selected":[selected]}}
+            }),
+        )
+    };
+    assert_eq!(host.dispatch(answer("3")), Err(ActionError::InvalidPayload));
+    let mut stale = answer("2");
+    stale.payload["turnId"] = json!("other");
+    assert_eq!(host.dispatch(stale), Err(ActionError::Unavailable));
+    assert_eq!(host.dispatch(answer("2")), Ok(json!(true)));
+    assert_eq!(host.dispatch(answer("1")), Err(ActionError::Unavailable));
+    let steer = providers(
+        "steer",
+        json!({
+            "id":id,"turnId":waiting["id"],"requestId":"inject","text":"continue"
+        }),
+    );
+    assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
+    let completed = wait(host, &id, "completed").await;
+    assert_eq!(completed["activities"], json!([]));
+    assert_eq!(completed["activityRevision"], 2);
+    assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
+    let mut conflict = steer;
+    conflict.payload["text"] = json!("another");
+    assert_eq!(host.dispatch(conflict), Err(ActionError::InvalidPayload));
+    let details = host
+        .dispatch(providers(
+            "details",
+            json!({"id":id,"turnId":completed["id"]}),
+        ))
+        .unwrap();
+    assert_eq!(details["thinking"], "first second");
+    assert_eq!(details["activities"], waiting["activities"]);
+    assert_eq!(details["promptMode"], "plan");
+    assert_eq!(details["sessionOptions"], json!({"thinking":true}));
+    assert_eq!(details["usage"], json!({"input":7,"output":3}));
+    assert!(!details.to_string().contains("root-native"));
+    let events = details["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| event["type"].as_str().unwrap())
+        .filter(|kind| *kind != "activity")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        events,
+        vec!["thinking", "question", "answered", "steer", "usage"]
+    );
+
+    let fork = providers(
+        "fork",
+        json!({"id":id,"turnId":completed["id"],"requestId":"branch","title":"Branch"}),
+    );
+    let branch = host.dispatch(fork.clone()).unwrap();
+    let child = branch["id"].as_str().unwrap();
+    assert_ne!(child, id);
+    assert_eq!(branch["messageCount"], 2);
+    assert_eq!(host.dispatch(fork).unwrap(), branch);
+    let forked = wait(host, child, "completed").await;
+    assert_eq!(forked["forkOf"], completed["id"]);
+    assert_ne!(forked["id"], completed["id"]);
+    host.dispatch(send(child, "new")).unwrap();
+    wait(host, child, "completed").await;
+    let history = |id: &str| {
+        host.dispatch(action("chats", "messages", json!({"id":id})))
+            .unwrap()
+    };
+    let child_messages = history(child);
+    assert_eq!(child_messages["messages"][0]["turnId"], forked["id"]);
+    assert_eq!(child_messages["messages"][1]["text"], "done");
+    assert_eq!(child_messages["messages"][3]["text"], "branch");
+    let copied = host
+        .dispatch(providers(
+            "details",
+            json!({"id":child,"turnId":forked["id"]}),
+        ))
+        .unwrap();
+    assert_eq!(copied["thinking"], "first second");
+    assert_eq!(history(&id)["messages"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]

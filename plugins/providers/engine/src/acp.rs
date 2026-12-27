@@ -125,6 +125,12 @@ async fn update(client: &Client, event: &Value) -> Result<()> {
         }
         "tool_call" | "tool_call_update" => {
             if let Some(id) = text(event, "toolCallId") {
+                if let Some(output) = text(event, "rawOutput") {
+                    crate::activity::publish(client,&json!({"kind":"item.close","item":{"type":"tool","id":id,"result":output}})).await?;
+                }
+                if let Some(command) = text(&event["rawInput"], "command") {
+                    crate::activity::publish(client,&json!({"kind":"item.open","item":{"type":"command","id":id,"command":command}})).await?;
+                }
                 client
                     .emit(Event::Tool {
                         id: id.into(),
@@ -136,6 +142,25 @@ async fn update(client: &Client, event: &Value) -> Result<()> {
                     })
                     .await?;
             }
+        }
+        "plan" => {
+            let steps: Vec<_> = items(&event["entries"])
+                .iter()
+                .take(32)
+                .map(|step| json!({"step":step["content"],"status":step["status"]}))
+                .collect();
+            crate::activity::publish(
+                client,
+                &json!({"kind":"item.close","item":{"type":"planSteps","steps":steps}}),
+            )
+            .await?;
+        }
+        "usage_update" => {
+            crate::activity::publish(
+                client,
+                &json!({"kind":"contextWindow","size":event["size"],"used":event["used"]}),
+            )
+            .await?;
         }
         _ => {}
     }

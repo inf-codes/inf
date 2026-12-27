@@ -1,4 +1,6 @@
 //! This test executable doubles as the child CLI. No SDK, shell, account or API key is needed.
+#[path = "wire/bridge.rs"]
+mod bridge;
 #[path = "wire/cli.rs"]
 mod cli;
 use inf_codes_providers::{Config, Engine, Event, Kind, ProviderConfig, Turn};
@@ -149,7 +151,12 @@ fn engine(id: &str, kind: Kind, mode: &str, port: u16) -> Engine {
         .into(),
         ..Default::default()
     };
-    Engine::new(Config {
+    let make = if id == "bridge" {
+        Engine::with_bridge
+    } else {
+        Engine::new
+    };
+    make(Config {
         providers: vec![entry],
         builtins: false,
         ..Default::default()
@@ -163,6 +170,12 @@ async fn check(id: &str, kind: Kind, mode: &str) {
     assert!(engine.list()[0].available);
     if mode == "models" {
         let list = engine.models(id).await.unwrap();
+        if id == "bridge" {
+            assert_eq!(
+                list[0].session_options,
+                vec![json!({"id":"thinking","name":"Thinking","currentValue":true})]
+            );
+        }
         assert!(list.iter().any(|m| m.id == "test"));
         assert!(
             list.iter()
@@ -179,6 +192,9 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             model: Some("test".into()),
             effort: Some("high".into()),
             service_tier: Some("fast".into()),
+            thread_id: Some("local".into()),
+            prompt_mode: (id == "bridge").then(|| "plan".into()),
+            session_options: (id == "bridge").then(|| json!({"thinking":true})),
         })
         .unwrap();
     let mut transcript = String::new();
@@ -252,6 +268,9 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             assert_eq!(events.last(), Some(&Event::Done), "{events:?}");
             assert_eq!(transcript, "hello");
             assert!(permission && resolved && used);
+            if id == "bridge" {
+                assert!(events.iter().any(|e|matches!(e,Event::Activity{activity} if activity["kind"]=="command" && activity["id"]=="call")));
+            }
             assert!(events.iter().any(|item| matches!(item, Event::Tool { .. })));
         }
     }
@@ -267,6 +286,7 @@ fn main() {
             "acp" => fake_acp(mode),
             "codex" => cli::codex(mode),
             "claude-code" => cli::claude(mode),
+            "bridge" => bridge::mock(mode),
             _ => panic!("unknown test provider"),
         }
         return;
@@ -280,6 +300,7 @@ fn main() {
             ("acp", Kind::Acp),
             ("codex", Kind::Codex),
             ("claude-code", Kind::Claude),
+            ("bridge", Kind::Pi),
         ] {
             for mode in [
                 "models",

@@ -1,7 +1,8 @@
-use super::{Permission, Runtime, State, Tool, TurnStatus, Usage, journal};
+use super::{Permission, Runtime, State, Tool, TurnStatus, Usage, interactions::Question, journal};
 use crate::chats::{ASSISTANT_LIMIT, encoded_len};
 use inf_codes_providers::Event;
 use inf_codes_sync::Host;
+use serde_json::json;
 use std::time::Duration;
 use tokio::{
     sync::mpsc::Receiver,
@@ -29,7 +30,9 @@ impl Runtime {
         turn.text.clear();
         turn.thinking.clear();
         turn.permissions.clear();
+        turn.question = None;
         turn.tools.clear();
+        turn.activities.clear();
         if journal::finish(&self.store, host, chat, turn, answer).is_err() {
             turn.status = TurnStatus::Failed;
             turn.error = Some("storage_failed".into());
@@ -37,6 +40,7 @@ impl Runtime {
             // close the journal entry. Startup recovers a failed second write.
             let _ = journal::finish(&self.store, host, chat, turn, String::new());
         }
+        turn.history = Default::default();
         state.running.remove(chat);
         let _ = state.publish(host);
     }
@@ -47,8 +51,19 @@ impl Runtime {
         let mut dirty = false;
         let mut tick = time::interval(Duration::from_millis(50));
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        let mut checkpoint = time::interval(Duration::from_secs(1));
+        checkpoint.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             let event = tokio::select! {
+                _ = checkpoint.tick() => {
+                    let mut state = self.state.lock().expect("provider state");
+                    let turn = state.turns.get_mut(&chat).expect("live turn");
+                    if turn.history.checkpoint(&self.store, &turn.id).is_err() {
+                        self.finish(&mut state, &host, &chat, TurnStatus::Failed, Some("storage_failed".into()), answer);
+                        break;
+                    }
+                    continue;
+                }
                 _ = tick.tick(), if dirty => {
                     let state = self.state.lock().expect("provider state");
                     let _ = state.publish(&host);
@@ -87,17 +102,20 @@ impl Runtime {
                     }
                 }
                 Event::Thinking { delta } => {
+                    turn.history.thinking(&delta);
                     turn.thinking.push_str(&delta);
                     if turn.thinking.len() > 4096 {
                         turn.thinking = tail(&turn.thinking, 4096).to_owned();
                     }
                 }
+                Event::Activity { activity } => turn.activity(activity),
                 Event::Tool { id, name, status } => {
                     let tool = Tool {
                         id: id.chars().take(128).collect(),
                         name: name.chars().take(128).collect(),
                         status: status.chars().take(48).collect(),
                     };
+                    turn.history.record(json!({"type":"tool","tool":tool}));
                     if let Some(item) = turn.tools.iter_mut().find(|t| t.id == tool.id) {
                         *item = tool;
                     } else {
@@ -117,21 +135,54 @@ impl Runtime {
                         tool,
                         description,
                     }];
+                    // Display command details while a decision is needed. The
+                    // durable timeline only needs the reference and tool.
+                    let permission = &turn.permissions[0];
+                    turn.history
+                        .record(json!({"type":"permission","permission":{
+                            "id":permission.id, "tool":permission.tool
+                        }}));
+                    turn.question = None;
                     turn.status = TurnStatus::Waiting;
                     publish_now = true;
+                }
+                Event::Question { id, questions } => {
+                    if let Some(question) = Question::parse(id, questions) {
+                        turn.history
+                            .record(json!({"type":"question","question":question}));
+                        turn.question = Some(question);
+                        turn.permissions.clear();
+                        turn.status = TurnStatus::Waiting;
+                        publish_now = true;
+                    } else {
+                        terminal = Some((TurnStatus::Failed, Some("invalid_question".into())));
+                    }
                 }
                 Event::PermissionResolved { id } => {
                     if turn
                         .permissions
                         .iter()
                         .any(|permission| permission.id == id)
+                        || turn
+                            .question
+                            .as_ref()
+                            .is_some_and(|question| question.id == id)
                     {
+                        turn.history.record(json!({"type":"expired","id":id}));
                         turn.permissions.clear();
+                        turn.question = None;
                         turn.status = TurnStatus::Running;
                         publish_now = true;
                     }
                 }
-                Event::Usage { input, output } => turn.usage = Some(Usage { input, output }),
+                Event::Usage { input, output } => {
+                    turn.usage = Some(Usage { input, output });
+                    turn.history
+                        .record(json!({"type":"usage","usage":turn.usage}));
+                }
+            }
+            if publish_now && turn.history.checkpoint(&self.store, &turn.id).is_err() {
+                terminal = Some((TurnStatus::Failed, Some("storage_failed".into())));
             }
             if let Some((status, error)) = terminal {
                 self.finish(&mut state, &host, &chat, status, error, answer);

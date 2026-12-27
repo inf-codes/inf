@@ -9,6 +9,7 @@ name = "inf_codes_mobile_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
+tauri-utils = { version = "2.11.1", features = ["build-2"] }
 tauri-build = { workspace = true, features = [] }
 
 [dependencies]

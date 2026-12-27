@@ -6,14 +6,18 @@
       "cache": false,
       "persistent": true
     },
+    "@inf.codes/plugins#build:providers": {
+      "cache": false
+    },
     "app-desktop#dev": {
+      "dependsOn": ["@inf.codes/plugins#build:providers"],
       "with": ["app-frontend#dev"],
       "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
       "cache": false,
       "persistent": true
     },
     "app-desktop#start": {
-      "dependsOn": ["app-frontend#build"],
+      "dependsOn": ["app-frontend#build", "@inf.codes/plugins#build:providers"],
       "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
       "cache": false,
       "persistent": true
@@ -29,13 +33,14 @@
       "outputs": ["dist/**"]
     },
     "app-desktop#build": {
-      "dependsOn": ["app-frontend#build"],
+      "dependsOn": ["app-frontend#build", "@inf.codes/plugins#build:providers"],
       "cache": false
     },
     "relay#build": {
       "cache": false
     },
     "server#build": {
+      "dependsOn": ["@inf.codes/plugins#build:providers"],
       "cache": false
     },
     "app-mobile#build:ios": {

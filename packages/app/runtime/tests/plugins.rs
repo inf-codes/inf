@@ -106,6 +106,7 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
         "devices",
         "settings",
         "providers",
+        "voice",
         "workbench",
     ] {
         for method in ["disable", "uninstall"] {
@@ -215,7 +216,11 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     for call in [
         "plugins.install",
         "node.view",
+        "voice.transcribe",
         "providers.respond",
+        "providers.answer",
+        "providers.retry",
+        "providers.fork",
         "providers.send",
         "providers.cancel",
         "providers.enable",

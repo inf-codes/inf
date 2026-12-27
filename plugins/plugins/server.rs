@@ -106,7 +106,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
     valid_id(id)
         && valid_id(method)
         && match id {
-            "plugins" => false,
+            "plugins" | "voice" => false,
             "providers" => method == "list",
             "node" => method != "view",
             _ => true,

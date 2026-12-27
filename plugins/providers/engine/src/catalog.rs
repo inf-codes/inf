@@ -1,6 +1,7 @@
-use crate::{Kind, Model, Provider, Run, Turn, process};
+use crate::{Kind, Model, Provider, Run, Turn, bridge, process, sidecar};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
+use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs, io,
@@ -47,6 +48,7 @@ fn builtins() -> Vec<ProviderConfig> {
     [
         ("codex", "Codex", Kind::Codex, "codex", &[][..]),
         ("claude-code", "Claude Code", Kind::Claude, "claude", &[]),
+        ("pi", "Pi", Kind::Pi, "pi", &[]),
         ("acp-opencode", "opencode", Kind::Acp, "opencode", &["acp"]),
         ("acp-omp", "omp", Kind::Acp, "omp", &["acp"]),
         (
@@ -82,6 +84,7 @@ fn builtins() -> Vec<ProviderConfig> {
 pub struct Engine {
     providers: Arc<[ProviderConfig]>,
     manual: Arc<BTreeSet<String>>,
+    direct_bridge: bool,
     agents: Option<PathBuf>,
     cwd: PathBuf,
 }
@@ -164,6 +167,7 @@ impl Engine {
         Self {
             providers: Arc::from([]),
             manual: Default::default(),
+            direct_bridge: false,
             agents: None,
             cwd: PathBuf::new(),
         }
@@ -247,6 +251,7 @@ impl Engine {
         Ok(Self {
             providers: providers.into(),
             manual: Arc::new(seen),
+            direct_bridge: false,
             agents: None,
             cwd,
         })
@@ -312,36 +317,107 @@ impl Engine {
     pub fn list(&self) -> Vec<Provider> {
         self.entries()
             .iter()
-            .map(|p| Provider {
-                id: p.id.clone(),
-                name: p.name.clone(),
-                kind: p.kind,
-                available: resolve(&p.command).is_some(),
+            .map(|p| {
+                let bridge = self.worker(p).is_some();
+                Provider {
+                    id: p.id.clone(),
+                    name: p.name.clone(),
+                    kind: p.kind,
+                    bridge,
+                    available: resolve(&p.command).is_some() && (p.kind != Kind::Pi || bridge),
+                }
             })
             .collect()
     }
 
-    fn launch(&self, id: &str) -> Result<ProviderConfig> {
+    /// Embed an explicitly configured protocol-v2 host, for example in tests.
+    /// This constructor is intentionally separate from the on-disk config.
+    pub fn with_bridge(config: Config) -> Result<Self> {
+        ensure!(!config.builtins, "explicit bridge commands only");
+        let mut engine = Self::new(config)?;
+        engine.direct_bridge = true;
+        Ok(engine)
+    }
+
+    pub fn has_bridge(&self, id: &str) -> bool {
+        self.launch(id).is_ok_and(|launch| launch.worker.is_some())
+    }
+
+    fn worker(&self, entry: &ProviderConfig) -> Option<tokio::process::Command> {
+        if self.direct_bridge {
+            let mut worker = tokio::process::Command::new(resolve(&entry.command)?);
+            worker.args(&entry.args);
+            return Some(worker);
+        }
+        let home = self.agents.as_deref()?.parent()?;
+        if self.manual.contains(&entry.id)
+            || !self.providers.iter().any(|p| {
+                p.id == entry.id
+                    && p.command == entry.command
+                    && p.args == entry.args
+                    && p.env == entry.env
+            })
+        {
+            return None;
+        }
+        sidecar::command(&entry.id, home)
+    }
+
+    fn launch(&self, id: &str) -> Result<process::Launch> {
         let mut entry = self
             .entries()
             .iter()
             .find(|p| p.id == id)
             .context("unknown provider")?
             .clone();
+        let worker = self.worker(&entry);
+        ensure!(
+            entry.kind != Kind::Pi || worker.is_some(),
+            "Pi bridge unavailable"
+        );
         entry.command = resolve(&entry.command).context("provider unavailable")?;
-        Ok(entry)
+        Ok(process::Launch { entry, worker })
     }
 
     pub async fn models(&self, id: &str) -> Result<Vec<Model>> {
-        let entry = self.launch(id)?;
-        if !entry.models.is_empty() {
-            return Ok(entry.models);
+        let launch = self.launch(id)?;
+        if !launch.entry.models.is_empty() {
+            return Ok(launch.entry.models);
         }
-        process::models(entry, self.cwd.clone()).await
+        process::models(launch, self.cwd.clone()).await
+    }
+
+    pub async fn commands(&self, id: &str) -> Result<Value> {
+        process::query(self.launch(id)?, &self.cwd, bridge::Query::Commands).await
+    }
+
+    pub async fn health(&self, id: &str) -> Result<Value> {
+        process::query(self.launch(id)?, &self.cwd, bridge::Query::Health).await
+    }
+
+    pub async fn usage(&self, id: &str) -> Result<Value> {
+        process::query(self.launch(id)?, &self.cwd, bridge::Query::Usage).await
+    }
+
+    pub async fn fork(&self, id: &str, session: &str, target_chat_id: &str) -> Result<String> {
+        ensure!(
+            valid_option(session, 256) && valid_option(target_chat_id, 256),
+            "invalid fork"
+        );
+        let output = process::query(
+            self.launch(id)?,
+            &self.cwd,
+            bridge::Query::Fork {
+                session,
+                target_chat_id,
+            },
+        )
+        .await?;
+        output.as_str().map(String::from).context("missing fork ID")
     }
 
     pub fn start(&self, turn: Turn) -> Result<Run> {
-        let entry = self.launch(&turn.provider)?;
+        let launch = self.launch(&turn.provider)?;
         ensure!(
             !turn.prompt.trim().is_empty() && turn.prompt.len() <= 1024 * 1024,
             "invalid prompt"
@@ -350,6 +426,7 @@ impl Engine {
             (&turn.model, 256),
             (&turn.effort, 64),
             (&turn.session_id, 256),
+            (&turn.thread_id, 256),
         ] {
             ensure!(
                 value.as_ref().is_none_or(|s| valid_option(s, max)),
@@ -359,11 +436,15 @@ impl Engine {
         if let Some(tier) = turn.service_tier.as_deref() {
             ensure!(
                 matches!(tier, "default" | "fast")
-                    || (tier == "ultrafast" && entry.kind == Kind::Codex),
+                    || (tier == "ultrafast" && launch.entry.kind == Kind::Codex),
                 "unsupported service tier"
             );
         }
-        process::start(entry, self.cwd.clone(), turn)
+        if turn.prompt_mode.is_some() || turn.session_options.is_some() {
+            ensure!(launch.worker.is_some(), "unsupported provider option");
+            bridge::validate_options(&turn)?;
+        }
+        process::start(launch, self.cwd.clone(), turn)
     }
 }
 

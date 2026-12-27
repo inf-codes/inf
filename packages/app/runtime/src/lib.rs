@@ -9,6 +9,8 @@ mod plugins;
 mod providers;
 mod rpc;
 mod storage;
+#[path = "../../../../plugins/voice/server.rs"]
+mod voice;
 
 use anyhow::Result;
 use inf_codes_providers::Engine;
@@ -27,7 +29,7 @@ impl Server {
     pub fn open(config: Config, install: impl FnOnce(&mut Host) -> Result<()>) -> Result<Self> {
         let home = storage::home()?;
         let store = Store::open(&home, &config)?;
-        Self::new(config, store, Engine::load(&home)?, install)
+        Self::new(config, store, Engine::load(&home)?, Some(home), install)
     }
 
     pub fn in_memory(config: Config) -> Result<Self> {
@@ -35,19 +37,21 @@ impl Server {
     }
 
     pub fn in_memory_with_providers(config: Config, providers: Engine) -> Result<Self> {
-        Self::new(config, Store::memory()?, providers, |_| Ok(()))
+        Self::new(config, Store::memory()?, providers, None, |_| Ok(()))
     }
 
     fn new(
         config: Config,
         store: Store,
         providers: Engine,
+        voice_home: Option<std::path::PathBuf>,
         install: impl FnOnce(&mut Host) -> Result<()>,
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
         chats::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers)?;
+        voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store, &config.id);
         plugins.register(&mut host)?;
         install(&mut host)?;

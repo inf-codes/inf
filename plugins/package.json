@@ -8,6 +8,7 @@
     "./theme": "./settings/theme.ts"
   },
   "scripts": {
+    "build:providers": "bun providers/bridge/build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

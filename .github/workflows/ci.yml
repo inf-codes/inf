@@ -90,9 +90,11 @@ jobs:
     steps:
       - *checkout
       - *rust-cache
+      - *bun
+      - run: bun run build:providers
       - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
       # Preserve executable permissions when downloading the binaries.
-      - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server
+      - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server inf-codes-provider -C ../../plugins/providers/bridge LICENSE.bb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: inf-codes-linux-x86_64.tar.gz

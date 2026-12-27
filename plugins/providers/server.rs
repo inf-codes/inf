@@ -1,3 +1,11 @@
+#[path = "actions.rs"]
+mod actions;
+#[path = "activity.rs"]
+mod activity;
+#[path = "history.rs"]
+mod history;
+#[path = "interactions.rs"]
+mod interactions;
 #[path = "journal.rs"]
 mod journal;
 #[path = "stream.rs"]
@@ -34,11 +42,15 @@ struct Request {
     model: Option<String>,
     effort: Option<String>,
     service_tier: Option<String>,
+    prompt_mode: Option<String>,
+    session_options: Option<Value>,
+    #[serde(skip)]
+    retry_of: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Cancel {
+struct Target {
     id: String,
     turn_id: String,
 }
@@ -52,7 +64,7 @@ struct Respond {
     allow: bool,
 }
 
-#[derive(Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum TurnStatus {
     Running,
@@ -64,27 +76,27 @@ enum TurnStatus {
     Interrupted,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Permission {
     id: String,
     tool: String,
     description: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Tool {
     id: String,
     name: String,
     status: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct Usage {
     input: u64,
     output: u64,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Turn {
     id: String,
@@ -95,26 +107,49 @@ struct Turn {
     effort: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     service_tier: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    prompt_mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    session_options: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fork_of: Option<String>,
     status: TurnStatus,
     text: String,
     thinking: String,
     tools: Vec<Tool>,
+    #[serde(default)]
+    activities: Vec<Value>,
+    #[serde(default)]
+    activity_revision: u64,
     permissions: Vec<Permission>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    question: Option<interactions::Question>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     usage: Option<Usage>,
+    #[serde(skip)]
+    history: history::History,
+}
+
+fn valid(s: &str, limit: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= limit
+        && s.trim() == s
+        && !s.starts_with('-')
+        && !s.chars().any(char::is_control)
+}
+
+fn random_id() -> Result<String, ActionError> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
+    Ok(hex::encode(bytes))
 }
 
 impl Request {
     fn new_turn(&self) -> Result<Turn, ActionError> {
-        fn valid(s: &str, limit: usize) -> bool {
-            !s.is_empty()
-                && s.len() <= limit
-                && s.trim() == s
-                && !s.starts_with('-')
-                && !s.chars().any(char::is_control)
-        }
         if self.text.trim().is_empty()
             || self.text.chars().count() > chats::TEXT_LIMIT
             || !valid(&self.request_id, 128)
@@ -122,6 +157,11 @@ impl Request {
             || !valid(&self.provider, 64)
             || self.model.as_ref().is_some_and(|s| !valid(s, 256))
             || self.effort.as_ref().is_some_and(|s| !valid(s, 64))
+            || self.prompt_mode.as_deref().is_some_and(|s| s != "plan")
+            || self
+                .session_options
+                .as_ref()
+                .is_some_and(|options| !interactions::options_allowed(options))
             || self
                 .service_tier
                 .as_deref()
@@ -129,21 +169,27 @@ impl Request {
         {
             return Err(ActionError::InvalidPayload);
         }
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
         Ok(Turn {
-            id: hex::encode(bytes),
+            id: random_id()?,
             provider: self.provider.clone(),
             model: self.model.clone(),
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
+            prompt_mode: self.prompt_mode.clone(),
+            session_options: self.session_options.clone(),
+            retry_of: self.retry_of.clone(),
+            fork_of: None,
             status: TurnStatus::Running,
             text: String::new(),
             thinking: String::new(),
             tools: Vec::new(),
+            activities: Vec::new(),
+            activity_revision: 0,
             permissions: Vec::new(),
+            question: None,
             usage: None,
             error: None,
+            history: history::History::default(),
         })
     }
 }
@@ -153,7 +199,8 @@ struct State {
     disabled: BTreeSet<String>,
     turns: BTreeMap<String, Turn>,
     running: BTreeMap<String, Control>,
-    loading: BTreeMap<String, Arc<OnceLock<Outcome>>>,
+    forks: BTreeMap<String, String>,
+    loading: BTreeMap<(&'static str, String), Arc<OnceLock<Outcome>>>,
 }
 
 impl State {
@@ -234,6 +281,7 @@ impl Runtime {
             && state
                 .running
                 .keys()
+                .chain(state.forks.keys())
                 .any(|chat| state.turns[chat].provider == id)
         {
             return Err(ActionError::Busy);
@@ -248,55 +296,65 @@ impl Runtime {
         Ok(state.item(&state.catalog[index]))
     }
 
-    fn models(&self, id: String) -> Outcome {
+    fn query(&self, method: &'static str, id: String) -> Outcome {
         // Simultaneous menus and React StrictMode mounts must observe the
         // same result. A completed request (including failure) is never cached.
+        let key = (method, id);
         let query = {
             let mut state = self.state.lock().expect("provider state");
-            state.available(&id)?;
-            if state.loading.len() >= 4 && !state.loading.contains_key(&id) {
+            state.available(&key.1)?;
+            if state.loading.len() >= 4 && !state.loading.contains_key(&key) {
                 return Err(ActionError::Busy);
             }
-            let query = state.loading.entry(id.clone()).or_default();
+            let query = state.loading.entry(key.clone()).or_default();
             // The map owns one reference, each blocked dispatch owns one more.
             if Arc::strong_count(query) > 16 {
                 return Err(ActionError::Busy);
             }
             query.clone()
         };
-        let outcome = query.get_or_init(|| self.read_models(&id));
+        let outcome = query.get_or_init(|| self.read_catalog(method, &key.1));
         let mut state = self.state.lock().expect("provider state");
         if state
             .loading
-            .get(&id)
+            .get(&key)
             .is_some_and(|active| Arc::ptr_eq(active, &query))
         {
-            state.loading.remove(&id);
+            state.loading.remove(&key);
         }
-        state.available(&id)?;
+        state.available(&key.1)?;
         drop(state);
         outcome.clone()
     }
 
-    fn read_models(&self, id: &str) -> Outcome {
+    fn read_catalog(&self, method: &str, id: &str) -> Outcome {
         // Host handlers are synchronous even when a CLI query needs an async
         // process. Use a bounded query worker; no registry lock is held here.
         std::thread::scope(|scope| {
             std::thread::Builder::new()
-                .name("provider-models".into())
+                .name(format!("provider-{method}"))
                 .spawn_scoped(scope, || {
                     let rt = Builder::new_current_thread()
                         .enable_all()
                         .build()
                         .map_err(|_| ActionError::Failed)?;
-                    let models = rt
+                    let data = rt
                         .block_on(async {
-                            tokio::time::timeout(Duration::from_secs(20), self.engine.models(id))
-                                .await
+                            tokio::time::timeout(Duration::from_secs(20), async {
+                                match method {
+                                    "models" => {
+                                        self.engine.models(id).await.map(|models| json!(models))
+                                    }
+                                    "commands" => self.engine.commands(id).await,
+                                    "health" => self.engine.health(id).await,
+                                    "usage" => self.engine.usage(id).await,
+                                    _ => unreachable!("registered query"),
+                                }
+                            })
+                            .await
                         })
                         .map_err(|_| ActionError::Unavailable)?
                         .map_err(|_| ActionError::Failed)?;
-                    let data = json!(models);
                     if serde_json::to_vec(&data)
                         .map_err(|_| ActionError::Failed)?
                         .len()
@@ -319,11 +377,35 @@ impl Runtime {
             return Ok(receipt);
         }
         let provider = state.available(&request.provider)?;
+        if (request.prompt_mode.is_some() || request.session_options.is_some())
+            && !self.engine.has_bridge(&request.provider)
+        {
+            return Err(ActionError::Unavailable);
+        }
         if request.service_tier.as_deref() == Some("ultrafast") && provider.kind != Kind::Codex {
             return Err(ActionError::InvalidPayload);
         }
-        if state.running.contains_key(&request.id) || state.running.len() >= 16 {
+        if state.busy(&request.id) {
             return Err(ActionError::Busy);
+        }
+        if let Some(source) = &request.retry_of
+            && !state.turns.get(&request.id).is_some_and(|turn| {
+                turn.id == *source
+                    && turn.fork_of.is_none()
+                    && matches!(
+                        turn.status,
+                        TurnStatus::Failed | TurnStatus::Cancelled | TurnStatus::Interrupted
+                    )
+            })
+        {
+            return Err(ActionError::Unavailable);
+        }
+        if state
+            .turns
+            .get(&request.id)
+            .is_some_and(|turn| turn.fork_of.is_some() && turn.status != TurnStatus::Completed)
+        {
+            return Err(ActionError::Unavailable);
         }
 
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
@@ -351,6 +433,9 @@ impl Runtime {
             model: request.model,
             effort: request.effort,
             service_tier: request.service_tier,
+            prompt_mode: request.prompt_mode,
+            session_options: request.session_options,
+            thread_id: Some(chat.clone()),
             session_id,
         });
         match run {
@@ -372,11 +457,12 @@ impl Runtime {
         Ok(receipt)
     }
 
-    fn cancel(&self, host: &Host, req: Cancel) -> Outcome {
+    fn cancel(&self, host: &Host, req: Target) -> Outcome {
         let mut state = self.state.lock().expect("provider state");
         state.control(&req.id, &req.turn_id)?.cancel();
         let turn = state.turns.get_mut(&req.id).expect("live turn");
         turn.permissions.clear();
+        turn.question = None;
         turn.status = TurnStatus::Cancelling;
         state.publish(host)?;
         Ok(json!(true))
@@ -394,6 +480,8 @@ impl Runtime {
             return Err(ActionError::Unavailable);
         }
         let turn = state.turns.get_mut(&req.id).expect("live turn");
+        turn.history
+            .record(json!({"type":"decision","id":req.permission_id,"allow":req.allow}));
         turn.permissions.clear();
         turn.status = TurnStatus::Running;
         state.publish(host)?;
@@ -408,6 +496,7 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>, engine: Engine) -> Res
         disabled,
         turns,
         running: BTreeMap::new(),
+        forks: BTreeMap::new(),
         loading: BTreeMap::new(),
     };
     state
@@ -422,10 +511,13 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>, engine: Engine) -> Res
     host.register("providers", "list", move |host, payload| {
         r.list(host, payload)
     })?;
-    let r = runtime.clone();
-    host.register_query("providers", "models", move |_, payload| {
-        r.models(parse::<Select>(payload)?.id)
-    })?;
+    for method in ["models", "commands", "usage", "health"] {
+        let r = runtime.clone();
+        host.register_query("providers", method, move |_, payload| {
+            r.query(method, parse::<Select>(payload)?.id)
+        })?;
+    }
+    runtime.register_actions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {
         let r = runtime.clone();
         host.register("providers", name, move |host, payload| {

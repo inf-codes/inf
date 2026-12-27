@@ -20,7 +20,16 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
                  chat_id TEXT NOT NULL, provider TEXT NOT NULL,
                  prompt_id INTEGER NOT NULL, state TEXT NOT NULL,
                  active INTEGER NOT NULL, native_session TEXT,
+                 history TEXT NOT NULL DEFAULT '{}',
                  UNIQUE(chat_id,prompt_id)
+             );
+             CREATE TABLE IF NOT EXISTS provider_steers (
+                 request_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL,
+                 turn_id TEXT NOT NULL, text TEXT NOT NULL, accepted INTEGER
+             );
+             CREATE TABLE IF NOT EXISTS provider_forks (
+                 request_id TEXT PRIMARY KEY, source TEXT NOT NULL,
+                 turn_id TEXT NOT NULL, title TEXT NOT NULL, receipt TEXT NOT NULL
              );
              CREATE UNIQUE INDEX IF NOT EXISTS one_active_turn
                  ON provider_turns(chat_id) WHERE active=1;
@@ -29,6 +38,11 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
              UPDATE provider_turns SET active=0, state=json_set(state,'$.status','interrupted')
                  WHERE active=1;",
         )?;
+        if !db.column_exists(None, "provider_turns", "history")? {
+            db.execute_batch(
+                "ALTER TABLE provider_turns ADD COLUMN history TEXT NOT NULL DEFAULT '{}'",
+            )?;
+        }
         let turns = db
             .prepare(
                 "SELECT chat_id,state FROM provider_turns
@@ -61,7 +75,10 @@ pub(crate) fn busy(db: &Connection, id: &str) -> Result<bool, ActionError> {
         return Ok(false);
     }
     db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM provider_turns WHERE chat_id=?1 AND active=1)",
+        "SELECT EXISTS(SELECT 1 FROM provider_turns WHERE chat_id=?1 AND active=1)
+            OR EXISTS(SELECT 1 FROM provider_turns t
+                      JOIN provider_forks f ON f.request_id=t.request_id
+                      WHERE f.source=?1 AND t.active=1)",
         [id],
         |row| row.get(0),
     )
@@ -114,6 +131,10 @@ pub(super) fn replay(store: &Store, request: &Request) -> Result<Option<Value>, 
         || turn.model != request.model
         || turn.effort != request.effort
         || turn.service_tier != request.service_tier
+        || turn.prompt_mode != request.prompt_mode
+        || turn.session_options != request.session_options
+        || turn.retry_of != request.retry_of
+        || turn.fork_of.is_some()
     {
         return Err(ActionError::InvalidPayload);
     }
@@ -186,10 +207,11 @@ pub(super) fn finish(
     answer: String,
 ) -> Result<(), ActionError> {
     let state = serde_json::to_string(turn).map_err(|_| ActionError::Failed)?;
+    let history = serde_json::to_string(&turn.history).map_err(|_| ActionError::Failed)?;
     let settle = |db: &Connection| {
         let n = db.execute(
-            "UPDATE provider_turns SET state=?2,active=0 WHERE turn_id=?1 AND active=1",
-            params![turn.id, state],
+            "UPDATE provider_turns SET state=?2,history=?3,active=0 WHERE turn_id=?1 AND active=1",
+            params![turn.id, state, history],
         )?;
         if n != 1 {
             return Err(rusqlite::Error::QueryReturnedNoRows);
@@ -236,7 +258,8 @@ mod tests {
             .unwrap();
         let payload = json!({
             "id":chat["id"], "provider":"local", "text":"question", "requestId":"once",
-            "model":"demo", "effort":"medium", "serviceTier":"default"
+            "model":"demo", "effort":"medium", "serviceTier":"default",
+            "promptMode":"plan", "sessionOptions":{"thinking":true}
         });
         (payload.clone(), serde_json::from_value(payload).unwrap())
     }
@@ -246,8 +269,14 @@ mod tests {
         let store = Arc::new(Store::memory().unwrap());
         let host = open(&store);
         let (payload, request) = request(&host);
-        let turn = request.new_turn().unwrap();
+        let mut turn = request.new_turn().unwrap();
         let receipt = begin(&store, &host, &request, &turn).unwrap();
+        turn.history.thinking("preserved");
+        turn.history
+            .record(json!({"type":"tool","tool":{"id":"a","name":"read","status":"pending"}}));
+        turn.history
+            .record(json!({"type":"usage","usage":{"input":2,"output":1}}));
+        turn.history.checkpoint(&store, &turn.id).unwrap();
         save_session(&store, &turn.id, "private-session").unwrap();
         toggle(&store, "disabled", false).unwrap();
         drop(host);
@@ -259,7 +288,10 @@ mod tests {
         assert_eq!(current["model"], "demo");
         assert_eq!(current["effort"], "medium");
         assert_eq!(current["serviceTier"], "default");
+        assert_eq!(current["promptMode"], "plan");
+        assert_eq!(current["sessionOptions"], json!({"thinking":true}));
         assert!(!current.to_string().contains("private-session"));
+        assert!(!current.to_string().contains("preserved"));
         assert_eq!(
             session(&store, &request.id, "local").unwrap().as_deref(),
             Some("private-session")
@@ -289,6 +321,87 @@ mod tests {
             })
             .unwrap();
         assert_eq!(history["messages"], json!([receipt]));
+        let details = reopened
+            .dispatch(Action {
+                plugin: "providers".into(),
+                action: "details".into(),
+                payload: json!({"id":request.id,"turnId":turn.id}),
+            })
+            .unwrap();
+        assert_eq!(details["status"], "interrupted");
+        assert_eq!(details["thinking"], "preserved");
+        assert_eq!(details["tools"][0]["id"], "a");
+        assert_eq!(details["usage"], json!({"input":2,"output":1}));
+        assert!(!details.to_string().contains("private-session"));
+    }
+
+    #[test]
+    fn migration_keeps_completed_details_and_marks_an_oversized_timeline_as_truncated() {
+        let store = Arc::new(Store::memory().unwrap());
+        store
+            .with_connection(|db| {
+                db.execute_batch(
+                    "CREATE TABLE provider_turns (
+                request_id TEXT PRIMARY KEY, turn_id TEXT NOT NULL UNIQUE,
+                chat_id TEXT NOT NULL, provider TEXT NOT NULL, prompt_id INTEGER NOT NULL,
+                state TEXT NOT NULL, active INTEGER NOT NULL, native_session TEXT,
+                UNIQUE(chat_id,prompt_id)
+             );",
+                )
+            })
+            .unwrap();
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        let mut first = request.new_turn().unwrap();
+        begin(&store, &host, &request, &first).unwrap();
+        first.history.thinking("initial");
+        first.history.thinking(" details");
+        first.activity(json!({"kind":"diff","path":"src/lib.rs","text":"diff".repeat(3000)}));
+        first.activities.clear();
+        first
+            .history
+            .record(json!({"type":"tool","tool":{"id":"x","name":"edit","status":"pending"}}));
+        first
+            .history
+            .record(json!({"type":"tool","tool":{"id":"x","name":"edit","status":"completed"}}));
+        first.history.thinking(&"x".repeat(220 * 1024));
+        first.status = TurnStatus::Completed;
+        finish(&store, &host, &request.id, &first, "answer".into()).unwrap();
+        request.request_id = "next".into();
+        request.text = "next".into();
+        let mut second = request.new_turn().unwrap();
+        begin(&store, &host, &request, &second).unwrap();
+        second.status = TurnStatus::Failed;
+        second.error = Some("provider_disconnected".into());
+        finish(&store, &host, &request.id, &second, String::new()).unwrap();
+        drop(host);
+
+        let reopened = open(&store);
+        assert_eq!(
+            reopened.snapshot().plugins["providers"]["turns"][&request.id]["id"],
+            second.id
+        );
+        let details = reopened
+            .dispatch(Action {
+                plugin: "providers".into(),
+                action: "details".into(),
+                payload: json!({"id":request.id,"turnId":first.id}),
+            })
+            .unwrap();
+        assert_eq!(details["status"], "completed");
+        assert_eq!(details["thinking"], "initial details");
+        assert_eq!(
+            details["tools"],
+            json!([{"id":"x","name":"edit","status":"completed"}])
+        );
+        assert_eq!(details["events"].as_array().unwrap().len(), 4);
+        assert_eq!(details["activityRevision"], 1);
+        assert_eq!(details["activities"][0]["path"], "lib.rs");
+        assert_eq!(
+            details["activities"][0]["text"].as_str().unwrap().len(),
+            12000
+        );
+        assert_eq!(details["truncated"], true);
     }
 
     #[test]

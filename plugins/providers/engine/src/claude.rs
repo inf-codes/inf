@@ -107,6 +107,7 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
                 default: id == "default" || row["isDefault"] == true,
                 efforts,
                 service_tiers,
+                session_options: Vec::new(),
             })
         })
         .collect())
@@ -130,6 +131,9 @@ impl Stream {
                 };
                 let name = text(block, "name").unwrap_or("tool");
                 if self.tools.insert(id.into(), name.into()).is_none() {
+                    if let Some(command) = text(&block["input"], "command") {
+                        crate::activity::publish(client,&json!({"kind":"item.open","item":{"id":id,"type":"command","command":command}})).await?;
+                    }
                     client
                         .emit(Event::Tool {
                             id: id.into(),
@@ -148,6 +152,7 @@ impl Stream {
                     } else {
                         "completed"
                     };
+                    crate::activity::publish(client,&json!({"kind":"item.close","item":{"type":"tool","id":id,"tool":name,"result":{"content":block["content"]}},"resultText":block["content"],"status":status})).await?;
                     client
                         .emit(Event::Tool {
                             id: id.into(),

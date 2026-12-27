@@ -108,6 +108,41 @@ fn send(store: &Store, host: &Host, input: SendMessage) -> Outcome {
     })
 }
 
+// A branch gets an independent transcript. The caller stages its provider
+// identity and receipt in this transaction before any native fork is started.
+pub(crate) fn fork(
+    store: &Store,
+    host: &Host,
+    source: &str,
+    id: &str,
+    raw_title: &str,
+    stage: impl FnOnce(&Transaction<'_>, &Value) -> Result<(), ActionError>,
+) -> Outcome {
+    let title = title(raw_title)?;
+    store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+        let parent = chats
+            .iter()
+            .find(|chat| chat.id == source)
+            .ok_or(ActionError::Unavailable)?;
+        let chat = Chat {
+            id: id.into(),
+            title,
+            updated_at: timestamp()?,
+            message_count: parent.message_count,
+        };
+        tx.execute(
+            "INSERT INTO chat_messages(chat_id,id,text,created_at,role,turn_id)
+             SELECT ?1,id,text,created_at,role,turn_id FROM chat_messages WHERE chat_id=?2",
+            params![id, source],
+        )
+        .map_err(|_| ActionError::Failed)?;
+        let receipt = json!(chat);
+        stage(tx, &receipt)?;
+        chats.insert(0, chat);
+        Ok(receipt)
+    })
+}
+
 pub(crate) fn encoded_len(text: &str) -> usize {
     // Exclude the quotes so independently serialized chunks can be summed.
     serde_json::to_string(text)
