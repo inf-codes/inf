@@ -35,6 +35,20 @@ dotenv, гонку двух клиентов через relay, отключен�
 значений в ответе тестового провайдера и истории. Используйте вымышленные
 значения и изолированные папки.
 
+Для [установки из папки](plugins.md#установка-из-папки) выполните
+
+```sh
+bun run build:providers
+cargo test --locked -p inf-codes-bridge --features desktop --lib desktop::local_plugins -- --include-ignored
+cargo test --locked -p inf-codes-runtime --lib plugins::local
+bun run build:frontend
+bun test ./apps/app-frontend/tests/local-plugins.browser.ts
+```
+
+Нативный тест собирает `examples/chat-count` и вызывает его метод на узле
+в памяти. Chrome с тестовым мостом Tauri проверяет подтверждение, отмену,
+обновление, ошибки и запуск виджета в чате. На телефоне выбор папки скрыт.
+
 ## Сборки
 
 - `bun run build:frontend` и `bun run build:docs` проверяют разные приложения.

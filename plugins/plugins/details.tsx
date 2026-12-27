@@ -56,21 +56,28 @@ function GuideText({ entry }: { entry: Installation }) {
   );
 }
 
-function Capabilities({ entry }: { entry: Installation }) {
+export function Capabilities({
+  manifest,
+  builtin = false,
+  permissionsFirst = false,
+}: {
+  manifest: Installation["manifest"];
+  builtin?: boolean;
+  permissionsFirst?: boolean;
+}) {
   const { t, i18n } = useTranslation("plugins");
   const { pages } = useSettings();
-  const { id, slot, calls, methods } = entry.manifest;
+  const { id, slot, calls, methods } = manifest;
   const settings =
-    entry.manifest.settings ?? pages.filter((page) => page.plugin === id);
+    manifest.settings ??
+    (builtin ? pages.filter((page) => page.plugin === id) : []);
   const rows: {
     icon: LucideIcon;
     label: string;
     value: ReactNode;
   }[] = [];
   if (slot) {
-    const description = isBuiltin(entry)
-      ? t(`slots.${id}`, { defaultValue: "" })
-      : "";
+    const description = builtin ? t(`slots.${id}`, { defaultValue: "" }) : "";
     rows.push({
       icon: AppWindow,
       label: t("slot"),
@@ -96,36 +103,38 @@ function Capabilities({ entry }: { entry: Installation }) {
       label: t("methods"),
       value: <code>{methods.join(", ")}</code>,
     });
-  rows.push({
+  const permissions = {
     icon: ShieldCheck,
     label: t("permissions"),
     value: calls.length ? (
       <code>{calls.join(", ")}</code>
     ) : (
-      t(isBuiltin(entry) ? "coreAccess" : "noCalls")
+      t(builtin ? "coreAccess" : "noCalls")
     ),
-  });
+  };
+  if (permissionsFirst) rows.unshift(permissions);
+  else rows.push(permissions);
 
   return (
-    <section className="border-t border-input py-6">
-      <h2 className="mb-3.5 font-semibold">{t("capabilities")}</h2>
-      <dl className="divide-y divide-input overflow-hidden rounded-lg border border-input text-[13px] [&_code]:text-xs">
-        {rows.map(({ icon: Icon, label, value }) => (
-          <div className="grid sm:grid-cols-[12rem_minmax(0,1fr)]" key={label}>
-            <dt className="flex items-center gap-2 bg-foreground/[0.03] px-3 py-2 font-medium sm:border-r sm:border-input">
-              <Icon
-                className="size-3.5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              {label}
-            </dt>
-            <dd className="self-center px-3 py-2 leading-5 text-muted-foreground">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </section>
+    <dl className="@container divide-y divide-input overflow-hidden rounded-lg border border-input text-[13px] [&_code]:text-xs">
+      {rows.map(({ icon: Icon, label, value }) => (
+        <div
+          className="grid @min-[25rem]:grid-cols-[12rem_minmax(0,1fr)]"
+          key={label}
+        >
+          <dt className="flex items-center gap-2 bg-foreground/[0.03] px-3 py-2 font-medium @min-[25rem]:border-e @min-[25rem]:border-input">
+            <Icon
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {label}
+          </dt>
+          <dd className="self-center px-3 py-2 leading-5 text-muted-foreground">
+            {value}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -288,7 +297,10 @@ export function Details({
             <p className="mt-3 text-xs text-muted-foreground">{t("hint")}</p>
           )}
         </section>
-        <Capabilities entry={entry} />
+        <section className="border-t border-input py-6">
+          <h2 className="mb-3.5 font-semibold">{t("capabilities")}</h2>
+          <Capabilities manifest={manifest} builtin={isBuiltin(entry)} />
+        </section>
         <Related entry={entry} entries={entries} />
       </article>
     </main>

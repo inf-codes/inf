@@ -29,7 +29,7 @@ mod voice;
 use anyhow::Result;
 use inf_codes_providers::Engine;
 use inf_codes_sync::{Config, Host, Network};
-pub use plugins::{Bundle, Plugins};
+pub use plugins::{Bundle, LocalPlugin, Plugins};
 use std::sync::Arc;
 use storage::Store;
 

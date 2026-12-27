@@ -8,8 +8,11 @@ use tauri::{
 use tokio::sync::watch;
 
 mod links;
+#[path = "../../../../plugins/plugins/desktop.rs"]
+mod local_plugins;
 #[path = "../../../../plugins/settings/desktop.rs"]
 mod updates;
+pub use local_plugins::LocalInstaller;
 
 type Task = Mutex<Option<JoinHandle<()>>>;
 
@@ -105,6 +108,8 @@ pub fn builder() -> Builder<Wry> {
             dispatch,
             links::open_web_link,
             links::save_chat_image,
+            local_plugins::pick_local_plugin,
+            local_plugins::finish_local_plugin,
             updates::desktop_update_info,
             updates::check_desktop_update,
             updates::install_desktop_update

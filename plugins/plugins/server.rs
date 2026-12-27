@@ -5,8 +5,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
+#[path = "local.rs"]
+mod local;
 #[path = "marketplace.rs"]
 mod marketplace;
+pub use local::LocalPlugin;
 use marketplace::{Listing, OFFICIAL};
 
 const API: u32 = 1;
@@ -44,31 +47,30 @@ pub struct Bundle {
     pub server: Option<String>,
 }
 
-impl Bundle {
-    fn validate(&self) -> Result<(String, String)> {
-        let manifest = &self.manifest;
+impl Manifest {
+    fn validate(&self, app: bool, server: bool) -> Result<()> {
         ensure!(
-            manifest.api == API && valid_id(&manifest.id),
+            self.api == API && valid_id(&self.id),
             "Invalid plugin ID or API"
         );
-        ensure!(!OFFICIAL.contains_key(&manifest.id), "Reserved plugin ID");
+        ensure!(!OFFICIAL.contains_key(&self.id), "Reserved plugin ID");
         ensure!(
-            !manifest.title.trim().is_empty()
-                && manifest.title.len() <= 120
-                && !manifest.version.is_empty()
-                && manifest.version.len() <= 48,
+            !self.title.trim().is_empty()
+                && self.title.len() <= 120
+                && !self.version.is_empty()
+                && self.version.len() <= 48,
             "Invalid metadata"
         );
-        ensure!(self.app.is_some() || self.server.is_some(), "Empty plugin");
+        ensure!(app || server, "Empty plugin");
         ensure!(
-            self.app.is_some() == (manifest.slot.is_some() || !manifest.settings.is_empty())
-                && manifest.slot.as_deref().is_none_or(valid_slot),
+            app == (self.slot.is_some() || !self.settings.is_empty())
+                && self.slot.as_deref().is_none_or(valid_slot),
             "Invalid UI slot"
         );
         let mut pages = std::collections::BTreeSet::new();
         ensure!(
-            manifest.settings.len() <= 12
-                && manifest.settings.iter().all(|page| valid_id(&page.id)
+            self.settings.len() <= 12
+                && self.settings.iter().all(|page| valid_id(&page.id)
                     && pages.insert(&page.id)
                     && page.title.len() == 2
                     && ["ru", "en"]
@@ -80,20 +82,25 @@ impl Bundle {
                         )),
             "Invalid settings pages"
         );
+        ensure!(server != self.methods.is_empty(), "Invalid server entry");
         ensure!(
-            self.server.is_some() != manifest.methods.is_empty(),
-            "Invalid server entry"
-        );
-        ensure!(
-            manifest.methods.iter().all(|method| valid_id(method)),
+            self.methods.iter().all(|method| valid_id(method)),
             "Invalid method"
         );
-        for call in &manifest.calls {
+        for call in &self.calls {
             let (id, method) = call
                 .split_once('.')
                 .ok_or_else(|| anyhow!("Expected plugin.action"))?;
             ensure!(allowed_call(id, method), "Invalid call permission");
         }
+        Ok(())
+    }
+}
+
+impl Bundle {
+    fn validate(&self) -> Result<(String, String)> {
+        self.manifest
+            .validate(self.app.is_some(), self.server.is_some())?;
         let text = serde_json::to_string(self)?;
         ensure!(text.len() <= MAX_BUNDLE, "Plugin too large");
         Ok((hex::encode(Sha256::digest(text.as_bytes())), text))
@@ -194,6 +201,11 @@ impl Entry {
 #[derive(Serialize, Deserialize)]
 #[serde(transparent)]
 struct Catalog(BTreeMap<String, Entry>);
+
+enum Activation<'a> {
+    Keep,
+    Install { expected: Option<&'a Entry> },
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -318,24 +330,37 @@ impl Plugins {
         })
     }
 
-    /// Publishing code is only available to the authenticated local CLI.
+    /// Only the authenticated local RPC and the desktop installer can add code.
     /// Paired devices may install or disable entries from that approved catalog.
     pub fn add(&self, host: &Host, bundle: Bundle) -> Outcome {
-        self.publish(host, bundle, None)
+        self.publish(host, bundle, None, Activation::Keep)
     }
 
     pub(crate) fn import(&self, host: &Host, import: Import) -> Outcome {
         if !import.listing.valid_external() {
             return Err(ActionError::InvalidPayload);
         }
-        self.publish(host, import.bundle, Some(import.listing))
+        self.publish(host, import.bundle, Some(import.listing), Activation::Keep)
     }
 
-    fn publish(&self, host: &Host, bundle: Bundle, listing: Option<Listing>) -> Outcome {
+    fn publish(
+        &self,
+        host: &Host,
+        bundle: Bundle,
+        listing: Option<Listing>,
+        activation: Activation<'_>,
+    ) -> Outcome {
         let (digest, content) = bundle.validate().map_err(|_| ActionError::InvalidPayload)?;
         self.store
             .update_with_tx(host, "plugins", |catalog: &mut Catalog, tx| {
                 let id = bundle.manifest.id.clone();
+                // A concurrent install or disable must not be overwritten while
+                // the user reviews a folder or while its code is being built.
+                if let Activation::Install { expected } = activation
+                    && catalog.0.get(&id) != expected
+                {
+                    return Err(ActionError::Unavailable);
+                }
                 let entry = catalog.0.entry(id).or_insert_with(|| Entry {
                     manifest: bundle.manifest.clone(),
                     listing: listing.clone(),
@@ -350,12 +375,19 @@ impl Plugins {
                 {
                     return Err(ActionError::Forbidden);
                 }
-                if entry.digest.as_ref() != Some(&digest) || entry.listing != listing {
-                    Store::stage_bundle(tx, &digest, &content)?;
+                let changed = entry.digest.as_ref() != Some(&digest) || entry.listing != listing;
+                let install = matches!(activation, Activation::Install { .. });
+                if changed || (install && entry.status != Status::Enabled) {
                     entry.advance(&self.writer)?;
+                }
+                if changed {
+                    Store::stage_bundle(tx, &digest, &content)?;
                     entry.digest = Some(digest);
                     entry.manifest = bundle.manifest;
                     entry.listing = listing;
+                }
+                if install {
+                    entry.status = Status::Enabled;
                 }
                 Ok(json!(entry))
             })

@@ -7,6 +7,7 @@ publish = false
 [features]
 desktop = [
     "dep:imagesize",
+    "dep:inf-codes-runtime",
     "dep:open",
     "dep:tauri",
     "dep:tauri-plugin-dialog",
@@ -18,6 +19,7 @@ desktop = [
 hex.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
+inf-codes-runtime = { workspace = true, optional = true }
 inf-codes-sync.workspace = true
 imagesize = { version = "0.15.0", default-features = false, features = ["png", "jpeg", "webp"], optional = true }
 open = { version = "5.3.3", optional = true }

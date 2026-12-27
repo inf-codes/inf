@@ -20,6 +20,7 @@ import {
 import { Details } from "./details";
 import { type Filters, initialFilters, Toolbar } from "./filters";
 import { listen } from "./launcher";
+import { FolderInstall } from "./local";
 import { type Controls, PluginCard } from "./row";
 import { PluginTabs, usePluginId } from "./tabs";
 
@@ -216,7 +217,15 @@ function Page({ state, dispatch }: PluginContext) {
                 input={searchInput}
                 filters={filters}
                 update={update}
-              />
+              >
+                {!selected && state.local && (
+                  <FolderInstall
+                    disabled={
+                      pending !== null || !state.nodes[state.local]?.online
+                    }
+                  />
+                )}
+              </Toolbar>
               <Results
                 entries={entries}
                 {...filters}

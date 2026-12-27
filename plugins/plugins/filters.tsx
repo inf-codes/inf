@@ -97,11 +97,13 @@ export function Toolbar({
   input,
   filters,
   update,
+  children,
 }: {
   entries: readonly Installation[];
   input: Ref<HTMLInputElement>;
   filters: Filters;
   update: (next: Partial<Filters>) => void;
+  children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("plugins");
   const categories = new Set<string>();
@@ -115,7 +117,7 @@ export function Toolbar({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 md:flex md:items-center">
+      <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center">
         <div className="relative col-span-2 min-w-0 flex-1">
           <Search
             aria-hidden="true"
@@ -159,6 +161,7 @@ export function Toolbar({
             label: t(`sortBy.${value}`),
           }))}
         />
+        {children}
       </div>
       {filters.installedOnly && (
         <Button

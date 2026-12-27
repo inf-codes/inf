@@ -3,7 +3,7 @@
 mod plugins;
 
 use anyhow::{Context, Result};
-use inf_codes_bridge::Bridge;
+use inf_codes_bridge::{Bridge, LocalInstaller};
 use inf_codes_runtime::Server;
 use inf_codes_sync::Config;
 use std::{env, path::Path};
@@ -32,6 +32,7 @@ fn main() {
                 plugins::window::register(host, window.clone())
             })?;
             plugins::window::observe(&server.host, &window)?;
+            app.manage(LocalInstaller::new(&server));
             app.state::<Bridge>().attach(server.network.clone());
             let services = server.services()?;
             tauri::async_runtime::spawn(async move {

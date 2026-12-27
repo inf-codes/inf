@@ -138,6 +138,7 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     const toggle = page.getByRole("switch", { name: sidebar });
 
     await openCatalog(page);
+    expect(await button("Установить из папки").count()).toBe(0);
     expect(await layout()).toBe(1);
     expect(await fits()).toBe(true);
     await toggle.tap();

@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { runAgentCli } from "../../agent-cli";
+import { buildPackage, PluginBuildError } from "../../plugins/build";
 import { transcribe } from "./voice";
 
 export const hostIds = ["acp", "claude-code", "codex", "pi"] as const;
@@ -145,6 +146,20 @@ if (import.meta.main) {
     selfCheck();
   } else if (process.argv[2] === "--probe-hosts") {
     await probeHosts();
+  } else if (process.argv[2] === "--build-plugin") {
+    // Only the native folder picker supplies these arguments. No provider
+    // initialization, package scripts or credentials are needed to compile.
+    const [, , , directory, digest] = process.argv;
+    if (
+      !directory ||
+      !isAbsolute(directory) ||
+      !/^[a-f0-9]{64}$/.test(digest ?? "")
+    )
+      throw Error("Expected an absolute plugin directory and manifest digest");
+    const result = await buildPackage(directory, digest).catch((error) => ({
+      error: error instanceof PluginBuildError ? error.code : "build",
+    }));
+    await Bun.write(Bun.stdout, JSON.stringify(result));
   } else if (process.argv[2] === "memory" || process.argv[2] === "secret") {
     try {
       await runAgentCli(process.argv.slice(2), true);

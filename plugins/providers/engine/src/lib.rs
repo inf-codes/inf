@@ -17,6 +17,7 @@ pub use catalog::{Config, Engine, ProviderConfig};
 pub use process::DynamicTool;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+pub use sidecar::build_plugin;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot, watch};
 

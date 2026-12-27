@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 #[cfg(feature = "desktop")]
 mod desktop;
 #[cfg(feature = "desktop")]
-pub use desktop::{Bridge, builder};
+pub use desktop::{Bridge, LocalInstaller, builder};
 
 /// Both webviews use the same gate. A mobile client must not expose the
 /// server entry of a downloaded plugin either.

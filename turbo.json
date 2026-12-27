@@ -32,6 +32,19 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "cli#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/plugins/plugins/build.ts"],
+      "outputs": ["dist/**"]
+    },
+    "cli#typecheck": {
+      "dependsOn": ["^typecheck"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/plugins/build.ts",
+        "$TURBO_ROOT$/plugins/plugins/sdk-source.d.ts"
+      ]
+    },
     "app-desktop#build": {
       "dependsOn": ["app-frontend#build", "@inf.codes/plugins#build:providers"],
       "cache": false
