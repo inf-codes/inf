@@ -87,7 +87,7 @@ export default async function Landing({ params }: Props) {
             href={languages[other]}
             lang={other}
             hrefLang={other}
-            aria-label={t.otherLanguage}
+            aria-label={`${other.toUpperCase()} · ${t.otherLanguage}`}
             title={t.otherLanguage}
           >
             <GlobeIcon aria-hidden="true" />
@@ -116,7 +116,13 @@ export default async function Landing({ params }: Props) {
             </div>
           </div>
           <section aria-label={t.preview} className="preview" id="features">
-            <Image className="panorama" alt="" src={valley} preload />
+            <Image
+              className="panorama"
+              alt=""
+              src={valley}
+              fetchPriority="high"
+              loading="eager"
+            />
             <Showroom lang={lang} />
           </section>
         </div>

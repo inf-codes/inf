@@ -160,7 +160,7 @@ nav .language {
 .sky {
   overflow: clip;
   isolation: isolate;
-  --art-height: clamp(485px, 42vw, 910px);
+  --art-height: min(41.66vw, 910px);
   background: linear-gradient(
     to bottom,
     var(--night) 30%,
@@ -249,7 +249,7 @@ h1 {
   width: 100%;
   height: var(--art-height);
   pointer-events: none;
-  object-fit: fill;
+  object-fit: cover;
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -561,7 +561,7 @@ footer a:hover {
   }
   .intro {
     padding-top: 125px;
-    margin-bottom: 94px;
+    margin-bottom: clamp(58px, 19vw, 94px);
   }
   h1 {
     font-size: clamp(32px, 7.95vw, 53px);
@@ -590,9 +590,6 @@ footer a:hover {
   }
   .mobile img {
     border-radius: 2.9vw;
-  }
-  .sky {
-    --art-height: 375px;
   }
   .panorama {
     top: calc(-0.73 * var(--art-height));
@@ -636,7 +633,6 @@ footer a:hover {
   }
   .intro {
     padding-top: 109px;
-    margin-bottom: 109px;
   }
   h1 {
     font-size: 8.25vw;
@@ -677,9 +673,6 @@ footer a:hover {
   }
   .mobile img {
     border-radius: 3.3vw;
-  }
-  .sky {
-    --art-height: 300px;
   }
   .panorama {
     top: calc(-0.83 * var(--art-height));

@@ -6,11 +6,11 @@ const docs = process.env.DOCS_URL ?? "http://127.0.0.1:3101";
 let browser: Browser;
 
 beforeAll(async () => {
-  browser = await chromium.launch({ channel: "chrome" });
-});
+  browser = await chromium.launch({ channel: "chrome", timeout: 30000 });
+}, 35000);
 afterAll(async () => {
   await browser?.close();
-});
+}, 15000);
 
 for (const lang of ["ru", "en"] as const) {
   const prefix = lang === "en" ? "/en" : "";
