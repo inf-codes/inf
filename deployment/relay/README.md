@@ -36,7 +36,7 @@ TLS и передаёт WebSocket в Docker Compose на `127.0.0.1:8787`. Об�
 ## Первичная настройка хоста
 
 Нужны Docker Engine с BuildKit и Compose, nginx, Certbot, Git, curl, jq,
-netcat-openbsd и systemd. Сначала проверьте отдельный SSH-вход по ключу.
+Python 3 и systemd. Сначала проверьте отдельный SSH-вход по ключу.
 Откройте только SSH и TCP 80/443. Укажите A-запись домена на адрес хоста.
 
 - Уберите стандартный сайт nginx из активной конфигурации. Установите

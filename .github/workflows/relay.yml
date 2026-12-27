@@ -60,11 +60,17 @@ jobs:
       - name: Deploy through the local relay service
         env:
           RELAY_CONFIG_JSON: ${{ secrets.RELAY_CONFIG_JSON }}
+        shell: python3 -I {0}
         run: |
-          set -euo pipefail
-          test -n "$RELAY_CONFIG_JSON"
-          rooms=$(jq -ces 'if length == 1 then .[0] else error("Invalid configuration") end' \
-            <<< "$RELAY_CONFIG_JSON" 2>/dev/null)
-          unset RELAY_CONFIG_JSON
-          printf '%s\n' "$GITHUB_SHA" "$rooms" | nc -N -U /run/inf-relay-deploy.sock | \
-            grep -Fx "ready $GITHUB_SHA"
+          import json, os, socket
+
+          revision = os.environ["GITHUB_SHA"]
+          rooms = json.dumps(json.loads(os.environ.pop("RELAY_CONFIG_JSON")), separators=(",", ":"))
+          with socket.socket(socket.AF_UNIX) as client:
+              client.settimeout(930)
+              client.connect("/run/inf-relay-deploy.sock")
+              client.sendall(f"{revision}\n{rooms}\n".encode())
+              client.shutdown(socket.SHUT_WR)
+              if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
+                  raise SystemExit("Deployment failed. Check inf-relay-deploy on the host.")
+          print(f"Relay ready at {revision}")
