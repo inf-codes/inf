@@ -100,7 +100,7 @@ function Store({ state, dispatch }: PluginContext) {
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<Failure | null>(null);
   useEffect(() => {
-    if (window.matchMedia("(pointer:fine)").matches)
+    if (window.matchMedia("(min-width: 768px) and (pointer:fine)").matches)
       searchInput.current?.focus();
   }, []);
 
@@ -146,7 +146,7 @@ function Store({ state, dispatch }: PluginContext) {
               aria-label={t("search")}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              className="h-11 pl-9 sm:h-9"
+              className="h-11 pl-9 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 sm:h-9"
             />
           </div>
           <Tabs defaultValue="catalog" className="min-h-36 flex-1 gap-3">

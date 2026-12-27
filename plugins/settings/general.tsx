@@ -57,7 +57,7 @@ export function General() {
               >
                 <span
                   aria-hidden="true"
-                  className="relative flex bg-background aspect-[1.65] w-full overflow-hidden rounded-lg border ring-offset-2 ring-offset-popover in-aria-pressed:ring-2 in-aria-pressed:ring-foreground"
+                  className="relative flex bg-background aspect-[1.65] w-full overflow-hidden rounded-lg border ring-offset-2 ring-offset-popover in-aria-pressed:ring-1 in-aria-pressed:ring-foreground/65"
                   data-theme-preview={theme}
                 >
                   <span className="flex bg-sidebar w-[30%] flex-col gap-1 border-r p-1.5 sm:p-2">

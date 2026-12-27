@@ -75,7 +75,7 @@ function Settings() {
               </h3>
             )}
             <Button
-              className="h-9 w-full justify-start gap-2.5 px-2.5 text-[13px] font-normal text-muted-foreground transition-colors aria-current:bg-accent aria-current:text-accent-foreground"
+              className="h-9 w-full justify-start gap-2.5 px-2.5 text-[13px] font-normal text-muted-foreground transition-colors aria-[current=page]:bg-accent aria-[current=page]:text-accent-foreground"
               aria-current={page.key === active.key ? "page" : undefined}
               onClick={() => openSettings(page.plugin, page.id)}
               variant="ghost"
