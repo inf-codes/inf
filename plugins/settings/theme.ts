@@ -34,9 +34,17 @@ export function createThemeStore(browser?: ThemeWindow) {
   let current = readTheme(browser);
   const listeners = new Set<() => void>();
 
-  function apply() {
+  function apply(changing = false) {
     if (!browser) return;
     const root = browser.document.documentElement;
+    if (changing && typeof requestAnimationFrame === "function") {
+      root.dataset.switchingTheme = "";
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          delete root.dataset.switchingTheme;
+        });
+      });
+    }
     root.dataset.theme = current;
     root.classList.toggle("dark", current !== "light");
   }
@@ -48,7 +56,7 @@ export function createThemeStore(browser?: ThemeWindow) {
     setTheme(theme: Theme) {
       if (!isTheme(theme) || theme === current) return;
       current = theme;
-      apply();
+      apply(true);
       try {
         browser?.localStorage.setItem(preference, current);
       } catch {

@@ -45,12 +45,12 @@ function SelectTrigger({
       data-size={size}
       data-variant={variant}
       className={cn(
-        "inline-flex w-fit min-w-0 max-w-full items-center justify-between gap-1.5 rounded-lg border bg-transparent pr-2 pl-2.5 text-sm whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "inline-flex w-fit min-w-0 max-w-full items-center justify-between gap-1.5 rounded-lg border bg-background pr-2 pl-2.5 text-(length:--text-ui) whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         variant === "ghost"
-          ? "border-transparent hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
-          : "border-input hover:bg-muted/50 dark:bg-input/30 dark:hover:bg-input/50",
+          ? "border-transparent bg-transparent hover:bg-foreground/[0.065] hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
+          : "border-input hover:bg-muted",
         size === "sm"
-          ? "h-7 rounded-[min(var(--radius-md),10px)] px-2 text-[0.8rem] pointer-coarse:min-h-10"
+          ? "h-7 rounded-md px-2 text-(length:--text-ui) pointer-coarse:min-h-10"
           : "h-8 pointer-coarse:min-h-10",
         className,
       )}
@@ -62,7 +62,7 @@ function SelectTrigger({
         render={
           <ChevronDownIcon
             aria-hidden="true"
-            className="size-4 text-muted-foreground"
+            className="size-4 text-muted-foreground motion-safe:transition-transform in-aria-expanded:rotate-180"
           />
         }
       />
@@ -143,7 +143,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative isolate flex min-h-7 w-full cursor-default items-center gap-1.5 rounded-lg py-1 pr-8 pl-1.5 text-[0.8125rem] outline-hidden select-none data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative isolate flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-lg py-1 pr-8 pl-1.5 text-(length:--text-ui) outline-hidden select-none data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}

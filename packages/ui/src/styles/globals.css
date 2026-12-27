@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "prosemirror-view/style/prosemirror.css";
 @import "@fontsource-variable/geist";
+@import "./themes.css";
 
 @source "../";
 
@@ -35,8 +36,13 @@
 }
 
 @theme inline {
+  --ease-ui: cubic-bezier(0.16, 1, 0.3, 1);
   --font-heading: var(--font-sans);
-  --font-sans: "Geist Variable", sans-serif;
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono:
+    ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  --color-canvas: var(--canvas);
+  --shadow-floating: var(--shadow-panel);
   --color-success: var(--foreground);
   --color-warning: var(--foreground);
   --color-border-strong: color-mix(in srgb, var(--foreground) 12%, transparent);
@@ -80,76 +86,120 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-:root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+@layer components {
+  /* Shared by forms, list sections and plugin-provided settings. */
+  .ui-card,
+  .ui-group {
+    @apply min-w-0 rounded-2xl border bg-card text-card-foreground;
+  }
+  .ui-group {
+    @apply divide-y px-4 empty:hidden;
+  }
+  .ui-row {
+    @apply flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3;
+  }
+  .ui-heading {
+    @apply text-base font-semibold leading-6 tracking-tight text-foreground;
+  }
+  .ui-title {
+    @apply text-xl font-semibold leading-tight tracking-tight text-foreground md:text-2xl;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  .ui-hint {
+    @apply text-sm leading-5 text-muted-foreground;
+    text-wrap: pretty;
+  }
+  .ui-empty {
+    @apply flex min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground;
+  }
+  .ui-segments {
+    @apply relative isolate inline-flex min-w-0 items-center gap-0.5 rounded-lg bg-foreground/[0.065] p-1 text-muted-foreground;
+  }
+  .ui-segment {
+    @apply relative inline-flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 font-medium whitespace-nowrap transition-colors hover:text-foreground focus-visible:z-10 focus-visible:outline-2 focus-visible:outline-ring;
+    font-size: var(--text-ui);
+  }
+  .ui-segment:is([data-active], [data-checked]) {
+    @apply text-foreground;
+  }
+  .ui-indicator {
+    @apply rounded-md border border-input bg-background shadow-xs;
+  }
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+/* Same entrance and shorter return as the composer menus. */
+@layer components {
+  .ui-popup {
+    transition:
+      opacity 120ms var(--ease-ui),
+      scale 200ms var(--ease-ui);
+  }
+  .ui-popup:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+  }
+  .ui-popup[data-ending-style] {
+    pointer-events: none;
+    transition-duration: 120ms;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .ui-popup[data-starting-style] {
+      scale: 0.96;
+    }
+    .ui-popup[data-ending-style] {
+      scale: 0.98;
+    }
+    .ui-reveal {
+      animation: ui-reveal 200ms var(--ease-ui);
+    }
+    .ui-pop {
+      animation: ui-pop 200ms var(--ease-ui);
+    }
+    [data-slot="button"]:enabled:active:not(
+      [aria-haspopup],
+      [aria-current],
+      [aria-expanded],
+      .w-full,
+      .ui-card
+    ) {
+      scale: 0.96;
+    }
+  }
+  @keyframes ui-reveal {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  @keyframes ui-pop {
+    from {
+      opacity: 0;
+      scale: 0.65;
+      filter: blur(2px);
+    }
+  }
 }
 
 @layer base {
+  :root {
+    --text-ui: 0.8125rem;
+    --text-message: 0.9375rem;
+  }
+  :where(button, [role="button"], [role="switch"], [role="radio"]):not(
+    :disabled,
+    [aria-disabled="true"]
+  ) {
+    cursor: pointer;
+  }
+  :where(h1, h2, h3, h4) {
+    text-wrap: balance;
+  }
+  :where(time, kbd) {
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.lucide) {
+    stroke-width: 1.75;
+  }
   * {
     @apply border-border outline-ring/50;
   }

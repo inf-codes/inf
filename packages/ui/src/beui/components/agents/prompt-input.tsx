@@ -412,7 +412,7 @@ export function PromptInput({
     <form
       onSubmit={submit}
       className={cn(
-        "@container relative grid w-full rounded-3xl border border-border/80 bg-background p-2 transition-[grid-template-rows,border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none [--voice-row:2.5rem] sm:[--voice-row:2rem]",
+        "@container relative grid w-full rounded-2xl border border-border/80 bg-background p-2 sm:rounded-3xl sm:p-3 transition-[grid-template-rows,border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none [--voice-row:2.5rem] sm:[--voice-row:2rem]",
         recording
           ? "grid-rows-[minmax(var(--voice-row),0fr)]"
           : "grid-rows-[minmax(var(--voice-row),1fr)]",
@@ -433,7 +433,7 @@ export function PromptInput({
         <div
           ref={measurementRef}
           aria-hidden="true"
-          className="pointer-events-none invisible absolute inset-x-2 top-0 whitespace-pre-wrap px-2 text-sm leading-6 [overflow-wrap:break-word]"
+          className="pointer-events-none invisible absolute inset-x-2 top-0 sm:inset-x-3 whitespace-pre-wrap px-2 text-(length:--text-message) leading-6 [overflow-wrap:break-word]"
         >
           {`${currentValue}\u200b`}
         </div>
@@ -587,7 +587,7 @@ export function PromptInput({
               onKeyDown?.(event);
               if (!event.defaultPrevented) handleKeyDown(event.nativeEvent);
             }}
-            className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-sm leading-6 text-foreground outline-none placeholder:text-muted-foreground/55"
+            className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-(length:--text-message) leading-6 text-foreground outline-none placeholder:text-muted-foreground"
           />
         )}
 

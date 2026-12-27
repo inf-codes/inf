@@ -217,7 +217,7 @@ function QuestionOptions({
           }
           className={cn("p-0.5", question.options?.length && "mt-1.5")}
           classNames={{
-            field: "h-10 rounded-full border border-border bg-transparent",
+            field: "h-10 rounded-lg border border-input bg-background",
             input: "px-4 text-sm",
           }}
         />
@@ -406,7 +406,7 @@ export function ApprovalCard({
       data-state={status}
       aria-busy={busy}
       className={cn("w-full text-sm", className)}
-      contentClassName={questionMode ? undefined : "p-4"}
+      contentClassName={questionMode ? "bg-card" : "bg-card p-4"}
     >
       <div
         ref={scrollBox}
@@ -444,7 +444,7 @@ export function ApprovalCard({
 
         <div className="relative min-w-0 flex-1">
           <div className="flex min-w-0 items-start gap-3">
-            <h3 className="min-w-0 flex-1 text-base font-medium leading-5 text-foreground">
+            <h3 className="min-w-0 flex-1 ui-heading">
               {questionMode ? (
                 displayTitle
               ) : (
@@ -455,7 +455,7 @@ export function ApprovalCard({
             </h3>
             {questionMode && interactive ? (
               multipleQuestions ? (
-                <span className="shrink-0 text-xs tabular-nums text-muted-foreground/65">
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                   {t("stepCount", {
                     current: currentStep + 1,
                     total: questions.length,
@@ -547,7 +547,7 @@ export function ApprovalCard({
                 )}
 
                 {questionMode ? (
-                  <div className="sticky bottom-0 flex items-center gap-3 bg-background py-3 sm:py-4">
+                  <div className="sticky bottom-0 flex items-center gap-3 bg-card py-3 sm:py-4">
                     {multipleQuestions ? (
                       <>
                         <Tooltip content={t("previousQuestion")} side="top">
@@ -557,7 +557,7 @@ export function ApprovalCard({
                             aria-label={t("previousQuestion")}
                             disabled={busy || currentStep === 0}
                             onClick={() => setStep(currentStep - 1)}
-                            className="rounded-full"
+                            className="rounded-lg"
                           >
                             <ArrowLeft className="size-4" />
                           </Button>
@@ -592,7 +592,7 @@ export function ApprovalCard({
                         }
                         disabled={busy || !isAnswered(currentAnswer)}
                         onClick={continueQuestion}
-                        className="ml-auto rounded-full"
+                        className="ml-auto rounded-lg"
                       >
                         {busy ? (
                           <LoaderCircle className="size-4 motion-safe:animate-spin" />
@@ -613,7 +613,7 @@ export function ApprovalCard({
                       size="sm"
                       disabled={busy}
                       onClick={onApprove}
-                      className="rounded-full"
+                      className="rounded-lg"
                     >
                       {approveLabel ?? t("approve")}
                     </Button>
@@ -623,7 +623,7 @@ export function ApprovalCard({
                         size="sm"
                         disabled={busy}
                         onClick={onRequestChanges}
-                        className="rounded-full"
+                        className="rounded-lg"
                       >
                         {t("requestChanges")}
                       </Button>
@@ -634,7 +634,7 @@ export function ApprovalCard({
                         size="sm"
                         disabled={busy}
                         onClick={onReject}
-                        className="rounded-full text-muted-foreground hover:text-foreground dark:hover:text-foreground"
+                        className="rounded-lg text-muted-foreground hover:text-foreground dark:hover:text-foreground"
                       >
                         {t("reject")}
                       </Button>

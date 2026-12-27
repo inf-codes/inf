@@ -244,7 +244,7 @@ export function PromptEditor({ ref, ...props }: EditorProps) {
         minHeight: props.minRows * 24,
         maxHeight: `min(28dvh, ${props.maxRows * 24 + 12}px)`,
       }}
-      className="scrollbar-hide overflow-y-auto overscroll-contain px-2 py-1.5 text-sm leading-6 [overflow-wrap:anywhere] [&_.ProseMirror]:min-h-6 [&_.ProseMirror]:whitespace-pre-wrap [&_.ProseMirror]:outline-none"
+      className="scrollbar-hide overflow-y-auto overscroll-contain px-2 py-1.5 text-(length:--text-message) leading-6 [overflow-wrap:anywhere] [&_.ProseMirror]:min-h-6 [&_.ProseMirror]:whitespace-pre-wrap [&_.ProseMirror]:outline-none"
     />
   );
 }

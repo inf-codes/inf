@@ -76,7 +76,7 @@ test("a webview without storage still updates the active theme", () => {
 });
 
 const css = await Bun.file(
-  new URL("../workbench/style.css", import.meta.url),
+  new URL("../../packages/ui/src/styles/themes.css", import.meta.url),
 ).text();
 
 function palette(theme: Theme) {
@@ -128,6 +128,7 @@ for (const theme of themes) {
     const muted = colors["muted-foreground"];
     for (const role of [
       "background",
+      "canvas",
       "frame",
       "sidebar",
       "card",
@@ -150,7 +151,7 @@ for (const theme of themes) {
     const opacity = colors["input-alpha"];
     expect(opacity).toBeGreaterThanOrEqual(0.1);
     expect(opacity).toBeLessThanOrEqual(0.14);
-    // shadcn dark:bg-input/30 and hover:bg-destructive/20.
+    // Check tinted fields and the hover state of destructive actions.
     const field =
       theme === "light"
         ? colors.popover

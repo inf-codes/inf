@@ -14,7 +14,7 @@ import { EASE_OUT_CSS, SPRING_LAYOUT } from "../beui/lib/ease";
 import { Button } from "./button";
 
 export const menuPanelClass =
-  "rounded-2xl border border-border bg-background text-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none";
+  "rounded-2xl border border-input bg-popover text-popover-foreground shadow-floating outline-none";
 
 interface PanelState {
   side: string;

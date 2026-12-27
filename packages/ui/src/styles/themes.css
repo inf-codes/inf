@@ -1,0 +1,92 @@
+:root.dark:not([data-theme]),
+:root[data-theme="dark"],
+[data-theme-preview="dark"] {
+  color-scheme: dark;
+  --frame: #111111;
+  --canvas: #181818;
+  --shadow-panel: 0 2px 6px #00000024, 0 12px 36px #00000042;
+  --sidebar: #141414;
+  --background: #181818;
+  --card: #202020;
+  --popover: #242424;
+  --muted: #282828;
+  --accent: #343434;
+  --border: #2d2d2d;
+  --sidebar-border: #262626;
+  --input: #ffffff1f;
+  --chart-5: #8f8f8f;
+  --muted-foreground: #adadad;
+  --foreground: #f2f2f2;
+  --ring: #f3f3f3;
+}
+
+:root:not(.dark, [data-theme]),
+:root[data-theme="light"],
+[data-theme-preview="light"] {
+  color-scheme: light;
+  --frame: #f5f5f5;
+  --canvas: #fafafa;
+  --shadow-panel: 0 2px 6px #0000000a, 0 12px 36px #00000014;
+  --sidebar: #f8f8f8;
+  --background: #ffffff;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --muted: #f1f1f1;
+  --accent: #e5e5e5;
+  --border: #e5e5e5;
+  --sidebar-border: #e6e6e6;
+  --input: #00000022;
+  --chart-5: #777777;
+  --muted-foreground: #595959;
+  --foreground: #181818;
+  --ring: #111111;
+}
+
+:root[data-theme="oled"],
+[data-theme-preview="oled"] {
+  color-scheme: dark;
+  --frame: #000000;
+  --canvas: #000000;
+  --shadow-panel: 0 0 0 1px #ffffff12, 0 12px 36px #00000080;
+  --sidebar: #000000;
+  --background: #000000;
+  --card: #101010;
+  --popover: #111111;
+  --muted: #1b1b1b;
+  --accent: #242424;
+  --border: #1a1a1a;
+  --sidebar-border: #1a1a1a;
+  --input: #ffffff1f;
+  --chart-5: #858585;
+  --muted-foreground: #b2b2b2;
+  --foreground: #f4f4f4;
+  --ring: #ededed;
+}
+
+/* Rebind shadcn roles on previews too, so they resolve against their own palette. */
+:root[data-theme],
+:root:not([data-theme]),
+[data-theme-preview] {
+  --radius: 0.625rem;
+  --surface: var(--background);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--foreground);
+  --online: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--foreground);
+  --chart-2: color-mix(in srgb, var(--foreground) 75%, var(--chart-5));
+  --chart-3: color-mix(in srgb, var(--foreground) 50%, var(--chart-5));
+  --chart-4: color-mix(in srgb, var(--foreground) 25%, var(--chart-5));
+  accent-color: var(--primary);
+}

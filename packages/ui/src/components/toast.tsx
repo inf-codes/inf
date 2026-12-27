@@ -27,7 +27,7 @@ function Messages({ close, notifications }: Labels) {
             toast={message}
             data-slot="toast"
             swipeDirection="up"
-            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-border bg-popover py-2 pr-2 pl-3.5 text-popover-foreground shadow-lg outline-none transition-[opacity,translate] duration-150 ease-out data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-limited:hidden data-starting-style:-translate-y-1 data-starting-style:opacity-0 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
+            className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-border bg-popover py-2 pr-2 pl-3.5 text-popover-foreground shadow-floating outline-none transition-[opacity,translate] duration-150 ease-out data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-limited:hidden data-starting-style:-translate-y-1 data-starting-style:opacity-0 focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
           >
             {message.type === "error" && (
               <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
