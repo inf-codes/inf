@@ -38,7 +38,9 @@ export function searchChats(
     const { nodeId, item } = row;
     if (!!item.archived !== archived || (computer && computer !== nodeId))
       return false;
-    const key = projectKey(row);
+    const binding = projectKey(row);
+    // A removed project can still supply the working folder of an old chat.
+    const key = names && !names.has(binding) ? unassigned : binding;
     if (project && key !== project) return false;
     return (
       !match ||

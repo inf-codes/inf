@@ -48,6 +48,9 @@ export function AddProject({
   const { t } = useTranslation("projects");
   const pathId = useId();
   const nameId = useId();
+  const errorId = useId();
+  const pathInput = useRef<HTMLInputElement>(null);
+  const nameInput = useRef<HTMLInputElement>(null);
   const [path, setPath] = useState("");
   const [name, setName] = useState("");
   const [error, setError] = useState<ProjectFailure | "pickFailed">();
@@ -56,6 +59,12 @@ export function AddProject({
   const [result, setResult] = useState<Project>();
   const available = online && !locked;
   const disabled = !available || !!pending || error === "unknown";
+  const invalidPath = error === "invalidPath" || error === "invalidFolder";
+
+  useLayoutEffect(() => {
+    if (invalidPath) pathInput.current?.focus();
+    if (error === "invalidName") nameInput.current?.focus();
+  }, [invalidPath, error]);
 
   // Apply the selection only after React commits the current draft. Changing
   // computers or chats in the same frame unmounts this keyed dialog first.
@@ -103,8 +112,9 @@ export function AddProject({
     >
       <DialogContent
         showCloseButton={false}
+        initialFocus={pathInput}
         finalFocus={trigger}
-        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain [overflow-wrap:anywhere] motion-reduce:animate-none"
       >
         <DialogHeader>
           <DialogTitle>{t("add")}</DialogTitle>
@@ -125,16 +135,17 @@ export function AddProject({
             <div className="flex min-w-0 items-center gap-1">
               <Input
                 required
+                ref={pathInput}
                 id={pathId}
+                name="path"
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck={false}
                 dir="ltr"
                 className="h-10 min-w-0 flex-1 sm:h-8"
                 disabled={disabled}
-                aria-invalid={
-                  error === "invalidPath" || error === "invalidFolder"
-                }
+                aria-invalid={invalidPath}
+                aria-describedby={invalidPath ? errorId : undefined}
                 placeholder={t("absolute")}
                 value={path}
                 onChange={(event) => {
@@ -156,7 +167,7 @@ export function AddProject({
                   {pending === "pick" ? (
                     <LoaderCircle
                       aria-hidden="true"
-                      className="size-4 animate-spin"
+                      className="size-4 motion-safe:animate-spin"
                     />
                   ) : (
                     <FolderOpen aria-hidden="true" className="size-4" />
@@ -168,12 +179,15 @@ export function AddProject({
           <div className="grid min-w-0 gap-2">
             <Label htmlFor={nameId}>{t("name")}</Label>
             <Input
+              ref={nameInput}
               id={nameId}
+              name="name"
               autoComplete="off"
               dir="auto"
               className="h-10 sm:h-8"
               disabled={disabled}
               aria-invalid={error === "invalidName"}
+              aria-describedby={error === "invalidName" ? errorId : undefined}
               placeholder={t("defaultName")}
               value={name}
               onChange={(event) => {
@@ -183,7 +197,7 @@ export function AddProject({
             />
           </div>
           {(!available || error) && (
-            <p role="alert" className="text-[13px] leading-5">
+            <p id={errorId} role="alert" className="text-[13px] leading-5">
               {t(error ?? (online ? "locked" : "offline"), { node: nodeId })}
             </p>
           )}
@@ -210,11 +224,12 @@ export function AddProject({
               <Button
                 type="submit"
                 className="h-10 sm:h-8"
-                disabled={disabled || !path.trim()}
+                disabled={!available || pending === "pick"}
+                aria-disabled={pending === "create"}
               >
                 {pending === "create" && (
                   <LoaderCircle
-                    className="size-4 animate-spin"
+                    className="size-4 motion-safe:animate-spin"
                     aria-hidden="true"
                   />
                 )}

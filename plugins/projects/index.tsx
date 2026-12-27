@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   DropdownMenu,
@@ -28,38 +28,11 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { AddProject } from "./add-project";
-import {
-  type Project,
-  type ProjectFolder,
-  projects,
-  readFolders,
-} from "./model";
-
-function useFolders(dispatch: Dispatch, nodeId: string, enabled: boolean) {
-  const [folders, setFolders] = useState<ProjectFolder[] | null>();
-  const [request, reload] = useState(0);
-  useEffect(() => {
-    setFolders(undefined);
-    if (!enabled) return;
-    let live = true;
-    void dispatch(nodeId, {
-      plugin: "projects",
-      action: "list",
-      payload: null,
-    }).then(
-      (result) => {
-        if (live) setFolders(readFolders(result) ?? null);
-      },
-      () => {
-        if (live) setFolders(null);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [enabled, nodeId, dispatch, request]);
-  return { folders, retry: () => reload((n) => n + 1) };
-}
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import { type Project, projects } from "./model";
+import { ProjectSettings } from "./settings";
+import { useFolders } from "./use-folders";
 
 const itemStyle = "min-h-10 gap-2 pl-2 text-[13px] md:pointer-fine:min-h-8";
 
@@ -77,11 +50,6 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
-  const { folders, retry } = useFolders(
-    dispatch,
-    nodeId,
-    active && online && (editable || !!projectId),
-  );
   const available = useMemo(
     () =>
       projects({ state, dispatch })
@@ -89,14 +57,24 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
         .map((row) => row.item),
     [state, dispatch, nodeId],
   );
+  const listed = available.find((item) => item.id === projectId);
+  useEffect(() => {
+    if (added && available.some((item) => item.id === added.id))
+      setAdded(undefined);
+  }, [added, available]);
+  const { folders, retry } = useFolders(
+    { state, dispatch },
+    nodeId,
+    active && online && (editable || !!projectId),
+    listed ? undefined : id,
+  );
   const details = useMemo(
     () => new Map(folders?.map((folder) => [folder.id, folder])),
     [folders],
   );
-  const project =
-    available.find((item) => item.id === projectId) ??
-    (added?.id === projectId ? added : undefined);
-  const label = project?.name ?? (projectId ? t("missing") : t("none"));
+  const project = listed ?? (added?.id === projectId ? added : undefined);
+  const label =
+    project?.name ?? (projectId ? t(id ? "chatFolder" : "missing") : t("none"));
   const tooltip = t(editable ? "choose" : "current", {
     name: label,
     node: nodeId,
@@ -308,4 +286,13 @@ export default {
   id: "projects",
   slot: "chat-composer.project",
   Component: Projects,
+  settings: [
+    {
+      id: "folders",
+      order: 4,
+      title: { ru: ru.settings, en: en.settings },
+      icon: <Folder aria-hidden="true" />,
+      Component: ProjectSettings,
+    },
+  ],
 } satisfies Plugin;

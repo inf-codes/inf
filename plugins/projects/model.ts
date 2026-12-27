@@ -28,8 +28,8 @@ export function projects(context: PluginContext) {
   );
 }
 
-// Paths belong only to the open menu on this device. The public snapshot
-// contains the name and ID, even after creating a project.
+// Paths stay in the open picker or settings page on this device.
+// Only the name and ID belong in the public snapshot.
 export interface ProjectFolder extends Project {
   path: string;
 }
@@ -67,7 +67,28 @@ export type ProjectFailure =
   | "unavailable"
   | "denied"
   | "failed"
+  | "offline"
+  | "changed"
   | "unknown";
+
+function validName(label: string) {
+  return Array.from(label).length <= 120 && !/[/\\\p{Cc}]/u.test(label);
+}
+
+function failure(reason: unknown): ProjectFailure {
+  switch (reason) {
+    case "outcome_unknown":
+      return "unknown";
+    case "offline":
+      return "offline";
+    case "unavailable":
+      return "unavailable";
+    case "forbidden":
+      return "denied";
+    default:
+      return "failed";
+  }
+}
 
 export async function createProject(
   dispatch: Dispatch,
@@ -78,8 +99,7 @@ export async function createProject(
   if (!nodeId) return { error: "unavailable" };
   if (!absolute(path)) return { error: "invalidPath" };
   const label = name.trim();
-  if (Array.from(label).length > 120 || /[/\\\p{Cc}]/u.test(label))
-    return { error: "invalidName" };
+  if (!validName(label)) return { error: "invalidName" };
   try {
     const result = await dispatch(nodeId, {
       plugin: "projects",
@@ -89,17 +109,39 @@ export async function createProject(
     const project = readProject(result);
     return project ? { project } : { error: "unknown" };
   } catch (reason) {
-    switch (reason) {
-      case "outcome_unknown":
-        return { error: "unknown" };
-      case "invalid_payload":
-        return { error: "invalidFolder" };
-      case "unavailable":
-        return { error: "unavailable" };
-      case "forbidden":
-        return { error: "denied" };
-      default:
-        return { error: "failed" };
+    return {
+      error: reason === "invalid_payload" ? "invalidFolder" : failure(reason),
+    };
+  }
+}
+
+export async function changeProject(
+  dispatch: Dispatch,
+  nodeId: string,
+  id: string,
+  change: { action: "rename"; name: string } | { action: "delete" },
+): Promise<ProjectFailure | undefined> {
+  if (!nodeId || !id) return "unavailable";
+  try {
+    if (change.action === "delete") {
+      const result = await dispatch(nodeId, {
+        plugin: "projects",
+        action: "delete",
+        payload: { id },
+      });
+      return result === true ? undefined : "unknown";
     }
+    const name = change.name.trim();
+    if (!name || !validName(name)) return "invalidName";
+    const project = readProject(
+      await dispatch(nodeId, {
+        plugin: "projects",
+        action: "rename",
+        payload: { id, name },
+      }),
+    );
+    return project?.id === id && project.name === name ? undefined : "unknown";
+  } catch (reason) {
+    return reason === "unavailable" ? "changed" : failure(reason);
   }
 }

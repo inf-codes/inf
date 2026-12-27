@@ -1,12 +1,23 @@
 import { expect, mock, test } from "bun:test";
 import { registerTranslations } from "@inf.codes/i18n";
-import { type Action, type Json, mergeState } from "@inf.codes/plugin-sdk";
+import {
+  type Action,
+  type Json,
+  mergeState,
+  settingsPages,
+} from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ComposerContext } from "../chats/model";
 import plugin, { Projects } from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
-import { createProject, projects, readFolders, readProject } from "./model";
+import {
+  changeProject,
+  createProject,
+  projects,
+  readFolders,
+  readProject,
+} from "./model";
 
 registerTranslations(plugin.id, { en, ru });
 
@@ -69,6 +80,33 @@ test("composer resolves a project on its own host and requests no paths while cl
   expect(existing).not.toContain('aria-haspopup="menu"');
   expect(dispatch).not.toHaveBeenCalled();
   expect(onProject).not.toHaveBeenCalled();
+});
+
+test("projects owns a standalone localized settings page, independent of the composer", () => {
+  const [page] = settingsPages([plugin]);
+  expect(page.key).toBe("projects/folders");
+  expect(page.title).toEqual({ ru: "Проекты", en: "Projects" });
+  const dispatch = dispatchMock();
+  const render = (view: typeof state) =>
+    renderToStaticMarkup(
+      <page.Component id="projects" state={view} dispatch={dispatch} />,
+    );
+  const markup = render(state);
+  expect(markup).toContain("mac");
+  expect(markup).toContain(en.add);
+  expect(markup).not.toContain("/private/");
+  expect(render(mergeState({ local: null, nodes: {} }))).toContain(
+    en.noMachine,
+  );
+  const offline = render(
+    mergeState({
+      local: null,
+      nodes: { server: { ...node("Remote"), online: false } },
+    }),
+  );
+  expect(offline).toContain("server is offline.");
+  expect(offline).toContain("disabled");
+  expect(dispatch).not.toHaveBeenCalled();
 });
 
 test("paths are private list entries and never become public project fields", () => {
@@ -145,6 +183,49 @@ test("invalid or ambiguous receipts never trigger a second create", async () => 
       error,
     });
   expect(dispatch).toHaveBeenCalledTimes(5);
+});
+
+test("project mutations validate names, isolate node-local IDs and check receipts", async () => {
+  const dispatch = dispatchMock();
+  const rename = (name: string) =>
+    changeProject(dispatch, "server", "p", { action: "rename", name });
+  const remove = () =>
+    changeProject(dispatch, "mac", "p", { action: "delete" });
+  for (const name of [
+    "",
+    "  ",
+    "bad/name",
+    "bad\\name",
+    "a\nb",
+    "я".repeat(121),
+  ])
+    expect(await rename(name)).toBe("invalidName");
+  expect(dispatch).not.toHaveBeenCalled();
+  const name = "🌱".repeat(120);
+  dispatch.mockResolvedValueOnce({ id: "p", name });
+  dispatch.mockResolvedValueOnce(true);
+  expect(await rename(`  ${name}  `)).toBeUndefined();
+  expect(await remove()).toBeUndefined();
+  expect(dispatch.mock.calls).toEqual([
+    [
+      "server",
+      { plugin: "projects", action: "rename", payload: { id: "p", name } },
+    ],
+    ["mac", { plugin: "projects", action: "delete", payload: { id: "p" } }],
+  ]);
+  dispatch.mockResolvedValueOnce({ id: "other", name });
+  dispatch.mockResolvedValueOnce({ id: "p", name: "unrelated" });
+  dispatch.mockResolvedValueOnce({ deleted: true });
+  dispatch.mockRejectedValueOnce("outcome_unknown");
+  dispatch.mockRejectedValueOnce("unavailable");
+  dispatch.mockRejectedValueOnce("forbidden");
+  expect(await rename(name)).toBe("unknown");
+  expect(await rename(name)).toBe("unknown");
+  expect(await remove()).toBe("unknown");
+  expect(await remove()).toBe("unknown");
+  expect(await rename(name)).toBe("changed");
+  expect(await remove()).toBe("denied");
+  expect(dispatch).toHaveBeenCalledTimes(8);
 });
 
 test("project translations have matching keys and interpolation names", () => {

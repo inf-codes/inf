@@ -179,6 +179,13 @@ test("archived and unassigned chats filter independently of project IDs shared b
     { nodeId: "server", item: { title: "Archived" } },
   ]);
   expect(searchChats(list, "archived")).toHaveLength(0);
+  names.delete(project);
+  expect(
+    searchChats(list, "Active", "", { project: unassigned, names }),
+  ).toEqual(active);
+  expect(
+    searchChats(list, "", "", { archived: true, project: unassigned, names }),
+  ).toMatchObject([{ nodeId: "server", item: { title: "Archived" } }]);
 });
 
 test("archive, restore and permanent deletion target the row owner and never dispatch offline", async () => {
