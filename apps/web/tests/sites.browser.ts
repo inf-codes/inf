@@ -12,6 +12,39 @@ afterAll(async () => {
   await browser?.close();
 }, 15000);
 
+test("the panorama stays centered without cropping or enlarging up to 5K", async () => {
+  const page = await browser.newPage({ reducedMotion: "reduce" });
+  try {
+    await page.goto(web);
+    const art = page.locator("img.panorama");
+    const { naturalWidth, naturalHeight } = await art.evaluate(
+      async (img: HTMLImageElement) => {
+        await img.decode();
+        return {
+          naturalWidth: img.naturalWidth,
+          naturalHeight: img.naturalHeight,
+        };
+      },
+    );
+    for (const width of [390, 1440, 1920, 2560, 3839, 5120]) {
+      await page.setViewportSize({ width, height: 1050 });
+      const box = await art.evaluate((img) => {
+        const { x, width, height } = img.getBoundingClientRect();
+        return { x, width, height };
+      });
+      const expected = Math.min(width, naturalWidth);
+      expect(box.width).toBe(expected);
+      expect(box.x).toBeCloseTo((width - expected) / 2, 1);
+      expect(box.height).toBeCloseTo(
+        (expected * naturalHeight) / naturalWidth,
+        1,
+      );
+    }
+  } finally {
+    await page.close();
+  }
+}, 25000);
+
 test("the client mascot follows the pointer, smiles and respects reduced motion", async () => {
   const page = await browser.newPage({ reducedMotion: "no-preference" });
   try {
@@ -74,6 +107,11 @@ for (const lang of ["ru", "en"] as const) {
       });
       await page.goto(new URL(home, web).href, { waitUntil: "networkidle" });
       expect(await page.locator("html").getAttribute("lang")).toBe(lang);
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).colorScheme,
+        ),
+      ).toBe("dark");
       const brands = page.getByRole("link", { name: "inf.codes", exact: true });
       expect(
         await brands

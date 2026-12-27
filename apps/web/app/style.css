@@ -166,16 +166,39 @@ nav .language {
 }
 
 .sky {
+  --art-width: 1942px;
+  --fade-start: 55%;
+  --fade-end: 75%;
+  position: relative;
   overflow: clip;
   isolation: isolate;
-  --art-height: min(41.66vw, 910px);
   background: linear-gradient(
     to bottom,
     var(--night) 30%,
-    #020617 55%,
-    var(--page) 75%
+    #020617 var(--fade-start),
+    var(--page) var(--fade-end)
   );
   color: #fff;
+}
+@media (width > 1440px) {
+  .sky::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(
+      black var(--fade-start),
+      var(--page) var(--fade-end)
+    );
+    mask-image: radial-gradient(
+      ellipse calc(var(--art-width) / 2) 100% at 50% 38%,
+      transparent 68%,
+      #0002 80%,
+      #0009 91%,
+      black
+    );
+  }
 }
 .intro {
   position: relative;
@@ -251,13 +274,13 @@ h1 {
 }
 .panorama {
   position: absolute;
-  inset: auto 0;
-  top: calc(-0.735 * var(--art-height));
+  inset: 0 0 auto;
+  margin-inline: auto;
+  translate: 0 -73.5%;
   z-index: -1;
-  width: 100%;
-  height: var(--art-height);
+  width: min(100%, var(--art-width));
+  height: auto;
   pointer-events: none;
-  object-fit: cover;
   mask-image: linear-gradient(
     to bottom,
     transparent,
@@ -506,24 +529,6 @@ footer a:hover {
   height: 20px;
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --page: #fafafa;
-    --ink: #151619;
-    --muted: #575c67;
-    --line: #15161926;
-    --hover: #1516190f;
-  }
-  .sky {
-    background: linear-gradient(
-      to bottom,
-      var(--night) 28%,
-      #020617 46%,
-      var(--page) 68%
-    );
-  }
-}
 @media (max-width: 1020px) {
   .frame {
     width: calc(100% - 72px);
@@ -532,7 +537,7 @@ footer a:hover {
     max-width: 510px;
   }
   .panorama {
-    top: calc(-0.7 * var(--art-height));
+    translate: 0 -70%;
   }
   .faq {
     gap: 32px;
@@ -600,7 +605,7 @@ footer a:hover {
     border-radius: 2.9vw;
   }
   .panorama {
-    top: calc(-0.73 * var(--art-height));
+    translate: 0 -73%;
   }
   .feature-copy p {
     font-size: 16px;
@@ -683,7 +688,7 @@ footer a:hover {
     border-radius: 3.3vw;
   }
   .panorama {
-    top: calc(-0.83 * var(--art-height));
+    translate: 0 -83%;
   }
   .feature-copy {
     margin-top: 54px;
