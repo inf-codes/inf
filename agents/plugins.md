@@ -28,7 +28,8 @@
 ## Реализация
 
 - `packages/app/runtime` подключает из `plugins/` серверные модули
-  `node`, `projects`, `chats`, `memory`, `providers`, `terminal`, `voice` и `plugins`. Десктоп
+  `node`, `projects`, `chats`, `memory`, `providers`, `terminal`, `voice`, `plugins`
+  и [`concurrency-limit`](concurrency-limit.md). Десктоп
   регистрирует `window`. Клиент также поставляет `workbench`, `settings`,
   `devices`, `chat-composer`, `chat-renderer` и `chat-list`.
   На первом запуске все штатные плагины включены. Отключить можно плагины
@@ -104,7 +105,8 @@ iframe в пределах прямоугольника, который выде
 
 При каждом вызове хост проверяет текущий статус, SHA-256 версии, целевой узел
 и разрешения `methods`/`calls`. У внешних плагинов нет доступа к `plugins.*`,
-`terminal.*`, `projects.*`, `voice.*`, `memory.*`, `node.view` и управлению агентами.
+`terminal.*`, `projects.*`, `voice.*`, `memory.*`, `concurrency-limit.*`,
+`node.view` и управлению агентами.
 Нужен только `providers.list` для просмотра
 доступных провайдеров. Согласуйте изменения проверки в Rust и TypeScript.
 Настройки хранятся локально по ID. Не храните в них секреты. Изоляция iframe

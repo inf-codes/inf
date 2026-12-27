@@ -17,7 +17,16 @@
   "tools": "Tool calls · {{total}}",
   "longCommands": "Long-running commands",
   "usage": "Tokens · {{input}} in, {{output}} out",
+  "queue": {
+    "position": "Number {{position}} in the queue on {{node}}",
+    "host": "Computer limit of {{limit}}",
+    "hostPaused": "New requests are paused on this computer",
+    "global": "Overall limit of {{limit}}",
+    "globalPaused": "New requests are paused across the group",
+    "coordinator": "Waiting for {{node}} to reconnect to check the overall limit"
+  },
   "status": {
+    "queued": "Queued",
     "running": "Working…",
     "waiting": "Waiting for approval",
     "cancelling": "Stopping…",

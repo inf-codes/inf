@@ -12,6 +12,8 @@ mod images;
 mod interactions;
 #[path = "journal.rs"]
 mod journal;
+#[path = "queue.rs"]
+mod queue;
 #[path = "stream.rs"]
 mod stream;
 #[path = "subagents.rs"]
@@ -19,9 +21,9 @@ mod subagents;
 
 pub(crate) use journal::busy;
 
-use crate::{chats, storage::Store};
+use crate::{chats, concurrency_limit, storage::Store};
 use anyhow::{Result, anyhow};
-use inf_codes_providers::{Control, Engine, Kind, PermissionMode, Provider};
+use inf_codes_providers::{Attachment, Control, Engine, Kind, PermissionMode, Provider};
 use inf_codes_sync::{ActionError, Host, Outcome};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -31,6 +33,8 @@ use std::{
     time::Duration,
 };
 use tokio::runtime::{Builder, Handle};
+
+pub(crate) const MAX_RUNNING: usize = 16;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -92,6 +96,7 @@ struct Respond {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum TurnStatus {
+    Queued,
     Running,
     Waiting,
     Cancelling,
@@ -145,6 +150,8 @@ struct Turn {
     #[serde(skip_serializing_if = "Option::is_none")]
     fork_of: Option<String>,
     status: TurnStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue: Option<queue::Position>,
     text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     text_start: Option<usize>,
@@ -219,6 +226,7 @@ impl Request {
             retry_of: self.retry_of.clone(),
             fork_of: None,
             status: TurnStatus::Running,
+            queue: None,
             text: String::new(),
             text_start: None,
             thinking: String::new(),
@@ -242,6 +250,7 @@ struct State {
     disabled: BTreeSet<String>,
     turns: BTreeMap<String, Turn>,
     running: BTreeMap<String, Control>,
+    queue: queue::Queue,
     forks: BTreeMap<String, String>,
     loading: BTreeMap<QueryKey, Arc<OnceLock<Outcome>>>,
 }
@@ -316,6 +325,7 @@ impl State {
 
 struct Runtime {
     engine: Engine,
+    limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
     state: Mutex<State>,
 }
@@ -346,10 +356,7 @@ impl Runtime {
 
     fn delete_chat(&self, host: &Host, id: &str) -> Outcome {
         let mut state = self.state.lock().expect("provider state");
-        if state.running.contains_key(id)
-            || state.forks.contains_key(id)
-            || state.forks.values().any(|source| source == id)
-        {
+        if state.busy(id) {
             return Err(ActionError::Busy);
         }
         let previous = state.turns.remove(id);
@@ -386,10 +393,9 @@ impl Runtime {
             .ok_or(ActionError::Unavailable)?;
         if !enabled
             && state
-                .running
-                .keys()
-                .chain(state.forks.keys())
-                .any(|chat| state.turns[chat].provider == id)
+                .turns
+                .values()
+                .any(|turn| turn.provider == id && turn.status.active())
         {
             return Err(ActionError::Busy);
         }
@@ -513,7 +519,10 @@ impl Runtime {
         if request.service_tier.as_deref() == Some("ultrafast") && provider.kind != Kind::Codex {
             return Err(ActionError::InvalidPayload);
         }
-        if state.busy(&request.id) {
+        if state.busy(&request.id)
+            || state.queue.full()
+            || (state.at_capacity() && !concurrency_limit::enabled(&host.subscribe().borrow()))
+        {
             return Err(ActionError::Busy);
         }
         if let Some(source) = &request.retry_of
@@ -552,18 +561,45 @@ impl Runtime {
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
-        let chat = request.id;
+        let chat = request.id.clone();
         state.turns.insert(chat.clone(), turn);
+        let job = queue::Job {
+            request,
+            project,
+            session_id,
+        };
+        if let Some(reason) = self.blocked(host, &state, &chat) {
+            self.enqueue(host, &mut state, job, reason, &receipt, runtime);
+            return Ok(receipt);
+        }
+        self.launch(host, &mut state, job, engine, attachments);
+        Ok(receipt)
+    }
+
+    fn launch(
+        self: &Arc<Self>,
+        host: &Host,
+        state: &mut State,
+        job: queue::Job,
+        engine: Engine,
+        attachments: Vec<Attachment>,
+    ) {
+        let queue::Job {
+            request,
+            project,
+            session_id,
+        } = job;
+        let chat = request.id;
         if state.publish(host).is_err() {
             self.finish(
-                &mut state,
+                state,
                 host,
                 &chat,
                 TurnStatus::Failed,
                 Some("storage_failed".into()),
                 String::new(),
             );
-            return Ok(receipt);
+            return;
         }
 
         let context = crate::memory::instructions(host, &self.store, project.as_deref()).and_then(
@@ -594,10 +630,10 @@ impl Runtime {
                 state.running.insert(chat.clone(), run.control);
                 let manager = self.clone();
                 let host = host.clone();
-                runtime.spawn(async move { manager.stream(host, chat, run.events).await });
+                tokio::spawn(async move { manager.stream(host, chat, run.events).await });
             }
             Err(_) => self.finish(
-                &mut state,
+                state,
                 host,
                 &chat,
                 TurnStatus::Failed,
@@ -605,11 +641,26 @@ impl Runtime {
                 String::new(),
             ),
         }
-        Ok(receipt)
     }
 
     fn cancel(&self, host: &Host, req: Target) -> Outcome {
         let mut state = self.state.lock().expect("provider state");
+        if state
+            .turns
+            .get(&req.id)
+            .is_some_and(|turn| turn.id == req.turn_id && turn.status == TurnStatus::Queued)
+        {
+            state.remove_queued(&req.id);
+            self.finish(
+                &mut state,
+                host,
+                &req.id,
+                TurnStatus::Cancelled,
+                None,
+                String::new(),
+            );
+            return Ok(json!(true));
+        }
         state.control(&req.id, &req.turn_id)?.cancel();
         let turn = state.turns.get_mut(&req.id).expect("live turn");
         turn.permissions.clear();
@@ -640,13 +691,19 @@ impl Runtime {
     }
 }
 
-pub(crate) fn install(host: &mut Host, store: Arc<Store>, engine: Engine) -> Result<()> {
+pub(crate) fn install(
+    host: &mut Host,
+    store: Arc<Store>,
+    engine: Engine,
+    limits: Arc<concurrency_limit::Limits>,
+) -> Result<()> {
     let (turns, disabled) = journal::restore(&store)?;
     let state = State {
         catalog: engine.list(),
         disabled,
         turns,
         running: BTreeMap::new(),
+        queue: queue::Queue::default(),
         forks: BTreeMap::new(),
         loading: BTreeMap::new(),
     };
@@ -655,6 +712,7 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>, engine: Engine) -> Res
         .map_err(|_| anyhow!("Invalid provider metadata"))?;
     let runtime = Arc::new(Runtime {
         engine,
+        limits,
         store,
         state: Mutex::new(state),
     });

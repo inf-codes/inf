@@ -26,6 +26,7 @@ impl Runtime {
     ) {
         let turn = state.turns.get_mut(chat).expect("live turn");
         turn.status = status;
+        turn.queue = None;
         turn.settle_subagents();
         turn.error = error;
         turn.text.clear();

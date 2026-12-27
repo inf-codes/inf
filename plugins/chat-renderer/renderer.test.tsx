@@ -114,6 +114,34 @@ function render(current: Turn | undefined, savedText?: string) {
   return html;
 }
 
+test("queued turns explain the local position and distinguish pauses and offline coordination", () => {
+  const raw = { provider: "example", id: "turn", status: "queued" };
+  for (const [reason, label] of [
+    [
+      { scope: "global", limit: 0 },
+      /во всей группе приостановлены|paused across the group/,
+    ],
+    [{ scope: "host", limit: 3 }, /Лимит компьютера — 3|Computer limit of 3/],
+    [
+      { scope: "coordinator", node: "desk" },
+      /Ждём подключения desk|Waiting for desk/,
+    ],
+  ] as const) {
+    const queue = { ...reason, position: 2 };
+    const html = render(readTurnValue({ ...raw, queue }));
+    expect(html).toMatch(/В очереди на mac, № 2|Number 2 in the queue on mac/);
+    expect(html).toMatch(label);
+    expect(html).not.toMatch(/Повторить|Retry/);
+    expect(
+      readTurnValue({ ...raw, queue, status: "running" })?.queue,
+    ).toBeUndefined();
+  }
+  const invalid = { scope: "global", limit: -1, position: 2 };
+  const fallback = readTurnValue({ ...raw, queue: invalid });
+  expect(fallback?.queue).toBeUndefined();
+  expect(render(fallback)).toMatch(/В очереди|Queued/);
+});
+
 test("live and saved replies keep calls between Markdown fragments despite late results", () => {
   const first = "Сначала **ищу** 🔎";
   const second = "Потом проверю";

@@ -58,7 +58,10 @@ fn label(value: Option<String>, max: usize) -> Option<String> {
 
 impl TurnStatus {
     pub(super) fn active(&self) -> bool {
-        matches!(self, Self::Running | Self::Waiting | Self::Cancelling)
+        matches!(
+            self,
+            Self::Queued | Self::Running | Self::Waiting | Self::Cancelling
+        )
     }
 }
 
@@ -73,7 +76,7 @@ impl Turn {
             || next.id.chars().any(char::is_control)
             || matches!(
                 next.status,
-                TurnStatus::Cancelling | TurnStatus::Interrupted
+                TurnStatus::Queued | TurnStatus::Cancelling | TurnStatus::Interrupted
             )
         {
             return None;
@@ -90,7 +93,7 @@ impl Turn {
                 || step.id == 0
                 || matches!(
                     step.status,
-                    TurnStatus::Cancelling | TurnStatus::Interrupted
+                    TurnStatus::Queued | TurnStatus::Cancelling | TurnStatus::Interrupted
                 )
             {
                 return None;

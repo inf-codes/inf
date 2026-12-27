@@ -13,6 +13,8 @@ use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
 #[path = "providers/attachments.rs"]
 mod attachments;
+#[path = "providers/concurrency_limit.rs"]
+mod concurrency_limit;
 #[path = "providers/images.rs"]
 mod images;
 #[path = "providers/permissions.rs"]
@@ -117,6 +119,10 @@ fn server() -> Server {
 }
 
 fn server_with(kind: Kind, script: &str) -> Server {
+    server_on(Config::local(), kind, script)
+}
+
+fn server_on(config: Config, kind: Kind, script: &str) -> Server {
     let engine = Engine::new(ProviderConfig {
         builtins: false,
         providers: vec![Agent {
@@ -131,7 +137,7 @@ fn server_with(kind: Kind, script: &str) -> Server {
         ..Default::default()
     })
     .unwrap();
-    Server::in_memory_with_providers(Config::local(), engine).unwrap()
+    Server::in_memory_with_providers(config, engine).unwrap()
 }
 
 fn action(plugin: &str, action: &str, payload: Value) -> Action {

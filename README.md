@@ -76,6 +76,7 @@ bun run relay:pair wss://relay.example.org/v1/state mac server laptop --phone ip
 ```sh
 bun run cli --node mac --target server node ping
 bun run cli --node mac provider list --all
+bun run cli --node mac concurrency-limit status --json
 bun run cli --node mac memory catalog
 bun run cli memory --help
 bun run cli --node mac plugins add examples/chat-count
@@ -87,6 +88,11 @@ bun run cli --node mac plugins install chat-count
 `$INF_CODES_HOME/run/`. Каталог данных по умолчанию — `~/.inf.codes`.
 Добавляйте только доверенный код. После добавления пакет можно установить
 с телефона. Изменения каталога появятся на подключённых клиентах без перезапуска.
+
+Плагин [Параллельные запуски](agents/concurrency-limit.md) включён сразу.
+`bun run cli concurrency-limit global 4` ограничивает число работающих
+агентов во всей группе. `bun run cli concurrency-limit host mac auto`
+возвращает автоматический лимит на компьютере `mac`.
 
 Встроенная [память агента](agents/memory.md) включена сразу. Команда
 `bun run cli plugins disable memory` отключает её для группы, а

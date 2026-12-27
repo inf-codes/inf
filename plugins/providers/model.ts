@@ -395,6 +395,19 @@ export function readContext(value: Json | undefined, events?: Json[]) {
   };
 }
 
+function readQueue(raw: Json | undefined): Turn["queue"] {
+  if (!isObject(raw) || !tokenCount(raw.position) || !raw.position) return;
+  const { position, scope, limit, node } = raw;
+  if (scope === "coordinator" && providerId(node))
+    return { position, scope, node };
+  if (
+    (scope === "host" || scope === "global") &&
+    tokenCount(limit) &&
+    limit <= 10000
+  )
+    return { position, scope, limit };
+}
+
 export function readTurnValue(raw: Json | undefined): Turn | undefined {
   if (!isObject(raw) || typeof raw.id !== "string" || !raw.id) return;
   const choice = readChoice(raw);
@@ -406,6 +419,7 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
     choice,
     permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,
+    queue: status === "queued" ? readQueue(raw.queue) : undefined,
     text: typeof raw.text === "string" ? raw.text : "",
     textStart: tokenCount(raw.textStart) ? raw.textStart : undefined,
     thinking: typeof raw.thinking === "string" ? raw.thinking : "",

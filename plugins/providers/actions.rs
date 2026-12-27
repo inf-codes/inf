@@ -39,10 +39,14 @@ struct Fork {
 
 impl State {
     pub(super) fn busy(&self, chat: &str) -> bool {
-        self.running.contains_key(chat)
-            || self.forks.contains_key(chat)
+        self.turns
+            .get(chat)
+            .is_some_and(|turn| turn.status.active())
             || self.forks.values().any(|source| source == chat)
-            || self.running.len() + self.forks.len() >= 16
+    }
+
+    pub(super) fn at_capacity(&self) -> bool {
+        self.running.len() + self.forks.len() >= super::MAX_RUNNING
     }
 }
 
@@ -209,7 +213,7 @@ impl Runtime {
             }
             return serde_json::from_str(&receipt).map_err(|_| ActionError::Failed);
         }
-        if state.busy(&req.id) || state.forks.len() >= 4 {
+        if state.busy(&req.id) || state.at_capacity() || state.forks.len() >= 4 {
             return Err(ActionError::Busy);
         }
         let parent = state

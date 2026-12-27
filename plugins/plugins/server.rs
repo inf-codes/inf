@@ -106,6 +106,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
     valid_id(id)
         && valid_id(method)
         && match id {
+            "concurrency-limit" => false,
             "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
             "providers" => method == "list",
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),

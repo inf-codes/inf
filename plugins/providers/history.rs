@@ -232,7 +232,7 @@ impl Runtime {
                 .turns
                 .get(&request.id)
                 .filter(|turn| {
-                    turn.id == request.turn_id && state.running.contains_key(&request.id)
+                    turn.id == request.turn_id && turn.fork_of.is_none() && turn.status.active()
                 })
                 .cloned()
         };

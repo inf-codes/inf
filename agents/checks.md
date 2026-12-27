@@ -14,6 +14,14 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 покрывает Bun и весь Cargo workspace. Для быстрой проверки обмена между
 машинами используйте `cargo test --locked -p inf-codes-relay --tests`.
 
+Для [лимитов запуска](concurrency-limit.md) выполните
+`cargo test --locked -p inf-codes-runtime concurrency_limit`.
+Тесты используют локальные процессы и relay на loopback. Они проверяют
+очередь, отмену, повтор с вложениями, общий предел, обрывы связи, отключение
+плагина и перезапуск. В `test:mobile` сценарий `concurrency-limit.browser.ts`
+проверяет настройки при смене ширины, изменении с другого устройства и потере
+ответа, переключатель в каталоге и отмену в чате.
+
 ## Сборки
 
 - `bun run build:frontend` и `bun run build:docs` проверяют разные приложения.

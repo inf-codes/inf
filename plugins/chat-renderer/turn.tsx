@@ -93,6 +93,28 @@ function Reasoning({
   );
 }
 
+function QueueStatus({
+  queue,
+  node,
+}: {
+  queue: NonNullable<Turn["queue"]>;
+  node: string;
+}) {
+  const { t } = useTranslation("chat-renderer");
+  const reason =
+    queue.scope === "coordinator"
+      ? t("queue.coordinator", { node: queue.node })
+      : t(`queue.${queue.scope}${queue.limit === 0 ? "Paused" : ""}`, {
+          node,
+          limit: queue.limit,
+        });
+  return (
+    <span role="status" className="text-xs leading-5">
+      {t("queue.position", { position: queue.position, node })} · {reason}
+    </span>
+  );
+}
+
 export function Timeline({ state, dispatch }: PluginContext) {
   const { t, i18n } = useTranslation("chat-renderer");
   const { nodeId, id, online } = useChatComposer();
@@ -149,10 +171,15 @@ export function Timeline({ state, dispatch }: PluginContext) {
         {turn.status === "cancelled" && (
           <CircleStop aria-hidden="true" className="size-3.5" />
         )}
-        {turn.status !== "completed" && !working && (
-          <span role="status">
-            {t(busy && !online ? "notConnected" : `status.${turn.status}`)}
-          </span>
+        {turn.status === "queued" && turn.queue && online ? (
+          <QueueStatus queue={turn.queue} node={nodeId} />
+        ) : (
+          turn.status !== "completed" &&
+          !working && (
+            <span role="status">
+              {t(busy && !online ? "notConnected" : `status.${turn.status}`)}
+            </span>
+          )
         )}
         {turn.usage && (
           <span>

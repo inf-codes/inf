@@ -128,6 +128,15 @@ fi
 
 #[tokio::test]
 async fn identifiers_order_receipts_retry_and_fork_are_bound_to_the_source_message() {
+    check_attachment_retry(false).await;
+}
+
+#[tokio::test]
+async fn concurrency_limit_reloads_ordered_attachments_for_a_queued_retry() {
+    check_attachment_retry(true).await;
+}
+
+async fn check_attachment_retry(pause: bool) {
     let engine = Engine::with_bridge(ProviderConfig {
         builtins: false,
         providers: vec![Agent {
@@ -183,7 +192,27 @@ async fn identifiers_order_receipts_retry_and_fork_are_bound_to_the_source_messa
         )
     };
     assert_eq!(host.dispatch(retry(&other)), Err(ActionError::Unavailable));
+    if pause {
+        host.dispatch(action(
+            "concurrency-limit",
+            "update",
+            json!({"globalLimit":0}),
+        ))
+        .unwrap();
+    }
     let next = host.dispatch(retry(&id)).unwrap();
+    if pause {
+        let queued = wait(host, &id, "queued").await;
+        assert_eq!(queued["id"], next["turnId"]);
+        assert!(!queued.to_string().contains("sample payload"));
+        assert_eq!(host.dispatch(retry(&id)), Ok(next.clone()));
+        host.dispatch(action(
+            "concurrency-limit",
+            "update",
+            json!({"globalLimit":null}),
+        ))
+        .unwrap();
+    }
     let completed = wait(host, &id, "completed").await;
     assert_eq!(host.dispatch(retry(&id)), Ok(next.clone()));
     assert_eq!(host.dispatch(original), Ok(receipt.clone()));

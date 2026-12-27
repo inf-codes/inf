@@ -33,6 +33,28 @@
       }
     },
     {
+      "id": "concurrency-limit",
+      "source": "builtin:concurrency-limit",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": null,
+      "methods": ["configuration", "update"],
+      "calls": [],
+      "title": "Параллельные запуски",
+      "description": "Ограничьте число одновременно работающих агентов на каждом компьютере или во всей группе. Новые запросы подождут в очереди.",
+      "category": "Агенты",
+      "tags": ["очередь", "лимит", "нагрузка", "процессоры"],
+      "locales": {
+        "en": {
+          "title": "Concurrency limit",
+          "description": "Limit how many agents run at once on each computer or across the group. New requests wait in a queue.",
+          "category": "Agents",
+          "tags": ["queue", "limit", "parallel", "processors"]
+        }
+      }
+    },
+    {
       "id": "terminal",
       "source": "builtin:terminal",
       "version": "1.0.0",

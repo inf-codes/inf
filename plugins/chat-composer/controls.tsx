@@ -25,14 +25,17 @@ function StopAction({
   if (!service) return null;
   const stopping =
     turn.status === "cancelling" || status === "pending" || status === "done";
+  const label = t(
+    stopping ? "stopping" : turn.status === "queued" ? "cancelQueued" : "stop",
+  );
   return (
     <>
       <Button
         type="button"
         className="size-8 rounded-full"
         size="icon"
-        aria-label={t(stopping ? "stopping" : "stop")}
-        title={t(stopping ? "stopping" : "stop")}
+        aria-label={label}
+        title={label}
         disabled={disabled || stopping}
         onClick={() =>
           void send(service.action("cancel", { id, turnId: turn.id }))

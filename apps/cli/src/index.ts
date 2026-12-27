@@ -3,6 +3,7 @@ import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { runAgentCli } from "../../../plugins/agent-cli";
+import { concurrencyCommand } from "../../../plugins/concurrency-limit/cli";
 import { acpCommand } from "./acp";
 import { buildPackage } from "./build";
 import { terminalQr } from "./devices";
@@ -27,6 +28,9 @@ inf.codes provider list [--all] [--machine <node>] [--json]
 inf.codes provider models [provider-id] [--machine <node>] [--json]
 inf.codes provider enable|disable <provider-id>
 inf.codes provider health|usage|commands <provider-id> [--machine <node>]
+inf.codes concurrency-limit status [--json]
+inf.codes concurrency-limit global [unlimited|0..10000] [--json]
+inf.codes concurrency-limit host <node> [auto|0..10000] [--json]
 inf.codes acp registry [--refresh]
 inf.codes acp add <agent-id> [--yes]
 inf.codes acp remove <agent-id>
@@ -59,9 +63,12 @@ export async function run(args: string[]) {
     return;
   }
   const search = plugin === "plugins" && method === "search";
+  const limits =
+    plugin === "concurrency-limit" &&
+    ["status", "global", "host"].includes(method);
   if (
     !method ||
-    (!search && positionals.length > 3) ||
+    (!search && !limits && positionals.length > 3) ||
     (plugin === "rpc" && input != null)
   )
     throw new Error(help);
@@ -113,6 +120,13 @@ export async function run(args: string[]) {
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
   const client = createClient(await file.json());
+
+  if (limits) {
+    console.log(
+      await concurrencyCommand(client.call, positionals.slice(1), values),
+    );
+    return;
+  }
 
   if (plugin === "devices" && (method === "qr" || method === "list")) {
     if (values.target) throw Error("Use --node to inspect a local computer");

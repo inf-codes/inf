@@ -1,5 +1,7 @@
 #[path = "../../../../plugins/chats/server.rs"]
 mod chats;
+#[path = "../../../../plugins/concurrency-limit/server.rs"]
+mod concurrency_limit;
 #[path = "../../../../plugins/devices/server.rs"]
 pub mod devices;
 mod engine;
@@ -31,6 +33,7 @@ pub struct Server {
     pub network: Arc<Network>,
     pub host: Arc<Host>,
     pub plugins: Plugins,
+    limits: Arc<concurrency_limit::Limits>,
 }
 
 impl Server {
@@ -61,7 +64,8 @@ impl Server {
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
         memory::install(&mut host, store.clone())?;
-        providers::install(&mut host, store.clone(), providers)?;
+        let limits = concurrency_limit::install(&mut host, store.clone())?;
+        providers::install(&mut host, store.clone(), providers, limits.clone())?;
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store, &config.id);
         plugins.register(&mut host)?;
@@ -70,7 +74,9 @@ impl Server {
         let mut network = Network::server(host.clone(), config.clone())?;
         devices::install(&mut network, config)?;
         let network = Arc::new(network);
+        limits.connect(&host, &network);
         Ok(Self {
+            limits,
             host,
             network,
             plugins,
@@ -78,6 +84,9 @@ impl Server {
     }
 
     pub async fn replicate(&self) {
-        self.plugins.replicate(&self.network, &self.host).await;
+        tokio::join!(
+            self.plugins.replicate(&self.network, &self.host),
+            self.limits.replicate(&self.host)
+        );
     }
 }

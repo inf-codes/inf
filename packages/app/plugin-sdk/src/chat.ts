@@ -36,6 +36,7 @@ export interface Model {
 }
 
 export const statuses = [
+  "queued",
   "running",
   "waiting",
   "cancelling",
@@ -137,6 +138,11 @@ export interface Turn {
   id: string;
   choice: Choice;
   status: (typeof statuses)[number];
+  /** Position in the queue on the computer that owns this chat. */
+  queue?: { position: number } & (
+    | { scope: "host" | "global"; limit: number }
+    | { scope: "coordinator"; node: string }
+  );
   text: string;
   /** Absolute UTF-16 offset of the first character in a trimmed live reply. */
   textStart?: number;
@@ -163,6 +169,7 @@ export interface Turn {
 
 export function active(turn?: Turn) {
   return (
+    turn?.status === "queued" ||
     turn?.status === "running" ||
     turn?.status === "cancelling" ||
     turn?.status === "waiting"

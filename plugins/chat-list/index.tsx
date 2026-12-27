@@ -133,6 +133,9 @@ function Group({
                     <span className="truncate" title={nodeId}>
                       {nodeId}
                     </span>
+                    {online && turn?.status === "queued" && (
+                      <span className="shrink-0">{t("queued")}</span>
+                    )}
                     {!online && (
                       <span className="shrink-0">{t("offline")}</span>
                     )}

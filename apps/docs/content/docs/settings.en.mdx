@@ -68,6 +68,29 @@ the path to its working folder below its name.
 To bring the project and its chats back together, add the same folder
 on the same computer again.
 
+## Concurrency limit
+
+Open **Settings → Concurrency limit**. By default, the group has no overall
+limit. **Auto** allows one agent per available processor on each computer,
+up to 16 agents at once.
+
+Enter an **Overall limit** or edit the number next to a computer.
+For example, set the overall limit to 3 and your laptop's limit to 1.
+While one agent runs on the laptop, two more can work on other computers.
+Press **Enter** or tap outside the field to save. Clear a field to restore
+its default.
+
+Enter **0** to pause new requests. Active agents keep working. When a slot
+opens, the next request starts automatically. The chat shows your position
+in the queue and why you're waiting. Select the stop button to cancel
+a queued request. After a computer restarts, retry any interrupted requests
+you still want to run.
+
+If you set an overall limit, one computer assigns slots to the group.
+While that computer is offline, new requests wait for it to reconnect.
+The chat shows which computer you're waiting for. You can also
+[turn off the plugin in the catalog](/en/plugins#turn-off-concurrency-limits).
+
 ## Agent memory
 
 Open **Settings → Memory** and choose the computer running the agent.

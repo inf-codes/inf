@@ -93,6 +93,19 @@
         "Select a memory to edit it, view its history or delete it."
       ]
     },
+    "concurrency-limit": {
+      "overview": "When all slots are in use, new requests wait in a queue. The chat shows why a request is waiting. The next request starts automatically when a slot opens.",
+      "features": [
+        "One limit for the group and a separate limit for each computer.",
+        "Automatic limits based on available processors.",
+        "Pause new requests while current replies continue."
+      ],
+      "steps": [
+        "Open Settings → Concurrency limit.",
+        "Enter the number of requests that can run at once. Set it to 0 to pause new requests.",
+        "Clear a field to remove the overall limit or restore the automatic limit for a computer."
+      ]
+    },
     "chat-list": {
       "overview": "The sidebar brings together chats from all your computers. Each chat shows where it lives. If a computer disconnects, its chats stay in the list with an offline indicator.",
       "features": [

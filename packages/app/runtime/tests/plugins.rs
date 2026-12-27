@@ -46,7 +46,7 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
         assert_eq!(plugin["status"], "enabled");
         assert_eq!(
             plugin["required"],
-            !matches!(id.as_str(), "chat-list" | "memory")
+            !matches!(id.as_str(), "chat-list" | "concurrency-limit" | "memory")
         );
     }
     let host = &server.host;
@@ -275,6 +275,8 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "plugins.install",
         "node.view",
         "projects.list",
+        "concurrency-limit.configuration",
+        "concurrency-limit.update",
         "projects.create",
         "projects.rename",
         "projects.delete",

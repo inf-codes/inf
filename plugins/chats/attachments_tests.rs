@@ -14,7 +14,8 @@ fn call(host: &Host, action: &str, payload: Value) -> Outcome {
 fn open(store: &Arc<Store>) -> Host {
     let mut host = Host::default();
     crate::chats::install(&mut host, store.clone()).unwrap();
-    crate::providers::install(&mut host, store.clone(), Engine::empty()).unwrap();
+    let limits = crate::concurrency_limit::install(&mut host, store.clone()).unwrap();
+    crate::providers::install(&mut host, store.clone(), Engine::empty(), limits).unwrap();
     host
 }
 

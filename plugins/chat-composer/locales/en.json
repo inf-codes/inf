@@ -16,6 +16,7 @@
   "unknownCreate": "Connection lost. Check your chats before trying again. If the chat exists, move your draft there.",
   "checked": "I checked",
   "stop": "Stop reply",
+  "cancelQueued": "Cancel queued request",
   "stopping": "Stopping…",
   "stopFailed": "Couldn’t stop the reply. Check your connection.",
   "uncertain": "Connection lost. Check the latest state when you reconnect.",
