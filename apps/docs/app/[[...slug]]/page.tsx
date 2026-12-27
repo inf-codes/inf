@@ -5,18 +5,15 @@ import {
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
 import components from "fumadocs-ui/mdx";
-import { notFound } from "next/navigation";
+import { getPage } from "@/lib/routes";
 import { source } from "@/lib/source";
 
-type Props = { params: Promise<{ slug?: string[] }> };
+type Props = PageProps<"/[[...slug]]">;
 
 export function generateStaticParams() {
-  return source.generateParams();
-}
-
-async function getPage(params: Props["params"]) {
-  const { slug } = await params;
-  return source.getPage(slug) ?? notFound();
+  return source
+    .getPages()
+    .map(({ url }) => ({ slug: url.split("/").filter(Boolean) }));
 }
 
 export async function generateMetadata({ params }: Props) {
@@ -29,7 +26,7 @@ export default async function Page({ params }: Props) {
   const { body: Content, toc } = await data.load();
 
   return (
-    <DocsPage toc={toc}>
+    <DocsPage toc={toc} breadcrumb={{ enabled: false }}>
       <DocsTitle>{data.title}</DocsTitle>
       <DocsDescription>{data.description}</DocsDescription>
       <DocsBody>
