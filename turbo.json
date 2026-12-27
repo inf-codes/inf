@@ -6,6 +6,18 @@
       "cache": false,
       "persistent": true
     },
+    "app-desktop#dev": {
+      "with": ["app-frontend#dev"],
+      "passThroughEnv": ["S5_NODE_CONFIG"],
+      "cache": false,
+      "persistent": true
+    },
+    "app-desktop#start": {
+      "dependsOn": ["app-frontend#build"],
+      "passThroughEnv": ["S5_NODE_CONFIG"],
+      "cache": false,
+      "persistent": true
+    },
     "docs#start": {
       "dependsOn": ["build"],
       "passThroughEnv": ["PORT"],
@@ -16,10 +28,30 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "app-desktop#build": {
+      "dependsOn": ["app-frontend#build"],
+      "cache": false
+    },
     "relay#build": {
       "cache": false
     },
     "server#build": {
+      "cache": false
+    },
+    "app-mobile#build:ios": {
+      "dependsOn": ["app-frontend#build"],
+      "passThroughEnv": ["APPLE_*", "DEVELOPER_DIR", "TAURI_*"],
+      "cache": false
+    },
+    "app-mobile#build:android": {
+      "dependsOn": ["app-frontend#build"],
+      "passThroughEnv": [
+        "ANDROID_*",
+        "JAVA_HOME",
+        "NDK_HOME",
+        "GRADLE_*",
+        "TAURI_*"
+      ],
       "cache": false
     },
     "docs#build": {

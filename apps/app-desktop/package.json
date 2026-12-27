@@ -1,0 +1,13 @@
+{
+  "name": "app-desktop",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev",
+    "start": "cargo run --locked --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "catalog:"
+  }
+}

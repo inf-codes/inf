@@ -1,0 +1,16 @@
+[package]
+name = "s5-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = { workspace = true, features = [] }
+
+[dependencies]
+anyhow.workspace = true
+s5-bridge.workspace = true
+s5-runtime.workspace = true
+s5-sync.workspace = true
+serde_json.workspace = true
+tauri = { workspace = true, features = [] }
