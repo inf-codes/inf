@@ -1,4 +1,4 @@
-name: Relay
+name: Relay and sites
 
 on:
   push:
@@ -9,22 +9,81 @@ on:
       - "**/Cargo.toml"
       - "apps/relay/**"
       - "packages/relay/protocol/**"
+      - "deployment/sites/**"
+      - "apps/web/**"
+      - "apps/docs/**"
+      - "packages/ui/**"
+      - "packages/tsconfig/**"
+      - "package.json"
+      - "bun.lock"
+      - "!deployment/sites/**/*.md"
       - "!deployment/relay/**/*.md"
       - "!apps/relay/**/*.md"
       - "!packages/relay/protocol/**/*.md"
   pull_request:
     paths: *paths
   workflow_dispatch:
+    inputs:
+      target:
+        description: Services to deploy from main
+        type: choice
+        options: [relay, sites, all]
+        required: true
+        default: relay
 
 permissions:
   contents: read
 
-concurrency:
-  group: relay-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      relay: ${{ steps.paths.outputs.relay }}
+      sites: ${{ steps.paths.outputs.sites }}
+      workflow: ${{ steps.paths.outputs.workflow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name != 'workflow_dispatch'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          TARGET: ${{ inputs.target }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$TARGET" in
+              relay|sites) echo "$TARGET=true" >> "$GITHUB_OUTPUT" ;;
+              all) printf 'relay=true\nsites=true\n' >> "$GITHUB_OUTPUT" ;;
+              *) exit 1 ;;
+            esac
+            exit 0
+          fi
+          if [[ "$BASE" =~ ^0{40}$ ]]; then
+            BASE=$(git hash-object -t tree /dev/null)
+          fi
+          changed() {
+            local output=$1
+            shift
+            if git diff --quiet "$BASE" "$GITHUB_SHA" -- "$@"; then
+              echo "$output=false" >> "$GITHUB_OUTPUT"
+            else
+              [[ $? == 1 ]] || exit 1
+              echo "$output=true" >> "$GITHUB_OUTPUT"
+            fi
+          }
+          changed workflow .github/workflows/relay.yml
+          changed relay deployment/relay apps/relay packages/relay/protocol Cargo.lock \
+            ':(glob)**/Cargo.toml' ':(exclude,glob)**/*.md'
+          changed sites deployment/sites apps/web apps/docs packages/ui packages/tsconfig \
+            package.json bun.lock ':(exclude,glob)deployment/sites/**/*.md'
+
   verify:
+    needs: changes
+    if: needs.changes.outputs.relay == 'true' || needs.changes.outputs.workflow == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -48,9 +107,43 @@ jobs:
           test "$(docker compose exec -T relay id -u)" = 10001
           cargo test --locked -p inf-codes-relay --test public compose_accepts_new_public_pairs -- --ignored
 
+  verify-sites:
+    needs: changes
+    if: needs.changes.outputs.sites == 'true' || needs.changes.outputs.workflow == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: deployment/sites/compose.yaml
+      SITES_TAG: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Build the two standalone images and check their published ports
+        run: |
+          set -euo pipefail
+          shellcheck deployment/sites/host/*.sh
+          docker compose config --quiet
+          deployment/sites/host/build.sh "$GITHUB_SHA"
+          docker compose up --detach --no-build --wait --wait-timeout 60
+          test "$(docker compose port web 3000)" = "127.0.0.1:3100"
+          test "$(docker compose port docs 3000)" = "127.0.0.1:3101"
+          for site in web docs; do
+            test "$(docker compose exec -T "$site" id -u)" = 1000
+          done
+      - name: Check both locales, previews, guides and search in Chrome
+        run: |
+          bun install --ignore-scripts --frozen-lockfile --filter web
+          bun test ./apps/web/tests/sites.browser.ts
+
   deploy:
-    needs: verify
+    needs: [changes, verify]
+    concurrency: deploy-relay-production
     if: >-
+      needs.changes.outputs.relay == 'true' &&
       github.repository == 'inf-codes/inf' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -78,3 +171,35 @@ jobs:
               if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
                   raise SystemExit("Deployment failed. Check inf-relay-deploy on the host.")
           print(f"Relay ready at {revision}")
+
+  deploy-sites:
+    needs: [changes, verify-sites]
+    concurrency: deploy-sites-production
+    if: >-
+      needs.changes.outputs.sites == 'true' &&
+      github.repository == 'inf-codes/inf' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions: {}
+    environment:
+      name: sites-production
+      url: https://inf.codes
+    runs-on:
+      group: relay-production
+      labels: [self-hosted, linux, x64, inf-relay]
+    timeout-minutes: 17
+    steps:
+      - name: Deploy both sites through the local release service
+        shell: python3 -I {0}
+        run: |
+          import os, socket
+
+          revision = os.environ["GITHUB_SHA"]
+          with socket.socket(socket.AF_UNIX) as client:
+              client.settimeout(930)
+              client.connect("/run/inf-sites-deploy.sock")
+              client.sendall(f"{revision}\n".encode())
+              client.shutdown(socket.SHUT_WR)
+              if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
+                  raise SystemExit("Deployment failed. Check inf-sites-deploy on the host.")
+          print(f"Sites ready at {revision}")

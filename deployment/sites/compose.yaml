@@ -1,0 +1,46 @@
+name: inf-codes-sites
+
+x-site: &site
+  init: true
+  pull_policy: never
+  restart: unless-stopped
+  read_only: true
+  user: "1000:1000"
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    HOSTNAME: 0.0.0.0
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=32m
+  mem_limit: 640m
+  cpus: 1.0
+  pids_limit: 128
+  healthcheck:
+    test:
+      - CMD
+      - bun
+      - -e
+      - 'const r = await fetch("http://127.0.0.1:3000/"); if (r.status !== 200) process.exit(1)'
+    interval: 30s
+    start_period: 15s
+    start_interval: 2s
+    timeout: 5s
+    retries: 3
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *site
+    image: inf-codes-web:${SITES_TAG:?set SITES_TAG}
+    ports:
+      - "127.0.0.1:3100:3000"
+  docs:
+    <<: *site
+    image: inf-codes-docs:${SITES_TAG:?set SITES_TAG}
+    ports:
+      - "127.0.0.1:3101:3000"

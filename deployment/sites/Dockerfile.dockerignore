@@ -1,0 +1,17 @@
+**
+!package.json
+!bun.lock
+!apps/web/**
+!apps/docs/**
+!packages/ui/**
+!packages/tsconfig/**
+**/.env*
+**/node_modules
+**/.next
+**/.source
+**/.turbo
+**/*.tsbuildinfo
+**/next-env.d.ts
+**/.DS_Store
+**/dist
+**/out

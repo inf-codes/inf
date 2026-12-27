@@ -62,6 +62,10 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
   на портах 3100 и 3101 выполните `bun test ./apps/web/tests/sites.browser.ts`
   с установленным Chrome. Для другого адреса задайте `WEB_URL` и `DOCS_URL`.
   Тест проверяет обе локали, снимки интерфейса, узкий экран, ссылки и поиск.
+  В [workflow](../.github/workflows/relay.yml) задачу `verify-sites` выполняет
+  машина GitHub. После неё `deploy-sites` на продовом раннере принимает только
+  push или ручной запуск из `main`. Порядок проверок после выкладки описан
+  в [deployment/sites](../deployment/sites/README.md).
 - `bun run build:relay` и `bun run build:server` создают отдельные бинарники.
 - `CI=true bun run build:desktop` собирает Tauri для текущей системы. При
   проверке на macOS ищите DMG в `target/release/bundle/dmg`.

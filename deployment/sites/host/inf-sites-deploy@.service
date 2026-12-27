@@ -1,0 +1,19 @@
+[Unit]
+Description=Deploy a verified inf.codes website revision
+Requires=docker.service
+After=docker.service network-online.target
+
+[Service]
+WorkingDirectory=/opt/inf-codes/sites
+ExecStart=/opt/inf-codes/sites/host/deploy.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+RuntimeMaxSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/inf-codes/sites
+Environment=HOME=/opt/inf-codes/sites
