@@ -29,26 +29,42 @@ pub fn private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    connection: Mutex<Connection>,
+    _lease: Option<fs::File>,
+}
 
 impl Store {
     pub fn open(home: &Path, config: &Config) -> Result<Self> {
         config.validate()?;
         let path = home.join("groups").join(&config.group).join(&config.id);
         private_dir(&path)?;
-        Self::init(Connection::open(path.join("state.sqlite3"))?)
+        // Recovery marks persisted in-flight turns as interrupted. A second
+        // process must not recover a database still owned by a running server.
+        let lease = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.join("server.lock"))?;
+        lease
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Node storage in use"))?;
+        Self::init(Connection::open(path.join("state.sqlite3"))?, Some(lease))
     }
 
     pub fn memory() -> Result<Self> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(connection: Connection) -> Result<Self> {
+    fn init(connection: Connection, lease: Option<fs::File>) -> Result<Self> {
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS state (plugin TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS bundles (digest TEXT PRIMARY KEY, content TEXT NOT NULL);",
         )?;
-        Ok(Self(Mutex::new(connection)))
+        Ok(Self {
+            connection: Mutex::new(connection),
+            _lease: lease,
+        })
     }
 
     fn read<T: DeserializeOwned + Default>(connection: &Connection, plugin: &str) -> Result<T> {
@@ -66,14 +82,14 @@ impl Store {
     }
 
     pub fn get<T: DeserializeOwned + Default>(&self, plugin: &str) -> Result<T> {
-        Self::read(&self.0.lock().expect("plugin store"), plugin)
+        Self::read(&self.connection.lock().expect("plugin store"), plugin)
     }
 
     pub(crate) fn with_connection<T>(
         &self,
         query: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> rusqlite::Result<T> {
-        query(&self.0.lock().expect("plugin store"))
+        query(&self.connection.lock().expect("plugin store"))
     }
 
     pub fn update<T: DeserializeOwned + Default + Serialize>(
@@ -93,7 +109,7 @@ impl Store {
         plugin: &str,
         change: impl FnOnce(&mut T, &Transaction<'_>) -> Outcome,
     ) -> Outcome {
-        let mut connection = self.0.lock().expect("plugin store");
+        let mut connection = self.connection.lock().expect("plugin store");
         let tx = connection.transaction().map_err(|_| ActionError::Failed)?;
         let mut value = Self::read(&tx, plugin).map_err(|_| ActionError::Failed)?;
         let result = change(&mut value, &tx)?;
@@ -126,7 +142,7 @@ impl Store {
 
     pub fn bundle(&self, digest: &str) -> Result<Option<String>> {
         Ok(self
-            .0
+            .connection
             .lock()
             .expect("plugin store")
             .query_row(

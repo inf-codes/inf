@@ -1,0 +1,373 @@
+#![cfg(unix)]
+
+use inf_codes_providers::{Config as ProviderConfig, Engine, Kind, ProviderConfig as Agent};
+use inf_codes_relay::Relay;
+use inf_codes_runtime::Server;
+use inf_codes_sync::{Action, ActionError, Config, Endpoint, Host, Remote};
+use serde_json::{Value, json};
+use std::{
+    sync::{Arc, Barrier},
+    time::Duration,
+};
+use tokio::{net::TcpListener, task::JoinSet, time::timeout};
+
+// Fixed local test process. No input is executed. A permission request keeps
+// the turn open while the test exercises other RPC and replicated state.
+const AGENT: &str = r#"
+read -r _ || exit 1
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}'
+read -r method || exit 2
+case "$method" in
+  *session/load*private-native-id*|*private-native-id*session/load*)
+    echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-native-id","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old replay"}}}}'
+    prefix=resumed
+    ;;
+  *session/new*) prefix=fresh ;;
+  *) exit 3 ;;
+esac
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"private-native-id","models":{"currentModelId":"demo","availableModels":[{"modelId":"demo","name":"Demo"}]}}}'
+read -r turn || exit 0
+case "$turn" in
+  *session/prompt*disconnect*) exit 4 ;;
+  *session/prompt*) ;;
+  *) exit 5 ;;
+esac
+echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-native-id","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"'"$prefix"'"}}}}'
+echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-native-id","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"working"}}}}'
+echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-native-id","update":{"sessionUpdate":"tool_call","toolCallId":"t","title":"Read","status":"pending"}}}'
+echo '{"jsonrpc":"2.0","id":99,"method":"session/request_permission","params":{"sessionId":"private-native-id","toolCall":{"kind":"read","title":"Read sample"},"options":[{"optionId":"accept","kind":"allow_once"},{"optionId":"deny","kind":"reject_once"}]}}'
+read -r answer || exit 0
+case "$answer" in
+  *accept*) suffix=allowed ;;
+  *deny*) suffix=denied ;;
+  *) exit 0 ;;
+esac
+echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"private-native-id","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":" '"$suffix"'"}}}}'
+echo '{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":12,"outputTokens":9}}}'
+"#;
+
+fn server() -> Server {
+    server_with(Kind::Acp, AGENT)
+}
+
+fn server_with(kind: Kind, script: &str) -> Server {
+    let engine = Engine::new(ProviderConfig {
+        builtins: false,
+        providers: vec![Agent {
+            id: "test".into(),
+            name: "Test ACP".into(),
+            kind,
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), script.into()],
+            env: [("FAKE_PRIVATE_KEY".into(), "hidden".into())].into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    Server::in_memory_with_providers(Config::local(), engine).unwrap()
+}
+
+fn action(plugin: &str, action: &str, payload: Value) -> Action {
+    Action {
+        plugin: plugin.into(),
+        action: action.into(),
+        payload,
+    }
+}
+
+fn providers(method: &str, payload: Value) -> Action {
+    action("providers", method, payload)
+}
+
+fn chat(host: &Host) -> String {
+    host.dispatch(action("chats", "create", json!({"title":"Test"})))
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .into()
+}
+
+fn send(id: &str, key: &str) -> Action {
+    providers(
+        "send",
+        json!({"id":id,"provider":"test","model":"demo","requestId":key,"text":"question"}),
+    )
+}
+
+fn answer(id: &str, turn: &Value, allow: bool) -> Action {
+    providers(
+        "respond",
+        json!({"id":id,"turnId":turn["id"],"permissionId":turn["permissions"][0]["id"],"allow":allow}),
+    )
+}
+
+async fn wait(host: &Host, id: &str, status: &str) -> Value {
+    let mut rx = host.subscribe();
+    timeout(
+        Duration::from_secs(5),
+        rx.wait_for(|snap| snap.plugins["providers"]["turns"][id]["status"] == status),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "missing {status}: {}",
+            host.snapshot().plugins["providers"]["turns"][id]
+        )
+    })
+    .unwrap()
+    .plugins["providers"]["turns"][id]
+        .clone()
+}
+
+#[tokio::test]
+async fn metadata_and_models_cannot_expose_or_overwrite_local_launch_options() {
+    let owner = server();
+    let host = &owner.host;
+    let list = host.dispatch(providers("list", Value::Null)).unwrap();
+    assert_eq!(
+        list,
+        json!([{"id":"test","kind":"acp","name":"Test ACP","available":true,"enabled":true}])
+    );
+    assert_eq!(host.snapshot().plugins["providers"]["items"], list);
+    let select = json!({"id":"test"});
+    let models = host.dispatch(providers("models", select.clone())).unwrap();
+    assert_eq!(models[0]["id"], "demo");
+    assert_eq!(models[0]["default"], true);
+    let id = chat(host);
+    let before = host.snapshot();
+    for (field, value) in [
+        ("command", "other"),
+        ("cwd", "/"),
+        ("args", "--version"),
+        ("sessionId", "forced"),
+        ("env", "value"),
+        ("model", "--unsafe"),
+        ("effort", "--arg"),
+        ("text", "   "),
+        ("requestId", ""),
+        ("serviceTier", "ultrafast"),
+    ] {
+        let mut request = send(&id, "x");
+        request.payload[field] = json!(value);
+        assert_eq!(
+            host.dispatch(request),
+            Err(ActionError::InvalidPayload),
+            "{field}"
+        );
+    }
+    assert_eq!(host.snapshot(), before);
+    assert_eq!(
+        host.dispatch(providers("disable", select.clone())).unwrap()["enabled"],
+        false
+    );
+    assert_eq!(
+        host.dispatch(providers("models", select.clone())),
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        host.dispatch(send(&id, "denied")),
+        Err(ActionError::Forbidden)
+    );
+    assert_eq!(
+        host.dispatch(providers("enable", select)).unwrap()["enabled"],
+        true
+    );
+    assert_eq!(host.snapshot().plugins["chats"][0]["messageCount"], 0);
+}
+
+#[test]
+fn simultaneous_codex_model_menus_share_the_first_process_and_refresh_starts_a_new_one() {
+    // The test process stamps its PID on its model list. Slow startup simulates
+    // two overlapping mounts of the picker before the first result is ready.
+    let owner = server_with(
+        Kind::Codex,
+        r#"
+        read -r _ || exit 1
+        echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+        read -r _ || exit 2
+        read -r _ || exit 3
+        sleep 0.2
+        printf '{"jsonrpc":"2.0","id":2,"result":{"data":[{"model":"demo","displayName":"%s"}]}}\n' "$$"
+    "#,
+    );
+    let start = Barrier::new(2);
+    let models = || {
+        owner
+            .host
+            .dispatch(providers("models", json!({"id":"test"})))
+            .unwrap()
+    };
+    let first = std::thread::scope(|scope| {
+        let mounted = scope.spawn(|| {
+            start.wait();
+            models()
+        });
+        start.wait();
+        let remounted = models();
+        assert_eq!(mounted.join().unwrap(), remounted);
+        remounted
+    });
+    assert_eq!(first[0]["id"], "demo");
+    assert_ne!(models()[0]["name"], first[0]["name"]);
+}
+
+#[tokio::test]
+async fn native_resume_preserves_history_exactly_once_and_cancellation_invalidates_permissions() {
+    let owner = server();
+    let host = &owner.host;
+    let id = chat(host);
+    let sent = host.dispatch(send(&id, "one")).unwrap();
+    assert_eq!(sent["role"], "user");
+    let turn = wait(host, &id, "waiting").await;
+    assert_eq!(turn["id"], sent["turnId"]);
+    assert_eq!(turn["text"], "fresh");
+    assert_eq!(turn["thinking"], "working");
+    assert_eq!(turn["tools"][0]["name"], "Read");
+    assert!(
+        !host.snapshot().plugins["providers"]
+            .to_string()
+            .contains("private-native-id")
+    );
+    assert_eq!(host.dispatch(send(&id, "one")).unwrap(), sent);
+    let mut conflict = send(&id, "one");
+    conflict.payload["text"] = json!("different");
+    assert_eq!(host.dispatch(conflict), Err(ActionError::InvalidPayload));
+    assert_eq!(host.dispatch(send(&id, "two")), Err(ActionError::Busy));
+    assert_eq!(
+        host.dispatch(action("chats", "send", json!({"id":id,"text":"note"}))),
+        Err(ActionError::Busy)
+    );
+    assert_eq!(
+        host.dispatch(providers("disable", json!({"id":"test"}))),
+        Err(ActionError::Busy)
+    );
+    let mut wrong = answer(&id, &turn, true);
+    wrong.payload["permissionId"] = json!("other");
+    assert_eq!(host.dispatch(wrong), Err(ActionError::Unavailable));
+    host.dispatch(answer(&id, &turn, false)).unwrap();
+    assert_eq!(
+        host.dispatch(answer(&id, &turn, true)),
+        Err(ActionError::Unavailable)
+    );
+    let completed = wait(host, &id, "completed").await;
+    assert_eq!(completed["text"], "");
+    assert_eq!(completed["usage"], json!({"input":12,"output":9}));
+    assert_eq!(host.dispatch(send(&id, "one")).unwrap(), sent);
+    host.dispatch(send(&id, "two")).unwrap();
+    let next = wait(host, &id, "waiting").await;
+    assert_eq!(next["text"], "resumed");
+    assert_ne!(next["id"], turn["id"]);
+    assert_eq!(
+        host.dispatch(answer(&id, &turn, true)),
+        Err(ActionError::Unavailable)
+    );
+    host.dispatch(answer(&id, &next, true)).unwrap();
+    wait(host, &id, "completed").await;
+    let page = host
+        .dispatch(action("chats", "messages", json!({"id":id})))
+        .unwrap();
+    let messages = page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[0], sent);
+    assert_eq!(messages[1]["role"], "assistant");
+    assert_eq!(messages[1]["turnId"], sent["turnId"]);
+    assert_eq!(messages[1]["text"], "fresh denied");
+    assert_eq!(messages[3]["text"], "resumed allowed");
+    assert!(
+        !host.snapshot().plugins["providers"]
+            .to_string()
+            .contains("question")
+    );
+    assert!(
+        !host.snapshot().plugins["providers"]
+            .to_string()
+            .contains("resumed allowed")
+    );
+    host.dispatch(send(&id, "three")).unwrap();
+    let cancel = wait(host, &id, "waiting").await;
+    host.dispatch(providers("cancel", json!({"id":id,"turnId":cancel["id"]})))
+        .unwrap();
+    let final_state = wait(host, &id, "cancelled").await;
+    assert_eq!(final_state["permissions"], json!([]));
+    assert_eq!(
+        host.dispatch(answer(&id, &cancel, true)),
+        Err(ActionError::Unavailable)
+    );
+}
+
+#[tokio::test]
+async fn process_failure_does_not_repeat_the_request_or_invent_an_answer() {
+    let owner = server();
+    let host = &owner.host;
+    let id = chat(host);
+    let mut fail = send(&id, "lost");
+    fail.payload["text"] = json!("disconnect");
+    let receipt = host.dispatch(fail.clone()).unwrap();
+    let turn = wait(host, &id, "failed").await;
+    assert_eq!(turn["error"], "provider_disconnected");
+    assert_eq!(host.dispatch(fail).unwrap(), receipt);
+    assert_eq!(host.snapshot().plugins["chats"][0]["messageCount"], 1);
+}
+
+#[tokio::test]
+async fn one_phone_can_start_a_turn_and_another_can_answer_a_live_permission() {
+    let mut tasks = JoinSet::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+    let pairs = json!([{"left":"1".repeat(64),"right":"2".repeat(64)},{"left":"3".repeat(64),"right":"4".repeat(64)}]);
+    let relay = Relay::new(&pairs.to_string()).unwrap();
+    tasks.spawn(async move { relay.serve(listener).await.unwrap() });
+    let owner = server();
+    let id = chat(&owner.host);
+    let endpoint =
+        |token: &str, key: &str| Endpoint::new(&url, &token.repeat(64), &key.repeat(64)).unwrap();
+    let mut connect = |left: &str, right: &str, key: &str| {
+        let phone = Arc::new(Remote::default());
+        tasks.spawn(owner.host.clone().run(endpoint(left, key)));
+        tasks.spawn(phone.clone().run(endpoint(right, key)));
+        phone
+    };
+    let first = connect("1", "2", "a");
+    let second = connect("3", "4", "b");
+    timeout(Duration::from_secs(6), async {
+        for phone in [&first, &second] {
+            phone.subscribe().wait_for(Option::is_some).await.unwrap();
+        }
+        let receipt = first.dispatch(send(&id, "phone")).await.unwrap();
+        let mut changes = second.subscribe();
+        let turn = changes
+            .wait_for(|snapshot| {
+                snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.plugins["providers"]["turns"][&id]["status"] == "waiting")
+            })
+            .await
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .plugins["providers"]["turns"][&id]
+            .clone();
+        assert_eq!(turn["id"], receipt["turnId"]);
+        assert_eq!(
+            second.dispatch(answer(&id, &turn, true)).await.unwrap(),
+            true
+        );
+        first
+            .subscribe()
+            .wait_for(|snapshot| {
+                snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.plugins["providers"]["turns"][&id]["status"] == "completed")
+            })
+            .await
+            .unwrap();
+        let history = first
+            .dispatch(action("chats", "messages", json!({"id":id})))
+            .await
+            .unwrap();
+        assert_eq!(history["messages"][1]["text"], "fresh allowed");
+    })
+    .await
+    .unwrap();
+}

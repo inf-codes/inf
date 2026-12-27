@@ -5,10 +5,13 @@ mod engine;
 mod node;
 #[path = "../../../../plugins/plugins/server.rs"]
 mod plugins;
+#[path = "../../../../plugins/providers/server.rs"]
+mod providers;
 mod rpc;
 mod storage;
 
 use anyhow::Result;
+use inf_codes_providers::Engine;
 use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, Plugins};
 use std::sync::Arc;
@@ -22,22 +25,29 @@ pub struct Server {
 
 impl Server {
     pub fn open(config: Config, install: impl FnOnce(&mut Host) -> Result<()>) -> Result<Self> {
-        let store = Store::open(&storage::home()?, &config)?;
-        Self::new(config, store, install)
+        let home = storage::home()?;
+        let store = Store::open(&home, &config)?;
+        Self::new(config, store, Engine::load(&home)?, install)
     }
 
     pub fn in_memory(config: Config) -> Result<Self> {
-        Self::new(config, Store::memory()?, |_| Ok(()))
+        Self::in_memory_with_providers(config, Engine::empty())
+    }
+
+    pub fn in_memory_with_providers(config: Config, providers: Engine) -> Result<Self> {
+        Self::new(config, Store::memory()?, providers, |_| Ok(()))
     }
 
     fn new(
         config: Config,
         store: Store,
+        providers: Engine,
         install: impl FnOnce(&mut Host) -> Result<()>,
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
         chats::install(&mut host, store.clone())?;
+        providers::install(&mut host, store.clone(), providers)?;
         let plugins = Plugins::new(store, &config.id);
         plugins.register(&mut host)?;
         install(&mut host)?;

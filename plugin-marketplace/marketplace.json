@@ -2,6 +2,36 @@
   "name": "inf.codes",
   "plugins": [
     {
+      "id": "providers",
+      "source": "builtin:providers",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "chats.composer",
+      "methods": [
+        "list",
+        "models",
+        "enable",
+        "disable",
+        "send",
+        "cancel",
+        "respond"
+      ],
+      "calls": [],
+      "title": "Провайдеры",
+      "description": "Выбирайте модели Codex, Claude Code и ACP на подключённых компьютерах и управляйте их работой в чате.",
+      "category": "Модели",
+      "tags": ["модели", "агенты", "codex", "claude", "acp"],
+      "locales": {
+        "en": {
+          "title": "Providers",
+          "description": "Choose Codex, Claude Code and ACP models on connected computers and manage runs in chat.",
+          "category": "Models",
+          "tags": ["models", "agents", "codex", "claude", "acp"]
+        }
+      }
+    },
+    {
       "id": "chat-list",
       "source": "builtin:chat-list",
       "version": "1.0.0",

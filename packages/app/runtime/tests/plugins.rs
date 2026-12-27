@@ -105,6 +105,7 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
         "window",
         "devices",
         "settings",
+        "providers",
         "workbench",
     ] {
         for method in ["disable", "uninstall"] {
@@ -211,11 +212,22 @@ fn failed_plugin_writes_and_invalid_calls_preserve_published_chats() {
 fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;
-    let invalid = package("bad", "module.exports={}", &["plugins.install"]);
-    assert_eq!(
-        server.plugins.add(host, invalid),
-        Err(ActionError::InvalidPayload)
-    );
+    for call in [
+        "plugins.install",
+        "node.view",
+        "providers.respond",
+        "providers.send",
+        "providers.cancel",
+        "providers.enable",
+        "providers.disable",
+        "providers.models",
+    ] {
+        let invalid = package("bad", "module.exports={}", &[call]);
+        assert_eq!(
+            server.plugins.add(host, invalid),
+            Err(ActionError::InvalidPayload)
+        );
+    }
     let never = package("loop", "module.exports={run(){while(true){}}}", &[]);
     server.plugins.add(host, never).unwrap();
     host.dispatch(change("install", "loop")).unwrap();

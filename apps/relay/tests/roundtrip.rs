@@ -155,6 +155,72 @@ async fn desktop_and_phone_exchange_full_snapshots_and_authorized_actions() {
 }
 
 #[tokio::test]
+async fn slow_queries_do_not_block_mutations_snapshots_or_cross_connection_boundaries() {
+    let mut tasks = JoinSet::new();
+    let url = relay(&mut tasks).await;
+    let mut server = (*desktop("Initial")).clone();
+    let (started, mut ready) = tokio::sync::mpsc::channel(4);
+    let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
+    let release = gate.clone();
+    server
+        .register_query("project", "inspect", move |_, value| {
+            started.blocking_send(()).unwrap();
+            let (released, _) = gate
+                .1
+                .wait_timeout_while(gate.0.lock().unwrap(), Duration::from_secs(8), |done| {
+                    !*done
+                })
+                .unwrap();
+            if !*released {
+                return Err(ActionError::Failed);
+            }
+            Ok(value)
+        })
+        .unwrap();
+    let owner = tasks.spawn(Arc::new(server).run(endpoint(&url, 'a', '1')));
+    let phone = Arc::new(Remote::default());
+    let mut state = phone.subscribe();
+    tasks.spawn(phone.clone().run(endpoint(&url, 'b', '1')));
+    wait_for(&mut state, Some("Initial")).await;
+    let inspect = |index| Action {
+        action: "inspect".into(),
+        payload: json!(index),
+        ..rename("")
+    };
+    let mut pending = JoinSet::new();
+    for index in 0..4 {
+        let phone = phone.clone();
+        pending.spawn(async move { phone.dispatch(inspect(index)).await });
+    }
+    for _ in 0..4 {
+        timeout(Duration::from_secs(3), ready.recv())
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert_eq!(phone.dispatch(inspect(5)).await, Err(ActionError::Busy));
+    assert_eq!(
+        phone.dispatch(rename("Live")).await,
+        Ok(json!({"renamed":true}))
+    );
+    wait_for(&mut state, Some("Live")).await;
+    owner.abort();
+    wait_for(&mut state, None).await;
+    while let Some(outcome) = pending.join_next().await {
+        assert_eq!(outcome.unwrap(), Err(ActionError::OutcomeUnknown));
+    }
+    tasks.spawn(desktop("Replaced").run(endpoint(&url, 'a', '1')));
+    wait_for(&mut state, Some("Replaced")).await;
+    *release.0.lock().unwrap() = true;
+    release.1.notify_all();
+    assert_eq!(
+        phone.dispatch(rename("New")).await,
+        Ok(json!({"renamed":true}))
+    );
+    wait_for(&mut state, Some("New")).await;
+}
+
+#[tokio::test]
 async fn stopping_the_relay_closes_established_sessions() {
     let mut listeners = JoinSet::new();
     let url = relay(&mut listeners).await;

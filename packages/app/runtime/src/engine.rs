@@ -1,4 +1,4 @@
-use crate::plugins::Bundle;
+use crate::plugins::{Bundle, allowed_call};
 use inf_codes_sync::{Action, ActionError, Host, Outcome};
 use rquickjs::{Context, Function, Promise, Runtime};
 use std::{
@@ -49,7 +49,8 @@ pub fn invoke(host: &Host, bundle: &Bundle, request: Action) -> Outcome {
             let call = Function::new(ctx.clone(), move |raw: String| {
                 let result = match serde_json::from_str::<Action>(&raw) {
                     Ok(action)
-                        if calls.contains(&format!("{}.{}", action.plugin, action.action)) =>
+                        if allowed_call(&action.plugin, &action.action)
+                            && calls.contains(&format!("{}.{}", action.plugin, action.action)) =>
                     {
                         host.dispatch(action)
                     }

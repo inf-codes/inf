@@ -92,15 +92,25 @@ impl Bundle {
             let (id, method) = call
                 .split_once('.')
                 .ok_or_else(|| anyhow!("Expected plugin.action"))?;
-            ensure!(
-                valid_id(id) && valid_id(method) && id != "plugins",
-                "Invalid call permission"
-            );
+            ensure!(allowed_call(id, method), "Invalid call permission");
         }
         let text = serde_json::to_string(self)?;
         ensure!(text.len() <= MAX_BUNDLE, "Plugin too large");
         Ok((hex::encode(Sha256::digest(text.as_bytes())), text))
     }
+}
+
+// A marketplace plugin cannot administer another plugin, run a model on
+// the user's account or authorize an agent's tools on the user's behalf.
+pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
+    valid_id(id)
+        && valid_id(method)
+        && match id {
+            "plugins" => false,
+            "providers" => method == "list",
+            "node" => method != "view",
+            _ => true,
+        }
 }
 
 fn valid_slot(slot: &str) -> bool {

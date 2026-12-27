@@ -1,7 +1,7 @@
 use crate::storage::Store;
 use anyhow::{Result, anyhow};
 use inf_codes_sync::{ActionError, Host, Outcome};
-use rusqlite::params;
+use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -9,8 +9,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-// Even with 6-byte JSON escapes, one page fits the 512 KiB plugin result cap.
-const TEXT_LIMIT: usize = 4096;
+const MAX_PAGE_BYTES: usize = 500 * 1024;
+pub(crate) const TEXT_LIMIT: usize = 4096;
+// This is an encoded byte limit. Each answer must fit on a page of its own.
+pub(crate) const ASSISTANT_LIMIT: usize = 488 * 1024;
 const PAGE_SIZE: usize = 20;
 
 #[derive(Serialize, Deserialize)]
@@ -29,6 +31,15 @@ struct Message {
     id: i64,
     text: String,
     created_at: i64,
+    role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn_id: Option<String>,
+}
+
+pub(crate) enum Author<'a> {
+    User,
+    Prompt(&'a str),
+    Assistant(&'a str),
 }
 
 #[derive(Deserialize)]
@@ -89,25 +100,71 @@ fn touch<'a>(chats: &'a mut [Chat], id: &str) -> Result<&'a mut Chat, ActionErro
 }
 
 fn send(store: &Store, host: &Host, input: SendMessage) -> Outcome {
-    if input.text.trim().is_empty() || input.text.chars().count() > TEXT_LIMIT {
+    append(store, host, &input.id, input.text, Author::User, |tx, _| {
+        if crate::providers::busy(tx, &input.id)? {
+            return Err(ActionError::Busy);
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn encoded_len(text: &str) -> usize {
+    // Exclude the quotes so independently serialized chunks can be summed.
+    serde_json::to_string(text)
+        .expect("serializable text")
+        .len()
+        - 2
+}
+
+// Only the provider runtime can write an assistant message. Journal changes
+// commit with the private message and the published counter, or not at all.
+pub(crate) fn append(
+    store: &Store,
+    host: &Host,
+    id: &str,
+    text: String,
+    author: Author<'_>,
+    stage: impl FnOnce(&Transaction<'_>, i64) -> Result<(), ActionError>,
+) -> Outcome {
+    let (role, turn_id) = match author {
+        Author::User => ("user", None),
+        Author::Prompt(turn) => ("user", Some(turn.to_owned())),
+        Author::Assistant(turn) => ("assistant", Some(turn.to_owned())),
+    };
+    if text.trim().is_empty()
+        || (role == "user" && text.chars().count() > TEXT_LIMIT)
+        || text.len() > ASSISTANT_LIMIT
+        || encoded_len(&text) > ASSISTANT_LIMIT
+    {
         return Err(ActionError::InvalidPayload);
     }
     store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
-        let chat = touch(chats, &input.id)?;
+        let chat = touch(chats, id)?;
         chat.message_count = chat
             .message_count
             .checked_add(1)
             .ok_or(ActionError::Failed)?;
         let message = Message {
             id: chat.message_count,
-            text: input.text,
+            text,
             created_at: chat.updated_at,
+            role: role.to_owned(),
+            turn_id,
         };
         tx.execute(
-            "INSERT INTO chat_messages(chat_id, id, text, created_at) VALUES (?1, ?2, ?3, ?4)",
-            params![chat.id, message.id, message.text, message.created_at],
+            "INSERT INTO chat_messages(chat_id, id, text, created_at, role, turn_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                chat.id,
+                message.id,
+                message.text,
+                message.created_at,
+                message.role,
+                message.turn_id
+            ],
         )
         .map_err(|_| ActionError::Failed)?;
+        stage(tx, message.id)?;
         Ok(json!(message))
     })
 }
@@ -126,25 +183,39 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
         return Err(ActionError::Unavailable);
     }
     // Read one extra row to distinguish the first page from a full last page.
-    let mut messages = store
+    let (mut messages, has_more) = store
         .with_connection(|db| {
             let mut query = db.prepare(
-                "SELECT id, text, created_at FROM chat_messages
+                "SELECT id, text, created_at, role, turn_id FROM chat_messages
                  WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3",
             )?;
-            query
-                .query_map(params![page.id, before, limit as i64 + 1], |row| {
-                    Ok(Message {
-                        id: row.get(0)?,
-                        text: row.get(1)?,
-                        created_at: row.get(2)?,
-                    })
-                })?
-                .collect::<rusqlite::Result<Vec<_>>>()
+            let rows = query.query_map(params![page.id, before, limit as i64 + 1], |row| {
+                Ok(Message {
+                    id: row.get(0)?,
+                    text: row.get(1)?,
+                    created_at: row.get(2)?,
+                    role: row.get(3)?,
+                    turn_id: row.get(4)?,
+                })
+            })?;
+            // A long assistant answer can be substantially bigger than a prompt.
+            // Stop before crossing the packet limit without loading all 20 rows.
+            let mut messages = Vec::new();
+            let mut total = 0;
+            for row in rows {
+                let message = row?;
+                total += serde_json::to_vec(&message)
+                    .expect("serializable message")
+                    .len()
+                    + 1;
+                if total > MAX_PAGE_BYTES || messages.len() == limit {
+                    return Ok((messages, true));
+                }
+                messages.push(message);
+            }
+            Ok((messages, false))
         })
         .map_err(|_| ActionError::Failed)?;
-    let has_more = messages.len() > limit;
-    messages.truncate(limit);
     messages.reverse();
     Ok(json!({ "messages": messages, "hasMore": has_more }))
 }
@@ -159,9 +230,20 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
                 id INTEGER NOT NULL,
                 text TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
+                role TEXT NOT NULL DEFAULT 'user',
+                turn_id TEXT,
                 PRIMARY KEY (chat_id, id)
              ) WITHOUT ROWID;",
-        )
+        )?;
+        if !db.column_exists(None, "chat_messages", "role")? {
+            db.execute_batch(
+                "ALTER TABLE chat_messages ADD COLUMN role TEXT NOT NULL DEFAULT 'user'",
+            )?;
+        }
+        if !db.column_exists(None, "chat_messages", "turn_id")? {
+            db.execute_batch("ALTER TABLE chat_messages ADD COLUMN turn_id TEXT")?;
+        }
+        Ok(())
     })?;
     let chats: Vec<Chat> = store.get("chats")?;
     host.publish("chats", json!(chats))
@@ -259,6 +341,94 @@ mod tests {
             })
             .unwrap();
         assert_eq!(result["messages"], json!([message]));
+    }
+
+    #[test]
+    fn existing_private_history_migrates_as_user_messages_without_forging_assistant_roles() {
+        let store = Arc::new(Store::memory().unwrap());
+        store
+            .with_connection(|db| {
+                db.execute_batch(
+                    "CREATE TABLE chat_messages (
+                    chat_id TEXT NOT NULL, id INTEGER NOT NULL, text TEXT NOT NULL,
+                    created_at INTEGER NOT NULL, PRIMARY KEY (chat_id, id)
+                ) WITHOUT ROWID;
+                INSERT INTO chat_messages VALUES ('old',1,'saved',81);",
+                )?;
+                db.execute(
+                    "INSERT INTO state(plugin, value) VALUES ('chats', ?1)",
+                    [
+                        json!([{"id":"old","title":"old","updatedAt":81,"messageCount":1}])
+                            .to_string(),
+                    ],
+                )
+            })
+            .unwrap();
+        let host = setup(&store);
+        assert_eq!(
+            host.dispatch(Action {
+                plugin: "chats".into(),
+                action: "send".into(),
+                payload: json!({"id":"old","text":"fake","role":"assistant"}),
+            }),
+            Err(ActionError::InvalidPayload)
+        );
+        let history = setup(&store)
+            .dispatch(Action {
+                plugin: "chats".into(),
+                action: "messages".into(),
+                payload: json!({"id":"old"}),
+            })
+            .unwrap();
+        assert_eq!(
+            history["messages"],
+            json!([{"id":1,"text":"saved","createdAt":81,"role":"user"}])
+        );
+    }
+
+    #[test]
+    fn page_budget_includes_escaped_text_and_preserves_a_cursor_for_older_answers() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = setup(&store);
+        let chat = host
+            .dispatch(Action {
+                plugin: "chats".into(),
+                action: "create".into(),
+                payload: json!({"title":"Large"}),
+            })
+            .unwrap();
+        let id = chat["id"].as_str().unwrap();
+        for turn_id in ["first", "second"] {
+            append(
+                &store,
+                &host,
+                id,
+                "\u{1}".repeat(64 * 1024),
+                Author::Assistant(turn_id),
+                |_, _| Ok(()),
+            )
+            .unwrap();
+        }
+        let page = |before| {
+            messages(
+                &store,
+                &host,
+                Page {
+                    id: id.into(),
+                    before,
+                    limit: None,
+                },
+            )
+            .unwrap()
+        };
+        let latest = page(None);
+        assert_eq!(latest["hasMore"], true);
+        assert_eq!(latest["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(latest["messages"][0]["turnId"], "second");
+        assert!(serde_json::to_vec(&latest).unwrap().len() < 512 * 1024);
+        let older = page(latest["messages"][0]["id"].as_i64());
+        assert_eq!(older["hasMore"], false);
+        assert_eq!(older["messages"][0]["turnId"], "first");
     }
 
     #[test]

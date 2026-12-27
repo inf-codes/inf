@@ -2,7 +2,10 @@ use crate::{Action, ActionError, Outcome, Snapshot};
 use anyhow::{Result, ensure};
 use inf_codes_protocol::{MAX_MESSAGE, Packet};
 use serde_json::Value;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 use tokio::sync::watch;
 
 type Handler = Arc<dyn Fn(&Host, Value) -> Outcome + Send + Sync>;
@@ -12,6 +15,7 @@ type ExtensionHandler = Arc<dyn Fn(&Host, Action) -> Outcome + Send + Sync>;
 pub struct Host {
     state: watch::Sender<Snapshot>,
     handlers: BTreeMap<(&'static str, &'static str), Handler>,
+    queries: BTreeSet<(&'static str, &'static str)>,
     extensions: Option<ExtensionHandler>,
 }
 
@@ -20,6 +24,7 @@ impl Default for Host {
         Self {
             state: watch::Sender::new(Snapshot::default()),
             handlers: BTreeMap::new(),
+            queries: BTreeSet::new(),
             extensions: None,
         }
     }
@@ -43,6 +48,24 @@ impl Host {
         );
         self.handlers.insert((plugin, action), Arc::new(handler));
         Ok(())
+    }
+
+    /// Opt in only read-only handlers that can safely complete out of order.
+    /// Mutations retain the existing per-connection ordering.
+    pub fn register_query(
+        &mut self,
+        plugin: &'static str,
+        action: &'static str,
+        handler: impl Fn(&Host, Value) -> Outcome + Send + Sync + 'static,
+    ) -> Result<()> {
+        self.register(plugin, action, handler)?;
+        self.queries.insert((plugin, action));
+        Ok(())
+    }
+
+    pub(crate) fn is_query(&self, action: &Action) -> bool {
+        self.queries
+            .contains(&(action.plugin.as_str(), action.action.as_str()))
     }
 
     pub fn extensions(

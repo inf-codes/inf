@@ -8,10 +8,12 @@ use std::{
 };
 use tokio::{
     sync::{mpsc, oneshot, watch},
+    task::JoinSet,
     time::timeout,
 };
 
 const CAPACITY: usize = 32;
+const MAX_QUERIES: usize = 4;
 
 struct Pending {
     action: Action,
@@ -126,10 +128,17 @@ impl Link {
         };
 
         let mut pending = HashMap::<u64, oneshot::Sender<Outcome>>::new();
+        // Per-session tasks cannot write to a new connection after reconnect.
+        // Dropping this set also discards pending query results on disconnect.
+        let mut queries = JoinSet::new();
         let mut next_id = 0;
         let mut last_id = 0;
         loop {
             tokio::select! {
+                Some(result) = queries.join_next(), if !queries.is_empty() => {
+                    let (id, outcome) = result?;
+                    session.send(&Packet::Result { id, outcome }).await?;
+                }
                 state = next_change(&mut changes) => {
                     session.send(&Packet::Snapshot { state: state? }).await?;
                 }
@@ -155,7 +164,15 @@ impl Link {
                         let host = self.host.as_ref().context("Unexpected request")?.clone();
                         ensure!(id > last_id, "Stale action ID");
                         last_id = id;
-                        let outcome = host.execute(action).await;
+                        let outcome = if host.is_query(&action) {
+                            if queries.len() < MAX_QUERIES {
+                                queries.spawn(async move { (id, host.execute(action).await) });
+                                continue;
+                            }
+                            Err(ActionError::Busy)
+                        } else {
+                            host.execute(action).await
+                        };
                         session.send(&Packet::Result { id, outcome }).await?;
                     }
                     Packet::Result { id, outcome } => {
