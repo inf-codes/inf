@@ -19,6 +19,9 @@
     "relay#build": {
       "cache": false
     },
+    "server#build": {
+      "cache": false
+    },
     "docs#build": {
       "dependsOn": ["^build"],
       "outputs": [".next/**", "!.next/cache/**"]
