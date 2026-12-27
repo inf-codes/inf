@@ -24,6 +24,16 @@ const raw = JSON.stringify({
   session: 123,
 });
 
+test("Android WebMessageListener sends the origin without a trailing slash", () => {
+  const origin = new URL(appOrigin).origin;
+  const ready = JSON.stringify({ type: "ready", channel: "instance" });
+  expect(readMessage(ready, origin, "instance")).toEqual({ type: "ready" });
+  expect(readMessage(raw, origin, "instance")).toEqual(msg);
+  expect(readMessage(ready, origin, "stale")).toBeNull();
+  for (const url of [`${origin}.example.org`, `${origin}:8443`, `${origin}?x`])
+    expect(readMessage(ready, url, "instance")).toBeNull();
+});
+
 test("only the top-level local page with the current channel can dispatch", () => {
   expect(readMessage(raw, appOrigin, "instance")).toEqual(msg);
   expect(readMessage(raw, `${appOrigin}#settings`, "instance")).toEqual(msg);

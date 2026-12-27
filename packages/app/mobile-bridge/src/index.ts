@@ -1,7 +1,9 @@
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
 
-// This is the origin of the inline document, never a remote URL to fetch.
-export const appOrigin = "https://mobile.inf.invalid/";
+// Android's WebMessageListener reports only the origin. Other WebViews
+// report the full URL of the inline document, optionally with a fragment.
+const messageOrigin = "https://mobile.inf.invalid";
+export const appOrigin = `${messageOrigin}/`;
 export const channelMarker = "__INF_CODES_WEBVIEW_CHANNEL__";
 export const localeMarker = "__INF_CODES_SYSTEM_LOCALE__";
 
@@ -64,7 +66,8 @@ export function readMessage(
   url: string,
   channel: string,
 ): PageMessage | null {
-  if (!channel || !localPage(url) || raw.length > 1_100_000) return null;
+  if (!channel || raw.length > 1_100_000) return null;
+  if (url !== messageOrigin && !localPage(url)) return null;
   let value: unknown;
   try {
     value = JSON.parse(raw);
