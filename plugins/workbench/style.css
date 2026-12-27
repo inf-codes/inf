@@ -35,6 +35,7 @@ body {
   --list: 0px;
   --panel-border: 1px;
   --footer-height: 36px;
+  --chat-gutter: 0.75rem;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -45,6 +46,16 @@ body {
   padding-top: env(safe-area-inset-top);
   padding-left: env(safe-area-inset-left);
   padding-right: env(safe-area-inset-right);
+}
+@media (min-width: 640px) {
+  .workbench {
+    --chat-gutter: 1.25rem;
+  }
+  /* Use the actual pane width after the sidebar and system bar take space.
+     The editor and terminal are both inline-size containers. */
+  [data-mobile-app] .workbench {
+    --chat-gutter: clamp(1.25rem, 20cqi - 5.75rem, 2.5rem);
+  }
 }
 @media (pointer: coarse), (max-width: 600px) {
   .workbench {
@@ -220,6 +231,11 @@ body {
 /* Expo already insets the webview on displays without a vertical bar. */
 [data-mobile-app] .workbench {
   padding: 0;
+}
+@media (640px <= width < 768px) {
+  [data-mobile-app] .workspace-titlebar {
+    padding-inline: calc(var(--chat-gutter) - 1rem);
+  }
 }
 [data-mobile-app] .workspace-rail {
   padding-bottom: 4px;

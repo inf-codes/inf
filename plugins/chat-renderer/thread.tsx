@@ -207,7 +207,7 @@ export const History = memo(function History({
       busy={busy || status === "earlier"}
       navigation="rail"
       className="chat-history min-h-0 flex-1"
-      viewportClassName="chat-viewport px-3 py-6 sm:px-5"
+      viewportClassName="chat-viewport px-(--chat-gutter) py-6"
       contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-5"
     >
       {page?.hasMore && online && (

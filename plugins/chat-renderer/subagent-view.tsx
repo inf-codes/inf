@@ -269,7 +269,7 @@ export function SubagentView(props: Props) {
       label={t("agents.activity")}
       className="min-h-0 flex-1"
       smooth={false}
-      viewportClassName="px-4 py-5 sm:px-6 sm:py-7"
+      viewportClassName="px-4 py-5 sm:px-[max(1.5rem,var(--chat-gutter))] sm:py-7"
       contentClassName="mx-auto w-full max-w-3xl space-y-6 text-(length:--text-ui) [overflow-wrap:anywhere]"
     >
       {agent && (

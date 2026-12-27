@@ -533,8 +533,23 @@ test("nested subagents fold in place and show only the selected journal without 
     const agents = strip.getByRole("button", { name: /Subagents/ });
     const meter = strip.getByRole("button", { name: /Context window: 9%/ });
     await meter.waitFor();
-    for (const width of [1100, 320]) {
+    for (const width of [1100, 669, 320]) {
       await page.setViewportSize({ width, height: 660 });
+      if (width < 768) {
+        const gutter = width === 669 ? "40px" : "12px";
+        const padding = await main
+          .locator(".chat-viewport, [data-chat-composer]")
+          .evaluateAll((els) =>
+            els.map((el) => {
+              const { paddingLeft, paddingRight } = getComputedStyle(el);
+              return [paddingLeft, paddingRight];
+            }),
+          );
+        expect(padding).toEqual([
+          [gutter, gutter],
+          [gutter, gutter],
+        ]);
+      }
       // Read both boxes in the same frame during the composer's entrance.
       const [left, right] = await strip
         .locator("button:visible")

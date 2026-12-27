@@ -203,6 +203,11 @@
     padding-inline: 4px;
   }
 }
+@container terminal (width >= 36rem) {
+  [data-mobile-app] .terminal-toolbar {
+    padding-inline: calc(var(--chat-gutter) - 0.625rem);
+  }
+}
 @container terminal (width < 380px) {
   .terminal-host-name {
     display: none;

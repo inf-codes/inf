@@ -264,7 +264,7 @@ export function Composer({
       ref={wrapper}
       data-chat-composer=""
       data-new-chat={onTarget ? "" : undefined}
-      className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-3 pb-3 pt-2 text-(length:--text-ui) sm:px-5 sm:pb-5"
+      className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-(--chat-gutter) pb-3 pt-2 text-(length:--text-ui) sm:pb-5"
     >
       <div className="ui-reveal @container/editor mx-auto max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2">
         {(unknown || status === "failed" || status === "uploadFailed") && (

@@ -75,7 +75,7 @@ function ChatComposer(context: PluginContext) {
     return (
       <>
         {agents && (
-          <div className="mx-auto max-h-[35%] w-full max-w-3xl overflow-auto">
+          <div className="mx-auto max-h-[35%] w-[calc(100%-2*var(--chat-gutter))] max-w-3xl overflow-auto">
             <AgentPanel key={agents.turnId} {...agents} />
           </div>
         )}
