@@ -30,13 +30,13 @@
 
 Install inf.codes on your computer first. You can [pair a phone or tablet](#continue-on-your-phone) later.
 
-| Platform | Download |
-| --- | --- |
-| macOS 13+ · Apple silicon | [Download DMG](https://inf.codes/download/macos) |
-| Windows · x64 | [Download EXE](https://inf.codes/download/windows) |
-| Linux · Debian or Ubuntu, x64 | [Download DEB](https://inf.codes/download/linux) |
-| Android · arm64 or x86_64 | [Download APK](https://inf.codes/download/android) |
-| iPhone and iPad | [TestFlight](https://testflight.apple.com/join/Cdt2XC8z) |
+| Platform                      | Download                                                 |
+| ----------------------------- | -------------------------------------------------------- |
+| macOS 13+ · Apple silicon     | [Download DMG](https://inf.codes/download/macos)         |
+| Windows · x64                 | [Download EXE](https://inf.codes/download/windows)       |
+| Linux · Debian or Ubuntu, x64 | [Download DEB](https://inf.codes/download/linux)         |
+| Android · arm64 or x86_64     | [Download APK](https://inf.codes/download/android)       |
+| iPhone and iPad               | [TestFlight](https://testflight.apple.com/join/Cdt2XC8z) |
 
 The iOS beta opens after Apple approves the first build.
 
