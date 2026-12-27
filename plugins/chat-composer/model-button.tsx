@@ -115,7 +115,7 @@ export function ModelButton({
     </Button>
   );
   const title = t("pickerTitle", { node: nodeId });
-  const content = expanded && (
+  const content = (
     <Picker
       key={scope}
       providers={providers}

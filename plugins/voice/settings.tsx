@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
+import { MenuOption } from "@inf.codes/ui/components/menu-motion";
 import {
   Popover,
   PopoverContent,
@@ -93,14 +94,13 @@ export function VoiceSettings() {
         <PopoverContent
           align="end"
           sideOffset={4}
-          className="w-[min(18rem,calc(100vw-2rem))] gap-0.5 p-1"
+          className="w-[min(18rem,calc(100vw-2rem))] gap-0.5"
         >
           <PopoverTitle className="sr-only">{t("title")}</PopoverTitle>
           {(["codex", "off"] as const).map((option) => (
-            <Button
+            <MenuOption
               key={option}
               type="button"
-              variant="ghost"
               aria-pressed={mode === option}
               className="h-auto min-h-11 w-full justify-between gap-2 px-2 py-1.5 text-left text-[13px] whitespace-normal"
               onClick={() => {
@@ -117,7 +117,7 @@ export function VoiceSettings() {
               {option === mode && (
                 <Check className="size-3.5 shrink-0" aria-hidden="true" />
               )}
-            </Button>
+            </MenuOption>
           ))}
         </PopoverContent>
       </Popover>

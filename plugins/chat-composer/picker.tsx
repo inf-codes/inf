@@ -8,6 +8,10 @@ import type {
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
+import {
+  MenuHighlights,
+  MenuOption,
+} from "@inf.codes/ui/components/menu-motion";
 import { SelectField } from "@inf.codes/ui/components/select";
 import {
   Check,
@@ -198,18 +202,17 @@ function Models({
           )}
         </Button>
       </div>
-      <div className="max-h-[min(34dvh,15rem)] overflow-y-auto overscroll-contain space-y-0.5">
+      <MenuHighlights className="flex max-h-[min(34dvh,15rem)] flex-col gap-0.5 overflow-y-auto overscroll-contain">
         {!query.trim() && (
-          <Button
+          <MenuOption
             type="button"
-            variant="ghost"
             aria-pressed={!id}
             className="h-10 w-full justify-start gap-2 px-2 text-[13px] font-normal sm:h-8"
             onClick={() => pick("")}
           >
             <Check className={id ? "invisible" : "size-4"} aria-hidden="true" />
             <span className="truncate">{t("providerDefault")}</span>
-          </Button>
+          </MenuOption>
         )}
         {models === undefined ? (
           <p role="status" className="p-2 text-xs text-muted-foreground">
@@ -225,10 +228,9 @@ function Models({
           </p>
         ) : (
           matches.map((model) => (
-            <Button
+            <MenuOption
               key={model.id}
               type="button"
-              variant="ghost"
               className="h-auto min-h-10 w-full justify-start gap-2 px-2 py-1 font-normal sm:min-h-8"
               title={model.id}
               aria-pressed={model.id === id}
@@ -251,10 +253,10 @@ function Models({
                   {t("default")}
                 </span>
               )}
-            </Button>
+            </MenuOption>
           ))
         )}
-      </div>
+      </MenuHighlights>
       {!!id && models && !selected && (
         <p role="alert" className="text-xs text-muted-foreground">
           {t("missingModel", { model: id })}

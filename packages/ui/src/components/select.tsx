@@ -2,6 +2,7 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cn } from "cn";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
+import { MenuHighlights, menuPanelClass, renderMenuPanel } from "./menu-motion";
 
 const Select = SelectPrimitive.Root;
 
@@ -95,18 +96,21 @@ function SelectContent({
         className="isolate z-[70]"
       >
         <SelectPrimitive.Popup
+          render={renderMenuPanel}
           data-slot="select-content"
           data-align-trigger={alignItemWithTrigger}
           className={cn(
-            "relative isolate max-h-[min(22rem,var(--available-height))] w-max min-w-[min(max(var(--anchor-width),9rem),var(--available-width))] max-w-[min(max(24rem,var(--anchor-width)),var(--available-width))] origin-(--transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none",
+            menuPanelClass,
+            "relative isolate max-h-[min(22rem,var(--available-height))] w-max min-w-[min(max(var(--anchor-width),9rem),var(--available-width))] max-w-[min(max(24rem,var(--anchor-width)),var(--available-width))] origin-(--transform-origin) overflow-hidden",
             className,
           )}
           {...props}
         >
           <SelectScrollUpButton />
           <SelectPrimitive.List
+            render={<MenuHighlights />}
             data-slot="select-list"
-            className="max-h-[inherit] scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-contain p-1"
+            className="max-h-[inherit] scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-contain p-2"
           >
             {children}
           </SelectPrimitive.List>
@@ -139,7 +143,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex min-h-7 w-full cursor-default items-center gap-1.5 rounded-md py-1 pr-8 pl-1.5 text-[0.8125rem] outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative isolate flex min-h-7 w-full cursor-default items-center gap-1.5 rounded-lg py-1 pr-8 pl-1.5 text-[0.8125rem] outline-hidden select-none data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -179,7 +183,7 @@ function SelectScrollUpButton({
     <SelectPrimitive.ScrollUpArrow
       data-slot="select-scroll-up-button"
       className={cn(
-        "top-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
+        "top-0 z-10 flex w-full cursor-default items-center justify-center bg-background py-1 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -200,7 +204,7 @@ function SelectScrollDownButton({
     <SelectPrimitive.ScrollDownArrow
       data-slot="select-scroll-down-button"
       className={cn(
-        "bottom-0 z-10 flex w-full cursor-default items-center justify-center bg-popover py-1 [&_svg:not([class*='size-'])]:size-4",
+        "bottom-0 z-10 flex w-full cursor-default items-center justify-center bg-background py-1 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
