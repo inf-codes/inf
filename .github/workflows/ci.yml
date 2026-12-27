@@ -51,6 +51,7 @@ jobs:
       - run: bun run build:frontend
       - run: bun test ./apps/app-frontend/tests/browser-local.browser.ts ./apps/app-frontend/tests/updates.browser.ts ./apps/app-frontend/tests/devices.browser.ts ./apps/app-frontend/tests/local-plugins.browser.ts
       - run: bun run --cwd apps/app-frontend build:mobile
+      - run: bun test ./apps/app-frontend/tests/push-notifications.browser.ts
       - name: Exercise the packaged WebView composer and terminal in headless Chrome
         run: bun run --cwd apps/app-frontend test:mobile
       - run: bun run build:web

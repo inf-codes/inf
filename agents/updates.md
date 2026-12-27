@@ -102,6 +102,12 @@ GitHub. Проверяет стабильный тег, наличие четы�
 
 ## Настройки GitHub Actions
 
+- Для [мобильных уведомлений](push-notifications.md) задайте переменную
+  репозитория `EXPO_PROJECT_ID` и секрет репозитория
+  `ANDROID_GOOGLE_SERVICES_JSON_BASE64` с клиентским файлом
+  `google-services.json` в base64. Раннер распаковывает его во временный
+  каталог только при сборке APK из тега. Ключ сервисной учётной записи
+  FCM V1 и ключ APNs хранятся в Expo Credentials.
 - В Variables хранится `TAURI_SIGNING_PUBLIC_KEY`. В Secrets нужны
   `TAURI_SIGNING_PRIVATE_KEY` и `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
   Сохраняйте резервную копию ключа отдельно. Замена пары без переходного
@@ -118,7 +124,10 @@ GitHub. Проверяет стабильный тег, наличие четы�
 - В том же окружении `macos-release` для TestFlight нужны `IOS_CERTIFICATE`
   (Apple Distribution, PKCS#12 в base64), `IOS_CERTIFICATE_PASSWORD`
   (64 строчные шестнадцатеричные цифры) и `IOS_PROFILE` (профиль App Store
-  в base64). Обновляйте сертификат и профиль до их истечения. Для загрузки
+  в base64). При заданном `EXPO_PROJECT_ID` скрипт подписи проверяет
+  `aps-environment = production` в профиле и подписанном приложении.
+  После подключения Push Notifications для App ID перевыпустите профиль.
+  Обновляйте сертификат и профиль до их истечения. Для загрузки
   используется пароль приложения `APPLE_PASSWORD` из этого окружения.
 - Окружение `android-release` также разрешает только теги `v*.*.*`. Нужны
   секреты `ANDROID_KEYSTORE` (PKCS#12 в base64, alias `inf-codes`),

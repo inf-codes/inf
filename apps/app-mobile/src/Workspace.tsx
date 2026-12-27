@@ -11,7 +11,14 @@ import {
 } from "@inf.codes/mobile-bridge";
 import { requireNativeView } from "expo";
 import { randomUUID } from "expo-crypto";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -26,7 +33,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import type { Locale } from "./messages";
 import { relay } from "./native";
-import { Client } from "./session";
+import { driver, listen } from "./notification-expo";
+import { PhoneNotifications } from "./notifications";
+import { Client, preview } from "./session";
 
 // Built by Vite from exactly the same entry and plugin list as desktop.
 // This module is generated before bundling and is never fetched over a URL.
@@ -49,6 +58,7 @@ const Layout =
     : null;
 
 interface Props {
+  ref?: Ref<{ disconnect(): Promise<void> }>;
   systemLocale: Locale;
   link: string;
   onSettings(): void;
@@ -58,6 +68,7 @@ interface Props {
 }
 
 export function Workspace({
+  ref: handle,
   link,
   systemLocale,
   onSettings,
@@ -78,6 +89,32 @@ export function Workspace({
     [channel, systemLocale],
   );
   const [client] = useState(() => new Client(relay, onError));
+  const [notifications] = useState(
+    () => new PhoneNotifications(client, driver(link), systemLocale),
+  );
+  useImperativeHandle(
+    handle,
+    () => ({
+      disconnect() {
+        let peers: string[] = [];
+        try {
+          peers = preview(relay, link);
+        } catch {
+          // A broken pairing can still have local registrations from this session.
+        }
+        return notifications.forget(peers);
+      },
+    }),
+    [notifications, link],
+  );
+  useEffect(() => {
+    client.notifications = notifications;
+    const stop = listen(notifications);
+    return () => {
+      client.notifications = undefined;
+      stop();
+    };
+  }, [client, notifications]);
   const [ready, setReady] = useState(false);
   const [{ bar, keyboard }, setLayout] = useState<{
     bar: BarPlacement;
@@ -179,6 +216,7 @@ export function Workspace({
                 setReady(true);
                 break;
               case "appearance":
+                notifications.language(message.locale);
                 onAppearance(message.theme, message.locale);
                 break;
               case "settings":

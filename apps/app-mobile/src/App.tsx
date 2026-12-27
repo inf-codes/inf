@@ -43,6 +43,7 @@ export function App() {
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
   const switching = useRef(false);
+  const workspace = useRef<{ disconnect(): Promise<void> }>(null);
   const reportFailure = useCallback(() => setFailed(true), []);
   const show = useCallback((input: string) => {
     if (switching.current) return;
@@ -94,6 +95,13 @@ export function App() {
     try {
       if (next) await pairing.save(next);
       else await pairing.forget();
+      if (link && link !== next && workspace.current) {
+        // A missing computer must never prevent the user from forgetting a link.
+        await Promise.race([
+          workspace.current.disconnect(),
+          new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+        ]);
+      }
       setLink(next);
       setVersion((current) => current + 1);
       setFailed(false);
@@ -152,6 +160,7 @@ export function App() {
         <>
           <Workspace
             key={version}
+            ref={workspace}
             link={link}
             systemLocale={systemLocale}
             onSettings={() => setManaging(true)}

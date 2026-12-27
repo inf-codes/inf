@@ -75,6 +75,7 @@ export async function handleRequest(
     plugin === "memory" ||
     plugin === "browser" ||
     plugin === "terminal" ||
+    (plugin === "push-notifications" && method !== "send") ||
     (plugin === "chats" &&
       !["list", "create", "rename", "messages", "send"].includes(method)) ||
     (plugin === "providers" && method !== "list") ||

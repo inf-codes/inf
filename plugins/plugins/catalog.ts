@@ -95,6 +95,7 @@ const tools = new Set([
   "memory",
   "projects",
   "providers",
+  "push-notifications",
   "secrets",
   "terminal",
   "voice",

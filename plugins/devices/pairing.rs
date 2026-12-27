@@ -26,7 +26,7 @@ fn phone_id(number: i64) -> String {
     }
 }
 
-pub(super) fn number(id: &str) -> Option<i64> {
+pub(crate) fn number(id: &str) -> Option<i64> {
     if id == "mobile" {
         Some(1)
     } else {

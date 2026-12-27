@@ -23,7 +23,7 @@ mod stream;
 #[path = "subagents.rs"]
 mod subagents;
 
-pub(crate) use journal::busy;
+pub(crate) use journal::{busy, fork_parents};
 
 use crate::{chats, concurrency_limit, storage::Store};
 use anyhow::{Result, anyhow};

@@ -56,6 +56,30 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
 обновление, ошибки и запуск виджета в чате. Тест сравнивает цвет, размер
 и список шрифтов в iframe виджета и рабочем окне. На телефоне выбор папки скрыт.
 
+## Уведомления
+
+Для [уведомлений](push-notifications.md) выполните
+
+```sh
+cargo test --locked -p inf-codes-runtime push_notifications
+bun test ./plugins/push-notifications ./apps/app-mobile/tests ./packages/app/mobile-bridge/tests
+bun run build:frontend
+bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/push-notifications.browser.ts
+```
+
+Тесты используют синтетические адреса и локальный имитатор Expo. Проверьте
+отзыв телефона без имени, запоздалый ответ о старом адресе, отмену отложенной
+доставки после прочтения и переход к нужному узлу при одинаковых ID чатов.
+Chrome открывает обе production-сборки с тестовыми мостами. Эти проверки
+не подтверждают доставку на устройство.
+
+В сборках с [настройками Expo](updates.md#настройки-github-actions) проверьте
+на iPhone и Android выдачу разрешения, кнопку "Проверить", приход уведомления
+при закрытом приложении, открытие нужного чата и прекращение доставки после
+отзыва. Используйте отдельный тестовый чат. На desktop отдельно проверьте
+системное разрешение и переход по баннеру в установленном приложении.
+
 ## Сборки
 
 - `bun run build:frontend`, `bun run build:web` и `bun run build:docs` проверяют

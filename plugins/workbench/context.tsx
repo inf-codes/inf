@@ -8,6 +8,8 @@ export interface Selection {
 
 export interface Navigation {
   selected: Selection | null;
+  /** False when a page, drawer or full-width panel covers the chat. */
+  chatVisible?: boolean;
   select(value: Selection | null): void;
   newChat?(nodeId?: string, projectId?: string): void;
   destination?: { nodeId?: string; projectId?: string };

@@ -4,6 +4,7 @@ import type { BarPlacement, PageMessage, ShellMessage } from "./index";
 export function pageBridge(
   post: (message: PageMessage) => void,
   placeBar: (placement: BarPlacement) => void,
+  openNotification?: (destination: { nodeId: string; chatId: string }) => void,
 ) {
   let nextId = 0;
   let subscribed: ((view: NetworkView) => void) | undefined;
@@ -45,6 +46,10 @@ export function pageBridge(
       post({ type: "ready" });
     },
     receive(message: ShellMessage) {
+      if (message.type === "notification") {
+        openNotification?.({ nodeId: message.nodeId, chatId: message.chatId });
+        return;
+      }
       if (message.type === "bar") {
         placeBar(message.placement);
         return;

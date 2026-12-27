@@ -109,6 +109,19 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "push-notifications": {
+      "overview": "When an agent needs your input or finishes work, tap the notification to open the chat.",
+      "features": [
+        "Notifications on your computer and phone.",
+        "Separate rules for chats and their branches.",
+        "An option to notify your active device first."
+      ],
+      "steps": [
+        "Open notification settings and select the computer running the agent.",
+        "Allow notifications on your device and send a test.",
+        "Use the bell in the chat header to change that chat's rule."
+      ]
+    },
     "slot-catalog": {
       "overview": "A directory for plugin authors. Find a place for a component and see which plugins already use it.",
       "features": [
@@ -405,6 +418,7 @@
     }
   },
   "slots": {
+    "push-notifications": "Bell in the chat header",
     "browser": "Right of the chat",
     "slot-catalog": "Map on the toolbar",
     "slot-overlay": "Frame on the toolbar",

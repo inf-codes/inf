@@ -2,6 +2,7 @@
 mod pairing;
 #[path = "profiles.rs"]
 mod profiles;
+pub(crate) use pairing::number as phone_number;
 pub(crate) use profiles::register;
 
 use crate::storage::Store;

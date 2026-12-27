@@ -73,6 +73,37 @@ test("only the top-level local page with the current channel can dispatch", () =
   }
 });
 
+test("only native code registers a token and a tap can only pass a destination", () => {
+  for (const action of [
+    "subscribe",
+    "unsubscribe",
+    "subscription",
+    "list",
+    "add",
+    "remove",
+  ]) {
+    expect(
+      readMessage(
+        JSON.stringify({
+          ...msg,
+          channel: "instance",
+          action: { plugin: "push-notifications", action },
+        }),
+        appOrigin,
+        "instance",
+      ),
+    ).toBeNull();
+  }
+  const received: object[] = [];
+  const page = pageBridge(
+    () => {},
+    () => {},
+    (target) => received.push(target),
+  );
+  page.receive({ type: "notification", nodeId: "mac", chatId: "same" });
+  expect(received).toEqual([{ nodeId: "mac", chatId: "same" }]);
+});
+
 test("the WebView only forwards external HTTP links without credentials", () => {
   expect(externalWebLink("https://example.test/a?b=c#d")).toBe(true);
   expect(externalWebLink("http://example.test/@name")).toBe(true);

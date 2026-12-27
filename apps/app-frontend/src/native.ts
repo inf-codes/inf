@@ -1,6 +1,7 @@
 import type { ShellMessage } from "@inf.codes/mobile-bridge";
 import { pageBridge } from "@inf.codes/mobile-bridge/page";
 import type { Dispatch, Json, NetworkView } from "@inf.codes/plugin-sdk";
+import { openNotification } from "@inf.codes/plugins/notifications";
 import { externalUrl } from "@inf.codes/ui/components/chat-response";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
@@ -25,36 +26,40 @@ function mobilePage() {
       JSON.stringify({ channel, ...message }),
     );
   };
-  const page = pageBridge(post, (bar) => {
-    const { dataset, style } = document.documentElement;
-    if (bar.edge === "none") {
-      if (!dataset.verticalBar) return;
-      delete dataset.verticalBar;
-      window.dispatchEvent(new Event("resize"));
-      return;
-    }
-    let changed = dataset.verticalBar !== bar.edge;
-    dataset.verticalBar = bar.edge;
-    for (const key of [
-      "inset",
-      "top",
-      "bottom",
-      "offset",
-      "width",
-      "division",
-      "gap",
-    ] as const) {
-      const value = bar[key];
-      const name = `--bar-${key}`;
-      const next = value === undefined ? "" : `${value}px`;
-      if (style.getPropertyValue(name) === next) continue;
-      style.setProperty(name, next);
-      changed = true;
-    }
-    // A fold can resize the usable pane without moving a popup's anchor
-    // or resizing the WebView. Let positioned overlays remeasure it.
-    if (changed) window.dispatchEvent(new Event("resize"));
-  });
+  const page = pageBridge(
+    post,
+    (bar) => {
+      const { dataset, style } = document.documentElement;
+      if (bar.edge === "none") {
+        if (!dataset.verticalBar) return;
+        delete dataset.verticalBar;
+        window.dispatchEvent(new Event("resize"));
+        return;
+      }
+      let changed = dataset.verticalBar !== bar.edge;
+      dataset.verticalBar = bar.edge;
+      for (const key of [
+        "inset",
+        "top",
+        "bottom",
+        "offset",
+        "width",
+        "division",
+        "gap",
+      ] as const) {
+        const value = bar[key];
+        const name = `--bar-${key}`;
+        const next = value === undefined ? "" : `${value}px`;
+        if (style.getPropertyValue(name) === next) continue;
+        style.setProperty(name, next);
+        changed = true;
+      }
+      // A fold can resize the usable pane without moving a popup's anchor
+      // or resizing the WebView. Let positioned overlays remeasure it.
+      if (changed) window.dispatchEvent(new Event("resize"));
+    },
+    openNotification,
+  );
   window.__infReceive = page.receive;
   window.addEventListener("inf-mobile-settings", () =>
     post({ type: "settings" }),

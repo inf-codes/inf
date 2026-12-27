@@ -79,6 +79,15 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
     Ok((turns, disabled))
 }
 
+pub(crate) fn fork_parents(db: &Connection) -> Result<BTreeMap<String, String>, ActionError> {
+    db.prepare("SELECT json_extract(receipt, '$.id'), source FROM provider_forks")
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect()
+        })
+        .map_err(|_| ActionError::Failed)
+}
+
 pub(super) fn retired_fork(store: &Store, request_id: &str) -> Result<bool, ActionError> {
     let digest = Sha256::digest(request_id.as_bytes());
     store

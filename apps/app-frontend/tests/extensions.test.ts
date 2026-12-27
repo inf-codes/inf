@@ -49,6 +49,10 @@ function fixture() {
         "inline-vis.preview",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
+        "push-notifications.configure",
+        "push-notifications.subscribe",
+        "push-notifications.list",
+        "push-notifications.read",
         "projects.list",
         "projects.create",
         "projects.rename",
@@ -153,6 +157,10 @@ test("a frame receives only presence and revision, with calls scoped to the curr
     ["inline-vis", "preview"],
     ["concurrency-limit", "configuration"],
     ["concurrency-limit", "update"],
+    ["push-notifications", "configure"],
+    ["push-notifications", "subscribe"],
+    ["push-notifications", "list"],
+    ["push-notifications", "read"],
     ["projects", "list"],
     ["projects", "create"],
     ["projects", "rename"],
@@ -201,6 +209,20 @@ test("a frame receives only presence and revision, with calls scoped to the curr
   entry.digest = "b".repeat(64);
   await expect(request(call)).rejects.toThrow("unavailable");
   expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+test("extensions can only send a notification with an explicit grant", async () => {
+  const { request, entry, dispatch } = fixture();
+  const call = {
+    type: "call",
+    plugin: "push-notifications",
+    method: "send",
+    payload: { title: "Test" },
+  };
+  await expect(request(call)).rejects.toThrow("forbidden");
+  entry.manifest.calls.push("push-notifications.send");
+  expect(await request(call)).toBe("ok");
+  expect(dispatch).toHaveBeenCalledTimes(1);
 });
 
 test("settings are bounded and a frame cannot switch its storage identity", async () => {

@@ -4,6 +4,7 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Switch } from "@inf.codes/ui/components/switch";
 import {
   AppWindow,
+  BellRing,
   Blocks,
   Bot,
   Brain,
@@ -49,6 +50,7 @@ const icons = new Map([
   ["projects", FolderOpen],
   ["provider-limits", ChartPie],
   ["providers", Bot],
+  ["push-notifications", BellRing],
   ["secrets", LockKeyhole],
   ["settings", Settings],
   ["slot-catalog", MapPinned],

@@ -79,6 +79,43 @@
       }
     },
     {
+      "id": "push-notifications",
+      "source": "builtin:push-notifications",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "workbench.tools",
+      "methods": [
+        "status",
+        "configure",
+        "chat",
+        "send",
+        "test",
+        "touch",
+        "ack",
+        "read",
+        "subscription",
+        "subscribe",
+        "unsubscribe",
+        "list",
+        "add",
+        "remove"
+      ],
+      "calls": [],
+      "title": "Уведомления",
+      "description": "Узнавайте, когда агент закончил работу, задал вопрос, запросил разрешение или столкнулся с ошибкой.",
+      "category": "Чаты",
+      "tags": ["push", "телефон", "оповещения", "чат"],
+      "locales": {
+        "en": {
+          "title": "Notifications",
+          "description": "Get notified when an agent finishes, asks a question, needs approval or runs into an error.",
+          "category": "Chats",
+          "tags": ["push", "mobile", "alerts", "chat"]
+        }
+      }
+    },
+    {
       "id": "concurrency-limit",
       "source": "builtin:concurrency-limit",
       "version": "1.0.0",

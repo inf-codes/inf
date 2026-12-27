@@ -18,7 +18,7 @@ export const messages = {
     forget: "Disconnect this phone",
     forgetTitle: "Forget this connection?",
     forgetHint:
-      "To reconnect, scan the QR code again. Your chats will stay on the computers.",
+      "Chats stay on your computers. If a computer is offline, remove this phone from its notification settings. Scan a new code to reconnect.",
     invalid: "That code could not be read. Use the QR code from Inf Devices.",
     storage:
       "Could not access secure storage. Unlock your phone and try again.",
@@ -46,7 +46,7 @@ export const messages = {
     forget: "Отключить этот телефон",
     forgetTitle: "Забыть подключение?",
     forgetHint:
-      "Чтобы подключиться снова, понадобится QR-код. Чаты останутся на компьютерах.",
+      "Чаты останутся на компьютерах. Если компьютер не в сети, отключите телефон в его настройках уведомлений. Для повторного подключения понадобится QR-код.",
     invalid: "Не удалось прочитать код. Используйте QR-код из Inf Devices.",
     storage:
       "Не удалось открыть защищённое хранилище. Разблокируйте телефон и попробуйте ещё раз.",

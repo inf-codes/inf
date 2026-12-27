@@ -3,7 +3,12 @@ import type {
   Reply,
   ShellMessage,
 } from "@inf.codes/mobile-bridge";
-import type { NetworkView } from "@inf.codes/plugin-sdk/state";
+import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
+
+export interface DeviceNotifications {
+  update(view: NetworkView): void;
+  command(target: string, payload: Json): Promise<Json>;
+}
 
 export interface Relay {
   control(request: string): string;
@@ -42,6 +47,7 @@ function offline(view: NetworkView): NetworkView {
 }
 
 export class Client {
+  notifications?: DeviceNotifications;
   private id?: number;
   private view: NetworkView = { local: null, nodes: {} };
   private receiver?: (message: ShellMessage) => void;
@@ -54,6 +60,13 @@ export class Client {
   subscribe(receive: (message: ShellMessage) => void) {
     this.receiver = receive;
     receive({ type: "view", view: this.view });
+    this.notifications?.update(this.view);
+  }
+
+  open(nodeId: string, chatId: string) {
+    if (!this.receiver || !this.view.nodes[nodeId]?.online) return false;
+    this.receiver({ type: "notification", nodeId, chatId });
+    return true;
   }
 
   start(link: string) {
@@ -69,6 +82,7 @@ export class Client {
     if (session === undefined) return;
     this.id = undefined;
     this.view = offline(this.view);
+    this.notifications?.update(this.view);
     this.receiver?.({ type: "view", view: this.view });
     control(this.relay, { op: "close", session });
   }
@@ -97,6 +111,7 @@ export class Client {
         );
         this.view = { local: null, phoneId: fresh.phoneId, nodes };
         this.receiver?.({ type: "view", view: this.view });
+        this.notifications?.update(this.view);
       }
     } catch {
       if (this.id === session) {
@@ -106,13 +121,8 @@ export class Client {
     }
   }
 
-  async dispatch({
-    id,
-    target,
-    action,
-  }: Extract<PageMessage, { type: "dispatch" }>) {
+  async request(target: string, action: Action): Promise<Reply> {
     const session = this.id;
-    const receive = this.receiver;
     let result: Reply = { Err: "offline" };
     if (session !== undefined) {
       try {
@@ -126,6 +136,40 @@ export class Client {
       }
       if (session !== this.id) result = { Err: "outcome_unknown" };
     }
+    return result;
+  }
+
+  async dispatch({
+    id,
+    target,
+    action,
+  }: Extract<PageMessage, { type: "dispatch" }>) {
+    const receive = this.receiver;
+    let result: Reply;
+    if (action.plugin === "push-notifications" && action.action === "device") {
+      const session = this.id;
+      if (!this.notifications || session === undefined)
+        result = { Err: "offline" };
+      else {
+        try {
+          const value = await this.notifications.command(
+            target,
+            action.payload ?? null,
+          );
+          result =
+            session === this.id ? { Ok: value } : { Err: "outcome_unknown" };
+        } catch (reason) {
+          // Neither provider errors nor registration tokens belong in the WebView.
+          result = {
+            Err:
+              reason === "outcome_unknown" ||
+              (reason instanceof Error && reason.message === "outcome_unknown")
+                ? "outcome_unknown"
+                : "unavailable",
+          };
+        }
+      }
+    } else result = await this.request(target, action);
     // A replacement document may already use the same request ID.
     if (receive === this.receiver) receive?.({ type: "response", id, result });
   }

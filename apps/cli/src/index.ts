@@ -4,6 +4,10 @@ import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { runAgentCli } from "../../../plugins/agent-cli";
 import { concurrencyCommand } from "../../../plugins/concurrency-limit/cli";
+import {
+  notificationCommand,
+  notificationHelp,
+} from "../../../plugins/push-notifications/cli";
 import { acpCommand } from "./acp";
 import { buildPackage } from "./build";
 import { terminalQr } from "./devices";
@@ -32,6 +36,7 @@ inf.codes provider health|usage|commands <provider-id> [--machine <node>]
 inf.codes concurrency-limit status [--json]
 inf.codes concurrency-limit global [unlimited|0..10000] [--json]
 inf.codes concurrency-limit host <node> [auto|0..10000] [--json]
+inf.codes push-notifications --help   Send, test and configure notifications
 inf.codes acp registry [--refresh]
 inf.codes acp add <agent-id> [--yes]
 inf.codes acp remove <agent-id>
@@ -54,11 +59,26 @@ export async function run(args: string[]) {
       refresh: { type: "boolean" },
       machine: { type: "string" },
       host: { type: "string" },
+      title: { type: "string" },
+      body: { type: "string" },
+      chat: { type: "string" },
+      level: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
     allowPositionals: true,
   });
   const [plugin, method, input] = positionals;
+  if (plugin === "push-notifications" && (values.help || !method)) {
+    console.log(notificationHelp);
+    return;
+  }
+  if (
+    plugin !== "push-notifications" &&
+    [values.title, values.body, values.chat, values.level].some(
+      (v) => v !== undefined,
+    )
+  )
+    throw Error("Use notification flags with push-notifications");
   if (values.help || !plugin) {
     console.log(help);
     return;
@@ -123,6 +143,11 @@ export async function run(args: string[]) {
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
   const client = createClient(await file.json());
+
+  if (plugin === "push-notifications") {
+    console.log(await notificationCommand(client.call, method, input, values));
+    return;
+  }
 
   if (limits) {
     console.log(

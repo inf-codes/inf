@@ -128,6 +128,9 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
   On your phone, tap the globe and choose the same computer.
 - [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
   in **Settings → Voice input**, then tap the microphone in chat.
+- [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
+  on your phone, select the computer running the agent and allow notifications. Use the bell
+  in a chat to choose which events to receive.
 - [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
   interactive previews on or off for all your devices.
 
@@ -169,6 +172,7 @@ bun run cli --node mac --target server node ping
 bun run cli --node mac devices list
 bun run cli --node mac provider list --all
 bun run cli --node mac concurrency-limit status --json
+bun run cli --node mac push-notifications status --json
 bun run cli --node mac memory catalog
 bun run cli --node mac plugins add examples/chat-count
 bun run cli --node mac plugins install chat-count

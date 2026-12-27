@@ -20,6 +20,10 @@ export const privacy = {
         body: "Камера нужна для сканирования QR-кода. Вы можете выбрать изображение с кодом или прикрепить файл к сообщению. Запись голоса начинается по вашему действию. При локальном распознавании аудио обрабатывает выбранный компьютер. В режиме Codex компьютер отправляет запись в OpenAI. Разрешения можно отозвать в настройках устройства.",
       },
       {
+        title: "Уведомления на телефоне",
+        body: "Когда вы подключаете уведомления, выбранный компьютер сохраняет адрес доставки телефона. Для доставки через Expo и службу уведомлений Apple или Google он передаёт адрес, текст уведомления и идентификаторы компьютера, чата, подписки и события. Автоматические уведомления сообщают о событии без текста переписки. В уведомлениях от плагинов и команд может быть текст, который указал отправитель. Отключите подписку в настройках уведомлений на телефоне или компьютере.",
+      },
+      {
         title: "Сервисы, которые вы выбираете",
         body: 'Когда вы используете агента, его провайдер может получить текст запроса, вложения, фрагменты кода и результаты команд. Установленные вами плагины могут обращаться к другим сервисам в рамках своих разрешений. Проверьте условия этих сервисов перед передачей данных. В режиме "Без ассистента" сообщение не отправляется агенту.',
       },
@@ -53,6 +57,10 @@ export const privacy = {
       {
         title: "Camera, photos and microphone",
         body: "The camera scans pairing codes. You can also choose an image of a code or attach a file to a message. Voice recording starts when you request it. With local transcription, your chosen computer processes the audio. In Codex mode, the computer sends the recording to OpenAI. You can revoke permissions in your device settings.",
+      },
+      {
+        title: "Phone notifications",
+        body: "When you connect notifications, the computer you choose stores your phone's push address. To deliver alerts through Expo and the Apple or Google push service, it sends the address, notification text and identifiers for the computer, chat, subscription and event. Automatic alerts describe the event without including chat content. Alerts from plugins and commands may include text supplied by the sender. Disconnect the subscription in notification settings on your phone or computer.",
       },
       {
         title: "Services you choose",

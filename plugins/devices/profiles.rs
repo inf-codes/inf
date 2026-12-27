@@ -132,6 +132,7 @@ pub(super) fn revoke(store: &Store, host: &Host, id: &str, number: i64) -> bool 
             return Ok(false);
         }
         tx.execute("DELETE FROM device_profiles WHERE id = ?1", [id])?;
+        crate::push_notifications::revoke(tx, id)?;
         Ok(true)
     })
     .is_ok()

@@ -101,11 +101,18 @@ function Workbench({ state }: PluginContext) {
   const [drawer, setDrawer] = useState(false);
   const sidebar = state.catalog.get("chat-list")?.status === "enabled";
   const visible = sidebar && (narrow ? drawer : !collapsed);
+  const small = useSyncExternalStore(
+    subscribeViewport,
+    () => mobile?.matches ?? false,
+    () => false,
+  );
+  const chatVisible = !page && !(narrow && visible) && !(rightPanel && small);
   const value = useMemo<Navigation>(
     () => ({
       rightPanel: page ? undefined : rightPanel,
       showPanel,
       selected: history.items[history.cursor],
+      chatVisible,
       destination,
       newChat(nodeId, projectId) {
         if (mobile?.matches) showPanel(undefined);
@@ -126,7 +133,7 @@ function Workbench({ state }: PluginContext) {
         setCollapsed(false);
       },
     }),
-    [history, destination, rightPanel, page],
+    [history, destination, rightPanel, page, chatVisible],
   );
   function toggle() {
     if (narrow) setDrawer((prev) => !prev);

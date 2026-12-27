@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
+    "./notifications": "./push-notifications/open.ts",
     "./style.css": "./workbench/style.css",
     "./theme": "./settings/theme.ts"
   },

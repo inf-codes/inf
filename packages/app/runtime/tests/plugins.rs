@@ -70,6 +70,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "inline-vis"
                     | "memory"
                     | "provider-limits"
+                    | "push-notifications"
                     | "secrets"
                     | "slot-catalog"
                     | "slot-overlay"
@@ -309,6 +310,19 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.list",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
+        "push-notifications.configure",
+        "push-notifications.subscription",
+        "push-notifications.subscribe",
+        "push-notifications.unsubscribe",
+        "push-notifications.list",
+        "push-notifications.add",
+        "push-notifications.remove",
+        "push-notifications.chat",
+        "push-notifications.test",
+        "push-notifications.status",
+        "push-notifications.read",
+        "push-notifications.touch",
+        "push-notifications.ack",
         "projects.create",
         "projects.rename",
         "projects.delete",
@@ -458,6 +472,74 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
     tasks.spawn(phone.clone().run());
     wait(&mut rx, "mac", "chats", "enabled").await;
     wait(&mut rx, "linux", "chats", "enabled").await;
+    // The authenticated link selects the phone. A remote cannot become the
+    // owner by supplying a phone ID and the token never enters a snapshot.
+    let push = |method, input| action("push-notifications", method, input);
+    let token = format!("ExpoPushToken[{}]", "synthetic".repeat(3));
+    let device = json!({"platform":"ios","token":token,"locale":"en"});
+    let subscription = phone
+        .dispatch("mac", push("subscribe", device.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        phone
+            .dispatch("mac", push("subscribe", device.clone()))
+            .await
+            .unwrap(),
+        subscription
+    );
+    assert_eq!(
+        phone
+            .dispatch("mac", push("subscription", Value::Null))
+            .await
+            .unwrap()["phone"],
+        "iphone"
+    );
+    for method in ["list", "add", "remove"] {
+        assert_eq!(
+            phone.dispatch("mac", push(method, Value::Null)).await,
+            Err(ActionError::Unavailable)
+        );
+    }
+    let mut forged = device.clone();
+    forged["phone"] = json!("another");
+    assert_eq!(
+        phone.dispatch("mac", push("subscribe", forged)).await,
+        Err(ActionError::InvalidPayload)
+    );
+    assert_eq!(
+        linux
+            .network
+            .dispatch("mac", push("subscribe", device.clone()))
+            .await,
+        Err(ActionError::Forbidden)
+    );
+    assert!(!json!(mac.host.snapshot()).to_string().contains(&token));
+    assert!(
+        !mac.network
+            .dispatch("mac", push("list", Value::Null))
+            .await
+            .unwrap()
+            .to_string()
+            .contains(&token)
+    );
+    phone
+        .dispatch("mac", push("unsubscribe", subscription.clone()))
+        .await
+        .unwrap();
+    let mut refresh = device;
+    refresh["subscriptionId"] = subscription["id"].clone();
+    assert_eq!(
+        phone.dispatch("mac", push("subscribe", refresh)).await,
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        phone
+            .dispatch("mac", push("subscription", Value::Null))
+            .await
+            .unwrap(),
+        Value::Null
+    );
     // A configured phone edits only its own profile on the chosen host.
     // A server-to-server link must not receive the phone's name.
     let profile = json!({"name":"Private phone", "icon":"tablet"});

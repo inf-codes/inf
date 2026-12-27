@@ -30,6 +30,7 @@ export type PageMessage =
 
 export type Reply = { Ok: Json } | { Err: string };
 export type ShellMessage =
+  | { type: "notification"; nodeId: string; chatId: string }
   | { type: "bar"; placement: BarPlacement }
   | { type: "view"; view: NetworkView }
   | { type: "response"; id: number; result: Reply };
@@ -94,7 +95,16 @@ export function readMessage(
         !/^[a-z][a-z0-9-]{0,31}$/.test(target) ||
         !record(action) ||
         typeof action.plugin !== "string" ||
-        typeof action.action !== "string"
+        typeof action.action !== "string" ||
+        (action.plugin === "push-notifications" &&
+          [
+            "subscription",
+            "subscribe",
+            "unsubscribe",
+            "list",
+            "add",
+            "remove",
+          ].includes(action.action))
       )
         return null;
       return {

@@ -19,6 +19,8 @@ mod plugins;
 mod projects;
 #[path = "../../../../plugins/providers/server.rs"]
 mod providers;
+#[path = "../../../../plugins/push-notifications/server.rs"]
+mod push_notifications;
 mod rpc;
 #[path = "../../../../plugins/secrets/server.rs"]
 mod secrets;
@@ -40,6 +42,7 @@ pub struct Server {
     pub host: Arc<Host>,
     pub plugins: Plugins,
     limits: Arc<concurrency_limit::Limits>,
+    notifications: Arc<push_notifications::Hub>,
 }
 
 impl Server {
@@ -85,13 +88,16 @@ impl Server {
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store.clone(), &config.id);
         plugins.register(&mut host)?;
+        let notifications = push_notifications::install(&mut host, store.clone(), &config)?;
         install(&mut host)?;
         let host = Arc::new(host);
         let mut network = Network::server(host.clone(), config.clone())?;
         devices::install(&mut network, host.clone(), config, store)?;
+        notifications.local(&mut network, &host)?;
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {
+            notifications,
             limits,
             host,
             network,
@@ -102,7 +108,8 @@ impl Server {
     pub async fn replicate(&self) {
         tokio::join!(
             self.plugins.replicate(&self.network, &self.host),
-            self.limits.replicate(&self.host)
+            self.limits.replicate(&self.host),
+            self.notifications.run(&self.host)
         );
     }
 }
