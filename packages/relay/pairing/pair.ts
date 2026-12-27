@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 
 type Identity = { id: string; kind: "server" | "phone" };
 type Peer = Identity & { token: string; key: string };
-type Device = Identity & { relay: string; peers: Peer[] };
+type Device = Identity & { group: string; relay: string; peers: Peer[] };
 
 function secret() {
   return randomBytes(32).toString("hex");
@@ -40,14 +40,17 @@ export function pair(url: string, ids: string[], phoneIds = ["mobile"]) {
     );
   }
 
+  const group = randomBytes(16).toString("hex");
   const nodes: Device[] = ids.map((id) => ({
     id,
+    group,
     kind: "server",
     relay: endpoint.href,
     peers: [],
   }));
   const phones: Device[] = phoneIds.map((id) => ({
     id,
+    group,
     kind: "phone",
     relay: endpoint.href,
     peers: [],

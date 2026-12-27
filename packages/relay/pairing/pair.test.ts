@@ -21,6 +21,8 @@ test("each pair has independent relay tokens and a shared key known only to thos
 
   for (const device of devices) {
     expect(device.peers.length).toBe(3);
+    expect(device.group).toMatch(/^[a-f0-9]{32}$/);
+    expect(device.group).toBe(phone.group);
     expect(device.relay).toBe(url);
     for (const peer of device.peers) {
       const reverse = devices

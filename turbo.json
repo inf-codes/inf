@@ -8,13 +8,13 @@
     },
     "app-desktop#dev": {
       "with": ["app-frontend#dev"],
-      "passThroughEnv": ["S5_NODE_CONFIG"],
+      "passThroughEnv": ["S5_NODE_CONFIG", "S5_HOME"],
       "cache": false,
       "persistent": true
     },
     "app-desktop#start": {
       "dependsOn": ["app-frontend#build"],
-      "passThroughEnv": ["S5_NODE_CONFIG"],
+      "passThroughEnv": ["S5_NODE_CONFIG", "S5_HOME"],
       "cache": false,
       "persistent": true
     },

@@ -6,5 +6,18 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+getrandom = "0.4.4"
+hex.workspace = true
+rquickjs = "0.15.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 s5-sync.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.11.3"
+tokio.workspace = true
+
+[dev-dependencies]
+s5-relay = { path = "../../../apps/relay" }
+base64.workspace = true
+url.workspace = true

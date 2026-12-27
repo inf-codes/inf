@@ -1,0 +1,273 @@
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
+use s5_relay::Relay;
+use s5_runtime::{Bundle, Server};
+use s5_sync::{Action, ActionError, Config, Network, View};
+use serde_json::{Value, json};
+use std::{sync::Arc, time::Duration};
+use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
+use url::Url;
+
+fn action(plugin: &str, action: &str, payload: Value) -> Action {
+    Action {
+        plugin: plugin.into(),
+        action: action.into(),
+        payload,
+    }
+}
+
+fn package(id: &str, server: &str, calls: &[&str]) -> Bundle {
+    serde_json::from_value(json!({
+        "manifest": {
+            "id":id, "api":1, "version":"1.0.0", "title":id, "slot":"root",
+            "methods":["run"], "calls":calls
+        },
+        "app":"module.exports.default = () => null",
+        "server":server,
+    }))
+    .unwrap()
+}
+
+fn change(method: &str, id: &str) -> Action {
+    action("plugins", method, json!({"id":id}))
+}
+
+#[test]
+fn required_plugins_cannot_be_disabled_removed_or_overridden() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    let host = &server.host;
+    let before = host.snapshot();
+    for plugin in ["chats", "plugins", "node", "window"] {
+        for method in ["disable", "uninstall"] {
+            assert_eq!(
+                host.dispatch(change(method, plugin)),
+                Err(ActionError::Protected)
+            );
+        }
+        assert_eq!(
+            server
+                .plugins
+                .add(host, package(plugin, "module.exports={}", &[])),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    assert_eq!(host.snapshot(), before);
+    assert_eq!(
+        host.dispatch(action("plugins", "add", json!({}))),
+        Err(ActionError::Unavailable)
+    );
+}
+
+#[test]
+fn server_plugin_calls_are_scoped_by_manifest_and_lifecycle() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    let host = &server.host;
+    let bundle = package(
+        "summary",
+        r#"
+        module.exports = {run: async (api, input) => {
+            try { return await api.call("chats", input.method, input.data) }
+            catch(e) { return e.message }
+        }}
+    "#,
+        &["chats.list"],
+    );
+    server.plugins.add(host, bundle).unwrap();
+    let list = || host.dispatch(action("summary", "run", json!({"method":"list"})));
+    assert_eq!(list(), Err(ActionError::Unavailable));
+    host.dispatch(change("install", "summary")).unwrap();
+    let chat = host
+        .dispatch(action("chats", "create", json!({"title":"A"})))
+        .unwrap();
+    assert_eq!(list().unwrap(), json!([chat]));
+    assert_eq!(
+        host.dispatch(action(
+            "summary",
+            "run",
+            json!({"method":"create","data":{"title":"B"}})
+        ))
+        .unwrap(),
+        "forbidden"
+    );
+    assert_eq!(list().unwrap(), json!([chat]));
+    host.dispatch(change("disable", "summary")).unwrap();
+    assert_eq!(list(), Err(ActionError::Unavailable));
+    host.dispatch(change("enable", "summary")).unwrap();
+    assert_eq!(list().unwrap(), json!([chat]));
+    host.dispatch(change("uninstall", "summary")).unwrap();
+    assert_eq!(
+        host.dispatch(change("enable", "summary")),
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(list(), Err(ActionError::Unavailable));
+}
+
+#[test]
+fn failed_plugin_writes_and_invalid_calls_preserve_published_chats() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    let host = &server.host;
+    for input in [
+        json!({"title":"  "}),
+        json!({"title":"x".repeat(241)}),
+        json!({"title":"A", "other":1}),
+    ] {
+        assert_eq!(
+            host.dispatch(action("chats", "create", input)),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    let chat = host
+        .dispatch(action("chats", "create", json!({"title":"A"})))
+        .unwrap();
+    host.dispatch(action(
+        "chats",
+        "rename",
+        json!({"title":"Edited","id":chat["id"]}),
+    ))
+    .unwrap();
+    let state = host.snapshot();
+    assert_eq!(state.plugins["chats"][0]["title"], "Edited");
+    assert_eq!(
+        host.dispatch(action(
+            "chats",
+            "rename",
+            json!({"title":"B","id":"missing"})
+        )),
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(host.snapshot(), state);
+}
+
+#[test]
+fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
+    let server = Server::in_memory(Config::local()).unwrap();
+    let host = &server.host;
+    let invalid = package("bad", "module.exports={}", &["plugins.install"]);
+    assert_eq!(
+        server.plugins.add(host, invalid),
+        Err(ActionError::InvalidPayload)
+    );
+    let never = package("loop", "module.exports={run(){while(true){}}}", &[]);
+    server.plugins.add(host, never).unwrap();
+    host.dispatch(change("install", "loop")).unwrap();
+    assert_eq!(
+        host.dispatch(action("loop", "run", Value::Null)),
+        Err(ActionError::Failed)
+    );
+    assert!(host.dispatch(action("node", "ping", Value::Null)).is_ok());
+}
+
+async fn wait(rx: &mut watch::Receiver<View>, id: &str, plugin: &str, status: &str) {
+    timeout(
+        Duration::from_secs(5),
+        rx.wait_for(|view| {
+            view.nodes[id]
+                .snapshot
+                .as_ref()
+                .is_some_and(|s| s.plugins["plugins"][plugin]["status"] == status)
+        }),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("missing {id} {plugin} {status}"))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn phone_installs_a_real_package_and_both_servers_converge_without_copying_chats() {
+    let mut tasks = JoinSet::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+    let keys = json!([
+        {"left":"1".repeat(64),"right":"2".repeat(64)},
+        {"left":"3".repeat(64),"right":"4".repeat(64)},
+        {"left":"5".repeat(64),"right":"6".repeat(64)},
+    ]);
+    let router = Relay::new(&keys.to_string()).unwrap();
+    tasks.spawn(async move { router.serve(listener).await.unwrap() });
+    let config = |id: &str, peers: Value| {
+        json!({
+            "id":id,"kind":if id == "iphone" { "phone" } else { "server" },
+            "peers":peers,"relay":relay,"group":"a".repeat(32)
+        })
+    };
+    let peer = |id: &str, token: &str, key: &str| {
+        json!({
+            "id":id, "kind":if id == "iphone" { "phone" } else { "server" },
+            "token":token.repeat(64), "key":key.repeat(64)
+        })
+    };
+    let mac = config(
+        "mac",
+        json!([peer("linux", "1", "a"), peer("iphone", "3", "b")]),
+    );
+    let linux = config(
+        "linux",
+        json!([peer("mac", "2", "a"), peer("iphone", "5", "c")]),
+    );
+    let mobile = config(
+        "iphone",
+        json!([peer("mac", "4", "b"), peer("linux", "6", "c")]),
+    );
+    let setup = |data| Arc::new(Server::in_memory(serde_json::from_value(data).unwrap()).unwrap());
+    let mac = setup(mac);
+    let linux = setup(linux);
+    for server in [mac.clone(), linux.clone()] {
+        tasks.spawn(server.network.clone().run());
+        tasks.spawn(async move { server.replicate().await });
+    }
+    let url = Url::parse(&format!(
+        "s5ai://pair#{}",
+        BASE64_URL_SAFE_NO_PAD.encode(mobile.to_string())
+    ))
+    .unwrap();
+    let phone = Arc::new(Network::mobile(&url).unwrap());
+    let mut rx = phone.subscribe();
+    tasks.spawn(phone.clone().run());
+    wait(&mut rx, "mac", "chats", "enabled").await;
+    wait(&mut rx, "linux", "chats", "enabled").await;
+    assert_eq!(
+        phone.dispatch("mac", change("disable", "chats")).await,
+        Err(ActionError::Protected)
+    );
+    let package = package(
+        "summary",
+        "module.exports={run(api){return api.call('chats','list').length}}",
+        &["chats.list"],
+    );
+    mac.plugins.add(&mac.host, package).unwrap();
+    wait(&mut rx, "linux", "summary", "available").await;
+    phone
+        .dispatch("linux", change("install", "summary"))
+        .await
+        .unwrap();
+    wait(&mut rx, "mac", "summary", "enabled").await;
+    phone
+        .dispatch(
+            "mac",
+            action("chats", "create", json!({"title":"Local only"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        phone
+            .dispatch("mac", action("summary", "run", Value::Null))
+            .await,
+        Ok(json!(1))
+    );
+    assert_eq!(
+        phone
+            .dispatch("linux", action("summary", "run", Value::Null))
+            .await,
+        Ok(json!(0))
+    );
+    mac.network
+        .dispatch("mac", change("disable", "summary"))
+        .await
+        .unwrap();
+    wait(&mut rx, "linux", "summary", "disabled").await;
+    assert_eq!(
+        phone
+            .dispatch("linux", action("summary", "run", Value::Null))
+            .await,
+        Err(ActionError::Unavailable)
+    );
+}

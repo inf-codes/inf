@@ -27,12 +27,12 @@ impl Default for Bridge {
 
 impl Bridge {
     /// A second URL cannot replace the active set of trusted hosts.
-    pub fn attach(&self, network: Network) -> bool {
+    pub fn attach(&self, network: impl Into<Arc<Network>>) -> bool {
         let mut driver = self.driver.lock().expect("network driver");
         if driver.is_some() {
             return false;
         }
-        let network = Arc::new(network);
+        let network = network.into();
         self.network.send_replace(Some(network.clone()));
         *driver = Some(spawn(network.run()));
         true

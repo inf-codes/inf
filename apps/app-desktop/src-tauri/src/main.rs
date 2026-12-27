@@ -4,8 +4,9 @@ mod plugins;
 
 use anyhow::{Context, Result};
 use s5_bridge::Bridge;
-use s5_sync::{Config, Network};
-use std::{env, path::Path, sync::Arc};
+use s5_runtime::Server;
+use s5_sync::Config;
+use std::{env, path::Path};
 use tauri::Manager;
 
 fn config(app: &tauri::App) -> Result<Config> {
@@ -23,14 +24,20 @@ fn main() {
     s5_bridge::builder()
         .setup(|app| {
             let config = config(app)?;
-            let mut host = s5_runtime::host(&config.id)?;
             let window = app
                 .get_webview_window("main")
                 .context("Missing main window")?;
-            plugins::window::register(&mut host, window.clone())?;
-            let host = Arc::new(host);
-            plugins::window::observe(&host, &window)?;
-            app.state::<Bridge>().attach(Network::server(host, config)?);
+            let server = Server::open(config, |host| {
+                plugins::window::register(host, window.clone())
+            })?;
+            plugins::window::observe(&server.host, &window)?;
+            app.state::<Bridge>().attach(server.network.clone());
+            let services = server.services()?;
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = services.await {
+                    eprintln!("RPC stopped: {error}");
+                }
+            });
             Ok(())
         })
         .run(tauri::generate_context!())

@@ -26,6 +26,8 @@ pub struct Action {
 #[serde(rename_all = "snake_case")]
 pub enum ActionError {
     Unavailable,
+    Forbidden,
+    Protected,
     InvalidPayload,
     Failed,
     Offline,

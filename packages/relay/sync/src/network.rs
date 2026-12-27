@@ -22,6 +22,7 @@ enum Kind {
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub id: String,
+    pub group: String,
     kind: Kind,
     relay: String,
     peers: Vec<PeerConfig>,
@@ -40,6 +41,7 @@ impl Config {
     pub fn local() -> Self {
         Self {
             id: "desktop".into(),
+            group: "local".into(),
             kind: Kind::Server,
             relay: String::new(),
             peers: Vec::new(),
@@ -48,7 +50,20 @@ impl Config {
 
     pub fn load(path: &Path) -> Result<Self> {
         let content = std::fs::read(path).context("Could not read node configuration")?;
-        serde_json::from_slice(&content).map_err(|_| anyhow::anyhow!("Invalid node configuration"))
+        let config: Self = serde_json::from_slice(&content)
+            .map_err(|_| anyhow::anyhow!("Invalid node configuration"))?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        ensure!(valid_id(&self.id), "Invalid node ID");
+        ensure!(
+            (self.group == "local" && self.peers.is_empty())
+                || (self.group.len() == 32 && self.group.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Invalid group ID"
+        );
+        Ok(())
     }
 
     fn from_link(link: &Url) -> Result<Self> {
@@ -115,7 +130,7 @@ impl Network {
         let mut links = Vec::new();
         let mut keys = HashSet::new();
         let mut ids = HashSet::new();
-        ensure!(valid_id(&config.id), "Invalid node ID");
+        config.validate()?;
         ids.insert(config.id.clone());
         if let Some(host) = &host {
             view.local = Some(config.id.clone());

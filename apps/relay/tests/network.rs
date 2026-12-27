@@ -18,8 +18,9 @@ async fn setup(tasks: &mut JoinSet<()>) -> [Value; 5] {
             "server"
         }
     };
-    let mut configs =
-        DEVICES.map(|id| json!({"id": id, "kind":kind(id), "peers": [], "relay": url}));
+    let mut configs = DEVICES.map(
+        |id| json!({"id": id, "kind":kind(id), "group": "a".repeat(32), "peers": [], "relay": url}),
+    );
     let mut rooms = Vec::new();
     for (i, a) in DEVICES[..3].iter().enumerate() {
         for (j, b) in DEVICES.iter().enumerate().skip(i + 1) {

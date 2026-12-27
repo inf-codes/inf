@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use s5_sync::{Action, Config, Network};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{env, io, path::Path, sync::Arc};
+use std::{env, io, path::Path};
 use tokio::sync::mpsc;
 
 #[derive(Deserialize)]
@@ -27,8 +27,9 @@ async fn main() -> Result<()> {
         .or_else(|| env::var_os("S5_NODE_CONFIG"))
         .context("Pass the node configuration file or set S5_NODE_CONFIG")?;
     let config = Config::load(Path::new(&path))?;
-    let host = s5_runtime::host(&config.id)?;
-    let network = Arc::new(Network::server(Arc::new(host), config)?);
+    let server = s5_runtime::Server::open(config, |_| Ok(()))?;
+    let network = server.network.clone();
+    let mut services = tokio::spawn(server.services()?);
     let mut changes = network.subscribe();
     let mut online = Vec::new();
     let (sender, mut input) = mpsc::channel(16);
@@ -44,6 +45,7 @@ async fn main() -> Result<()> {
     loop {
         tokio::select! {
             result = &mut run => { result?; break; },
+            result = &mut services => { result??; break; },
             _ = tokio::signal::ctrl_c() => break,
             status = changes.changed() => {
                 status?;
@@ -66,8 +68,9 @@ mod tests {
 
     #[tokio::test]
     async fn local_console_accepts_targeted_calls_and_rejects_unknown_commands() {
-        let host = s5_runtime::host("desktop").unwrap();
-        let network = Network::server(Arc::new(host), Config::local()).unwrap();
+        let network = s5_runtime::Server::in_memory(Config::local())
+            .unwrap()
+            .network;
         let state = handle(&network, r#"{"type":"state"}"#).await;
         assert_eq!(state["nodes"]["desktop"]["online"], true);
         let ping =

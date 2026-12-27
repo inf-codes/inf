@@ -5,11 +5,14 @@ use serde_json::Value;
 use std::{collections::BTreeMap, sync::Arc};
 use tokio::sync::watch;
 
-type Handler = Box<dyn Fn(&Host, Value) -> Outcome + Send + Sync>;
+type Handler = Arc<dyn Fn(&Host, Value) -> Outcome + Send + Sync>;
+type ExtensionHandler = Arc<dyn Fn(&Host, Action) -> Outcome + Send + Sync>;
 
+#[derive(Clone)]
 pub struct Host {
     state: watch::Sender<Snapshot>,
     handlers: BTreeMap<(&'static str, &'static str), Handler>,
+    extensions: Option<ExtensionHandler>,
 }
 
 impl Default for Host {
@@ -17,6 +20,7 @@ impl Default for Host {
         Self {
             state: watch::Sender::new(Snapshot::default()),
             handlers: BTreeMap::new(),
+            extensions: None,
         }
     }
 }
@@ -37,16 +41,30 @@ impl Host {
             !self.handlers.contains_key(&(plugin, action)),
             "Duplicate action"
         );
-        self.handlers.insert((plugin, action), Box::new(handler));
+        self.handlers.insert((plugin, action), Arc::new(handler));
+        Ok(())
+    }
+
+    pub fn extensions(
+        &mut self,
+        handler: impl Fn(&Host, Action) -> Outcome + Send + Sync + 'static,
+    ) -> Result<()> {
+        ensure!(
+            self.extensions.is_none(),
+            "Extension handler already registered"
+        );
+        self.extensions = Some(Arc::new(handler));
         Ok(())
     }
 
     pub fn dispatch(&self, action: Action) -> Outcome {
-        let handler = self
+        if let Some(handler) = self
             .handlers
             .get(&(action.plugin.as_str(), action.action.as_str()))
-            .ok_or(ActionError::Unavailable)?;
-        handler(self, action.payload)
+        {
+            return handler(self, action.payload);
+        }
+        self.extensions.as_ref().ok_or(ActionError::Unavailable)?(self, action)
     }
 
     pub(crate) async fn execute(self: Arc<Self>, action: Action) -> Outcome {
@@ -64,6 +82,16 @@ impl Host {
     }
 
     pub fn publish(&self, plugin: &str, value: Value) -> Result<(), ActionError> {
+        self.publish_after(plugin, value, || Ok(()))
+    }
+
+    /// Validate the complete snapshot before committing plugin storage.
+    pub fn publish_after(
+        &self,
+        plugin: &str,
+        value: Value,
+        commit: impl FnOnce() -> Result<(), ActionError>,
+    ) -> Result<(), ActionError> {
         if !valid_name(plugin) {
             return Err(ActionError::InvalidPayload);
         }
@@ -78,6 +106,10 @@ impl Host {
             let update = Packet::Snapshot { state: next };
             if !serde_json::to_vec(&update).is_ok_and(|bytes| bytes.len() <= MAX_MESSAGE) {
                 result = Err(ActionError::InvalidPayload);
+                return false;
+            }
+            if let Err(error) = commit() {
+                result = Err(error);
                 return false;
             }
             if let Packet::Snapshot { state: next } = update {
