@@ -6,14 +6,22 @@ use std::{sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::watch, task::JoinSet, time::timeout};
 use url::Url;
 
-const DEVICES: [&str; 4] = ["mac", "server", "laptop", "mobile"];
+const DEVICES: [&str; 5] = ["mac", "server", "laptop", "iphone", "pixel"];
 
-async fn setup(tasks: &mut JoinSet<()>) -> [Value; 4] {
+async fn setup(tasks: &mut JoinSet<()>) -> [Value; 5] {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/v1/state", listener.local_addr().unwrap());
-    let mut configs = DEVICES.map(|id| json!({"id": id, "peers": [], "relay": url}));
+    let kind = |id: &str| {
+        if matches!(id, "iphone" | "pixel") {
+            "phone"
+        } else {
+            "server"
+        }
+    };
+    let mut configs =
+        DEVICES.map(|id| json!({"id": id, "kind":kind(id), "peers": [], "relay": url}));
     let mut rooms = Vec::new();
-    for (i, a) in DEVICES.iter().enumerate() {
+    for (i, a) in DEVICES[..3].iter().enumerate() {
         for (j, b) in DEVICES.iter().enumerate().skip(i + 1) {
             let left = format!("{:064x}", rooms.len() * 3);
             let right = format!("{:064x}", rooms.len() * 3 + 1);
@@ -21,11 +29,11 @@ async fn setup(tasks: &mut JoinSet<()>) -> [Value; 4] {
             configs[i]["peers"]
                 .as_array_mut()
                 .unwrap()
-                .push(json!({"id": b, "key": key, "token": left}));
+                .push(json!({"id": b, "kind":kind(b), "key": key, "token": left}));
             configs[j]["peers"]
                 .as_array_mut()
                 .unwrap()
-                .push(json!({"id": a, "key": key, "token": right}));
+                .push(json!({"id": a, "kind":kind(a), "key": key, "token": right}));
             rooms.push(json!({"left": left, "right": right}));
         }
     }
@@ -88,7 +96,7 @@ async fn expect_node(rx: &mut watch::Receiver<View>, id: &str, title: &str, onli
 #[tokio::test]
 async fn every_device_sees_all_three_servers_and_actions_stay_on_their_target() {
     let mut tasks = JoinSet::new();
-    let [a, b, c, d] = setup(&mut tasks).await;
+    let [a, b, c, d, _] = setup(&mut tasks).await;
     let mac = server(&a, "M");
     let server_node = server(&b, "S");
     let laptop = server(&c, "L");
@@ -122,7 +130,7 @@ async fn every_device_sees_all_three_servers_and_actions_stay_on_their_target() 
         }
     }
     assert_eq!(
-        mac.dispatch("mobile", rename("no")).await,
+        mac.dispatch("iphone", rename("no")).await,
         Err(ActionError::Unavailable)
     );
     assert_eq!(
@@ -145,7 +153,7 @@ async fn every_device_sees_all_three_servers_and_actions_stay_on_their_target() 
 #[tokio::test]
 async fn invalid_configs_cannot_impersonate_nodes_or_reuse_keys() {
     let mut tasks = JoinSet::new();
-    let [mut mac, _, _, mut phone] = setup(&mut tasks).await;
+    let [mut mac, _, _, mut phone, _] = setup(&mut tasks).await;
     assert!(Network::mobile(&pairing_link(&mac)).is_err());
     let invalid = |config| {
         Network::server(
@@ -155,7 +163,7 @@ async fn invalid_configs_cannot_impersonate_nodes_or_reuse_keys() {
         .is_err()
     };
     assert!(invalid(phone.clone()));
-    phone["peers"][0]["id"] = json!("mobile");
+    phone["peers"][0]["kind"] = json!("phone");
     assert!(Network::mobile(&pairing_link(&phone)).is_err());
     mac["peers"][0]["key"] = mac["peers"][1]["key"].clone();
     assert!(invalid(mac));
@@ -172,7 +180,7 @@ async fn invalid_configs_cannot_impersonate_nodes_or_reuse_keys() {
 #[tokio::test]
 async fn both_hosts_can_send_large_initial_snapshots_at_the_same_time() {
     let mut tasks = JoinSet::new();
-    let [a, b, _, _] = setup(&mut tasks).await;
+    let [a, b, _, _, _] = setup(&mut tasks).await;
     let first = "a".repeat(900_000);
     let second = "b".repeat(900_000);
     let mac = server(&a, &first);
@@ -183,4 +191,43 @@ async fn both_hosts_can_send_large_initial_snapshots_at_the_same_time() {
     tasks.spawn(linux.run());
     expect_node(&mut on_mac, "server", &second, true).await;
     expect_node(&mut on_linux, "mac", &first, true).await;
+}
+
+#[tokio::test]
+async fn two_phones_share_the_same_servers_and_disconnect_independently() {
+    let mut tasks = JoinSet::new();
+    let [a, b, c, iphone, pixel] = setup(&mut tasks).await;
+    for config in [a, b, c] {
+        tasks.spawn(server(&config, "Before").run());
+    }
+    let phone1 = Arc::new(Network::mobile(&pairing_link(&iphone)).unwrap());
+    let phone2 = Arc::new(Network::mobile(&pairing_link(&pixel)).unwrap());
+    let mut first = phone1.subscribe();
+    let mut second = phone2.subscribe();
+    let first_session = tasks.spawn(phone1.clone().run());
+    tasks.spawn(phone2.clone().run());
+    for rx in [&mut first, &mut second] {
+        for id in &DEVICES[..3] {
+            expect_node(rx, id, "Before", true).await;
+        }
+        assert_eq!(rx.borrow().nodes.len(), 3);
+    }
+    let (a, b) = tokio::join!(
+        phone1.dispatch("mac", rename("From iPhone")),
+        phone2.dispatch("server", rename("From Pixel")),
+    );
+    assert_eq!(a, Ok(json!("From iPhone")));
+    assert_eq!(b, Ok(json!("From Pixel")));
+    expect_node(&mut first, "server", "From Pixel", true).await;
+    expect_node(&mut second, "mac", "From iPhone", true).await;
+    first_session.abort();
+    phone2
+        .dispatch("mac", rename("Still online"))
+        .await
+        .unwrap();
+    expect_node(&mut second, "mac", "Still online", true).await;
+    let reconnected = Arc::new(Network::mobile(&pairing_link(&iphone)).unwrap());
+    let mut rx = reconnected.subscribe();
+    tasks.spawn(reconnected.run());
+    expect_node(&mut rx, "mac", "Still online", true).await;
 }

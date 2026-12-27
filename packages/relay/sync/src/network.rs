@@ -11,12 +11,18 @@ use std::{
 use tokio::sync::watch;
 use url::Url;
 
-const MOBILE: &str = "mobile";
+#[derive(Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum Kind {
+    Server,
+    Phone,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub id: String,
+    kind: Kind,
     relay: String,
     peers: Vec<PeerConfig>,
 }
@@ -25,6 +31,7 @@ pub struct Config {
 #[serde(deny_unknown_fields)]
 struct PeerConfig {
     id: String,
+    kind: Kind,
     token: String,
     key: String,
 }
@@ -33,6 +40,7 @@ impl Config {
     pub fn local() -> Self {
         Self {
             id: "desktop".into(),
+            kind: Kind::Server,
             relay: String::new(),
             peers: Vec::new(),
         }
@@ -59,7 +67,9 @@ impl Config {
         let config: Self =
             serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("Invalid pairing data"))?;
         ensure!(
-            config.id == MOBILE && !config.peers.is_empty(),
+            config.kind == Kind::Phone
+                && !config.peers.is_empty()
+                && config.peers.iter().all(|peer| peer.kind == Kind::Server),
             "Expected a phone configuration"
         );
         Ok(config)
@@ -88,7 +98,10 @@ pub struct Network {
 
 impl Network {
     pub fn server(host: Arc<Host>, config: Config) -> Result<Self> {
-        ensure!(config.id != MOBILE, "Reserved node ID");
+        ensure!(
+            config.kind == Kind::Server,
+            "Expected a server configuration"
+        );
         Self::new(Some(host), config)
     }
 
@@ -125,7 +138,7 @@ impl Network {
                 "Each connection requires independent credentials"
             );
             let endpoint = Endpoint::new(&config.relay, &peer.token, &peer.key)?;
-            let remote = (peer.id != MOBILE).then(|| {
+            let remote = (peer.kind == Kind::Server).then(|| {
                 let remote = Arc::new(Remote::default());
                 remotes.insert(peer.id.clone(), remote.clone());
                 view.nodes.insert(peer.id.clone(), NodeState::default());

@@ -58,6 +58,9 @@ coverage/
 !.env.template
 !.env.*.template
 pairing.local.txt
+.s5.local/
+node.local.json
+relay.local.json
 
 # Private signing keys and provisioning profiles
 *.key
