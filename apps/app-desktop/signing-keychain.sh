@@ -29,6 +29,11 @@ KEYCHAIN
 unset APPLE_CERTIFICATE_PASSWORD password
 security find-identity -v -p codesigning "$keychain" | grep -F "$APPLE_SIGNING_IDENTITY" | grep -q '"Developer ID Application:'
 
+# codesign also consults the user's search list when passed --keychain.
+# Keep the login keychain accessible on this disposable signing runner.
+security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+security find-identity -v -p codesigning | grep -F "$APPLE_SIGNING_IDENTITY" | grep -q '"Developer ID Application:'
+
 /usr/bin/expect <<'NOTARY'
 log_user 0
 set timeout 60
