@@ -49,7 +49,13 @@ function Workbench({ state }: PluginContext) {
   const [destination, setDestination] = useState<Navigation["destination"]>();
   const { active: settings } = useSettings();
   const route = useRoute();
-  const page = settings ? "settings" : route === "/plugins" ? "plugins" : null;
+  const pluginDetail = route.startsWith("/plugins/");
+  const page = settings
+    ? "settings"
+    : route === "/plugins" || pluginDetail
+      ? "plugins"
+      : null;
+  const back = pluginDetail ? "/plugins" : "/";
   useEffect(() => {
     if (page) setDrawer(false);
     const leavePage = (event: KeyboardEvent) => {
@@ -61,12 +67,12 @@ function Workbench({ state }: PluginContext) {
         !document.querySelector('[role="dialog"]')
       ) {
         event.preventDefault();
-        navigateTo("/");
+        navigateTo(back);
       }
     };
     window.addEventListener("keydown", leavePage);
     return () => window.removeEventListener("keydown", leavePage);
-  }, [page]);
+  }, [page, back]);
   const narrow = useSyncExternalStore(
     subscribeViewport,
     () => mobile?.matches ?? false,
@@ -148,7 +154,7 @@ function Workbench({ state }: PluginContext) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => navigateTo("/")}
+                  onClick={() => navigateTo(back)}
                   className="h-9 gap-1 px-2 text-[13px] text-muted-foreground md:h-7"
                 >
                   <ChevronLeft aria-hidden="true" />

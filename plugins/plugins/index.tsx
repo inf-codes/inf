@@ -6,83 +6,129 @@ import {
   type PluginContext,
   useRoute,
 } from "@inf.codes/plugin-sdk";
-import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import {
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
-} from "@inf.codes/ui/components/tabs";
-import { ChevronRight, Plug, Search } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Blocks, Layers, Plug, SearchX } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
-import { changePlugin, metadata, search } from "./catalog";
+import {
+  changePlugin,
+  metadata,
+  type Result,
+  search,
+  sections,
+} from "./catalog";
+import { Details } from "./details";
+import { type Filters, initialFilters, Toolbar } from "./filters";
 import { listen } from "./launcher";
-import { type Controls, PluginRow } from "./row";
+import { type Controls, PluginCard } from "./row";
+import { PluginTabs, usePluginId } from "./tabs";
 
-interface ResultsProps extends Controls {
+function Collection({
+  group,
+  results,
+  ...controls
+}: Controls & {
+  group: keyof ReturnType<typeof sections> | "results";
+  results: Result[];
+}) {
+  const { t } = useTranslation("plugins");
+  const [expanded, setExpanded] = useState(false);
+  if (!results.length) return null;
+  const preview = group !== "results" && results.length > 6;
+  const Icon = group === "components" ? Layers : Blocks;
+  return (
+    <section>
+      <div className="mb-2 flex min-h-6 items-center justify-between gap-2 px-2 text-muted-foreground md:px-3">
+        <h2 className="flex items-center gap-1.5 font-medium">
+          {group === "tools" ? (
+            <span className="inf-mark w-4 text-foreground" aria-hidden="true" />
+          ) : (
+            <Icon className="size-3.5" aria-hidden="true" />
+          )}
+          {t(`groups.${group}`)}
+        </h2>
+        {preview && (
+          <Button
+            variant="link"
+            size="xs"
+            aria-expanded={expanded}
+            className="-my-1 px-1 text-[13px] font-normal text-muted-foreground underline underline-offset-4 hover:text-foreground pointer-coarse:min-h-11"
+            onClick={() => setExpanded(!expanded)}
+          >
+            {t(expanded ? "showLess" : "showAll")}
+          </Button>
+        )}
+      </div>
+      <ul className="grid grid-cols-1 gap-2 @min-[35rem]:grid-cols-2 @min-[54rem]:grid-cols-3">
+        {(preview && !expanded ? results.slice(0, 6) : results).map(
+          (result) => (
+            <PluginCard
+              key={result.entry.manifest.id}
+              result={result}
+              {...controls}
+            />
+          ),
+        )}
+      </ul>
+    </section>
+  );
+}
+
+interface ResultsProps extends Controls, Partial<Filters> {
   entries: readonly Installation[];
-  query: string;
   clear: () => void;
-  installedOnly: boolean;
 }
 
 export function Results({
   entries,
-  query,
+  query = "",
   clear,
-  installedOnly,
+  installedOnly = false,
+  category = "",
+  sort = "default",
   ...controls
 }: ResultsProps) {
   const { t, i18n } = useTranslation("plugins");
-  const matches = search(entries, i18n.language, query, installedOnly);
-  const optional = matches.filter(({ entry }) => !entry.required);
-  const required = matches.filter(({ entry }) => entry.required);
-  const filtering = query.trim().length > 0;
-  const row = (result: (typeof matches)[number]) => (
-    <PluginRow key={result.entry.manifest.id} result={result} {...controls} />
-  );
+  const matches = search(entries, i18n.language, query, installedOnly, {
+    category,
+    sort,
+  });
+  const filtering = query.trim().length > 0 || !!category;
+  if (!matches.length)
+    return (
+      <div className="flex flex-col items-center gap-2 py-12 text-muted-foreground">
+        <SearchX className="size-5" aria-hidden="true" />
+        <p role="status">{t(filtering ? "empty" : "noPlugins")}</p>
+        <Button variant="link" className="min-h-11" onClick={clear}>
+          {t("clear")}
+        </Button>
+      </div>
+    );
 
+  const groups = sections(matches);
   return (
-    <>
-      {!matches.length ? (
-        <div className="space-y-2 py-10 text-center text-muted-foreground">
-          <p role="status">{t(filtering ? "empty" : "noPlugins")}</p>
-          {filtering && (
-            <Button variant="link" className="min-h-11" onClick={clear}>
-              {t("clear")}
-            </Button>
-          )}
-        </div>
+    <div className="@container mt-6 space-y-8">
+      <span className="sr-only" role="status">
+        {t("matches", { count: matches.length })}
+      </span>
+      {filtering || installedOnly || sort !== "default" ? (
+        <Collection group="results" results={matches} {...controls} />
       ) : (
         <>
-          <span className="sr-only" role="status">
-            {t("matches", { count: matches.length })}
-          </span>
-          {optional.length > 0 && (
-            <ul className="divide-y">{optional.map(row)}</ul>
-          )}
-          {required.length > 0 && (
-            <details
-              className="group mt-3 border-t"
-              open={filtering || !optional.length}
-            >
-              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-muted-foreground">
-                <ChevronRight
-                  className="size-4 group-open:rotate-90"
-                  aria-hidden="true"
-                />
-                {t("builtins")}
-                <Badge variant="secondary">{required.length}</Badge>
-              </summary>
-              <ul className="divide-y">{required.map(row)}</ul>
-            </details>
-          )}
+          <Collection group="tools" results={groups.tools} {...controls} />
+          <Collection
+            group="extensions"
+            results={groups.extensions}
+            {...controls}
+          />
+          <Collection
+            group="components"
+            results={groups.components}
+            {...controls}
+          />
         </>
       )}
-    </>
+    </div>
   );
 }
 
@@ -91,18 +137,39 @@ type Failure = {
   entry: Installation;
 };
 
-function Store({ state, dispatch }: PluginContext) {
+function Page({ state, dispatch }: PluginContext) {
   const { t, i18n } = useTranslation("plugins");
-
-  const searchInput = useRef<HTMLInputElement>(null);
-
-  const [query, setQuery] = useState("");
+  const id = usePluginId();
+  const selected = state.catalog.get(id);
+  const entries = Array.from(state.catalog.values());
+  const connected = Object.keys(state.nodes).length > 0;
+  const [filters, setFilters] = useState(initialFilters);
   const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<Failure | null>(null);
-  useEffect(() => {
+  const catalog = useRef<HTMLElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const origin = useRef("");
+
+  useLayoutEffect(() => {
+    if (id) {
+      if (!origin.current) origin.current = id;
+      return;
+    }
+    const card = document.getElementById(`plugin-card-${origin.current}`);
+    origin.current = "";
+    if (card) {
+      card.focus({ preventScroll: true });
+      return;
+    }
+    // A category link opens a new result set. A hidden list cannot scroll.
+    catalog.current?.scrollTo(0, 0);
     if (window.matchMedia("(min-width: 768px) and (pointer:fine)").matches)
-      searchInput.current?.focus();
-  }, []);
+      searchInput.current?.focus({ preventScroll: true });
+  }, [id]);
+
+  useEffect(() => {
+    if (id && !selected) navigateTo("/plugins", true);
+  }, [id, selected]);
 
   const change: Controls["change"] = async (entry, operation) => {
     if (pending !== null) return;
@@ -112,90 +179,92 @@ function Store({ state, dispatch }: PluginContext) {
     if (code) setError({ code, entry });
     setPending(null);
   };
-  const entries = Array.from(state.catalog.values());
-  const hasEntries = entries.length > 0;
-  const connected = Object.keys(state.nodes).length > 0;
+
+  function update(patch: Partial<Filters>) {
+    setFilters((current) => ({ ...current, ...patch }));
+    catalog.current?.scrollTo(0, 0);
+  }
 
   return (
-    <>
-      <p className="text-sm text-muted-foreground">
-        {t(connected ? (hasEntries ? "hint" : "waiting") : "pair")}
-      </p>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col text-[13px]">
       {error && (
         <p
           role="alert"
-          className="text-sm text-destructive [overflow-wrap:anywhere]"
+          className="border-b bg-muted px-5 py-3 [overflow-wrap:anywhere]"
         >
           {t(`errors.${error.code}`, {
             name: metadata(error.entry, i18n.language).title,
           })}
         </p>
       )}
-      {hasEntries && (
-        <>
-          <div className="relative">
-            <Search
-              aria-hidden="true"
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              id="plugin-search"
-              ref={searchInput}
-              placeholder={t("search")}
-              aria-label={t("search")}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="h-11 pl-9 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 sm:h-9"
-            />
-          </div>
-          <Tabs defaultValue="catalog" className="min-h-36 flex-1 gap-3">
-            <TabsList
-              aria-label={t("title")}
-              className="min-h-11 w-full shrink-0 sm:min-h-9"
-            >
-              <TabsTrigger className="transition-colors" value="catalog">
-                {t("catalog")}
-              </TabsTrigger>
-              <TabsTrigger className="transition-colors" value="installed">
-                {t("installed")}
-              </TabsTrigger>
-            </TabsList>
-            {["catalog", "installed"].map((tab) => (
-              <TabsContent
-                key={tab}
-                value={tab}
-                className="-mx-3 min-h-0 basis-auto overflow-y-auto overscroll-contain px-3"
-              >
-                <Results
-                  entries={entries}
-                  query={query}
-                  installedOnly={tab === "installed"}
-                  pending={pending}
-                  change={change}
-                  clear={() => {
-                    setQuery("");
-                    searchInput.current?.focus();
-                  }}
-                />
-              </TabsContent>
-            ))}
-          </Tabs>
-        </>
+      <main
+        hidden={!!selected}
+        ref={catalog}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div className="mx-auto max-w-[74rem] p-4 md:px-6 md:py-9">
+          <h1 className="sr-only">{t("title")}</h1>
+          {(!connected || !entries.length) && (
+            <p className="mb-4 text-muted-foreground">
+              {t(connected ? "waiting" : "pair")}
+            </p>
+          )}
+          {entries.length > 0 && (
+            <>
+              <Toolbar
+                entries={entries}
+                input={searchInput}
+                filters={filters}
+                update={update}
+              />
+              <Results
+                entries={entries}
+                {...filters}
+                pending={pending}
+                change={change}
+                clear={() => {
+                  update(initialFilters);
+                  searchInput.current?.focus();
+                }}
+              />
+              <p className="mt-6 px-2 text-xs text-muted-foreground">
+                {t("hint")}
+              </p>
+            </>
+          )}
+        </div>
+      </main>
+      {selected && (
+        <Details
+          key={id}
+          entry={selected}
+          entries={entries}
+          pending={pending}
+          change={change}
+          onCategory={(category) => {
+            origin.current = "";
+            update({ ...initialFilters, category });
+            navigateTo("/plugins");
+          }}
+        />
       )}
-    </>
+    </div>
   );
 }
+
 function Manager() {
   const { t } = useTranslation("plugins");
-  const active = useRoute() === "/plugins";
+  const route = useRoute();
+  const active = route === "/plugins" || route.startsWith("/plugins/");
   useEffect(() => {
     return listen(window, (gesture) => {
       if (document.querySelector('[role="dialog"]')) return;
-      if (active) {
-        if (gesture === "keyboard")
-          document.querySelector<HTMLInputElement>("#plugin-search")?.focus();
-      } else navigateTo("/plugins");
+      if (active && gesture === "press") return;
+      navigateTo("/plugins");
+      if (gesture === "keyboard")
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLInputElement>("#plugin-search")?.focus(),
+        );
     });
   }, [active]);
   return (
@@ -207,20 +276,10 @@ function Manager() {
     />
   );
 }
-function Page(context: PluginContext) {
-  const { t } = useTranslation("plugins");
-  return (
-    <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-      <div className="mx-auto flex h-full max-w-[52rem] flex-col gap-4 p-4 text-sm sm:px-8 sm:py-8">
-        <h1 className="text-xl font-semibold tracking-tight">{t("title")}</h1>
-        <Store {...context} />
-      </div>
-    </main>
-  );
-}
+
 export default {
   id: "plugins",
   slot: "activityBar",
   Component: Manager,
-  contributions: { "page.plugins": Page },
+  contributions: { "title.plugins": PluginTabs, "page.plugins": Page },
 } satisfies Plugin;

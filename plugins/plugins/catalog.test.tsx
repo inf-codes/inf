@@ -10,7 +10,8 @@ import {
   PluginHost,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
-import { changePlugin, type Operation, search } from "./catalog";
+import { official } from "../index";
+import { changePlugin, type Operation, search, sections } from "./catalog";
 import plugin, { Results } from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -93,7 +94,52 @@ test("installed includes disabled and required plugins but not available ones", 
   ]);
 });
 
-test("translated rows don't expose system controls or actionable offline buttons", async () => {
+test("category and sort use localized names across sections and include disabled installations", () => {
+  const entries = [
+    { ...item, status: "disabled" },
+    ...official,
+  ] satisfies Installation[];
+  const titles = (sort: "ascending" | "descending" | "status") =>
+    search(entries, "en", "", true, { category: "Communication", sort }).map(
+      ({ title }) => title,
+    );
+  expect(titles("ascending")).toEqual(["Chat count", "Chat sidebar"]);
+  expect(titles("descending")).toEqual(["Chat sidebar", "Chat count"]);
+  expect(titles("status")).toEqual(["Chat sidebar", "Chat count"]);
+  expect(
+    search(entries, "ru", "stats", true, { category: "Общение" }),
+  ).toMatchObject([{ title: "Счётчик" }]);
+  expect(
+    search(entries, "ru", "stats", false, { category: "Система" }),
+  ).toEqual([]);
+});
+
+test("catalog sections never duplicate entries or promote a third-party listing by its name", () => {
+  const groups = sections(search([item, ...official], "ru", "", false));
+  expect(groups.extensions.map(({ entry }) => entry)).toEqual([item]);
+  const ids = [...groups.tools, ...groups.components].map(
+    ({ entry }) => entry.manifest.id,
+  );
+  expect(ids.sort()).toEqual(
+    official.map(({ manifest }) => manifest.id).sort(),
+  );
+  expect(groups.tools[0].entry.manifest.id).toBe("chat-list");
+});
+
+test("all built-ins have a localized guide, usage steps and interface labels where applicable", () => {
+  for (const locale of [ru, en]) {
+    for (const { manifest } of official) {
+      const guide = locale.guides[manifest.id as keyof typeof locale.guides];
+      expect(guide.overview.trim()).toBeTruthy();
+      expect(guide.features.length).toBeGreaterThan(0);
+      expect(guide.steps.length).toBeGreaterThan(0);
+      if (manifest.slot)
+        expect(Object.hasOwn(locale.slots, manifest.id)).toBe(true);
+    }
+  }
+});
+
+test("translated cards don't expose system controls or actionable offline buttons", async () => {
   const previous = getLanguagePreference();
   const render = (entry: Installation) =>
     renderToStaticMarkup(
@@ -116,8 +162,12 @@ test("translated rows don't expose system controls or actionable offline buttons
     expect(html).toContain("Offline");
     const required = render({ ...item, required: true, status: "enabled" });
     expect(required).toContain("Required plugin");
+    expect(required).not.toContain('role="switch"');
     expect(required).not.toContain("Disable");
     expect(required).not.toContain("Uninstall");
+    const disabled = render({ ...item, status: "disabled" });
+    expect(disabled).toContain('role="switch"');
+    expect(disabled).toContain('aria-checked="false"');
   } finally {
     await setLanguage(previous);
   }
@@ -150,6 +200,11 @@ test("a protected, offline or outdated selection never issues an RPC", async () 
   const required = { ...item, required: true, status: "enabled" } as const;
   expect(await changePlugin(dispatch, required, "disable")).toBe("protected");
   expect(await changePlugin(dispatch, required, "uninstall")).toBe("protected");
+  const sidebar = official.find(({ manifest }) => manifest.id === "chat-list");
+  if (!sidebar) throw new Error("Missing optional sidebar");
+  expect(
+    await changePlugin(dispatch, { ...sidebar, sources: ["mac"] }, "uninstall"),
+  ).toBe("protected");
   expect(await changePlugin(dispatch, item, "uninstall")).toBe("unavailable");
   expect(
     await changePlugin(dispatch, { ...item, sources: [] }, "install"),

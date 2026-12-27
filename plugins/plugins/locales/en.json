@@ -1,20 +1,23 @@
 {
   "title": "Plugins",
   "language": "Interface language",
-  "languages": { "ru": "Русский", "en": "English" },
+  "languages": {
+    "ru": "Русский",
+    "en": "English"
+  },
   "system": "Auto",
   "close": "Close",
   "hint": "Changes apply to all devices in your group.",
   "pair": "Open your personal link on your phone to connect to your computers.",
   "waiting": "The catalog will appear when a computer connects.",
-  "search": "Find a plugin",
+  "search": "Search plugins…",
   "catalog": "Catalog",
-  "installed": "Installed",
+  "installed": "Installed only",
   "builtins": "System plugins",
   "required": "Required plugin",
   "empty": "No matching plugins",
   "matches": "Matching plugins {{count}}",
-  "clear": "Clear search",
+  "clear": "Clear filters",
   "noPlugins": "You haven't installed any plugins yet.",
   "id": "ID",
   "version": "Version",
@@ -43,5 +46,233 @@
     "protected": "System plugins cannot be disabled or uninstalled.",
     "unavailable": "The plugin \"{{name}}\" changed. Check its status.",
     "failed": "Could not change the status of \"{{name}}\"."
+  },
+  "tabs": "Plugin tabs",
+  "closeTab": "Close \"{{name}}\" tab",
+  "builtin": "Built in",
+  "allCategories": "All categories",
+  "sort": "Sort",
+  "sortBy": {
+    "default": "Default",
+    "ascending": "Name, A to Z",
+    "descending": "Name, Z to A",
+    "status": "Status"
+  },
+  "showAll": "View all",
+  "showLess": "Show less",
+  "groups": {
+    "tools": "inf.codes tools",
+    "components": "App components",
+    "extensions": "Additional plugins",
+    "results": "Plugins"
+  },
+  "available": "Available to install",
+  "actions": "Actions for {{name}}",
+  "openSettings": "Settings · {{name}}",
+  "overview": "Overview",
+  "features": "What you get",
+  "howTo": "How to use it",
+  "information": "Details",
+  "state": "Status",
+  "capabilities": "Capabilities",
+  "slot": "Interface slot",
+  "methods": "Methods",
+  "settings": "Settings",
+  "related": "More from {{name}}",
+  "guides": {
+    "chat-list": {
+      "overview": "The sidebar brings together chats from all your computers. Each chat shows where it lives. If a computer disconnects, its chats stay in the list with an offline indicator.",
+      "features": [
+        "Search by chat title or computer name.",
+        "Filter conversations by device and project.",
+        "Open the archive and manage chats from the list."
+      ],
+      "steps": [
+        "Turn on the switch at the top of this page.",
+        "On a computer, open the sidebar with the button in the top left. On a phone, tap Chats.",
+        "Enter part of a title or select a project. Open a chat to pick up where you left off."
+      ]
+    },
+    "terminal": {
+      "overview": "The shell runs on the computer you choose. Open the same session on your phone to check output or continue your work. Commands keep running when you switch chats or collapse the panel.",
+      "features": [
+        "Multiple tabs on each computer and search by session name.",
+        "A choice of your home directory or a project folder for each new shell.",
+        "Esc, Tab, Ctrl C and arrow keys on your phone."
+      ],
+      "steps": [
+        "Choose a computer in the Terminal bar below the message field.",
+        "Select Terminal. To open another tab, select + or choose a project from the menu next to it.",
+        "On another device, select the same computer and open the tab you want."
+      ]
+    },
+    "voice": {
+      "overview": "Voice input adds a transcript to your draft so you can edit it before sending. The selected computer uses Codex to send the recording to OpenAI for transcription.",
+      "features": [
+        "Dictate in a new or existing chat.",
+        "Cancel a recording before transcription.",
+        "Keep your original draft if transcription fails."
+      ],
+      "steps": [
+        "Sign in to Codex on the selected computer. In Settings, open General and choose Codex for voice input.",
+        "Select the microphone in the message field and allow audio recording.",
+        "Dictate your message, select the square stop button and review the draft."
+      ]
+    },
+    "providers": {
+      "overview": "Models and agents run on the computer you select for a chat. Each computer has its own providers, so the list of models can vary between computers.",
+      "features": [
+        "Check which tools are available on each computer.",
+        "Find models and adjust supported options.",
+        "Choose agent permissions before sending a request."
+      ],
+      "steps": [
+        "Install the tool on your computer and sign in.",
+        "Open Settings → Providers, choose the computer and check for the CLI.",
+        "Select a model below the message field, review its permissions and send a task."
+      ]
+    },
+    "projects": {
+      "overview": "A project connects chats to a working folder on a specific computer. The agent starts in that folder when you send the first message. Start another chat to work in a different folder.",
+      "features": [
+        "Choose a project for a new conversation and filter chats by project.",
+        "Add a folder on a remote computer by entering its full path.",
+        "Rename a project while keeping the folder name on disk."
+      ],
+      "steps": [
+        "In a new chat, choose a computer and select the folder icon.",
+        "Choose an existing project or select Add project and specify a folder.",
+        "Send your first message. To manage folders later, go to Settings → Projects."
+      ]
+    },
+    "devices": {
+      "overview": "Inf Devices helps you find a computer that is online right now. Check its connection or bring the inf.codes window to the front on its screen.",
+      "features": [
+        "See connected computers and their online status.",
+        "Check whether a specific computer responds.",
+        "Bring the inf.codes desktop app to the front on a computer where it is running."
+      ],
+      "steps": [
+        "Select the devices icon on the toolbar or open Settings → Inf Devices.",
+        "Find a computer by name and check the connection.",
+        "If you are near the computer, use the action in its row to show its window."
+      ]
+    },
+    "chat-composer": {
+      "overview": "Prepare your message, attach files, choose a computer and set up an agent in the same place. Your draft stays in the chat while you browse plugins or settings.",
+      "features": [
+        "Choose a computer, model and working folder for a new chat.",
+        "Paste files and screenshots from the clipboard.",
+        "Find provider commands by typing \"/\"."
+      ],
+      "steps": [
+        "Start a chat and choose a computer below the message field.",
+        "Describe your task. Select + inside the field to add a file or a command.",
+        "Check the selected model and press Send. On a computer you can also press Enter."
+      ]
+    },
+    "chat-renderer": {
+      "overview": "Your messages, agent replies and task progress appear in one timeline. Read a command's output, revisit earlier messages and answer the agent's questions in the chat.",
+      "features": [
+        "Load older messages by scrolling toward the start of the chat.",
+        "Inspect tool output and agent actions.",
+        "Review approvals and respond to questions."
+      ],
+      "steps": [
+        "Open a chat and send a task to an agent.",
+        "Select a group of commands in its reply to see more detail.",
+        "When the agent requests permission, review the action and choose a response in the timeline."
+      ]
+    },
+    "plugins": {
+      "overview": "Plugins add features to your workspace. The catalog includes built-in components and packages already added to your device group.",
+      "features": [
+        "Search by name, description and tags in English or Russian.",
+        "Open tabs side by side to compare versions, sources and permissions.",
+        "Manage installation across your device group."
+      ],
+      "steps": [
+        "Select Catalog and use the search field or the category menu.",
+        "Open a card and review its source and allowed calls.",
+        "Select Install or use the switch. A lock marks required components."
+      ]
+    },
+    "chats": {
+      "overview": "Each chat belongs to one computer, which stores its messages and attachments. Other connected devices open the same conversation through that computer.",
+      "features": [
+        "Create and rename conversations.",
+        "Keep messages and attachments on the computer you choose.",
+        "Archive conversations you may want to revisit."
+      ],
+      "steps": [
+        "Start a new chat and select a computer below the message field.",
+        "Send your first message to add the chat to the list.",
+        "Open the chat on another device in your group while its computer is online."
+      ]
+    },
+    "node": {
+      "overview": "A node represents one computer in your device group. Its name helps distinguish your work computer from your home computer even when chats or projects have the same title.",
+      "features": [
+        "Identify a computer by name and platform.",
+        "Check whether a computer responds in Inf Devices."
+      ],
+      "steps": [
+        "Open Inf Devices in Settings.",
+        "Find the computer by name and check the connection.",
+        "Choose that computer below the message field in a new chat."
+      ]
+    },
+    "window": {
+      "overview": "Bring inf.codes to the front on a computer from another device. The desktop app needs to be running on the computer you choose.",
+      "features": [
+        "Find the inf.codes window among other apps.",
+        "Choose a computer from the Inf Devices list."
+      ],
+      "steps": [
+        "Make sure the desktop app is running on the computer.",
+        "Open Inf Devices on another device.",
+        "Use the show window action for the computer. Its inf.codes window will appear on that screen."
+      ]
+    },
+    "workbench": {
+      "overview": "The workspace keeps chats, tools and settings in one window. On a wide screen, panels sit beside each other. On a phone, the toolbar moves to the bottom and the chat list opens over the conversation.",
+      "features": [
+        "Navigate between previously opened chats on desktop.",
+        "Collapse the sidebar in this window.",
+        "Keep your draft when opening Settings or the catalog."
+      ],
+      "steps": [
+        "Open a chat and start typing a message.",
+        "Go to Plugins or open Settings.",
+        "Select Back to return to your draft."
+      ]
+    },
+    "settings": {
+      "overview": "Customize the interface on this device and adjust individual plugins. Plugins with their own settings appear in the menu when enabled.",
+      "features": [
+        "English and Russian, with an option to follow your device language.",
+        "Dark, light and OLED themes.",
+        "Dedicated pages for devices, projects and providers."
+      ],
+      "steps": [
+        "Select the gear icon on the toolbar.",
+        "Choose the language and appearance in General.",
+        "To adjust a plugin, choose its section in the menu. On a phone, the menu is at the top of the page."
+      ]
+    }
+  },
+  "slots": {
+    "chat-composer": "Message editor",
+    "chat-list": "Sidebar",
+    "chat-renderer": "Chat history",
+    "chats": "Chat area",
+    "devices": "Toolbar",
+    "plugins": "Toolbar",
+    "projects": "Project picker in chat",
+    "providers": "Agent selection in chat",
+    "settings": "Settings button",
+    "terminal": "Panel below the chat",
+    "voice": "Microphone in the message field",
+    "workbench": "Main window"
   }
 }
