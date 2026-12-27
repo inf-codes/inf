@@ -32,13 +32,13 @@
       "slot": "activityBar",
       "methods": [],
       "calls": ["node.ping", "window.focus"],
-      "title": "Устройства",
+      "title": "Inf Devices",
       "description": "Показывает подключённые машины. Проверьте связь или выведите окно приложения на нужном компьютере.",
       "category": "Подключение",
       "tags": ["компьютеры", "сервер", "окно", "сеть"],
       "locales": {
         "en": {
-          "title": "Devices",
+          "title": "Inf Devices",
           "description": "See which machines are online, check their connection or bring a desktop window to the front.",
           "category": "Connectivity",
           "tags": ["computers", "server", "window", "network"]
@@ -181,6 +181,28 @@
           "description": "Manages navigation, panels and plugin layout.",
           "category": "System",
           "tags": ["layout", "panels"]
+        }
+      }
+    },
+    {
+      "id": "settings",
+      "source": "builtin:settings",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "activityBar.footer",
+      "methods": [],
+      "calls": [],
+      "title": "Настройки",
+      "description": "Язык и оформление приложения, параметры подключённых плагинов.",
+      "category": "Система",
+      "tags": ["параметры", "язык", "тема"],
+      "locales": {
+        "en": {
+          "title": "Settings",
+          "description": "Manage language, appearance and plugin settings.",
+          "category": "System",
+          "tags": ["preferences", "language", "theme"]
         }
       }
     }

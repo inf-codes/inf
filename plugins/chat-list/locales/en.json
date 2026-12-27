@@ -1,0 +1,12 @@
+{
+  "chats": "Chats",
+  "newChat": "New chat",
+  "computer": "Filter by device",
+  "allDevices": "All devices",
+  "today": "Today",
+  "earlier": "Earlier",
+  "offline": "Offline",
+  "search": "Search chats",
+  "noResults": "No chats match your search.",
+  "emptyList": "No chats yet."
+}

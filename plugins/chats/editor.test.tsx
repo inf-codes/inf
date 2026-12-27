@@ -1,0 +1,226 @@
+import { expect, mock, test } from "bun:test";
+import { i18n, registerTranslations } from "@inf.codes/i18n";
+import {
+  type Action,
+  type Json,
+  mergeState,
+  PluginHost,
+  Slot,
+} from "@inf.codes/plugin-sdk";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NavigationContext, type Selection } from "../workbench/context";
+import editor from "./index";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
+import {
+  blankDraft,
+  canSend,
+  type Draft,
+  draftKey,
+  joinPages,
+  readPage,
+  submitDraft,
+} from "./model";
+import { Composer } from "./thread";
+
+registerTranslations(editor.id, { en, ru });
+
+const draft: Draft = {
+  text: "  Long\n   title\n  preserved body  ",
+  status: "idle",
+};
+const conversation = { nodeId: "mac", id: "1" };
+
+test("first send creates on the chosen host, records the identity, then sends unmodified text", async () => {
+  const calls: string[] = [];
+  const handlers = mock(
+    async (target: string, action: Action): Promise<Json> => {
+      calls.push(`${target}.${action.action}`);
+      if (action.action === "send") return { id: 1, text: draft.text };
+      return { id: "1" };
+    },
+  );
+  const result = await submitDraft(handlers, "mac", null, draft, ({ id }) =>
+    calls.push(`open.${id}`),
+  );
+  expect(result).toEqual(blankDraft);
+  expect(calls).toEqual(["mac.create", "open.1", "mac.send"]);
+  expect(handlers.mock.calls[0][1].payload).toEqual({
+    title: "Long title preserved body",
+  });
+  expect(handlers.mock.calls[1][1].payload).toEqual({
+    id: "1",
+    text: draft.text,
+  });
+});
+
+test("a failed second call keeps its new chat and retrying sends only to that chat", async () => {
+  const selected: Selection[] = [];
+  let attempts = 0;
+  const methods: string[] = [];
+  const dispatch = async (_target: string, action: Action): Promise<Json> => {
+    methods.push(action.action);
+    if (action.action === "create") return { id: "1" };
+    if (attempts++ === 0) throw "offline";
+    return { id: 1, text: draft.text };
+  };
+  const open = (chat: Selection) => {
+    selected.push(chat);
+  };
+  const failed = await submitDraft(dispatch, "mac", null, draft, open);
+  expect(failed).toEqual({ ...draft, status: "failed" });
+  expect(selected).toEqual([conversation]);
+  const retry = await submitDraft(dispatch, "mac", selected[0], failed, open);
+  expect(retry).toEqual(blankDraft);
+  expect(methods).toEqual(["create", "send", "send"]);
+});
+
+test("missing acknowledgements preserve text and never trigger a blind second call", async () => {
+  const created = mock((_selection: Selection) => {});
+  const missing = mock(async () => null);
+  const noId = await submitDraft(missing, "mac", null, draft, created);
+  expect(noId.status).toBe("unknownCreate");
+  expect(missing).toHaveBeenCalledTimes(1);
+  expect(created).not.toHaveBeenCalled();
+
+  const lost = mock(async (_target: string, action: Action) => {
+    if (action.action === "create") return { id: "1" };
+    return null;
+  });
+  const noMessage = await submitDraft(lost, "mac", null, draft, created);
+  expect(noMessage).toEqual({ text: draft.text, status: "unknownSend" });
+  expect(created).toHaveBeenCalledWith(conversation);
+  await submitDraft(lost, "mac", conversation, noMessage, created);
+  expect(lost).toHaveBeenCalledTimes(2);
+});
+
+test("unknown outcomes require a review, and invalid, offline or misdirected calls never submit", async () => {
+  const attempted = mock(async () => {
+    throw "outcome_unknown";
+  });
+  const open = mock(() => {});
+  for (const chat of [null, conversation]) {
+    const result = await submitDraft(attempted, "mac", chat, draft, open);
+    expect(result).toEqual({
+      ...draft,
+      status: chat ? "unknownSend" : "unknownCreate",
+    });
+    expect(canSend(result, true)).toBe(false);
+    await submitDraft(attempted, "mac", chat, result, open);
+  }
+  expect(canSend(draft, false)).toBe(false);
+  expect(canSend({ text: "🌳".repeat(4096), status: "idle" }, true)).toBe(true);
+  for (const invalid of [" ", "x".repeat(4097)]) {
+    await submitDraft(
+      attempted,
+      "mac",
+      null,
+      { text: invalid, status: "idle" },
+      open,
+    );
+  }
+  await submitDraft(attempted, "server", conversation, draft, open);
+  expect(attempted).toHaveBeenCalledTimes(2);
+  expect(open).not.toHaveBeenCalled();
+  expect(draftKey(conversation)).not.toBe(
+    draftKey({ nodeId: "other", id: "1" }),
+  );
+  expect(draftKey(conversation)).not.toBe(draftKey(null));
+});
+
+test("the editor provides a working composer and title even when the sidebar is disabled", () => {
+  const state = mergeState({
+    local: "mac",
+    nodes: {
+      mac: {
+        online: true,
+        snapshot: {
+          revision: 1,
+          plugins: {
+            chats: [{ id: "1", title: "<plan>", updatedAt: 123 }],
+          },
+        },
+      },
+    },
+  });
+  const host = {
+    id: "workbench",
+    Component: () => (
+      <>
+        <Slot name="editor.toolbar" />
+        <Slot name="editor.content" />
+      </>
+    ),
+  };
+  const dispatch = mock(
+    async (_target: string, _action: Action): Promise<Json> => null,
+  );
+  const render = (selected: Selection | null) =>
+    renderToStaticMarkup(
+      <NavigationContext value={{ selected, select() {}, openSidebar() {} }}>
+        <PluginHost
+          plugins={[host, editor]}
+          state={state}
+          dispatch={dispatch}
+        />
+      </NavigationContext>,
+    );
+  expect(render(null)).toContain("inf.codes");
+  expect(render(null)).toContain(i18n.t("firstMessage", { ns: "chats" }));
+  expect(render(null)).toContain('data-slot="native-select"');
+  expect(render(conversation)).toContain("&lt;plan&gt;");
+  expect(render(conversation)).toContain(i18n.t("rename", { ns: "chats" }));
+  expect(render(conversation)).not.toContain('data-slot="native-select"');
+  expect(dispatch).not.toHaveBeenCalled();
+});
+
+test("offline and ambiguous sends retain the draft and disable the submission control", () => {
+  const render = (online: boolean, value: Draft) =>
+    renderToStaticMarkup(
+      <Composer
+        online={online}
+        nodes={["mac"]}
+        nodeId="mac"
+        draft={value}
+        onSend={() => {}}
+        update={() => {}}
+      />,
+    );
+  const disabled = /<button(?=[^>]*type="submit")(?=[^>]* disabled="")[^>]*>/;
+  for (const [online, status] of [
+    [false, "idle"],
+    [true, "unknownSend"],
+  ] as const) {
+    const html = render(online, { text: "<draft>", status });
+    expect(html).toContain("&lt;draft&gt;");
+    expect(html).toMatch(disabled);
+  }
+  expect(render(true, draft)).not.toMatch(disabled);
+});
+
+function page(...ids: number[]) {
+  return readPage({
+    messages: ids.map((id) => ({ id, text: String(id), createdAt: 200 + id })),
+    hasMore: ids[0] > 1,
+  });
+}
+
+test("earlier pages join in order, live refresh deduplicates and a reconnect gap creates a fresh cursor", () => {
+  const loaded = joinPages(page(1, 2), page(3, 4));
+  expect(loaded).toEqual(page(1, 2, 3, 4));
+  expect(joinPages(loaded, page(4, 5))).toEqual(page(1, 2, 3, 4, 5));
+  expect(joinPages(loaded, page(9, 10))).toEqual(page(9, 10));
+  expect(() => page(1, 3)).toThrow();
+  expect(() => page(2, 2)).toThrow();
+  expect(() =>
+    page(...Array.from({ length: 21 }, (_, index) => index + 1)),
+  ).toThrow();
+  expect(() => readPage({ messages: [{}], hasMore: true })).toThrow();
+});
+
+test("translations for the chat plugin have matching keys and interpolation names", () => {
+  expect(Object.keys(en).sort()).toEqual(Object.keys(ru).sort());
+  for (const key of Object.keys(ru) as (keyof typeof ru)[]) {
+    expect(en[key].match(/{{\w+}}/g)).toEqual(ru[key].match(/{{\w+}}/g));
+  }
+});

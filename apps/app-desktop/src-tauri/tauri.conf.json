@@ -7,7 +7,18 @@
     "frontendDist": "../../app-frontend/dist"
   },
   "app": {
-    "windows": [{ "title": "inf.codes" }],
+    "windows": [
+      {
+        "title": "inf.codes",
+        "width": 1240,
+        "height": 780,
+        "minWidth": 480,
+        "minHeight": 420,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 16, "y": 15 }
+      }
+    ],
     "security": {
       "csp": "default-src 'self'; connect-src 'self' ipc: http://ipc.localhost",
       "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:1420"

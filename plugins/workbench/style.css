@@ -1,0 +1,231 @@
+:root:not([data-theme]),
+:root[data-theme="dark"],
+[data-theme-preview="dark"] {
+  color-scheme: dark;
+  --frame: #111111;
+  --sidebar: #151515;
+  --background: #191919;
+  --card: #212121;
+  --popover: #222222;
+  --muted: #262626;
+  --accent: #333333;
+  --border: #292929;
+  --sidebar-border: #262626;
+  --input: #ffffff1f;
+  --chart-5: #8f8f8f;
+  --muted-foreground: #bcbcbc;
+  --foreground: #ededed;
+  --ring: #f3f3f3;
+}
+
+:root[data-theme="light"],
+[data-theme-preview="light"] {
+  color-scheme: light;
+  --frame: #f3f3f3;
+  --sidebar: #f8f8f8;
+  --background: #ffffff;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --muted: #f1f1f1;
+  --accent: #e5e5e5;
+  --border: #e8e8e8;
+  --sidebar-border: #e6e6e6;
+  --input: #00000022;
+  --chart-5: #777777;
+  --muted-foreground: #555555;
+  --foreground: #181818;
+  --ring: #111111;
+}
+
+:root[data-theme="oled"],
+[data-theme-preview="oled"] {
+  color-scheme: dark;
+  --frame: #000000;
+  --sidebar: #000000;
+  --background: #000000;
+  --card: #0d0d0d;
+  --popover: #111111;
+  --muted: #1b1b1b;
+  --accent: #242424;
+  --border: #1a1a1a;
+  --sidebar-border: #1a1a1a;
+  --input: #ffffff1f;
+  --chart-5: #858585;
+  --muted-foreground: #b2b2b2;
+  --foreground: #f4f4f4;
+  --ring: #ededed;
+}
+
+/* Rebind shadcn roles on previews too, so they resolve against their own palette. */
+:root[data-theme],
+:root:not([data-theme]),
+[data-theme-preview] {
+  --surface: var(--background);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --primary: var(--foreground);
+  --primary-foreground: var(--background);
+  --secondary: var(--accent);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--foreground);
+  --online: var(--foreground);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-ring: var(--ring);
+  --chart-1: var(--foreground);
+  --chart-2: color-mix(in srgb, var(--foreground) 75%, var(--chart-5));
+  --chart-3: color-mix(in srgb, var(--foreground) 50%, var(--chart-5));
+  --chart-4: color-mix(in srgb, var(--foreground) 25%, var(--chart-5));
+  accent-color: var(--primary);
+}
+
+::selection {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+/* Keep the WKWebView canvas stationary when a nested list reaches its edge. */
+#root {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+}
+.workbench :is(.overflow-auto, .overflow-y-auto, textarea) {
+  overscroll-behavior: contain;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: var(--input) transparent;
+  scrollbar-width: thin;
+}
+.workbench {
+  --rail: 48px;
+  --list: 0px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: clip;
+  background: var(--frame, var(--secondary));
+  font-size: 13px;
+  line-height: 1.5;
+  padding-top: env(safe-area-inset-top);
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+.workbench[data-sidebar="true"] {
+  --list: clamp(264px, 26vw, 350px);
+}
+.workspace-titlebar,
+.workspace-navigation,
+.workspace-rail {
+  display: flex;
+  align-items: center;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.workspace-titlebar {
+  height: 44px;
+  flex: none;
+  padding-right: 8px;
+}
+.workspace-navigation {
+  width: calc(var(--rail) + var(--list) + 1px);
+  min-width: max-content;
+  height: 100%;
+  padding: 0 10px;
+}
+[data-mac-window] .workspace-navigation {
+  padding-left: 90px;
+}
+.workbench[data-sidebar="true"] .workspace-navigation {
+  border-right: 1px solid var(--border);
+}
+.workspace-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0 8px 8px 0;
+}
+.workspace-rail {
+  flex: none;
+  width: var(--rail);
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+}
+.workspace-panels {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--sidebar-border);
+  border-radius: 9px;
+  background: var(--surface, var(--background));
+}
+.workspace-sidebar:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: var(--list);
+  flex: none;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+}
+@media (max-width: 767px) {
+  .workspace-sidebar:not([hidden]) {
+    display: none;
+  }
+  .workspace-navigation {
+    width: auto;
+    padding: 0 2px;
+  }
+  .workspace-titlebar {
+    height: 48px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--border);
+  }
+  .workspace-body {
+    flex-direction: column-reverse;
+    padding: 0;
+  }
+  .workspace-panels {
+    border: 0;
+    border-radius: 0;
+  }
+  .workspace-rail {
+    flex-direction: row;
+    width: auto;
+    justify-content: space-around;
+    border-top: 1px solid var(--border);
+    padding: 3px 4px calc(3px + env(safe-area-inset-bottom));
+  }
+  .workbench input,
+  .workbench textarea,
+  [role="dialog"] input,
+  [role="dialog"] textarea {
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s;
+    transition-duration: 0s;
+  }
+}

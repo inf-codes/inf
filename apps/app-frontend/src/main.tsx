@@ -1,5 +1,9 @@
 import "@inf.codes/ui/globals.css";
+import "@inf.codes/plugins/style.css";
+import type { ResourceLanguage } from "@inf.codes/i18n";
 import type { Plugin } from "@inf.codes/plugin-sdk";
+import { official, registerBuiltins } from "@inf.codes/plugins";
+import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
@@ -8,8 +12,20 @@ import { connect, dispatch } from "./native";
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
 
-const plugins = Object.values(
-  import.meta.glob<Plugin>("./plugins/*/index.tsx", {
+if (
+  isTauri() &&
+  navigator.platform.startsWith("Mac") &&
+  navigator.maxTouchPoints === 0
+) {
+  document.documentElement.dataset.macWindow = "";
+}
+
+const plugins = registerBuiltins(
+  import.meta.glob<Plugin>("../../../plugins/*/index.tsx", {
+    eager: true,
+    import: "default",
+  }),
+  import.meta.glob<ResourceLanguage>("../../../plugins/*/locales/*.json", {
     eager: true,
     import: "default",
   }),
@@ -19,7 +35,12 @@ const app = createRoot(root);
 void connect((view) => {
   app.render(
     <StrictMode>
-      <App plugins={plugins} view={view} dispatch={dispatch} />
+      <App
+        plugins={plugins}
+        official={official}
+        view={view}
+        dispatch={dispatch}
+      />
     </StrictMode>,
   );
 }).catch((error) =>

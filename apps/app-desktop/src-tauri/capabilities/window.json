@@ -1,0 +1,9 @@
+{
+  "identifier": "window-frame",
+  "description": "Drag the desktop title bar and toggle maximization by double-clicking it.",
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

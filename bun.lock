@@ -18,7 +18,9 @@
     "apps/app-frontend": {
       "name": "app-frontend",
       "dependencies": {
+        "@inf.codes/i18n": "workspace:*",
         "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/plugins": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@tauri-apps/api": "2.13.0",
         "react": "catalog:",
@@ -107,6 +109,22 @@
         "react": "catalog:",
       },
     },
+    "packages/i18n": {
+      "name": "@inf.codes/i18n",
+      "dependencies": {
+        "i18next": "27.2.17",
+        "react-i18next": "18.0.5",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
+      "peerDependencies": {
+        "react": "catalog:",
+      },
+    },
     "packages/relay/pairing": {
       "name": "@inf.codes/pairing",
       "devDependencies": {
@@ -139,6 +157,33 @@
       "peerDependencies": {
         "react": "catalog:",
         "react-dom": "catalog:",
+      },
+    },
+    "plugin-marketplace": {
+      "name": "@inf.codes/marketplace",
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "plugins": {
+      "name": "@inf.codes/plugins",
+      "dependencies": {
+        "@inf.codes/i18n": "workspace:*",
+        "@inf.codes/marketplace": "workspace:*",
+        "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
+        "lucide-react": "1.96.0",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "typescript": "catalog:",
       },
     },
   },
@@ -320,9 +365,15 @@
 
     "@inf.codes/example-chat-count": ["@inf.codes/example-chat-count@workspace:examples/chat-count"],
 
+    "@inf.codes/i18n": ["@inf.codes/i18n@workspace:packages/i18n"],
+
+    "@inf.codes/marketplace": ["@inf.codes/marketplace@workspace:plugin-marketplace"],
+
     "@inf.codes/pairing": ["@inf.codes/pairing@workspace:packages/relay/pairing"],
 
     "@inf.codes/plugin-sdk": ["@inf.codes/plugin-sdk@workspace:packages/app/plugin-sdk"],
+
+    "@inf.codes/plugins": ["@inf.codes/plugins@workspace:plugins"],
 
     "@inf.codes/tsconfig": ["@inf.codes/tsconfig@workspace:packages/tsconfig"],
 
@@ -806,7 +857,11 @@
 
     "hastscript": ["hastscript@9.0.3", "", { "dependencies": { "@types/hast": "^3.0.0", "comma-separated-tokens": "^2.0.0", "hast-util-parse-selector": "^4.0.0", "property-information": "^7.0.0", "space-separated-tokens": "^2.0.0" } }, "sha512-1ALZXSmCGmW3h8AMz4R4+QKSKFi7sNgXLVwmwB8FYVtl1CwQ3WDkSAEY/d5tp1g/vbQgq2s1WlHgfO3jbw1TsA=="],
 
+    "html-parse-stringify": ["html-parse-stringify@4.0.1", "", {}, "sha512-0zHsZJrK7S3K2aucXWL6ycoYJ/iNtIcFHC/nYQgFklPtrv5LpJctIiSCroWZWeuoXvuyFdzp6KzjJQ+OT5MfFw=="],
+
     "human-signals": ["human-signals@8.0.1", "", {}, "sha512-eKCa6bwnJhvxj14kZk5NCPc6Hb6BdsU9DZcOnmQKSnO1VKrfV0zCvtttPZUsBvjmNDn8rpcJfpwSYnHBjc95MQ=="],
+
+    "i18next": ["i18next@27.2.17", "", { "peerDependencies": { "typescript": "^5 || ^6 || ^7" }, "optionalPeers": ["typescript"] }, "sha512-VZAEDI25uGsPVmOAeYk8a29XSGmTrJEP83ajqUNXWO301xSAV7/tWMcobE3nkPnI74dZtyo+f7qBLxHCQJYF1w=="],
 
     "ignore": ["ignore@5.3.2", "", {}, "sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g=="],
 
@@ -1087,6 +1142,8 @@
     "react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
+
+    "react-i18next": ["react-i18next@18.0.5", "", { "dependencies": { "html-parse-stringify": "^4.0.1" }, "peerDependencies": { "@types/react": "*", "i18next": ">= 27.0.1", "react": ">= 18.0.0", "typescript": "^5 || ^6 || ^7" }, "optionalPeers": ["@types/react", "typescript"] }, "sha512-XS4NF9IjE5BbQuRrK5kmcr+p3INDvUhOJZTYnrDx6R36onK61f142x9e3b/OmnAaD8c99n61fKe7guovi8Tjmg=="],
 
     "react-remove-scroll": ["react-remove-scroll@2.7.2", "", { "dependencies": { "react-remove-scroll-bar": "^2.3.7", "react-style-singleton": "^2.2.3", "tslib": "^2.1.0", "use-callback-ref": "^1.3.3", "use-sidecar": "^1.1.3" }, "peerDependencies": { "@types/react": "*", "react": "^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0 || ^19.0.0-rc" }, "optionalPeers": ["@types/react"] }, "sha512-Iqb9NjCCTt6Hf+vOdNIZGdTiH1QSqr27H/Ek9sv/a97gfueI/5h1s3yRi1nngzMUaOOToin5dI1dXKdXiF+u0Q=="],
 

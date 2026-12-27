@@ -6,6 +6,8 @@
     "packages": [
       "apps/*",
       "examples/*",
+      "plugins",
+      "plugin-marketplace",
       "packages/*",
       "packages/app/*",
       "packages/relay/*"

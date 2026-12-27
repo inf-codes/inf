@@ -1,0 +1,17 @@
+{
+  "title": "Settings",
+  "general": "General",
+  "close": "Close",
+  "failed": "This plugin page could not be opened.",
+  "hint": "Your choices are saved on this device.",
+  "language": "Interface language",
+  "appearance": "Appearance",
+  "dark": "Dark",
+  "light": "Light",
+  "oled": "OLED",
+  "section": "Settings section",
+  "system": "Auto",
+  "ru": "Русский",
+  "en": "English",
+  "pluginPages": "Extensions"
+}

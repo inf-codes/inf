@@ -1,0 +1,16 @@
+{
+  "name": "@inf.codes/marketplace",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./marketplace.json": "./marketplace.json"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

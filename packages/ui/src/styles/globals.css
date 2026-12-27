@@ -4,6 +4,8 @@
 @import "@fontsource-variable/geist";
 
 @source "../";
+@source "../../../../plugins";
+@source "../../../../apps/app-frontend/src";
 
 @custom-variant dark (&:is(.dark *));
 

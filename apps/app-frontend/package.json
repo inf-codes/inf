@@ -8,7 +8,9 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@inf.codes/i18n": "workspace:*",
     "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/plugins": "workspace:*",
     "@inf.codes/ui": "workspace:*",
     "@tauri-apps/api": "2.13.0",
     "react": "catalog:",
