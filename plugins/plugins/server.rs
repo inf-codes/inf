@@ -195,6 +195,9 @@ impl Plugins {
     pub fn register(&self, host: &mut Host) -> Result<()> {
         let mut catalog: Catalog = self.store.get("plugins")?;
         // Built-in identities and required status always come from this binary.
+        catalog
+            .0
+            .retain(|id, entry| entry.digest.is_some() || OFFICIAL.contains_key(id));
         for (id, mut entry) in Catalog::default().0 {
             if !entry.required
                 && let Some(previous) = catalog.0.get(&id)
@@ -330,9 +333,6 @@ impl Plugins {
         if entry.status != Status::Enabled || !entry.manifest.methods.contains(&action.action) {
             return Err(ActionError::Unavailable);
         }
-        if action.plugin == "prompts" {
-            return crate::prompts::invoke(&self.store, host, action);
-        }
         let digest = entry.digest.as_deref().ok_or(ActionError::Unavailable)?;
         let text = self
             .store
@@ -458,5 +458,37 @@ impl Plugins {
             })
             .map_err(|_| anyhow!("Cannot persist plugin state"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrading_reconciles_retired_builtins_without_losing_external_plugins_or_preferences() {
+        let store = Arc::new(Store::memory().unwrap());
+        let mut host = Host::default();
+        store
+            .update(&host, "plugins", |catalog: &mut Catalog| {
+                let mut retired = catalog.0["chats"].clone();
+                retired.manifest.id = "retired".into();
+                catalog.0.insert("retired".into(), retired);
+                let mut external = catalog.0["chat-list"].clone();
+                external.manifest.id = "external".into();
+                external.digest = Some("a".repeat(64));
+                catalog.0.insert("external".into(), external);
+                catalog.0.get_mut("chat-list").unwrap().status = Status::Disabled;
+                Ok(Value::Null)
+            })
+            .unwrap();
+        Plugins::new(store.clone(), "desktop")
+            .register(&mut host)
+            .unwrap();
+        let catalog: Catalog = store.get("plugins").unwrap();
+        assert!(!catalog.0.contains_key("retired"));
+        assert!(catalog.0.contains_key("external"));
+        assert_eq!(catalog.0["chat-list"].status, Status::Disabled);
+        assert!(host.snapshot().plugins["plugins"].get("retired").is_none());
     }
 }

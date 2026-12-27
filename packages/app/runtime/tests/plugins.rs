@@ -106,7 +106,6 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
         "devices",
         "settings",
         "workbench",
-        "prompts",
     ] {
         for method in ["disable", "uninstall"] {
             assert_eq!(

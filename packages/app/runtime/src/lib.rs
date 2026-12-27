@@ -5,8 +5,6 @@ mod engine;
 mod node;
 #[path = "../../../../plugins/plugins/server.rs"]
 mod plugins;
-#[path = "../../../../plugins/prompts/server.rs"]
-mod prompts;
 mod rpc;
 mod storage;
 
@@ -40,7 +38,6 @@ impl Server {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
         chats::install(&mut host, store.clone())?;
-        prompts::restore(&host, &store)?;
         let plugins = Plugins::new(store, &config.id);
         plugins.register(&mut host)?;
         install(&mut host)?;

@@ -16,7 +16,6 @@ import {
   LockKeyhole,
   MessagesSquare,
   MonitorSmartphone,
-  NotebookText,
   Puzzle,
 } from "lucide-react";
 import { useId, useState } from "react";
@@ -27,7 +26,6 @@ type Result = ReturnType<typeof search>[number];
 const icons = new Map([
   ["chat-list", MessagesSquare],
   ["devices", MonitorSmartphone],
-  ["prompts", NotebookText],
 ]);
 
 export interface Controls {

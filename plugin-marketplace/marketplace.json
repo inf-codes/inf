@@ -46,28 +46,6 @@
       }
     },
     {
-      "id": "prompts",
-      "source": "builtin:prompts",
-      "version": "1.0.0",
-      "api": 1,
-      "required": true,
-      "slot": "activityBar",
-      "methods": ["list", "create", "update", "archive"],
-      "calls": [],
-      "title": "Библиотека промптов",
-      "description": "Храните шаблоны на выбранной машине и вставляйте их в черновик чата без отправки.",
-      "category": "Продуктивность",
-      "tags": ["шаблоны", "подсказки", "черновики"],
-      "locales": {
-        "en": {
-          "title": "Prompt library",
-          "description": "Save reusable prompts on a machine and insert them into chat drafts without sending.",
-          "category": "Productivity",
-          "tags": ["templates", "snippets", "drafts"]
-        }
-      }
-    },
-    {
       "id": "plugins",
       "source": "builtin:plugins",
       "version": "1.0.0",
