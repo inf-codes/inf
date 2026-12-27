@@ -68,15 +68,25 @@ impl Runtime {
     }
 
     fn retry(self: &Arc<Self>, host: &Host, req: Retry) -> Outcome {
-        let (state, text) = self
+        let (state, text, attachments) = self
             .store
             .with_connection(|db| {
                 db.query_row(
-                    "SELECT t.state, m.text FROM provider_turns t
+                    "SELECT t.state, m.text, m.id FROM provider_turns t
                  JOIN chat_messages m ON m.chat_id=t.chat_id AND m.id=t.prompt_id
                  WHERE t.chat_id=?1 AND t.turn_id=?2 AND t.active=0",
                     params![req.id, req.turn_id],
-                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                    |row| {
+                        let attachments = chats::attachments::list(db, &req.id, row.get(2)?)?
+                            .into_iter()
+                            .map(|file| file.id)
+                            .collect();
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, String>(1)?,
+                            attachments,
+                        ))
+                    },
                 )
                 .optional()
             })
@@ -89,6 +99,7 @@ impl Runtime {
                 id: req.id,
                 retry_of: Some(req.turn_id),
                 text,
+                attachments,
                 request_id: req.request_id,
                 provider: turn.provider,
                 model: turn.model,

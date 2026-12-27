@@ -2,6 +2,7 @@
 
 mod acp;
 mod activity;
+mod attachment;
 mod bridge;
 mod catalog;
 mod claude;
@@ -10,6 +11,7 @@ mod process;
 mod sidecar;
 pub mod voice;
 
+pub use attachment::{Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, validate_attachments};
 pub use catalog::{Config, Engine, ProviderConfig};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -54,6 +56,7 @@ pub struct Model {
 pub struct Turn {
     pub provider: String,
     pub prompt: String,
+    pub attachments: Vec<Attachment>,
     pub session_id: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,

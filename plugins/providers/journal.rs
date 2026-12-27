@@ -4,7 +4,7 @@ use crate::{
     storage::Store,
 };
 use anyhow::Result;
-use inf_codes_sync::{ActionError, Host, Outcome};
+use inf_codes_sync::{ActionError, Host};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -179,24 +179,29 @@ pub(super) fn replay(store: &Store, request: &Request) -> Result<Option<Value>, 
          WHERE t.request_id=?1",
                 [&request.request_id],
                 |row| {
+                    let chat = row.get::<_, String>(0)?;
+                    let id = row.get::<_, i64>(2)?;
+                    let files = chats::attachments::list(db, &chat, id)?;
                     Ok((
-                        row.get::<_, String>(0)?,
+                        chat,
                         row.get::<_, String>(1)?,
-                        row.get::<_, i64>(2)?,
+                        id,
                         row.get::<_, String>(3)?,
                         row.get::<_, i64>(4)?,
+                        files,
                     ))
                 },
             )
             .optional()
         })
         .map_err(|_| ActionError::Failed)?;
-    let Some((chat, state, id, text, created_at)) = receipt else {
+    let Some((chat, state, id, text, created_at, files)) = receipt else {
         return Ok(None);
     };
     let turn: Turn = serde_json::from_str(&state).map_err(|_| ActionError::Failed)?;
     if chat != request.id
         || text != request.text
+        || !files.iter().map(|file| &file.id).eq(&request.attachments)
         || turn.provider != request.provider
         || turn.model != request.model
         || turn.effort != request.effort
@@ -208,9 +213,12 @@ pub(super) fn replay(store: &Store, request: &Request) -> Result<Option<Value>, 
     {
         return Err(ActionError::InvalidPayload);
     }
-    Ok(Some(
-        json!({"id":id,"text":text,"role":"user","createdAt":created_at,"turnId":turn.id}),
-    ))
+    let mut receipt =
+        json!({"id":id,"text":text,"role":"user","createdAt":created_at,"turnId":turn.id});
+    if !files.is_empty() {
+        receipt["attachments"] = json!(files);
+    }
+    Ok(Some(receipt))
 }
 
 pub(super) fn session(
@@ -250,14 +258,23 @@ pub(super) fn save_session(store: &Store, turn: &str, session: &str) -> Result<(
         })
 }
 
-pub(super) fn begin(store: &Store, host: &Host, request: &Request, turn: &Turn) -> Outcome {
+pub(super) fn begin(
+    store: &Store,
+    host: &Host,
+    request: &Request,
+    turn: &Turn,
+) -> Result<(Value, Vec<inf_codes_providers::Attachment>), ActionError> {
     let state = serde_json::to_string(turn).map_err(|_| ActionError::Failed)?;
     chats::append(
         store,
         host,
         &request.id,
         request.text.clone(),
-        Author::Prompt(&turn.id),
+        Author::Prompt {
+            turn: &turn.id,
+            attachments: &request.attachments,
+            retry_of: request.retry_of.as_deref(),
+        },
         |tx, prompt| {
             tx.execute(
                 "INSERT INTO provider_turns(request_id,turn_id,chat_id,provider,prompt_id,state,active)
@@ -335,12 +352,59 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_attachment_turn_replays_a_private_receipt_without_the_original_upload() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (mut payload, mut request) = request(&host);
+        let file = "ac26279e-6cc3-4ad0-8565-b9505abc206b";
+        host.dispatch(Action {
+            plugin: "chats".into(),
+            action: "upload".into(),
+            payload: json!({"id":request.id,"uploadId":file,"name":"private.txt",
+                "mimeType":"text/plain","offset":0,"size":2,"data":"aGk="}),
+        })
+        .unwrap();
+        request.attachments.push(file.into());
+        payload["attachments"] = json!(request.attachments);
+        let turn = request.new_turn().unwrap();
+        let (receipt, files) = begin(&store, &host, &request, &turn).unwrap();
+        assert_eq!(files[0].data, b"hi");
+        drop(host);
+
+        let restarted = open(&store);
+        let before = restarted.snapshot();
+        let snapshot = serde_json::to_string(&before).unwrap();
+        assert!(!snapshot.contains(file) && !snapshot.contains("private.txt"));
+        let replayed = restarted
+            .dispatch(Action {
+                plugin: "providers".into(),
+                action: "send".into(),
+                payload,
+            })
+            .unwrap();
+        assert_eq!(replayed, receipt);
+        assert_eq!(restarted.snapshot(), before);
+        assert_eq!(receipt["attachments"][0]["id"], file);
+        let bytes = restarted
+            .dispatch(Action {
+                plugin: "chats".into(),
+                action: "attachment".into(),
+                payload: json!({
+                    "id":request.id, "messageId":receipt["id"],
+                    "attachmentId":file, "offset":0
+                }),
+            })
+            .unwrap();
+        assert_eq!(bytes, json!({"data":"aGk="}));
+    }
+
+    #[test]
     fn reopening_interrupts_unfinished_turns_without_replaying_or_exposing_the_native_session() {
         let store = Arc::new(Store::memory().unwrap());
         let host = open(&store);
         let (payload, request) = request(&host);
         let mut turn = request.new_turn().unwrap();
-        let receipt = begin(&store, &host, &request, &turn).unwrap();
+        let (receipt, _) = begin(&store, &host, &request, &turn).unwrap();
         turn.history.thinking("preserved");
         turn.history
             .record(json!({"type":"tool","tool":{"id":"a","name":"read","status":"pending"}}));
@@ -545,7 +609,7 @@ mod tests {
             let (_, request) = request(&host);
             let mut turn = request.new_turn().unwrap();
             let receipt = if operation == "UPDATE" {
-                Some(begin(&store, &host, &request, &turn).unwrap())
+                Some(begin(&store, &host, &request, &turn).unwrap().0)
             } else {
                 None
             };
@@ -560,7 +624,7 @@ mod tests {
                 .unwrap();
             if operation == "INSERT" {
                 assert_eq!(
-                    begin(&store, &host, &request, &turn),
+                    begin(&store, &host, &request, &turn).map(|result| result.0),
                     Err(ActionError::Failed)
                 );
             } else {

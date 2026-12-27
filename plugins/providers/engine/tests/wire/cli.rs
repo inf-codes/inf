@@ -44,7 +44,7 @@ pub fn codex(mode: &str) {
     assert_eq!(params["model"], "test");
     assert_eq!(params["effort"], "high");
     assert_eq!(params["serviceTier"], "fast");
-    assert_eq!(params["input"][0]["text"], "--version\nпример");
+    super::assert_input("codex", mode, &params["input"]);
     reply(&turn, json!({"turn":{"id":"current"}}));
     if mode == "disconnect" {
         return;
@@ -168,7 +168,7 @@ pub fn claude(mode: &str) {
     );
     let user = read();
     assert_eq!(user["type"], "user");
-    assert_eq!(user["message"]["content"], "--version\nпример");
+    super::assert_input("claude-code", mode, &user["message"]["content"]);
     write(json!({"type":"system","subtype":"init","session_id":"saved"}));
     if mode == "auth" {
         write(

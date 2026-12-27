@@ -432,7 +432,8 @@ impl Engine {
     pub fn start(&self, turn: Turn) -> Result<Run> {
         let launch = self.launch(&turn.provider)?;
         ensure!(
-            !turn.prompt.trim().is_empty() && turn.prompt.len() <= 1024 * 1024,
+            (!turn.prompt.trim().is_empty() || !turn.attachments.is_empty())
+                && turn.prompt.len() <= 1024 * 1024,
             "invalid prompt"
         );
         for (value, max) in [

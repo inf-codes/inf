@@ -57,14 +57,14 @@ impl Active {
         Ok(())
     }
 
-    async fn submit(&mut self, client: &mut Client, prompt: &str, steer: bool) -> Result<u64> {
+    async fn submit(&mut self, client: &mut Client, input: Value, steer: bool) -> Result<u64> {
         let id = if steer {
             request_id()
         } else {
             self.input_id.clone()
         };
         let mut params = json!({"threadId":self.thread,"providerThreadId":self.native,
-            "input":[{"type":"text","text":prompt,"mentions":[]}],
+            "input":input,
             "options":self.options,"clientRequestId":id});
         if steer {
             params["expectedTurnId"] = json!(self.provider_turn.as_ref().unwrap_or(&self.input_id));
@@ -109,7 +109,13 @@ impl Active {
         state.interrupt(client);
         // Notifications and requests may arrive before the turn/start reply.
         // Consume them in the main loop, not in the setup RPC helper.
-        state.start = state.submit(client, &turn.prompt, false).await?;
+        state.start = state
+            .submit(
+                client,
+                turn.input(crate::attachment::Format::Bridge)?,
+                false,
+            )
+            .await?;
         Ok(state)
     }
 
@@ -269,6 +275,9 @@ impl Active {
     ) -> Result<bool> {
         let Some(method) = text(message, "method") else {
             if message["id"] == self.start && message.get("error").is_some() {
+                if message["error"]["message"] == "image_input_unsupported" {
+                    bail!("image_input_unsupported");
+                }
                 bail!("provider turn failed");
             }
             return Ok(false);
@@ -316,7 +325,10 @@ pub(crate) async fn run(client: &mut Client, entry: &ProviderConfig, turn: &Turn
             message=client.read()=>{
                 if state.message(client,&message?,&steer).await?{return Ok(());}
             },
-            Some(prompt)=requests.recv()=>{state.submit(client,&prompt,true).await?;},
+            Some(prompt)=requests.recv()=>{
+                let input=Value::Array(vec![crate::attachment::Format::Bridge.text(&prompt)]);
+                state.submit(client,input,true).await?;
+            },
         }
     }
 }

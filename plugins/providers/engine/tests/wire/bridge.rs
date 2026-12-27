@@ -76,7 +76,7 @@ pub(super) fn mock(mode: &str) {
     let params = &start["params"];
     assert_eq!(&params["options"], options);
     assert_eq!(params["providerThreadId"], "saved");
-    assert_eq!(params["input"][0]["text"], "--version\nпример");
+    super::assert_input("bridge", mode, &params["input"]);
     let id = params["clientRequestId"].as_str().unwrap();
     assert!(
         id.starts_with("creq_")
@@ -86,6 +86,12 @@ pub(super) fn mock(mode: &str) {
                 .all(|c| "23456789abcdefghijkmnpqrstuvwxyz".contains(c))
     );
     match mode {
+        "unsupported-image" => {
+            write(
+                json!({"jsonrpc":"2.0","id":start["id"],"error":{"code":-32000,"message":"image_input_unsupported"}}),
+            );
+            return;
+        }
         "disconnect" => return,
         "bad-stream" => {
             println!("untrusted raw provider diagnostic");

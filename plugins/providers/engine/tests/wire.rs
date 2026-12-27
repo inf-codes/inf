@@ -3,7 +3,8 @@
 mod bridge;
 #[path = "wire/cli.rs"]
 mod cli;
-use inf_codes_providers::{Config, Engine, Event, Kind, ProviderConfig, Turn};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use inf_codes_providers::{Attachment, Config, Engine, Event, Kind, ProviderConfig, Turn};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -36,11 +37,66 @@ fn rpc(method: &str, result: Value) {
     reply(&receive(method), result)
 }
 
+const PNG: &str =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+
+fn attachments(mode: &str) -> Vec<Attachment> {
+    if !matches!(mode, "attachments" | "image-only" | "unsupported-image") {
+        return vec![];
+    }
+    let mut files = vec![Attachment {
+        name: "shot.png".into(),
+        mime_type: "image/png".into(),
+        data: STANDARD.decode(PNG).unwrap(),
+    }];
+    if mode == "attachments" {
+        files.push(Attachment {
+            name: "пример.txt".into(),
+            mime_type: "text/plain".into(),
+            data: "test\nтекст".as_bytes().to_vec(),
+        });
+    }
+    files
+}
+
+fn assert_input(id: &str, mode: &str, input: &Value) {
+    if id == "claude-code" && !matches!(mode, "attachments" | "image-only") {
+        assert_eq!(input, "--version\nпример");
+        return;
+    }
+    let mut parts = input.as_array().unwrap().iter();
+    if mode != "image-only" {
+        assert_eq!(parts.next().unwrap()["text"], "--version\nпример");
+    }
+    if matches!(mode, "attachments" | "image-only" | "unsupported-image") {
+        let expected = match id {
+            "claude-code" => {
+                json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":PNG}})
+            }
+            "acp" => json!({"type":"image","mimeType":"image/png","data":PNG}),
+            _ => json!({"type":"image","url":format!("data:image/png;base64,{PNG}")}),
+        };
+        assert_eq!(parts.next().unwrap(), &expected);
+    }
+    if mode == "attachments" {
+        let file = parts.next().unwrap();
+        assert_eq!(file["type"], "text");
+        assert_eq!(
+            file["text"],
+            "[Attached text file: пример.txt]\ntest\nтекст"
+        );
+    }
+    assert!(parts.next().is_none());
+}
+
 fn fake_acp(mode: &str) {
     rpc(
         "initialize",
-        json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"options":{}}}}),
+        json!({"protocolVersion":1,"agentCapabilities":{"loadSession":true,"sessionCapabilities":{"options":{}},"promptCapabilities":{"image":mode!="unsupported-image"}}}),
     );
+    if mode == "unsupported-image" {
+        return;
+    }
     let options = json!([
         {"category":"model","id":"models","currentValue":"initial","options":[{"group":"local","options":[{"value":"initial","name":"First"},{"value":"test","name":"Test"}]}]},
         {"category":"thought_level","id":"reasoning","currentValue":"low","options":[{"value":"high"}]},
@@ -78,7 +134,7 @@ fn fake_acp(mode: &str) {
         reply(&change, json!({}));
     }
     let prompt = receive("session/prompt");
-    assert_eq!(prompt["params"]["prompt"][0]["text"], "--version\nпример");
+    assert_input("acp", mode, &prompt["params"]["prompt"]);
     if mode == "auth" {
         write(json!({"id":prompt["id"],"error":{"code":-32000,"message":"private details"}}));
         return;
@@ -199,7 +255,12 @@ async fn check(id: &str, kind: Kind, mode: &str) {
     let mut run = engine
         .start(Turn {
             provider: id.into(),
-            prompt: "--version\nпример".into(),
+            prompt: if mode == "image-only" {
+                String::new()
+            } else {
+                "--version\nпример".into()
+            },
+            attachments: attachments(mode),
             session_id: (mode == "resume").then(|| "saved".into()),
             model: Some("test".into()),
             effort: Some("high".into()),
@@ -243,6 +304,15 @@ async fn check(id: &str, kind: Kind, mode: &str) {
         events.push(event);
     }
     match mode {
+        "unsupported-image" => {
+            assert_eq!(
+                events.last(),
+                Some(&Event::Failed {
+                    message: "image_input_unsupported".into()
+                })
+            );
+            assert!(transcript.is_empty());
+        }
         "cancel" | "cancel-approval" => {
             assert_eq!(events.last(), Some(&Event::Cancelled));
             let mut buf = [0; 32];
@@ -355,6 +425,9 @@ fn main() {
                 "models",
                 "start",
                 "resume",
+                "attachments",
+                "image-only",
+                "unsupported-image",
                 "subagents",
                 "deny",
                 "cancel",
@@ -364,6 +437,9 @@ fn main() {
                 "disconnect",
                 "bad-stream",
             ] {
+                if mode == "unsupported-image" && !matches!(id, "acp" | "bridge") {
+                    continue;
+                }
                 println!("wire test {id} {mode}");
                 tokio::time::timeout(Duration::from_secs(8), check(id, kind, mode))
                     .await

@@ -53,7 +53,10 @@ struct QueryKey {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
     id: String,
+    #[serde(default)]
     text: String,
+    #[serde(default)]
+    attachments: Vec<String>,
     request_id: String,
     provider: String,
     model: Option<String>,
@@ -171,7 +174,8 @@ fn random_id() -> Result<String, ActionError> {
 
 impl Request {
     fn new_turn(&self) -> Result<Turn, ActionError> {
-        if self.text.trim().is_empty()
+        if (self.text.trim().is_empty() && self.attachments.is_empty())
+            || !chats::attachments::valid_ids(&self.attachments)
             || self.text.chars().count() > chats::TEXT_LIMIT
             || !valid(&self.request_id, 128)
             || !valid(&self.id, 128)
@@ -502,7 +506,7 @@ impl Runtime {
         }
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
-        let receipt = journal::begin(&self.store, host, &request, &turn)?;
+        let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
         let chat = request.id;
         state.turns.insert(chat.clone(), turn);
         if state.publish(host).is_err() {
@@ -527,6 +531,7 @@ impl Runtime {
             session_options: request.session_options,
             thread_id: Some(chat.clone()),
             session_id,
+            attachments,
         });
         match run {
             Ok(run) => {

@@ -27,11 +27,11 @@ function load(id: string) {
     case "codex":
       return import("./dist/codex-host.js");
     case "claude-code":
-      return import("./dist/claude-code-host.js");
+      return import("./dist/claude-code-inline-host.js");
     case "pi":
-      return import("./dist/pi-host.js");
+      return import("./dist/pi-inline-host.js");
     case "acp":
-      return import("./dist/acp-host.js");
+      return import("./dist/acp-inline-host.js");
     default:
       throw Error("Unsupported provider");
   }

@@ -1,5 +1,6 @@
 use crate::storage::Store;
 use anyhow::{Result, anyhow};
+use inf_codes_providers::Attachment;
 use inf_codes_sync::{ActionError, Host, Outcome};
 use rusqlite::{Transaction, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -8,6 +9,9 @@ use std::{
     sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
+
+#[path = "attachments.rs"]
+pub(crate) mod attachments;
 
 const MAX_PAGE_BYTES: usize = 500 * 1024;
 pub(crate) const TEXT_LIMIT: usize = 4096;
@@ -38,11 +42,17 @@ struct Message {
     role: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    attachments: Vec<attachments::Metadata>,
 }
 
 pub(crate) enum Author<'a> {
-    User,
-    Prompt(&'a str),
+    User(&'a [String]),
+    Prompt {
+        turn: &'a str,
+        attachments: &'a [String],
+        retry_of: Option<&'a str>,
+    },
     Assistant(&'a str),
 }
 
@@ -71,7 +81,10 @@ struct Rename {
 #[serde(deny_unknown_fields)]
 struct SendMessage {
     id: String,
+    #[serde(default)]
     text: String,
+    #[serde(default)]
+    attachments: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -112,12 +125,20 @@ fn touch<'a>(chats: &'a mut [Chat], id: &str) -> Result<&'a mut Chat, ActionErro
 }
 
 fn send(store: &Store, host: &Host, input: SendMessage) -> Outcome {
-    append(store, host, &input.id, input.text, Author::User, |tx, _| {
-        if crate::providers::busy(tx, &input.id)? {
-            return Err(ActionError::Busy);
-        }
-        Ok(())
-    })
+    let (receipt, _) = append(
+        store,
+        host,
+        &input.id,
+        input.text,
+        Author::User(&input.attachments),
+        |tx, _| {
+            if crate::providers::busy(tx, &input.id)? {
+                return Err(ActionError::Busy);
+            }
+            Ok(())
+        },
+    )?;
+    Ok(receipt)
 }
 
 pub(crate) fn project_id(store: &Store, id: &str) -> Result<Option<String>, ActionError> {
@@ -165,6 +186,7 @@ pub(crate) fn delete(
                 return Err(ActionError::Busy);
             }
             cleanup(tx)?;
+            attachments::purge(tx, id)?;
             tx.execute("DELETE FROM chat_messages WHERE chat_id=?1", [id])
                 .map_err(|_| ActionError::Failed)?;
             chats.remove(index);
@@ -206,6 +228,7 @@ pub(crate) fn fork(
             params![id, source],
         )
         .map_err(|_| ActionError::Failed)?;
+        attachments::fork(tx, source, id)?;
         let receipt = json!(chat);
         stage(tx, &receipt)?;
         chats.insert(0, chat);
@@ -230,20 +253,25 @@ pub(crate) fn append(
     text: String,
     author: Author<'_>,
     stage: impl FnOnce(&Transaction<'_>, i64) -> Result<(), ActionError>,
-) -> Outcome {
-    let (role, turn_id) = match author {
-        Author::User => ("user", None),
-        Author::Prompt(turn) => ("user", Some(turn.to_owned())),
-        Author::Assistant(turn) => ("assistant", Some(turn.to_owned())),
+) -> Result<(Value, Vec<Attachment>), ActionError> {
+    let (role, turn_id, ids, retry_of) = match author {
+        Author::User(ids) => ("user", None, ids, None),
+        Author::Prompt {
+            turn,
+            attachments,
+            retry_of,
+        } => ("user", Some(turn.to_owned()), attachments, retry_of),
+        Author::Assistant(turn) => ("assistant", Some(turn.to_owned()), &[][..], None),
     };
-    if text.trim().is_empty()
+    if (text.trim().is_empty() && ids.is_empty())
         || (role == "user" && text.chars().count() > TEXT_LIMIT)
         || text.len() > ASSISTANT_LIMIT
         || encoded_len(&text) > ASSISTANT_LIMIT
     {
         return Err(ActionError::InvalidPayload);
     }
-    store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+    let mut files = Vec::new();
+    let receipt = store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
         let chat = touch(chats, id)?;
         if chat.archived {
             return Err(ActionError::Forbidden);
@@ -252,12 +280,13 @@ pub(crate) fn append(
             .message_count
             .checked_add(1)
             .ok_or(ActionError::Failed)?;
-        let message = Message {
+        let mut message = Message {
             id: chat.message_count,
             text,
             created_at: chat.updated_at,
             role: role.to_owned(),
             turn_id,
+            attachments: Vec::new(),
         };
         tx.execute(
             "INSERT INTO chat_messages(chat_id, id, text, created_at, role, turn_id)
@@ -272,9 +301,15 @@ pub(crate) fn append(
             ],
         )
         .map_err(|_| ActionError::Failed)?;
+        if !ids.is_empty() {
+            files = attachments::commit(tx, id, message.id, ids, retry_of)?;
+            message.attachments =
+                attachments::list(tx, id, message.id).map_err(|_| ActionError::Failed)?;
+        }
         stage(tx, message.id)?;
         Ok(json!(message))
-    })
+    })?;
+    Ok((receipt, files))
 }
 
 fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
@@ -298,12 +333,20 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
                  WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3",
             )?;
             let rows = query.query_map(params![page.id, before, limit as i64 + 1], |row| {
+                let id = row.get(0)?;
+                let role: String = row.get(3)?;
+                let attachments = if role == "user" {
+                    attachments::list(db, &page.id, id)?
+                } else {
+                    Vec::new()
+                };
                 Ok(Message {
-                    id: row.get(0)?,
+                    id,
                     text: row.get(1)?,
                     created_at: row.get(2)?,
-                    role: row.get(3)?,
+                    role,
                     turn_id: row.get(4)?,
+                    attachments,
                 })
             })?;
             // A long assistant answer can be substantially bigger than a prompt.
@@ -357,6 +400,7 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
         )?;
         Ok(())
     })?;
+    attachments::install(host, store.clone())?;
     let chats: Vec<Chat> = store.get("chats")?;
     host.publish("chats", json!(chats))
         .map_err(|_| anyhow!("Invalid chat data"))?;
@@ -449,6 +493,7 @@ mod tests {
             SendMessage {
                 id: "legacy".into(),
                 text: "saved".into(),
+                attachments: Vec::new(),
             },
         )
         .unwrap();
@@ -575,6 +620,7 @@ mod tests {
         let input = SendMessage {
             id: chat["id"].as_str().unwrap().into(),
             text: "rejected".into(),
+            attachments: Vec::new(),
         };
         assert_eq!(send(&store, &host, input), Err(ActionError::Failed));
         assert_eq!(host.snapshot(), before);

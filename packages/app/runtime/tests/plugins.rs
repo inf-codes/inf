@@ -221,6 +221,8 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.create",
         "chats.archive",
         "chats.delete",
+        "chats.upload",
+        "chats.attachment",
         "voice.transcribe",
         "providers.respond",
         "providers.answer",

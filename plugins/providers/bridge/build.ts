@@ -1,6 +1,7 @@
 import { copyFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { packageManager } from "../../../package.json";
+import { injectInlineImages } from "./prepare";
 import { hostIds, probeEnvironment } from "./worker";
 
 // Only the four MIT host modules are embedded. Do not execute package scripts,
@@ -15,23 +16,37 @@ const hosts = {
   codex: "010035fff1be92a767c4311f61b4fbbfc3606383cfdd5ef954e25e926d2cbc12",
   pi: "d281502c40049f02f995ba69797719d44e42c0b07a4b2f510e945726c4015fd3",
 } satisfies Record<(typeof hostIds)[number], string>;
+const generated = {
+  acp: "7b0fed7311931fed9bc9e1302ea2ed8318364f5a621a71dec067e74171c0eeb9",
+  "claude-code":
+    "6259ecb3d2dbecafd7ab3fb6aa790f860afdfed23bc5d4e43c06c1d14c68ee6a",
+  pi: "a04b1d2ba5eb40e13321b4d4394a19ce1728b285340943ebac8002d65f39442d",
+};
 const dist = join(import.meta.dir, "dist");
 
-function verified(bytes: ArrayBuffer, digest: string) {
+function verified(bytes: ArrayBuffer | string, digest: string) {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex") === digest;
+}
+
+export function prepareHost(id: (typeof hostIds)[number], bytes: ArrayBuffer) {
+  if (!verified(bytes, hosts[id]))
+    throw Error(`Provider module integrity check failed: ${id}`);
+  if (id === "codex") return;
+  const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const bundle = injectInlineImages(id, source);
+  if (!verified(bundle, generated[id]))
+    throw Error(`Provider image adapter integrity check failed: ${id}`);
+  return bundle;
 }
 
 async function ensureHosts() {
   await mkdir(dist, { recursive: true });
   let archive: Map<string, Blob> | undefined;
-  for (const [id, digest] of Object.entries(hosts)) {
+  for (const id of hostIds) {
     const path = join(dist, `${id}-host.js`);
-    if (
-      (await Bun.file(path).exists()) &&
-      verified(await Bun.file(path).arrayBuffer(), digest)
-    )
-      continue;
-    if (!archive) {
+    const raw = Bun.file(path);
+    const cached = await raw.exists();
+    if (!cached && !archive) {
       const response = await fetch(
         `https://registry.npmjs.org/bb-app/-/bb-app-${release}.tgz`,
         { signal: AbortSignal.timeout(90_000) },
@@ -48,12 +63,17 @@ async function ensureHosts() {
         "package/server/dist/builtin-plugins/provider-*/dist/host.js",
       );
     }
-    const bytes = await archive
-      .get(`package/server/dist/builtin-plugins/provider-${id}/dist/host.js`)
-      ?.arrayBuffer();
-    if (!bytes || !verified(bytes, digest))
-      throw Error(`Provider module integrity check failed: ${id}`);
-    await Bun.write(path, bytes);
+    const bytes = cached
+      ? await raw.arrayBuffer()
+      : await archive
+          ?.get(
+            `package/server/dist/builtin-plugins/provider-${id}/dist/host.js`,
+          )
+          ?.arrayBuffer();
+    if (!bytes) throw Error(`Missing provider module: ${id}`);
+    const bundle = prepareHost(id, bytes);
+    if (!cached) await Bun.write(path, bytes);
+    if (bundle) await Bun.write(join(dist, `${id}-inline-host.js`), bundle);
   }
 }
 

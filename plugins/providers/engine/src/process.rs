@@ -220,6 +220,10 @@ impl Client {
 
     pub async fn send(&mut self, message: Value) -> Result<()> {
         let mut bytes = serde_json::to_vec(&message)?;
+        ensure!(
+            bytes.len() < MAX_LINE as usize,
+            "provider request too large"
+        );
         bytes.push(b'\n');
         timeout(STARTUP, async {
             self.stdin.write_all(&bytes).await?;
@@ -338,6 +342,7 @@ pub(crate) async fn models(launch: Launch, cwd: PathBuf) -> Result<Vec<Model>> {
 }
 
 pub(crate) fn start(launch: Launch, cwd: PathBuf, turn: Turn) -> Result<Run> {
+    crate::validate_attachments(&turn.attachments)?;
     let Launch { entry, worker } = launch;
     let is_bridge = worker.is_some();
     let handle = tokio::runtime::Handle::try_current().context("missing provider runtime")?;
@@ -387,6 +392,7 @@ fn failure_code(error: &anyhow::Error) -> &'static str {
         "provider idle timeout" | "provider session timed out" => "timeout",
         "ACP session resume unavailable" | "resume_unavailable" => "resume_unavailable",
         "auth_required" => "auth_required",
+        "image_input_unsupported" => "image_input_unsupported",
         "ACP session mismatch" | "session_mismatch" => "session_mismatch",
         "unknown ACP model" | "invalid_model" => "invalid_model",
         "provider disconnected" | "provider input closed" | "provider output failed" => {

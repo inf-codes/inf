@@ -11,6 +11,8 @@ use std::{
 };
 use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
+#[path = "providers/attachments.rs"]
+mod attachments;
 #[path = "providers/projects.rs"]
 mod projects;
 

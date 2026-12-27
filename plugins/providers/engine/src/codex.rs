@@ -113,7 +113,7 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
     );
     client.session(&thread).await?;
     let mut params =
-        json!({"threadId":thread,"input":[{"type":"text","text":turn.prompt,"text_elements":[]}]});
+        json!({"threadId":thread,"input":turn.input(crate::attachment::Format::Codex)?});
     if let Some(model) = &turn.model {
         params["model"] = json!(model);
     }

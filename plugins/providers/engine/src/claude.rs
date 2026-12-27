@@ -276,7 +276,7 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
     setup(initialize(client)).await?;
     client.interrupt = Some(request(client.id(), "interrupt"));
     client.send(json!({"type":"user","session_id":turn.session_id.as_deref().unwrap_or_default(),"parent_tool_use_id":null,
-        "message":{"role":"user","content":turn.prompt}})).await?;
+        "message":{"role":"user","content":turn.input(crate::attachment::Format::Claude)?}})).await?;
     let mut stream = Stream::default();
     loop {
         let message = client.read().await?;

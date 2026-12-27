@@ -91,7 +91,7 @@
       "required": true,
       "slot": "chats.renderer",
       "methods": [],
-      "calls": ["chats.messages"],
+      "calls": ["chats.messages", "chats.attachment"],
       "title": "Лента чата",
       "description": "Показывает переписку, ответы агента, инструменты, вопросы и работу подагентов.",
       "category": "Чаты",
@@ -212,6 +212,8 @@
         "create",
         "rename",
         "messages",
+        "upload",
+        "attachment",
         "send",
         "archive",
         "delete"

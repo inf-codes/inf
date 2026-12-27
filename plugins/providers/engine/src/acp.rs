@@ -298,6 +298,16 @@ async fn set(
 
 async fn begin(client: &mut Client, turn: &Turn) -> Result<String> {
     let caps = initialize(client).await?;
+    if turn
+        .attachments
+        .iter()
+        .any(|file| file.mime_type.starts_with("image/"))
+    {
+        ensure!(
+            caps["promptCapabilities"]["image"] == true,
+            "image_input_unsupported"
+        );
+    }
     let mut params = json!({"cwd":client.cwd,"mcpServers":[]});
     let method = if let Some(id) = &turn.session_id {
         params["sessionId"] = json!(id);
@@ -340,7 +350,7 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
     let answer = rpc(
         client,
         "session/prompt",
-        json!({"sessionId":id,"prompt":[{"type":"text","text":turn.prompt}]}),
+        json!({"sessionId":id,"prompt":turn.input(crate::attachment::Format::Acp)?}),
         true,
     )
     .await?;
