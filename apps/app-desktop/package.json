@@ -5,6 +5,7 @@
     "dev": "tauri dev",
     "start": "cargo run --locked --manifest-path src-tauri/Cargo.toml --release --features tauri/custom-protocol",
     "build": "tauri build",
+    "icon:macos": "bun icon-macos.ts",
     "tauri": "tauri"
   },
   "devDependencies": {
