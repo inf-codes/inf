@@ -106,6 +106,23 @@ impl Client {
                 cmd.env_remove(key);
             }
         }
+        // Recreate only this turn's local CLI context. Never propagate the
+        // parent app's tokens, pairing configuration or arbitrary overrides.
+        if let Some(turn) = turn
+            && let Some(context) = &turn.context
+            && let Some(chat) = &turn.thread_id
+        {
+            cmd.env(
+                "INF_CODES_CLI",
+                crate::sidecar::executable().unwrap_or_else(|| "inf.codes".into()),
+            )
+            .env("INF_CODES_AGENT_CHAT", chat)
+            .env("INF_CODES_AGENT_TURN", &context.turn_id)
+            .env("INF_CODES_AGENT_NODE", &context.node);
+            if let Some(path) = &context.rpc_file {
+                cmd.env("INF_CODES_AGENT_RPC", path);
+            }
+        }
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000);
         if !is_bridge {

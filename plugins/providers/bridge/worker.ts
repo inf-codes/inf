@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { runAgentCli } from "../../agent-cli";
 import { transcribe } from "./voice";
 
 export const hostIds = ["acp", "claude-code", "codex", "pi"] as const;
@@ -144,6 +145,13 @@ if (import.meta.main) {
     selfCheck();
   } else if (process.argv[2] === "--probe-hosts") {
     await probeHosts();
+  } else if (process.argv[2] === "memory") {
+    try {
+      await runAgentCli(process.argv.slice(2), true);
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : "RPC failed");
+      process.exitCode = 1;
+    }
   } else if (process.argv[2] === "voice") {
     const { default: codex } = await load("codex");
     const input: unknown = await Bun.stdin.json();

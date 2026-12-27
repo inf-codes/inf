@@ -88,6 +88,7 @@ export function search(
 const tools = new Set([
   "chat-list",
   "devices",
+  "memory",
   "projects",
   "providers",
   "terminal",

@@ -12,6 +12,7 @@ getrandom = "0.4.4"
 hex.workspace = true
 portable-pty = "0.9.0"
 qrcode = { version = "0.15.0", default-features = false }
+regex = "1.13.2"
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 inf-codes-providers.workspace = true

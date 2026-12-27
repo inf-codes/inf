@@ -76,6 +76,8 @@ bun run relay:pair wss://relay.example.org/v1/state mac server laptop --phone ip
 ```sh
 bun run cli --node mac --target server node ping
 bun run cli --node mac provider list --all
+bun run cli --node mac memory catalog
+bun run cli memory --help
 bun run cli --node mac plugins add examples/chat-count
 bun run cli --node mac plugins install chat-count
 ```
@@ -85,6 +87,11 @@ bun run cli --node mac plugins install chat-count
 `$INF_CODES_HOME/run/`. Каталог данных по умолчанию — `~/.inf.codes`.
 Добавляйте только доверенный код. После добавления пакет можно установить
 с телефона. Изменения каталога появятся на подключённых клиентах без перезапуска.
+
+Встроенная [память агента](agents/memory.md) включена сразу. Команда
+`bun run cli plugins disable memory` отключает её для группы, а
+`bun run cli plugins enable memory` снова открывает доступ к записям.
+Содержимое памяти хранится отдельно на каждом компьютере.
 
 ## Мобильная сборка
 

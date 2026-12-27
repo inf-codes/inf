@@ -276,6 +276,7 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             effort: Some("high".into()),
             service_tier: Some("fast".into()),
             thread_id: Some("local".into()),
+            context: None,
             permission_mode: match mode {
                 "accept-edits" => Some(PermissionMode::AcceptEdits),
                 "auto" => Some(PermissionMode::Auto),

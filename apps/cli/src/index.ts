@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
+import { runAgentCli } from "../../../plugins/agent-cli";
 import { acpCommand } from "./acp";
 import { buildPackage } from "./build";
 import { terminalQr } from "./devices";
@@ -17,6 +18,7 @@ inf.codes plugins install <id[@marketplace]> [--yes]
                                      Review external code permissions, then use --yes to trust it for the group
 inf.codes plugins enable|disable|uninstall <id>
 inf.codes plugins list
+inf.codes memory --help              Search and manage global or project memory
 inf.codes marketplace list
 inf.codes marketplace add <path:directory | https://host/marketplace.json>
 inf.codes marketplace refresh [name]
@@ -35,6 +37,7 @@ inf.codes node view
 inf.codes rpc <json | ->              Send a raw JSON-RPC request`;
 
 export async function run(args: string[]) {
+  if (await runAgentCli(args)) return;
   const { positionals, values } = parseArgs({
     args,
     options: {

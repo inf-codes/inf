@@ -94,6 +94,9 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
 async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
     initialize(client).await?;
     let mut params = json!({"cwd":client.cwd,"approvalPolicy":"on-request","sandbox":"read-only"});
+    if let Some(context) = &turn.context {
+        params["developerInstructions"] = json!(context.instructions);
+    }
     if let Some(model) = &turn.model {
         params["model"] = json!(model);
     }

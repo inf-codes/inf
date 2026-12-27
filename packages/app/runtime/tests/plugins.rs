@@ -32,7 +32,7 @@ fn change(method: &str, id: &str) -> Action {
 }
 
 #[test]
-fn first_launch_activates_every_builtin_and_only_the_sidebar_can_be_toggled() {
+fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled() {
     let server = Server::in_memory(Config::local()).unwrap();
     server
         .host
@@ -44,7 +44,10 @@ fn first_launch_activates_every_builtin_and_only_the_sidebar_can_be_toggled() {
         .unwrap();
     for (id, plugin) in catalog.as_object().unwrap() {
         assert_eq!(plugin["status"], "enabled");
-        assert_eq!(plugin["required"], id != "chat-list");
+        assert_eq!(
+            plugin["required"],
+            !matches!(id.as_str(), "chat-list" | "memory")
+        );
     }
     let host = &server.host;
     assert_eq!(
@@ -275,6 +278,14 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.create",
         "projects.rename",
         "projects.delete",
+        "memory.catalog",
+        "memory.search",
+        "memory.get",
+        "memory.add",
+        "memory.update",
+        "memory.forget",
+        "memory.history",
+        "memory.list",
         "terminal.open",
         "terminal.write",
         "terminal.read",
@@ -387,6 +398,50 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
     tasks.spawn(phone.clone().run());
     wait(&mut rx, "mac", "chats", "enabled").await;
     wait(&mut rx, "linux", "chats", "enabled").await;
+    phone
+        .dispatch(
+            "mac",
+            action(
+                "memory",
+                "add",
+                json!({
+                    "name":"preferred-check","summary":"Run tests","details":"Test fixture",
+                    "reason":"Check routing","scope":"global"
+                }),
+            ),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        phone
+            .dispatch("linux", action("memory", "catalog", Value::Null))
+            .await
+            .unwrap()["total"],
+        0
+    );
+    phone
+        .dispatch("linux", change("disable", "memory"))
+        .await
+        .unwrap();
+    wait(&mut rx, "mac", "memory", "disabled").await;
+    assert_eq!(
+        phone
+            .dispatch("mac", action("memory", "catalog", Value::Null))
+            .await,
+        Err(ActionError::Unavailable)
+    );
+    phone
+        .dispatch("mac", change("enable", "memory"))
+        .await
+        .unwrap();
+    wait(&mut rx, "linux", "memory", "enabled").await;
+    assert_eq!(
+        phone
+            .dispatch("mac", action("memory", "catalog", Value::Null))
+            .await
+            .unwrap()["total"],
+        1
+    );
     assert_eq!(
         phone.dispatch("mac", change("disable", "chats")).await,
         Err(ActionError::Protected)

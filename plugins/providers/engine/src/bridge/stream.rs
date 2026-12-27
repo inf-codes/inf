@@ -80,6 +80,13 @@ impl Active {
         let thread = turn.thread_id.clone().unwrap_or_else(request_id);
         let options = options(entry, Some(turn));
         let mut params = json!({"cwd":client.cwd,"threadId":thread,"instructionMode":"append","options":options});
+        // ACP agents may ignore session instructions on resume. Send a fresh
+        // context block with the input instead, exactly once per turn.
+        if entry.kind != Kind::Acp
+            && let Some(context) = &turn.context
+        {
+            params["options"]["instructions"] = json!(context.instructions);
+        }
         let method = if let Some(session) = &turn.session_id {
             params["providerThreadId"] = json!(session);
             params["providerThreadPrompted"] = json!(true);
@@ -114,7 +121,11 @@ impl Active {
         state.start = state
             .submit(
                 client,
-                turn.input(crate::attachment::Format::Bridge)?,
+                turn.input(if entry.kind == Kind::Acp {
+                    crate::attachment::Format::BridgeAcp
+                } else {
+                    crate::attachment::Format::Bridge
+                })?,
                 false,
             )
             .await?;

@@ -106,12 +106,34 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
     valid_id(id)
         && valid_id(method)
         && match id {
-            "plugins" | "voice" | "projects" | "terminal" => false,
+            "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
             "providers" => method == "list",
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),
             "node" => method != "view",
             _ => true,
         }
+}
+
+// Native handlers remain registered while an optional built-in is disabled.
+// Check the local catalog on every invocation, including calls from other plugins.
+pub(crate) fn enabled(host: &Host, id: &str) -> Result<(u64, String), ActionError> {
+    let state = host.subscribe();
+    let snapshot = state.borrow();
+    let entry = snapshot
+        .plugins
+        .get("plugins")
+        .and_then(|catalog| catalog.get(id))
+        .ok_or(ActionError::Unavailable)?;
+    if entry["status"] != "enabled" || !entry["digest"].is_null() {
+        return Err(ActionError::Unavailable);
+    }
+    Ok((
+        entry["revision"].as_u64().ok_or(ActionError::Unavailable)?,
+        entry["writer"]
+            .as_str()
+            .ok_or(ActionError::Unavailable)?
+            .to_owned(),
+    ))
 }
 
 fn valid_slot(slot: &str) -> bool {

@@ -537,7 +537,8 @@ impl Runtime {
         }
 
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
-        let engine = self.chat_engine(&request.id)?;
+        let project = chats::project_id(&self.store, &request.id)?;
+        let engine = self.project_engine(project.as_deref(), true)?;
         let session_id = journal::session(&self.store, &request.id, &request.provider)?;
         // Until this turn reports a new reading, keep the last known context
         // of the same resumed session. Never carry it to another model.
@@ -565,8 +566,17 @@ impl Runtime {
             return Ok(receipt);
         }
 
+        let context = crate::memory::instructions(host, &self.store, project.as_deref()).and_then(
+            |instructions| {
+                let view = host.subscribe();
+                let snapshot = view.borrow();
+                let node = snapshot.plugins.get("node")?["id"].as_str()?;
+                Some(engine.agent_context(node, &state.turns[&chat].id, instructions))
+            },
+        );
         let run = engine.start(inf_codes_providers::Turn {
             provider: request.provider,
+            context,
             prompt: request.text,
             model: request.model,
             effort: request.effort,

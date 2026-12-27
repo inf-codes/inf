@@ -69,6 +69,7 @@ pub(crate) fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
 #[derive(Clone, Copy)]
 pub(crate) enum Format {
     Bridge,
+    BridgeAcp,
     Codex,
     Claude,
     Acp,
@@ -77,7 +78,7 @@ pub(crate) enum Format {
 impl Format {
     pub(crate) fn text(self, value: &str) -> Value {
         match self {
-            Self::Bridge => json!({"type":"text","text":value,"mentions":[]}),
+            Self::Bridge | Self::BridgeAcp => json!({"type":"text","text":value,"mentions":[]}),
             Self::Codex => json!({"type":"text","text":value,"text_elements":[]}),
             _ => json!({"type":"text","text":value}),
         }
@@ -87,7 +88,7 @@ impl Format {
         let encoded = STANDARD.encode(&file.data);
         let mime = &file.mime_type;
         match self {
-            Self::Bridge | Self::Codex => {
+            Self::Bridge | Self::BridgeAcp | Self::Codex => {
                 json!({"type":"image","url":format!("data:{mime};base64,{encoded}")})
             }
             Self::Claude => {
@@ -100,10 +101,19 @@ impl Format {
 
 impl Turn {
     pub(crate) fn input(&self, format: Format) -> Result<Value> {
-        if matches!(format, Format::Claude) && self.attachments.is_empty() {
+        if matches!(format, Format::Claude) && self.attachments.is_empty() && self.context.is_none()
+        {
             return Ok(json!(self.prompt));
         }
         let mut parts = Vec::with_capacity(self.attachments.len() + 1);
+        if matches!(format, Format::Acp | Format::BridgeAcp | Format::Claude)
+            && let Some(context) = &self.context
+        {
+            parts.push(format.text(&format!(
+                "[inf.codes context]\n{}\n[End of context]\n",
+                context.instructions
+            )));
+        }
         if !self.prompt.trim().is_empty() {
             parts.push(format.text(&self.prompt));
         }

@@ -37,7 +37,7 @@ function Collection({
   const preview = group !== "results" && results.length > 6;
   const Icon = group === "components" ? Layers : Blocks;
   return (
-    <section>
+    <section aria-label={t(`groups.${group}`)}>
       <div className="mb-2 flex min-h-6 items-center justify-between gap-2 px-2 text-muted-foreground md:px-3">
         <h2 className="flex items-center gap-1.5 font-medium">
           {group === "tools" ? (

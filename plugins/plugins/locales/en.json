@@ -80,6 +80,19 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "memory": {
+      "overview": "Memory keeps preferences and decisions across chats on one computer. Before every turn the agent receives a short index and can request more details.",
+      "features": [
+        "Global memories for all chats and separate memories for each project.",
+        "Full-text search, tags, pinning and version history.",
+        "Turning the plugin off leaves the records on the computer."
+      ],
+      "steps": [
+        "Open Memory in Settings and select a computer.",
+        "Add a memory or ask the agent to remember a verified decision. Keep secrets out of memories.",
+        "Select a memory to edit it, view its history or delete it."
+      ]
+    },
     "chat-list": {
       "overview": "The sidebar brings together chats from all your computers. Each chat shows where it lives. If a computer disconnects, its chats stay in the list with an offline indicator.",
       "features": [

@@ -2,6 +2,37 @@
   "name": "inf.codes",
   "plugins": [
     {
+      "id": "memory",
+      "source": "builtin:memory",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": null,
+      "methods": [
+        "catalog",
+        "search",
+        "get",
+        "add",
+        "update",
+        "forget",
+        "history",
+        "list"
+      ],
+      "calls": [],
+      "title": "Память",
+      "description": "Сохраняйте предпочтения и решения по проектам для следующих чатов с любым провайдером на этом компьютере.",
+      "category": "Чаты",
+      "tags": ["память", "агент", "проекты", "контекст"],
+      "locales": {
+        "en": {
+          "title": "Memory",
+          "description": "Keep preferences and project decisions for future chats with any provider on this computer.",
+          "category": "Chats",
+          "tags": ["memory", "agent", "projects", "context"]
+        }
+      }
+    },
+    {
       "id": "terminal",
       "source": "builtin:terminal",
       "version": "1.0.0",

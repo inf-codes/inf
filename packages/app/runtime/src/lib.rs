@@ -3,6 +3,8 @@ mod chats;
 #[path = "../../../../plugins/devices/server.rs"]
 pub mod devices;
 mod engine;
+#[path = "../../../../plugins/memory/server.rs"]
+mod memory;
 #[path = "../../../../plugins/node/server.rs"]
 mod node;
 #[path = "../../../../plugins/plugins/server.rs"]
@@ -58,6 +60,7 @@ impl Server {
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
+        memory::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers)?;
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store, &config.id);

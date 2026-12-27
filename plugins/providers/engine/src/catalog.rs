@@ -163,6 +163,32 @@ fn resolve(command: &Path) -> Option<PathBuf> {
 }
 
 impl Engine {
+    pub fn agent_context(
+        &self,
+        node: &str,
+        turn_id: &str,
+        instructions: String,
+    ) -> crate::AgentContext {
+        let rpc_file = self
+            .agents
+            .as_deref()
+            .and_then(Path::parent)
+            .map(|home| home.join("run").join(format!("{node}.json")));
+        let cli = if cfg!(windows) {
+            "& $env:INF_CODES_CLI"
+        } else {
+            "\"$INF_CODES_CLI\""
+        };
+        crate::AgentContext {
+            instructions: format!(
+                "Run inf.codes CLI commands with {cli} followed by the command. The CLI targets this chat automatically.\n\n{instructions}"
+            ),
+            turn_id: turn_id.into(),
+            node: node.into(),
+            rpc_file,
+        }
+    }
+
     /// Scope a single launch or metadata query to a locally registered project.
     /// Never change the working directory of the host or other active chats.
     pub fn with_cwd(&self, cwd: &Path) -> Result<Self> {

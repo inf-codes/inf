@@ -159,7 +159,10 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     await button(`Закрыть вкладку "${sidebar}"`).tap();
     expect(page.url()).toEndWith("#/plugins/voice");
     await button("Назад").tap();
-    await button("Показать все").tap();
+    await main
+      .getByRole("region", { name: "Компоненты приложения" })
+      .getByRole("button", { name: "Показать все" })
+      .tap();
     await details("Чаты").scrollIntoViewIfNeeded();
     const position = await main.evaluate((el) => el.scrollTop);
     expect(position).toBeGreaterThan(0);
