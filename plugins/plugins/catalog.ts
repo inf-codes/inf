@@ -89,6 +89,7 @@ const tools = new Set([
   "chat-list",
   "concurrency-limit",
   "devices",
+  "inline-vis",
   "memory",
   "projects",
   "providers",

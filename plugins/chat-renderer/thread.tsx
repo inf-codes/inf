@@ -10,7 +10,6 @@ import {
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { Button } from "@inf.codes/ui/components/button";
-import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import {
   memo,
   useCallback,
@@ -29,6 +28,7 @@ import {
   SavedReply,
 } from "../chats/model";
 import { AnnotatedText, HistoryFiles } from "./attachments";
+import { AssistantResponse } from "./response";
 
 export function EmptyChat() {
   return (
@@ -82,7 +82,7 @@ function ChatEntry({
           </>
         ) : (
           <StreamingResponse status="complete" announce={false} copyText={text}>
-            <ChatResponse text={text} />
+            <AssistantResponse replyId={entry.id} text={text} />
           </StreamingResponse>
         )}
       </MessageContent>

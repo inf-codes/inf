@@ -8,13 +8,16 @@ import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
+const extension = fileURLToPath(
+  new URL("./src/extensions/frame.tsx", import.meta.url),
+);
+const preview = fileURLToPath(
+  new URL("../../plugins/inline-vis/frame.ts", import.meta.url),
+);
 
 // A single classic script also works in a sandbox without same-origin access
 // to ES module imports. Use the same entry in dev and packaged Tauri builds.
-function compileFrame() {
-  const entry = fileURLToPath(
-    new URL("./src/extensions/frame.tsx", import.meta.url),
-  );
+function compileFrame(entry: string) {
   return execFileSync(
     "bun",
     [
@@ -29,14 +32,14 @@ function compileFrame() {
   );
 }
 
-function pluginFrame(): Plugin {
-  const fileName = "inf-plugin-frame.js";
+function pluginFrame(entry: string, fileName: string): Plugin {
   return {
-    name: "inf-plugin-frame",
+    name: fileName,
     configureServer(server) {
-      let script = compileFrame();
+      let script = compileFrame(entry);
+      server.watcher.add(entry);
       server.watcher.on("change", (path) => {
-        if (path.endsWith("/src/extensions/frame.tsx")) script = compileFrame();
+        if (path === entry) script = compileFrame(entry);
       });
       server.middlewares.use(`/${fileName}`, (_request, response) => {
         response.setHeader("Content-Type", "text/javascript");
@@ -44,7 +47,7 @@ function pluginFrame(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName, source: compileFrame() });
+      this.emitFile({ type: "asset", fileName, source: compileFrame(entry) });
     },
   };
 }
@@ -58,13 +61,17 @@ function inlineScript(code: string) {
 // Both native platforms load one self-contained document. No file permissions,
 // remote origin, development server, or cleartext network exception is needed.
 function mobilePage(): Plugin {
-  const frame = inlineScript(compileFrame());
+  const frame = inlineScript(compileFrame(extension));
+  const vis = inlineScript(compileFrame(preview));
   return {
     name: "inf-mobile-document",
     enforce: "post",
     config() {
       return {
-        define: { __INF_MOBILE_FRAME__: JSON.stringify(frame) },
+        define: {
+          __INF_MOBILE_FRAME__: JSON.stringify(frame),
+          __INF_VIS_FRAME__: JSON.stringify(vis),
+        },
         build: {
           outDir: "dist-mobile",
           emptyOutDir: false,
@@ -104,7 +111,7 @@ function mobilePage(): Plugin {
           "font-src data:",
           "style-src 'unsafe-inline'",
           "frame-src 'self' about:",
-          `script-src ${entry.hash} ${frame.hash} blob:`,
+          `script-src ${entry.hash} ${frame.hash} ${vis.hash} blob:`,
         ].join("; ");
         const html = `<!doctype html>
 <html lang="en" data-system-locale="${localeMarker}" class="dark">
@@ -132,7 +139,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
-    mode === "mobile" ? mobilePage() : pluginFrame(),
+    mode === "mobile"
+      ? mobilePage()
+      : [
+          pluginFrame(extension, "inf-plugin-frame.js"),
+          pluginFrame(preview, "inf-vis-frame.js"),
+        ],
   ],
   resolve: { tsconfigPaths: true },
   clearScreen: false,

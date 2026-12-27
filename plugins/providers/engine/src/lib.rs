@@ -85,6 +85,7 @@ pub struct Turn {
 
 pub struct AgentContext {
     pub instructions: String,
+    pub thread_storage: Option<std::path::PathBuf>,
     pub turn_id: String,
     pub node: String,
     pub(crate) rpc_file: Option<std::path::PathBuf>,

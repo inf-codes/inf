@@ -99,6 +99,10 @@ bun run cli --node mac plugins install chat-count
 `bun run cli plugins enable memory` снова открывает доступ к записям.
 Содержимое памяти хранится отдельно на каждом компьютере.
 
+[Визуализации в чате](agents/inline-vis.md) показывают интерактивный HTML
+и файлы Markdown в ответах агента. Плагин включён сразу. Для всей группы
+используйте `bun run cli plugins disable inline-vis` и `bun run cli plugins enable inline-vis`.
+
 ## Мобильная сборка
 
 Expo в `apps/app-mobile` открывает локальную сборку общего React-клиента

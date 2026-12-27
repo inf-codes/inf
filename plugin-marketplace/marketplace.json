@@ -160,6 +160,28 @@
       }
     },
     {
+      "id": "inline-vis",
+      "source": "builtin:inline-vis",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-renderer.blocks",
+      "methods": ["preview"],
+      "calls": [],
+      "title": "Визуализации в чате",
+      "description": "Смотрите интерактивные страницы HTML, графики и документы Markdown прямо в ответах агента.",
+      "category": "Чаты",
+      "tags": ["визуализации", "графики", "предпросмотр", "html", "markdown"],
+      "locales": {
+        "en": {
+          "title": "Inline visualizations",
+          "description": "View interactive HTML pages, charts and Markdown documents inside agent replies.",
+          "category": "Chats",
+          "tags": ["visualizations", "charts", "preview", "html", "markdown"]
+        }
+      }
+    },
+    {
       "id": "chat-renderer",
       "source": "builtin:chat-renderer",
       "version": "1.0.0",

@@ -17,6 +17,7 @@ inf.codes — клиент для работы с несколькими маш�
 | `plugins/concurrency-limit`                                       | [Общий лимит, лимиты компьютеров и очередь](concurrency-limit.md)                           |
 | `plugins/terminal`                                                | [Интерактивные терминалы](terminal.md) узла для компьютеров и телефонов                     |
 | `plugins/chats`, `plugins/chat-composer`, `plugins/chat-renderer` | Состояние, ввод и [лента чата](provider-ui.md)                                              |
+| `plugins/inline-vis`                                              | [Интерактивный HTML и предпросмотр документов](inline-vis.md) в ответах агента              |
 | `plugins/providers`, `plugins/voice`                              | [Адаптеры](provider-engine.md), [запросы](provider-runtime.md) и [диктовка](voice-input.md) |
 | `plugins/<id>`                                                    | Штатные плагины, их нативный код, интерфейс и переводы                                      |
 | `plugin-marketplace`                                              | Каталог штатных плагинов и спецификация сторонних источников                                |

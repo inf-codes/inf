@@ -197,6 +197,19 @@
         "Check the selected model and press Send. On a computer you can also press Enter."
       ]
     },
+    "inline-vis": {
+      "overview": "An agent can show a chart, prototype or report in a reply. Files are read on the computer that owns the chat.",
+      "features": [
+        "Interactive HTML pages with a source view.",
+        "HTML and Markdown previews from the working folder or chat storage.",
+        "Pages run in a sandbox without network requests."
+      ],
+      "steps": [
+        "Ask the agent to draw a chart in an inline-vis block or preview a project report in the chat.",
+        "Select the code icon to see the HTML. Expand a long document to read it in full.",
+        "Turn off the plugin to see the original reply text on every device."
+      ]
+    },
     "chat-renderer": {
       "overview": "Your messages, agent replies and task progress appear in one timeline. Read a command's output, revisit earlier messages and answer the agent's questions in the chat.",
       "features": [
@@ -293,6 +306,7 @@
     "chat-renderer": "Chat history",
     "chats": "Chat area",
     "devices": "Toolbar",
+    "inline-vis": "Blocks in agent replies",
     "plugins": "Toolbar",
     "projects": "Project picker in chat",
     "providers": "Agent selection in chat",

@@ -23,6 +23,7 @@
 | `chats.runtime`                                    | Регистрация способа отправки и адаптера провайдера                  |
 | `chats.renderer`                                   | Штатный плагин `chat-renderer` с историей и лентой                  |
 | `chat-renderer.timeline`, `chat-renderer.response` | Текущая и сохранённая реплики с действиями                          |
+| `chat-renderer.blocks`                             | [Блоки ответов](inline-vis.md) для выбранного штатного плагина      |
 | `chats.composer`                                   | Штатный плагин `chat-composer` с полем, выбором компьютера и модели |
 | `chat-composer.project`                            | Проект и рабочая папка для нового чата                              |
 | `chat-composer.voice`, `chat-composer.context`     | Микрофон и расход контекста                                         |

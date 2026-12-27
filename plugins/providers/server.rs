@@ -602,14 +602,23 @@ impl Runtime {
             return;
         }
 
-        let context = crate::memory::instructions(host, &self.store, project.as_deref()).and_then(
-            |instructions| {
+        let memory = crate::memory::instructions(host, &self.store, project.as_deref());
+        let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
+        let instructions = previews
+            .into_iter()
+            .chain(memory)
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let context = (!instructions.is_empty())
+            .then_some(instructions)
+            .and_then(|instructions| {
                 let view = host.subscribe();
                 let snapshot = view.borrow();
                 let node = snapshot.plugins.get("node")?["id"].as_str()?;
-                Some(engine.agent_context(node, &state.turns[&chat].id, instructions))
-            },
-        );
+                let mut context = engine.agent_context(node, &state.turns[&chat].id, instructions);
+                context.thread_storage = thread_storage;
+                Some(context)
+            });
         let run = engine.start(inf_codes_providers::Turn {
             dynamic_tools: Vec::new(),
             provider: request.provider,

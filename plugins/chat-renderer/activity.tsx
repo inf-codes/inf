@@ -17,7 +17,6 @@ import {
   ToolResultOutput,
   type ToolResultStatus,
 } from "@inf.codes/ui/agents/tool-result";
-import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { ChevronDown, Globe2, Terminal } from "lucide-react";
 import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { GeneratedImage, ImageCard } from "./image-generation";
@@ -31,6 +30,7 @@ import {
 import en from "./locales/activity.en.json";
 import ru from "./locales/activity.ru.json";
 import { OriginalLink, originalForLink } from "./original-link";
+import { AssistantResponse } from "./response";
 import { AgentLaunch } from "./subagents";
 import { interleave, type ReplyText } from "./timeline";
 
@@ -708,8 +708,9 @@ export function TurnActivity({
         switch (block.kind) {
           case "text":
             return (
-              <ChatResponse
+              <AssistantResponse
                 key={block.key}
+                replyId={turnId}
                 text={block.body}
                 streaming={streaming && index === rows.length - 1}
                 renderFileLink={renderFileLink}

@@ -46,7 +46,10 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
         assert_eq!(plugin["status"], "enabled");
         assert_eq!(
             plugin["required"],
-            !matches!(id.as_str(), "chat-list" | "concurrency-limit" | "memory")
+            !matches!(
+                id.as_str(),
+                "chat-list" | "concurrency-limit" | "inline-vis" | "memory"
+            )
         );
     }
     let host = &server.host;
@@ -274,6 +277,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     for call in [
         "plugins.install",
         "node.view",
+        "inline-vis.preview",
         "projects.list",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
@@ -460,13 +464,59 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
         .await
         .unwrap();
     wait(&mut rx, "mac", "summary", "enabled").await;
-    phone
+    let directory =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/app-frontend");
+    let project = phone
         .dispatch(
             "mac",
-            action("chats", "create", json!({"title":"Local only"})),
+            action("projects", "create", json!({"path":directory})),
         )
         .await
         .unwrap();
+    let chat = phone
+        .dispatch(
+            "mac",
+            action(
+                "chats",
+                "create",
+                json!({"title":"Local only","projectId":project["id"]}),
+            ),
+        )
+        .await
+        .unwrap();
+    let preview = || {
+        action(
+            "inline-vis",
+            "preview",
+            json!({"id":chat["id"], "file":"index.html"}),
+        )
+    };
+    let html = phone.dispatch("mac", preview()).await.unwrap();
+    assert_eq!(
+        html["size"],
+        std::fs::metadata(directory.join("index.html"))
+            .unwrap()
+            .len()
+    );
+    assert_eq!(
+        phone.dispatch("linux", preview()).await,
+        Err(ActionError::Unavailable)
+    );
+    phone
+        .dispatch("linux", change("disable", "inline-vis"))
+        .await
+        .unwrap();
+    wait(&mut rx, "mac", "inline-vis", "disabled").await;
+    assert_eq!(
+        phone.dispatch("mac", preview()).await,
+        Err(ActionError::Unavailable)
+    );
+    phone
+        .dispatch("mac", change("enable", "inline-vis"))
+        .await
+        .unwrap();
+    wait(&mut rx, "linux", "inline-vis", "enabled").await;
+    assert_eq!(phone.dispatch("mac", preview()).await.unwrap(), html);
     assert_eq!(
         phone
             .dispatch("mac", action("summary", "run", Value::Null))

@@ -5,6 +5,8 @@ mod concurrency_limit;
 #[path = "../../../../plugins/devices/server.rs"]
 pub mod devices;
 mod engine;
+#[path = "../../../../plugins/inline-vis/server.rs"]
+mod inline_vis;
 #[path = "../../../../plugins/memory/server.rs"]
 mod memory;
 #[path = "../../../../plugins/node/server.rs"]
@@ -63,6 +65,7 @@ impl Server {
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
+        inline_vis::install(&mut host, store.clone(), providers.workspace())?;
         memory::install(&mut host, store.clone())?;
         let limits = concurrency_limit::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers, limits.clone())?;

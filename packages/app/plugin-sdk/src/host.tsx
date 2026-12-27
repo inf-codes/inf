@@ -154,21 +154,39 @@ class Boundary extends Component<
 }
 
 /** Publish a slot under the rendering plugin's ID, including on settings pages. */
-type SlotProps = { name: string; fallback?: ReactNode };
+type SlotProps = {
+  name: string;
+  fallback?: ReactNode;
+  /** Select one shipped contribution by ID, never a sandboxed package. */
+  builtin?: string;
+};
 
-export function PluginSlot({ name, fallback }: SlotProps) {
+export function PluginSlot({ name, fallback, builtin }: SlotProps) {
   const owner = useContext(Owner);
-  if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name)) return null;
-  return <Slot name={`${owner}.${name}`} fallback={fallback} />;
+  if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name)) return fallback ?? null;
+  return (
+    <Slot name={`${owner}.${name}`} fallback={fallback} builtin={builtin} />
+  );
 }
 
-export function Slot({ name, fallback }: SlotProps) {
+export function Slot({ name, fallback, builtin }: SlotProps) {
   const registry = useContext(RegistryContext);
   const parents = useContext(Parents);
   if (!registry || parents.includes(name) || parents.length >= 12) return null;
 
-  const plugins = registry.slots.get(name);
-  if (!plugins) return fallback ?? null;
+  const entries = registry.slots.get(name);
+  const plugins =
+    builtin === undefined
+      ? entries
+      : entries?.filter(({ id }) => {
+          const entry = registry.context.state.catalog.get(id);
+          return (
+            id === builtin &&
+            entry?.digest === null &&
+            entry.status === "enabled"
+          );
+        });
+  if (!plugins?.length) return fallback ?? null;
 
   return (
     <Parents value={[...parents, name]}>

@@ -127,6 +127,9 @@ impl Client {
             if let Some(path) = &context.rpc_file {
                 cmd.env("INF_CODES_AGENT_RPC", path);
             }
+            if let Some(path) = &context.thread_storage {
+                cmd.env("INF_CODES_THREAD_STORAGE", path);
+            }
         }
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000);

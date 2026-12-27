@@ -180,6 +180,7 @@ impl Engine {
             "\"$INF_CODES_CLI\""
         };
         crate::AgentContext {
+            thread_storage: None,
             instructions: format!(
                 "Run inf.codes CLI commands with {cli} followed by the command. The CLI targets this chat automatically.\n\n{instructions}"
             ),
@@ -187,6 +188,11 @@ impl Engine {
             node: node.into(),
             rpc_file,
         }
+    }
+
+    /// The local working directory used for chats without a registered project.
+    pub fn workspace(&self) -> &Path {
+        &self.cwd
     }
 
     /// Scope a single launch or metadata query to a locally registered project.

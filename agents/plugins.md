@@ -28,13 +28,17 @@
 ## Реализация
 
 - `packages/app/runtime` подключает из `plugins/` серверные модули
-  `node`, `projects`, `chats`, `memory`, `providers`, `terminal`, `voice`, `plugins`
+  `node`, `projects`, `chats`, `inline-vis`, `memory`, `providers`, `terminal`, `voice`, `plugins`
   и [`concurrency-limit`](concurrency-limit.md). Десктоп
   регистрирует `window`. Клиент также поставляет `workbench`, `settings`,
   `devices`, `chat-composer`, `chat-renderer` и `chat-list`.
   На первом запуске все штатные плагины включены. Отключить можно плагины
   с `required: false`, например `chat-list` и [память агента](memory.md).
   Удаление любого штатного плагина возвращает `protected`.
+- [Визуализации в чате](inline-vis.md) используют слот `chat-renderer.blocks`.
+  Свойство `builtin` у `PluginSlot` выбирает по ID только включённый штатный
+  плагин в этом слоте. Сторонние плагины не получают содержимое блока и
+  не могут вызвать `inline-vis.preview` через интерфейс или серверный SDK.
 - Изменения каталога упорядочены по паре `(revision, writer)` отдельно для
   каждого ID. При обновлении пропавший из сборки штатный плагин убирается из
   каталога. Его локальные данные остаются в SQLite. Установленные внешние пакеты
@@ -105,7 +109,7 @@ iframe в пределах прямоугольника, который выде
 
 При каждом вызове хост проверяет текущий статус, SHA-256 версии, целевой узел
 и разрешения `methods`/`calls`. У внешних плагинов нет доступа к `plugins.*`,
-`terminal.*`, `projects.*`, `voice.*`, `memory.*`, `concurrency-limit.*`,
+`terminal.*`, `projects.*`, `voice.*`, `inline-vis.*`, `memory.*`, `concurrency-limit.*`,
 `node.view` и управлению агентами.
 Нужен только `providers.list` для просмотра
 доступных провайдеров. Согласуйте изменения проверки в Rust и TypeScript.
