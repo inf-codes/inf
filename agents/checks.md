@@ -139,7 +139,13 @@ bun test ./apps/app-frontend/tests/local-plugins.browser.ts
 
 - Для [браузера](browser.md) выполните `cargo test --locked -p inf-codes-runtime --lib browser:: -- --include-ignored`
   с установленным Chrome или Chromium. Тест использует локальный HTTP-стенд,
-  relay на loopback и клиент телефона. После мобильной сборки выполните
+  relay на loopback и клиент телефона. Он проверяет разрешения после
+  перехвата управления и размер JPEG при повороте. Второй сценарий проверяет
+  cookie после перезапуска Chrome. После `bun install --frozen-lockfile`
+  и `bun run build:frontend` выполните
+  `bun test ./apps/app-frontend/tests/browser-local.browser.ts` для проверки
+  iframe, сохранения состояния при сворачивании, React Grab и передачи
+  управления. После мобильной сборки выполните
   `bun test ./apps/app-frontend/tests/browser.browser.ts` для проверки правой
   панели, разворота, подгонки по высоте и ширине, касаний, клавиатуры,
   смены компьютера и восстановления связи. Для сравнения скорости доставки

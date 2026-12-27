@@ -27,6 +27,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
+import { address, LocalPage } from "./local";
 import { Keyboard, Screen } from "./screen";
 import { useStream } from "./stream";
 
@@ -46,7 +47,7 @@ function Toggle() {
 
 function Panel({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("browser");
-  const { selected, showPanel } = useWorkbench();
+  const { selected, showPanel, rightPanel } = useWorkbench();
   const computer = useComputers();
   const sources = state.plugins.get("browser") ?? [];
   const [node, choose] = useState(() => {
@@ -66,6 +67,31 @@ function Panel({ state, dispatch }: PluginContext) {
   const [width, resize] = useState(() =>
     Math.max(320, Math.round(window.innerWidth * 0.43)),
   );
+  const controller = isObject(current?.value) ? current.value.controller : null;
+  const onPhone = state.local == null;
+  const readOnly = onPhone ? controller === "computer" : controller === "phone";
+  const [changing, changeControl] = useState(false);
+  async function transfer() {
+    if (!node || !id || changing || onPhone) return;
+    changeControl(true);
+    try {
+      await dispatch(node, {
+        plugin: "browser",
+        action: "input",
+        payload: { id, event: { type: "control", phone: !readOnly } },
+      });
+      setShared(true);
+    } catch (reason) {
+      toast.add({
+        type: "error",
+        title: t(reason === "outcome_unknown" ? "uncertain" : "failed"),
+      });
+    } finally {
+      changeControl(false);
+    }
+  }
+  const [shared, setShared] = useState(false);
+  const local = current?.nodeId === state.local;
   const [expanded, expand] = useState(false);
   const panel = useRef<HTMLElement>(null);
 
@@ -123,7 +149,10 @@ function Panel({ state, dispatch }: PluginContext) {
         <select
           aria-label={t("machine")}
           value={node ?? ""}
-          onChange={(e) => choose(e.target.value)}
+          onChange={(e) => {
+            setShared(false);
+            choose(e.target.value);
+          }}
           className="ml-auto h-9 min-w-0 max-w-[55%] truncate rounded-lg bg-transparent px-1 text-muted-foreground md:h-7"
         >
           {node && !current && (
@@ -141,6 +170,14 @@ function Panel({ state, dispatch }: PluginContext) {
             </option>
           ))}
         </select>
+        {local && shared && (
+          <ActivityButton
+            compact
+            icon={Monitor}
+            label={t("local")}
+            onClick={() => setShared(false)}
+          />
+        )}
         <div className="hidden md:block">
           <ActivityButton
             compact
@@ -156,13 +193,57 @@ function Panel({ state, dispatch }: PluginContext) {
           onClick={() => showPanel?.()}
         />
       </div>
+      {id &&
+        current?.online &&
+        (readOnly || (!onPhone && (shared || controller === "computer"))) && (
+          <div className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-2 py-1 text-xs">
+            {controller === "phone" ? (
+              <Smartphone className="size-4 shrink-0" />
+            ) : (
+              <Monitor className="size-4 shrink-0" />
+            )}
+            <span role="status" className="flex-1">
+              {t(
+                controller === "phone"
+                  ? "phoneControl"
+                  : controller === "computer"
+                    ? "pcControl"
+                    : "shared",
+              )}
+            </span>
+            {!onPhone && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={changing}
+                onClick={transfer}
+              >
+                {t(readOnly ? "take" : "release")}
+              </Button>
+            )}
+          </div>
+        )}
+      {local && current?.online && (
+        <div className={shared ? "hidden" : "flex min-h-0 flex-1 flex-col"}>
+          <LocalPage
+            node={current.nodeId}
+            id={id}
+            dispatch={dispatch}
+            showShared={() => setShared(true)}
+          />
+        </div>
+      )}
       {current?.online ? (
-        <Page
-          key={JSON.stringify([node, id])}
-          node={current.nodeId}
-          id={id}
-          dispatch={dispatch}
-        />
+        rightPanel === "browser" &&
+        (!local || shared) && (
+          <Page
+            key={JSON.stringify([node, id, readOnly])}
+            readOnly={readOnly}
+            node={current.nodeId}
+            id={id}
+            dispatch={dispatch}
+          />
+        )
       ) : (
         <p className="ui-empty m-auto p-4">
           {t(node ? "offline" : "unavailable")}
@@ -173,10 +254,12 @@ function Panel({ state, dispatch }: PluginContext) {
 }
 
 function Page({
+  readOnly,
   node,
   id,
   dispatch,
 }: {
+  readOnly: boolean;
   node: string;
   id: string | null;
   dispatch: Dispatch;
@@ -222,9 +305,18 @@ function Page({
       send({ type: "viewport", narrow, ratio });
     } else send({ type: "viewport", narrow });
   }
-  const onResize = useEffectEvent(() => fit(!!frame?.narrow));
+  // A rotation and a width toggle can land in the same round trip.
+  const requestedWidth = useRef<boolean | undefined>(undefined);
   useEffect(() => {
-    if (!frame?.stream || hidden || readFailed || !viewport.current) return;
+    if (frame?.narrow === requestedWidth.current)
+      requestedWidth.current = undefined;
+  }, [frame?.narrow]);
+  const onResize = useEffectEvent(() =>
+    fit(requestedWidth.current ?? !!frame?.narrow),
+  );
+  useEffect(() => {
+    if (readOnly || !frame?.stream || hidden || readFailed || !viewport.current)
+      return;
     let timer: number;
     const observer = new ResizeObserver(() => {
       clearTimeout(timer);
@@ -235,10 +327,10 @@ function Page({
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [frame?.stream, hidden, readFailed]);
+  }, [readOnly, frame?.stream, hidden, readFailed]);
 
   function send(event: Json) {
-    if (!id || hidden || pending || readFailed) return;
+    if (readOnly || !id || hidden || pending || readFailed) return;
     if (isObject(event) && event.type === "scroll") {
       const delta = queuedScroll.current;
       if (delta) {
@@ -267,6 +359,7 @@ function Page({
       .catch((reason) => {
         if (current !== generation.current) return;
         generation.current++;
+        requestedWidth.current = undefined;
         toast.add({
           type: "error",
           title: t(
@@ -313,57 +406,54 @@ function Page({
   const value = draft ?? frame?.url ?? "";
   return (
     <>
-      <form
-        className="flex shrink-0 items-center gap-1 border-b p-1.5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          const raw = value.trim();
-          const url = /^\d+$/.test(raw)
-            ? `http://localhost:${raw}`
-            : raw.includes("://")
-              ? raw
-              : `http://${raw}`;
-          if (id) {
-            send({ type: "navigate", url });
-            setDraft(undefined);
-          } else void change("open", url);
-        }}
-      >
-        <Input
-          value={value}
-          onChange={(e) => setDraft(e.target.value)}
-          aria-label={t("address")}
-          placeholder="localhost:3000"
-          onFocus={(e) => e.target.select()}
-          autoCorrect="off"
-          autoCapitalize="off"
-          autoComplete="off"
-          spellCheck={false}
-          inputMode="url"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") {
+      {!readOnly && (
+        <form
+          className="flex shrink-0 items-center gap-1 border-b p-1.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const url = address(value);
+            if (id) {
+              send({ type: "navigate", url });
               setDraft(undefined);
-              e.currentTarget.blur();
-            }
+            } else void change("open", url);
           }}
-        />
-        <Button
-          type="submit"
-          variant={id ? "ghost" : "default"}
-          size={id ? "icon" : "sm"}
-          disabled={pending || !value.trim() || readFailed}
-          aria-label={t("go")}
         >
-          {pending ? (
-            <LoaderCircle className="animate-spin" />
-          ) : id ? (
-            <ArrowRight />
-          ) : (
-            t("go")
-          )}
-        </Button>
-      </form>
-      {id && (
+          <Input
+            value={value}
+            onChange={(e) => setDraft(e.target.value)}
+            aria-label={t("address")}
+            placeholder="localhost:3000"
+            onFocus={(e) => e.target.select()}
+            autoCorrect="off"
+            autoCapitalize="off"
+            autoComplete="off"
+            spellCheck={false}
+            inputMode="url"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                setDraft(undefined);
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <Button
+            type="submit"
+            variant={id ? "ghost" : "default"}
+            size={id ? "icon" : "sm"}
+            disabled={pending || !value.trim() || readFailed}
+            aria-label={t("go")}
+          >
+            {pending ? (
+              <LoaderCircle className="animate-spin" />
+            ) : id ? (
+              <ArrowRight />
+            ) : (
+              t("go")
+            )}
+          </Button>
+        </form>
+      )}
+      {id && !readOnly && (
         <div className="flex shrink-0 items-center gap-0.5 border-b px-1 py-1">
           <ActivityButton
             compact
@@ -390,7 +480,10 @@ function Page({
             compact
             icon={frame?.narrow ? Monitor : Smartphone}
             label={t(frame?.narrow ? "desktop" : "mobile")}
-            onClick={() => fit(!frame?.narrow)}
+            onClick={() => {
+              requestedWidth.current = !frame?.narrow;
+              fit(requestedWidth.current);
+            }}
           />
           <ActivityButton
             compact
@@ -413,6 +506,7 @@ function Page({
         </p>
       )}
       <div
+        inert={readOnly && !readFailed}
         ref={viewport}
         className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 [container-type:size]"
       >

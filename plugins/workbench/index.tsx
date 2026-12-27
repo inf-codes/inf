@@ -83,6 +83,11 @@ function Workbench({ state }: PluginContext) {
     return () => window.removeEventListener("keydown", leavePage);
   }, [page, back]);
   const [rightPanel, showPanel] = useState<string>();
+  // Keep the last panel mounted so a live document survives collapse.
+  const [lastPanel, retain] = useState<string>();
+  useEffect(() => {
+    if (rightPanel) retain(rightPanel);
+  }, [rightPanel]);
   const narrow = useSyncExternalStore(
     subscribeViewport,
     () => (rightPanel && !page ? compact : mobile)?.matches ?? false,
@@ -98,7 +103,7 @@ function Workbench({ state }: PluginContext) {
   const visible = sidebar && (narrow ? drawer : !collapsed);
   const value = useMemo<Navigation>(
     () => ({
-      rightPanel,
+      rightPanel: page ? undefined : rightPanel,
       showPanel,
       selected: history.items[history.cursor],
       destination,
@@ -121,7 +126,7 @@ function Workbench({ state }: PluginContext) {
         setCollapsed(false);
       },
     }),
-    [history, destination, rightPanel],
+    [history, destination, rightPanel, page],
   );
   function toggle() {
     if (narrow) setDrawer((prev) => !prev);
@@ -293,8 +298,13 @@ function Workbench({ state }: PluginContext) {
                 </div>
                 <PluginSlot name="bottom" />
               </main>
-              {!page && rightPanel && (
-                <PluginSlot name="right" builtin={rightPanel} />
+              {(rightPanel || lastPanel) && (
+                <div
+                  data-right-panel=""
+                  className={!page && rightPanel ? "contents" : "hidden"}
+                >
+                  <PluginSlot name="right" builtin={rightPanel ?? lastPanel} />
+                </div>
               )}
               {page && <Slot name={`page.${page}`} />}
             </div>

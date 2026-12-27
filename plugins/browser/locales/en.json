@@ -29,5 +29,22 @@
   "loading": "Loading page",
   "screen": "Page on computer",
   "text": "Text for page",
-  "send": "Insert text"
+  "send": "Insert text",
+  "local": "Local tab",
+  "sent": "Shared tab available on your phone",
+  "share": "Send to phone",
+  "shared": "Shared tab",
+  "closeLocal": "Close local tab",
+  "invalidLocal": "Enter a port or an HTTP or HTTPS address on localhost or 127.0.0.1.",
+  "localHint": "Enter a port or address. \"Send to phone\" opens the address in a separate shared Chrome tab.",
+  "grab": "Select with React Grab",
+  "pick": "Click an element. Press Esc to cancel.",
+  "copy": "Copy context",
+  "copied": "Context copied",
+  "copyFailed": "Select and copy the text manually.",
+  "dismiss": "Dismiss context",
+  "phoneControl": "Controlled from phone",
+  "pcControl": "Controlled from computer",
+  "take": "Take over",
+  "release": "Return to phone"
 }

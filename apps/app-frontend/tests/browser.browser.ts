@@ -34,7 +34,8 @@ test("the right panel and mobile screen share a tab without routing browser inpu
       let online = true,
         revision = 0,
         narrow = false,
-        ratio = 0;
+        ratio = 0,
+        locked = false;
       const writes: unknown[] = [];
       const publish = () => {
         revision++;
@@ -42,7 +43,11 @@ test("the right panel and mobile screen share a tab without routing browser inpu
           online,
           snapshot: {
             revision,
-            plugins: { browser: { id }, chats: [], projects: [] },
+            plugins: {
+              browser: { id, controller: locked ? "computer" : null },
+              chats: [],
+              projects: [],
+            },
           },
         });
         window.__infReceive?.({
@@ -53,6 +58,10 @@ test("the right panel and mobile screen share a tab without routing browser inpu
           },
         });
       };
+      window.addEventListener("takeover", () => {
+        locked = !locked;
+        publish();
+      });
       window.addEventListener("network-change", () => {
         online = !online;
         publish();
@@ -245,6 +254,13 @@ test("the right panel and mobile screen share a tab without routing browser inpu
     expect(await surface.count()).toBe(0);
     await panel.getByRole("combobox").selectOption("mac");
     await surface.waitFor();
+    const takeover = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("takeover")));
+    await takeover();
+    await panel.getByText("Controlled from computer").waitFor();
+    expect(await btn("Close tab on all devices").count()).toBe(0);
+    expect(await btn("Keyboard").count()).toBe(0);
+    await takeover();
     await btn("Close tab on all devices").tap();
     await panel.getByText("Open localhost on your computer").waitFor();
     expect(

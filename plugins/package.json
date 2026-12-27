@@ -22,7 +22,8 @@
     "@xterm/xterm": "6.0.0",
     "lucide-react": "1.96.0",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-grab": "0.2.0"
   },
   "devDependencies": {
     "@inf.codes/tsconfig": "workspace:*",

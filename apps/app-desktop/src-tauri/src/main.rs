@@ -22,6 +22,14 @@ fn config(app: &tauri::App) -> Result<Config> {
 
 fn main() {
     inf_codes_bridge::builder()
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("browser-grab")
+                .js_init_script_on_all_frames(include_str!(concat!(
+                    env!("OUT_DIR"),
+                    "/browser-grab.js"
+                )))
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let config = config(app)?;
