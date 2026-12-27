@@ -280,6 +280,7 @@ jobs:
       - *checkout
       - *rust-cache
       - *bun
+      - run: bun install --frozen-lockfile
       - run: bun run build:providers
       - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
       - name: Run 500 live shells on the isolated Linux runner
