@@ -22,7 +22,7 @@ env:
 jobs:
   web:
     name: Biome, TypeScript, Bun tests and web builds
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 15
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -87,15 +87,15 @@ jobs:
       matrix:
         include:
           - os: macOS
-            runner: macos-latest
+            runner: avrea-macos-latest-8-vcpu
             bundle: dmg
             file: "dmg/*.dmg"
           - os: Windows
-            runner: windows-latest
+            runner: avrea-windows-latest-2-vcpu
             bundle: nsis
             file: "nsis/*.exe"
           - os: Linux
-            runner: ubuntu-24.04
+            runner: avrea-ubuntu-24.04-2-vcpu
             bundle: deb
             file: "deb/*.deb"
     runs-on: ${{ matrix.runner }}
@@ -203,7 +203,7 @@ jobs:
     needs: [web, desktop]
     if: needs.web.outputs.version != ''
     environment: macos-release
-    runs-on: macos-latest
+    runs-on: avrea-macos-latest-8-vcpu
     timeout-minutes: 95
     env:
       NOTARY_PROFILE: inf-codes-release
@@ -242,7 +242,7 @@ jobs:
     name: Publish desktop installers, updates and signed Android APK
     needs: [web, desktop, macos, android-sign]
     if: needs.web.outputs.version != ''
-    runs-on: ubuntu-24.04
+    runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 15
     concurrency: desktop-release
     permissions:
@@ -423,7 +423,7 @@ jobs:
     name: Android for arm64 and x86_64
     needs: [web, rust]
     if: *build-apps
-    runs-on: ubuntu-24.04
+    runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 55
     steps:
       - *checkout
@@ -499,7 +499,7 @@ jobs:
     name: Sign the APK with the Android release certificate
     needs: [web, android]
     if: needs.web.outputs.version != ''
-    runs-on: ubuntu-24.04
+    runs-on: avrea-ubuntu-24.04-2-vcpu
     environment: android-release
     timeout-minutes: 10
     steps:
@@ -554,7 +554,7 @@ jobs:
     name: Relay and server for Linux
     needs: [web, rust]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 20
     steps:
       - *checkout
