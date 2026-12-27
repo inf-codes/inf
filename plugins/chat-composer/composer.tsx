@@ -234,7 +234,11 @@ export function Composer({
   }
 
   return (
-    <div ref={wrapper} className="shrink-0 px-3 pb-2 pt-2 text-[13px] sm:px-5">
+    <div
+      ref={wrapper}
+      data-chat-composer=""
+      className="shrink-0 px-3 pb-2 pt-2 text-[13px] sm:px-5"
+    >
       <div className="@container/editor mx-auto max-w-3xl">
         {(unknown || status === "failed" || status === "uploadFailed") && (
           <div

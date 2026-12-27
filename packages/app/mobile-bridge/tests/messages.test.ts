@@ -1,0 +1,137 @@
+import { expect, test } from "bun:test";
+import { runInNewContext } from "node:vm";
+import {
+  appOrigin,
+  type BarPlacement,
+  type PageMessage,
+  readMessage,
+  scriptFor,
+} from "../src";
+import { pageBridge } from "../src/page";
+
+const msg: PageMessage = {
+  type: "dispatch",
+  id: 2,
+  target: "mac",
+  action: { plugin: "node", action: "ping", payload: null },
+};
+const raw = JSON.stringify({
+  ...msg,
+  channel: "instance",
+  op: "open",
+  link: "private",
+  session: 123,
+});
+
+test("only the top-level local page with the current channel can dispatch", () => {
+  expect(readMessage(raw, appOrigin, "instance")).toEqual(msg);
+  expect(readMessage(raw, `${appOrigin}#settings`, "instance")).toEqual(msg);
+  for (const url of [
+    "https://mobile.inf.invalid.example.org/",
+    `${appOrigin}external`,
+    "about:blank",
+    "about:srcdoc",
+    "file:///tmp/x",
+  ]) {
+    expect(readMessage(raw, url, "instance")).toBeNull();
+  }
+  for (const channel of ["", "stale"])
+    expect(readMessage(raw, appOrigin, channel)).toBeNull();
+  for (const bad of [
+    "{",
+    "null",
+    JSON.stringify({ type: "open", channel: "instance" }),
+    " ".repeat(1_100_001) + raw,
+  ]) {
+    expect(readMessage(bad, appOrigin, "instance")).toBeNull();
+  }
+  for (const fields of [
+    { id: 0 },
+    { id: 1.2 },
+    { target: "../mac" },
+    { action: [] },
+    { theme: "blue", type: "appearance", locale: "en" },
+  ]) {
+    expect(
+      readMessage(
+        JSON.stringify({ ...msg, ...fields, channel: "instance" }),
+        appOrigin,
+        "instance",
+      ),
+    ).toBeNull();
+  }
+});
+
+test("the WebView receives data without evaluating plugin content", () => {
+  const text = '");window.pwned=1;//</script>\u2028';
+  const data = JSON.parse('{"__proto__":{"pwned":true}}');
+  const message = {
+    type: "response" as const,
+    id: 1,
+    result: { Ok: { text, data } },
+  };
+  const received: unknown[] = [];
+  const window = { __infReceive: (x: unknown) => received.push(x) };
+  runInNewContext(scriptFor(message), { window });
+  expect(window).not.toHaveProperty("pwned");
+  expect(JSON.stringify(received)).toBe(JSON.stringify([message]));
+});
+
+test("views, bar changes and out-of-order replies use independent channels", async () => {
+  const posted: PageMessage[] = [];
+  const bars: BarPlacement[] = [];
+  const views: unknown[] = [];
+  const page = pageBridge(
+    (m) => posted.push(m),
+    (p) => bars.push(p),
+  );
+  page.subscribe((v) => views.push(v));
+  const first = page.dispatch("mac", msg.action);
+  const second = page.dispatch("mac", msg.action);
+  const placement: BarPlacement = {
+    edge: "right",
+    inset: 84,
+    offset: 12,
+    width: 56,
+    top: 140,
+    bottom: 22,
+    division: 462,
+    gap: 32,
+  };
+  page.receive({ type: "bar", placement });
+  page.receive({ type: "view", view: { local: null, nodes: {} } });
+  page.receive({ type: "response", id: 2, result: { Ok: "second" } });
+  page.receive({ type: "response", id: 2, result: { Ok: "duplicate" } });
+  page.receive({ type: "bar", placement: { edge: "none" } });
+  page.receive({ type: "response", id: 1, result: { Err: "outcome_unknown" } });
+  expect(await second).toBe("second");
+  await expect(first).rejects.toBe("outcome_unknown");
+  expect(views).toEqual([{ local: null, nodes: {} }]);
+  expect(bars).toEqual([placement, { edge: "none" }]);
+  expect(posted).toEqual([{ type: "ready" }, { ...msg, id: 1 }, msg]);
+});
+
+test("bridge limits pending actions and never resends after a transport failure", async () => {
+  const posted: PageMessage[] = [];
+  const broken = pageBridge(
+    (m) => {
+      posted.push(m);
+      throw Error("broken");
+    },
+    () => {},
+  );
+  await expect(broken.dispatch("mac", msg.action)).rejects.toBe("offline");
+  expect(posted).toHaveLength(1);
+  const page = pageBridge(
+    (m) => posted.push(m),
+    () => {},
+  );
+  const requests = Array.from({ length: 32 }, () =>
+    page.dispatch("mac", msg.action),
+  );
+  await expect(page.dispatch("mac", msg.action)).rejects.toBe("busy");
+  for (let id = 1; id <= 32; id++)
+    page.receive({ type: "response", id, result: { Ok: id } });
+  expect(await Promise.all(requests)).toHaveLength(32);
+  expect(posted).toHaveLength(33);
+});

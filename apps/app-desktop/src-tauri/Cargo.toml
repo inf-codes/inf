@@ -9,7 +9,7 @@ tauri-build = { workspace = true, features = [] }
 
 [dependencies]
 anyhow.workspace = true
-inf-codes-bridge.workspace = true
+inf-codes-bridge = { workspace = true, features = ["desktop"] }
 inf-codes-runtime.workspace = true
 inf-codes-sync.workspace = true
 serde_json.workspace = true

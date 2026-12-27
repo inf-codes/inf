@@ -134,10 +134,17 @@ pub(crate) struct Link {
 
 impl Link {
     pub async fn run(&self) {
+        self.run_with(|| ()).await;
+    }
+
+    pub(crate) async fn run_with<T>(&self, on_connect: impl Fn() -> T) {
         let mut retry = Retry::default();
         loop {
             if let Ok(session) = self.endpoint.connect(self.initiator).await {
                 retry = Retry::default();
+                // The relay waiting room is not a connection. Endpoint::connect
+                // only returns after both sides have authenticated.
+                let _presence = on_connect();
                 let _ = self.serve(session).await;
             }
             retry.wait().await;

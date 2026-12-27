@@ -8,8 +8,6 @@
 !packages/relay/protocol/src/**/*.rs
 !apps/app-desktop/src-tauri/Cargo.toml
 !apps/app-desktop/src-tauri/src/main.rs
-!apps/app-mobile/*/Cargo.toml
-!apps/app-mobile/*/src/lib.rs
 !apps/app-mobile/modules/inf-relay/rust/Cargo.toml
 !apps/app-mobile/modules/inf-relay/rust/src/lib.rs
 !apps/server/Cargo.toml

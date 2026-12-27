@@ -1,5 +1,7 @@
 #[path = "../../../../plugins/chats/server.rs"]
 mod chats;
+#[path = "../../../../plugins/devices/server.rs"]
+pub mod devices;
 mod engine;
 #[path = "../../../../plugins/node/server.rs"]
 mod node;
@@ -59,7 +61,9 @@ impl Server {
         plugins.register(&mut host)?;
         install(&mut host)?;
         let host = Arc::new(host);
-        let network = Arc::new(Network::server(host.clone(), config)?);
+        let mut network = Network::server(host.clone(), config.clone())?;
+        devices::install(&mut network, config)?;
+        let network = Arc::new(network);
         Ok(Self {
             host,
             network,

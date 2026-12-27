@@ -10,6 +10,7 @@ base64.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 getrandom = "0.4.4"
 hex.workspace = true
+qrcode = { version = "0.15.0", default-features = false }
 rquickjs = "0.15.0"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 inf-codes-providers.workspace = true

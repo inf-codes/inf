@@ -20,27 +20,23 @@ next-env.d.ts
 **/src-tauri/target/
 **/src-tauri/gen/schemas/
 
+# Expo prebuild projects, local web bundle and native relay artifacts
+.expo/
+/apps/app-mobile/ios/
+/apps/app-mobile/android/
+/apps/app-mobile/modules/inf-relay/ios/libinf_codes_mobile.a
+/apps/app-mobile/modules/inf-relay/android/src/main/jniLibs/
+/apps/app-frontend/dist-mobile/
+
 # Android Studio, Gradle and Xcode
 .gradle/
 .kotlin/
 .cxx/
 .externalNativeBuild/
 *.iml
-**/gen/android/**/build/
-**/gen/android/local.properties
-**/gen/android/**/key.properties
-**/gen/android/**/keystore.properties
-**/gen/android/.tauri/
-**/gen/android/tauri.settings.gradle
-**/gen/android/app/tauri.properties
-**/gen/android/app/tauri.build.gradle.kts
-**/gen/android/app/proguard-tauri.pro
-**/gen/android/app/src/main/**/generated/
-**/gen/android/app/src/main/jniLibs/**/*.so
-**/gen/android/app/src/main/assets/tauri.conf.json
-**/gen/apple/build/
-**/gen/apple/Externals/
-**/gen/apple/Pods/
+**/android/build/
+**/android/.kotlin/
+**/android/local.properties
 DerivedData/
 xcuserdata/
 *.xcuserstate

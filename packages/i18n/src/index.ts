@@ -39,6 +39,11 @@ export function getLanguagePreference() {
 }
 
 function preferredLanguage() {
+  // WKWebView can report English even when the native app runs in Russian.
+  const nativeLocale =
+    typeof document !== "undefined" &&
+    document.documentElement.dataset.systemLocale;
+  if (nativeLocale) return resolveLanguage(preference, [nativeLocale]);
   return resolveLanguage(
     preference,
     typeof navigator === "undefined"

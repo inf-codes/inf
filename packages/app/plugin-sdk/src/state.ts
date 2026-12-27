@@ -10,6 +10,10 @@ export interface Snapshot {
 
 export interface NetworkView {
   local: string | null;
+  /** Only the local server exposes directly connected peers. */
+  devices?: Readonly<
+    Record<string, { kind: "phone" | "server"; connectedAt: number | null }>
+  >;
   nodes: Readonly<
     Record<string, { online: boolean; snapshot: Snapshot | null }>
   >;

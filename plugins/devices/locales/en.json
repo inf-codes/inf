@@ -1,5 +1,6 @@
 {
   "title": "Inf Devices",
+  "managePairing": "Manage this phone’s connection",
   "close": "Close",
   "hint": "Check the connection to a machine or bring its window to the front.",
   "pair": "Open your personal pairing link on this device.",
@@ -12,5 +13,15 @@
   "focused": "Window shown.",
   "unknown": "Connection lost. Check the result on your computer.",
   "failed": "No response from this computer.",
-  "latency": "Latency {{time}} ms"
+  "latency": "Latency {{time}} ms",
+  "phones": "Phones",
+  "setup": "This group has no phones. Include a phone when setting up the relay to get a QR code.",
+  "since": "Online since {{time}}",
+  "showQr": "Show QR code",
+  "hideQr": "Hide QR code",
+  "codeFor": "Pairing code for {{phone}}",
+  "scan": "Open inf.codes on your phone and scan the code.",
+  "private": "This code grants ongoing access to the computers in this group. It hides after a minute but stays valid. Keep it private.",
+  "missing": "Could not open the invitation. Check that {{phone}}.txt from this group is next to the computer configuration.",
+  "large": "This group is too large for a QR code. Open the private link from {{phone}}.txt on your phone."
 }

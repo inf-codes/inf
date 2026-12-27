@@ -51,9 +51,16 @@ bun run relay:pair wss://relay.example.org/v1/state mac server laptop --phone ip
   конфигурации приложения. На ноутбуке используйте `laptop.json`.
 - Компьютер без графического интерфейса запускайте через
   `bun run start:server .inf.codes.local/server.json`.
-- На каждом телефоне откройте его ссылку из `iphone.txt` или `pixel.txt`.
-  Проверьте соединение в "Inf Devices". После полного закрытия приложения
-  ссылку нужно открыть снова.
+- Для QR-кода оставьте личное приглашение `iphone.txt` рядом с `mac.json`
+  на доверенном компьютере. Откройте "Настройки → Inf Devices → Телефоны"
+  и нажмите "Показать QR-код". На телефоне отсканируйте его из inf.codes,
+  проверьте список машин и подтвердите подключение. Для второго телефона
+  используйте `pixel.txt`. Можно открыть саму ссылку на телефоне.
+- Посмотреть активные подключения к локальному компьютеру можно через
+  `bun run cli --node mac devices list`. В приватном терминале без GUI
+  код показывает `bun run cli --node mac devices qr iphone`. Не записывайте
+  вывод в журнал. Код и ссылка дают доступ, пока действуют ключи группы.
+  Скрытие кода через минуту или отключение телефона не отзывают доступ.
 
 Участники сами подключаются к relay. Входящие порты на рабочих компьютерах
 не требуются. Для локального теста с симулятором iPhone на том же Mac подойдёт
@@ -81,12 +88,24 @@ bun run cli --node mac plugins install chat-count
 
 ## Мобильная сборка
 
-В `apps/app-mobile` используется общий `apps/app-frontend`. Для iOS нужны
-полный Xcode и среда iOS, для Android — JDK, Android SDK и NDK.
-После установки инструментов выполните `bun run init:ios` или
-`bun run init:android` один раз для отсутствующего нативного проекта.
-Команды сборки — `bun run build:ios` и `bun run build:android`.
-Для установки на физический iPhone настройте подпись в Xcode.
+Expo в `apps/app-mobile` открывает локальную сборку общего React-клиента
+в WebView. Нативный модуль подключает Rust-клиент relay. Expo Go для
+этого проекта не подходит. Turbo сначала собирает `app-frontend` в режиме
+`mobile`. Нативные проекты генерируются при сборке, отдельно подготовить
+их можно через `bun run init:ios` или `bun run init:android`.
+
+- Для iOS нужны Xcode, CocoaPods и Rust target `aarch64-apple-ios`.
+  `bun run build:ios` создаёт Release для устройства в `target/inf-ios`.
+  По умолчанию он без подписи. Для установки укажите `APPLE_DEVELOPMENT_TEAM`
+  и подготовьте подпись в Xcode.
+- Для симулятора на Apple Silicon нужен target `aarch64-apple-ios-sim`,
+  на Intel — `x86_64-apple-ios`. `bun run build:ios:sim` создаёт
+  `target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app`.
+- Для Android нужны JDK, Android SDK, `ANDROID_NDK_HOME` с установленным NDK
+  и Rust targets `aarch64-linux-android`, `x86_64-linux-android`.
+  `bun run build:android` собирает тестовый APK для обеих архитектур в
+  `apps/app-mobile/android/app/build/outputs/apk/release/`. Сгенерированный
+  проект Expo использует тестовую подпись. Для Google Play нужен свой ключ.
 
 ## Разработка
 

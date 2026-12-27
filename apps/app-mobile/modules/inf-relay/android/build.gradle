@@ -1,0 +1,14 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'codes.inf.relay'
+version = '0.1.0'
+
+android {
+  namespace 'codes.inf.relay'
+  defaultConfig {
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}

@@ -1,10 +1,77 @@
+import type { ShellMessage } from "@inf.codes/mobile-bridge";
+import { pageBridge } from "@inf.codes/mobile-bridge/page";
 import type { Dispatch, Json, NetworkView } from "@inf.codes/plugin-sdk";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
-export const dispatch: Dispatch = (target, action) =>
-  invoke<Json>("dispatch", { target, action });
+declare global {
+  interface Window {
+    ReactNativeWebView?: { postMessage(message: string): void };
+    __infReceive?: (message: ShellMessage) => void;
+  }
+}
+
+function mobilePage() {
+  if (typeof document === "undefined" || window.top !== window) return;
+  const meta = document.querySelector<HTMLMetaElement>(
+    'meta[name="inf-channel"]',
+  );
+  const channel = meta?.content;
+  if (!channel || !window.ReactNativeWebView) return;
+  meta?.remove();
+  document.documentElement.dataset.mobileApp = "";
+  const post = (message: object) => {
+    window.ReactNativeWebView?.postMessage(
+      JSON.stringify({ channel, ...message }),
+    );
+  };
+  const page = pageBridge(post, (bar) => {
+    const { dataset, style } = document.documentElement;
+    if (bar.edge === "none") {
+      delete dataset.verticalBar;
+      return;
+    }
+    dataset.verticalBar = bar.edge;
+    for (const key of [
+      "inset",
+      "top",
+      "bottom",
+      "offset",
+      "width",
+      "division",
+      "gap",
+    ] as const) {
+      const value = bar[key];
+      const name = `--bar-${key}`;
+      if (value === undefined) style.removeProperty(name);
+      else style.setProperty(name, `${value}px`);
+    }
+  });
+  window.__infReceive = page.receive;
+  window.addEventListener("inf-mobile-settings", () =>
+    post({ type: "settings" }),
+  );
+  const root = document.documentElement;
+  const announce = () =>
+    post({
+      type: "appearance",
+      theme: root.dataset.theme ?? "dark",
+      locale: root.lang === "ru" ? "ru" : "en",
+    });
+  new MutationObserver(announce).observe(root, {
+    attributeFilter: ["data-theme", "lang"],
+  });
+  announce();
+  return page;
+}
+
+const mobile = mobilePage();
+
+export const dispatch: Dispatch =
+  mobile?.dispatch ??
+  ((target, action) => invoke<Json>("dispatch", { target, action }));
 
 export async function connect(onView: (view: NetworkView) => void) {
+  if (mobile) return mobile.subscribe(onView);
   if (!isTauri()) {
     onView({ local: null, nodes: {} });
     return;

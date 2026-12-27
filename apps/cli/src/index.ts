@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { acpCommand } from "./acp";
 import { buildPackage } from "./build";
+import { terminalQr } from "./devices";
 import { pluginCommand } from "./marketplace";
 import { Registry } from "./marketplace-registry";
 import { providerCommand } from "./providers";
@@ -27,6 +28,9 @@ inf.codes provider health|usage|commands <provider-id> [--machine <node>]
 inf.codes acp registry [--refresh]
 inf.codes acp add <agent-id> [--yes]
 inf.codes acp remove <agent-id>
+inf.codes devices list                Show authenticated connections to the local node
+inf.codes devices qr <phone-id> [--json]
+                                     Display a private pairing QR in this terminal
 inf.codes node view
 inf.codes rpc <json | ->              Send a raw JSON-RPC request`;
 
@@ -107,6 +111,20 @@ export async function run(args: string[]) {
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
   const client = createClient(await file.json());
 
+  if (plugin === "devices" && (method === "qr" || method === "list")) {
+    if (values.target) throw Error("Use --node to inspect a local computer");
+    if (method === "qr" && (!input || !/^[a-z][a-z0-9-]{0,31}$/.test(input)))
+      throw Error("Specify a phone ID");
+    if (method === "list" && input !== undefined)
+      throw Error("devices list does not accept a phone ID");
+    if (method === "qr" && !values.json && !process.stdout.isTTY)
+      throw Error("Use a private terminal to display a pairing code");
+    const result = await client.call(plugin, method, input ?? null);
+    if (method === "list" || values.json)
+      console.log(JSON.stringify(result, null, values.json ? undefined : 2));
+    else console.log(terminalQr(result, process.stdout.columns));
+    return;
+  }
   if (plugin === "provider") {
     const result = await providerCommand(client.call, method, input, values);
     console.log(JSON.stringify(result, null, values.json ? undefined : 2));

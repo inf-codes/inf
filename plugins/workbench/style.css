@@ -230,3 +230,107 @@ body {
     transition-duration: 0s;
   }
 }
+
+/* Expo already insets the webview on displays without a vertical bar. */
+[data-mobile-app] .workbench {
+  padding: 0;
+}
+[data-mobile-app] .workspace-rail {
+  padding-bottom: 4px;
+}
+[data-mobile-app]
+  :is(.workspace-rail, .workspace-navigation, .workspace-titlebar)
+  button[aria-pressed] {
+  min-width: 42px;
+  min-height: 42px;
+}
+[data-mobile-app] .workspace-rail button svg {
+  width: 20px;
+  height: 20px;
+}
+[data-mobile-app] :is(input, textarea, [contenteditable="true"]) {
+  font-size: 16px;
+}
+
+/* UIKit's bar guide is in this window's coordinates. The same plugin slot
+   moves to its assigned edge without remounting views when the device folds. */
+[data-vertical-bar] .workbench {
+  --rail: 0px;
+}
+[data-vertical-bar="right"] .workbench {
+  padding-right: var(--bar-inset);
+}
+[data-vertical-bar="left"] .workbench {
+  padding-left: var(--bar-inset);
+}
+[data-vertical-bar] .workspace-rail {
+  position: fixed;
+  top: var(--bar-top);
+  bottom: var(--bar-bottom);
+  width: var(--bar-width);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border: none;
+}
+[data-vertical-bar="left"] .workspace-rail {
+  left: var(--bar-offset);
+}
+[data-vertical-bar="right"] .workspace-rail {
+  right: var(--bar-offset);
+}
+[data-vertical-bar] .workspace-rail > span:empty {
+  display: none;
+}
+[data-vertical-bar] .workspace-rail > :first-child {
+  margin-top: auto;
+}
+[data-vertical-bar] .workspace-rail > :last-child {
+  margin-bottom: 6px;
+}
+[data-vertical-bar] .workspace-rail button {
+  width: min(48px, 100%);
+  height: 48px;
+  border-radius: 9999px;
+}
+[data-vertical-bar] .workspace-rail button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--foreground) 13%, transparent);
+}
+/* Paint panes to the bottom. Keep just the controls above the home gesture. */
+[data-vertical-bar] [data-chat-composer] {
+  padding-bottom: 14px;
+}
+[data-vertical-bar] .workspace-body {
+  padding: 0;
+}
+[data-vertical-bar] .workspace-panels {
+  border-radius: 0;
+  border: 0;
+}
+@media (min-width: 768px) {
+  [data-mobile-app] .workbench[data-sidebar="true"] {
+    --list: clamp(228px, 27vw, 296px);
+  }
+  [data-vertical-bar] .workbench[data-sidebar="true"] {
+    --list: var(--bar-division, clamp(228px, 26vw, 296px));
+  }
+  [data-mobile-app] .workspace-navigation {
+    gap: 2px;
+  }
+  [data-vertical-bar] .workspace-sidebar,
+  [data-vertical-bar] [data-sidebar="true"] .workspace-navigation {
+    margin-right: var(--bar-gap, 0px);
+  }
+  [data-mobile-app] .workspace-titlebar {
+    height: 50px;
+    border-bottom: 1px solid var(--border);
+  }
+}

@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
+import { Phones } from "./phones";
 
 export function devices({ nodes, local }: NetworkView) {
   return Object.entries(nodes)
@@ -152,6 +153,26 @@ function Page({ state, dispatch }: PluginContext) {
           <Machine key={device.id} device={device} dispatch={dispatch} />
         ))}
       </ul>
+      {state.local && (
+        <Phones
+          key={state.local}
+          local={state.local}
+          devices={state.devices}
+          dispatch={dispatch}
+        />
+      )}
+      {typeof document !== "undefined" &&
+        document.documentElement.hasAttribute("data-mobile-app") && (
+          <Button
+            className="mt-4 min-h-10"
+            variant="outline"
+            onClick={() =>
+              window.dispatchEvent(new Event("inf-mobile-settings"))
+            }
+          >
+            {t("managePairing")}
+          </Button>
+        )}
     </>
   );
 }

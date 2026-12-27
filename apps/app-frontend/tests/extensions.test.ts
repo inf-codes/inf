@@ -44,6 +44,8 @@ function fixture() {
         "projects.create",
         "plugins.enable",
         "node.view",
+        "devices.qr",
+        "devices.list",
         "voice.transcribe",
         "providers.respond",
         "providers.send",
@@ -90,6 +92,8 @@ test("a frame receives only presence and revision, with calls scoped to the curr
     payload: null,
   });
   for (const [plugin, method] of [
+    ["devices", "qr"],
+    ["devices", "list"],
     ["chats", "send"],
     ["chats", "archive"],
     ["chats", "delete"],

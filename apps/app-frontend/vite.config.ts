@@ -1,6 +1,8 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
+import { channelMarker, localeMarker } from "@inf.codes/mobile-bridge";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
@@ -9,30 +11,32 @@ const host = process.env.TAURI_DEV_HOST;
 
 // A single classic script also works in a sandbox without same-origin access
 // to ES module imports. Use the same entry in dev and packaged Tauri builds.
-function pluginFrame(): Plugin {
-  const fileName = "inf-plugin-frame.js";
+function compileFrame() {
   const entry = fileURLToPath(
     new URL("./src/extensions/frame.tsx", import.meta.url),
   );
-  const compile = () =>
-    execFileSync(
-      "bun",
-      [
-        "build",
-        entry,
-        "--target=browser",
-        "--format=iife",
-        "--minify",
-        "--production",
-      ],
-      { encoding: "utf8", maxBuffer: 2 * 1024 * 1024 },
-    );
+  return execFileSync(
+    "bun",
+    [
+      "build",
+      entry,
+      "--target=browser",
+      "--format=iife",
+      "--minify",
+      "--production",
+    ],
+    { encoding: "utf8", maxBuffer: 2 * 1024 * 1024 },
+  );
+}
+
+function pluginFrame(): Plugin {
+  const fileName = "inf-plugin-frame.js";
   return {
     name: "inf-plugin-frame",
     configureServer(server) {
-      let script = compile();
+      let script = compileFrame();
       server.watcher.on("change", (path) => {
-        if (path === entry) script = compile();
+        if (path.endsWith("/src/extensions/frame.tsx")) script = compileFrame();
       });
       server.middlewares.use(`/${fileName}`, (_request, response) => {
         response.setHeader("Content-Type", "text/javascript");
@@ -40,13 +44,87 @@ function pluginFrame(): Plugin {
       });
     },
     generateBundle() {
-      this.emitFile({ type: "asset", fileName, source: compile() });
+      this.emitFile({ type: "asset", fileName, source: compileFrame() });
     },
   };
 }
 
-export default defineConfig({
-  plugins: [react(), tailwindcss(), pluginFrame()],
+function inlineScript(code: string) {
+  const script = code.replace(/<\/script/gi, "<\\/script");
+  const hash = `'sha256-${createHash("sha256").update(script).digest("base64")}'`;
+  return { script, hash };
+}
+
+// Both native platforms load one self-contained document. No file permissions,
+// remote origin, development server, or cleartext network exception is needed.
+function mobilePage(): Plugin {
+  const frame = inlineScript(compileFrame());
+  return {
+    name: "inf-mobile-document",
+    enforce: "post",
+    config() {
+      return {
+        define: { __INF_MOBILE_FRAME__: JSON.stringify(frame) },
+        build: {
+          outDir: "dist-mobile",
+          emptyOutDir: false,
+          copyPublicDir: false,
+          assetsInlineLimit: () => true,
+          cssCodeSplit: false,
+          modulePreload: false,
+          rolldownOptions: { output: { codeSplitting: false } },
+        },
+      };
+    },
+    generateBundle(_, bundle) {
+      const entries = Object.values(bundle);
+      const scripts = entries.filter((item) => item.type === "chunk");
+      const css = entries.find((item) => item.fileName.endsWith(".css"));
+      if (
+        scripts.length !== 1 ||
+        !scripts[0].isEntry ||
+        css?.type !== "asset" ||
+        typeof css.source !== "string"
+      )
+        this.error("Expected one script and stylesheet for the mobile WebView");
+      const entry = inlineScript(scripts[0].code);
+      const csp = [
+        "default-src 'none'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "img-src data: blob:",
+        "font-src data:",
+        "style-src 'unsafe-inline'",
+        "frame-src 'self' about:",
+        `script-src ${entry.hash} ${frame.hash} blob:`,
+      ].join("; ");
+      const html = `<!doctype html>
+<html lang="en" data-system-locale="${localeMarker}" class="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="inf-channel" content="${channelMarker}">
+  <meta http-equiv="Content-Security-Policy" content="${csp}">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <title>inf.codes</title>
+  <style>${css.source}</style>
+</head>
+<body><div id="root"></div><script type="module">${entry.script}</script></body>
+</html>`;
+      this.emitFile({
+        type: "asset",
+        fileName: "page.js",
+        source: `module.exports = ${JSON.stringify(html)};\n`,
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode }) => ({
+  plugins: [
+    react(),
+    tailwindcss(),
+    mode === "mobile" ? mobilePage() : pluginFrame(),
+  ],
   resolve: { tsconfigPaths: true },
   clearScreen: false,
   server: {
@@ -55,4 +133,4 @@ export default defineConfig({
     strictPort: true,
     hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
   },
-});
+}));

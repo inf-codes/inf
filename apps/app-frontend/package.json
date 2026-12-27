@@ -5,9 +5,11 @@
   "scripts": {
     "dev": "vite",
     "build": "bun run typecheck && vite build",
+    "build:mobile": "bun run typecheck && vite build --mode mobile",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@inf.codes/mobile-bridge": "workspace:*",
     "@inf.codes/i18n": "workspace:*",
     "@inf.codes/plugin-sdk": "workspace:*",
     "@inf.codes/plugins": "workspace:*",

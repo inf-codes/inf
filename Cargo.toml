@@ -1,7 +1,7 @@
 [workspace]
 members = [
     "apps/app-desktop/src-tauri",
-    "apps/app-mobile/src-tauri",
+    "apps/app-mobile/modules/inf-relay/rust",
     "apps/relay",
     "apps/server",
     "packages/app/bridge",

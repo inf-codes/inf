@@ -5,22 +5,25 @@ use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashSet},
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
+    time::SystemTime,
 };
 use tokio::sync::watch;
 use url::Url;
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub enum Kind {
     Server,
     Phone,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(skip)]
+    directory: Option<PathBuf>,
     pub id: String,
     pub group: String,
     kind: Kind,
@@ -28,7 +31,7 @@ pub struct Config {
     peers: Vec<PeerConfig>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PeerConfig {
     id: String,
@@ -40,6 +43,7 @@ struct PeerConfig {
 impl Config {
     pub fn local() -> Self {
         Self {
+            directory: None,
             id: "desktop".into(),
             group: "local".into(),
             kind: Kind::Server,
@@ -50,9 +54,10 @@ impl Config {
 
     pub fn load(path: &Path) -> Result<Self> {
         let content = std::fs::read(path).context("Could not read node configuration")?;
-        let config: Self = serde_json::from_slice(&content)
+        let mut config: Self = serde_json::from_slice(&content)
             .map_err(|_| anyhow::anyhow!("Invalid node configuration"))?;
         config.validate()?;
+        config.directory = path.canonicalize()?.parent().map(Path::to_owned);
         Ok(config)
     }
 
@@ -64,6 +69,38 @@ impl Config {
             "Invalid group ID"
         );
         Ok(())
+    }
+
+    /// Only the owner holding the matching phone file can display an invitation.
+    /// Check the group, endpoint and the key shared with this specific server.
+    pub fn phone_invite(&self, id: &str) -> Option<String> {
+        if self.kind != Kind::Server || !valid_id(id) {
+            return None;
+        }
+        let peer = self
+            .peers
+            .iter()
+            .find(|peer| peer.id == id && peer.kind == Kind::Phone)?;
+        let path = self.directory.as_ref()?.join(format!("{id}.txt"));
+        let metadata = path.symlink_metadata().ok()?;
+        if !metadata.is_file() || metadata.len() > 16_386 {
+            return None;
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        let link = Url::parse(text.trim()).ok()?;
+        let phone = Self::from_link(&link).ok()?;
+        if phone.id != id
+            || phone.group != self.group
+            || phone.relay != self.relay
+            || !phone
+                .peers
+                .iter()
+                .any(|other| other.id == self.id && other.key == peer.key)
+        {
+            return None;
+        }
+        Network::mobile(&link).ok()?;
+        Some(link.to_string())
     }
 
     fn from_link(link: &Url) -> Result<Self> {
@@ -98,16 +135,50 @@ pub struct NodeState {
     pub snapshot: Option<Arc<Snapshot>>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub kind: Kind,
+    pub connected_at: Option<u64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct View {
+    /// Local metadata only. Never replicated in a host's snapshot.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub devices: BTreeMap<String, Device>,
     pub local: Option<String>,
     pub nodes: BTreeMap<String, NodeState>,
 }
 
+impl View {
+    pub fn connected_devices(&self) -> impl Iterator<Item = (&str, &Device)> {
+        self.devices
+            .iter()
+            .filter(|(_, device)| device.connected_at.is_some())
+            .map(|(id, device)| (id.as_str(), device))
+    }
+}
+
+struct Presence<'a>(&'a watch::Sender<View>, &'a str);
+
+impl Drop for Presence<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|view| {
+            if let Some(device) = view.devices.get_mut(self.1) {
+                device.connected_at = None;
+            }
+        });
+    }
+}
+
+type LocalHandler = Box<dyn Fn(&View, serde_json::Value) -> Outcome + Send + Sync>;
+
 pub struct Network {
+    local_handlers: BTreeMap<(&'static str, &'static str), LocalHandler>,
     host: Option<(String, Arc<Host>)>,
     remotes: BTreeMap<String, Arc<Remote>>,
-    links: Vec<Link>,
+    links: Vec<(String, Link)>,
     state: watch::Sender<View>,
 }
 
@@ -159,15 +230,28 @@ impl Network {
                 view.nodes.insert(peer.id.clone(), NodeState::default());
                 remote
             });
-            links.push(Link {
-                endpoint,
-                // Both peers agree on the initiator without a shared coordinator.
-                initiator: config.id < peer.id,
-                host: host.clone(),
-                remote,
-            });
+            if host.is_some() {
+                view.devices.insert(
+                    peer.id.clone(),
+                    Device {
+                        kind: peer.kind,
+                        connected_at: None,
+                    },
+                );
+            }
+            links.push((
+                peer.id.clone(),
+                Link {
+                    endpoint,
+                    // Both peers agree on the initiator without a shared coordinator.
+                    initiator: config.id < peer.id,
+                    host: host.clone(),
+                    remote,
+                },
+            ));
         }
         Ok(Self {
+            local_handlers: BTreeMap::new(),
             host: host.map(|host| (config.id, host)),
             remotes,
             links,
@@ -179,11 +263,39 @@ impl Network {
         self.state.subscribe()
     }
 
+    /// Local-only commands are intentionally absent from Host. A paired
+    /// device or sandboxed plugin may only reach Host handlers.
+    pub fn register_local(
+        &mut self,
+        plugin: &'static str,
+        action: &'static str,
+        handler: impl Fn(&View, serde_json::Value) -> Outcome + Send + Sync + 'static,
+    ) -> Result<()> {
+        ensure!(
+            self.host.is_some(),
+            "Only a server can register local commands"
+        );
+        ensure!(
+            !self.local_handlers.contains_key(&(plugin, action)),
+            "Duplicate local command"
+        );
+        self.local_handlers
+            .insert((plugin, action), Box::new(handler));
+        Ok(())
+    }
+
     /// Targets are resolved locally. Incoming calls never get forwarded to another node.
     pub async fn dispatch(&self, target: &str, action: Action) -> Outcome {
         if let Some((id, host)) = &self.host
             && target == id
         {
+            if let Some(handler) = self
+                .local_handlers
+                .get(&(action.plugin.as_str(), action.action.as_str()))
+            {
+                let view = self.state.borrow().clone();
+                return handler(&view, action.payload);
+            }
             return host.clone().execute(action).await;
         }
         let remote = self.remotes.get(target).ok_or(ActionError::Unavailable)?;
@@ -215,7 +327,19 @@ impl Network {
         tokio::join!(
             local,
             join_all(remotes),
-            join_all(self.links.iter().map(Link::run))
+            join_all(self.links.iter().map(|(id, link)| link.run_with(|| {
+                self.host.as_ref().map(|_| {
+                    let started = SystemTime::now()
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .unwrap_or_default();
+                    self.state.send_modify(|view| {
+                        if let Some(device) = view.devices.get_mut(id) {
+                            device.connected_at = Some(started.as_millis() as u64);
+                        }
+                    });
+                    Presence(&self.state, id)
+                })
+            })))
         );
     }
 

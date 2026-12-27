@@ -1,0 +1,25 @@
+[package]
+name = "inf-codes-mobile"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "inf_codes_mobile"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+inf-codes-bridge.workspace = true
+inf-codes-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21.1"
+
+[dev-dependencies]
+base64.workspace = true
+inf-codes-relay = { path = "../../../../relay" }
+jni = "0.21.1"

@@ -231,11 +231,29 @@ async fn both_servers_and_a_phone_exchange_large_calls_and_live_snapshots() {
     }
 }
 
+async fn expect_connections(rx: &mut watch::Receiver<View>, expected: &[&str]) {
+    timeout(
+        Duration::from_secs(8),
+        rx.wait_for(|view| {
+            view.connected_devices()
+                .map(|(id, _)| id)
+                .eq(expected.iter().copied())
+        }),
+    )
+    .await
+    .expect("authenticated devices did not converge")
+    .unwrap();
+}
+
 #[tokio::test]
 async fn two_phones_share_the_same_servers_and_disconnect_independently() {
     let mut tasks = JoinSet::new();
     let [a, b, c, iphone, pixel] = setup(&mut tasks).await;
-    for config in [a, b, c] {
+    let mac = server(&a, "Before");
+    let mut connections = mac.subscribe();
+    assert_eq!(connections.borrow().connected_devices().count(), 0);
+    tasks.spawn(mac.run());
+    for config in [b, c] {
         tasks.spawn(server(&config, "Before").run());
     }
     let phone1 = Arc::new(Network::mobile(&pairing_link(&iphone)).unwrap());
@@ -249,7 +267,11 @@ async fn two_phones_share_the_same_servers_and_disconnect_independently() {
             expect_node(rx, id, "Before", true).await;
         }
         assert_eq!(rx.borrow().nodes.len(), 3);
+        assert!(rx.borrow().devices.is_empty());
     }
+    let all = ["iphone", "laptop", "pixel", "server"];
+    expect_connections(&mut connections, &all).await;
+    assert!(matches!(connections.borrow().devices["pixel"].connected_at, Some(t) if t > 0));
     let (a, b) = tokio::join!(
         phone1.dispatch("mac", rename("From iPhone")),
         phone2.dispatch("server", rename("From Pixel")),
@@ -259,6 +281,7 @@ async fn two_phones_share_the_same_servers_and_disconnect_independently() {
     expect_node(&mut first, "server", "From Pixel", true).await;
     expect_node(&mut second, "mac", "From iPhone", true).await;
     first_session.abort();
+    expect_connections(&mut connections, &["laptop", "pixel", "server"]).await;
     phone2
         .dispatch("mac", rename("Still online"))
         .await
@@ -268,4 +291,5 @@ async fn two_phones_share_the_same_servers_and_disconnect_independently() {
     let mut rx = reconnected.subscribe();
     tasks.spawn(reconnected.run());
     expect_node(&mut rx, "mac", "Still online", true).await;
+    expect_connections(&mut connections, &all).await;
 }

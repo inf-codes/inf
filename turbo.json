@@ -44,18 +44,31 @@
       "cache": false
     },
     "app-mobile#build:ios": {
-      "dependsOn": ["app-frontend#build"],
-      "passThroughEnv": ["APPLE_*", "DEVELOPER_DIR", "TAURI_*"],
+      "dependsOn": ["app-frontend#build:mobile"],
+      "passThroughEnv": [
+        "APPLE_DEVELOPMENT_TEAM",
+        "DEVELOPER_DIR",
+        "COCOAPODS_*",
+        "EXPO_*",
+        "LANG",
+        "LC_ALL",
+        "NODE_BINARY",
+        "RUSTUP_HOME",
+        "CARGO_HOME"
+      ],
       "cache": false
     },
     "app-mobile#build:android": {
-      "dependsOn": ["app-frontend#build"],
+      "dependsOn": ["app-frontend#build:mobile"],
       "passThroughEnv": [
         "ANDROID_*",
         "JAVA_HOME",
         "NDK_HOME",
         "GRADLE_*",
-        "TAURI_*"
+        "EXPO_*",
+        "NODE_BINARY",
+        "RUSTUP_HOME",
+        "CARGO_HOME"
       ],
       "cache": false
     },
@@ -65,6 +78,25 @@
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]
+    },
+    "app-frontend#build:mobile": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist-mobile/**"]
+    },
+    "app-mobile#build:ios:sim": {
+      "dependsOn": ["app-frontend#build:mobile"],
+      "passThroughEnv": [
+        "APPLE_DEVELOPMENT_TEAM",
+        "DEVELOPER_DIR",
+        "COCOAPODS_*",
+        "EXPO_*",
+        "LANG",
+        "LC_ALL",
+        "NODE_BINARY",
+        "RUSTUP_HOME",
+        "CARGO_HOME"
+      ],
+      "cache": false
     }
   }
 }

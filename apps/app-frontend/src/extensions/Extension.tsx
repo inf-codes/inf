@@ -16,11 +16,20 @@ interface Props extends PluginContext {
   page?: string;
 }
 
+declare const __INF_MOBILE_FRAME__:
+  | { script: string; hash: string }
+  | undefined;
+const inlineFrame =
+  typeof __INF_MOBILE_FRAME__ === "undefined"
+    ? undefined
+    : __INF_MOBILE_FRAME__;
 const frameDocument = `<!doctype html>
 <html><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
-<script src="/inf-plugin-frame.js" defer></script></head>
-<body><div id="extension"></div></body></html>`;
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${inlineFrame ? inlineFrame.hash : "'self'"} blob:; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+</head>
+<body><div id="extension"></div>
+${inlineFrame ? `<script>${inlineFrame.script}</script>` : '<script src="/inf-plugin-frame.js" defer></script>'}
+</body></html>`;
 
 function sharedStyles() {
   const rules: string[] = [];

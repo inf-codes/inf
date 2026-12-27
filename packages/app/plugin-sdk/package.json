@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./chat": "./src/chat.ts",
+    "./state": "./src/state.ts",
     "./catalog": "./src/catalog.ts",
     "./app": "./src/app.ts",
     "./server": "./src/server.ts",
