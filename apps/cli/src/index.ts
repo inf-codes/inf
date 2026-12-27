@@ -2,9 +2,11 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
+import { acpCommand } from "./acp";
 import { buildPackage } from "./build";
 import { pluginCommand } from "./marketplace";
 import { Registry } from "./marketplace-registry";
+import { providerCommand } from "./providers";
 
 const help = `inf.codes [--node <local-id>] [--target <remote-id>] <plugin> <method> [json]
 inf.codes plugins add <path>          Build and trust a local package
@@ -18,6 +20,12 @@ inf.codes marketplace list
 inf.codes marketplace add <path:directory | https://host/marketplace.json>
 inf.codes marketplace refresh [name]
 inf.codes marketplace enable|disable|remove <name>
+inf.codes provider list [--all] [--machine <node>] [--json]
+inf.codes provider models [provider-id] [--machine <node>] [--json]
+inf.codes provider enable|disable <provider-id>
+inf.codes acp registry [--refresh]
+inf.codes acp add <agent-id> [--yes]
+inf.codes acp remove <agent-id>
 inf.codes node view
 inf.codes rpc <json | ->              Send a raw JSON-RPC request`;
 
@@ -28,6 +36,11 @@ export async function run(args: string[]) {
       node: { type: "string", default: "desktop" },
       target: { type: "string" },
       yes: { type: "boolean" },
+      all: { type: "boolean" },
+      json: { type: "boolean" },
+      refresh: { type: "boolean" },
+      machine: { type: "string" },
+      host: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
     allowPositionals: true,
@@ -45,6 +58,14 @@ export async function run(args: string[]) {
   )
     throw new Error(help);
   const id = values.node;
+  if (
+    [values.target, values.machine, values.host].filter((v) => v !== undefined)
+      .length > 1
+  )
+    throw new Error("Specify a single target machine");
+  values.target ??= values.machine ?? values.host;
+  if (values.all && plugin !== "provider")
+    throw new Error("Use --all with provider list");
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) throw new Error("Invalid node ID");
   if (
     values.target !== undefined &&
@@ -53,6 +74,13 @@ export async function run(args: string[]) {
     throw new Error("Invalid target ID");
   const home = process.env.INF_CODES_HOME ?? join(homedir(), ".inf.codes");
   if (!isAbsolute(home)) throw new Error("INF_CODES_HOME must be absolute");
+  if (plugin === "acp") {
+    if (values.target) throw Error("ACP commands manage local agents only");
+    const result = await acpCommand(home, method, input, values);
+    console.log(JSON.stringify(result, null, values.json ? undefined : 2));
+    return;
+  }
+  if (values.refresh) throw Error("Use --refresh with acp registry");
   if (plugin === "plugins" && method === "import")
     throw new Error("Use plugins install id@marketplace to review the package");
   if (plugin === "marketplace") {
@@ -66,6 +94,12 @@ export async function run(args: string[]) {
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
   const client = createClient(await file.json());
+
+  if (plugin === "provider") {
+    const result = await providerCommand(client.call, method, input, values);
+    console.log(JSON.stringify(result, null, values.json ? undefined : 2));
+    return;
+  }
 
   if (plugin === "rpc") {
     const response = await client.request(

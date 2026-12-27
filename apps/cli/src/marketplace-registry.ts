@@ -106,7 +106,11 @@ async function readFile(directory: string, filename: string): Promise<Json> {
   return Bun.file(path).json();
 }
 
-async function download(source: string, limit: number, fetcher: Fetcher) {
+export async function download(
+  source: string,
+  limit: number,
+  fetcher: Fetcher,
+) {
   https(source);
   const response = await fetcher(source, {
     redirect: "error",
