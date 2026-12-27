@@ -522,13 +522,23 @@ jobs:
             --ks-key-alias inf-codes --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out "$apk" inf-codes-android-test.apk
           unset ANDROID_KEYSTORE_PASSWORD
-          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/certificates"
-          test "$(grep -c 'certificate SHA-256 digest:' "$RUNNER_TEMP/certificates")" = 1
-          grep -Fx "Signer #1 certificate SHA-256 digest: $ANDROID_CERT_SHA256" "$RUNNER_TEMP/certificates"
+          "$tools/apksigner" verify --print-certs-pem "$apk" > "$RUNNER_TEMP/certificates"
+          grep 'SHA-256 digest:' "$RUNNER_TEMP/certificates" || true
+          # SDK 37 prints "V3.0 Signer:" instead of "Signer #1". Verify the DER bytes.
+          test "$(grep -c 'BEGIN CERTIFICATE' "$RUNNER_TEMP/certificates")" = 1 || {
+            echo "::error::Expected exactly one Android signing certificate"
+            exit 1
+          }
+          fingerprint=$(openssl x509 -in "$RUNNER_TEMP/certificates" -outform DER | sha256sum | cut -d' ' -f1)
+          test "$fingerprint" = "$ANDROID_CERT_SHA256" || {
+            echo "::error::APK signing certificate differs from ANDROID_CERT_SHA256"
+            exit 1
+          }
           IFS=. read -r major minor patch <<< "$VERSION"
           code=$((major * 1000000 + minor * 1000 + patch))
           "$tools/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging"
-          grep -F "package: name='codes.inf.mobile' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          grep '^package:' "$RUNNER_TEMP/badging"
+          grep -F "package: name='codes.inf.mobile' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging" > /dev/null
           "$tools/zipalign" -c -P 16 4 "$apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
