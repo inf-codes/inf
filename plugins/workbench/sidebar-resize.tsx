@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const preference = "inf.codes.chat-list.width";
 const minimum = 228;
@@ -25,40 +25,34 @@ function save(width?: number) {
 
 export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
   const { t } = useTranslation("workbench");
-  const grip = useRef<HTMLInputElement>(null);
+  const grip = useRef<HTMLHRElement>(null);
   const drag = useRef<{ start: number; width: number } | null>(null);
+  const [preferred, setPreferred] = useState(savedWidth);
+  const [limit, setLimit] = useState(maximum);
+  const [folded, setFolded] = useState(false);
+  const [automatic, setAutomatic] = useState(minimum);
+  const auto = preferred === undefined;
+  const width = Math.min(preferred ?? automatic, limit);
 
   useLayoutEffect(() => {
-    const input = grip.current;
-    const sidebar = input?.parentElement;
+    const sidebar = grip.current?.parentElement;
     const panels = sidebar?.parentElement;
-    const workbench = panels?.closest<HTMLElement>(".workbench");
-    if (!input || !sidebar || !panels || !workbench) return;
-
+    if (!sidebar || !panels) return;
     const measure = () => {
       const root = document.documentElement;
-      const folded =
+      setFolded(
         !!root.dataset.verticalBar &&
-        !!root.style.getPropertyValue("--bar-division");
-      input.hidden = folded;
-      // Leave space for the editor and, when open, the right panel.
-      input.max = String(
+          !!root.style.getPropertyValue("--bar-division"),
+      );
+      // Reserve 330px for the editor and 320px for the browser when both are open.
+      setLimit(
         Math.max(
           minimum,
           Math.min(maximum, panels.clientWidth - (rightPanel ? 650 : 360)),
         ),
       );
-      const width = savedWidth();
-      if (folded || width === undefined)
-        workbench.style.removeProperty("--list");
-      else
-        workbench.style.setProperty(
-          "--list",
-          `${Math.min(width, Number(input.max))}px`,
-        );
-      input.value = String(sidebar.offsetWidth);
+      if (auto) setAutomatic(sidebar.offsetWidth);
     };
-
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(panels);
@@ -66,68 +60,78 @@ export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", measure);
+    };
+  }, [rightPanel, auto]);
+
+  useLayoutEffect(() => {
+    const workbench = grip.current?.closest<HTMLElement>(".workbench");
+    if (!workbench || folded || auto) return;
+    workbench.style.setProperty("--list", `${width}px`);
+    return () => {
       workbench.style.removeProperty("--list");
     };
-  }, [rightPanel]);
+  }, [width, folded, auto]);
 
-  function resize(input: HTMLInputElement, width?: number) {
-    const workbench = input.closest<HTMLElement>(".workbench");
-    if (!workbench || input.hidden) return;
-    if (width === undefined) {
-      workbench.style.removeProperty("--list");
-      input.value = String(input.parentElement?.offsetWidth);
-      save();
-      return;
-    }
-    input.value = String(Math.round(width));
-    workbench.style.setProperty("--list", `${input.valueAsNumber}px`);
-    if (!drag.current) save(input.valueAsNumber);
+  function resize(value?: number) {
+    const next =
+      value === undefined
+        ? undefined
+        : Math.max(minimum, Math.min(limit, Math.round(value)));
+    setPreferred(next);
+    if (!drag.current) save(next);
   }
 
   return (
-    <input
+    <hr
       ref={grip}
-      type="range"
-      min={minimum}
-      max={maximum}
+      tabIndex={0}
+      hidden={folded}
+      aria-orientation="vertical"
+      aria-valuemin={minimum}
+      aria-valuemax={limit}
+      aria-valuenow={width}
       className="sidebar-grip"
       aria-label={t("width")}
       onPointerDown={(event) => {
         if (!event.isPrimary || event.button !== 0) return;
         event.preventDefault();
-        const input = event.currentTarget;
-        input.setPointerCapture(event.pointerId);
-        drag.current = { start: event.clientX, width: input.valueAsNumber };
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { start: event.clientX, width };
       }}
       onPointerMove={(event) => {
         const start = drag.current;
         if (!start || !event.currentTarget.hasPointerCapture(event.pointerId))
           return;
-        resize(event.currentTarget, start.width + event.clientX - start.start);
+        resize(start.width + event.clientX - start.start);
       }}
-      onLostPointerCapture={(event) => {
+      onLostPointerCapture={() => {
         const start = drag.current;
         drag.current = null;
-        if (start && start.width !== event.currentTarget.valueAsNumber)
-          save(event.currentTarget.valueAsNumber);
+        if (start && start.width !== width) save(width);
       }}
-      onDoubleClick={(event) => resize(event.currentTarget)}
+      onDoubleClick={() => resize()}
       onKeyDown={(event) => {
-        const input = event.currentTarget;
-        if (event.key === "Enter") {
-          event.preventDefault();
-          resize(input);
-        } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-          event.preventDefault();
-          resize(
-            input,
-            input.valueAsNumber + (event.key === "ArrowLeft" ? -16 : 16),
-          );
+        switch (event.key) {
+          case "Enter":
+            resize();
+            break;
+          case "ArrowLeft":
+            resize(width - 16);
+            break;
+          case "ArrowRight":
+            resize(width + 16);
+            break;
+          case "Home":
+            resize(minimum);
+            break;
+          case "End":
+            resize(limit);
+            break;
+          default:
+            return;
         }
+        event.preventDefault();
       }}
-      onChange={(event) =>
-        resize(event.currentTarget, event.currentTarget.valueAsNumber)
-      }
     />
   );
 }

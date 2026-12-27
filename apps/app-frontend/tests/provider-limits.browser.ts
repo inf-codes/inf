@@ -166,6 +166,27 @@ test("the sidebar dividers meet the header and collapsed terminal on both sides 
       const terminal = await page.locator(".terminal-panel").boundingBox();
       expect(limitsTop).toBe(terminal?.y);
     }
+    // Touch dragging must follow the finger, not jump to the end of a slider.
+    const side = page.locator(".workspace-sidebar");
+    const box = await side.boundingBox();
+    if (!box) throw Error("Missing sidebar");
+    const session = await page.context().newCDPSession(page);
+    const x = Math.round(box.x + box.width);
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y: 310 }],
+    });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + 110, y: 310 }],
+    });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    expect(await side.evaluate((el) => el.getBoundingClientRect().width)).toBe(
+      Math.round(box.width) + 110,
+    );
   } finally {
     await browser.close();
   }
@@ -179,7 +200,7 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     });
     page.setDefaultTimeout(4000);
     await fixture(page);
-    const grip = page.getByRole("slider", { name: "Ширина списка чатов" });
+    const grip = page.getByRole("separator", { name: "Ширина списка чатов" });
     const input = page.locator("[data-chat-composer] textarea");
     const width = () =>
       page
@@ -216,11 +237,15 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     await page.getByRole("button", { name: "Скрыть браузер" }).click();
     expect(await width()).toBe(520);
     await page.setViewportSize({ width: 780, height: 669 });
-    expect(
-      await page.locator("main").evaluate((el) => el.clientWidth),
-    ).toBeGreaterThanOrEqual(360);
+    await page.waitForFunction(
+      () => (document.querySelector("main")?.clientWidth ?? 0) >= 360,
+    );
     await page.setViewportSize({ width: 1200, height: 780 });
-    expect(await width()).toBe(520);
+    await page.waitForFunction(
+      () =>
+        document.querySelector(".workspace-sidebar")?.getBoundingClientRect()
+          .width === 520,
+    );
     await page.evaluate(() =>
       window.__infReceive?.({
         type: "bar",
