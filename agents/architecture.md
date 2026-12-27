@@ -10,7 +10,7 @@ s5.ai — клиент для работы с несколькими машин�
 | `apps/app-mobile` | Tauri, вход по ссылке и подключение к нескольким серверам |
 | `apps/server` | Тот же Rust-сервер для машин без графического интерфейса |
 | `apps/relay` | WebSocket-сервер для соединения пар за NAT |
-| `apps/docs` | Самостоятельная документация Next.js и Fumadocs |
+| `apps/docs` | Только пользовательская справка на Next.js и Fumadocs |
 | `packages/app` | Общая прикладная логика, мост Tauri и SDK плагинов |
 | `packages/relay` | Протокол, синхронизация, выдача отдельных конфигураций |
 | `packages/ui`, `packages/tsconfig` | shadcn и общая конфигурация TypeScript |
