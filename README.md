@@ -1,40 +1,41 @@
-<h1 align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="packages/ui/brand/inf-pixel-mark-white.svg">
-    <img src="packages/ui/brand/inf-pixel-mark.svg" width="102" alt="">
-  </picture>
-  <br>
-  inf.codes
-</h1>
+<p align="center">
+  <a href="https://inf.codes/en">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="packages/ui/brand/inf-pixel-mark-white.svg">
+      <img src="packages/ui/brand/inf-pixel-mark.svg" width="102" alt="Visit the inf.codes website">
+    </picture>
+  </a>
+</p>
+
+<h1 align="center">inf.codes</h1>
 
 <p align="center">
-  Run Codex or Claude Code on your computer.<br>
-  Use the same chat and terminal on your phone.
+  One app for all your coding agents.<br>
+  Use the same chats and terminals on your computers and your phone.
 </p>
 
 <p align="center">
   <a href="#downloads">Downloads</a> ·
   <a href="#start-your-first-chat">First chat</a> ·
-  <a href="https://docs.inf.codes/en">Docs</a> ·
-  <a href="https://inf.codes/en">Website</a>
+  <a href="https://docs.inf.codes/en">User guide</a>
 </p>
 
 <p align="center">
-  <img src="apps/web/app/assets/chat-desktop-en.webp" width="73.5%" alt="Codex adding a keyboard shortcut for project search on a Mac. The sidebar lists chats from both Mac and Linux.">
-  <img src="apps/web/app/assets/terminal-phone-en.webp" width="25%" alt="The same chat on a phone with 12 passing tests in the Mac terminal.">
+  <img src="apps/web/app/assets/chat-desktop-en.webp" width="72%" alt="Codex adding a keyboard shortcut for project search on a Mac. The sidebar lists chats from both Mac and Linux.">
+  <img src="apps/web/app/assets/terminal-phone-en.webp" width="24.5%" alt="The same chat on a phone with 12 passing tests in the Mac terminal.">
 </p>
 
 ## Downloads
 
 You only need the desktop app to get started. Add the mobile app to [connect your phone](#continue-on-your-phone).
 
-| Platform                      | Format     | Status      |
-| ----------------------------- | ---------- | ----------- |
-| macOS 13+ (Apple silicon)     | DMG        | Coming soon |
-| Windows (x64)                 | EXE        | Coming soon |
-| Linux (Debian or Ubuntu, x64) | DEB        | Coming soon |
-| Android (arm64, x86_64)       | APK        | Coming soon |
-| iPhone and iPad               | TestFlight | Coming soon |
+| Platform                            | Download    |
+| ----------------------------------- | ----------- |
+| macOS 13+ (Apple silicon) · DMG     | Coming soon |
+| Windows (x64) · EXE                 | Coming soon |
+| Linux (Debian or Ubuntu, x64) · DEB | Coming soon |
+| Android (arm64, x86_64) · APK       | Coming soon |
+| iPhone and iPad · TestFlight        | Coming soon |
 
 <a name="запуск"></a>
 
@@ -70,10 +71,14 @@ and [release instructions](agents/updates.md) in Russian.
 
 ## Start your first chat
 
-1. On the computer with your project, install [Codex CLI](https://learn.chatgpt.com/docs/codex/cli) or [Claude Code](https://code.claude.com/docs/en/quickstart) and sign in.
+inf.codes can detect OpenCode, Pi, Codex, Claude Code, Grok Build, Hermes Agent,
+Antigravity, omp and fx. You can also add other agents that support the
+[Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/agents).
+
+1. Install your agent's command-line tool on the computer with your project. Sign in if required.
 2. In inf.codes, open **Settings → Providers**. Choose your computer, select **Check installed CLIs** and enable your agent.
 3. Select **New chat** and choose your computer below the message box. Select the folder icon, choose **Add project** and pick your project folder.
-4. Choose a model, review the permissions and ask a question about your code.
+4. Choose a model, review any permission options your agent offers and ask a question about your code.
 
    > Where does this project handle keyboard shortcuts? Show me how to add one for project search.
 
@@ -82,6 +87,21 @@ Each computer keeps its own files and chat history. The agent runs on the comput
 and sends the context it needs to your provider.
 
 To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
+
+<details>
+<summary>Add another ACP agent</summary>
+
+On the computer that will run the agent, open a terminal in the root of this repository.
+Use the Bun version in [package.json](package.json) and run `bun install --frozen-lockfile` once.
+
+1. Run `bun run cli acp registry` and find an agent marked `available`.
+2. Replace `AGENT_ID` in `bun run cli acp add AGENT_ID` with the agent's ID. The command stops so you can review what it will run.
+3. If you trust the agent, repeat the command with `--yes` to add it. Agents that launch with `uvx` need it installed on this computer.
+4. Open **Settings → Providers**, select **Check installed CLIs** and enable the agent.
+
+For agents marked `manual install`, see [custom provider configuration](agents/provider-engine.md#каталог) in Russian.
+
+</details>
 
 ## Continue on your phone
 
