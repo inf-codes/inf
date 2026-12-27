@@ -7,9 +7,15 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
-import { Blocks, Settings as Gear, SlidersHorizontal } from "lucide-react";
-import { useEffect } from "react";
+import {
+  Blocks,
+  Settings as Gear,
+  Palette,
+  SlidersHorizontal,
+} from "lucide-react";
+import { useCallback, useEffect } from "react";
 import { ActivityButton } from "../workbench/activity";
+import { Appearance } from "./appearance";
 import { General } from "./general";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -17,7 +23,12 @@ import { UpdateIndicator } from "./updates";
 
 function SettingsButton() {
   const { t } = useTranslation("settings");
-  const { active, openSettings } = useSettings();
+  const { active, pages, openSettings } = useSettings();
+  const first = pages[0];
+  const open = useCallback(() => {
+    if (first) openSettings(first.plugin, first.id);
+  }, [first, openSettings]);
+
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (
@@ -30,12 +41,12 @@ function SettingsButton() {
         !document.querySelector('[role="dialog"]')
       ) {
         event.preventDefault();
-        openSettings("settings", "general");
+        open();
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [openSettings]);
+  }, [open]);
   return (
     <>
       <UpdateIndicator />
@@ -43,7 +54,7 @@ function SettingsButton() {
         label={t("title")}
         icon={Gear}
         active={!!active && active.plugin !== "devices"}
-        onClick={() => openSettings("settings", "general")}
+        onClick={open}
       />
     </>
   );
@@ -131,10 +142,17 @@ export default {
   settings: [
     {
       id: "general",
-      order: 1,
+      order: 2,
       title: { ru: ru.general, en: en.general },
       icon: <SlidersHorizontal aria-hidden="true" />,
       Component: General,
+    },
+    {
+      id: "appearance",
+      order: 3,
+      title: { ru: ru.appearance, en: en.appearance },
+      icon: <Palette aria-hidden="true" />,
+      Component: Appearance,
     },
   ],
 } satisfies Plugin;

@@ -22,7 +22,7 @@ export default {
   settings: [
     {
       id: "models",
-      order: 3,
+      order: 5,
       title: { ru: ru.title, en: en.title },
       icon: <Bot aria-hidden="true" />,
       Component: ProviderSettings,

@@ -286,7 +286,7 @@ export default {
   settings: [
     {
       id: "machines",
-      order: 2,
+      order: 1,
       title: { ru: ru.title, en: en.title },
       icon: <MonitorSmartphone aria-hidden="true" />,
       Component: Page,

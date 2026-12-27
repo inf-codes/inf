@@ -326,7 +326,7 @@ export default {
     {
       id: "records",
       title: { ru: ru.title, en: en.title },
-      order: 5,
+      order: 7,
       icon: <Brain aria-hidden="true" />,
       Component: MemorySettings,
     },

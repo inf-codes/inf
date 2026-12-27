@@ -180,7 +180,7 @@ export default {
   settings: [
     {
       id: "dictation",
-      order: 6,
+      order: 8,
       title: { ru: ru.title, en: en.title },
       icon: <Mic aria-hidden="true" />,
       Component: VoiceSettings,

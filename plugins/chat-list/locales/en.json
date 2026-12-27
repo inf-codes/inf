@@ -1,5 +1,6 @@
 {
   "chats": "Chats",
+  "confirmDelete": "Ask before deleting a chat",
   "expandAgents": "Show subagents for \"{{title}}\" ({{total}})",
   "collapseAgents": "Collapse subagents for \"{{title}}\" ({{total}})",
   "newChat": "New chat",

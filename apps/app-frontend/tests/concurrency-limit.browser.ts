@@ -257,7 +257,7 @@ test("limits round-trip on mobile and desktop without losing edits or repeating 
     await global.blur();
     await fixture("fixture-disable");
     await global.waitFor({ state: "detached" });
-    await page.waitForURL("**/#/settings/settings/general");
+    await page.waitForURL("**/#/settings/devices/machines");
     await page.evaluate(() => {
       location.hash = "/plugins";
     });

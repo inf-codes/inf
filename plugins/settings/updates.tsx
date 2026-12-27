@@ -201,14 +201,14 @@ export function UpdateSettings() {
   const snapshot = useUpdates();
   const { t, i18n } = useTranslation("settings");
   const id = useId();
-  if (!snapshot) return null;
+  if (!snapshot) return <p className="ui-hint">{t("updates.availability")}</p>;
   const { automatic, current, ready, status, percent } = snapshot;
   return (
     <section aria-label={t("updates.title")} className="ui-group">
       <div className="ui-row">
         <div className="min-w-0 flex-1 basis-44 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <h3 className="font-medium">inf.codes {current}</h3>
+            <h4 className="font-medium">inf.codes {current}</h4>
             {ready && (
               <a
                 className="rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"

@@ -82,6 +82,10 @@ test("the packaged desktop checks in the background and waits for a local restar
     const count = (name: string) =>
       page.locator("body").getAttribute(`data-${name}`);
     await panel.getByText("inf.codes 1.0.0").waitFor();
+    const main = page.getByRole("main");
+    expect(await main.getByRole("radiogroup").count()).toBe(0);
+    expect(await main.getByRole("switch").count()).toBe(1);
+    expect(await main.locator("[data-theme-preview]").count()).toBe(0);
     await panel.getByText(/Не удалось проверить/).waitFor();
     expect(await auto.isChecked()).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new Event("online")));
@@ -109,6 +113,12 @@ test("the packaged desktop checks in the background and waits for a local restar
     expect(await count("locale")).toBe("ru");
 
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
+    await page.waitForURL("**/#/settings/devices/machines");
+    const sections = page.getByRole("navigation", { name: "Раздел настроек" });
+    expect(await sections.getByRole("button").first().innerText()).toBe(
+      "Inf Devices",
+    );
+    await sections.getByRole("button", { name: "Основные" }).click();
     await page.setViewportSize({ width: 480, height: 500 });
     const install = panel.getByRole("button", {
       name: "Установить и перезапустить",
@@ -127,7 +137,7 @@ test("the packaged desktop checks in the background and waits for a local restar
     expect(
       await panel.evaluate((node) => {
         const bounds = node.getBoundingClientRect();
-        return Array.from(node.querySelectorAll("button, label, h3, p")).every(
+        return Array.from(node.querySelectorAll("button, label, h4, p")).every(
           (control) => {
             const rect = control.getBoundingClientRect();
             return rect.left >= bounds.left && rect.right <= bounds.right;
@@ -159,7 +169,7 @@ test("the packaged desktop checks in the background and waits for a local restar
 
     await page.evaluate(() => localStorage.setItem("inf.codes.language", "ru"));
     await page.goto(`${origin}/?unsigned${settings}`);
-    await page.getByText("Язык интерфейса").waitFor();
+    await page.getByText(/Проверять обновления можно/).waitFor();
     expect(await panel.count()).toBe(0);
     expect(await count("checks")).toBeNull();
     expect(errors).toEqual([]);

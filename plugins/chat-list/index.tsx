@@ -7,8 +7,10 @@ import {
 import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
+import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
+import { Switch } from "@inf.codes/ui/components/switch";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Archive,
@@ -19,6 +21,7 @@ import {
   MessagesSquare,
   MonitorSmartphone,
   Search,
+  Trash2,
   WifiOff,
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
@@ -30,6 +33,7 @@ import {
   type Navigation as WorkbenchNavigation,
 } from "../workbench/context";
 import { ChatActions } from "./actions";
+import { confirmation, useDeleteConfirmation } from "./confirmation";
 import {
   type ProjectRow,
   projectChoices,
@@ -37,6 +41,8 @@ import {
   searchChats,
   unassigned,
 } from "./filters";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
 import { SubagentRows } from "./subagents";
 
 export { chats, searchChats };
@@ -399,9 +405,41 @@ function ChatList({ state, dispatch }: PluginContext) {
   );
 }
 
+function ChatSettings() {
+  const { t } = useTranslation("chat-list");
+  const askId = useId();
+  const ask = useDeleteConfirmation();
+  return (
+    <div className="ui-group">
+      <Label
+        htmlFor={askId}
+        className="ui-row cursor-pointer flex-nowrap leading-5"
+      >
+        <span className="flex min-w-0 items-center gap-2.5">
+          <Trash2
+            className="size-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          {t("confirmDelete")}
+        </span>
+        <Switch id={askId} checked={ask} onCheckedChange={confirmation.set} />
+      </Label>
+    </div>
+  );
+}
+
 export default {
   id: "chat-list",
   slot: "primarySidebar",
   optional: true,
   Component: ChatList,
+  settings: [
+    {
+      id: "chats",
+      order: 4,
+      title: { ru: ru.chats, en: en.chats },
+      icon: <MessagesSquare aria-hidden="true" />,
+      Component: ChatSettings,
+    },
+  ],
 } satisfies Plugin;

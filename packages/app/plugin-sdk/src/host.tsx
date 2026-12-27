@@ -220,7 +220,7 @@ export function PluginHost({
   const route = useRoute();
   const selected =
     route === "/settings"
-      ? "settings/general"
+      ? (pages[0]?.key ?? null)
       : route.startsWith("/settings/")
         ? route.slice("/settings/".length)
         : null;

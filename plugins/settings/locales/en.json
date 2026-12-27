@@ -5,9 +5,9 @@
   "failed": "This plugin page could not be opened.",
   "hint": "Your choices are saved on this device.",
   "language": "Interface language",
-  "confirmDelete": "Ask before deleting a chat",
   "updates": {
     "title": "App updates",
+    "availability": "In-app updates are available in the desktop version from GitHub Releases.",
     "automatic": "Download updates automatically",
     "check": "Check for updates",
     "checking": "Checking for updates…",
@@ -28,6 +28,7 @@
     "installFailed": "Couldn't install the update. Check your installation permissions and try again."
   },
   "appearance": "Appearance",
+  "theme": "Theme",
   "dark": "Dark",
   "light": "Light",
   "oled": "OLED",

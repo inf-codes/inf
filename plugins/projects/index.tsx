@@ -292,7 +292,7 @@ export default {
   settings: [
     {
       id: "folders",
-      order: 4,
+      order: 6,
       title: { ru: ru.settings, en: en.settings },
       icon: <Folder aria-hidden="true" />,
       Component: ProjectSettings,

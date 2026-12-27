@@ -39,11 +39,18 @@ test("settings keep local choices, keyboard focus and compact controls across la
         },
       };
     });
-    await page.goto(`${appOrigin}#/settings/settings/general`);
+    await page.goto(`${appOrigin}#/settings`);
     const main = page.getByRole("main");
     const language = main.getByRole("radiogroup");
     const choice = (name: string) => language.getByRole("radio", { name });
-    const confirm = main.getByRole("switch");
+    const chooseSection = async (name: string) => {
+      await main.getByRole("combobox").tap();
+      await page.getByRole("option", { name, exact: true }).tap();
+    };
+    await main.getByRole("combobox").getByText("Inf Devices").waitFor();
+    await chooseSection("Оформление");
+    await page.waitForURL("**/#/settings/settings/appearance");
+    expect(await main.getByRole("switch").count()).toBe(0);
     await choice("Авто").waitFor();
     expect(await choice("Авто").isChecked()).toBe(true);
     await choice("Авто").press("ArrowRight");
@@ -53,8 +60,6 @@ test("settings keep local choices, keyboard focus and compact controls across la
     expect(
       await choice("English").evaluate((el) => el === document.activeElement),
     ).toBe(true);
-    await confirm.tap();
-    expect(await confirm.isChecked()).toBe(false);
     for (const [label, theme] of [
       ["Light", "light"],
       ["Dark", "dark"],
@@ -71,12 +76,22 @@ test("settings keep local choices, keyboard focus and compact controls across la
           .evaluate((el) => getComputedStyle(el).animationName),
       ).toBe("none");
     }
+    await chooseSection("Chats");
+    const confirm = main.getByRole("switch", {
+      name: "Ask before deleting a chat",
+    });
+    await confirm.tap();
+    expect(await confirm.isChecked()).toBe(false);
     await page.setViewportSize({ width: 980, height: 720 });
     await page.reload();
+    await confirm.waitFor();
+    expect(await confirm.isChecked()).toBe(false);
+    await page.getByRole("button", { name: "Appearance", exact: true }).click();
     await choice("English").waitFor();
     expect(await choice("English").isChecked()).toBe(true);
-    expect(await confirm.isChecked()).toBe(false);
     expect(await page.locator("html").getAttribute("data-theme")).toBe("oled");
+    await page.keyboard.press("Control+,");
+    await page.waitForURL("**/#/settings/devices/machines");
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
