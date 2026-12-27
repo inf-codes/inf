@@ -107,6 +107,15 @@ Expo в `apps/app-mobile` открывает локальную сборку о�
   `apps/app-mobile/android/app/build/outputs/apk/release/`. Сгенерированный
   проект Expo использует тестовую подпись. Для Google Play нужен свой ключ.
 
+## Скачать сборку
+
+В [GitHub Actions](https://github.com/inf-codes/inf/actions/workflows/ci.yml)
+откройте успешный запуск ветки `main` и раздел Artifacts. Сборки хранятся
+14 дней. Доступны DMG для macOS, EXE для Windows, DEB для Linux, тестовый
+APK, два ZIP для iOS и архив серверных программ. ZIP для симулятора содержит
+приложение arm64. Вариант для физического iPhone требует подписи.
+Автоматической публикации релизов, загрузки в магазины и деплоя нет.
+
 ## Разработка
 
 - [Архитектура и структура пакетов](agents/architecture.md)

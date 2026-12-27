@@ -3,6 +3,7 @@ name: CI and builds
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -16,6 +17,7 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
   TURBO_TELEMETRY_DISABLED: "1"
   CARGO_TERM_COLOR: always
+  EXPO_NO_TELEMETRY: "1"
 
 jobs:
   web:
@@ -41,6 +43,7 @@ jobs:
       - run: bun test
       - run: bun run build:cli
       - run: bun run build:frontend
+      - run: bun run --cwd apps/app-frontend build:mobile
       - run: bun run build:docs
 
   rust:
@@ -62,21 +65,136 @@ jobs:
       - run: cargo test --locked --workspace
 
   desktop:
-    name: Desktop for macOS
+    name: Desktop for ${{ matrix.os }}
     needs: [web, rust]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: macos-latest
+    if: &deliver github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macOS
+            runner: macos-latest
+            bundle: dmg
+            file: "dmg/*.dmg"
+          - os: Windows
+            runner: windows-latest
+            bundle: nsis
+            file: "nsis/*.exe"
+          - os: Linux
+            runner: ubuntu-24.04
+            bundle: deb
+            file: "deb/*.deb"
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - *checkout
       - *node
       - *bun
+      - name: Install Linux WebView and packaging libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
       - *rust-cache
       - run: bun install --frozen-lockfile
-      - run: bun run build:desktop
+      - run: bun run build:frontend
+      - run: bun run build:providers
+      - run: bun run --cwd apps/app-desktop build --bundles ${{ matrix.bundle }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: target/release/bundle/dmg/*.dmg
+          path: target/release/bundle/${{ matrix.file }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iPhone and iOS Simulator
+    needs: [web, rust]
+    if: *deliver
+    runs-on: macos-latest
+    timeout-minutes: 55
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - name: Select the newest stable Xcode available on the runner
+        run: |
+          set -euo pipefail
+          latest=$(find /Applications -maxdepth 1 -name 'Xcode_[0-9]*.app' | sed -En '/\/Xcode_[0-9.]+\.app$/p' | sort -V | tail -1)
+          export DEVELOPER_DIR="${latest:-/Applications/Xcode.app}/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - *rust-cache
+      - run: bun install --frozen-lockfile
+      - name: Build and verify the simulator application
+        run: |
+          bun run build:ios:sim
+          app=target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app
+          test -s "$app/main.jsbundle"
+          codesign --verify "$app"
+          ditto -c -k --keepParent "$app" inf-codes-ios-simulator-arm64.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: inf-codes-ios-simulator-arm64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build an unsigned device application without distribution credentials
+        run: |
+          bun run build:ios
+          app=target/inf-ios/Build/Products/Release-iphoneos/infcodes.app
+          test -s "$app/main.jsbundle"
+          xcrun lipo -verify_arch arm64 "$app/infcodes"
+          ditto -c -k --keepParent "$app" inf-codes-ios-device-unsigned.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: inf-codes-ios-device-unsigned.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: Android for arm64 and x86_64
+    needs: [web, rust]
+    if: *deliver
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - *checkout
+      - *node
+      - *bun
+      - name: Use the runner's installed JDK, SDK, NDK and CMake
+        run: |
+          set -euo pipefail
+          test -x "$JAVA_HOME_21_X64/bin/java"
+          test -x "$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          test -s "$ANDROID_NDK_HOME/source.properties"
+          cmake=$(find "$ANDROID_HOME/cmake" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | tail -1)
+          test -x "$ANDROID_HOME/cmake/$cmake/bin/cmake"
+          echo "ANDROID_CMAKE_VERSION=$cmake" >> "$GITHUB_ENV"
+          echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android x86_64-linux-android
+      - *rust-cache
+      - run: bun install --frozen-lockfile
+      - run: bun run build:android
+      - name: Check the test signature, embedded interface and both relay libraries
+        run: |
+          set -euo pipefail
+          apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
+          grep -Fx 'assets/index.android.bundle' "$RUNNER_TEMP/apk-files"
+          for abi in arm64-v8a x86_64; do
+            grep -Fx "lib/$abi/libinf_codes_mobile.so" "$RUNNER_TEMP/apk-files"
+          done
+          cp "$apk" inf-codes-android-test.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: inf-codes-android-test.apk
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -84,7 +202,7 @@ jobs:
   services:
     name: Relay and server for Linux
     needs: [web, rust]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: *deliver
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
