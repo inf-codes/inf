@@ -9,7 +9,7 @@ import { useComputers } from "../devices/display";
 import { catalog } from "./catalog";
 import { Environment } from "./environment";
 import { ProviderIcon } from "./icons";
-import { type Provider, readProviders, ready } from "./model";
+import { type Provider, readProviders } from "./model";
 import { selectMachine, settingsMachine } from "./presentation";
 
 function MachinePage({
@@ -83,55 +83,53 @@ function MachinePage({
           {t(error)}
         </p>
       )}
-      <ul className="ui-group @container">
-        {providers.map((provider) => {
-          const { id, kind, name, available, enabled } = provider;
-          const visible = expanded === id && online && ready(provider);
-          return (
-            <li key={id} className="py-4">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-2 @min-[21rem]:gap-x-3">
-                <ProviderIcon provider={provider} />
-                <div className="min-w-0 flex-1">
-                  <p
-                    className="text-sm font-medium [overflow-wrap:anywhere]"
-                    title={name}
-                  >
-                    {name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t(`kind.${kind}`)} ·{" "}
-                    {t(
-                      !available ? "missing" : enabled ? "enabled" : "disabled",
-                    )}
-                  </p>
-                </div>
-                {online && ready(provider) && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:bg-muted @max-[21rem]:px-2 sm:h-8"
-                    aria-expanded={visible}
-                    aria-label={t("env.forProvider", { name })}
-                    onClick={() => show(visible ? undefined : id)}
-                  >
-                    <span className="@max-[21rem]:hidden">
-                      {t("env.button")}
-                    </span>
-                    <span className="flex items-center gap-1 @min-[21rem]:hidden">
-                      <Plus
+      {providers.length > 0 && (
+        <ul className="ui-group @container">
+          {providers.map((provider) => {
+            const { id, kind, name, enabled } = provider;
+            const visible = expanded === id && online && enabled;
+            return (
+              <li key={id} className="py-4">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 @min-[21rem]:gap-x-3">
+                  <ProviderIcon provider={provider} />
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className="text-sm font-medium [overflow-wrap:anywhere]"
+                      title={name}
+                    >
+                      {name}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {t(`kind.${kind}`)} ·{" "}
+                      {t(enabled ? "enabled" : "disabled")}
+                    </p>
+                  </div>
+                  {online && enabled && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:bg-muted @max-[21rem]:px-2 sm:h-8"
+                      aria-expanded={visible}
+                      aria-label={t("env.forProvider", { name })}
+                      onClick={() => show(visible ? undefined : id)}
+                    >
+                      <span className="@max-[21rem]:hidden">
+                        {t("env.button")}
+                      </span>
+                      <span className="flex items-center gap-1 @min-[21rem]:hidden">
+                        <Plus
+                          aria-hidden="true"
+                          className="size-3.5 in-aria-expanded:rotate-45 motion-safe:transition-transform ease-ui"
+                        />
+                        ENV
+                      </span>
+                      <ChevronDown
+                        className="size-3.5 @max-[21rem]:hidden motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
                         aria-hidden="true"
-                        className="size-3.5 in-aria-expanded:rotate-45 motion-safe:transition-transform ease-ui"
                       />
-                      ENV
-                    </span>
-                    <ChevronDown
-                      className="size-3.5 @max-[21rem]:hidden motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
-                      aria-hidden="true"
-                    />
-                  </Button>
-                )}
-                {available && (
+                    </Button>
+                  )}
                   <span className="relative flex items-center">
                     {pending === id && (
                       <LoaderCircle
@@ -150,22 +148,22 @@ function MachinePage({
                       onCheckedChange={() => void change(provider)}
                     />
                   </span>
-                )}
-              </div>
-              {visible && (
-                <div className="ui-reveal mt-4 min-w-0 rounded-xl border bg-background p-3">
-                  <Environment
-                    key={id}
-                    id={id}
-                    nodeId={nodeId}
-                    dispatch={dispatch}
-                  />
                 </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+                {visible && (
+                  <div className="ui-reveal mt-4 min-w-0 rounded-xl border bg-background p-3">
+                    <Environment
+                      key={id}
+                      id={id}
+                      nodeId={nodeId}
+                      dispatch={dispatch}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {providers.length === 0 && online && (
         <p role="status" className="ui-empty">
           {t("noProviders")}
@@ -216,7 +214,9 @@ export function ProviderSettings({ state, dispatch }: PluginContext) {
         key={node}
         nodeId={node}
         dispatch={dispatch}
-        providers={readProviders(state, node)}
+        providers={readProviders(state, node).filter(
+          (provider) => provider.available,
+        )}
         online={state.nodes[node].online}
       />
     </div>

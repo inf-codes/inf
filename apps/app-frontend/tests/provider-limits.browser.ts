@@ -22,9 +22,10 @@ async function fixture(page: Page) {
   );
   await page.addInitScript(() => {
     let enabled = true;
+    let installed = true;
     const plugin = "provider-limits";
     const publish = () => {
-      const revision = enabled ? 1 : 2;
+      const revision = !installed ? 3 : enabled ? 1 : 2;
       const machine = {
         online: true,
         snapshot: {
@@ -32,12 +33,12 @@ async function fixture(page: Page) {
           plugins: {
             chats: [],
             providers: {
-              items: ["Codex", "Claude"].map((name) => ({
+              items: ["Codex", "Claude", "Pi", "Local"].map((name) => ({
                 id: name.toLowerCase(),
                 name,
-                kind: name.toLowerCase(),
-                enabled: true,
-                available: true,
+                kind: name === "Local" ? "acp" : name.toLowerCase(),
+                enabled: name !== "Local",
+                available: installed && name !== "Pi",
                 bridge: true,
               })),
               turns: {},
@@ -70,6 +71,10 @@ async function fixture(page: Page) {
     };
     window.addEventListener("disable-limits", () => {
       enabled = false;
+      publish();
+    });
+    window.addEventListener("no-installed-agents", () => {
+      installed = false;
       publish();
     });
     const usage: string[] = [];
@@ -159,6 +164,9 @@ test("limits open on demand, isolate machines and respect plugin disablement; pr
     await page.evaluate(() => {
       location.hash = "/settings/providers/models";
     });
+    await page.getByRole("switch", { name: "Local" }).waitFor();
+    expect(await page.getByText("Pi", { exact: true }).count()).toBe(0);
+    expect(await button("Переменные ENV для Local").count()).toBe(0);
     await button("Переменные ENV для Codex").tap();
     await page.getByLabel("Имя переменной").fill("DEMO_API_KEY");
     expect(await page.getByRole("tab").count()).toBe(0);
@@ -176,6 +184,10 @@ test("limits open on demand, isolate machines and respect plugin disablement; pr
     await page
       .getByText("DEMO_API_KEY", { exact: true })
       .waitFor({ state: "detached" });
+    await signal("no-installed-agents");
+    await page.getByText(/Агенты не найдены/).waitFor();
+    expect(await button("Переменные ENV для Codex").count()).toBe(0);
+    expect(await button("Проверить наличие CLI").isEnabled()).toBe(true);
     expect(await calls()).toBe("mac/codex,pc/codex,pc/claude,pc/claude");
   } finally {
     await browser.close();
