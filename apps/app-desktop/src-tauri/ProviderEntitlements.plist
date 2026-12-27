@@ -5,5 +5,8 @@
   <!-- The bundled Bun runtime needs JIT for SharedArrayBuffer in the provider hosts. -->
   <key>com.apple.security.cs.allow-jit</key>
   <true/>
+  <!-- The signed desktop WebView records dictation after the user grants access. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
 </dict>
 </plist>

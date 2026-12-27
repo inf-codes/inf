@@ -106,6 +106,22 @@ Opus в WebM и Ogg и AAC в MP4 декодируются в памяти в м
 
 ## Проверка
 
+В подписанной сборке macOS с Hardened Runtime для записи нужны
+`NSMicrophoneUsageDescription` в `Info.plist` и право
+`com.apple.security.device.audio-input` в подписи приложения.
+Tauri применяет общий `ProviderEntitlements.plist` к приложению и вложенному
+процессу провайдеров. Разрешение пользователя запрашивает WebView при нажатии
+на микрофон. В готовом пакете проверьте, что описание непустое, а право включено.
+
+```sh
+app=target/release/bundle/macos/inf.codes.app
+plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist"
+codesign --display --entitlements - --xml "$app" |
+  plutil -extract 'com\.apple\.security\.device\.audio-input' raw -
+```
+
+Автоматические проверки интерфейса и сервера выполняются без микрофона.
+
 ```sh
 bun test plugins/voice plugins/chats plugins/providers/bridge/voice.test.ts
 cargo test --locked -p inf-codes-runtime --lib voice::

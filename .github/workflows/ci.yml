@@ -120,6 +120,10 @@ jobs:
           app="$volume/inf.codes.app"
           test -x "$app/Contents/MacOS/inf-codes-provider"
           codesign --verify --deep --strict --verbose=2 "$app"
+          usage=$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")
+          test -n "$usage"
+          audio_input=$(codesign --display --entitlements - --xml "$app" | plutil -extract 'com\.apple\.security\.device\.audio-input' raw -)
+          test "$audio_input" = true
           # Tauri signs the worker again after its build-time self-check.
           "$app/Contents/MacOS/inf-codes-provider" --self-check
       - name: Verify the application and provider in the Windows installer
