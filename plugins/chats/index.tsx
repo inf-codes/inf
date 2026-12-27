@@ -3,6 +3,7 @@ import {
   type Plugin,
   type PluginContext,
   PluginSlot,
+  useChatService,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -25,6 +26,7 @@ import {
 } from "react";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
+import { Mascot } from "./mascot";
 import {
   activeChat,
   blankDraft,
@@ -146,6 +148,7 @@ function Toolbar(context: PluginContext) {
   const { selected, select } = useWorkbench();
   const [editing, setEditing] = useState<string>();
   const chat = activeChat(chats(context), selected);
+  const service = useChatService();
   const title = chat?.item.title ?? t(selected ? "loading" : "newChat");
   if (selected?.subagent) {
     return (
@@ -167,6 +170,16 @@ function Toolbar(context: PluginContext) {
       className="flex min-w-0 flex-1 items-center gap-1"
       data-tauri-drag-region=""
     >
+      {chat && chat.item.messageCount > 0 && (
+        <Mascot
+          compact
+          status={
+            chat.online
+              ? service?.turn(context.state, chat.nodeId, chat.item.id)?.status
+              : undefined
+          }
+        />
+      )}
       <h1
         className="truncate text-sm font-medium"
         title={title}

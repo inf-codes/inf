@@ -77,6 +77,25 @@ test("the packaged mobile composer can open commands, resize and send", async ()
       };
     });
     await page.goto(appOrigin);
+    const mascot = page.locator('.empty-chat [data-mascot="idle"]');
+    await mascot.waitFor();
+    const look = async (x: number, direction: number) => {
+      await page.mouse.move(x, 120);
+      await page.waitForFunction((sign) => {
+        const eyes = document.querySelector(".inf-gaze");
+        if (!eyes) return false;
+        const offset = new DOMMatrix(getComputedStyle(eyes).transform).m41;
+        return Math.sign(offset) === sign;
+      }, direction);
+    };
+    await look(16, -1);
+    await look(370, 1);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await look(16, 0);
+    expect(
+      await mascot.evaluate((el) => el.getAnimations({ subtree: true }).length),
+    ).toBe(0);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     const composer = page.locator("[data-chat-composer]");
     const input = composer.locator("textarea");
     await input.fill("Hello ");
@@ -291,6 +310,7 @@ test.each(["messages", "details"])(
           expect(top[i]).toBeGreaterThan(top[i - 1] ?? Infinity);
       };
       await open();
+      await page.locator('header [data-mascot="coding"]').waitFor();
       const first = main.getByRole("button", { name: /pwd/ });
       await first.click();
       await advance();
@@ -325,6 +345,7 @@ test.each(["messages", "details"])(
         await page.setViewportSize({ width: 1100, height: 760 });
       await advance();
       await panel.waitFor({ state: "detached" });
+      await page.locator('header [data-mascot="done"]').waitFor();
       await page
         .locator("body[data-pending][data-received]")
         .waitFor({ state: "attached" });

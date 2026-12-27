@@ -1,0 +1,101 @@
+.inf-smile,
+.inf-lines {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .inf-gaze {
+    transform: var(--gaze, translate(0, 0));
+    transition: transform 110ms ease-out;
+  }
+  .inf-eyes {
+    transform-origin: 136px 74px;
+    animation: inf-blink 4.8s infinite;
+  }
+  .inf-question {
+    animation: inf-wait 2s steps(2) infinite;
+  }
+  .inf-cursor {
+    animation: inf-hide 3.2s steps(1) infinite;
+  }
+  .inf-lines {
+    display: inline;
+    animation:
+      inf-show 3.2s steps(1) infinite,
+      inf-type 3.2s steps(2) infinite;
+  }
+  [data-mascot="done"] .inf-eyes {
+    animation: inf-hide 3s steps(1) 1;
+  }
+  [data-mascot="done"] .inf-smile {
+    display: inline;
+    animation: inf-show 3s steps(1) 1;
+    opacity: 0;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  [data-mascot="idle"]:hover .inf-eyes {
+    display: none;
+  }
+  [data-mascot="idle"]:hover .inf-smile {
+    display: inline;
+  }
+}
+
+@keyframes inf-blink {
+  0%,
+  45%,
+  49%,
+  100% {
+    transform: scaleY(1);
+  }
+  46.5%,
+  47.5% {
+    transform: scaleY(0.16);
+  }
+}
+
+@keyframes inf-wait {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes inf-type {
+  0%,
+  24%,
+  100% {
+    clip-path: inset(0 0 72%) fill-box;
+  }
+  50%,
+  76% {
+    clip-path: inset(0) fill-box;
+  }
+}
+
+@keyframes inf-show {
+  0%,
+  76%,
+  100% {
+    opacity: 0;
+  }
+  24% {
+    opacity: 1;
+  }
+}
+
+@keyframes inf-hide {
+  0%,
+  76%,
+  100% {
+    opacity: 1;
+  }
+  24% {
+    opacity: 0;
+  }
+}

@@ -18,6 +18,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Mascot } from "../chats/mascot";
 import {
   type ChatRow,
   type Message as Entry,
@@ -35,8 +36,11 @@ export function EmptyChat() {
     <div className="empty-chat ui-reveal flex min-h-0 flex-1 select-none items-center justify-center text-foreground [container-type:size]">
       <span
         aria-hidden="true"
-        className="inf-wordmark h-8 sm:h-10 [@container_(height<4rem)]:hidden"
-      />
+        className="relative flex h-10 sm:h-12 [@container_(height<4rem)]:hidden"
+      >
+        <span className="inf-wordmark h-full [clip-path:inset(0_0_0_55%)]" />
+        <Mascot />
+      </span>
       <span className="sr-only">inf.codes</span>
     </div>
   );
