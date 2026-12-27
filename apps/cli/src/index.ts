@@ -1,14 +1,23 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClient } from "@inf.codes/plugin-sdk/rpc";
 import { buildPackage } from "./build";
+import { pluginCommand } from "./marketplace";
+import { Registry } from "./marketplace-registry";
 
 const help = `inf.codes [--node <local-id>] [--target <remote-id>] <plugin> <method> [json]
 inf.codes plugins add <path>          Build and trust a local package
-inf.codes plugins install <id>        Enable a package across the group
+inf.codes plugins search [query]      Search approved and marketplace packages
+inf.codes plugins info <id[@marketplace]>
+inf.codes plugins install <id[@marketplace]> [--yes]
+                                     Review external code permissions, then use --yes to trust it for the group
 inf.codes plugins enable|disable|uninstall <id>
 inf.codes plugins list
+inf.codes marketplace list
+inf.codes marketplace add <path:directory | https://host/marketplace.json>
+inf.codes marketplace refresh [name]
+inf.codes marketplace enable|disable|remove <name>
 inf.codes node view
 inf.codes rpc <json | ->              Send a raw JSON-RPC request`;
 
@@ -18,6 +27,7 @@ export async function run(args: string[]) {
     options: {
       node: { type: "string", default: "desktop" },
       target: { type: "string" },
+      yes: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
     allowPositionals: true,
@@ -27,11 +37,31 @@ export async function run(args: string[]) {
     console.log(help);
     return;
   }
-  if (!method || positionals.length > 3 || (plugin === "rpc" && input != null))
+  const search = plugin === "plugins" && method === "search";
+  if (
+    !method ||
+    (!search && positionals.length > 3) ||
+    (plugin === "rpc" && input != null)
+  )
     throw new Error(help);
   const id = values.node;
   if (!/^[a-z][a-z0-9-]{0,31}$/.test(id)) throw new Error("Invalid node ID");
+  if (
+    values.target !== undefined &&
+    !/^[a-z][a-z0-9-]{0,31}$/.test(values.target)
+  )
+    throw new Error("Invalid target ID");
   const home = process.env.INF_CODES_HOME ?? join(homedir(), ".inf.codes");
+  if (!isAbsolute(home)) throw new Error("INF_CODES_HOME must be absolute");
+  if (plugin === "plugins" && method === "import")
+    throw new Error("Use plugins install id@marketplace to review the package");
+  if (plugin === "marketplace") {
+    if (values.target)
+      throw new Error("Marketplaces are managed locally without --target");
+    using registry = new Registry(home);
+    console.log(JSON.stringify(await registry.command(method, input), null, 2));
+    return;
+  }
   const file = Bun.file(join(home, "run", `${id}.json`));
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
@@ -47,6 +77,19 @@ export async function run(args: string[]) {
     return;
   }
 
+  if (plugin === "plugins" && ["search", "info", "install"].includes(method)) {
+    using registry = new Registry(home);
+    const result = await pluginCommand(
+      registry,
+      client.call,
+      method,
+      search ? positionals.slice(2).join(" ") : input,
+      values,
+    );
+    console.log(JSON.stringify(result, null, 2));
+    return;
+  }
+
   let payload = null;
   if (plugin === "plugins" && method === "add") {
     if (!input || values.target)
@@ -54,7 +97,7 @@ export async function run(args: string[]) {
     payload = await buildPackage(input);
   } else if (
     plugin === "plugins" &&
-    ["install", "enable", "disable", "uninstall"].includes(method)
+    ["enable", "disable", "uninstall"].includes(method)
   ) {
     if (!input) throw new Error("Missing plugin ID");
     payload = { id: input };

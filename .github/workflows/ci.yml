@@ -39,6 +39,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun test
+      - run: bun run build:cli
       - run: bun run build:frontend
       - run: bun run build:docs
 

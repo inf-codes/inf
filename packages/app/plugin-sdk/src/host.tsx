@@ -3,24 +3,102 @@ import {
   type ComponentType,
   createContext,
   type ReactNode,
+  useCallback,
   useContext,
+  useEffect,
   useMemo,
 } from "react";
+import type { SettingsPage } from "./catalog";
+import { navigateTo, settingsRoute, useRoute } from "./navigation";
 import type { PluginContext } from "./state";
 
 export interface Plugin {
   id: string;
   slot?: string;
-  Component: ComponentType<PluginContext>;
+  optional?: boolean;
+  Component: ComponentType<PluginContext & { id: string; page?: string }>;
+  contributions?: Readonly<Record<string, Plugin["Component"]>>;
+  settings?: readonly (SettingsPage & {
+    Component: Plugin["Component"];
+    icon?: ReactNode;
+    order?: number;
+  })[];
+}
+
+export interface RegisteredPage extends SettingsPage {
+  plugin: string;
+  key: string;
+  Component: Plugin["Component"];
+  icon?: ReactNode;
+  order?: number;
+}
+
+interface Settings {
+  pages: readonly RegisteredPage[];
+  active: RegisteredPage | null;
+  openSettings(plugin: string, page: string): void;
+  closeSettings(): void;
 }
 
 interface Registry {
   context: PluginContext;
   slots: ReadonlyMap<string, readonly Plugin[]>;
+  settings: Settings;
 }
 
 const RegistryContext = createContext<Registry | null>(null);
 const Parents = createContext<readonly string[]>([]);
+const InsertDraft = createContext<((text: string) => void) | null>(null);
+
+export function useSettings() {
+  const registry = useContext(RegistryContext);
+  if (!registry) throw new Error("Missing PluginHost");
+  return registry.settings;
+}
+
+export function SettingsContent({ fallback }: { fallback?: ReactNode }) {
+  const registry = useContext(RegistryContext);
+  const page = registry?.settings.active;
+  if (!page || !registry) return null;
+  const PageComponent = page.Component;
+  return (
+    <Boundary key={page.key} fallback={fallback}>
+      <PageComponent {...registry.context} id={page.plugin} page={page.id} />
+    </Boundary>
+  );
+}
+
+export function settingsPages(plugins: readonly Plugin[]) {
+  const pages = new Map<string, RegisteredPage>();
+  for (const plugin of plugins) {
+    for (const entry of plugin.settings ?? []) {
+      const key = `${plugin.id}/${entry.id}`;
+      if (!/^[a-z][a-z0-9-]{0,63}$/.test(entry.id) || pages.has(key))
+        throw new Error(`Invalid or duplicate settings page: ${key}`);
+      pages.set(key, { ...entry, plugin: plugin.id, key });
+    }
+  }
+  return Array.from(pages.values()).sort(
+    (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.key.localeCompare(b.key),
+  );
+}
+
+/** Contributions can append to the local draft, never submit it. */
+export function ComposerActions({
+  onInsert,
+}: {
+  onInsert(text: string): void;
+}) {
+  return (
+    <InsertDraft value={onInsert}>
+      <Slot name="composer-actions" />
+    </InsertDraft>
+  );
+}
+
+export function useInsertDraft() {
+  return useContext(InsertDraft);
+}
 
 function indexPlugins(plugins: readonly Plugin[]) {
   const slots = new Map<string, Plugin[]>();
@@ -31,15 +109,26 @@ function indexPlugins(plugins: readonly Plugin[]) {
     }
 
     ids.add(plugin.id);
-    const name = plugin.slot ?? "root";
-    const list = slots.get(name) ?? [];
-    list.push(plugin);
-    slots.set(name, list);
+    const primary = plugin.slot ?? "root";
+    if (plugin.contributions && Object.hasOwn(plugin.contributions, primary)) {
+      throw new Error(`Duplicate slot: ${primary} in ${plugin.id}`);
+    }
+    for (const [name, Component] of Object.entries({
+      [primary]: plugin.Component,
+      ...plugin.contributions,
+    })) {
+      const list = slots.get(name) ?? [];
+      list.push({ id: plugin.id, Component });
+      slots.set(name, list);
+    }
   }
   return slots;
 }
 
-class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+class Boundary extends Component<
+  { children: ReactNode; fallback?: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false };
 
   static getDerivedStateFromError() {
@@ -47,7 +136,9 @@ class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 
   render() {
-    return this.state.failed ? null : this.props.children;
+    return this.state.failed
+      ? (this.props.fallback ?? null)
+      : this.props.children;
   }
 }
 
@@ -63,7 +154,7 @@ export function Slot({ name }: { name: string }) {
     <Parents value={[...parents, name]}>
       {plugins.map(({ id, Component }) => (
         <Boundary key={id}>
-          <Component {...registry.context} />
+          <Component {...registry.context} id={id} />
         </Boundary>
       ))}
     </Parents>
@@ -75,9 +166,36 @@ export function PluginHost({
   ...context
 }: PluginContext & { plugins: readonly Plugin[] }) {
   const slots = useMemo(() => indexPlugins(plugins), [plugins]);
-
+  const pages = useMemo(() => settingsPages(plugins), [plugins]);
+  const route = useRoute();
+  const selected =
+    route === "/settings"
+      ? "settings/general"
+      : route.startsWith("/settings/")
+        ? route.slice("/settings/".length)
+        : null;
+  const active =
+    selected === null
+      ? null
+      : (pages.find((page) => page.key === selected) ?? pages[0] ?? null);
+  const openSettings = useCallback(
+    (plugin: string, page: string) => navigateTo(settingsRoute(plugin, page)),
+    [],
+  );
+  const closeSettings = useCallback(() => navigateTo("/"), []);
+  useEffect(() => {
+    // Remove stale links to pages that have been disabled.
+    if (selected && active && selected !== active.key)
+      navigateTo(settingsRoute(active.plugin, active.id), true);
+  }, [selected, active]);
   return (
-    <RegistryContext value={{ slots, context }}>
+    <RegistryContext
+      value={{
+        slots,
+        context,
+        settings: { pages, active, openSettings, closeSettings },
+      }}
+    >
       <Slot name="root" />
     </RegistryContext>
   );

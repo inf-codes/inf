@@ -1,4 +1,22 @@
-export { type Plugin, PluginHost, Slot } from "./host";
+export {
+  type Installation,
+  isObject,
+  type Listing,
+  mergeCatalog,
+  type SettingsPage,
+} from "./catalog";
+export {
+  ComposerActions,
+  type Plugin,
+  PluginHost,
+  type RegisteredPage,
+  SettingsContent,
+  Slot,
+  settingsPages,
+  useInsertDraft,
+  useSettings,
+} from "./host";
+export { navigateTo, useRoute } from "./navigation";
 export {
   type Action,
   type AppState,

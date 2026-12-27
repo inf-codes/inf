@@ -111,6 +111,7 @@ pub(super) static OFFICIAL: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(||
                 slot: plugin.slot,
                 methods: plugin.methods,
                 calls: plugin.calls,
+                settings: vec![],
             },
             status: Status::Enabled,
             required: plugin.required,

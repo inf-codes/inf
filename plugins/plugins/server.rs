@@ -15,6 +15,13 @@ const MAX_REVISION: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct SettingsPage {
+    id: String,
+    title: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub api: u32,
     pub id: String,
@@ -25,6 +32,8 @@ pub struct Manifest {
     pub methods: Vec<String>,
     #[serde(default)]
     pub calls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settings: Vec<SettingsPage>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -52,9 +61,24 @@ impl Bundle {
         );
         ensure!(self.app.is_some() || self.server.is_some(), "Empty plugin");
         ensure!(
-            self.app.is_some() == manifest.slot.is_some()
+            self.app.is_some() == (manifest.slot.is_some() || !manifest.settings.is_empty())
                 && manifest.slot.as_ref().is_none_or(|slot| valid_id(slot)),
             "Invalid UI slot"
+        );
+        let mut pages = std::collections::BTreeSet::new();
+        ensure!(
+            manifest.settings.len() <= 12
+                && manifest.settings.iter().all(|page| valid_id(&page.id)
+                    && pages.insert(&page.id)
+                    && page.title.len() == 2
+                    && ["ru", "en"]
+                        .iter()
+                        .all(
+                            |name| page.title.get(*name).is_some_and(|s| !s.trim().is_empty()
+                                && s.len() <= 120
+                                && !s.chars().any(char::is_control))
+                        )),
+            "Invalid settings pages"
         );
         ensure!(
             self.server.is_some() != manifest.methods.is_empty(),

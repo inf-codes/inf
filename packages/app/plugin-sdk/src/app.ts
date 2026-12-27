@@ -3,6 +3,11 @@ import type { Json } from "./state";
 
 export interface AppProps {
   local: string | null;
+  locale: "ru" | "en";
+  /** Present only when this app is rendering a registered settings page. */
+  page?: string;
+  settings: Readonly<Record<string, Json>>;
+  saveSettings(preferences: Record<string, Json>): Promise<void>;
   nodes: readonly { id: string; online: boolean; revision: number | null }[];
   call(
     plugin: string,
