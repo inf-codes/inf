@@ -1,4 +1,10 @@
-import { memo, useMemo } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AgentCodeLanguage } from "../beui/components/agents/agent-code";
@@ -38,33 +44,34 @@ export function externalUrl(input: string) {
   }
 }
 
+function WebLink({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      className="font-medium underline underline-offset-4"
+    >
+      {children}
+    </a>
+  );
+}
+
+type FileLink = (path: string, label: ReactNode) => ReactNode;
+const FileLinkContext = createContext<FileLink | undefined>(undefined);
+
 const components: Components = {
   a({ href, children }) {
-    return href ? (
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        referrerPolicy="no-referrer"
-      >
-        {children}
-      </a>
-    ) : (
-      children
-    );
+    const renderFileLink = useContext(FileLinkContext);
+    if (!href) return children;
+    const url = externalUrl(href);
+    if (url) return <WebLink href={url}>{children}</WebLink>;
+    return renderFileLink?.(href, children) ?? children;
   },
   img({ alt, src }) {
     if (!src || typeof src !== "string") return <>{alt}</>;
-    return (
-      <a
-        href={src}
-        target="_blank"
-        rel="noopener noreferrer"
-        referrerPolicy="no-referrer"
-      >
-        {alt || src}
-      </a>
-    );
+    return <WebLink href={src}>{alt || src}</WebLink>;
   },
   table({ children }) {
     return (
@@ -81,9 +88,12 @@ const plugins = [remarkGfm];
 export const ChatResponse = memo(function ChatResponse({
   text,
   streaming = false,
+  renderFileLink,
 }: {
   text: string;
   streaming?: boolean;
+  /** Resolve a path against this reply's own artifacts. Never navigate to it. */
+  renderFileLink?: FileLink;
 }) {
   const renderers = useMemo<Components>(
     () => ({
@@ -119,13 +129,23 @@ export const ChatResponse = memo(function ChatResponse({
       dir="auto"
       className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
-      <Markdown
-        components={renderers}
-        remarkPlugins={plugins}
-        urlTransform={externalUrl}
-      >
-        {text}
-      </Markdown>
+      <FileLinkContext value={renderFileLink}>
+        <Markdown
+          components={renderers}
+          remarkPlugins={plugins}
+          urlTransform={(url, key) =>
+            key === "href" &&
+            renderFileLink &&
+            /^(?:\/(?!\/)|~\/|[a-z]:[/\\]|file:\/\/\/|sandbox:\/mnt\/data\/)/i.test(
+              url,
+            )
+              ? url
+              : externalUrl(url)
+          }
+        >
+          {text}
+        </Markdown>
+      </FileLinkContext>
     </div>
   );
 });

@@ -36,6 +36,22 @@ export function localPage(url: string) {
   return url === appOrigin || url.startsWith(`${appOrigin}#`);
 }
 
+// The native shell handles new-window links as well as ordinary clicks.
+// Never hand an app scheme, local document or credentials to Linking.
+export function externalWebLink(raw: string) {
+  if (
+    !/^https?:\/\/[^/\\@?#\s]+(?:[/?#]|$)/i.test(raw) ||
+    /[\p{Cc}\\]/u.test(raw)
+  )
+    return false;
+  try {
+    const url = new URL(raw);
+    return !!url.hostname && url.origin !== new URL(appOrigin).origin;
+  } catch {
+    return false;
+  }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && !!value && !Array.isArray(value);
 }

@@ -2,6 +2,7 @@ import {
   appOrigin,
   type BarPlacement,
   channelMarker,
+  externalWebLink,
   localeMarker,
   localPage,
   readMessage,
@@ -30,6 +31,11 @@ import { Client } from "./session";
 // Built by Vite from exactly the same entry and plugin list as desktop.
 // This module is generated before bundling and is never fetched over a URL.
 const html: string = require("../../app-frontend/dist-mobile/page.js");
+
+function openLink(target: string) {
+  if (externalWebLink(target))
+    void Linking.openURL(target).catch(() => undefined);
+}
 
 const Layout =
   Platform.OS === "ios"
@@ -148,6 +154,7 @@ export function Workspace({
           setSupportMultipleWindows
           allowsInlineMediaPlayback
           mediaCapturePermissionGrantType="prompt"
+          onOpenWindow={({ nativeEvent }) => openLink(nativeEvent.targetUrl)}
           onShouldStartLoadWithRequest={(request) => {
             if (
               localPage(request.url) ||
@@ -155,12 +162,7 @@ export function Workspace({
               request.url === "about:srcdoc"
             )
               return true;
-            if (
-              request.navigationType === "click" &&
-              /^https?:\/\//i.test(request.url)
-            ) {
-              void Linking.openURL(request.url).catch(() => undefined);
-            }
+            if (request.navigationType === "click") openLink(request.url);
             return false;
           }}
           onNavigationStateChange={(nav) => {

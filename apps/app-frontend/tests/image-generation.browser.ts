@@ -39,7 +39,7 @@ test("one image survives generation, download retry, preview and the handoff to 
         },
       });
       const now = Date.now();
-      let revision = 0;
+      let revision = sessionStorage.getItem("reopen") ? 4 : 0;
       let attempts = 0;
       const canvas = document.createElement("canvas");
       canvas.width = 960;
@@ -50,6 +50,32 @@ test("one image survives generation, download retry, preview and the handoff to 
       context.fillRect(0, 0, canvas.width, canvas.height);
       const data = canvas.toDataURL().split(",")[1];
       const size = atob(data).length;
+      // Keep all activations inside the fixture. The native dialog and
+      // system browser must never open on the machine running the test.
+      Object.assign(window, {
+        isTauri: true,
+        __TAURI_INTERNALS__: {
+          async invoke(command: string, args: unknown) {
+            if (command === "open_web_link") {
+              document.body.dataset.link = JSON.stringify(args);
+            } else if (
+              command === "save_chat_image" &&
+              args instanceof Uint8Array
+            ) {
+              const encoded = Array.from(args, (byte) =>
+                String.fromCharCode(byte),
+              ).join("");
+              document.body.dataset.exported = String(btoa(encoded) === data);
+            } else {
+              throw Error("Unexpected native command");
+            }
+          },
+        },
+      });
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: undefined,
+      });
       const prompt = "Лунная ночь в горах";
       function turn(): Record<string, Json> {
         return {
@@ -136,7 +162,7 @@ test("one image survives generation, download retry, preview and the handoff to 
             if (revision > 2) {
               messages.push({
                 id: 2,
-                text: "",
+                text: "[Скачать оригинал](</tmp/.codex/generated_images/session/night sky.png>)\n\n[Описание](https://example.test/guide?q=demo#top)",
                 createdAt: now,
                 role: "assistant",
                 turnId: "turn",
@@ -164,10 +190,12 @@ test("one image survives generation, download retry, preview and the handoff to 
     await page.goto(appOrigin);
     const advance = () =>
       page.evaluate(() => window.dispatchEvent(new Event("advance")));
-    await page
-      .locator(".workspace-sidebar")
-      .getByText("Illustration", { exact: true })
-      .click();
+    const open = () =>
+      page
+        .locator(".workspace-sidebar")
+        .getByText("Illustration", { exact: true })
+        .click();
+    await open();
     const card = page.locator('[data-slot="image-generation"]');
     await card.locator("canvas").waitFor();
     expect(await card.getAttribute("data-state")).toBe("queued");
@@ -219,11 +247,69 @@ test("one image survives generation, download retry, preview and the handoff to 
     expect(await dialog.isVisible()).toBe(true);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
+    const original = page.getByRole("link", { name: "Скачать оригинал" });
+    await original.waitFor();
+    const src = await card.locator("img").getAttribute("src");
+    if (!src) throw Error("Missing generated image");
+    expect(await original.getAttribute("href")).toBe(src);
+    expect(
+      await original.evaluate((a) => getComputedStyle(a).textDecorationLine),
+    ).toBe("underline");
+    const description = page.getByRole("link", { name: "Описание" });
+    await description.press("Enter");
+    expect(await page.locator("body").getAttribute("data-link")).toBe(
+      JSON.stringify({ url: "https://example.test/guide?q=demo#top" }),
+    );
+    expect(page.url()).toBe(appOrigin);
+    await original.click();
+    expect(await page.locator("body").getAttribute("data-exported")).toBe(
+      "true",
+    );
+    await page.evaluate(() => {
+      Object.assign(window, { isTauri: false });
+    });
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      original.click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("inf-codes-image-1.png");
+    const chunks: Buffer[] = [];
+    for await (const chunk of await download.createReadStream())
+      chunks.push(chunk);
+    expect(Buffer.concat(chunks).toString("base64")).toBe(src.split(",")[1]);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 360, height: 740 });
     await advance();
     await card.getByText("Изображение готово", { exact: true }).waitFor();
     expect(await card.count()).toBe(1);
+    await original.waitFor();
+    await page.evaluate(() => {
+      Object.defineProperties(navigator, {
+        canShare: {
+          value: (options: ShareData) => options.files?.length === 1,
+        },
+        share: {
+          value: async ({ files }: ShareData) => {
+            const file = files?.[0];
+            if (!file) throw Error("No file to share");
+            const bytes = new Uint8Array(await file.arrayBuffer());
+            const encoded = Array.from(bytes, (byte) =>
+              String.fromCharCode(byte),
+            ).join("");
+            const href = document
+              .querySelector("a[download]")
+              ?.getAttribute("href");
+            document.body.dataset.shared = String(
+              href === `data:${file.type};base64,${btoa(encoded)}`,
+            );
+          },
+        },
+      });
+    });
+    await original.click();
+    await page
+      .locator('body[data-shared="true"]')
+      .waitFor({ state: "attached" });
     expect(await page.locator("body").getAttribute("data-reads")).toBe("2");
     const box = await card.locator("img").boundingBox();
     expect(box).toBeTruthy();
@@ -234,6 +320,11 @@ test("one image survives generation, download retry, preview and the handoff to 
     }
     await preview.click();
     const full = dialog.locator("img");
+    const fullLink = dialog.getByRole("link", {
+      name: "Скачать оригинал изображения",
+    });
+    expect(await fullLink.getAttribute("href")).toBe(src);
+    expect(await fullLink.getAttribute("download")).toBe("inf-codes-image.png");
     const fit = await full.boundingBox();
     expect(fit?.width).toBeGreaterThanOrEqual(350);
     await dialog.getByRole("button", { name: "Увеличить изображение" }).click();
@@ -243,6 +334,23 @@ test("one image survives generation, download retry, preview and the handoff to 
       .getByRole("button", { name: "Увеличить изображение" })
       .waitFor();
     await dialog.getByRole("button", { name: "Закрыть изображение" }).click();
+    // On a fresh read of history the link and the card mount together.
+    // A failed read and one explicit retry apply to both.
+    await page.evaluate(() => sessionStorage.setItem("reopen", "yes"));
+    await page.setViewportSize({ width: 1100, height: 840 });
+    await page.reload();
+    await open();
+    const retryLink = page.getByRole("button", {
+      name: /Скачать оригинал.*Загрузить ещё раз/,
+    });
+    await retryLink.waitFor();
+    expect(await retry.count()).toBe(2);
+    expect(await page.locator("body").getAttribute("data-reads")).toBe("1");
+    await retryLink.click();
+    await original.waitFor();
+    await preview.waitFor();
+    expect(await original.getAttribute("href")).toBe(src);
+    expect(await page.locator("body").getAttribute("data-reads")).toBe("2");
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

@@ -1,6 +1,7 @@
 import type { ShellMessage } from "@inf.codes/mobile-bridge";
 import { pageBridge } from "@inf.codes/mobile-bridge/page";
 import type { Dispatch, Json, NetworkView } from "@inf.codes/plugin-sdk";
+import { externalUrl } from "@inf.codes/ui/components/chat-response";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 
 declare global {
@@ -65,6 +66,29 @@ function mobilePage() {
 }
 
 const mobile = mobilePage();
+
+// A target="_blank" navigation has no destination in the desktop webview.
+// Only forward an actual link activation in the main document to the OS.
+if (typeof document !== "undefined" && isTauri() && window.top === window) {
+  const open = (event: MouseEvent) => {
+    if (!event.isTrusted || event.defaultPrevented || event.button > 1) return;
+    const link =
+      event.target instanceof Element
+        ? event.target.closest<HTMLAnchorElement>(
+            'a[target="_blank"][href]:not([download])',
+          )
+        : null;
+    if (!link) return;
+    event.preventDefault();
+    const url = externalUrl(link.getAttribute("href") ?? "");
+    if (url)
+      void invoke("open_web_link", { url }).catch(() => {
+        console.error("Could not open web link");
+      });
+  };
+  document.addEventListener("click", open);
+  document.addEventListener("auxclick", open);
+}
 
 export const dispatch: Dispatch =
   mobile?.dispatch ??

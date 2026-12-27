@@ -7,6 +7,8 @@ use tauri::{
 };
 use tokio::sync::watch;
 
+mod links;
+
 type Task = Mutex<Option<JoinHandle<()>>>;
 
 pub struct Bridge {
@@ -94,7 +96,12 @@ async fn dispatch(bridge: State<'_, Bridge>, target: String, action: Action) -> 
 pub fn builder() -> Builder<Wry> {
     Builder::default()
         .manage(Bridge::default())
-        .invoke_handler(tauri::generate_handler![subscribe, dispatch])
+        .invoke_handler(tauri::generate_handler![
+            subscribe,
+            dispatch,
+            links::open_web_link,
+            links::save_chat_image
+        ])
 }
 
 #[cfg(test)]

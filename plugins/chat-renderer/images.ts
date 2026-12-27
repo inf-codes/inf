@@ -12,6 +12,30 @@ export type ImageSource = {
   online: boolean;
 };
 
+// Cards and links observe the same result, including a failed read. A
+// transcript full of links must not turn a single failed RPC into retries.
+export class ReplyImages {
+  private readonly results = new Map<string, string | null>();
+  private readonly listeners = new Set<() => void>();
+
+  subscribe = (notify: () => void) => {
+    this.listeners.add(notify);
+    return () => this.listeners.delete(notify);
+  };
+
+  get(id: string) {
+    return this.results.get(id);
+  }
+
+  set(id: string, value: string | null | undefined) {
+    if (value === undefined) this.results.delete(id);
+    else this.results.set(id, value);
+    for (const notify of this.listeners) notify();
+  }
+}
+
+export type ReplyImageSource = ImageSource & { originals: ReplyImages };
+
 type Raster = {
   mimeType: "image/png" | "image/jpeg" | "image/webp";
   width: number;

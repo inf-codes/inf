@@ -26,9 +26,11 @@ import {
   generation,
   type ImageSource,
   inlineRaster,
+  ReplyImages,
 } from "./images";
 import en from "./locales/activity.en.json";
 import ru from "./locales/activity.ru.json";
+import { OriginalLink, originalForLink } from "./original-link";
 import { AgentLaunch } from "./subagents";
 import { interleave, type ReplyText } from "./timeline";
 
@@ -631,6 +633,26 @@ export function TurnActivity({
     () => (showSources ? citationSources(activities) : []),
     [activities, showSources],
   );
+  // The parent keys the reply by node, chat and turn. Never share original
+  // bytes with another reply, even if it also has an "image-1".
+  const [originals] = useState(() => new ReplyImages());
+  const source = imageSource && { ...imageSource, originals };
+  const images = blocks.flatMap((block) =>
+    block.kind === "imageGeneration" ? [block.value] : [],
+  );
+  const renderFileLink =
+    source && images.length
+      ? (path: string, label: ReactNode) => {
+          const image = originalForLink(path, images);
+          return (
+            image && (
+              <OriginalLink key={image.id} image={image} source={source}>
+                {label}
+              </OriginalLink>
+            )
+          );
+        }
+      : undefined;
   if (!blocks.length && !answer && !sources.length) return null;
   const rows = groupCommands(interleave(blocks, answer, textStart));
 
@@ -690,6 +712,7 @@ export function TurnActivity({
                 key={block.key}
                 text={block.body}
                 streaming={streaming && index === rows.length - 1}
+                renderFileLink={renderFileLink}
               />
             );
           case "traces":
@@ -720,7 +743,7 @@ export function TurnActivity({
               <GeneratedImage
                 key={block.key}
                 image={block.value}
-                source={imageSource}
+                source={source}
               />
             );
           default:

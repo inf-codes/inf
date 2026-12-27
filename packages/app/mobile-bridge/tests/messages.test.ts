@@ -3,6 +3,7 @@ import { runInNewContext } from "node:vm";
 import {
   appOrigin,
   type BarPlacement,
+  externalWebLink,
   type PageMessage,
   readMessage,
   scriptFor,
@@ -60,6 +61,23 @@ test("only the top-level local page with the current channel can dispatch", () =
       ),
     ).toBeNull();
   }
+});
+
+test("the WebView only forwards external HTTP links without credentials", () => {
+  expect(externalWebLink("https://example.test/a?b=c#d")).toBe(true);
+  expect(externalWebLink("http://example.test/@name")).toBe(true);
+  for (const raw of [
+    "https://user:test@example.test/path",
+    "https://a@b.test",
+    "javascript:alert(1)",
+    "data:image/png;base64,abc",
+    "file:///test.png",
+    "https://",
+    "//example.test/path",
+    appOrigin,
+    `${appOrigin}#settings`,
+  ])
+    expect(externalWebLink(raw)).toBe(false);
 });
 
 test("the WebView receives data without evaluating plugin content", () => {

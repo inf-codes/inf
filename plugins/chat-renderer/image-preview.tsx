@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { Button } from "@inf.codes/ui/components/button";
+import { Button, buttonVariants } from "@inf.codes/ui/components/button";
 import {
   Dialog,
   DialogClose,
@@ -8,7 +8,15 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
-import { Check, Copy, Expand, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Download,
+  Expand,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import {
   type MouseEvent,
   useEffect,
@@ -16,6 +24,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useImageDownload } from "./image-download";
 
 type Preview = {
   src: string;
@@ -43,6 +52,7 @@ async function asPng(image: HTMLImageElement) {
 
 function Viewer({ src, name, dimensions }: Preview) {
   const { t } = useTranslation("provider-activity");
+  const { link, error } = useImageDownload(src);
   const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const [zoom, setZoom] = useState<{ width: number; x: number; y: number }>();
@@ -106,6 +116,21 @@ function Viewer({ src, name, dimensions }: Preview) {
             {dimensions || t("generated")}
           </DialogDescription>
         </div>
+        {link && (
+          <a
+            {...link}
+            href={src}
+            className={buttonVariants({
+              variant: "ghost",
+              size: "icon",
+              className: "size-10",
+            })}
+            title={t("saveImage")}
+            aria-label={t("saveImage")}
+          >
+            <Download />
+          </a>
+        )}
         {canCopy && (
           <Button
             type="button"
@@ -170,7 +195,9 @@ function Viewer({ src, name, dimensions }: Preview) {
           ? t("imageCopied")
           : copy === "failed"
             ? t("copyImageFailed")
-            : null}
+            : error
+              ? t("saveImageFailed")
+              : null}
       </div>
     </>
   );

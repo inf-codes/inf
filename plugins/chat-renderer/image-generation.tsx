@@ -1,9 +1,10 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { ImageGeneration } from "@inf.codes/ui/agents/image-generation";
 import { CircleStop, ImageOff, WifiOff } from "lucide-react";
+import { useSyncExternalStore } from "react";
 import { useVisibleDownload } from "./attachments";
 import { ImagePreview } from "./image-preview";
-import { type Generation, type ImageSource, readImage } from "./images";
+import { type Generation, type ReplyImageSource, readImage } from "./images";
 
 type Picture = {
   src?: string;
@@ -64,41 +65,70 @@ export function ImageCard({
   );
 }
 
+const noSubscription = () => () => {};
+
+export function useOriginalImage<E extends HTMLElement>(
+  image: Generation,
+  source?: ReplyImageSource,
+) {
+  const { id } = image;
+  const originals = source?.originals;
+  const get = () => originals?.get(id);
+  const result = useSyncExternalStore(
+    originals?.subscribe ?? noSubscription,
+    get,
+    get,
+  );
+  const raster = image.status === "completed" ? image.raster : undefined;
+  const { ref } = useVisibleDownload<E, void>(
+    source?.dispatch,
+    !!raster && !!source?.online && result === undefined,
+    async (signal) => {
+      // The queue is serial. Check after entering it so a link and a card
+      // that become visible together only request and decode one original.
+      if (!source || !raster || get() !== undefined) return;
+      try {
+        const url = await readImage(source, id, raster, signal);
+        signal.throwIfAborted();
+        const decoded = new Image();
+        decoded.src = url;
+        await decoded.decode();
+        if (
+          decoded.naturalWidth !== raster.width ||
+          decoded.naturalHeight !== raster.height
+        )
+          throw Error("Image dimensions changed");
+        if (!signal.aborted) source.originals.set(id, url);
+      } catch {
+        if (!signal.aborted) source.originals.set(id, null);
+      }
+    },
+  );
+  return {
+    ref,
+    content: result ?? undefined,
+    failed: result === null,
+    retry: () => originals?.set(id, undefined),
+  };
+}
+
 export function GeneratedImage({
   image,
   source,
 }: {
   image: Generation;
-  source?: ImageSource;
+  source?: ReplyImageSource;
 }) {
   const { t } = useTranslation("provider-activity");
   const { online, status } = source ?? {};
-  const { id, prompt } = image;
+  const { prompt } = image;
   const raster = image.status === "completed" ? image.raster : undefined;
   const {
     ref,
     content: src,
     failed,
     retry,
-  } = useVisibleDownload<HTMLDivElement, string>(
-    source?.dispatch,
-    !!online && !!raster,
-    async (signal) => {
-      if (!source || !raster) throw Error("Missing image source");
-      const url = await readImage(source, id, raster, signal);
-      signal.throwIfAborted();
-      // Keep the dither visible until the browser has actual pixels to show.
-      const decoded = new Image();
-      decoded.src = url;
-      await decoded.decode();
-      if (
-        decoded.naturalWidth !== raster.width ||
-        decoded.naturalHeight !== raster.height
-      )
-        throw Error("Image dimensions changed");
-      return url;
-    },
-  );
+  } = useOriginalImage<HTMLDivElement>(image, source);
 
   const pending =
     image.status === "queued" ||

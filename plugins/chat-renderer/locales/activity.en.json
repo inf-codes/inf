@@ -5,6 +5,8 @@
   "changes": "File changes",
   "generated": "Generated image",
   "loadingImage": "Loading image",
+  "saveImage": "Download original image",
+  "saveImageFailed": "Could not save the image. Try again with a new file name.",
   "openImage": "Open image \"{{name}}\"",
   "zoomImage": "Zoom in",
   "fitImage": "Fit to screen",
