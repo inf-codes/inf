@@ -1,0 +1,188 @@
+{
+  "name": "inf.codes",
+  "plugins": [
+    {
+      "id": "chat-list",
+      "source": "builtin:chat-list",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "primarySidebar",
+      "methods": [],
+      "calls": ["chats.list"],
+      "title": "Боковая панель чатов",
+      "description": "Список чатов со всех машин, поиск и фильтр по устройствам.",
+      "category": "Общение",
+      "tags": ["список чатов", "сообщения", "поиск"],
+      "locales": {
+        "en": {
+          "title": "Chat sidebar",
+          "description": "Browse all conversations, search by title and filter by machine.",
+          "category": "Communication",
+          "tags": ["chat list", "messages", "search"]
+        }
+      }
+    },
+    {
+      "id": "devices",
+      "source": "builtin:devices",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "activityBar",
+      "methods": [],
+      "calls": ["node.ping", "window.focus"],
+      "title": "Устройства",
+      "description": "Показывает подключённые машины. Проверьте связь или выведите окно приложения на нужном компьютере.",
+      "category": "Подключение",
+      "tags": ["компьютеры", "сервер", "окно", "сеть"],
+      "locales": {
+        "en": {
+          "title": "Devices",
+          "description": "See which machines are online, check their connection or bring a desktop window to the front.",
+          "category": "Connectivity",
+          "tags": ["computers", "server", "window", "network"]
+        }
+      }
+    },
+    {
+      "id": "prompts",
+      "source": "builtin:prompts",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "activityBar",
+      "methods": ["list", "create", "update", "archive"],
+      "calls": [],
+      "title": "Библиотека промптов",
+      "description": "Храните шаблоны на выбранной машине и вставляйте их в черновик чата без отправки.",
+      "category": "Продуктивность",
+      "tags": ["шаблоны", "подсказки", "черновики"],
+      "locales": {
+        "en": {
+          "title": "Prompt library",
+          "description": "Save reusable prompts on a machine and insert them into chat drafts without sending.",
+          "category": "Productivity",
+          "tags": ["templates", "snippets", "drafts"]
+        }
+      }
+    },
+    {
+      "id": "plugins",
+      "source": "builtin:plugins",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "activityBar",
+      "methods": [
+        "list",
+        "install",
+        "uninstall",
+        "enable",
+        "disable",
+        "bundle"
+      ],
+      "calls": [],
+      "title": "Управление плагинами",
+      "description": "Открывает каталог, проверяет источники и синхронизирует установку в группе устройств.",
+      "category": "Система",
+      "tags": ["расширения", "каталог"],
+      "locales": {
+        "en": {
+          "title": "Plugin manager",
+          "description": "Browse the store, verify sources and sync plugin installation across devices.",
+          "category": "System",
+          "tags": ["extensions", "marketplace", "catalog"]
+        }
+      }
+    },
+    {
+      "id": "chats",
+      "source": "builtin:chats",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "editor.content",
+      "methods": ["list", "create", "rename", "messages", "send"],
+      "calls": [],
+      "title": "Чаты",
+      "description": "Редактор, история сообщений и хранение на выбранном компьютере.",
+      "category": "Система",
+      "tags": ["переписка", "хранилище"],
+      "locales": {
+        "en": {
+          "title": "Chats",
+          "description": "Compose messages and keep each conversation on the machine you choose.",
+          "category": "System",
+          "tags": ["messages", "storage"]
+        }
+      }
+    },
+    {
+      "id": "node",
+      "source": "builtin:node",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": null,
+      "methods": ["ping"],
+      "calls": [],
+      "title": "Узел",
+      "description": "Сообщает имя машины и сведения о системе. Отвечает на проверку связи.",
+      "category": "Система",
+      "tags": ["сеть", "платформа"],
+      "locales": {
+        "en": {
+          "title": "Node",
+          "description": "Identifies the machine and its platform and responds to connection checks.",
+          "category": "System",
+          "tags": ["network", "platform"]
+        }
+      }
+    },
+    {
+      "id": "window",
+      "source": "builtin:window",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": null,
+      "methods": ["focus"],
+      "calls": [],
+      "title": "Окно ПК",
+      "description": "Показывает окно приложения на компьютерах с графическим интерфейсом.",
+      "category": "Система",
+      "tags": ["фокус", "рабочий стол"],
+      "locales": {
+        "en": {
+          "title": "Desktop window",
+          "description": "Brings the app window to the front on computers that run the desktop app.",
+          "category": "System",
+          "tags": ["focus", "desktop"]
+        }
+      }
+    },
+    {
+      "id": "workbench",
+      "source": "builtin:workbench",
+      "version": "1.0.0",
+      "api": 1,
+      "required": true,
+      "slot": "root",
+      "methods": [],
+      "calls": [],
+      "title": "Рабочее пространство",
+      "description": "Управляет навигацией, панелями и расположением плагинов.",
+      "category": "Система",
+      "tags": ["раскладка", "панели"],
+      "locales": {
+        "en": {
+          "title": "Workspace",
+          "description": "Manages navigation, panels and plugin layout.",
+          "category": "System",
+          "tags": ["layout", "panels"]
+        }
+      }
+    }
+  ]
+}

@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
+#[path = "marketplace.rs"]
+mod marketplace;
+use marketplace::{Listing, OFFICIAL};
 
 const API: u32 = 1;
 const MAX_BUNDLE: usize = 512 * 1024;
@@ -39,10 +42,7 @@ impl Bundle {
             manifest.api == API && valid_id(&manifest.id),
             "Invalid plugin ID or API"
         );
-        ensure!(
-            !Catalog::default().0.contains_key(&manifest.id),
-            "Reserved plugin ID"
-        );
+        ensure!(!OFFICIAL.contains_key(&manifest.id), "Reserved plugin ID");
         ensure!(
             !manifest.title.trim().is_empty()
                 && manifest.title.len() <= 120
@@ -99,6 +99,8 @@ enum Status {
 #[serde(deny_unknown_fields)]
 struct Entry {
     manifest: Manifest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    listing: Option<Listing>,
     digest: Option<String>,
     status: Status,
     required: bool,
@@ -125,74 +127,11 @@ impl Entry {
 #[serde(transparent)]
 struct Catalog(BTreeMap<String, Entry>);
 
-impl Default for Catalog {
-    fn default() -> Self {
-        let mut entries = BTreeMap::new();
-        let mut builtin =
-            |id: &str, title: &str, required, status, methods: &[&str], slot: Option<&str>| {
-                entries.insert(
-                    id.to_owned(),
-                    Entry {
-                        manifest: Manifest {
-                            api: API,
-                            id: id.into(),
-                            title: title.into(),
-                            version: "1.0.0".into(),
-                            methods: methods.iter().map(|name| (*name).into()).collect(),
-                            slot: slot.map(str::to_owned),
-                            calls: vec![],
-                        },
-                        status,
-                        required,
-                        digest: None,
-                        revision: 0,
-                        writer: String::new(),
-                    },
-                );
-            };
-        builtin(
-            "plugins",
-            "Управление плагинами",
-            true,
-            Status::Enabled,
-            &[
-                "list",
-                "install",
-                "uninstall",
-                "enable",
-                "disable",
-                "bundle",
-            ],
-            Some("root"),
-        );
-        builtin("node", "Узел", true, Status::Enabled, &["ping"], None);
-        builtin(
-            "chats",
-            "Состояние чатов",
-            true,
-            Status::Enabled,
-            &["list", "create", "rename"],
-            None,
-        );
-        builtin("window", "Окно ПК", true, Status::Enabled, &["focus"], None);
-        builtin(
-            "chat-list",
-            "Список чатов",
-            false,
-            Status::Available,
-            &[],
-            Some("root"),
-        );
-        builtin(
-            "devices",
-            "Устройства",
-            false,
-            Status::Available,
-            &[],
-            Some("root"),
-        );
-        Self(entries)
-    }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Import {
+    bundle: Bundle,
+    listing: Listing,
 }
 
 #[derive(Deserialize)]
@@ -225,10 +164,21 @@ impl Plugins {
     pub fn register(&self, host: &mut Host) -> Result<()> {
         let mut catalog: Catalog = self.store.get("plugins")?;
         // Built-in identities and required status always come from this binary.
-        for (id, entry) in Catalog::default().0 {
-            if entry.required || !catalog.0.contains_key(&id) {
-                catalog.0.insert(id, entry);
+        for (id, mut entry) in Catalog::default().0 {
+            if !entry.required
+                && let Some(previous) = catalog.0.get(&id)
+                && previous.digest.is_none()
+                && !previous.required
+            {
+                entry.status = match previous.status {
+                    Status::Available if previous.revision == 0 => Status::Enabled,
+                    Status::Available => Status::Disabled,
+                    other => other,
+                };
+                entry.revision = previous.revision;
+                entry.writer.clone_from(&previous.writer);
             }
+            catalog.0.insert(id, entry);
         }
         self.store
             .update(host, "plugins", |value: &mut Catalog| {
@@ -279,6 +229,9 @@ impl Plugins {
             if entry.required {
                 return Err(ActionError::Protected);
             }
+            if entry.digest.is_none() && method == "uninstall" {
+                return Err(ActionError::Protected);
+            }
             let next = match method {
                 "install" => Status::Enabled,
                 "uninstall" => Status::Available,
@@ -297,27 +250,44 @@ impl Plugins {
     /// Publishing code is only available to the authenticated local CLI.
     /// Paired devices may install or disable entries from that approved catalog.
     pub fn add(&self, host: &Host, bundle: Bundle) -> Outcome {
+        self.publish(host, bundle, None)
+    }
+
+    pub(crate) fn import(&self, host: &Host, import: Import) -> Outcome {
+        if !import.listing.valid_external() {
+            return Err(ActionError::InvalidPayload);
+        }
+        self.publish(host, import.bundle, Some(import.listing))
+    }
+
+    fn publish(&self, host: &Host, bundle: Bundle, listing: Option<Listing>) -> Outcome {
         let (digest, content) = bundle.validate().map_err(|_| ActionError::InvalidPayload)?;
         self.store
-            .put_bundle(&digest, &content)
-            .map_err(|_| ActionError::Failed)?;
-        self.store.update(host, "plugins", |catalog: &mut Catalog| {
-            let id = bundle.manifest.id.clone();
-            let entry = catalog.0.entry(id).or_insert_with(|| Entry {
-                manifest: bundle.manifest.clone(),
-                digest: None,
-                status: Status::Available,
-                required: false,
-                writer: String::new(),
-                revision: 0,
-            });
-            if entry.digest.as_ref() != Some(&digest) {
-                entry.advance(&self.writer)?;
-                entry.digest = Some(digest);
-                entry.manifest = bundle.manifest;
-            }
-            Ok(json!(entry))
-        })
+            .update_with_tx(host, "plugins", |catalog: &mut Catalog, tx| {
+                let id = bundle.manifest.id.clone();
+                let entry = catalog.0.entry(id).or_insert_with(|| Entry {
+                    manifest: bundle.manifest.clone(),
+                    listing: listing.clone(),
+                    digest: None,
+                    status: Status::Available,
+                    required: false,
+                    writer: String::new(),
+                    revision: 0,
+                });
+                if entry.listing.as_ref().map(Listing::origin)
+                    != listing.as_ref().map(Listing::origin)
+                {
+                    return Err(ActionError::Forbidden);
+                }
+                if entry.digest.as_ref() != Some(&digest) || entry.listing != listing {
+                    Store::stage_bundle(tx, &digest, &content)?;
+                    entry.advance(&self.writer)?;
+                    entry.digest = Some(digest);
+                    entry.manifest = bundle.manifest;
+                    entry.listing = listing;
+                }
+                Ok(json!(entry))
+            })
     }
 
     fn invoke(&self, host: &Host, action: Action) -> Outcome {
@@ -328,6 +298,9 @@ impl Plugins {
             .ok_or(ActionError::Unavailable)?;
         if entry.status != Status::Enabled || !entry.manifest.methods.contains(&action.action) {
             return Err(ActionError::Unavailable);
+        }
+        if action.plugin == "prompts" {
+            return crate::prompts::invoke(&self.store, host, action);
         }
         let digest = entry.digest.as_deref().ok_or(ActionError::Unavailable)?;
         let text = self
@@ -379,7 +352,7 @@ impl Plugins {
         host: &Host,
         source: &str,
         id: String,
-        entry: Entry,
+        mut entry: Entry,
     ) -> Result<()> {
         ensure!(
             entry.manifest.id == id
@@ -389,12 +362,22 @@ impl Plugins {
                 && valid_id(&entry.writer),
             "Invalid plugin change"
         );
-        if let Some(builtin) = Catalog::default().0.get(&id) {
+        let mut package = None;
+        if let Some(builtin) = OFFICIAL.get(&id) {
             ensure!(
-                !builtin.required && entry.digest.is_none() && builtin.manifest == entry.manifest,
+                !builtin.required && entry.digest.is_none(),
                 "Protected plugin"
             );
+            entry.manifest.clone_from(&builtin.manifest);
+            entry.listing.clone_from(&builtin.listing);
+            if entry.status == Status::Available {
+                entry.status = Status::Disabled;
+            }
         } else {
+            ensure!(
+                entry.listing.as_ref().is_none_or(Listing::valid_external),
+                "Invalid marketplace listing"
+            );
             let digest = entry
                 .digest
                 .as_deref()
@@ -424,11 +407,20 @@ impl Plugins {
                 digest == actual && bundle.manifest == entry.manifest,
                 "Inconsistent plugin package"
             );
-            self.store.put_bundle(digest, &content)?;
+            package = Some((digest.to_owned(), content));
         }
         self.store
-            .update(host, "plugins", |catalog: &mut Catalog| {
+            .update_with_tx(host, "plugins", |catalog: &mut Catalog, tx| {
                 if entry.newer_than(catalog.0.get(&id)) {
+                    if let Some(previous) = catalog.0.get(&id)
+                        && previous.listing.as_ref().map(Listing::origin)
+                            != entry.listing.as_ref().map(Listing::origin)
+                    {
+                        return Err(ActionError::Forbidden);
+                    }
+                    if let Some((digest, content)) = package {
+                        Store::stage_bundle(tx, &digest, &content)?;
+                    }
                     catalog.0.insert(id, entry);
                 }
                 Ok(Value::Null)

@@ -1,6 +1,6 @@
 use anyhow::{Result, ensure};
 use inf_codes_sync::{ActionError, Config, Host, Outcome};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     env, fs,
@@ -69,18 +69,34 @@ impl Store {
         Self::read(&self.0.lock().expect("plugin store"), plugin)
     }
 
-    // Serialize writes per host. A rejected snapshot or failed transaction must
-    // leave both the DB and the state observed by connected devices unchanged.
+    pub(crate) fn with_connection<T>(
+        &self,
+        query: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> rusqlite::Result<T> {
+        query(&self.0.lock().expect("plugin store"))
+    }
+
     pub fn update<T: DeserializeOwned + Default + Serialize>(
         &self,
         host: &Host,
         plugin: &str,
         change: impl FnOnce(&mut T) -> Outcome,
     ) -> Outcome {
+        self.update_with_tx(host, plugin, |value, _| change(value))
+    }
+
+    // Keep private rows and their published summary in one transaction. A
+    // rejected snapshot must leave neither a new row nor a new revision.
+    pub(crate) fn update_with_tx<T: DeserializeOwned + Default + Serialize>(
+        &self,
+        host: &Host,
+        plugin: &str,
+        change: impl FnOnce(&mut T, &Transaction<'_>) -> Outcome,
+    ) -> Outcome {
         let mut connection = self.0.lock().expect("plugin store");
         let tx = connection.transaction().map_err(|_| ActionError::Failed)?;
         let mut value = Self::read(&tx, plugin).map_err(|_| ActionError::Failed)?;
-        let result = change(&mut value)?;
+        let result = change(&mut value, &tx)?;
         let state = serde_json::to_value(&value).map_err(|_| ActionError::Failed)?;
         let json = serde_json::to_string(&state).map_err(|_| ActionError::Failed)?;
         host.publish_after(plugin, state, move || {
@@ -95,11 +111,16 @@ impl Store {
         Ok(result)
     }
 
-    pub fn put_bundle(&self, digest: &str, content: &str) -> Result<()> {
-        self.0.lock().expect("plugin store").execute(
+    pub(crate) fn stage_bundle(
+        tx: &Transaction<'_>,
+        digest: &str,
+        content: &str,
+    ) -> Result<(), ActionError> {
+        tx.execute(
             "INSERT OR IGNORE INTO bundles(digest, content) VALUES (?1, ?2)",
             [digest, content],
-        )?;
+        )
+        .map_err(|_| ActionError::Failed)?;
         Ok(())
     }
 

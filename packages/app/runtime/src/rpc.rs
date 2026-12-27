@@ -125,7 +125,12 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.add(&self.host, bundle)
             }
-            ("plugins", "add") => Err(ActionError::Forbidden),
+            ("plugins", "import") if target == local => {
+                let import =
+                    serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
+                self.plugins.import(&self.host, import)
+            }
+            ("plugins", "add" | "import") => Err(ActionError::Forbidden),
             ("node", "view") if target == local && payload.is_null() => {
                 Ok(json!(self.network.subscribe().borrow().clone()))
             }
@@ -224,6 +229,59 @@ async fn single(server: &Server, mut input: Value) -> Option<Value> {
 mod tests {
     use super::*;
     use inf_codes_sync::Config;
+
+    #[tokio::test]
+    async fn only_a_local_import_can_bind_a_plugin_to_a_verified_marketplace_source() {
+        let server = Server::in_memory(Config::local()).unwrap();
+        let bundle = json!({
+            "manifest":{"api":1, "id":"sample","version":"1.0.0","title":"Sample","slot":"root"},
+            "app":"module.exports.default=()=>null"
+        });
+        let import = |source: &str, marketplace: &str| {
+            json!({
+                "bundle":bundle,
+                "listing":{"source":source,"marketplace":marketplace,"description":"Small plugin","category":"Test","tags":[]}
+            })
+        };
+        let call = async |method: &str, payload: Value, target: Option<String>| {
+            server.call(method, Params { payload, target }).await
+        };
+        let valid = import("path:sample", "studio");
+        assert_eq!(
+            call("plugins.import", valid.clone(), Some("elsewhere".into())).await,
+            Err(ActionError::Forbidden)
+        );
+        for (source, marketplace) in [
+            ("path:x", "inf.codes"),
+            ("path:/private", "other"),
+            ("path:../private", "other"),
+            ("https://example.com/p?key=no", "other"),
+            ("builtin:sample", "other"),
+        ] {
+            assert_eq!(
+                call("plugins.import", import(source, marketplace), None).await,
+                Err(ActionError::InvalidPayload)
+            );
+        }
+        let result = call("plugins.import", valid.clone(), None).await.unwrap();
+        assert_eq!(result["status"], "available");
+        assert_eq!(result["listing"]["marketplace"], "studio");
+        assert_eq!(call("plugins.import", valid, None).await, Ok(result));
+        let snapshot = server.host.snapshot();
+        assert_eq!(
+            call("plugins.add", bundle.clone(), None).await,
+            Err(ActionError::Forbidden)
+        );
+        assert_eq!(
+            call("plugins.import", import("path:different", "studio"), None).await,
+            Err(ActionError::Forbidden)
+        );
+        assert_eq!(
+            call("plugins.import", import("path:sample", "other"), None).await,
+            Err(ActionError::Forbidden)
+        );
+        assert_eq!(snapshot, server.host.snapshot());
+    }
 
     #[tokio::test]
     async fn rpc_checks_auth_and_rejects_browser_origins() {

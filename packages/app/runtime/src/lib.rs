@@ -1,18 +1,19 @@
+#[path = "../../../../plugins/chats/server.rs"]
 mod chats;
 mod engine;
+#[path = "../../../../plugins/node/server.rs"]
+mod node;
+#[path = "../../../../plugins/plugins/server.rs"]
 mod plugins;
+#[path = "../../../../plugins/prompts/server.rs"]
+mod prompts;
 mod rpc;
 mod storage;
 
-use anyhow::{Result, anyhow};
-use inf_codes_sync::ActionError;
+use anyhow::Result;
 use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, Plugins};
-use serde_json::json;
-use std::{
-    env::consts::{ARCH, OS},
-    sync::Arc,
-};
+use std::sync::Arc;
 use storage::Store;
 
 pub struct Server {
@@ -37,8 +38,9 @@ impl Server {
         install: impl FnOnce(&mut Host) -> Result<()>,
     ) -> Result<Self> {
         let store = Arc::new(store);
-        let mut host = identity(&config.id)?;
+        let mut host = node::identity(&config.id)?;
         chats::install(&mut host, store.clone())?;
+        prompts::restore(&host, &store)?;
         let plugins = Plugins::new(store, &config.id);
         plugins.register(&mut host)?;
         install(&mut host)?;
@@ -53,43 +55,5 @@ impl Server {
 
     pub async fn replicate(&self) {
         self.plugins.replicate(&self.network, &self.host).await;
-    }
-}
-
-fn identity(id: &str) -> Result<Host> {
-    let mut host = Host::default();
-    let info = json!({ "id": id, "platform": OS, "arch": ARCH });
-    host.publish("node", info.clone())
-        .map_err(|_| anyhow!("Invalid node metadata"))?;
-    host.register("node", "ping", move |_, payload| {
-        if !payload.is_null() {
-            return Err(ActionError::InvalidPayload);
-        }
-        Ok(info.clone())
-    })?;
-    Ok(host)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use inf_codes_sync::Action;
-
-    #[test]
-    fn ping_returns_the_same_identity_as_the_snapshot() {
-        let host = identity("mac").unwrap();
-        let ping = |payload| Action {
-            plugin: "node".into(),
-            action: "ping".into(),
-            payload,
-        };
-        assert_eq!(
-            host.dispatch(ping(json!(null))).unwrap(),
-            host.snapshot().plugins["node"]
-        );
-        assert_eq!(
-            host.dispatch(ping(json!({"command": "other"}))),
-            Err(ActionError::InvalidPayload)
-        );
     }
 }

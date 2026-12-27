@@ -32,20 +32,37 @@ fn change(method: &str, id: &str) -> Action {
 }
 
 #[test]
-fn fresh_install_has_no_visible_plugins_even_after_creating_a_chat() {
+fn first_launch_activates_every_builtin_and_only_the_sidebar_can_be_toggled() {
     let server = Server::in_memory(Config::local()).unwrap();
     server
         .host
-        .dispatch(action("chats", "create", json!({"title":"Hidden"})))
+        .dispatch(action("chats", "create", json!({"title":"Visible"})))
         .unwrap();
     let catalog = server
         .host
         .dispatch(action("plugins", "list", Value::Null))
         .unwrap();
-    assert_eq!(catalog["chats"]["status"], "enabled");
-    for id in ["chat-list", "devices"] {
-        assert_eq!(catalog[id]["status"], "available");
+    for (id, plugin) in catalog.as_object().unwrap() {
+        assert_eq!(plugin["status"], "enabled");
+        assert_eq!(plugin["required"], id != "chat-list");
     }
+    let host = &server.host;
+    assert_eq!(
+        host.dispatch(change("disable", "chat-list")).unwrap()["status"],
+        "disabled"
+    );
+    assert_eq!(
+        host.dispatch(action("chats", "list", Value::Null)).unwrap()[0]["title"],
+        "Visible"
+    );
+    assert_eq!(
+        host.dispatch(change("uninstall", "chat-list")),
+        Err(ActionError::Protected)
+    );
+    assert_eq!(
+        host.dispatch(change("enable", "chat-list")).unwrap()["status"],
+        "enabled"
+    );
 }
 
 #[test]
@@ -53,7 +70,15 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
     let server = Server::in_memory(Config::local()).unwrap();
     let host = &server.host;
     let before = host.snapshot();
-    for plugin in ["chats", "plugins", "node", "window"] {
+    for plugin in [
+        "chats",
+        "plugins",
+        "node",
+        "window",
+        "devices",
+        "workbench",
+        "prompts",
+    ] {
         for method in ["disable", "uninstall"] {
             assert_eq!(
                 host.dispatch(change(method, plugin)),

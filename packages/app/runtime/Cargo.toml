@@ -16,8 +16,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2 = "0.11.3"
 tokio.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 inf-codes-relay = { path = "../../../apps/relay" }
 base64.workspace = true
-url.workspace = true
