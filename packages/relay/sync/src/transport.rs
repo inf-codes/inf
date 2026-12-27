@@ -1,13 +1,24 @@
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{
+    SinkExt, Stream, StreamExt,
+    stream::{SplitSink, SplitStream},
+};
 use inf_codes_protocol::{MAX_FRAME, MAX_MESSAGE, PATH, READY};
 use serde::{Serialize, de::DeserializeOwned};
-use std::time::Duration;
-use tokio::{net::TcpStream, time::timeout};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpStream,
+    time::timeout,
+};
 use tokio_tungstenite::{
     MaybeTlsStream, WebSocketStream, connect_async_with_config,
     tungstenite::{
-        Message, client::IntoClientRequest, http::HeaderValue, protocol::WebSocketConfig,
+        Error as WebSocketError, Message, client::IntoClientRequest, http::HeaderValue,
+        protocol::WebSocketConfig,
     },
 };
 use url::Url;
@@ -16,8 +27,6 @@ const IO_TIMEOUT: Duration = Duration::from_secs(10);
 const READ_TIMEOUT: Duration = Duration::from_secs(50);
 const CHUNK: usize = 60 * 1024;
 const PATTERN: &str = "Noise_NNpsk0_25519_ChaChaPoly_BLAKE2s";
-
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 #[derive(Clone)]
 pub struct Endpoint {
@@ -58,7 +67,10 @@ impl Endpoint {
         })
     }
 
-    pub(crate) async fn connect(&self, initiator: bool) -> Result<Session> {
+    pub(crate) async fn connect(
+        &self,
+        initiator: bool,
+    ) -> Result<Session<MaybeTlsStream<TcpStream>>> {
         let mut request = self.url.as_str().into_client_request()?;
         request
             .headers_mut()
@@ -79,7 +91,11 @@ impl Endpoint {
         timeout(IO_TIMEOUT, self.handshake(socket, initiator)).await?
     }
 
-    async fn handshake(&self, mut socket: Socket, initiator: bool) -> Result<Session> {
+    pub(crate) async fn handshake<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        mut socket: WebSocketStream<S>,
+        initiator: bool,
+    ) -> Result<Session<S>> {
         let builder = snow::Builder::new(PATTERN.parse()?).psk(0, &self.key)?;
         let mut noise = if initiator {
             builder.build_initiator()?
@@ -106,12 +122,13 @@ impl Endpoint {
         Ok(Session {
             socket,
             noise: noise.into_transport_mode()?,
-            incoming: Vec::new(),
         })
     }
 }
 
-async fn next_data(socket: &mut Socket) -> Result<Message> {
+async fn next_data(
+    socket: &mut (impl Stream<Item = Result<Message, WebSocketError>> + Unpin),
+) -> Result<Message> {
     loop {
         match timeout(READ_TIMEOUT, socket.next())
             .await?
@@ -124,14 +141,44 @@ async fn next_data(socket: &mut Socket) -> Result<Message> {
     }
 }
 
-pub(crate) struct Session {
-    socket: Socket,
+pub(crate) struct Session<S> {
+    socket: WebSocketStream<S>,
     noise: snow::TransportState,
-    // Keep partial messages across select! cancellation while sending local updates.
+}
+
+pub(crate) struct Reader<S> {
+    socket: SplitStream<WebSocketStream<S>>,
+    noise: Arc<Mutex<snow::TransportState>>,
+    // Keep partial packets across select! cancellation when a query completes.
     incoming: Vec<u8>,
 }
 
-impl Session {
+pub(crate) struct Writer<S> {
+    socket: SplitSink<WebSocketStream<S>, Message>,
+    noise: Arc<Mutex<snow::TransportState>>,
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
+    pub(crate) fn split(self) -> (Reader<S>, Writer<S>) {
+        let (sink, stream) = self.socket.split();
+        // One Noise transport per connection. Only synchronous frame processing
+        // takes this lock. The socket must remain readable while a write waits.
+        let noise = Arc::new(Mutex::new(self.noise));
+        (
+            Reader {
+                socket: stream,
+                noise: noise.clone(),
+                incoming: Vec::new(),
+            },
+            Writer {
+                socket: sink,
+                noise,
+            },
+        )
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Writer<S> {
     pub(crate) async fn send(&mut self, value: &impl Serialize) -> Result<()> {
         let bytes = serde_json::to_vec(value)?;
         ensure!(bytes.len() <= MAX_MESSAGE, "Message too large");
@@ -142,20 +189,30 @@ impl Session {
             plain.push(u8::from(chunks.peek().is_none()));
             plain.extend_from_slice(chunk);
             let mut frame = vec![0; plain.len() + 16];
-            let len = self.noise.write_message(&plain, &mut frame)?;
+            let len = self
+                .noise
+                .lock()
+                .expect("session")
+                .write_message(&plain, &mut frame)?;
             frame.truncate(len);
             timeout(IO_TIMEOUT, self.socket.send(Message::binary(frame))).await??;
         }
         Ok(())
     }
+}
 
+impl<S: AsyncRead + AsyncWrite + Unpin> Reader<S> {
     pub(crate) async fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
         loop {
             let Message::Binary(frame) = next_data(&mut self.socket).await? else {
                 bail!("Expected binary data");
             };
             let mut plain = vec![0; frame.len()];
-            let len = self.noise.read_message(&frame, &mut plain)?;
+            let len = self
+                .noise
+                .lock()
+                .expect("session")
+                .read_message(&frame, &mut plain)?;
             ensure!((2..=CHUNK + 1).contains(&len), "Invalid chunk length");
             ensure!(
                 self.incoming.len() + len - 1 <= MAX_MESSAGE,

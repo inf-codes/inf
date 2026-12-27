@@ -1,5 +1,8 @@
 use anyhow::{Context, Result, bail, ensure};
-use futures_util::{SinkExt, StreamExt};
+use futures_util::{
+    SinkExt, Stream, StreamExt,
+    stream::{SplitSink, SplitStream},
+};
 use inf_codes_protocol::{MAX_FRAME, PATH, READY};
 use serde::Deserialize;
 use std::{
@@ -8,6 +11,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::{TcpListener, TcpStream},
     sync::{OwnedSemaphorePermit, Semaphore, oneshot},
     task::JoinSet,
@@ -16,7 +20,7 @@ use tokio::{
 use tokio_tungstenite::{
     WebSocketStream, accept_hdr_async_with_config,
     tungstenite::{
-        Message,
+        Error as WebSocketError, Message,
         handshake::server::{ErrorResponse, Request, Response},
         http::StatusCode,
         protocol::WebSocketConfig,
@@ -163,7 +167,7 @@ impl Peer {
             tokio::select! {
                 peer = &mut partner => break peer?,
                 _ = tick.tick() => self.ping().await?,
-                data = self.receive() => {
+                data = next_binary(&mut self.socket, &mut self.last_seen) => {
                     data?;
                     bail!("Unexpected data before pairing");
                 }
@@ -172,28 +176,7 @@ impl Peer {
 
         self.send(Message::text(READY)).await?;
         other.send(Message::text(READY)).await?;
-        loop {
-            tokio::select! {
-                data = self.receive() => other.send(data?).await?,
-                data = other.receive() => self.send(data?).await?,
-                _ = tick.tick() => {
-                    self.ping().await?;
-                    other.ping().await?;
-                }
-            }
-        }
-    }
-
-    async fn receive(&mut self) -> Result<Message> {
-        loop {
-            let frame = self.socket.next().await.context("Peer left")??;
-            self.last_seen = Instant::now();
-            match frame {
-                Message::Binary(_) => return Ok(frame),
-                Message::Ping(_) | Message::Pong(_) => continue,
-                _ => bail!("End of binary stream"),
-            }
-        }
+        relay_pair(self.socket, other.socket).await
     }
 
     async fn ping(&mut self) -> Result<()> {
@@ -204,5 +187,82 @@ impl Peer {
     async fn send(&mut self, data: Message) -> Result<()> {
         timeout(IO_TIMEOUT, self.socket.send(data)).await??;
         Ok(())
+    }
+}
+
+async fn next_binary(
+    socket: &mut (impl Stream<Item = Result<Message, WebSocketError>> + Unpin),
+    last_seen: &mut Instant,
+) -> Result<Message> {
+    loop {
+        let frame = socket.next().await.context("Peer left")??;
+        *last_seen = Instant::now();
+        match frame {
+            Message::Binary(_) => return Ok(frame),
+            Message::Ping(_) | Message::Pong(_) => continue,
+            _ => bail!("End of binary stream"),
+        }
+    }
+}
+
+async fn relay_pair<S: AsyncRead + AsyncWrite + Unpin>(
+    a: WebSocketStream<S>,
+    b: WebSocketStream<S>,
+) -> Result<()> {
+    let (to_a, from_a) = a.split();
+    let (to_b, from_b) = b.split();
+    // At most one frame in transit per direction. A stalled destination must
+    // not prevent its own outbound traffic from reaching the other peer.
+    tokio::select! {
+        result = forward(from_a, to_b) => result,
+        result = forward(from_b, to_a) => result,
+    }
+}
+
+async fn forward<S: AsyncRead + AsyncWrite + Unpin>(
+    mut source: SplitStream<WebSocketStream<S>>,
+    mut destination: SplitSink<WebSocketStream<S>, Message>,
+) -> Result<()> {
+    let mut last_seen = Instant::now();
+    let mut tick = interval_at(last_seen + HEARTBEAT, HEARTBEAT);
+    loop {
+        let frame = tokio::select! {
+            data = next_binary(&mut source, &mut last_seen) => data?,
+            _ = tick.tick() => {
+                // The reverse direction pings our source on its own schedule.
+                ensure!(last_seen.elapsed() < HEARTBEAT * 3, "Peer timed out");
+                Message::Ping(Default::default())
+            }
+        };
+        timeout(IO_TIMEOUT, destination.send(frame)).await??;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+
+    #[tokio::test]
+    async fn a_stalled_receiver_does_not_block_the_reverse_direction() {
+        let (a, left) = tokio::io::duplex(4096);
+        let (b, right) = tokio::io::duplex(4096);
+        let mut a = WebSocketStream::from_raw_socket(a, Role::Client, None).await;
+        let mut b = WebSocketStream::from_raw_socket(b, Role::Client, None).await;
+        let left = WebSocketStream::from_raw_socket(left, Role::Server, None).await;
+        let right = WebSocketStream::from_raw_socket(right, Role::Server, None).await;
+        let exchange = async {
+            let large = Message::binary(vec![1; MAX_FRAME]);
+            let small = Message::binary(vec![2; 16]);
+            a.send(large.clone()).await.unwrap();
+            // B withholds reads until its own message has arrived at A.
+            b.send(small.clone()).await.unwrap();
+            assert_eq!(a.next().await.unwrap().unwrap(), small);
+            assert!(b.next().await.unwrap().unwrap() == large);
+        };
+        tokio::select! {
+            result = relay_pair(left, right) => panic!("relay ended early: {result:?}"),
+            result = timeout(Duration::from_secs(3), exchange) => result.expect("reverse direction blocked"),
+        }
     }
 }

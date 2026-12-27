@@ -195,6 +195,43 @@ async fn both_hosts_can_send_large_initial_snapshots_at_the_same_time() {
 }
 
 #[tokio::test]
+async fn both_servers_and_a_phone_exchange_large_calls_and_live_snapshots() {
+    let mut tasks = JoinSet::new();
+    let [a, b, _, iphone, _] = setup(&mut tasks).await;
+    let mac = server(&a, "M");
+    let linux = server(&b, "S");
+    let phone = Arc::new(Network::mobile(&pairing_link(&iphone)).unwrap());
+    let mut views = [&mac, &linux, &phone].map(|device| device.subscribe());
+    for device in [&mac, &linux, &phone] {
+        tasks.spawn(device.clone().run());
+    }
+    for view in &mut views {
+        expect_node(view, "mac", "M", true).await;
+        expect_node(view, "server", "S", true).await;
+    }
+    // Each rename emits a multi-frame result and a multi-frame state change.
+    // First call both peers from one another, then address both from the phone.
+    for (to_mac, to_linux, prefix) in [(&linux, &mac, "node"), (&phone, &phone, "phone")] {
+        let first = format!("{prefix}-{}", "m".repeat(200_000));
+        let second = format!("{prefix}-{}", "s".repeat(200_000));
+        let (on_mac, on_linux) = timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                to_mac.dispatch("mac", rename(&first)),
+                to_linux.dispatch("server", rename(&second)),
+            )
+        })
+        .await
+        .expect("simultaneous calls blocked");
+        assert!(on_mac.unwrap() == first);
+        assert!(on_linux.unwrap() == second);
+        for view in &mut views {
+            expect_node(view, "mac", &first, true).await;
+            expect_node(view, "server", &second, true).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn two_phones_share_the_same_servers_and_disconnect_independently() {
     let mut tasks = JoinSet::new();
     let [a, b, c, iphone, pixel] = setup(&mut tasks).await;

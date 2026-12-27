@@ -1,4 +1,7 @@
-use crate::{Action, ActionError, Endpoint, Host, Outcome, Retry, Snapshot, transport::Session};
+use crate::{
+    Action, ActionError, Endpoint, Host, Outcome, Retry, Snapshot,
+    transport::{Reader, Session, Writer},
+};
 use anyhow::{Context, Result, bail, ensure};
 use inf_codes_protocol::{MAX_MESSAGE, Packet};
 use std::{
@@ -7,6 +10,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     sync::{mpsc, oneshot, watch},
     task::JoinSet,
     time::timeout,
@@ -18,6 +22,39 @@ const MAX_QUERIES: usize = 4;
 struct Pending {
     action: Action,
     reply: oneshot::Sender<Outcome>,
+}
+
+#[derive(Default)]
+struct Calls {
+    last_id: u64,
+    replies: HashMap<u64, oneshot::Sender<Outcome>>,
+}
+
+impl Calls {
+    fn request(&mut self, Pending { action, reply }: Pending) -> Option<Packet> {
+        if reply.is_closed() {
+            return None;
+        }
+        self.replies.retain(|_, response| !response.is_closed());
+        if self.replies.len() >= CAPACITY {
+            let _ = reply.send(Err(ActionError::Busy));
+            return None;
+        }
+        self.last_id += 1;
+        self.replies.insert(self.last_id, reply);
+        Some(Packet::Request {
+            id: self.last_id,
+            action,
+        })
+    }
+
+    fn resolve(&mut self, id: u64, outcome: Outcome) -> Result<()> {
+        ensure!(id > 0 && id <= self.last_id, "Unexpected result");
+        if let Some(reply) = self.replies.remove(&id) {
+            let _ = reply.send(outcome);
+        }
+        Ok(())
+    }
 }
 
 pub struct Remote {
@@ -107,82 +144,109 @@ impl Link {
         }
     }
 
-    async fn serve(&self, mut session: Session) -> Result<()> {
+    async fn serve<S: AsyncRead + AsyncWrite + Unpin>(&self, session: Session<S>) -> Result<()> {
+        let (reader, writer) = session.split();
+        let calls = Mutex::new(Calls::default());
+        let (submit, actions) = mpsc::channel(CAPACITY);
+        let (completed, replies) = mpsc::channel(CAPACITY);
+        // Keep reading even while a multi-frame snapshot, request or result is
+        // blocked by the peer's receive window. Neither half outlives the session.
+        tokio::select! {
+            result = self.read(reader, submit, completed, &calls) => result,
+            result = self.write(writer, actions, replies, &calls) => result,
+        }
+    }
+
+    async fn write<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        mut writer: Writer<S>,
+        mut actions: mpsc::Receiver<Pending>,
+        mut replies: mpsc::Receiver<(u64, Outcome)>,
+        calls: &Mutex<Calls>,
+    ) -> Result<()> {
         let mut changes = self.host.as_ref().map(|host| host.subscribe());
         if let Some(rx) = &mut changes {
             let state = rx.borrow_and_update().clone();
-            session.send(&Packet::Snapshot { state }).await?;
+            writer.send(&Packet::Snapshot { state }).await?;
         }
-        let (sender, mut actions) = mpsc::channel(CAPACITY);
+        loop {
+            let packet = tokio::select! {
+                Some((id, outcome)) = replies.recv() => Packet::Result { id, outcome },
+                state = next_change(&mut changes) => Packet::Snapshot { state: state? },
+                Some(call) = actions.recv(), if self.remote.is_some() => {
+                    let Some(packet) = calls.lock().expect("pending calls").request(call) else {
+                        continue;
+                    };
+                    packet
+                }
+            };
+            // Only this loop writes. Complete the whole packet before polling
+            // another update, so chunks from competing producers never interleave.
+            writer.send(&packet).await?;
+        }
+    }
+
+    async fn read<S: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        mut reader: Reader<S>,
+        submit: mpsc::Sender<Pending>,
+        completed: mpsc::Sender<(u64, Outcome)>,
+        calls: &Mutex<Calls>,
+    ) -> Result<()> {
         let mut revision = 0;
         let _guard = if let Some(remote) = &self.remote {
-            let Packet::Snapshot { state } = session.receive().await? else {
+            let Packet::Snapshot { state } = reader.receive().await? else {
                 bail!("Expected initial snapshot");
             };
             revision = state.revision;
-            *remote.active.lock().expect("active session") = Some(sender);
+            *remote.active.lock().expect("active session") = Some(submit);
             remote.state.send_replace(Some(state));
             Some(ActiveSession(remote))
         } else {
             None
         };
 
-        let mut pending = HashMap::<u64, oneshot::Sender<Outcome>>::new();
-        // Per-session tasks cannot write to a new connection after reconnect.
-        // Dropping this set also discards pending query results on disconnect.
+        // These queries are owned by this connection. A late reply cannot
+        // cross into a new session, and mutations still run in arrival order.
         let mut queries = JoinSet::new();
-        let mut next_id = 0;
         let mut last_id = 0;
         loop {
-            tokio::select! {
-                Some(result) = queries.join_next(), if !queries.is_empty() => {
-                    let (id, outcome) = result?;
-                    session.send(&Packet::Result { id, outcome }).await?;
-                }
-                state = next_change(&mut changes) => {
-                    session.send(&Packet::Snapshot { state: state? }).await?;
-                }
-                Some(Pending { action, reply }) = actions.recv(), if self.remote.is_some() => {
-                    if reply.is_closed() { continue; }
-                    pending.retain(|_, response| !response.is_closed());
-                    if pending.len() >= CAPACITY {
-                        let _ = reply.send(Err(ActionError::Busy));
-                        continue;
-                    }
-                    next_id += 1;
-                    pending.insert(next_id, reply);
-                    session.send(&Packet::Request { id: next_id, action }).await?;
-                }
-                update = session.receive::<Packet>() => match update? {
+            let (slot, id, outcome) = tokio::select! {
+                Some(result) = queries.join_next(), if !queries.is_empty() => result?,
+                update = reader.receive::<Packet>() => match update? {
                     Packet::Snapshot { state } => {
                         let remote = self.remote.as_ref().context("Unexpected snapshot")?;
                         ensure!(state.revision > revision, "Stale snapshot");
                         revision = state.revision;
                         remote.state.send_replace(Some(state));
+                        continue;
                     }
                     Packet::Request { id, action } => {
                         let host = self.host.as_ref().context("Unexpected request")?.clone();
                         ensure!(id > last_id, "Stale action ID");
                         last_id = id;
+                        // Don't block the reader behind a stalled receiver or start
+                        // a mutation if we have no space left to queue its reply.
+                        let slot = completed.clone().try_reserve_owned().context("Reply queue saturated")?;
                         let outcome = if host.is_query(&action) {
                             if queries.len() < MAX_QUERIES {
-                                queries.spawn(async move { (id, host.execute(action).await) });
+                                queries.spawn(async move { (slot, id, host.execute(action).await) });
                                 continue;
                             }
                             Err(ActionError::Busy)
                         } else {
                             host.execute(action).await
                         };
-                        session.send(&Packet::Result { id, outcome }).await?;
+                        (slot, id, outcome)
                     }
                     Packet::Result { id, outcome } => {
-                        ensure!(self.remote.is_some() && id <= next_id, "Unexpected result");
-                        if let Some(reply) = pending.remove(&id) {
-                            let _ = reply.send(outcome);
-                        }
+                        ensure!(self.remote.is_some(), "Unexpected result");
+                        calls.lock().expect("pending calls").resolve(id, outcome)?;
+                        continue;
                     }
                 },
-            }
+            };
+            slot.send((id, outcome));
         }
     }
 }
@@ -201,5 +265,126 @@ impl Drop for ActiveSession<'_> {
     fn drop(&mut self) {
         self.0.active.lock().expect("active session").take();
         self.0.state.send_replace(None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::DuplexStream;
+    use tokio_tungstenite::{WebSocketStream, tungstenite::protocol::Role};
+
+    fn link(initiator: bool, label: &str) -> Link {
+        let mut host = Host::default();
+        host.publish("large", json!(label.repeat(200_000))).unwrap();
+        host.register("large", "echo", |_, data| Ok(data)).unwrap();
+        Link {
+            endpoint: Endpoint::new("ws://127.0.0.1/v1/state", &"1".repeat(64), &"2".repeat(64))
+                .unwrap(),
+            initiator,
+            host: Some(Arc::new(host)),
+            remote: Some(Arc::new(Remote::default())),
+        }
+    }
+
+    async fn sessions(left: &Link, right: &Link) -> (Session<DuplexStream>, Session<DuplexStream>) {
+        // A loopback TCP buffer can hold a whole snapshot and hide a write/write
+        // deadlock. This stream cannot even buffer one 60 KiB chunk.
+        let (a, b) = tokio::io::duplex(4096);
+        let client = WebSocketStream::from_raw_socket(a, Role::Client, None).await;
+        let server = WebSocketStream::from_raw_socket(b, Role::Server, None).await;
+        tokio::try_join!(
+            left.endpoint.handshake(client, left.initiator),
+            right.endpoint.handshake(server, right.initiator)
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_never_reads_cannot_overflow_the_queue_or_start_an_extra_mutation() {
+        let mut host = link(false, "a");
+        host.remote = None;
+        let executed = Arc::new(AtomicUsize::new(0));
+        let counter = executed.clone();
+        Arc::get_mut(host.host.as_mut().unwrap())
+            .unwrap()
+            .register("large", "count", move |_, _| {
+                counter.fetch_add(1, Ordering::SeqCst);
+                Ok(json!(true))
+            })
+            .unwrap();
+        let client = link(true, "b");
+        let (one, two) = sessions(&client, &host).await;
+        // Keep the host writing its initial snapshot while flooding it with
+        // requests. Without a reader no reply can leave the queue.
+        let (_unread, mut writer) = one.split();
+        let flood = async {
+            for id in 1..=CAPACITY as u64 + 1 {
+                let action = Action {
+                    plugin: "large".into(),
+                    action: "count".into(),
+                    payload: json!(null),
+                };
+                writer.send(&Packet::Request { id, action }).await.unwrap();
+            }
+        };
+        let (result, ()) = timeout(Duration::from_secs(3), async {
+            tokio::join!(host.serve(two), flood)
+        })
+        .await
+        .expect("overloaded connection blocked");
+        assert_eq!(result.unwrap_err().to_string(), "Reply queue saturated");
+        assert_eq!(executed.load(Ordering::SeqCst), CAPACITY);
+    }
+
+    #[tokio::test]
+    async fn simultaneous_packets_progress_with_buffers_smaller_than_one_frame() {
+        let left = link(true, "a");
+        let right = link(false, "b");
+        let (one, two) = sessions(&left, &right).await;
+        let exchange = async {
+            let l = left.remote.as_ref().unwrap();
+            let r = right.remote.as_ref().unwrap();
+            let mut on_left = l.subscribe();
+            let mut on_right = r.subscribe();
+            for (a, b) in [("a", "b"), ("c", "d")] {
+                let expected_a = json!(a.repeat(200_000));
+                let expected_b = json!(b.repeat(200_000));
+                left.host
+                    .as_ref()
+                    .unwrap()
+                    .publish("large", expected_a.clone())
+                    .unwrap();
+                right
+                    .host
+                    .as_ref()
+                    .unwrap()
+                    .publish("large", expected_b.clone())
+                    .unwrap();
+                on_left
+                    .wait_for(|s| s.as_ref().is_some_and(|s| s.plugins["large"] == expected_b))
+                    .await
+                    .unwrap();
+                on_right
+                    .wait_for(|s| s.as_ref().is_some_and(|s| s.plugins["large"] == expected_a))
+                    .await
+                    .unwrap();
+            }
+            let echo = |text: &str| Action {
+                plugin: "large".into(),
+                action: "echo".into(),
+                payload: json!(text.repeat(200_000)),
+            };
+            let (a, b) = tokio::join!(l.dispatch(echo("x")), r.dispatch(echo("y")));
+            assert!(a.unwrap() == echo("x").payload);
+            assert!(b.unwrap() == echo("y").payload);
+        };
+        tokio::select! {
+            result = left.serve(one) => panic!("left link ended early: {result:?}"),
+            result = right.serve(two) => panic!("right link ended early: {result:?}"),
+            result = timeout(Duration::from_secs(5), exchange) => result.expect("two-way exchange blocked"),
+        }
     }
 }
