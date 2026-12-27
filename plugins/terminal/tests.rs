@@ -22,6 +22,8 @@ fn fixture(directory: Option<&Path>) -> CommandBuilder {
         let mut shell = CommandBuilder::new("cmd.exe");
         shell.arg("/D");
         shell.arg("/Q");
+        shell.env("PROMPT", "ready$G ");
+        shell.env("INF_TEST", "15");
         shell
     };
     if let Some(dir) = directory {
@@ -132,8 +134,9 @@ async fn shell_lifecycle() {
         .unwrap();
     let snapshot = host.snapshot();
     assert!(!json!(snapshot).to_string().contains("Compile"));
+    until(&node, "desktop", &first, "ready>").await;
     let cmd = if cfg!(windows) {
-        "set INF_TEST=15\recho output-%INF_TEST%\r"
+        "echo output-%INF_TEST%\r"
     } else {
         "printf 'output-%s\\n' $((10 + 5))\r"
     };
@@ -172,6 +175,27 @@ async fn shell_lifecycle() {
         );
     }
     assert_eq!(host.snapshot().plugins["terminal"]["count"], 0);
+}
+
+#[test]
+fn answers_only_the_initial_conpty_cursor_query() {
+    use std::io::Read;
+    for (first, rest, expected, retained) in [
+        ("\x1b[", "6n\x1b[cHi", "\x1b[1;1R\x1b[?1;2c", "Hi"),
+        ("\x1b[6n", "", "\x1b[1;1R", ""),
+        ("\x1b[6nHi\x1b[6n", "", "\x1b[1;1R", "Hi\x1b[6n"),
+        ("\x1b[2J\x1b[H", "", "", "\x1b[2J\x1b[H"),
+    ] {
+        let reader = first.as_bytes().chain(rest.as_bytes());
+        let mut reply = vec![];
+        let output = Output::default();
+        process::conpty_start(reader, &mut reply, &output).unwrap();
+        assert_eq!(reply, expected.as_bytes());
+        assert_eq!(
+            output.read(0, 0).unwrap()["data"],
+            BASE64_STANDARD.encode(retained)
+        );
+    }
 }
 
 #[cfg(unix)]

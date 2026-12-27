@@ -189,6 +189,42 @@ fn pump(
     })
 }
 
+// portable-pty asks ConPTY to inherit the cursor. A session can start without
+// any UI attached. Answer the initial position query once, before user input,
+// and keep it out of the replay buffer on every client.
+#[cfg(any(windows, test))]
+pub(super) fn conpty_start(
+    mut reader: impl std::io::Read,
+    mut writer: impl std::io::Write,
+    output: &Output,
+) -> std::io::Result<()> {
+    const POSITION: &[u8] = b"\x1b[6n";
+    const ATTRIBUTES: &[u8] = b"\x1b[c";
+    let mut buffer = [0; 8192];
+    let mut end = 0;
+    loop {
+        let count = reader.read(&mut buffer[end..])?;
+        end += count;
+        if count == 0 || !POSITION.starts_with(&buffer[..end]) || end == POSITION.len() {
+            break;
+        }
+    }
+    let mut data = &buffer[..end];
+    if let Some(rest) = data.strip_prefix(POSITION) {
+        writer.write_all(b"\x1b[1;1R")?;
+        data = rest;
+        // Recent console hosts batch a primary device attributes request.
+        if let Some(rest) = data.strip_prefix(ATTRIBUTES) {
+            writer.write_all(b"\x1b[?1;2c")?;
+            data = rest;
+        }
+    }
+    if !data.is_empty() {
+        output.append(data);
+    }
+    Ok(())
+}
+
 // ConPTY exposes synchronous Windows pipes. Drain output independently, including
 // during ClosePseudoConsole. Keep writes bounded and off the relay's reader.
 #[cfg(windows)]
@@ -201,9 +237,14 @@ fn pump(
     let mut reader = master.try_clone_reader()?;
     let mut writer = master.take_writer()?;
     let (done, mut eof) = oneshot::channel();
+    let (ready, started) = oneshot::channel();
     std::thread::Builder::new()
         .name("terminal-output".into())
         .spawn(move || {
+            if conpty_start(&mut reader, &mut writer, &output).is_err() {
+                return;
+            }
+            let _ = ready.send(writer);
             let mut block = [0; 8192];
             while let Ok(size) = reader.read(&mut block) {
                 if size == 0 {
@@ -214,11 +255,18 @@ fn pump(
             let _ = done.send(());
         })?;
     Ok(async move {
+        let mut writer = started.await?;
+        let mut master = master;
         loop {
             tokio::select! {
                 _ = &mut eof => break,
                 input = rx.recv() => match input {
-                    Some(Input::Resize(size)) => master.resize(size)?,
+                    Some(Input::Resize(size)) => {
+                        master = tokio::task::spawn_blocking(move || {
+                            master.resize(size)?;
+                            Ok::<_, anyhow::Error>(master)
+                        }).await??;
+                    }
                     Some(Input::Data(data)) => {
                         writer = tokio::task::spawn_blocking(move || {
                             writer.write_all(&data)?;
