@@ -183,6 +183,38 @@ body {
   background: var(--sidebar);
   border-right: 1px solid var(--border);
 }
+.workspace-sidebar:has(> .sidebar-grip) {
+  position: relative;
+  transition:
+    border-color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+.sidebar-grip {
+  position: absolute;
+  z-index: 10;
+  top: 0;
+  right: -5px;
+  width: 9px;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+@media (pointer: coarse) {
+  .sidebar-grip {
+    right: -9px;
+    width: 17px;
+  }
+}
+.workspace-sidebar:has(> .sidebar-grip:hover) {
+  border-color: var(--muted-foreground);
+  box-shadow: inset -1px 0 var(--muted-foreground);
+}
+.workspace-sidebar:has(> .sidebar-grip:is(:focus-visible, :active)) {
+  border-color: var(--ring);
+  box-shadow: inset -1px 0 var(--ring);
+}
 @media (max-width: 767px) {
   .workspace-sidebar:not([hidden]) {
     display: none;

@@ -171,6 +171,78 @@ test("the sidebar dividers meet the header and collapsed terminal on both sides 
   }
 }, 15000);
 
+test("resizing the chat sidebar preserves the draft, saved width and fold alignment", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 780 },
+    });
+    page.setDefaultTimeout(4000);
+    await fixture(page);
+    const grip = page.getByRole("slider", { name: "Ширина списка чатов" });
+    const input = page.locator("[data-chat-composer] textarea");
+    const width = () =>
+      page.locator(".workspace-sidebar").evaluate((el) => el.offsetWidth);
+    await input.fill("Черновик");
+    const initial = await width();
+    const box = await grip.boundingBox();
+    if (!box) throw Error("Missing sidebar grip");
+    const x = box.x + box.width / 2;
+    await page.mouse.move(x, 280);
+    await page.mouse.down();
+    await page.mouse.move(x + 100, 300, { steps: 4 });
+    await page.mouse.up();
+    expect(await width()).toBe(initial + 100);
+    expect(await input.inputValue()).toBe("Черновик");
+    const right = (selector: string) =>
+      page.locator(selector).evaluate((el) => el.getBoundingClientRect().right);
+    expect(await right(".workspace-navigation")).toBe(
+      await right(".workspace-sidebar"),
+    );
+    await page.reload();
+    await grip.waitFor();
+    expect(await width()).toBe(initial + 100);
+    await grip.press("ArrowRight");
+    expect(await width()).toBe(initial + 116);
+    await grip.press("End");
+    expect(await width()).toBe(520);
+    await page.setViewportSize({ width: 780, height: 669 });
+    expect(
+      await page.locator("main").evaluate((el) => el.clientWidth),
+    ).toBeGreaterThanOrEqual(360);
+    await page.setViewportSize({ width: 1200, height: 780 });
+    expect(await width()).toBe(520);
+    await page.evaluate(() =>
+      window.__infReceive?.({
+        type: "bar",
+        placement: {
+          edge: "right",
+          inset: 84,
+          offset: 12,
+          width: 48,
+          top: 120,
+          bottom: 20,
+          division: 410,
+          gap: 16,
+        },
+      }),
+    );
+    await grip.waitFor({ state: "hidden" });
+    expect(await width()).toBe(410);
+    await page.evaluate(() =>
+      window.__infReceive?.({ type: "bar", placement: { edge: "none" } }),
+    );
+    await grip.waitFor();
+    expect(await width()).toBe(520);
+    await grip.dblclick();
+    expect(await width()).toBe(initial);
+    await page.setViewportSize({ width: 390, height: 760 });
+    await grip.waitFor({ state: "detached" });
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("limits preload before opening the drawer, isolate servers and respect plugin disablement; provider settings expose ENV only", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {

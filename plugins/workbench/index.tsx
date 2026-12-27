@@ -33,6 +33,7 @@ import {
   NavigationContext,
   navigate,
 } from "./context";
+import { SidebarResize } from "./sidebar-resize";
 
 const mobile =
   typeof window !== "undefined"
@@ -269,6 +270,9 @@ function Workbench({ state }: PluginContext) {
                     hidden={!!page || !visible}
                   >
                     <Slot name="primarySidebar" />
+                    {!page && visible && (
+                      <SidebarResize rightPanel={!!rightPanel} />
+                    )}
                   </aside>
                 )
               )}

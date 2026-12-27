@@ -6,6 +6,7 @@
   "forward": "Forward",
   "open": "Show sidebar",
   "hide": "Hide sidebar",
+  "width": "Chat sidebar width",
   "chats": "Chats",
   "new": "New chat",
   "navigation": "Tools",
