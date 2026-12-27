@@ -23,6 +23,7 @@ inf.codes marketplace enable|disable|remove <name>
 inf.codes provider list [--all] [--machine <node>] [--json]
 inf.codes provider models [provider-id] [--machine <node>] [--json]
 inf.codes provider enable|disable <provider-id>
+inf.codes provider health|usage|commands <provider-id> [--machine <node>]
 inf.codes acp registry [--refresh]
 inf.codes acp add <agent-id> [--yes]
 inf.codes acp remove <agent-id>
@@ -74,9 +75,21 @@ export async function run(args: string[]) {
     throw new Error("Invalid target ID");
   const home = process.env.INF_CODES_HOME ?? join(homedir(), ".inf.codes");
   if (!isAbsolute(home)) throw new Error("INF_CODES_HOME must be absolute");
+  const file = Bun.file(join(home, "run", `${id}.json`));
   if (plugin === "acp") {
     if (values.target) throw Error("ACP commands manage local agents only");
     const result = await acpCommand(home, method, input, values);
+    if (method !== "registry" && (await file.exists())) {
+      // The local change is already durable. A stopped node can pick it up on
+      // its next launch and is never a reason to run the operation twice.
+      try {
+        await createClient(await file.json()).call("providers", "list");
+      } catch {
+        console.warn(
+          "Saved locally. The provider list will refresh when this node reconnects.",
+        );
+      }
+    }
     console.log(JSON.stringify(result, null, values.json ? undefined : 2));
     return;
   }
@@ -90,7 +103,6 @@ export async function run(args: string[]) {
     console.log(JSON.stringify(await registry.command(method, input), null, 2));
     return;
   }
-  const file = Bun.file(join(home, "run", `${id}.json`));
   if (!(await file.exists()))
     throw new Error(`No local node '${id}'. Start it first or pass --node`);
   const client = createClient(await file.json());

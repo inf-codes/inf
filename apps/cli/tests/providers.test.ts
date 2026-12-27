@@ -62,6 +62,17 @@ test("model discovery and changes are routed to the selected node", async () => 
     "server",
   );
 });
+test("maintenance queries stay bound to the selected host", async () => {
+  for (const method of ["usage", "commands", "health"]) {
+    await providerCommand(invoke, method, "claude-code", { target: "laptop" });
+    expect(invoke).toHaveBeenLastCalledWith(
+      "providers",
+      method,
+      { id: "claude-code" },
+      "laptop",
+    );
+  }
+});
 test("provider aliases cannot smuggle an action or a launch command", async () => {
   const call = mock(async () => null);
   for (const args of [

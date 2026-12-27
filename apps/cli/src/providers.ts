@@ -35,10 +35,12 @@ export async function providerCommand(
   }
   if (!id || !/^[a-z][a-z0-9-]{0,63}$/.test(id))
     throw Error("Expected a provider ID");
-  if (method === "enable" || method === "disable")
+  if (["enable", "disable", "health", "usage", "commands"].includes(method))
     return request(method, { id });
   if (method !== "models")
-    throw Error("Use provider list, models, enable or disable");
+    throw Error(
+      "Use provider list, models, health, usage, commands, enable or disable",
+    );
   const rows = await request("models", { id });
   if (!Array.isArray(rows) || !rows.every(isObject))
     throw Error("Invalid model list");
