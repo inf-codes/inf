@@ -18,6 +18,30 @@ pub(super) struct Subagent {
     task: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     result: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<Step>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Step {
+    id: u32,
+    kind: StepKind,
+    status: TurnStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    label: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum StepKind {
+    Command,
+    Read,
+    Search,
+    Edit,
+    Web,
+    Tool,
+    Plan,
+    Progress,
 }
 
 fn label(value: Option<String>, max: usize) -> Option<String> {
@@ -54,6 +78,26 @@ impl Turn {
         next.task = label(next.task, 256);
         next.result = label(next.result, 512);
 
+        if let Some(step) = &mut next.step {
+            // A tool may update only a known, open child. It cannot change
+            // that child's state or rearrange the list on each tool call.
+            let child = self.subagents.iter_mut().find(|old| old.id == next.id)?;
+            if !child.status.active()
+                || step.id == 0
+                || matches!(
+                    step.status,
+                    TurnStatus::Cancelling | TurnStatus::Interrupted
+                )
+            {
+                return None;
+            }
+            step.label = label(step.label.take(), 256);
+            child.step = Some(step.clone());
+            return Some(
+                json!({"kind":"subagent","id":child.id,"status":child.status,"step":step}),
+            );
+        }
+
         // Keep only the event's own fields in the log. Status-only updates
         // must not erase the task or repeatedly append it to the timeline.
         let mut event = json!(next);
@@ -66,6 +110,7 @@ impl Turn {
             next.name = next.name.or(old.name);
             next.task = next.task.or(old.task);
             next.result = next.result.or(old.result);
+            next.step = old.step;
         }
 
         // Most recently updated first within each group. A burst of completed
@@ -117,7 +162,7 @@ impl Turn {
         };
         let mut bytes = serde_json::to_vec(&items).expect("subagents").len();
         // Prefer all IDs and statuses to the full result of one busy helper.
-        for field in ["result", "task", "name"] {
+        for field in ["step", "result", "task", "name"] {
             if bytes <= limit {
                 break;
             }
@@ -183,6 +228,47 @@ mod tests {
         );
         assert!(!snapshot.to_string().contains("secret"));
         assert!(!json!(turn.history).to_string().contains("secret"));
+    }
+
+    #[test]
+    fn child_steps_cannot_create_agents_change_state_or_overflow_the_snapshot() {
+        let mut turn = turn();
+        let mut row = json!({"kind":"subagent","id":"one","status":"completed",
+            "step":{"id":1,"kind":"read","status":"running","label":"src.ts","args":"private"}});
+        turn.activity(row.clone());
+        assert_eq!(turn.activity_revision, 0);
+        for id in ["one", "two"] {
+            turn.activity(json!({"kind":"subagent","id":id,"status":"running"}));
+        }
+        turn.activity(row.clone());
+        let children = &json!(turn)["subagents"];
+        assert_eq!(children[0]["id"], "two");
+        assert_eq!(children[1]["status"], "running");
+        assert_eq!(
+            children[1]["step"],
+            json!({"id":1,"kind":"read","status":"running","label":"src.ts"})
+        );
+        assert!(!json!(turn.history).to_string().contains("private"));
+        let mut invalid = row.clone();
+        invalid["step"]["kind"] = json!("unknown");
+        turn.activity(invalid);
+        row["step"]["id"] = json!(0);
+        turn.activity(row.clone());
+        assert_eq!(turn.activity_revision, 3);
+        row["step"]["id"] = json!(1);
+        row["step"]["status"] = json!("completed");
+        turn.activity(row.clone());
+        turn.activity(json!({"kind":"subagent","id":"one","status":"completed","result":"OK"}));
+        row["step"]["status"] = json!("running");
+        turn.activity(row);
+        assert_eq!(turn.activity_revision, 5);
+        assert_eq!(json!(turn)["subagents"][1]["step"]["status"], "completed");
+        turn.status = TurnStatus::Completed;
+        turn.settle_subagents();
+        let mut remaining = 120;
+        let snapshot = turn.snapshot(&mut remaining);
+        assert_eq!(snapshot["subagents"][1]["result"], "OK");
+        assert!(snapshot["subagents"][1].get("step").is_none());
     }
 
     #[test]

@@ -85,6 +85,20 @@ pub fn codex(mode: &str) {
         item["agentsStates"] = json!({"child":{"status":"running"}});
         item["status"] = json!("completed");
         note("item/completed", json!({"item":item}));
+        for (method, status) in [
+            ("item/started", "inProgress"),
+            ("item/completed", "completed"),
+        ] {
+            write(
+                json!({"method":method,"params":{"threadId":"child","turnId":"sub-turn","item":{
+                    "type":"mcpToolCall","id":"private details","tool":"Read","status":status,
+                    "arguments":{"path":"private details"},"result":{"text":"private details"}
+                }}}),
+            );
+        }
+        write(
+            json!({"method":"item/agentMessage/delta","params":{"threadId":"child","turnId":"sub-turn","delta":"private details"}}),
+        );
         item["id"] = json!("wait");
         item["tool"] = json!("wait");
         item["prompt"] = Value::Null;
@@ -204,6 +218,17 @@ pub fn claude(mode: &str) {
         );
         write(
             json!({"type":"system","subtype":"task_started","task_id":"task","tool_use_id":"spawn","description":"Check tests","task_type":"local_agent","is_backgrounded":true}),
+        );
+        write(
+            json!({"type":"assistant","parent_tool_use_id":"spawn","message":{"content":[
+                {"type":"tool_use","id":"private details","name":"Read","input":{"path":"private details"}},
+                {"type":"text","text":"private details"}
+            ]}}),
+        );
+        write(
+            json!({"type":"user","parent_tool_use_id":"spawn","message":{"content":[
+                {"type":"tool_result","tool_use_id":"private details","content":"private details"}
+            ]}}),
         );
         write(
             json!({"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"spawn","content":"private details"}]}}),

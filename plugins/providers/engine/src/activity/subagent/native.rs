@@ -1,8 +1,45 @@
 //! Native Claude Code and ACP task updates.
-use super::{Subagents, Value, background_agent, status, text};
+use super::{Subagents, Value, background_agent, status, steps, text};
 use crate::process::items;
 
 impl Subagents {
+    pub(crate) fn claude_child(&mut self, message: &Value) -> Vec<Value> {
+        let Some(&index) = text(message, "parent_tool_use_id").and_then(|id| self.calls.get(id))
+        else {
+            return vec![];
+        };
+        let event = &message["event"];
+        let blocks = match text(message, "type") {
+            Some("assistant" | "user") => items(&message["message"]["content"]),
+            Some("stream_event") if event["type"] == "content_block_start" => {
+                std::slice::from_ref(&event["content_block"])
+            }
+            _ => return vec![],
+        };
+        let agent = &mut self.agents[index];
+        let mut rows = vec![];
+        for block in blocks {
+            match text(block, "type") {
+                Some("tool_use" | "server_tool_use") => {
+                    let (kind, label) = steps::tool(text(block, "name"), &block["input"]);
+                    rows.extend(agent.tool_step(text(block, "id"), Some(kind), label, "running"));
+                }
+                Some("tool_result") => rows.extend(agent.tool_step(
+                    text(block, "tool_use_id"),
+                    None,
+                    None,
+                    if block["is_error"] == true {
+                        "failed"
+                    } else {
+                        "completed"
+                    },
+                )),
+                _ => {}
+            }
+        }
+        rows
+    }
+
     pub(crate) fn claude_block(&mut self, block: &Value) -> Option<Vec<Value>> {
         match text(block, "type")? {
             "tool_use" if matches!(text(block, "name"), Some("Agent" | "Task")) => {
@@ -74,7 +111,10 @@ impl Subagents {
                 agent.background |= patch["is_backgrounded"] == true;
                 text(patch, "status").and_then(status)
             }
-            "task_progress" => None,
+            "task_progress" => {
+                return agent
+                    .progress(text(event, "summary").or_else(|| text(event, "description")));
+            }
             "task_notification" => text(event, "status").and_then(status),
             _ => return vec![],
         };
@@ -85,6 +125,33 @@ impl Subagents {
             task,
             text(event, "summary"),
         )
+    }
+
+    pub(crate) fn acp_child(&mut self, params: &Value) -> Vec<Value> {
+        let Some(&index) = text(params, "sessionId").and_then(|id| self.children.get(id)) else {
+            return vec![];
+        };
+        let update = &params["update"];
+        if !matches!(
+            text(update, "sessionUpdate"),
+            Some("tool_call" | "tool_call_update")
+        ) {
+            return vec![];
+        }
+        let kind = match text(update, "kind") {
+            Some("read") => "read",
+            Some("edit" | "delete" | "move") => "edit",
+            Some("search") => "search",
+            Some("execute") => "command",
+            Some("fetch") => "web",
+            _ => "tool",
+        };
+        let state = text(update, "status").and_then(status).unwrap_or("running");
+        let label = items(&update["locations"])
+            .first()
+            .and_then(|location| text(location, "path"))
+            .and_then(steps::filename);
+        self.agents[index].tool_step(text(update, "toolCallId"), Some(kind), label, state)
     }
 
     pub(crate) fn acp(&mut self, event: &Value) -> Option<Vec<Value>> {

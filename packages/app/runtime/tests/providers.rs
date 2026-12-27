@@ -78,6 +78,7 @@ esac
 echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"turn.open","providerTurnId":"provider-turn"},{"kind":"item.textDelta","channel":"reasoningText","text":"first"},{"kind":"item.textDelta","channel":"reasoningText","text":" second"}]}}'
 echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"contextWindow","used":123,"size":4096},{"kind":"turn.diff","diff":"+added"}]}}'
 echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.open","key":{"providerItemId":"launch"},"item":{"type":"delegation","childRef":"private-child-id","label":"Review changes","background":false}},{"kind":"item.open","key":{"providerItemId":"background"},"item":{"type":"delegation","childRef":"private-background-id","label":"Inspect files","background":true}}]}}'
+echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.open","key":{"providerItemId":"private-read-id","parentRef":"launch"},"item":{"type":"tool","tool":"Read","args":{"path":"private-read-path"}}},{"kind":"item.close","key":{"providerItemId":"private-read-id","parentRef":"launch"},"status":"completed","item":{"type":"tool","tool":"Read","result":"private-read-output"}}]}}'
 echo '{"jsonrpc":"2.0","id":97,"method":"interaction/request","params":{"providerThreadId":"root-native","turnId":"provider-turn","payload":{"kind":"user_question","questions":[{"id":"q1","prompt":"Which?","required":true,"multiSelect":false,"allowFreeText":false,"options":[{"label":"One","value":"1"},{"label":"Two","value":"2"}]}]}}}'
 read -r answer || exit 7
 case "$answer" in
@@ -476,12 +477,13 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     host.dispatch(request).unwrap();
     let waiting = wait(host, &id, "waiting").await;
     assert_eq!(waiting["permissions"], json!([]));
-    assert_eq!(waiting["activityRevision"], 4);
+    assert_eq!(waiting["activityRevision"], 6);
+    let step = json!({"id":1,"kind":"read","status":"completed"});
     assert_eq!(
         waiting["subagents"],
         json!([
             {"id":"agent-2","task":"Inspect files","status":"running"},
-            {"id":"agent-1","task":"Review changes","status":"running"}
+            {"id":"agent-1","task":"Review changes","status":"running","step":step}
         ])
     );
     assert!(!waiting.to_string().contains("private-child-id"));
@@ -492,6 +494,11 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
         ))
         .unwrap();
     assert_eq!(active["subagents"], waiting["subagents"]);
+    assert_eq!(active["activities"][4]["step"]["status"], "running");
+    assert_eq!(active["activities"][5]["step"], step);
+    assert_eq!(active["activities"][5]["id"], "agent-1");
+    assert!(active["activities"][5]["at"].as_u64().unwrap() > 0);
+    assert!(!active.to_string().contains("private-read"));
     assert_eq!(
         waiting["activities"][0],
         json!({"kind":"context","used":123,"limit":4096})
@@ -522,12 +529,12 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
     let completed = wait(host, &id, "completed").await;
     assert_eq!(completed["activities"], json!([]));
-    assert_eq!(completed["activityRevision"], 5);
+    assert_eq!(completed["activityRevision"], 7);
     assert_eq!(
         completed["subagents"],
         json!([
             {"id":"agent-2","task":"Inspect files","status":"interrupted"},
-            {"id":"agent-1","task":"Review changes","status":"completed","result":"Checks passed"}
+            {"id":"agent-1","task":"Review changes","status":"completed","result":"Checks passed","step":step}
         ])
     );
     assert_eq!(host.dispatch(steer.clone()), Ok(json!(true)));
@@ -547,8 +554,10 @@ async fn bridge_questions_steering_and_forks_are_scoped_to_the_current_native_tu
     );
     assert_eq!(details["activities"][2]["kind"], "subagent");
     assert_eq!(details["activities"][3]["kind"], "subagent");
-    assert_eq!(details["activities"][4]["kind"], "subagent");
-    assert_eq!(details["activities"][4]["status"], "completed");
+    assert_eq!(details["activities"][5]["step"], step);
+    assert_eq!(details["activities"][6]["kind"], "subagent");
+    assert_eq!(details["activities"][6]["status"], "completed");
+    assert!(!details.to_string().contains("private-read"));
     assert_eq!(details["subagents"], completed["subagents"]);
     assert!(!details.to_string().contains("private-child-id"));
     assert!(!details.to_string().contains("private-background-id"));
@@ -683,6 +692,8 @@ async fn paired_phones_share_subagent_status_and_turn_cancellation() {
         assert_eq!(turn["id"], receipt["turnId"]);
         assert_eq!(turn["subagents"][0]["status"], "running");
         assert_eq!(turn["subagents"][1]["task"], "Review changes");
+        assert_eq!(turn["subagents"][1]["step"]["kind"], "read");
+        assert!(turn["subagents"][0].get("step").is_none());
         assert!(!turn.to_string().contains("private-child-id"));
         let target = json!({"id":id,"turnId":turn["id"]});
         second

@@ -203,6 +203,8 @@ impl Stream {
         // A subagent can emit its own partial and complete messages. Those do
         // not belong to the outer assistant response or its native session.
         if !message["parent_tool_use_id"].is_null() && message["type"] != "control_request" {
+            let rows = self.subagents.claude_child(&message);
+            crate::activity::publish_rows(client, rows).await?;
             return Ok(false);
         }
         if let Some(id) = text(&message, "session_id") {

@@ -30,6 +30,11 @@ impl Subagents {
             return Some(vec![]);
         }
         let index = *self.child_turns.get(id)?;
+        if let Some(parent) = text(&delta["key"], "parentRef")
+            && self.calls.get(parent) != Some(&index)
+        {
+            return Some(vec![]);
+        }
         if delta["kind"] == "turn.boundary" {
             self.child_turns.remove(id);
             return Some(self.agents[index].update(
@@ -39,7 +44,15 @@ impl Subagents {
                 None,
             ));
         }
-        Some(vec![])
+        Some(self.agents[index].bridge_step(delta))
+    }
+
+    pub(crate) fn codex_child(&mut self, params: &Value, close: bool) -> Vec<Value> {
+        let Some(&index) = text(params, "threadId").and_then(|id| self.children.get(id)) else {
+            return vec![];
+        };
+        let item = &params["item"];
+        self.agents[index].item_step(text(item, "id"), item, close, None)
     }
 
     pub(super) fn codex_delegation(

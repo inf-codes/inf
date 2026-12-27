@@ -196,6 +196,8 @@ async fn rpc(client: &mut Client, method: &str, params: Value, stream: bool) -> 
                     options = p["update"].get("configOptions").cloned();
                 }
                 // Messages replayed by session/load belong to the previous turn.
+            } else if method == "session/update" && stream {
+                crate::activity::publish_rows(client, subagents.acp_child(p)).await?;
             }
         } else if message["id"] == id {
             ensure!(message["error"]["code"] != -32000, "auth_required");

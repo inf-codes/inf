@@ -162,6 +162,14 @@ fn fake_acp(mode: &str) {
         update(
             json!({"sessionUpdate":"subagent_update","sessionId":"private details","title":"QA","description":"Check tests","state":{"state":"running"}}),
         );
+        for (kind, status) in [("tool_call", "pending"), ("tool_call_update", "completed")] {
+            write(
+                json!({"method":"session/update","params":{"sessionId":"private details","update":{
+                    "sessionUpdate":kind,"toolCallId":"private details","kind":"read",
+                    "title":"private details","rawOutput":"private details","status":status
+                }}}),
+            );
+        }
         update(
             json!({"sessionUpdate":"subagent_update","sessionId":"private details","state":{"state":"requires_action"}}),
         );
@@ -375,6 +383,21 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                         _ => None,
                     })
                     .collect();
+                let steps = agents
+                    .iter()
+                    .filter_map(|row| row.get("step"))
+                    .collect::<Vec<_>>();
+                assert_eq!(steps.len(), 2, "{agents:?}");
+                assert_eq!(steps[0]["id"], steps[1]["id"]);
+                assert_eq!(steps[0]["status"], "running");
+                assert_eq!(steps[1]["status"], "completed");
+                assert_eq!(steps[1]["kind"], "read");
+                assert!(steps[1].get("label").is_none());
+                assert!(agents.iter().all(|item| item["id"] == "agent-1"));
+                let agents: Vec<_> = agents
+                    .into_iter()
+                    .filter(|row| row.get("step").is_none())
+                    .collect();
                 assert_eq!(
                     agents.len(),
                     if id == "acp" || id == "claude-code" {
@@ -384,7 +407,6 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                     },
                     "{events:?}"
                 );
-                assert!(agents.iter().all(|item| item["id"] == "agent-1"));
                 assert_eq!(agents[0]["status"], "running");
                 assert_eq!(agents[0]["task"], "Check tests");
                 if agents.len() == 3 {

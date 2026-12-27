@@ -73,10 +73,97 @@ fn codex_tracks_native_activity_and_explicitly_linked_child_turns() {
     assert!(agents.child_turn(&turn).unwrap().is_empty());
     let foreign = json!({"kind":"turn.boundary","providerTurnId":"foreign","status":"completed"});
     assert!(agents.child_turn(&foreign).is_none());
+    let mut read = json!({"kind":"item.open","providerTurnId":"sub-turn",
+        "key":{"providerItemId":"internal","parentRef":"unknown"},
+        "item":{"type":"command","command":"/bin/zsh -lc 'bun test private-data'","cwd":"/private"}});
+    assert!(agents.child_turn(&read).unwrap().is_empty());
+    read["key"]["parentRef"] = json!("call");
+    let rows = agents.child_turn(&read).unwrap();
+    assert_eq!(
+        rows,
+        [json!({"kind":"subagent","id":"agent-2","status":"running",
+            "step":{"id":1,"kind":"command","label":"bun test","status":"running"}})]
+    );
+    assert!(agents.child_turn(&read).unwrap().is_empty());
+    read["kind"] = json!("item.close");
+    read["item"] = Value::Null;
+    read["status"] = json!("failed");
+    assert_eq!(
+        agents.child_turn(&read).unwrap()[0]["step"],
+        json!({"id":1,"kind":"command","label":"bun test","status":"failed"})
+    );
+    assert!(agents.child_turn(&read).unwrap().is_empty());
     let boundary = json!({"kind":"turn.boundary","providerTurnId":"sub-turn","status":"failed"});
     assert_eq!(
         agents.child_turn(&boundary).unwrap(),
         [json!({"kind":"subagent","id":"agent-2","status":"failed"})]
+    );
+}
+
+#[test]
+fn child_commands_do_not_copy_assignments_arguments_or_output() {
+    let mut agents = Subagents::default();
+    let agent = agents.resolve(Some("launch"), None, None).unwrap();
+    agent.update(Some("running"), None, None, None);
+    for (index, command) in [
+        "API_KEY=/tmp/private program",
+        "/bin/sh -c 'VALUE=/tmp/private command'",
+        "https://example.org/private",
+        "git diff -- private",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let item =
+            json!({"type":"commandExecution","command":command,"aggregatedOutput":"private"});
+        let rows = agent.item_step(Some(&index.to_string()), &item, true, None);
+        assert_eq!(rows[0]["step"]["kind"], "command");
+        assert!(!rows[0].to_string().contains("private"));
+    }
+}
+
+#[test]
+fn nested_tools_share_no_identifiers_or_arguments_across_siblings() {
+    let mut agents = Subagents::default();
+    for (index, parent) in ["one", "two"].into_iter().enumerate() {
+        let start =
+            json!({"type":"tool_use","id":parent,"name":"Agent","input":{"description":"Review"}});
+        agents.claude_block(&start).unwrap();
+        let update = json!({"parent_tool_use_id":parent,"type":"assistant","message":{"content":[
+            {"type":"tool_use","id":"same","name":"Read","input":{"file_path":"/home/private/src/main.rs","other":"private"}},
+            {"type":"text","text":"private"},{"type":"thinking","thinking":"private"}
+        ]}});
+        let rows = agents.claude_child(&update);
+        assert_eq!(
+            rows,
+            [
+                json!({"id":format!("agent-{}",index+1),"kind":"subagent","status":"running",
+            "step":{"id":1,"kind":"read","status":"running","label":"main.rs"}})
+            ]
+        );
+        assert!(agents.claude_child(&update).is_empty());
+    }
+    let close = json!({"parent_tool_use_id":"two","type":"user","message":{"content":[
+        {"type":"tool_result","tool_use_id":"same","content":"private","is_error":true}
+    ]}});
+    let rows = agents.claude_child(&close);
+    assert_eq!(rows[0]["id"], "agent-2");
+    assert_eq!(rows[0]["step"]["status"], "failed");
+    assert_eq!(rows[0]["step"]["label"], "main.rs");
+    assert!(!rows[0].to_string().contains("private"));
+    let agent = &mut agents.agents[0];
+    assert!(agent.progress(Some("Review")).is_empty());
+    assert!(agent.progress(Some("secret: private")).is_empty());
+    assert_eq!(
+        agent.progress(Some("Checking types\nprivate"))[0]["step"],
+        json!({"id":2,"kind":"progress","status":"completed","label":"Checking types"})
+    );
+    assert!(agent.progress(Some("Checking types")).is_empty());
+    agent.update(Some("completed"), None, None, None);
+    assert!(
+        agent
+            .tool_step(Some("same"), None, None, "completed")
+            .is_empty()
     );
 }
 

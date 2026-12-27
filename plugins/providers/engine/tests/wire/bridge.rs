@@ -130,6 +130,12 @@ pub(super) fn mock(mode: &str) {
         let item = json!({"type":"tool","tool":"subagent","args":{"agent":"QA","task":"Check tests","instructions":"private details"}});
         delta(json!({"kind":"item.open","key":key,"item":item}));
         delta(json!({"kind":"item.progress","key":key,"message":"private details"}));
+        for (kind, status) in [("item.open", "in_progress"), ("item.close", "completed")] {
+            delta(
+                json!({"kind":kind,"key":{"providerItemId":"private details","parentRef":"spawn"},
+                "status":status,"item":{"type":"tool","tool":"Read","args":{"path":"private details"},"result":"private details"}}),
+            );
+        }
         delta(
             json!({"kind":"item.outputDelta","key":{"providerItemId":"child","parentRef":"spawn"},"text":"private details"}),
         );

@@ -1,5 +1,6 @@
 use super::Turn;
 use serde_json::{Value, json};
+use std::time::{SystemTime, UNIX_EPOCH};
 use url::Url;
 
 const LIVE_BYTES: usize = 8 * 1024;
@@ -94,9 +95,16 @@ impl Turn {
         } else {
             normalize(data)
         };
-        let Some(activity) = normalized else {
+        let Some(mut activity) = normalized else {
             return;
         };
+        // Timestamp observations on the owning computer, never on a client
+        // opening an old log. Keep the extra field out of live snapshots.
+        if activity["kind"] == "subagent"
+            && let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH)
+        {
+            activity["at"] = json!(now.as_millis());
+        }
         // Store the latest reading outside the bounded activity window so a
         // long tool output or finishing the turn cannot hide the meter.
         if activity["kind"] == "context" {

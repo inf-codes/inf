@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 mod codex;
 mod native;
+mod steps;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,7 @@ pub(crate) struct Subagents {
 struct Agent {
     background: bool,
     last: Value,
+    steps: steps::Steps,
 }
 
 // Keep the first display line only. A tool prompt can also include instructions,
@@ -150,6 +152,7 @@ impl Subagents {
             self.agents.push(Agent {
                 background: false,
                 last: json!({"kind":"subagent","id":format!("agent-{}",index+1)}),
+                steps: Default::default(),
             });
         }
         for (map, key) in [
@@ -185,6 +188,12 @@ impl Subagents {
         } else {
             &delta["item"]
         };
+        if let Some(parent) = text(key, "parentRef")
+            && !matches!(text(item, "type"), Some("backgroundTask" | "delegation"))
+        {
+            let index = *self.calls.get(parent)?;
+            return Some(self.agents[index].bridge_step(delta));
+        }
         let state = text(delta, "status").and_then(status);
         let result = text(item, "summary").or_else(|| text(delta, "resultText"));
         match text(item, "type") {
@@ -197,12 +206,16 @@ impl Subagents {
                     return Some(vec![]);
                 };
                 agent.background = item["foreground"] != true;
-                Some(agent.update(
+                let mut rows = agent.update(
                     text(item, "taskStatus").and_then(status).or(state),
                     None,
                     text(item, "description"),
                     result,
-                ))
+                );
+                if delta["kind"] == "item.progress" {
+                    rows.extend(agent.progress(text(item, "summary")));
+                }
+                Some(rows)
             }
             Some("delegation") if kind == Kind::Codex => {
                 Some(self.codex_delegation(delta, item, call, state))

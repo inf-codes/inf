@@ -247,6 +247,11 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
         {
             if let Some(id) = message.get("id") {
                 client.unsupported(id).await?;
+            } else if text(p, "threadId").is_some_and(|id| id != thread)
+                && matches!(method, "item/started" | "item/completed")
+            {
+                let rows = subagents.codex_child(p, method == "item/completed");
+                crate::activity::publish_rows(client, rows).await?;
             }
             continue;
         }
