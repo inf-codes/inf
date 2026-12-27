@@ -1,9 +1,15 @@
 {
   "identifier": "window-frame",
-  "description": "Manage the desktop title bar and pick local project folders.",
+  "description": "Manage the title bar, pick project folders and display local notifications.",
   "windows": ["main"],
   "permissions": [
     "dialog:allow-open",
+    "notification:allow-is-permission-granted",
+    "notification:allow-request-permission",
+    "notification:allow-notify",
+    "notification:allow-register-listener",
+    "notification:allow-remove-listener",
+    "notification:allow-remove-active",
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize"
   ]

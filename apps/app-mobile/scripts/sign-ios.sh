@@ -27,6 +27,9 @@ uuid=$(plutil -extract UUID raw profile.plist)
 test "$(plutil -extract Entitlements.application-identifier raw profile.plist)" = "$APPLE_TEAM_ID.$bundle"
 test "$(plutil -extract Entitlements.get-task-allow raw profile.plist)" = false
 test "$(plutil -extract Entitlements.beta-reports-active raw profile.plist)" = true
+if [[ -n "${EXPO_PROJECT_ID:-}" ]]; then
+  test "$(plutil -extract Entitlements.aps-environment raw profile.plist)" = production
+fi
 identity=$(plutil -extract DeveloperCertificates.0 raw profile.plist | base64 --decode | shasum -a 1 | awk '{print toupper($1)}')
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
 mkdir -p "$profiles"
@@ -74,5 +77,8 @@ codesign --display --entitlements - --xml "$signed" > entitlements.plist
 test "$(plutil -extract application-identifier raw entitlements.plist)" = "$APPLE_TEAM_ID.$bundle"
 test "$(plutil -extract get-task-allow raw entitlements.plist)" = false
 test "$(plutil -extract beta-reports-active raw entitlements.plist)" = true
+if [[ -n "${EXPO_PROJECT_ID:-}" ]]; then
+  test "$(plutil -extract aps-environment raw entitlements.plist)" = production
+fi
 cmp "$app/main.jsbundle" "$signed/main.jsbundle"
 cp export/infcodes.ipa "$RUNNER_TEMP/infcodes.ipa"

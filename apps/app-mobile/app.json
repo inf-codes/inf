@@ -28,6 +28,10 @@
       "expo-secure-store",
       "expo-localization",
       [
+        "expo-notifications",
+        { "enableRemoteNotifications": false, "defaultChannel": "chats" }
+      ],
+      [
         "expo-image-picker",
         { "photosPermission": "Choose a pairing QR code from your photos." }
       ],

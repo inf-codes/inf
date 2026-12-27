@@ -5,6 +5,43 @@ export default function configure({
   config,
 }: Pick<ConfigContext, "config">): Partial<ExpoConfig> {
   const version = process.env.INF_RELEASE_VERSION;
+  const projectId = process.env.EXPO_PROJECT_ID;
+  const googleServicesFile = process.env.EXPO_GOOGLE_SERVICES_FILE;
+  if (googleServicesFile && !projectId)
+    throw Error("Set EXPO_PROJECT_ID with EXPO_GOOGLE_SERVICES_FILE");
+  if (projectId) {
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(projectId))
+      throw Error("Invalid EXPO_PROJECT_ID");
+    const plugins =
+      config.plugins?.filter(
+        (plugin) =>
+          (Array.isArray(plugin) ? plugin[0] : plugin) !== "expo-notifications",
+      ) ?? [];
+    config = {
+      ...config,
+      extra: {
+        ...config.extra,
+        eas: { ...config.extra?.eas, projectId },
+        androidNotifications: !!googleServicesFile,
+      },
+      android: {
+        ...config.android,
+        ...(googleServicesFile && { googleServicesFile }),
+      },
+      plugins: [
+        ...plugins,
+        [
+          "expo-notifications",
+          {
+            defaultChannel: "chats",
+            enableRemoteNotifications: true,
+            enableBackgroundRemoteNotifications: true,
+            mode: version ? "production" : "development",
+          },
+        ],
+      ],
+    };
+  }
   if (!version) return config;
 
   if (!/^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(version))

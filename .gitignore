@@ -69,6 +69,7 @@ relay.local.json
 *.keystore
 *.mobileprovision
 *.provisionprofile
+google-services.json
 
 # Local editor and OS files
 .idea/

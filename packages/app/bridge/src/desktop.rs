@@ -102,6 +102,7 @@ pub fn builder() -> Builder<Wry> {
     Builder::default()
         .manage(Bridge::default())
         .manage(updates::Pending::default())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             subscribe,

@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import configure from "../app.config";
 
 const config = {
@@ -11,13 +11,61 @@ const config = {
 const prior = [
   process.env.INF_RELEASE_VERSION,
   process.env.INF_IOS_BUILD_NUMBER,
+  process.env.EXPO_PROJECT_ID,
+  process.env.EXPO_GOOGLE_SERVICES_FILE,
 ];
+beforeEach(() => {
+  delete process.env.EXPO_PROJECT_ID;
+  delete process.env.EXPO_GOOGLE_SERVICES_FILE;
+});
 afterEach(() => {
-  const [version, build] = prior;
+  const [version, build, project, google] = prior;
   if (version === undefined) delete process.env.INF_RELEASE_VERSION;
   else process.env.INF_RELEASE_VERSION = version;
   if (build === undefined) delete process.env.INF_IOS_BUILD_NUMBER;
   else process.env.INF_IOS_BUILD_NUMBER = build;
+  if (project === undefined) delete process.env.EXPO_PROJECT_ID;
+  else process.env.EXPO_PROJECT_ID = project;
+  if (google === undefined) delete process.env.EXPO_GOOGLE_SERVICES_FILE;
+  else process.env.EXPO_GOOGLE_SERVICES_FILE = google;
+});
+
+test("remote notifications are opt-in per build and keep one Expo plugin", () => {
+  const base = {
+    ...config,
+    plugins: ["expo-notifications", "expo-localization"],
+  };
+  delete process.env.INF_RELEASE_VERSION;
+  process.env.EXPO_PROJECT_ID = "invalid";
+  expect(() => configure({ config: base })).toThrow("EXPO_PROJECT_ID");
+  process.env.EXPO_PROJECT_ID = "11111111-2222-4333-8444-555555555555";
+  const local = configure({ config: base });
+  expect(local.extra?.androidNotifications).toBe(false);
+  expect(local.extra?.eas?.projectId).toBe(process.env.EXPO_PROJECT_ID);
+  expect(local.plugins).toEqual([
+    "expo-localization",
+    [
+      "expo-notifications",
+      {
+        defaultChannel: "chats",
+        enableRemoteNotifications: true,
+        enableBackgroundRemoteNotifications: true,
+        mode: "development",
+      },
+    ],
+  ]);
+  process.env.INF_RELEASE_VERSION = "1.0.0";
+  process.env.EXPO_GOOGLE_SERVICES_FILE = "google-services.json";
+  const release = configure({ config: base });
+  expect(release.extra?.androidNotifications).toBe(true);
+  expect(release.android?.googleServicesFile).toBe("google-services.json");
+  expect(release.android?.versionCode).toBe(1_000_000);
+  expect(release.plugins?.[1]).toMatchObject([
+    "expo-notifications",
+    { mode: "production" },
+  ]);
+  delete process.env.EXPO_PROJECT_ID;
+  expect(() => configure({ config: base })).toThrow("EXPO_PROJECT_ID");
 });
 
 test("local builds keep app.json, tags set both native versions and preserve the application IDs", () => {
