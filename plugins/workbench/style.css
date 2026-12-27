@@ -113,6 +113,15 @@ body {
   border-radius: var(--radius-xl);
   background: var(--surface, var(--background));
 }
+.workspace-panels:has(> [data-browser][data-expanded="true"])
+  > :is(main, .workspace-sidebar),
+[data-browser][data-expanded="true"] > input[type="range"] {
+  display: none;
+}
+.workspace-panels > [data-browser][data-expanded="true"] {
+  max-width: none;
+  border-left: none;
+}
 .workspace-editor {
   container: editor-pane / size;
 }

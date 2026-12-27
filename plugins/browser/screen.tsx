@@ -3,17 +3,19 @@ import type { Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { CornerDownLeft, Delete, SendHorizontal } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 type Send = (event: Json) => void;
 
 export function Screen({
-  image,
-  narrow,
+  canvas,
+  width,
+  height,
   send,
 }: {
-  image: string;
-  narrow: boolean;
+  canvas: RefObject<HTMLCanvasElement | null>;
+  width: number;
+  height: number;
   send: Send;
 }) {
   const { t } = useTranslation("browser");
@@ -43,7 +45,7 @@ export function Screen({
     const delta = scroll.current;
     Object.assign(delta, point(x, y));
     if (!surface.current) return;
-    const scale = (narrow ? 390 : 1280) / surface.current.clientWidth;
+    const scale = width / surface.current.clientWidth;
     const clamp = (v: number) => Math.min(4096, Math.max(-4096, v));
     delta.dx = clamp(delta.dx + dx * scale);
     delta.dy = clamp(delta.dy + dy * scale);
@@ -52,7 +54,7 @@ export function Screen({
       timer.current = undefined;
       send({ type: "scroll", ...delta });
       delta.dx = delta.dy = 0;
-    }, 55);
+    }, 16);
   }
 
   return (
@@ -62,8 +64,8 @@ export function Screen({
       aria-label={t("screen")}
       className="relative max-h-full max-w-full touch-none cursor-default select-none focus-visible:outline-2 focus-visible:outline-ring"
       style={{
-        aspectRatio: narrow ? "390 / 740" : "1280 / 800",
-        width: narrow ? "min(100%, 52.703cqh)" : "min(100%, 160cqh)",
+        aspectRatio: `${width} / ${height}`,
+        width: `min(100%, ${(100 * width) / height}cqh)`,
       }}
       onPointerDown={(e) => {
         if (!e.isPrimary || e.button !== 0) return;
@@ -137,11 +139,9 @@ export function Screen({
         }
       }}
     >
-      <img
+      <canvas
+        ref={canvas}
         className="pointer-events-none absolute inset-0 size-full"
-        alt=""
-        draggable={false}
-        src={`data:image/jpeg;base64,${image}`}
       />
     </button>
   );

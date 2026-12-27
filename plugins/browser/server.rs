@@ -1,4 +1,6 @@
 //! One shared, isolated tab per computer. Only its opaque identity is replicated.
+#[path = "cast.rs"]
+mod cast;
 #[path = "chrome.rs"]
 mod chrome;
 #[cfg(test)]
@@ -54,6 +56,7 @@ struct Target {
 struct Frame {
     id: String,
     previous: Option<String>,
+    after: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -70,7 +73,7 @@ enum Event {
     Reload,
     Back,
     Forward,
-    Viewport { narrow: bool },
+    Viewport { narrow: bool, ratio: Option<f64> },
     Click { x: f64, y: f64 },
     Scroll { x: f64, y: f64, dx: f64, dy: f64 },
     Text { text: String },
@@ -100,6 +103,9 @@ impl Event {
         let point = |x, y| (0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y);
         match self {
             Self::Navigate { url } => local_url(url).is_some(),
+            Self::Viewport {
+                ratio: Some(ratio), ..
+            } => (0.1..=10.0).contains(ratio),
             Self::Click { x, y } => point(*x, *y),
             Self::Scroll { x, y, dx, dy } => {
                 point(*x, *y) && dx.abs() <= 4096.0 && dy.abs() <= 4096.0
@@ -113,6 +119,7 @@ impl Event {
 
 enum Command {
     Frame(Option<String>),
+    Stream(u64),
     Input(Event),
 }
 
@@ -223,8 +230,17 @@ pub(super) fn install(host: &mut Host) -> Result<()> {
     let owner = browser.clone();
     host.register_query("browser", "frame", move |host, data| {
         let version = plugins::enabled(host, "browser")?;
-        let Frame { id, previous } = parse(data)?;
-        let frame = request(&owner, id, Command::Frame(previous))?;
+        let Frame {
+            id,
+            previous,
+            after,
+        } = parse(data)?;
+        let command = match (after, previous) {
+            (Some(cursor), None) => Command::Stream(cursor),
+            (None, digest) => Command::Frame(digest),
+            _ => return Err(ActionError::InvalidPayload),
+        };
+        let frame = request(&owner, id, command)?;
         if plugins::enabled(host, "browser")? != version {
             return Err(ActionError::Unavailable);
         }

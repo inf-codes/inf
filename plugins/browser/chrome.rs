@@ -1,4 +1,4 @@
-use super::{Command, Event, Request, key_code, local_url};
+use super::{Command, Event, Request, cast::Cast, key_code, local_url};
 use crate::{plugins, storage};
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
@@ -14,7 +14,7 @@ use std::{
 use tokio::{
     net::TcpStream,
     sync::mpsc::Receiver,
-    time::{sleep, timeout},
+    time::{Instant, sleep, sleep_until, timeout},
 };
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite::Message};
 use url::Url;
@@ -71,6 +71,8 @@ struct Tab {
     session: Option<String>,
     sequence: u64,
     narrow: bool,
+    size: (u32, u32),
+    cast: Cast,
     blocked: bool,
     port: u16,
 }
@@ -132,6 +134,8 @@ impl Tab {
             session: None,
             sequence: 0,
             narrow,
+            size: (0, 0),
+            cast: Cast::default(),
             blocked: false,
             port,
         };
@@ -171,7 +175,7 @@ impl Tab {
             json!({"patterns":[{"resourceType":"Document"}]}),
         )
         .await?;
-        tab.viewport(narrow).await?;
+        tab.viewport(narrow, None).await?;
         // Wait for the navigation to commit before accepting the first capture.
         tab.call("Page.navigate", json!({"url":url})).await?;
         Ok(tab)
@@ -193,9 +197,22 @@ impl Tab {
         if !message.is_text() {
             return Ok(Value::Null);
         }
-        let packet: Value = serde_json::from_slice(&message.into_data())?;
+        let mut packet: Value = serde_json::from_slice(&message.into_data())?;
         let params = &packet["params"];
         match packet["method"].as_str() {
+            Some("Page.screencastFrame") => {
+                self.send(
+                    "Page.screencastFrameAck",
+                    json!({"sessionId": params["sessionId"]}),
+                )
+                .await?;
+                if let Value::String(data) = packet["params"]["data"].take() {
+                    self.cast.push(data);
+                }
+            }
+            Some("Page.frameNavigated") if params["frame"].get("parentId").is_none() => {
+                self.cast.clear()
+            }
             Some("Fetch.requestPaused") => {
                 let id = &params["requestId"];
                 let url = params["request"]["url"].as_str().unwrap_or_default();
@@ -234,13 +251,42 @@ impl Tab {
         }
     }
 
-    fn size(&self) -> (u32, u32) {
-        if self.narrow { (390, 740) } else { (1280, 800) }
+    async fn start_cast(&mut self) -> Result<()> {
+        self.cast.idle = Some(Instant::now() + Duration::from_secs(2));
+        self.call(
+            "Page.startScreencast",
+            json!({
+                "format":"jpeg","quality":65,"everyNthFrame":1,"maxWidth":1024,"maxHeight":1280
+            }),
+        )
+        .await?;
+        Ok(())
     }
 
-    async fn viewport(&mut self, narrow: bool) -> Result<()> {
-        self.narrow = narrow;
-        let (width, height) = self.size();
+    async fn stop_cast(&mut self) -> Result<()> {
+        self.cast.idle = None;
+        self.cast.clear();
+        self.call("Page.stopScreencast", json!({})).await?;
+        Ok(())
+    }
+
+    async fn viewport(&mut self, narrow: bool, ratio: Option<f64>) -> Result<()> {
+        let mut width = if narrow { 390 } else { 1280 };
+        let mut height = if narrow { 740 } else { 800 };
+        if let Some(ratio) = ratio {
+            height = (width as f64 / ratio).round() as u32;
+            if height > 1920 {
+                height = 1920;
+                width = (height as f64 * ratio).round() as u32;
+            }
+        }
+        if self.size == (width, height) && self.narrow == narrow {
+            return Ok(());
+        }
+        let restart = self.cast.idle.is_some();
+        if restart {
+            self.stop_cast().await?;
+        }
         self.call(
             "Emulation.setDeviceMetricsOverride",
             json!({
@@ -248,10 +294,15 @@ impl Tab {
             }),
         )
         .await?;
+        self.size = (width, height);
+        self.narrow = narrow;
+        if restart {
+            self.start_cast().await?;
+        }
         Ok(())
     }
 
-    async fn frame(&mut self, previous: Option<String>) -> Result<Value> {
+    async fn metadata(&mut self) -> Result<Value> {
         let history = self.call("Page.getNavigationHistory", json!({})).await?;
         let index = history["currentIndex"].as_u64().unwrap_or_default() as usize;
         let entries = history["entries"].as_array().context("missing history")?;
@@ -262,6 +313,21 @@ impl Tab {
         let local = local_url(url);
         if local.is_none() && url != "about:blank" {
             return Ok(json!({"blocked":true}));
+        }
+        Ok(json!({
+            "url": local.unwrap_or_default(),
+            "width":self.size.0, "height":self.size.1,
+            "narrow": self.narrow,
+            "back": index > 0 && local_entry(&entries[index - 1]),
+            "forward": entries.get(index + 1).is_some_and(local_entry),
+            "blocked": self.blocked,
+        }))
+    }
+
+    async fn frame(&mut self, previous: Option<String>) -> Result<Value> {
+        let mut metadata = self.metadata().await?;
+        if metadata.get("url").is_none() {
+            return Ok(metadata);
         }
         for quality in [78, 42, 15] {
             let mut frame = self
@@ -281,21 +347,15 @@ impl Tab {
             } else {
                 frame["data"].take()
             };
-            return Ok(json!({
-                "url": local.unwrap_or_default(),
-                "narrow": self.narrow,
-                "back": index > 0 && local_entry(&entries[index - 1]),
-                "forward": entries.get(index + 1).is_some_and(local_entry),
-                "blocked": self.blocked,
-                "digest": digest,
-                "image": image,
-            }));
+            metadata["digest"] = json!(digest);
+            metadata["image"] = image;
+            return Ok(metadata);
         }
         bail!("oversized frame")
     }
 
     async fn input(&mut self, event: Event) -> Result<Value> {
-        let (w, h) = self.size();
+        let (w, h) = self.size;
         let coords = |x: f64, y: f64| {
             (
                 (x * w as f64).min((w - 1) as f64),
@@ -304,7 +364,7 @@ impl Tab {
         };
         self.blocked = false;
         match event {
-            Event::Viewport { narrow } => self.viewport(narrow).await?,
+            Event::Viewport { narrow, ratio } => self.viewport(narrow, ratio).await?,
             Event::Navigate { url } => {
                 self.call(
                     "Page.navigate",
@@ -396,13 +456,38 @@ pub(super) async fn run(
         if plugins::enabled(host, "browser").as_ref() != Ok(&version) || requests.is_closed() {
             break;
         }
+        if tab.cast.has_ready() {
+            let metadata = timeout(Duration::from_secs(3), tab.metadata())
+                .await
+                .ok()
+                .and_then(Result::ok);
+            tab.cast.flush(metadata);
+        }
+        if tab
+            .cast
+            .idle
+            .is_some_and(|deadline| deadline <= Instant::now())
+        {
+            timeout(Duration::from_secs(3), tab.stop_cast()).await??;
+        }
+        let deadline = tab.cast.deadline();
         tokio::select! {
+            _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => continue,
             _ = changes.changed() => continue,
             packet = tab.receive() => { packet?; }
             request = requests.recv() => {
                 let Some(request) = request else { break };
                 if requests.is_closed() || plugins::enabled(host, "browser").as_ref() != Ok(&version) {
                     break;
+                }
+                if let Command::Stream(after) = request.command {
+                    if tab.cast.idle.is_none() && !matches!(timeout(Duration::from_secs(3),tab.start_cast()).await,Ok(Ok(()))) {
+                        tab.cast.idle = None;
+                        let _ = request.reply.send(Err(ActionError::Unavailable));
+                    } else {
+                        tab.cast.read(after,request.reply);
+                    }
+                    continue;
                 }
                 let outcome = timeout(Duration::from_secs(5), async {
                     match request.command {
@@ -415,6 +500,7 @@ pub(super) async fn run(
                                 tab.frame(previous).await
                             }
                         },
+                        Command::Stream(_) => unreachable!(),
                         Command::Input(event) => tab.input(event).await,
                     }
                 }).await;

@@ -2,6 +2,8 @@
   "title": "Browser",
   "open": "Open browser",
   "hide": "Hide browser",
+  "expand": "Expand browser",
+  "restore": "Restore browser panel",
   "collapse": "Collapse browser panel",
   "close": "Close tab on all devices",
   "machine": "Computer",

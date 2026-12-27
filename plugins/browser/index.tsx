@@ -15,17 +15,20 @@ import {
   Globe,
   KeyboardIcon,
   LoaderCircle,
+  Maximize2,
+  Minimize2,
   Monitor,
   PanelRightClose,
   RotateCw,
   Smartphone,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
 import { Keyboard, Screen } from "./screen";
+import { useStream } from "./stream";
 
 function Toggle() {
   const { t } = useTranslation("browser");
@@ -63,15 +66,17 @@ function Panel({ state, dispatch }: PluginContext) {
   const [width, resize] = useState(() =>
     Math.max(320, Math.round(window.innerWidth * 0.43)),
   );
+  const [expanded, expand] = useState(false);
   const panel = useRef<HTMLElement>(null);
 
   return (
     <aside
       ref={panel}
       data-browser=""
+      data-expanded={expanded}
       aria-label={t("title")}
       className="relative flex min-w-0 shrink-0 flex-col border-l bg-background has-[input[type=range]:focus-visible]:border-ring max-md:w-full! max-md:border-0 md:min-w-80 md:max-w-[max(320px,calc(100%_-_var(--list)_-_330px))]"
-      style={{ width }}
+      style={{ width: expanded ? "100%" : width }}
     >
       <input
         type="range"
@@ -136,6 +141,14 @@ function Panel({ state, dispatch }: PluginContext) {
             </option>
           ))}
         </select>
+        <div className="hidden md:block">
+          <ActivityButton
+            compact
+            icon={expanded ? Minimize2 : Maximize2}
+            label={t(expanded ? "restore" : "expand")}
+            onClick={() => expand(!expanded)}
+          />
+        </div>
         <ActivityButton
           compact
           icon={PanelRightClose}
@@ -159,15 +172,6 @@ function Panel({ state, dispatch }: PluginContext) {
   );
 }
 
-type Frame = {
-  url: string;
-  narrow: boolean;
-  back: boolean;
-  forward: boolean;
-  blocked: boolean;
-  image: string;
-};
-
 function Page({
   node,
   id,
@@ -179,17 +183,25 @@ function Page({
 }) {
   const { t } = useTranslation("browser");
   const [draft, setDraft] = useState<string>();
-  const [frame, setFrame] = useState<Frame>();
   const [keyboard, toggleKeyboard] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-  const [readFailed, setReadFailed] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
-  const [retry, refresh] = useState(0);
-  const activeUntil = useRef(0);
-  const wake = useRef<(() => void) | null>(null);
+  const { frame, canvas, generation, readFailed, refresh, wake } = useStream(
+    dispatch,
+    node,
+    id,
+    hidden,
+  );
+  const viewport = useRef<HTMLDivElement>(null);
   const inputs = useRef(Promise.resolve());
-  const generation = useRef(0);
+  const queuedScroll = useRef<{
+    type: "scroll";
+    x: number;
+    y: number;
+    dx: number;
+    dy: number;
+  } | null>(null);
 
   useEffect(() => {
     const update = () => setHidden(document.hidden);
@@ -197,79 +209,53 @@ function Page({
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
 
+  function fit(narrow: boolean) {
+    const rect = viewport.current?.getBoundingClientRect();
+    if (!rect?.width || !rect.height) return;
+    if (frame?.stream) {
+      const ratio = Math.max(0.1, Math.min(10, rect.width / rect.height));
+      if (
+        frame.narrow === narrow &&
+        Math.abs(frame.width / frame.height / ratio - 1) < 0.002
+      )
+        return;
+      send({ type: "viewport", narrow, ratio });
+    } else send({ type: "viewport", narrow });
+  }
+  const onResize = useEffectEvent(() => fit(!!frame?.narrow));
   useEffect(() => {
-    if (!id || hidden) return;
-    let stopped = false,
-      previous: string | null = null,
-      image = "";
+    if (!frame?.stream || hidden || readFailed || !viewport.current) return;
     let timer: number;
-    async function read() {
-      wake.current = null;
-      try {
-        const data = await dispatch(node, {
-          plugin: "browser",
-          action: "frame",
-          payload: { id, previous },
-        });
-        if (stopped) return;
-        if (!isObject(data)) throw Error();
-        if (data.blocked && !data.digest) {
-          setFrame({
-            url: "",
-            narrow: false,
-            back: true,
-            forward: false,
-            blocked: true,
-            image: "",
-          });
-          previous = null;
-          image = "";
-        } else {
-          if (typeof data.digest !== "string" || typeof data.url !== "string")
-            throw Error();
-          if (typeof data.image === "string") image = data.image;
-          if (!image) throw Error();
-          previous = data.digest;
-          setFrame({
-            url: data.url,
-            narrow: !!data.narrow,
-            back: !!data.back,
-            forward: !!data.forward,
-            blocked: !!data.blocked,
-            image,
-          });
-        }
-        setReadFailed(false);
-        timer = window.setTimeout(
-          read,
-          data.image || Date.now() < activeUntil.current ? 110 : 450,
-        );
-        wake.current = () => {
-          window.clearTimeout(timer);
-          void read();
-        };
-      } catch {
-        if (!stopped) setReadFailed(true);
-      }
-    }
-    void read();
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = window.setTimeout(onResize, 90);
+    });
+    observer.observe(viewport.current);
     return () => {
-      stopped = true;
-      generation.current++;
-      wake.current = null;
-      window.clearTimeout(timer);
+      observer.disconnect();
+      clearTimeout(timer);
     };
-  }, [dispatch, node, id, hidden, retry]);
+  }, [frame?.stream, hidden, readFailed]);
 
   function send(event: Json) {
     if (!id || hidden || pending || readFailed) return;
-    activeUntil.current = Date.now() + 1500;
+    if (isObject(event) && event.type === "scroll") {
+      const delta = queuedScroll.current;
+      if (delta) {
+        const clamp = (n: number) => Math.min(4096, Math.max(-4096, n));
+        delta.dx = clamp(delta.dx + Number(event.dx));
+        delta.dy = clamp(delta.dy + Number(event.dy));
+        return;
+      }
+      queuedScroll.current = event as NonNullable<typeof queuedScroll.current>;
+    } else queuedScroll.current = null;
     setError("");
     // Keep fast typing in order even when local RPC handlers run in parallel.
     // Discard pending gestures on disconnect or an ambiguous reply.
     const current = generation.current;
     inputs.current = inputs.current
       .then(async () => {
+        if (queuedScroll.current === event) queuedScroll.current = null;
         if (current !== generation.current) return;
         await dispatch(node, {
           plugin: "browser",
@@ -404,7 +390,7 @@ function Page({
             compact
             icon={frame?.narrow ? Monitor : Smartphone}
             label={t(frame?.narrow ? "desktop" : "mobile")}
-            onClick={() => send({ type: "viewport", narrow: !frame?.narrow })}
+            onClick={() => fit(!frame?.narrow)}
           />
           <ActivityButton
             compact
@@ -426,16 +412,20 @@ function Page({
           {error || t("blocked")}
         </p>
       )}
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 [container-type:size]">
+      <div
+        ref={viewport}
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-muted/40 [container-type:size]"
+      >
         {readFailed ? (
           <Button variant="outline" onClick={() => refresh((v) => v + 1)}>
             {t("retry")}
           </Button>
-        ) : frame?.image ? (
+        ) : frame?.ready ? (
           <Screen
-            key={String(frame.narrow)}
-            image={frame.image}
-            narrow={frame.narrow}
+            key={`${frame.width}x${frame.height}`}
+            width={frame.width}
+            height={frame.height}
+            canvas={canvas}
             send={send}
           />
         ) : id || pending ? (
@@ -456,7 +446,7 @@ function Page({
           </div>
         )}
       </div>
-      {keyboard && frame?.image && !readFailed && <Keyboard send={send} />}
+      {keyboard && frame?.ready && !readFailed && <Keyboard send={send} />}
     </>
   );
 }

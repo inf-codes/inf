@@ -47,6 +47,7 @@ fn validate_addresses_events_and_permissions_on_host() {
         json!({"type":"click","x":2,"y":0}),
         json!({"type":"text","text":"x".repeat(8193)}),
         json!({"type":"key","key":"F12"}),
+        json!({"type":"viewport","narrow":false,"ratio":0}),
         json!({"type":"evaluate","script":"x"}),
     ] {
         assert_eq!(
@@ -90,6 +91,24 @@ async fn desktop_and_phone_share_a_live_local_page() {
     <script>onscroll=()=>location.hash='scrolled'</script>"#;
     let app = Router::new()
         .route("/", get(|| async { Html(PAGE) }))
+        .route(
+            "/motion",
+            get(|| async {
+                Html(
+                    r#"<canvas width="380" height="700"></canvas><script>
+        const c = document.querySelector("canvas").getContext("2d");
+        function draw(t) {
+            c.clearRect(0,0,380,700);
+            c.fillStyle = 'blue';
+            c.fillRect(0, Math.round(t/3)%600, 380, 100);
+            c.fillText(String(t), 24, 30);
+            requestAnimationFrame(draw);
+        }
+        requestAnimationFrame(draw);
+        </script>"#,
+                )
+            }),
+        )
         .route(
             "/away",
             get(|| async { axum::response::Redirect::temporary("http://example.invalid/") }),
@@ -189,6 +208,26 @@ async fn desktop_and_phone_share_a_live_local_page() {
         .await
         .unwrap();
     assert_eq!(wait("#scrolled").await["narrow"], false);
+    let batch = |after: u64| phone.dispatch("mac", action("frame", json!({"id":id,"after":after})));
+    let first = batch(0).await.unwrap();
+    assert!(first["images"][0].as_str().unwrap().starts_with("/9j/"));
+    let cursor = first["cursor"].as_u64().unwrap();
+    let (fresh, resized) = tokio::join!(
+        batch(cursor),
+        input(json!({"type":"viewport","narrow":false,"ratio":536.0/500.0}))
+    );
+    resized.unwrap();
+    let mut latest = fresh.unwrap();
+    for _ in 0..4 {
+        if latest["height"] == 1194 && latest["images"][0].is_string() {
+            break;
+        }
+        latest = batch(0).await.unwrap();
+    }
+    assert_eq!(latest["width"], 1280);
+    assert_eq!(latest["height"], 1194);
+    assert!(latest["images"][0].is_string());
+    assert!(latest["cursor"].as_u64().unwrap() > cursor);
     assert_eq!(host.snapshot().plugins["browser"], json!({"id":id}));
     input(json!({"type":"navigate","url":format!("{url}away")}))
         .await
@@ -201,6 +240,53 @@ async fn desktop_and_phone_share_a_live_local_page() {
         Err(ActionError::Unavailable)
     );
     assert!(host.snapshot().plugins["browser"]["id"].is_null());
+    if std::env::var_os("INF_BROWSER_BENCH").is_some() {
+        let motion = host
+            .dispatch(action(
+                "open",
+                json!({"url": format!("{url}motion"), "narrow": true}),
+            ))
+            .unwrap();
+        let start = tokio::time::Instant::now();
+        let mut frames = 0;
+        let mut prev = Value::Null;
+        while start.elapsed() < Duration::from_secs(3) {
+            let frame = phone
+                .dispatch(
+                    "mac",
+                    action("frame", json!({"id":motion["id"], "previous":prev})),
+                )
+                .await
+                .unwrap();
+            prev = frame["digest"].clone();
+            frames += usize::from(frame["image"].is_string());
+            sleep(Duration::from_millis(110)).await;
+        }
+        println!(
+            "legacy localhost relay {:.1} fps",
+            frames as f64 / start.elapsed().as_secs_f64()
+        );
+        let start = tokio::time::Instant::now();
+        let mut frames = 0;
+        let mut after = 0;
+        while start.elapsed() < Duration::from_secs(4) {
+            let batch = phone
+                .dispatch(
+                    "mac",
+                    action("frame", json!({"id":motion["id"], "after":after})),
+                )
+                .await
+                .unwrap();
+            after = batch["cursor"].as_u64().unwrap();
+            frames += batch["images"].as_array().unwrap().len();
+            sleep(Duration::from_millis(70)).await;
+        }
+        println!(
+            "stream localhost relay + 70 ms {:.1} fps, produced {after}",
+            frames as f64 / start.elapsed().as_secs_f64()
+        );
+        host.dispatch(action("close", motion)).unwrap();
+    }
     let next = host.dispatch(action("open", json!({"url":url}))).unwrap();
     assert_ne!(next["id"], id);
     assert_eq!(

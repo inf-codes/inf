@@ -33,7 +33,8 @@ test("the right panel and mobile screen share a tab without routing browser inpu
       let id: string | null = null;
       let online = true,
         revision = 0,
-        narrow = false;
+        narrow = false,
+        ratio = 0;
       const writes: unknown[] = [];
       const publish = () => {
         revision++;
@@ -71,16 +72,20 @@ test("the right panel and mobile screen share a tab without routing browser inpu
           if (action.plugin !== "browser") return reply(null);
           const payload = action.payload as {
             id: string;
-            event: { type: string; narrow: boolean };
-            previous: string | null;
+            event: { type: string; narrow: boolean; ratio?: number };
+            after: number;
           };
           if (action.action === "frame") {
             if (target !== "mac" || !online || payload.id !== id)
               throw Error("wrong browser session");
-            const digest = String(narrow);
+
             const canvas = document.createElement("canvas");
             canvas.width = narrow ? 390 : 1280;
-            canvas.height = narrow ? 740 : 800;
+            canvas.height = ratio
+              ? Math.round(canvas.width / ratio)
+              : narrow
+                ? 740
+                : 800;
             const ctx = canvas.getContext("2d");
             if (!ctx) throw Error();
             ctx.fillStyle = "#f5f5f5";
@@ -88,17 +93,22 @@ test("the right panel and mobile screen share a tab without routing browser inpu
             ctx.fillStyle = "#222";
             ctx.font = "bold 32px sans-serif";
             ctx.fillText("Local page", 35, 75);
-            return reply({
-              url: "http://localhost:3000/",
-              narrow,
-              back: false,
-              forward: false,
-              digest,
-              image:
-                payload.previous === digest
-                  ? null
-                  : canvas.toDataURL("image/jpeg").split(",")[1],
-            });
+            return window.setTimeout(
+              () =>
+                reply({
+                  url: "http://localhost:3000/",
+                  narrow,
+                  back: false,
+                  forward: false,
+                  width: canvas.width,
+                  height: canvas.height,
+                  cursor: payload.after + 3,
+                  images: Array(3).fill(
+                    canvas.toDataURL("image/jpeg").split(",")[1],
+                  ),
+                }),
+              50,
+            );
           }
           writes.push({ target, action: action.action, payload });
           document.body.dataset.writes = JSON.stringify(writes);
@@ -112,7 +122,10 @@ test("the right panel and mobile screen share a tab without routing browser inpu
             reply(true);
             return publish();
           }
-          if (payload.event.type === "viewport") narrow = payload.event.narrow;
+          if (payload.event.type === "viewport") {
+            narrow = payload.event.narrow;
+            ratio = payload.event.ratio ?? 0;
+          }
           reply(true);
         },
       };
@@ -129,6 +142,18 @@ test("the right panel and mobile screen share a tab without routing browser inpu
     await btn("Go").click();
     const surface = btn("Page on computer");
     await surface.waitFor();
+    const fit = () =>
+      page.waitForFunction(() => {
+        const screen = document.querySelector("[data-browser] canvas");
+        const parent = screen?.parentElement?.parentElement;
+        return (
+          screen &&
+          parent &&
+          Math.abs(parent.clientHeight - screen.clientHeight) <= 1 &&
+          Math.abs(parent.clientWidth - screen.clientWidth) <= 1
+        );
+      });
+    await fit();
     const writes = async () =>
       JSON.parse(
         (await page.locator("body").getAttribute("data-writes")) ?? "[]",
@@ -148,6 +173,15 @@ test("the right panel and mobile screen share a tab without routing browser inpu
     const width = await panel.evaluate((el) => el.clientWidth);
     await page.getByLabel("Browser width").press("ArrowRight");
     expect(await panel.evaluate((el) => el.clientWidth)).toBeLessThan(width);
+    await fit();
+    await page.setViewportSize({ width: 940, height: 669 });
+    await fit();
+    await btn("Expand browser").tap();
+    await fit();
+    expect(await main.isVisible()).toBe(false);
+    await btn("Restore browser panel").tap();
+    await fit();
+    expect(await main.isVisible()).toBe(true);
     if (process.env.BROWSER_SHOTS)
       await page.screenshot({
         path: `${process.env.BROWSER_SHOTS}/desktop.png`,
@@ -161,9 +195,10 @@ test("the right panel and mobile screen share a tab without routing browser inpu
     expect(await main.isVisible()).toBe(false);
     await btn("Use phone width").tap();
     await btn("Use desktop width").waitFor();
+    await fit();
     const rect = await surface.boundingBox();
     if (!rect) throw Error();
-    expect(rect.width / rect.height).toBeCloseTo(390 / 740, 2);
+    expect(Math.abs(rect.width - 390)).toBeLessThan(2);
     await surface.tap();
     const click = (await writes()).at(-1);
     expect(click.payload.id).toBe("tab-a");
@@ -184,6 +219,7 @@ test("the right panel and mobile screen share a tab without routing browser inpu
         .getByLabel("Text for page")
         .evaluate((el) => el === document.activeElement),
     ).toBe(true);
+    await fit();
     await page.getByLabel("Text for page").fill("Привет");
     await btn("Insert text").tap();
     expect((await writes()).at(-1).payload.event).toEqual({
@@ -212,8 +248,13 @@ test("the right panel and mobile screen share a tab without routing browser inpu
     await btn("Close tab on all devices").tap();
     await panel.getByText("Open localhost on your computer").waitFor();
     expect(
-      (await writes()).map((item: { action: string }) => item.action),
-    ).toEqual(["open", "input", "input", "input", "input", "close"]);
+      (await writes())
+        .filter(
+          (item: { payload: { event?: { ratio?: number } } }) =>
+            !item.payload.event?.ratio,
+        )
+        .map((item: { action: string }) => item.action),
+    ).toEqual(["open", "input", "input", "input", "close"]);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
