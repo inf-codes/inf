@@ -182,7 +182,9 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     const grip = page.getByRole("slider", { name: "Ширина списка чатов" });
     const input = page.locator("[data-chat-composer] textarea");
     const width = () =>
-      page.locator(".workspace-sidebar").evaluate((el) => el.offsetWidth);
+      page
+        .locator(".workspace-sidebar")
+        .evaluate((el) => Math.round(el.getBoundingClientRect().width));
     await input.fill("Черновик");
     const initial = await width();
     const box = await grip.boundingBox();
@@ -205,6 +207,13 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     await grip.press("ArrowRight");
     expect(await width()).toBe(initial + 116);
     await grip.press("End");
+    expect(await width()).toBe(520);
+    await page.getByRole("button", { name: "Открыть браузер" }).click();
+    expect(await width()).toBeLessThan(520);
+    expect(
+      await page.locator("main").evaluate((el) => el.clientWidth),
+    ).toBeGreaterThanOrEqual(330);
+    await page.getByRole("button", { name: "Скрыть браузер" }).click();
     expect(await width()).toBe(520);
     await page.setViewportSize({ width: 780, height: 669 });
     expect(
