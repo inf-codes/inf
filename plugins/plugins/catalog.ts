@@ -104,10 +104,16 @@ export function sections(results: Result[]) {
     tools: [] as Result[],
     extensions: [] as Result[],
     components: [] as Result[],
+    development: [] as Result[],
   };
   for (const result of results) {
     const { entry } = result;
     if (!isBuiltin(entry)) groups.extensions.push(result);
+    else if (
+      entry.manifest.id === "slot-catalog" ||
+      entry.manifest.id === "slot-overlay"
+    )
+      groups.development.push(result);
     else if (tools.has(entry.manifest.id)) groups.tools.push(result);
     else groups.components.push(result);
   }

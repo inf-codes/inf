@@ -89,6 +89,7 @@
   "showAll": "View all",
   "showLess": "Show less",
   "groups": {
+    "development": "Plugin development",
     "tools": "inf.codes tools",
     "components": "App components",
     "extensions": "Additional plugins",
@@ -108,6 +109,28 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "slot-catalog": {
+      "overview": "A directory for plugin authors. Find a place for a component and see which plugins already use it.",
+      "features": [
+        "Search by slot name, purpose or contributing plugin.",
+        "Filter slots for external packages and copy a name."
+      ],
+      "steps": [
+        "Enable the plugin and select the map icon on the toolbar.",
+        "Find an area and copy its name into the slot field of your manifest."
+      ]
+    },
+    "slot-overlay": {
+      "overview": "Labels show where plugins render on the screen. Highlights are off by default.",
+      "features": [
+        "Outlines for components and insertion points for empty slots.",
+        "Labels let clicks and taps pass through."
+      ],
+      "steps": [
+        "Enable the plugin and go to the screen you want to inspect.",
+        "Select the frame icon on the toolbar to hide or show highlights in this window."
+      ]
+    },
     "ask-user-question": {
       "overview": "When an agent needs your input, a question appears above the message box. Answer from any connected device.",
       "features": [
@@ -369,6 +392,8 @@
     }
   },
   "slots": {
+    "slot-catalog": "Map on the toolbar",
+    "slot-overlay": "Frame on the toolbar",
     "provider-limits": "Chat sidebar footer",
     "ask-user-question": "Question above the message box",
     "chat-composer": "Message editor",

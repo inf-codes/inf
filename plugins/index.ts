@@ -6,6 +6,7 @@ export const official: Installation[] = marketplace.plugins.map(
   ({
     source,
     required,
+    defaultEnabled,
     category,
     tags,
     description,
@@ -21,7 +22,7 @@ export const official: Installation[] = marketplace.plugins.map(
       description,
       locales,
     },
-    status: "enabled",
+    status: defaultEnabled === false ? "disabled" : "enabled",
     required,
     digest: null,
     revision: 0,

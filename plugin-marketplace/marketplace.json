@@ -2,6 +2,52 @@
   "name": "inf.codes",
   "plugins": [
     {
+      "id": "slot-catalog",
+      "source": "builtin:slot-catalog",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "defaultEnabled": false,
+      "slot": "activityBar",
+      "methods": [],
+      "calls": [],
+      "title": "Каталог слотов",
+      "description": "Найдите место для интерфейса плагина и скопируйте имя слота в манифест.",
+      "category": "Разработка плагинов",
+      "tags": ["слоты", "sdk", "манифест"],
+      "locales": {
+        "en": {
+          "title": "Slot catalog",
+          "description": "Find a place for your plugin UI and copy the slot name into its manifest.",
+          "category": "Plugin development",
+          "tags": ["slots", "sdk", "manifest"]
+        }
+      }
+    },
+    {
+      "id": "slot-overlay",
+      "source": "builtin:slot-overlay",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "defaultEnabled": false,
+      "slot": "activityBar",
+      "methods": [],
+      "calls": [],
+      "title": "Подсветка слотов",
+      "description": "Покажите границы и имена слотов прямо на текущем экране.",
+      "category": "Разработка плагинов",
+      "tags": ["слоты", "sdk", "интерфейс"],
+      "locales": {
+        "en": {
+          "title": "Slot highlights",
+          "description": "See slot boundaries and names on the current screen.",
+          "category": "Plugin development",
+          "tags": ["slots", "sdk", "overlay"]
+        }
+      }
+    },
+    {
       "id": "memory",
       "source": "builtin:memory",
       "version": "1.0.0",

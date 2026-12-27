@@ -139,7 +139,10 @@ body {
 }
 /* Extend only the scrollport under the input. The rail and jump button
    stay above it. Open widget panels keep their own space in the column. */
-.chat-history:has(+ :empty + [data-chat-composer]) {
+.chat-history:has(+ :empty + [data-chat-composer]),
+.chat-history:has(
+  + [data-inf-end] + * + [data-inf-slot] + [data-chat-composer]
+):not(:has(+ [data-inf-end] + * > :not(template))) {
   --message-overlap: var(--composer-height, 0px);
   margin-bottom: calc(-1 * var(--message-overlap));
   padding-bottom: var(--message-overlap);

@@ -254,7 +254,7 @@ impl Plugins {
                 && !previous.required
             {
                 entry.status = match previous.status {
-                    Status::Available if previous.revision == 0 => Status::Enabled,
+                    Status::Available if previous.revision == 0 => entry.status,
                     Status::Available => Status::Disabled,
                     other => other,
                 };
@@ -533,6 +533,32 @@ impl Plugins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slot_tools_are_opt_in_on_upgrade_and_keep_independent_choices() {
+        let store = Arc::new(Store::memory().unwrap());
+        let mut host = Host::default();
+        store
+            .update(&host, "plugins", |catalog: &mut Catalog| {
+                catalog.0.remove("slot-catalog");
+                catalog.0.remove("slot-overlay");
+                Ok(Value::Null)
+            })
+            .unwrap();
+        let plugins = Plugins::new(store.clone(), "desktop");
+        plugins.register(&mut host).unwrap();
+        for id in ["slot-catalog", "slot-overlay"] {
+            assert_eq!(enabled(&host, id), Err(ActionError::Unavailable));
+        }
+        plugins.change(&host, "slot-catalog", "enable").unwrap();
+        let mut reopened = Host::default();
+        plugins.register(&mut reopened).unwrap();
+        assert!(enabled(&reopened, "slot-catalog").is_ok());
+        assert_eq!(
+            enabled(&reopened, "slot-overlay"),
+            Err(ActionError::Unavailable)
+        );
+    }
 
     #[test]
     fn upgrading_reconciles_retired_builtins_without_losing_external_plugins_or_preferences() {

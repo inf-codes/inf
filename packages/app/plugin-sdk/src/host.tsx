@@ -19,6 +19,8 @@ export interface Plugin {
   id: string;
   slot?: string;
   optional?: boolean;
+  /** Request inert DOM boundaries for trusted, local inspection tools. */
+  inspectSlots?: boolean;
   Component: ComponentType<PluginContext & { id: string; page?: string }>;
   contributions?: Readonly<Record<string, Plugin["Component"]>>;
   settings?: readonly (SettingsPage & {
@@ -45,6 +47,7 @@ interface Settings {
 
 interface Registry {
   chat?: ChatService;
+  inspectSlots: boolean;
   context: PluginContext;
   slots: ReadonlyMap<string, readonly Plugin[]>;
   settings: Settings;
@@ -191,9 +194,7 @@ export function Slot({ name, fallback, builtin }: SlotProps) {
             entry.status === "enabled"
           );
         });
-  if (!plugins?.length) return fallback ?? null;
-
-  return (
+  const content = plugins?.length ? (
     <Parents value={[...parents, name]}>
       {plugins.map(({ id, Component }) => (
         <Boundary key={id} fallback={plugins.length === 1 ? fallback : null}>
@@ -203,6 +204,25 @@ export function Slot({ name, fallback, builtin }: SlotProps) {
         </Boundary>
       ))}
     </Parents>
+  ) : (
+    fallback
+  );
+
+  // Keep the content at a stable React position when inspection is toggled.
+  // Templates mark empty slots too, without wrapping flex/grid children.
+  return (
+    <>
+      {registry.inspectSlots && (
+        <template
+          hidden
+          data-inf-slot={name}
+          data-contributors={plugins?.map(({ id }) => id).join(" ")}
+          data-builtin={builtin}
+        />
+      )}
+      {content}
+      {registry.inspectSlots && <template hidden data-inf-end={name} />}
+    </>
   );
 }
 
@@ -242,6 +262,7 @@ export function PluginHost({
     <RegistryContext
       value={{
         slots,
+        inspectSlots: plugins.some((plugin) => plugin.inspectSlots),
         chat,
         context,
         settings: { pages, active, openSettings, closeSettings },

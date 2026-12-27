@@ -71,8 +71,7 @@ export function mergeState(
     // Peers can synchronize only a user's decision on a switchable builtin.
     const enabled =
       builtin.required ||
-      choice?.status === "enabled" ||
-      choice?.revision === 0;
+      (choice?.revision ? choice.status : builtin.status) === "enabled";
     catalog.set(
       id,
       choice?.digest === null

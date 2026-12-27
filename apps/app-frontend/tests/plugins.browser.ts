@@ -5,6 +5,7 @@ import {
   localeMarker,
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
+import { official } from "@inf.codes/plugins";
 import { chromium, type Page } from "playwright-core";
 
 async function openCatalog(page: Page) {
@@ -22,6 +23,8 @@ async function openCatalog(page: Page) {
   await page.addInitScript(() => {
     const status: Record<string, string> = {
       "chat-list": "enabled",
+      "slot-catalog": "disabled",
+      "slot-overlay": "disabled",
       terminal: "enabled",
       demo: "available",
     };
@@ -115,6 +118,90 @@ async function openCatalog(page: Page) {
   await page.getByRole("searchbox").waitFor();
 }
 
+test("slot tools are independent and inspect the live UI without losing the draft", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      hasTouch: true,
+      viewport: { width: 1100, height: 760 },
+    });
+    page.setDefaultTimeout(4000);
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (name: string) => {
+            document.body.dataset.copied = name;
+          },
+        },
+      });
+    });
+    await openCatalog(page);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const overlay = page.locator("[data-slot-highlights]");
+    const boundaries = page.locator("[data-inf-slot]");
+    const labels = overlay.locator("text");
+    const catalog = "Каталог слотов";
+    const highlight = "Подсветка слотов";
+    const toggle = async (name: string) => {
+      await page.getByRole("searchbox").fill(name);
+      await page.getByRole("switch", { name }).tap();
+    };
+    expect(await boundaries.count()).toBe(0);
+    await toggle(highlight);
+    await labels.filter({ hasText: "page.plugins" }).waitFor();
+    expect(await button(catalog).count()).toBe(0);
+    await toggle(catalog);
+    await button("Назад").tap();
+    await labels.filter({ hasText: "chats.widgets" }).waitFor();
+    expect(await labels.allTextContents()).toContain("chat-composer.actions");
+    expect(await labels.allTextContents()).not.toContain("page.plugins");
+    expect(
+      await overlay.evaluate((el) => getComputedStyle(el).pointerEvents),
+    ).toBe("none");
+    await page.setViewportSize({ width: 320, height: 568 });
+    await button("Чаты").tap();
+    await labels.filter({ hasText: "primarySidebar" }).waitFor();
+    expect(await labels.allTextContents()).not.toContain("editor.content");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Закрыть", exact: true })
+      .tap();
+    await labels.filter({ hasText: "editor.content" }).waitFor();
+    await button(highlight).tap();
+    await overlay.waitFor({ state: "detached" });
+    await button(catalog).tap();
+    const dialog = page.getByRole("dialog");
+    const names = dialog.locator("code");
+    await dialog.waitFor();
+    expect(await names.allTextContents()).toContain("page.settings");
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await button("Для плагинов").tap();
+    expect(await names.allTextContents()).not.toContain("chat-renderer.blocks");
+    await button("В окне").tap();
+    expect(await names.allTextContents()).not.toContain("page.settings");
+    await dialog.getByRole("searchbox").fill("chats.widgets");
+    expect(await names.allTextContents()).toEqual(["chats.widgets"]);
+    await button("Скопировать chats.widgets").tap();
+    expect(await page.locator("body").getAttribute("data-copied")).toBe(
+      "chats.widgets",
+    );
+    await button("Закрыть").tap();
+    await button("Плагины").tap();
+    await toggle(highlight);
+    await toggle(catalog);
+    await boundaries.first().waitFor({ state: "detached" });
+    await button("Назад").tap();
+    expect(
+      await page.locator("[data-chat-composer] textarea").inputValue(),
+    ).toBe("Keep my draft");
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
 test("the terminal switch removes and restores the panel below the draft", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -179,9 +266,7 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     expect(await fits()).toBe(true);
     await toggle.tap();
     expect(page.url()).toEndWith("#/plugins");
-    await page
-      .locator('[role="switch"][aria-checked="false"]:visible')
-      .waitFor();
+    await page.getByRole("switch", { name: sidebar, checked: false }).waitFor();
     await details(sidebar).tap();
     await main.getByRole("heading", { name: "Как пользоваться" }).waitFor();
     expect(page.url()).toEndWith("#/plugins/chat-list");
@@ -229,7 +314,11 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     await button("Инструменты").click();
     await search.waitFor();
     expect(await search.inputValue()).toBe("");
-    expect(await main.getByRole("listitem").count()).toBe(2);
+    const tools = official.filter(
+      (entry) => entry.listing?.category === "Инструменты",
+    );
+    expect(await main.getByRole("listitem").count()).toBe(tools.length + 1);
+    expect(await details("Demo").count()).toBe(1);
     await button("Сортировка").click();
     await page
       .getByRole("menuitemradio", { name: "По названию от Я до А" })
@@ -239,7 +328,8 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
       .getByRole("menuitemcheckbox", { name: "Только установленные" })
       .click();
     await button("Показать все").waitFor();
-    expect(await main.getByRole("listitem").count()).toBe(1);
+    expect(await main.getByRole("listitem").count()).toBe(tools.length);
+    expect(await details("Demo").count()).toBe(0);
     await search.fill("missing");
     await button("Сбросить фильтры").click();
     await search.fill("machine");

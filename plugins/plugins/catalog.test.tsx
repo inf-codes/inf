@@ -117,13 +117,18 @@ test("category and sort use localized names across sections and include disabled
 test("catalog sections never duplicate entries or promote a third-party listing by its name", () => {
   const groups = sections(search([item, ...official], "ru", "", false));
   expect(groups.extensions.map(({ entry }) => entry)).toEqual([item]);
-  const ids = [...groups.tools, ...groups.components].map(
-    ({ entry }) => entry.manifest.id,
-  );
+  const ids = [
+    ...groups.tools,
+    ...groups.components,
+    ...groups.development,
+  ].map(({ entry }) => entry.manifest.id);
   expect(ids.sort()).toEqual(
     official.map(({ manifest }) => manifest.id).sort(),
   );
   expect(groups.tools[0].entry.manifest.id).toBe("chat-list");
+  expect(
+    groups.development.map(({ entry }) => entry.manifest.id).sort(),
+  ).toEqual(["slot-catalog", "slot-overlay"]);
 });
 
 test("all built-ins have a localized guide, usage steps and interface labels where applicable", () => {

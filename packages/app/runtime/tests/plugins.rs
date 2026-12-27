@@ -32,7 +32,7 @@ fn change(method: &str, id: &str) -> Action {
 }
 
 #[test]
-fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled() {
+fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled() {
     let server = Server::in_memory(Config::local()).unwrap();
     server
         .host
@@ -43,7 +43,16 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
         .dispatch(action("plugins", "list", Value::Null))
         .unwrap();
     for (id, plugin) in catalog.as_object().unwrap() {
-        assert_eq!(plugin["status"], "enabled");
+        let developer_tool = matches!(id.as_str(), "slot-catalog" | "slot-overlay");
+        assert_eq!(
+            plugin["status"],
+            if developer_tool {
+                "disabled"
+            } else {
+                "enabled"
+            },
+            "{id}"
+        );
         assert_eq!(
             server
                 .plugins
@@ -61,11 +70,23 @@ fn first_launch_activates_every_builtin_and_only_optional_plugins_can_be_toggled
                     | "memory"
                     | "provider-limits"
                     | "secrets"
+                    | "slot-catalog"
+                    | "slot-overlay"
                     | "terminal"
             )
         );
     }
     let host = &server.host;
+    for id in ["slot-catalog", "slot-overlay"] {
+        assert_eq!(
+            host.dispatch(change("enable", id)).unwrap()["status"],
+            "enabled"
+        );
+        assert_eq!(
+            host.dispatch(change("disable", id)).unwrap()["status"],
+            "disabled"
+        );
+    }
     assert_eq!(
         host.dispatch(change("disable", "chat-list")).unwrap()["status"],
         "disabled"

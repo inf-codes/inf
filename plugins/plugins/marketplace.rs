@@ -87,6 +87,8 @@ struct Builtin {
     methods: Vec<String>,
     calls: Vec<String>,
     required: bool,
+    #[serde(rename = "defaultEnabled")]
+    default_enabled: Option<bool>,
     source: String,
     description: String,
     category: String,
@@ -101,6 +103,8 @@ pub(super) static OFFICIAL: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(||
     for plugin in catalog.plugins {
         assert!(valid_id(&plugin.id) && plugin.api == API);
         assert_eq!(plugin.source, format!("builtin:{}", plugin.id));
+        let enabled = plugin.default_enabled.unwrap_or(true);
+        assert!(enabled || !plugin.required, "Disabled required plugin");
         let id = plugin.id;
         let entry = Entry {
             manifest: Manifest {
@@ -113,7 +117,11 @@ pub(super) static OFFICIAL: LazyLock<BTreeMap<String, Entry>> = LazyLock::new(||
                 calls: plugin.calls,
                 settings: vec![],
             },
-            status: Status::Enabled,
+            status: if enabled {
+                Status::Enabled
+            } else {
+                Status::Disabled
+            },
             required: plugin.required,
             digest: None,
             revision: 0,

@@ -7,7 +7,7 @@ import {
   useRoute,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Blocks, Layers, Plug, SearchX } from "lucide-react";
+import { Blocks, CodeXml, Layers, Plug, SearchX } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import {
@@ -36,7 +36,12 @@ function Collection({
   const [expanded, setExpanded] = useState(false);
   if (!results.length) return null;
   const preview = group !== "results" && results.length > 6;
-  const Icon = group === "components" ? Layers : Blocks;
+  const Icon =
+    group === "components"
+      ? Layers
+      : group === "development"
+        ? CodeXml
+        : Blocks;
   return (
     <section aria-label={t(`groups.${group}`)}>
       <div className="mb-3 flex min-h-7 items-center justify-between gap-2">
@@ -120,6 +125,11 @@ export function Results({
           <Collection
             group="extensions"
             results={groups.extensions}
+            {...controls}
+          />
+          <Collection
+            group="development"
+            results={groups.development}
             {...controls}
           />
           <Collection
