@@ -108,6 +108,47 @@ async fn trusted_phones_keep_paths_out_of_snapshots_and_cannot_remove_a_pending_
         let snapshot = second.subscribe().borrow().clone().unwrap();
         assert_eq!(snapshot.plugins["projects"], json!([project]));
         assert_eq!(snapshot.plugins["chats"][0]["projectId"], project["id"]);
+        let renamed = json!({"id":project["id"],"name":"Renamed"});
+        let mut updates = first.subscribe();
+        assert_eq!(
+            second
+                .dispatch(action("projects", "rename", renamed.clone()))
+                .await,
+            Ok(renamed.clone())
+        );
+        updates
+            .wait_for(|snap| {
+                snap.as_ref()
+                    .is_some_and(|s| s.plugins["projects"] == json!([renamed]))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            second
+                .dispatch(action("projects", "delete", json!({"id": project["id"]})))
+                .await,
+            Ok(json!(true))
+        );
+        updates
+            .wait_for(|snap| {
+                snap.as_ref()
+                    .is_some_and(|s| s.plugins["projects"] == json!([]))
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            first
+                .dispatch(action("projects", "list", Value::Null))
+                .await,
+            Ok(json!([]))
+        );
+        assert_eq!(
+            first
+                .dispatch(action("projects", "list", json!({"chatId":id})))
+                .await
+                .unwrap()[0]["path"],
+            list[0]["path"]
+        );
         let archive =
             |archived: bool| action("chats", "archive", json!({"id":id,"archived":archived}));
         let delete = || action("chats", "delete", json!({"id":id}));
@@ -198,6 +239,37 @@ fn metadata_queries_are_scoped_to_the_registered_project_and_never_share_across_
         assert_eq!(host.dispatch(providers("commands", input)), Err(failure));
     }
     assert_eq!(std::env::current_dir().unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_removed_project_is_only_resolved_through_its_existing_chat() {
+    let host = project_host();
+    let (project, id) = project_chat(&host, "src");
+    host.dispatch(send(&id, "start")).unwrap();
+    wait(&host, &id, "completed").await;
+    host.dispatch(action("projects", "delete", json!({"id":project})))
+        .unwrap();
+    assert_eq!(
+        host.dispatch(providers(
+            "commands",
+            json!({"id":"test","projectId":project})
+        )),
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        host.dispatch(providers("commands", json!({"id":"test","chatId":id})))
+            .unwrap()[0]["name"],
+        "src"
+    );
+    let resumed = host.dispatch(send(&id, "continue")).unwrap();
+    wait(&host, &id, "completed").await;
+    let details = host
+        .dispatch(providers(
+            "details",
+            json!({"id":id,"turnId":resumed["turnId"]}),
+        ))
+        .unwrap();
+    assert_eq!(details["thinking"], "resumed-src");
 }
 
 #[tokio::test]

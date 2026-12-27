@@ -2,7 +2,7 @@ use crate::storage::Store;
 use anyhow::{Result, anyhow};
 use inf_codes_providers::Attachment;
 use inf_codes_sync::{ActionError, Host, Outcome};
-use rusqlite::{Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -150,6 +150,16 @@ pub(crate) fn project_id(store: &Store, id: &str) -> Result<Option<String>, Acti
     Ok(chat.project_id)
 }
 
+pub(crate) fn uses_project(db: &Connection, id: &str) -> Result<bool, ActionError> {
+    db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM state, json_each(state.value) AS chat
+         WHERE plugin='chats' AND json_extract(chat.value,'$.projectId')=?1)",
+        [id],
+        |row| row.get(0),
+    )
+    .map_err(|_| ActionError::Failed)
+}
+
 fn archive(store: &Store, host: &Host, input: Archive) -> Outcome {
     store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
         let chat = chats
@@ -189,7 +199,13 @@ pub(crate) fn delete(
             attachments::purge(tx, id)?;
             tx.execute("DELETE FROM chat_messages WHERE chat_id=?1", [id])
                 .map_err(|_| ActionError::Failed)?;
-            chats.remove(index);
+            if let Some(project) = chats.remove(index).project_id
+                && !chats
+                    .iter()
+                    .any(|chat| chat.project_id.as_ref() == Some(&project))
+            {
+                crate::projects::forget_unlisted(tx, &project)?;
+            }
             Ok(json!(true))
         },
     )
@@ -424,7 +440,10 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
         }
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
-        create_store.update(host, "chats", |chats: &mut Vec<Chat>| {
+        create_store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+            if let Some(id) = input.project_id.as_deref() {
+                crate::projects::require_listed(tx, id)?;
+            }
             let chat = Chat {
                 id: hex::encode(bytes),
                 title,

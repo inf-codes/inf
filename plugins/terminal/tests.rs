@@ -214,6 +214,16 @@ async fn project_and_resize_are_independent_of_chats() {
     let session = host
         .dispatch(action("open", json!({"projectId":project["id"]})))
         .unwrap();
+    host.dispatch(Action {
+        plugin: "projects".into(),
+        action: "delete".into(),
+        payload: json!({"id":project["id"]}),
+    })
+    .unwrap();
+    assert_eq!(
+        host.dispatch(action("open", json!({"projectId":project["id"]}))),
+        Err(ActionError::Unavailable)
+    );
     let id = &session["id"];
     host.dispatch(action("resize", json!({"id":id,"rows":37,"cols":105})))
         .unwrap();

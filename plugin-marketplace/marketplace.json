@@ -134,7 +134,7 @@
       "api": 1,
       "required": true,
       "slot": "chat-composer.project",
-      "methods": ["list", "create"],
+      "methods": ["list", "create", "rename", "delete"],
       "calls": [],
       "title": "Проекты",
       "description": "Выбирайте рабочую папку для агента на каждом компьютере и группируйте чаты по проектам.",

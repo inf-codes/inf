@@ -65,6 +65,255 @@ fn canonical_projects_are_idempotent_private_and_durable() {
 }
 
 #[test]
+fn existing_project_rows_remain_listed_after_upgrading_the_database() {
+    let store = Arc::new(Store::memory().unwrap());
+    let folder = source().canonicalize().unwrap();
+    let project = json!({"id":"legacy","name":"Original"});
+    store
+        .with_connection(|db| {
+            db.execute_batch(
+                "CREATE TABLE projects (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE
+        )",
+            )?;
+            db.execute(
+                "INSERT INTO projects VALUES ('legacy','Original',?1)",
+                [folder.to_str().unwrap()],
+            )?;
+            db.execute(
+                "INSERT INTO state VALUES ('projects',?1)",
+                [json!([project]).to_string()],
+            )
+        })
+        .unwrap();
+    let host = open(&store);
+    assert_eq!(host.snapshot().plugins["projects"], json!([project]));
+    assert_eq!(resolve(&store, "legacy").unwrap(), folder);
+    assert_eq!(
+        call(&host, "projects", "list", Value::Null).unwrap()[0]["path"],
+        json!(folder)
+    );
+    let renamed = json!({"id":"legacy","name":"Renamed"});
+    assert_eq!(
+        call(&host, "projects", "rename", renamed.clone()),
+        Ok(renamed.clone())
+    );
+    assert_eq!(
+        open(&store).snapshot().plugins["projects"],
+        json!([renamed])
+    );
+}
+
+#[test]
+fn project_edits_are_private_durable_and_limited_to_the_owner() {
+    let store = Arc::new(Store::memory().unwrap());
+    let host = open(&store);
+    let other = open(&Arc::new(Store::memory().unwrap()));
+    let project = call(&host, "projects", "create", json!({"path":source()})).unwrap();
+    let id = &project["id"];
+    let before = host.snapshot();
+    for (action, data) in [
+        ("rename", json!({"id":id,"name":" "})),
+        ("rename", json!({"id":id,"name":"bad\\name"})),
+        ("rename", json!({"id":id,"name":"bad/name"})),
+        ("rename", json!({"id":id,"name":"line\nbreak"})),
+        ("rename", json!({"id":id,"name":"я".repeat(121)})),
+        (
+            "rename",
+            json!({"id":id,"name":"Other","path":source().parent()}),
+        ),
+        ("delete", json!({"id":id,"node":"other"})),
+        ("delete", json!({"path":source()})),
+        ("delete", json!([id])),
+        ("rename", json!([id, "Other"])),
+        ("list", json!({"chatId":"chat","id":id})),
+    ] {
+        assert_eq!(
+            call(&host, "projects", action, data),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    let rename = json!({"id":id,"name":"  Рабочий проект  "});
+    let delete = json!({"id":id});
+    for (action, data) in [("rename", &rename), ("delete", &delete)] {
+        assert_eq!(
+            call(&other, "projects", action, data.clone()),
+            Err(ActionError::Unavailable)
+        );
+    }
+    assert_eq!(host.snapshot(), before);
+    let renamed = json!({"id":id,"name":"Рабочий проект"});
+    for _ in 0..2 {
+        assert_eq!(
+            call(&host, "projects", "rename", rename.clone()).unwrap(),
+            renamed
+        );
+    }
+    let after = host.snapshot();
+    assert_eq!(after.revision, before.revision + 1);
+    assert_eq!(after.plugins["projects"], json!([renamed]));
+    let host = open(&store);
+    assert_eq!(host.snapshot().plugins["projects"], json!([renamed]));
+    assert_eq!(
+        call(&host, "projects", "list", Value::Null).unwrap(),
+        json!([{"id":id,"name":renamed["name"],"path":source().canonicalize().unwrap()}])
+    );
+    assert_eq!(
+        call(&host, "projects", "create", json!({"path":source()})).unwrap(),
+        renamed
+    );
+    assert_eq!(
+        call(&host, "projects", "delete", delete.clone()),
+        Ok(json!(true))
+    );
+    assert_eq!(
+        call(&host, "projects", "delete", delete),
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        call(&host, "projects", "rename", rename),
+        Err(ActionError::Unavailable)
+    );
+    assert!(source().is_dir());
+    assert_eq!(
+        resolve_folder(&store, id.as_str().unwrap(), true),
+        Err(ActionError::Unavailable)
+    );
+    let host = open(&store);
+    assert_eq!(host.snapshot().plugins["projects"], json!([]));
+    assert_eq!(
+        call(&host, "projects", "list", Value::Null).unwrap(),
+        json!([])
+    );
+}
+
+#[test]
+fn removing_a_project_keeps_only_existing_chat_bindings_until_the_last_chat_is_gone() {
+    let store = Arc::new(Store::memory().unwrap());
+    let host = open(&store);
+    let project = call(&host, "projects", "create", json!({"path":source()})).unwrap();
+    let id = project["id"].as_str().unwrap();
+    let payload = json!({"title":"Test","projectId":id});
+    let active = call(&host, "chats", "create", payload.clone()).unwrap();
+    let archived = call(&host, "chats", "create", payload.clone()).unwrap();
+    let message = call(
+        &host,
+        "chats",
+        "send",
+        json!({"id":active["id"],"text":"Keep"}),
+    )
+    .unwrap();
+    call(
+        &host,
+        "chats",
+        "archive",
+        json!({"id":archived["id"],"archived":true}),
+    )
+    .unwrap();
+    let before = host.snapshot();
+    let folder = call(&host, "projects", "list", Value::Null).unwrap();
+    call(&host, "projects", "delete", json!({"id":id})).unwrap();
+    let after = host.snapshot();
+    assert_eq!(after.revision, before.revision + 1);
+    assert_eq!(after.plugins["projects"], json!([]));
+    assert_eq!(after.plugins["chats"], before.plugins["chats"]);
+    let host = open(&store);
+    assert_eq!(
+        call(&host, "projects", "list", Value::Null).unwrap(),
+        json!([])
+    );
+    assert_eq!(resolve(&store, id), Err(ActionError::Unavailable));
+    assert_eq!(
+        call(&host, "chats", "create", payload),
+        Err(ActionError::Unavailable)
+    );
+    assert_eq!(
+        call(&host, "projects", "list", json!({"chatId":"unknown"})),
+        Err(ActionError::Unavailable)
+    );
+    for chat in [&active, &archived] {
+        assert_eq!(
+            call(&host, "projects", "list", json!({"chatId":chat["id"]})).unwrap(),
+            folder
+        );
+    }
+    assert_eq!(
+        call(&host, "chats", "messages", json!({"id":active["id"]})).unwrap()["messages"],
+        json!([message])
+    );
+    let another = call(
+        &host,
+        "projects",
+        "create",
+        json!({"path": source().parent()}),
+    )
+    .unwrap();
+    let restored = call(
+        &host,
+        "projects",
+        "create",
+        json!({"path":source(),"name":"New"}),
+    )
+    .unwrap();
+    assert_eq!(restored, json!({"id":id,"name":"New"}));
+    assert_eq!(
+        host.snapshot().plugins["projects"],
+        json!([restored, another])
+    );
+    assert_eq!(
+        call(&host, "projects", "list", Value::Null).unwrap()[0]["id"],
+        id
+    );
+    assert_eq!(
+        resolve(&store, id).unwrap(),
+        source().canonicalize().unwrap()
+    );
+    call(&host, "chats", "delete", json!({"id":active["id"]})).unwrap();
+    call(&host, "projects", "delete", json!({"id":id})).unwrap();
+    assert_eq!(
+        resolve_folder(&store, id, true).unwrap(),
+        source().canonicalize().unwrap()
+    );
+    call(&host, "chats", "delete", json!({"id":archived["id"]})).unwrap();
+    assert_eq!(
+        resolve_folder(&store, id, true),
+        Err(ActionError::Unavailable)
+    );
+}
+
+#[test]
+fn rejected_project_edits_roll_back_private_rows_and_public_names() {
+    let store = Arc::new(Store::memory().unwrap());
+    let host = open(&store);
+    let project = call(&host, "projects", "create", json!({"path":source()})).unwrap();
+    let before = host.snapshot();
+    let rows = call(&host, "projects", "list", Value::Null).unwrap();
+    store
+        .with_connection(|db| {
+            db.execute_batch(
+                "CREATE TRIGGER reject_projects BEFORE UPDATE ON state
+            WHEN NEW.plugin='projects' BEGIN SELECT RAISE(ABORT,'reject'); END;",
+            )
+        })
+        .unwrap();
+    for (action, data) in [
+        ("rename", json!({"id":project["id"],"name":"Rejected"})),
+        ("delete", json!({"id":project["id"]})),
+    ] {
+        assert_eq!(
+            call(&host, "projects", action, data),
+            Err(ActionError::Failed)
+        );
+        assert_eq!(host.snapshot(), before);
+        assert_eq!(call(&host, "projects", "list", Value::Null).unwrap(), rows);
+        assert_eq!(
+            open(&store).snapshot().plugins["projects"],
+            json!([project])
+        );
+    }
+}
+
+#[test]
 fn unsafe_or_stale_projects_never_fall_back_to_a_different_directory() {
     let store = Arc::new(Store::memory().unwrap());
     let host = open(&store);

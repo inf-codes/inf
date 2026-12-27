@@ -297,11 +297,15 @@ fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
 }
 
 impl Runtime {
-    fn project_engine(&self, project: Option<&str>) -> Result<Engine, ActionError> {
+    fn project_engine(
+        &self,
+        project: Option<&str>,
+        from_chat: bool,
+    ) -> Result<Engine, ActionError> {
         let Some(id) = project else {
             return Ok(self.engine.clone());
         };
-        let cwd = crate::projects::resolve(&self.store, id)?;
+        let cwd = crate::projects::resolve_folder(&self.store, id, from_chat)?;
         self.engine
             .with_cwd(&cwd)
             .map_err(|_| ActionError::Unavailable)
@@ -309,7 +313,7 @@ impl Runtime {
 
     fn chat_engine(&self, id: &str) -> Result<Engine, ActionError> {
         let project = chats::project_id(&self.store, id)?;
-        self.project_engine(project.as_deref())
+        self.project_engine(project.as_deref(), true)
     }
 
     fn delete_chat(&self, host: &Host, id: &str) -> Outcome {
@@ -379,6 +383,9 @@ impl Runtime {
             (Some(id), None) => chats::project_id(&self.store, id)?,
             (None, project) => project,
         };
+        // Check the caller's scope before sharing a result. An existing chat
+        // can still use its folder after the project leaves the picker.
+        let engine = self.project_engine(project.as_deref(), request.chat_id.is_some())?;
         let key = QueryKey {
             method,
             provider: request.id,
@@ -397,10 +404,7 @@ impl Runtime {
             }
             query.clone()
         };
-        let outcome = query.get_or_init(|| {
-            let engine = self.project_engine(key.project.as_deref())?;
-            Self::read_catalog(&engine, method, &key.provider)
-        });
+        let outcome = query.get_or_init(|| Self::read_catalog(&engine, method, &key.provider));
         let mut state = self.state.lock().expect("provider state");
         if state
             .loading

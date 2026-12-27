@@ -248,6 +248,9 @@ fn third_party_plugins_cannot_delegate_a_grant_or_turn_to_a_more_privileged_rece
             .unwrap()
         };
         assert!(invoke("providers", "list", &Value::Null).is_array());
+        for method in ["list", "create", "rename", "delete"] {
+            assert_eq!(invoke("projects", method, &Value::Null), "forbidden");
+        }
         for method in ["list", "read", "write", "open", "resize", "rename", "close"] {
             assert_eq!(invoke("terminal", method, &Value::Null), "forbidden");
         }
@@ -270,6 +273,8 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "node.view",
         "projects.list",
         "projects.create",
+        "projects.rename",
+        "projects.delete",
         "terminal.open",
         "terminal.write",
         "terminal.read",
