@@ -17,7 +17,7 @@ use std::{
 #[path = "attachments_tests.rs"]
 mod tests;
 
-const CHUNK: usize = 384 * 1024;
+pub(crate) const CHUNK: usize = 384 * 1024;
 const TTL_MS: i64 = 15 * 60 * 1000;
 const MAX_PENDING: usize = 8 * MAX_ATTACHMENTS;
 const MAX_RESERVED: usize = 8 * MAX_ATTACHMENT_BYTES;

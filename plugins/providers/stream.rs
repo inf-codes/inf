@@ -33,7 +33,10 @@ impl Runtime {
         turn.permissions.clear();
         turn.question = None;
         turn.tools.clear();
-        turn.activities.clear();
+        // Keep only small image references across the live -> saved handoff.
+        // The text and all other activities are loaded from the transcript.
+        turn.activities
+            .retain(|row| row["kind"] == "imageGeneration");
         if journal::finish(&self.store, host, chat, turn, answer).is_err() {
             turn.status = TurnStatus::Failed;
             turn.error = Some("storage_failed".into());
@@ -110,6 +113,11 @@ impl Runtime {
                     }
                 }
                 Event::Activity { activity } => turn.activity(activity),
+                Event::Image { image } => {
+                    if turn.image(&self.store, &image).is_err() {
+                        terminal = Some((TurnStatus::Failed, Some("storage_failed".into())));
+                    }
+                }
                 Event::Tool { id, name, status } => {
                     let tool = Tool {
                         id: id.chars().take(128).collect(),

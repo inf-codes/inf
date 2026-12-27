@@ -25,7 +25,7 @@ function provider(id: string) {
 function load(id: string) {
   switch (id) {
     case "codex":
-      return import("./dist/codex-host.js");
+      return import("./dist/codex-inline-host.js");
     case "claude-code":
       return import("./dist/claude-code-inline-host.js");
     case "pi":

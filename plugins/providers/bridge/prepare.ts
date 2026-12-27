@@ -1,6 +1,15 @@
 // Exact bindings for the pinned upstream modules only. Never edit the original
 // package files, and never allow a new release to revert to text-only markers.
 const adapters = {
+  codex: {
+    from: "let s=i.translator.translateEvent(CQ(n,r)),c=s.some(",
+    to:
+      'if((n==="item/started"||n==="item/completed")&&r?.item?.type==="imageGeneration"){' +
+      'r=await infCodexImage(n,r,i,params=>i.connection.request({method:"thread/images/read",params,resultSchema:ft,timeoutMs:5000}));' +
+      "if(!r||et(e,t)!==i)return}" +
+      "let s=i.translator.translateEvent(CQ(n,r)),c=s.some(",
+    binding: "codexImage as infCodexImage",
+  },
   acp: {
     from: `case"image":r.push({type:"text",text:\`[image attachment: \${n.url}]\`});break;`,
     to: 'case"image":r.push(infInlineImage(n.url,e.supportsImageInput));break;',
@@ -43,5 +52,6 @@ export function injectInlineImages(id: keyof typeof adapters, source: string) {
       'Rd(o,a instanceof Error&&a.message==="image_input_unsupported"?"image_input_unsupported":"ACP turn failed before the prompt was sent")',
     );
   }
-  return `import { ${binding} } from "../inline-images";\n${bundle}`;
+  const module = id === "codex" ? "codex-images" : "inline-images";
+  return `import { ${binding} } from "../${module}";\n${bundle}`;
 }

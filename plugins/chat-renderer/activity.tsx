@@ -5,7 +5,6 @@ import type { AgentCodeLanguage } from "@inf.codes/ui/agents/agent-code";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
 import { FileDiff, type FileDiffLine } from "@inf.codes/ui/agents/file-diff";
-import { ImageGeneration } from "@inf.codes/ui/agents/image-generation";
 import { AgentProgress } from "@inf.codes/ui/agents/loading-states/agent-progress";
 import { type TodoItemStatus, TodoList } from "@inf.codes/ui/agents/todo-list";
 import {
@@ -15,6 +14,13 @@ import {
 } from "@inf.codes/ui/agents/tool-result";
 import { ChevronDown, Globe2, Terminal } from "lucide-react";
 import { useId, useMemo, useState } from "react";
+import { GeneratedImage, ImageCard } from "./image-generation";
+import {
+  type Generation,
+  generation,
+  type ImageSource,
+  inlineRaster,
+} from "./images";
 import en from "./locales/activity.en.json";
 import ru from "./locales/activity.ru.json";
 
@@ -75,51 +81,6 @@ export function citationSources(
     });
   }
   return [...sources.values()];
-}
-
-function raster(data: Json | undefined) {
-  if (typeof data !== "string" || data.length > 24 * 1024 + 32) return;
-  const match =
-    /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
-  if (!match || match[2].length % 4 !== 0) return;
-  let bytes: string;
-  try {
-    bytes = atob(match[2]);
-  } catch {
-    return;
-  }
-  if (match[1] === "png") {
-    if (
-      !bytes.startsWith("\x89PNG\r\n\x1a\n") ||
-      bytes.slice(12, 16) !== "IHDR" ||
-      !bytes.endsWith("IEND\xaeB\x60\x82")
-    )
-      return;
-    const dimension = (offset: number) =>
-      Array.from(bytes.slice(offset, offset + 4)).reduce(
-        (n, c) => n * 256 + c.charCodeAt(0),
-        0,
-      );
-    const width = dimension(16),
-      height = dimension(20);
-    if (bytes.length < 32 || !width || !height || width > 4096 || height > 4096)
-      return;
-    return { src: data, width, height };
-  }
-  if (
-    match[1] === "jpeg" &&
-    bytes.length > 16 &&
-    bytes.startsWith("\xff\xd8\xff") &&
-    bytes.endsWith("\xff\xd9")
-  )
-    return { src: data };
-  if (
-    match[1] === "webp" &&
-    bytes.length > 24 &&
-    bytes.startsWith("RIFF") &&
-    bytes.slice(8, 12) === "WEBP"
-  )
-    return { src: data };
 }
 
 const languages = new Map<string, AgentCodeLanguage>([
@@ -226,7 +187,13 @@ interface Tool {
   output: string;
   status?: ToolResultStatus;
 }
+interface ImageBlock {
+  kind: "imageGeneration";
+  key: string;
+  value: Generation;
+}
 type Block =
+  | ImageBlock
   | Tool
   | {
       kind: "diff" | "code";
@@ -238,12 +205,13 @@ type Block =
   | {
       kind: "image";
       key: string;
-      value: NonNullable<ReturnType<typeof raster>>;
+      value: NonNullable<ReturnType<typeof inlineRaster>>;
     };
 
 export function projectActivities(activities: Json[] | undefined) {
   const blocks: Block[] = [];
   const tools = new Map<string, Tool>();
+  const images = new Map<string, ImageBlock>();
   let steps: {
     id: string;
     title: string;
@@ -334,8 +302,24 @@ export function projectActivities(activities: Json[] | undefined) {
         blocks.push({ kind: row.kind, key, body, file, language });
         break;
       }
+      case "imageGeneration": {
+        const value = generation(row);
+        if (!value) break;
+        const previous = images.get(value.id);
+        if (previous) previous.value = value;
+        else {
+          const block: ImageBlock = {
+            kind: "imageGeneration",
+            key: value.id,
+            value,
+          };
+          images.set(value.id, block);
+          blocks.push(block);
+        }
+        break;
+      }
       case "image": {
-        const value = raster(row.image);
+        const value = inlineRaster(row.image);
         if (value) blocks.push({ kind: "image", key, value });
         break;
       }
@@ -363,7 +347,8 @@ export function unmatchedTools(
       text(row.text)
     )
       detailed.add(row.id);
-    if (row.kind === "image" && raster(row.image)) detailed.add(row.id);
+    if (row.kind === "image" && inlineRaster(row.image)) detailed.add(row.id);
+    if (row.kind === "imageGeneration" && generation(row)) detailed.add(row.id);
   }
   return tools.filter((tool) => !detailed.has(tool.id));
 }
@@ -444,7 +429,7 @@ function ActivityBlock({
   busy,
   onOpenChange,
 }: {
-  block: Block;
+  block: Exclude<Block, ImageBlock>;
   busy: boolean;
   onOpenChange?: (value: boolean) => void;
 }) {
@@ -480,29 +465,7 @@ function ActivityBlock({
       </ToolResult>
     );
   }
-  if (block.kind === "image") {
-    const { src, width, height } = block.value;
-    return (
-      <ImageGeneration
-        status="complete"
-        interactive={false}
-        label={t("generated")}
-        resolution={width && height ? `${width} × ${height}` : ""}
-        aspectRatio={width && height ? `${width} / ${height}` : "1 / 1"}
-        mediaClassName="[&_img]:object-contain"
-        className="[&_[role=img]]:max-h-[min(50dvh,22rem)]"
-      >
-        <img
-          alt={t("generated")}
-          decoding="async"
-          loading="lazy"
-          src={src}
-          width={width}
-          height={height}
-        />
-      </ImageGeneration>
-    );
-  }
+  if (block.kind === "image") return <ImageCard picture={block.value} />;
   if (block.kind === "diff")
     return (
       <FileDiff
@@ -529,10 +492,12 @@ function ActivityBlock({
 export function TurnActivity({
   activities,
   busy,
+  imageSource,
   showSources = false,
 }: {
   activities: Json[] | undefined;
   busy: boolean;
+  imageSource?: ImageSource;
   showSources?: boolean;
 }) {
   const { t } = useTranslation(namespace);
@@ -573,6 +538,12 @@ export function TurnActivity({
       {groupCommands(blocks).map((block) =>
         block.kind === "commands" ? (
           <Commands key={block.key} commands={block.commands} busy={busy} />
+        ) : block.kind === "imageGeneration" ? (
+          <GeneratedImage
+            key={block.key}
+            image={block.value}
+            source={imageSource}
+          />
         ) : (
           <ActivityBlock key={block.key} block={block} busy={busy} />
         ),

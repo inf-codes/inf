@@ -4,6 +4,8 @@ mod actions;
 mod activity;
 #[path = "history.rs"]
 mod history;
+#[path = "images.rs"]
+mod images;
 #[path = "interactions.rs"]
 mod interactions;
 #[path = "journal.rs"]
@@ -250,10 +252,26 @@ impl State {
 
     fn snapshot(&self) -> Value {
         let mut budget = subagents::SETTLED_BYTES;
+        // Idle chats share a small preview budget. Their complete image
+        // descriptors are always available via details, even if omitted here.
+        let mut previews = 32 * 1024_usize;
         let turns = self
             .turns
             .iter()
-            .map(|(chat, turn)| (chat.clone(), turn.snapshot(&mut budget)))
+            .map(|(chat, turn)| {
+                let mut row = turn.snapshot(&mut budget);
+                if !turn.status.active() && !turn.activities.is_empty() {
+                    let bytes = serde_json::to_vec(&turn.activities)
+                        .expect("activities")
+                        .len();
+                    if bytes > previews {
+                        row["activities"] = json!([]);
+                    } else {
+                        previews -= bytes;
+                    }
+                }
+                (chat.clone(), row)
+            })
             .collect();
         let mut snapshot = json!({"items":self.items()});
         snapshot["turns"] = Value::Object(turns);

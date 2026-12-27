@@ -13,6 +13,8 @@ use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
 #[path = "providers/attachments.rs"]
 mod attachments;
+#[path = "providers/images.rs"]
+mod images;
 #[path = "providers/permissions.rs"]
 mod permissions;
 #[path = "providers/projects.rs"]

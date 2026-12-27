@@ -116,6 +116,10 @@ impl Turn {
                 limit: activity["limit"].as_u64().filter(|n| *n > 0),
             });
         }
+        self.record_activity(activity);
+    }
+
+    pub(super) fn record_activity(&mut self, activity: Value) {
         self.activity_revision = self.activity_revision.saturating_add(1);
         self.history
             .record(json!({"type":"activity","activity":activity}));
@@ -131,14 +135,29 @@ impl Turn {
             self.activities
                 .retain(|previous| previous["kind"] != activity["kind"]);
         }
-        self.activities.push(activity);
+        if activity["kind"] == "imageGeneration"
+            && let Some(previous) = self
+                .activities
+                .iter_mut()
+                .find(|row| row["kind"] == "imageGeneration" && row["id"] == activity["id"])
+        {
+            *previous = activity;
+        } else {
+            self.activities.push(activity);
+        }
         while self.activities.len() > LIVE_ITEMS
             || serde_json::to_vec(&self.activities)
                 .expect("activities")
                 .len()
                 > LIVE_BYTES
         {
-            self.activities.remove(0);
+            // A stream of command output must not unmount an image mid-load.
+            let oldest = self
+                .activities
+                .iter()
+                .position(|row| row["kind"] != "imageGeneration")
+                .unwrap_or(0);
+            self.activities.remove(oldest);
         }
     }
 }

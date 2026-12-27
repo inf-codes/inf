@@ -7,6 +7,7 @@ use crate::{
 use anyhow::Result;
 use serde_json::{Value, json};
 
+pub(crate) mod images;
 mod safe;
 mod subagent;
 
@@ -135,11 +136,6 @@ fn project(d: &Value) -> Vec<Value> {
                             row["title"] = json!(safe::redact(title, 240));
                         }
                         add(row);
-                    }
-                }
-                Some("imageGeneration") if close => {
-                    if let Some(image) = text(item, "result").and_then(safe::image) {
-                        add(json!({"kind":"image","image":image}));
                     }
                 }
                 Some("tool" | "mcpToolCall" | "dynamicToolCall") if close => {

@@ -40,6 +40,7 @@ function fixture() {
         "chats.delete",
         "chats.upload",
         "chats.attachment",
+        "providers.image",
         "projects.list",
         "projects.create",
         "projects.rename",

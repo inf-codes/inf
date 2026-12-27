@@ -301,6 +301,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "providers.usage",
         "providers.health",
         "providers.details",
+        "providers.image",
     ] {
         let invalid = package("bad", "module.exports={}", &[call]);
         assert_eq!(

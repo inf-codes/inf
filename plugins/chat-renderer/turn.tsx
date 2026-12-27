@@ -25,6 +25,7 @@ import {
 import { citationSources, TurnActivity, unmatchedTools } from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
+import { generation } from "./images";
 import { Interactions } from "./interactions";
 import { AgentPanel } from "./subagents";
 
@@ -207,6 +208,18 @@ export function Timeline({ state, dispatch }: PluginContext) {
             <TurnActivity
               activities={turn.activities}
               busy={working}
+              imageSource={
+                service &&
+                turn && {
+                  action: service.action,
+                  dispatch,
+                  nodeId,
+                  chatId: id,
+                  turnId,
+                  online,
+                  status: turn.status,
+                }
+              }
               showSources={!text}
             />
           )}
@@ -226,11 +239,15 @@ export function Timeline({ state, dispatch }: PluginContext) {
               <ChatResponse text={text} streaming={busy} />
             </StreamingResponse>
           )}
-          {working && !text && !turn?.thinking && !turn?.tools.length && (
-            <ThinkingShimmer>
-              {t(current?.forkOf ? "forking" : "status.running")}
-            </ThinkingShimmer>
-          )}
+          {working &&
+            !text &&
+            !turn?.thinking &&
+            !turn?.tools.length &&
+            !turn?.activities?.some(generation) && (
+              <ThinkingShimmer>
+                {t(current?.forkOf ? "forking" : "status.running")}
+              </ThinkingShimmer>
+            )}
           {service && current?.status === "waiting" && (
             <Interactions
               action={service.action}

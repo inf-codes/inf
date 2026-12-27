@@ -1,0 +1,250 @@
+import { expect, test } from "bun:test";
+import {
+  appOrigin,
+  channelMarker,
+  localeMarker,
+  type PageMessage,
+} from "@inf.codes/mobile-bridge";
+import type { Json } from "@inf.codes/plugin-sdk";
+import { chromium } from "playwright-core";
+
+test("one image survives generation, download retry, preview and the handoff to history", async () => {
+  const html = (require("../dist-mobile/page.js") as string)
+    .replace(channelMarker, "images")
+    .replace(localeMarker, "ru");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 840 },
+    });
+    page.setDefaultTimeout(5000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) => {
+      if (route.request().url() === appOrigin)
+        return route.fulfill({ contentType: "text/html", body: html });
+      errors.push(route.request().url());
+      return route.abort();
+    });
+    await page.addInitScript(() => {
+      // Exercise ClipboardItem serialization without touching the system clipboard.
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async write(items: ClipboardItem[]) {
+            const blob = await items[0].getType("image/png");
+            const bitmap = await createImageBitmap(blob);
+            document.body.dataset.copied = String(bitmap.width);
+            bitmap.close();
+          },
+        },
+      });
+      const now = Date.now();
+      let revision = 0;
+      let attempts = 0;
+      const canvas = document.createElement("canvas");
+      canvas.width = 960;
+      canvas.height = 640;
+      const context = canvas.getContext("2d");
+      if (!context) throw Error("Missing test canvas");
+      context.fillStyle = "#345788";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL().split(",")[1];
+      const size = atob(data).length;
+      const prompt = "Лунная ночь в горах";
+      function turn(): Record<string, Json> {
+        return {
+          id: "turn",
+          status: revision > 2 ? "completed" : "running",
+          provider: "codex",
+          model: "test",
+          modelName: "Test model",
+          activityRevision: revision,
+          activities: [
+            {
+              kind: "imageGeneration",
+              id: "image-1",
+              status:
+                revision > 1 ? "completed" : revision ? "generating" : "queued",
+              ...(revision > 1 && {
+                width: 960,
+                height: 640,
+                mimeType: "image/png",
+                size,
+                prompt,
+              }),
+            },
+          ],
+        };
+      }
+      function publish() {
+        const chats = [
+          {
+            id: "1",
+            title: "Illustration",
+            updatedAt: now,
+            messageCount: revision > 2 ? 2 : 1,
+          },
+        ];
+        const turns: Json = revision > 3 ? {} : { "1": turn() };
+        const items = [
+          {
+            id: "codex",
+            name: "Codex",
+            kind: "codex",
+            enabled: true,
+            available: true,
+            bridge: true,
+          },
+        ];
+        window.__infReceive?.({
+          type: "view",
+          view: {
+            local: null,
+            nodes: {
+              mac: {
+                online: true,
+                snapshot: {
+                  revision: revision + 1,
+                  plugins: { chats, providers: { items, turns } },
+                },
+              },
+            },
+          },
+        });
+      }
+      window.addEventListener("advance", () => {
+        revision++;
+        publish();
+      });
+      window.ReactNativeWebView = {
+        postMessage(raw) {
+          const message: PageMessage = JSON.parse(raw);
+          if (message.type === "ready") return publish();
+          if (message.type !== "dispatch") return;
+          const { id, action, target } = message;
+          let Ok: Json = null;
+          if (action.action === "messages") {
+            const messages = [
+              {
+                id: 1,
+                text: "Нарисуй горы ночью",
+                createdAt: now,
+                role: "user",
+                turnId: "turn",
+              },
+            ];
+            if (revision > 2) {
+              messages.push({
+                id: 2,
+                text: "",
+                createdAt: now,
+                role: "assistant",
+                turnId: "turn",
+              });
+              document.body.dataset.saved = "true";
+            }
+            Ok = { messages, hasMore: false };
+          } else if (action.action === "details") {
+            Ok = turn();
+            document.body.dataset.details = "true";
+          } else if (action.action === "image") {
+            document.body.dataset.requested = JSON.stringify({
+              target,
+              action,
+            });
+            document.body.dataset.reads = String(++attempts);
+            Ok = { data: attempts === 1 ? "bad!" : data };
+          } else if (action.action === "send" || action.action === "retry") {
+            throw Error("Reading a result must never submit a turn");
+          }
+          window.__infReceive?.({ type: "response", id, result: { Ok } });
+        },
+      };
+    });
+    await page.goto(appOrigin);
+    const advance = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("advance")));
+    await page
+      .locator(".workspace-sidebar")
+      .getByText("Illustration", { exact: true })
+      .click();
+    const card = page.locator('[data-slot="image-generation"]');
+    await card.locator("canvas").waitFor();
+    expect(await card.getAttribute("data-state")).toBe("queued");
+    expect(await card.innerText()).not.toContain("1024");
+    await advance();
+    await page
+      .locator('[data-slot="image-generation"][data-state="generating"]')
+      .waitFor();
+    expect(await card.getAttribute("aria-busy")).toBe("true");
+    expect(await page.locator("body").getAttribute("data-reads")).toBeNull();
+    await advance();
+    const retry = page.getByRole("button", { name: "Загрузить ещё раз" });
+    await retry.waitFor();
+    expect(
+      JSON.parse(
+        (await page.locator("body").getAttribute("data-requested")) ?? "null",
+      ),
+    ).toEqual({
+      target: "mac",
+      action: {
+        plugin: "providers",
+        action: "image",
+        payload: { id: "1", turnId: "turn", imageId: "image-1", offset: 0 },
+      },
+    });
+    await retry.click();
+    const preview = card.getByRole("button");
+    await preview.waitFor();
+    expect(await card.getAttribute("data-state")).toBe("complete");
+    expect(await card.innerText()).toContain("960 × 640");
+    expect(
+      await card
+        .locator("img")
+        .evaluate((img: HTMLImageElement) => img.naturalWidth),
+    ).toBe(960);
+    await preview.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await dialog.locator("img").waitFor();
+    await dialog
+      .getByRole("button", { name: "Скопировать изображение" })
+      .click();
+    await page
+      .locator('body[data-copied="960"]')
+      .waitFor({ state: "attached" });
+    await advance();
+    await page
+      .locator("body[data-saved][data-details]")
+      .waitFor({ state: "attached" });
+    expect(await dialog.isVisible()).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 360, height: 740 });
+    await advance();
+    await card.getByText("Изображение готово", { exact: true }).waitFor();
+    expect(await card.count()).toBe(1);
+    expect(await page.locator("body").getAttribute("data-reads")).toBe("2");
+    const box = await card.locator("img").boundingBox();
+    expect(box).toBeTruthy();
+    if (box) {
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(360);
+      expect(box.width / box.height).toBeCloseTo(1.5, 1);
+    }
+    await preview.click();
+    const full = dialog.locator("img");
+    const fit = await full.boundingBox();
+    expect(fit?.width).toBeGreaterThanOrEqual(350);
+    await dialog.getByRole("button", { name: "Увеличить изображение" }).click();
+    expect((await full.boundingBox())?.width).toBeGreaterThanOrEqual(700);
+    await full.click();
+    await dialog
+      .getByRole("button", { name: "Увеличить изображение" })
+      .waitFor();
+    await dialog.getByRole("button", { name: "Закрыть изображение" }).click();
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 25000);

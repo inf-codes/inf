@@ -1,7 +1,7 @@
 use super::{Runtime, Target, Turn};
 use crate::{chats::encoded_len, storage::Store};
 use inf_codes_sync::{ActionError, Outcome};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -22,20 +22,42 @@ pub(super) struct History {
 }
 
 impl History {
+    pub(super) fn has_image(&self) -> bool {
+        self.events
+            .iter()
+            .any(|e| e["activity"]["kind"] == "imageGeneration")
+    }
+
     pub(super) fn record(&mut self, event: Value) {
         let bytes = serde_json::to_vec(&event)
             .expect("serializable event")
             .len()
             + 1;
         self.dirty = true;
+        let image = event["activity"]["kind"] == "imageGeneration";
+        // Keep one small record at the invocation's original position. Even
+        // when other activity filled the log, the result must remain reachable.
+        if image
+            && let Some(previous) = self.events.iter_mut().find(|row| {
+                row["activity"]["kind"] == "imageGeneration"
+                    && row["activity"]["id"] == event["activity"]["id"]
+            })
+        {
+            self.size -= serde_json::to_vec(previous).expect("image event").len() + 1;
+            *previous = event;
+            self.size += bytes;
+            return;
+        }
         let large = matches!(event["type"].as_str(), Some("thinking" | "tool"))
             || (event["type"] == "activity"
                 && !matches!(event["activity"]["kind"].as_str(), Some("context" | "plan")));
         // Keep room for usage, decisions and plans if a command floods stdout.
-        let budget = if large {
+        let budget = if image {
+            MAX_HISTORY
+        } else if large {
             MAX_HISTORY - 16 * 1024
         } else {
-            MAX_HISTORY
+            MAX_HISTORY - 8 * 1024
         };
         if self.size + bytes > budget {
             self.truncated = true;
@@ -71,6 +93,14 @@ impl History {
 
 impl Turn {
     pub(super) fn checkpoint(&mut self, store: &Store) -> Result<(), ActionError> {
+        self.checkpoint_with_image(store, None)
+    }
+
+    pub(super) fn checkpoint_with_image(
+        &mut self,
+        store: &Store,
+        image: Option<(&str, &[u8])>,
+    ) -> Result<(), ActionError> {
         if self.history.dirty {
             // Write the child projection together with the event log. Avoid
             // persisting the transient prompt, permission or response buffers.
@@ -80,12 +110,27 @@ impl Turn {
             let revision = i64::try_from(self.activity_revision).unwrap_or(i64::MAX);
             let updated = store
                 .with_connection(|db| {
-                    db.execute(
-                        "UPDATE provider_turns SET history=?2,
+                    let update = |conn: &Connection| {
+                        conn.execute(
+                            "UPDATE provider_turns SET history=?2,
                          state=json_set(state,'$.subagents',json(?3),'$.activityRevision',?4)
                          WHERE turn_id=?1 AND active=1",
-                        params![self.id, body, children, revision],
-                    )
+                            params![self.id, body, children, revision],
+                        )
+                    };
+                    let Some((id, bytes)) = image else {
+                        return update(db);
+                    };
+                    let tx = db.unchecked_transaction()?;
+                    let updated = update(&tx)?;
+                    if updated == 1 {
+                        tx.execute(
+                            "INSERT INTO provider_images(turn_id,image_id,data) VALUES (?1,?2,?3)",
+                            params![self.id, id, bytes],
+                        )?;
+                        tx.commit()?;
+                    }
+                    Ok(updated)
                 })
                 .map_err(|_| ActionError::Failed)?;
             if updated != 1 {

@@ -279,8 +279,9 @@ pub(crate) fn append(
         } => ("user", Some(turn.to_owned()), attachments, retry_of),
         Author::Assistant(turn) => ("assistant", Some(turn.to_owned()), &[][..], None),
     };
-    if (text.trim().is_empty() && ids.is_empty())
-        || (role == "user" && text.chars().count() > TEXT_LIMIT)
+    // Only the provider journal can append an image-only assistant reply.
+    if (role == "user"
+        && ((text.trim().is_empty() && ids.is_empty()) || text.chars().count() > TEXT_LIMIT))
         || text.len() > ASSISTANT_LIMIT
         || encoded_len(&text) > ASSISTANT_LIMIT
     {

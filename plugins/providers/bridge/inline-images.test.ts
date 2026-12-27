@@ -82,13 +82,14 @@ test.skipIf(!hostIds.every((id) => existsSync(join(dist, `${id}-host.js`))))(
       const raw = await Bun.file(join(dist, `${id}-host.js`)).arrayBuffer();
       const generated = prepareHost(id, raw);
       if (id === "codex") {
-        expect(generated).toBeUndefined();
-        continue;
+        expect(generated).toContain('from "../codex-images"');
+        expect(generated).toContain('method:"thread/images/read"');
+      } else {
+        expect(generated).toContain('from "../inline-images"');
+        expect(generated).toContain(
+          id === "claude-code" ? "infClaudeInput(" : "infInlineImage(",
+        );
       }
-      expect(generated).toContain('from "../inline-images"');
-      expect(generated).toContain(
-        id === "claude-code" ? "infClaudeInput(" : "infInlineImage(",
-      );
       const compiled = Bun.file(join(dist, `${id}-inline-host.js`));
       if (await compiled.exists())
         expect((await compiled.text()) === generated).toBe(true);

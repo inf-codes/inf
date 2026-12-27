@@ -22,6 +22,8 @@ export type ImageGenerationStatus =
 export interface ImageGenerationProps {
   /** The completed media. Pass an img, Next Image, canvas, video, or custom preview. */
   children?: ReactNode;
+  /** Accessible controls over the media, outside the animated image layer. */
+  mediaAction?: ReactNode;
   /** Generation stage. Sets the dither overlay, media blur and status line. Default: "generating" */
   status?: ImageGenerationStatus;
   /** Accessible description. Defaults to a description derived from prompt. */
@@ -276,6 +278,7 @@ function DitherField({
 
 export function ImageGeneration({
   children,
+  mediaAction,
   status = "generating",
   label,
   prompt,
@@ -312,13 +315,12 @@ export function ImageGeneration({
     >
       <div className={cn("w-full", size === "compact" && "mx-auto max-w-52")}>
         <div
-          role="img"
-          aria-label={resolvedLabel}
           style={{ aspectRatio }}
-          className="relative isolate w-full overflow-hidden rounded-2xl bg-muted"
+          className="relative isolate w-full overflow-hidden rounded-2xl bg-muted motion-safe:transition-[aspect-ratio] motion-safe:duration-300 motion-safe:ease-out"
         >
           <motion.div
-            aria-hidden={children ? undefined : true}
+            role="img"
+            aria-label={resolvedLabel}
             initial={false}
             animate={
               reduce
@@ -360,10 +362,11 @@ export function ImageGeneration({
           </AnimatePresence>
 
           {resolution ? (
-            <span className="absolute top-2 right-2 z-10 rounded-full bg-background/75 px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+            <span className="pointer-events-none absolute top-2 right-2 z-10 rounded-full bg-background/85 px-2 py-0.5 font-mono text-[11px] tabular-nums text-foreground">
               {resolution}
             </span>
           ) : null}
+          {mediaAction}
         </div>
 
         {showStatus || prompt ? (

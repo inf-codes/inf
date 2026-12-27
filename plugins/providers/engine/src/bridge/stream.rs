@@ -27,6 +27,7 @@ fn request_id() -> String {
 
 struct Active {
     kind: Kind,
+    images: crate::activity::images::Images,
     subagents: crate::activity::Subagents,
     thread: String,
     native: String,
@@ -95,6 +96,7 @@ impl Active {
         client.session(native).await?;
         let mut state = Self {
             kind: entry.kind,
+            images: Default::default(),
             subagents: crate::activity::Subagents::default(),
             thread,
             native: native.into(),
@@ -221,6 +223,16 @@ impl Active {
             return Ok(false);
         }
         if !d["key"]["parentRef"].is_null() {
+            return Ok(false);
+        }
+        if d["item"]["type"] == "imageGeneration" && matches!(kind, "item.open" | "item.close") {
+            if let Some(key) = text(&d["key"], "providerItemId").or_else(|| text(&d["item"], "id"))
+                && let Some(event) =
+                    self.images
+                        .update(key, &d["item"], text(d, "status"), kind == "item.close")
+            {
+                client.emit(event).await?;
+            }
             return Ok(false);
         }
         crate::activity::publish(client, d).await?;

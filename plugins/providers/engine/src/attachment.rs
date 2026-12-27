@@ -36,30 +36,34 @@ pub fn validate_attachments(attachments: &[Attachment]) -> Result<()> {
         budget -= bytes.len();
         let valid = match file.mime_type.as_str() {
             "text/plain" => !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok(),
-            "image/png" => {
-                bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
-                    && bytes.len() >= 45
-                    && bytes[16..20] != [0; 4]
-                    && bytes[20..24] != [0; 4]
-                    && bytes.ends_with(b"IEND\xaeB\x60\x82")
-            }
-            "image/jpeg" => {
-                bytes.len() > 16
-                    && bytes.starts_with(b"\xff\xd8\xff")
-                    && bytes.ends_with(b"\xff\xd9")
-            }
-            "image/webp" => {
-                bytes.len() >= 20
-                    && bytes.starts_with(b"RIFF")
-                    && bytes[4..8] == ((bytes.len() - 8) as u32).to_le_bytes()
-                    && &bytes[8..15] == b"WEBPVP8"
-                    && matches!(bytes[15], b' ' | b'L' | b'X')
-            }
-            _ => false,
+            mime => raster_mime(bytes) == Some(mime),
         };
         ensure!(valid, "invalid attachment content");
     }
     Ok(())
+}
+
+pub(crate) fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
+        && bytes.len() >= 45
+        && bytes[16..20] != [0; 4]
+        && bytes[20..24] != [0; 4]
+        && bytes.ends_with(b"IEND\xaeB\x60\x82")
+    {
+        Some("image/png")
+    } else if bytes.len() > 16 && bytes.starts_with(b"\xff\xd8\xff") && bytes.ends_with(b"\xff\xd9")
+    {
+        Some("image/jpeg")
+    } else if bytes.len() >= 20
+        && bytes.starts_with(b"RIFF")
+        && bytes[4..8] == ((bytes.len() - 8) as u32).to_le_bytes()
+        && &bytes[8..15] == b"WEBPVP8"
+        && matches!(bytes[15], b' ' | b'L' | b'X')
+    {
+        Some("image/webp")
+    } else {
+        None
+    }
 }
 
 #[derive(Clone, Copy)]

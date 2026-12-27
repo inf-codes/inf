@@ -23,6 +23,9 @@ const STARTUP: Duration = Duration::from_secs(25);
 const IDLE: Duration = Duration::from_secs(900);
 const GRACE: Duration = Duration::from_millis(350);
 const MAX_LINE: u64 = 4 * 1024 * 1024;
+// Full-size generations can exceed the normal JSON-RPC envelope. Only a
+// running Codex transport reads larger replies. Outgoing requests stay capped.
+const MAX_CODEX_LINE: u64 = 12 * 1024 * 1024;
 
 fn internal_key(key: &OsStr) -> bool {
     let key = key.to_string_lossy().to_ascii_uppercase();
@@ -59,6 +62,7 @@ pub(crate) struct Client {
     listing: bool,
     next: u64,
     line: Vec<u8>,
+    read_limit: u64,
 }
 
 impl Client {
@@ -132,6 +136,11 @@ impl Client {
             interrupt: None,
             next: 0,
             line: Vec::new(),
+            read_limit: if turn.is_some() && entry.kind == Kind::Codex {
+                MAX_CODEX_LINE
+            } else {
+                MAX_LINE
+            },
         })
     }
 
@@ -243,14 +252,14 @@ impl Client {
     pub async fn read(&mut self) -> Result<Value> {
         // A live steer can interrupt this read halfway through a JSON line.
         // Keep the prefix on the client until the next complete frame.
-        let mut bounded = (&mut self.stdout).take(MAX_LINE + 1 - self.line.len() as u64);
+        let mut bounded = (&mut self.stdout).take(self.read_limit + 1 - self.line.len() as u64);
         let count = timeout(IDLE, bounded.read_until(b'\n', &mut self.line))
             .await
             .context("provider idle timeout")?
             .context("provider output failed")?;
         ensure!(count > 0, "provider disconnected");
         ensure!(
-            self.line.len() as u64 <= MAX_LINE,
+            self.line.len() as u64 <= self.read_limit,
             "provider output too large"
         );
         let value: Value =
@@ -428,10 +437,10 @@ pub(crate) fn usage(value: &Value, input: &str, output: &str) -> Option<Event> {
     Some(Event::Usage { input, output })
 }
 
-pub(crate) fn result(message: Value) -> Result<Value> {
+pub(crate) fn result(mut message: Value) -> Result<Value> {
     ensure!(message.get("error").is_none(), "provider request failed");
     message
-        .get("result")
-        .cloned()
+        .get_mut("result")
+        .map(Value::take)
         .context("missing provider result")
 }

@@ -55,7 +55,7 @@ fn label(value: Option<String>, max: usize) -> Option<String> {
 }
 
 impl TurnStatus {
-    fn active(&self) -> bool {
+    pub(super) fn active(&self) -> bool {
         matches!(self, Self::Running | Self::Waiting | Self::Cancelling)
     }
 }

@@ -169,7 +169,7 @@ export interface TurnDetails extends Turn {
 }
 
 export type ChatOperation =
-  "cancel" | "respond" | "answer" | "steer" | "retry" | "fork";
+  "cancel" | "respond" | "answer" | "steer" | "retry" | "fork" | "image";
 
 export interface ChatService {
   agents(state: AppState, nodeId: string): AgentInfo[];

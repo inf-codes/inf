@@ -1,4 +1,3 @@
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use url::{Host, Url};
 
 const MARKERS: &[&str] = &[
@@ -110,37 +109,4 @@ pub(super) fn link(input: &str) -> Option<String> {
         return None;
     }
     Some(url.into())
-}
-
-pub(super) fn image(input: &str) -> Option<String> {
-    if input.len() > 24 * 1024 {
-        return None;
-    }
-    let (declared, payload) = match input.split_once(',') {
-        Some((kind, b64)) => (Some(kind), b64),
-        None => (None, input),
-    };
-    let bytes = STANDARD.decode(payload).ok()?;
-    let mime = if bytes.starts_with(b"\x89PNG\r\n\x1a\n")
-        && bytes.get(12..16) == Some(b"IHDR")
-        && bytes.ends_with(b"IEND\xaeB\x60\x82")
-    {
-        let width = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?);
-        let height = u32::from_be_bytes(bytes.get(20..24)?.try_into().ok()?);
-        if !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
-            return None;
-        }
-        "data:image/png;base64"
-    } else if bytes.len() > 16 && bytes.starts_with(b"\xff\xd8\xff") && bytes.ends_with(b"\xff\xd9")
-    {
-        "data:image/jpeg;base64"
-    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") && bytes.len() > 24 {
-        "data:image/webp;base64"
-    } else {
-        return None;
-    };
-    if declared.is_some_and(|s| s != mime) {
-        return None;
-    }
-    Some(format!("{mime},{payload}"))
 }

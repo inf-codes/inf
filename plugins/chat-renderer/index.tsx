@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import {
+  type Plugin,
+  type PluginContext,
+  useChatService,
+} from "@inf.codes/plugin-sdk";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { SubagentView } from "./subagent-view";
@@ -11,6 +15,7 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
   const { t, i18n } = useTranslation("chat-renderer");
   const { nodeId } = useChatComposer();
   const { chat, selected, delivery } = useChatSurface();
+  const service = useChatService();
   return (
     <ChatLocale locale={i18n.language}>
       {chat && selected?.subagent ? (
@@ -29,6 +34,7 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
         <History
           key={chat.key}
           chat={chat}
+          currentTurnId={service?.turn(state, chat.nodeId, chat.item.id)?.id}
           dispatch={dispatch}
           busy={delivery?.mode === "busy"}
         />

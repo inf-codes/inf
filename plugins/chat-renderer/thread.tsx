@@ -56,7 +56,7 @@ function ChatEntry({
   const { t } = useTranslation("chat-renderer");
   const { text, role } = entry;
   const mine = role === "user";
-  const message = (
+  return (
     <Message
       from={role}
       animateIn={animate}
@@ -88,22 +88,17 @@ function ChatEntry({
       </MessageContent>
     </Message>
   );
-  return !mine && entry.turnId ? (
-    <SavedReply value={entry}>
-      <PluginSlot name="response" fallback={message} />
-    </SavedReply>
-  ) : (
-    message
-  );
 }
 
 export const History = memo(function History({
   chat,
   dispatch,
+  currentTurnId,
   busy = false,
 }: {
   chat: ChatRow;
   dispatch: Dispatch;
+  currentTurnId?: string;
   busy?: boolean;
 }) {
   const { t } = useTranslation("chat-renderer");
@@ -170,6 +165,37 @@ export const History = memo(function History({
   }, [page]);
 
   if (!messageCount && !busy) return <EmptyChat />;
+  const messages = page?.messages ?? [];
+  const lastReply = messages
+    .filter((entry) => entry.role === "assistant")
+    .at(-1)?.turnId;
+  // Keep the live reply mounted when it becomes a saved message. Its image
+  // download, reveal animation and any open preview belong to the same turn.
+  const entries = messages.map((entry) => {
+    const message = (
+      <ChatEntry
+        key={entry.id}
+        entry={entry}
+        chat={chat}
+        dispatch={dispatch}
+        animate={entry.id > initialCount.current}
+      />
+    );
+    return entry.role === "assistant" && entry.turnId ? (
+      <SavedReply key={`turn-${entry.turnId}`} value={entry}>
+        <PluginSlot name="response" fallback={message} />
+      </SavedReply>
+    ) : (
+      message
+    );
+  });
+  if (!currentTurnId || currentTurnId !== lastReply) {
+    entries.push(
+      <SavedReply key={`turn-${currentTurnId}`} value={undefined}>
+        <PluginSlot name="timeline" />
+      </SavedReply>,
+    );
+  }
   return (
     <MessageScroller
       viewportRef={viewport}
@@ -215,24 +241,7 @@ export const History = memo(function History({
       )}
 
       <MessageGroup spacing="default">
-        {page?.messages.map((entry) => (
-          <ChatEntry
-            key={entry.id}
-            entry={entry}
-            chat={chat}
-            dispatch={dispatch}
-            animate={entry.id > initialCount.current}
-          />
-        ))}
-        <LastReply
-          value={
-            page?.messages
-              .filter((message) => message.role === "assistant")
-              .at(-1)?.turnId
-          }
-        >
-          <PluginSlot name="timeline" />
-        </LastReply>
+        <LastReply value={lastReply}>{entries}</LastReply>
       </MessageGroup>
     </MessageScroller>
   );

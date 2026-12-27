@@ -11,6 +11,7 @@ mod process;
 mod sidecar;
 pub mod voice;
 
+pub use activity::images::{GeneratedImage, ImageStatus, MAX_IMAGE_BYTES, MAX_IMAGES};
 pub use attachment::{Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, validate_attachments};
 pub use catalog::{Config, Engine, ProviderConfig};
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,9 @@ pub enum Event {
     },
     Activity {
         activity: Value,
+    },
+    Image {
+        image: GeneratedImage,
     },
     Tool {
         id: String,

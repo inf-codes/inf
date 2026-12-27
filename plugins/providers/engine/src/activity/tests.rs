@@ -80,23 +80,6 @@ fn strips_query_and_fragment_from_safe_citations_and_rejects_non_web_targets() {
 }
 
 #[test]
-fn images_are_small_inline_rasters_and_never_file_references() {
-    let img = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-    assert_eq!(safe::image(img).as_deref(), Some(img));
-    let event = |input: &str| json!({"kind":"item.close","item":{"type":"imageGeneration","path":"/tmp/path.png","result":input}});
-    assert_eq!(project(&event(img))[0], json!({"kind":"image","image":img}));
-    for input in [
-        "file:///tmp/path.png",
-        "https://example.net/image.jpg",
-        "data:image/svg+xml;base64,PHN2Zy8+",
-        "data:image/png;base64,PHN2Zy8+",
-    ] {
-        assert!(project(&event(input)).is_empty());
-    }
-    assert!(safe::image(&"A".repeat(25 * 1024)).is_none());
-}
-
-#[test]
 fn maps_steps_and_context_without_forwarding_session_metadata() {
     let steps = project(
         &json!({"kind":"item.close","item":{"type":"planSteps","steps":[{"step":"check","status":"pending"}]}}),

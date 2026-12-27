@@ -28,6 +28,10 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
                  request_id TEXT PRIMARY KEY, chat_id TEXT NOT NULL,
                  turn_id TEXT NOT NULL, text TEXT NOT NULL, accepted INTEGER
              );
+             CREATE TABLE IF NOT EXISTS provider_images (
+                 turn_id TEXT NOT NULL, image_id TEXT NOT NULL, data BLOB NOT NULL,
+                 PRIMARY KEY (turn_id, image_id)
+             ) WITHOUT ROWID;
              CREATE TABLE IF NOT EXISTS provider_forks (
                  request_id TEXT PRIMARY KEY, source TEXT NOT NULL,
                  turn_id TEXT NOT NULL, title TEXT NOT NULL, receipt TEXT NOT NULL
@@ -93,6 +97,15 @@ pub(super) fn delete_chat(tx: &rusqlite::Transaction<'_>, chat: &str) -> Result<
 }
 
 fn purge(db: &Connection, chat: &str) -> rusqlite::Result<()> {
+    // Older turns retain their IDs in a branch. Their bytes belong to every
+    // transcript with the original prompt, including surviving descendants.
+    db.execute(
+        "DELETE FROM provider_images AS i
+         WHERE i.turn_id IN (SELECT turn_id FROM chat_messages WHERE chat_id=?1)
+           AND NOT EXISTS (SELECT 1 FROM chat_messages m
+             WHERE m.turn_id=i.turn_id AND m.chat_id<>?1 AND m.role='user')",
+        [chat],
+    )?;
     // Older turns copied into an independent branch still have their original
     // IDs. Retain only the details required by another transcript. No native
     // session, request receipt or owner metadata crosses into this table.
@@ -306,7 +319,10 @@ pub(super) fn finish(
         }
         Ok(())
     };
-    if answer.trim().is_empty() || matches!(turn.status, TurnStatus::Interrupted) {
+    if (answer.trim().is_empty()
+        && (!turn.history.has_image() || turn.error.as_deref() == Some("storage_failed")))
+        || matches!(turn.status, TurnStatus::Interrupted)
+    {
         return store
             .with_connection(settle)
             .map_err(|_| ActionError::Failed);
@@ -350,6 +366,52 @@ mod tests {
             "promptMode":"plan", "sessionOptions":{"thinking":true}
         });
         (payload.clone(), serde_json::from_value(payload).unwrap())
+    }
+
+    #[test]
+    fn image_bytes_and_their_timeline_reference_survive_a_full_log_and_reopening() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, request) = request(&host);
+        let mut turn = request.new_turn().unwrap();
+        begin(&store, &host, &request, &turn).unwrap();
+        turn.history.thinking(&"x".repeat(192 * 1024 - 48));
+        for _ in 0..24 {
+            turn.activity(json!({"kind":"output","id":"cmd","text":"z".repeat(8100)}));
+        }
+        let turn_id = turn.id.clone();
+        let read = |action: &str, host: &Host| {
+            let mut payload = json!({"id":request.id,"turnId":turn_id});
+            if action == "image" {
+                payload["imageId"] = json!("image-1");
+                payload["offset"] = json!(0);
+            }
+            host.dispatch(Action {
+                plugin: "providers".into(),
+                action: action.into(),
+                payload,
+            })
+            .unwrap()
+        };
+        for status in ["generating", "completed"] {
+            turn.record_activity(json!({"kind":"imageGeneration","id":"image-1","status":status}));
+        }
+        turn.checkpoint_with_image(&store, Some(("image-1", b"stored")))
+            .unwrap();
+        turn.status = TurnStatus::Completed;
+        finish(&store, &host, &request.id, &turn, String::new()).unwrap();
+        drop(host);
+        let restored = open(&store);
+        let details = read("details", &restored);
+        assert_eq!(details["truncated"], true);
+        let mut images = details["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["kind"] == "imageGeneration");
+        assert_eq!(images.next().unwrap()["status"], "completed");
+        assert!(images.next().is_none());
+        assert_eq!(read("image", &restored)["data"], "c3RvcmVk");
     }
 
     #[test]

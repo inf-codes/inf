@@ -8,7 +8,13 @@ import {
   RotateCw,
   WifiOff,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import {
   type Attachment,
   downloadAttachment,
@@ -31,47 +37,29 @@ export function queuedDownload(dispatch: Dispatch, load: () => Promise<void>) {
 type Preview = { src?: string; text?: Uint8Array };
 type Source = { chat: ChatRow; dispatch: Dispatch; entry: Message };
 
-function HistoryFile({
-  file,
-  number,
-  chat,
-  entry,
-  dispatch,
-}: Source & { file: Attachment; number: number }) {
-  const { t } = useTranslation("chat-renderer");
-  const {
-    online,
-    nodeId,
-    item: { id },
-  } = chat;
-  const { id: messageId } = entry;
-  const { id: attachmentId, name, mimeType, size } = file;
-  const ref = useRef<HTMLLIElement>(null);
-  const [content, setContent] = useState<Preview>();
+// The parent keys each preview by node, chat, message/turn and file. The
+// transfer lives only for that mount, including across live snapshot updates.
+export function useVisibleDownload<E extends HTMLElement, T>(
+  dispatch: Dispatch | undefined,
+  enabled: boolean,
+  read: (signal: AbortSignal) => Promise<T>,
+) {
+  const ref = useRef<E>(null);
+  const [content, setContent] = useState<T>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const download = useEffectEvent(read);
   useEffect(() => {
-    if (!online || content) return;
+    if (!dispatch || !enabled || content !== undefined) return;
     const controller = new AbortController();
     const { signal } = controller;
     const load = () => {
       if (signal.aborted) return;
       setFailed(false);
       void queuedDownload(dispatch, async () => {
-        const result = await downloadAttachment(
-          dispatch,
-          nodeId,
-          id,
-          messageId,
-          { id: attachmentId, name, mimeType, size },
-          signal,
-        );
-        if (!signal.aborted)
-          setContent(
-            mimeType === "text/plain"
-              ? { text: result.bytes }
-              : { src: imageUrl(result) },
-          );
+        signal.throwIfAborted();
+        const result = await download(signal);
+        if (!signal.aborted) setContent(result);
       }).catch(() => {
         if (!signal.aborted) setFailed(true);
       });
@@ -94,19 +82,41 @@ function HistoryFile({
       controller.abort();
       observer?.disconnect();
     };
-  }, [
+  }, [dispatch, enabled, content, attempt]);
+  return { ref, content, failed, retry: () => setAttempt((n) => n + 1) };
+}
+
+function HistoryFile({
+  file,
+  number,
+  chat,
+  entry,
+  dispatch,
+}: Source & { file: Attachment; number: number }) {
+  const { t } = useTranslation("chat-renderer");
+  const {
     online,
     nodeId,
-    id,
-    messageId,
-    attachmentId,
-    name,
-    mimeType,
-    size,
-    dispatch,
-    content,
-    attempt,
-  ]);
+    item: { id },
+  } = chat;
+  const { id: messageId } = entry;
+  const { name, mimeType } = file;
+  const { ref, content, failed, retry } = useVisibleDownload<
+    HTMLLIElement,
+    Preview
+  >(dispatch, online, async (signal) => {
+    const result = await downloadAttachment(
+      dispatch,
+      nodeId,
+      id,
+      messageId,
+      file,
+      signal,
+    );
+    return mimeType === "text/plain"
+      ? { text: result.bytes }
+      : { src: imageUrl(result) };
+  });
   const image = mimeType !== "text/plain";
   const style =
     "relative grid place-items-center overflow-hidden rounded-xl border border-foreground/10 bg-foreground/5 outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring " +
@@ -150,7 +160,7 @@ function HistoryFile({
             !online ? t("notConnected") : failed ? t("retry") : t("loading"),
             name,
           ].join(" ")}
-          onClick={() => setAttempt((n) => n + 1)}
+          onClick={retry}
         >
           {!online ? (
             <WifiOff aria-hidden="true" className="size-4" />

@@ -1,5 +1,6 @@
 use crate::{
     Event, Model, Turn,
+    activity::images::Images,
     process::{Client, items, result, setup, text, usage},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -26,7 +27,7 @@ async fn rpc(client: &mut Client, method: &str, params: Value) -> Result<Value> 
 async fn initialize(client: &mut Client) -> Result<()> {
     rpc(client,"initialize",json!({
         "clientInfo":{"name":"inf_codes","title":"inf.codes","version":env!("CARGO_PKG_VERSION")},
-        "capabilities":{}
+        "capabilities":{"experimentalApi":true}
     })).await?;
     client
         .send(json!({"jsonrpc":"2.0","method":"initialized"}))
@@ -207,7 +208,7 @@ async fn item(
             }
         }
         "commandExecution" | "fileChange" | "mcpToolCall" | "dynamicToolCall" | "webSearch"
-        | "imageView" | "imageGeneration" => {
+        | "imageView" => {
             let status = text(item, "status").unwrap_or(if completed {
                 "completed"
             } else {
@@ -235,6 +236,8 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
         json!({"jsonrpc":"2.0","id":client.id(),"method":"turn/interrupt","params":{"threadId":thread,"turnId":active}}),
     );
     let mut streamed = BTreeSet::new();
+    let mut images = Images::default();
+    let mut stored = BTreeSet::new();
     let mut subagents = crate::activity::Subagents::default();
     loop {
         let message = client.read().await?;
@@ -279,6 +282,35 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
                         .await?;
                 }
             }
+            "item/started" | "item/completed" if p["item"]["type"] == "imageGeneration" => {
+                if p["threadId"] != thread || p["turnId"] != active {
+                    continue;
+                }
+                let item = &p["item"];
+                let Some(key) = text(item, "id") else {
+                    continue;
+                };
+                let close = method == "item/completed";
+                let deferred = close
+                    && item["status"] == "completed"
+                    && item["failure"].is_null()
+                    && item["error"].is_null()
+                    && text(item, "result").is_none()
+                    && text(item, "fileId").is_some();
+                if let Some(event) = images.update(
+                    key,
+                    item,
+                    deferred.then_some("refining"),
+                    close && !deferred,
+                ) {
+                    if deferred {
+                        stored.insert(key.to_owned());
+                    } else if close {
+                        stored.remove(key);
+                    }
+                    client.emit(event).await?;
+                }
+            }
             "item/started" | "item/completed" => {
                 if let Some(rows) = subagents.codex(&p["item"], method == "item/completed") {
                     crate::activity::publish_rows(client, rows).await?;
@@ -310,6 +342,23 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
                 }
             }
             "turn/completed" if p["turn"]["id"] == active => {
+                // This RPC reads persisted items. Wait for the boundary so it
+                // cannot race the write or consume live text/approval events.
+                for key in stored {
+                    let params = json!({"threadId":thread,"turnId":active,"itemId":key,"index":0});
+                    let response = tokio::time::timeout(
+                        std::time::Duration::from_secs(5),
+                        rpc(client, "thread/images/read", params),
+                    )
+                    .await;
+                    let mut result = response.ok().and_then(Result::ok).unwrap_or_default();
+                    if let Some(fields) = result.as_object_mut() {
+                        fields.retain(|name, _| name == "result");
+                    }
+                    if let Some(event) = images.update(&key, &result, Some("completed"), true) {
+                        client.emit(event).await?;
+                    }
+                }
                 if p["turn"]["status"] == "completed" {
                     return Ok(());
                 }

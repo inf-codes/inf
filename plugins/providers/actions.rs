@@ -53,6 +53,10 @@ impl Runtime {
             runtime.details(parse(payload)?)
         })?;
         let runtime = self.clone();
+        host.register_query("providers", "image", move |_, payload| {
+            runtime.read_image(parse(payload)?)
+        })?;
+        let runtime = self.clone();
         host.register("providers", "answer", move |host, payload| {
             runtime.answer(host, parse(payload)?)
         })?;
@@ -256,6 +260,12 @@ impl Runtime {
                 if count != 1 {
                     return Err(ActionError::Unavailable);
                 }
+                tx.execute(
+                    "INSERT INTO provider_images(turn_id,image_id,data)
+                     SELECT ?1,image_id,data FROM provider_images WHERE turn_id=?2",
+                    params![turn.id, req.turn_id],
+                )
+                .map_err(|_| ActionError::Failed)?;
                 tx.execute(
                     "INSERT INTO provider_forks(request_id,source,turn_id,title,receipt)
                  VALUES (?1,?2,?3,?4,?5)",
