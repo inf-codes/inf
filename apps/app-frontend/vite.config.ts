@@ -76,29 +76,37 @@ function mobilePage(): Plugin {
         },
       };
     },
-    generateBundle(_, bundle) {
-      const entries = Object.values(bundle);
-      const scripts = entries.filter((item) => item.type === "chunk");
-      const css = entries.find((item) => item.fileName.endsWith(".css"));
-      if (
-        scripts.length !== 1 ||
-        !scripts[0].isEntry ||
-        css?.type !== "asset" ||
-        typeof css.source !== "string"
-      )
-        this.error("Expected one script and stylesheet for the mobile WebView");
-      const entry = inlineScript(scripts[0].code);
-      const csp = [
-        "default-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "img-src data: blob:",
-        "font-src data:",
-        "style-src 'unsafe-inline'",
-        "frame-src 'self' about:",
-        `script-src ${entry.hash} ${frame.hash} blob:`,
-      ].join("; ");
-      const html = `<!doctype html>
+    // Vite resolves lazy imports in its own generateBundle hook. The inline
+    // document and its CSP digest must use the final, post-processed code.
+    generateBundle: {
+      order: "post",
+      handler(_, bundle) {
+        const entries = Object.values(bundle);
+        const scripts = entries.filter((item) => item.type === "chunk");
+        const css = entries.find((item) => item.fileName.endsWith(".css"));
+        if (
+          scripts.length !== 1 ||
+          !scripts[0].isEntry ||
+          css?.type !== "asset" ||
+          typeof css.source !== "string"
+        )
+          this.error(
+            "Expected one script and stylesheet for the mobile WebView",
+          );
+        if (scripts[0].code.includes("__VITE_PRELOAD__"))
+          this.error("Unresolved lazy imports in the mobile WebView bundle");
+        const entry = inlineScript(scripts[0].code);
+        const csp = [
+          "default-src 'none'",
+          "base-uri 'none'",
+          "form-action 'none'",
+          "img-src data: blob:",
+          "font-src data:",
+          "style-src 'unsafe-inline'",
+          "frame-src 'self' about:",
+          `script-src ${entry.hash} ${frame.hash} blob:`,
+        ].join("; ");
+        const html = `<!doctype html>
 <html lang="en" data-system-locale="${localeMarker}" class="dark">
 <head>
   <meta charset="utf-8">
@@ -110,11 +118,12 @@ function mobilePage(): Plugin {
 </head>
 <body><div id="root"></div><script type="module">${entry.script}</script></body>
 </html>`;
-      this.emitFile({
-        type: "asset",
-        fileName: "page.js",
-        source: `module.exports = ${JSON.stringify(html)};\n`,
-      });
+        this.emitFile({
+          type: "asset",
+          fileName: "page.js",
+          source: `module.exports = ${JSON.stringify(html)};\n`,
+        });
+      },
     },
   };
 }

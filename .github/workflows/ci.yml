@@ -44,6 +44,8 @@ jobs:
       - run: bun run build:cli
       - run: bun run build:frontend
       - run: bun run --cwd apps/app-frontend build:mobile
+      - name: Exercise the packaged WebView composer in headless Chrome
+        run: bun run --cwd apps/app-frontend test:mobile
       - run: bun run build:docs
 
   rust:
@@ -171,7 +173,7 @@ jobs:
         run: |
           bun run build:ios:sim
           app=target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app
-          test -s "$app/main.jsbundle"
+          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
           strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
           xcrun lipo "$app/infcodes" -verify_arch arm64
           codesign --verify "$app"
@@ -186,7 +188,7 @@ jobs:
         run: |
           bun run build:ios
           app=target/inf-ios/Build/Products/Release-iphoneos/infcodes.app
-          test -s "$app/main.jsbundle"
+          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
           strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
           xcrun lipo "$app/infcodes" -verify_arch arm64
           ditto -c -k --keepParent "$app" inf-codes-ios-device-unsigned.zip
@@ -227,7 +229,7 @@ jobs:
           apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
           unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
-          grep -Fx 'assets/index.android.bundle' "$RUNNER_TEMP/apk-files"
+          unzip -p "$apk" assets/index.android.bundle | bun apps/app-mobile/scripts/verify-webview.ts
           for abi in arm64-v8a x86_64; do
             grep -Fx "lib/$abi/libinf_codes_mobile.so" "$RUNNER_TEMP/apk-files"
           done

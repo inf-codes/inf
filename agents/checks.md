@@ -21,10 +21,18 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 - `CI=true bun run build:desktop` собирает Tauri для текущей системы. При
   проверке на macOS ищите DMG в `target/release/bundle/dmg`.
 - `bun run --cwd apps/app-frontend build:mobile` собирает страницу без SDK.
-  `bun run build:ios:sim`, `bun run build:ios` и `bun run build:android` вызывают
+  Затем `bun run --cwd apps/app-frontend test:mobile` открывает тот же
+  `dist-mobile/page.js` в установленном Chrome через Playwright с тестовым
+  мостом Expo. Проверяйте открытие списка по `/`, сохранение текста при
+  изменении ширины и отправку на выбранный компьютер. Встраивайте код
+  после обработки динамических импортов Vite, до вычисления хеша CSP.
+- `bun run build:ios:sim`, `bun run build:ios` и `bun run build:android` вызывают
   Expo prebuild и нативную сборку. Для iOS используйте последовательный запуск,
   CocoaPods подключает архив под выбранную платформу. Симулятору нужна
   локальная подпись для Keychain. На Android проверьте обе библиотеки JNI в APK.
+  CI передаёт бандл Hermes из каждой сборки на стандартный ввод
+  `bun apps/app-mobile/scripts/verify-webview.ts`. Проверка ищет полное
+  содержимое актуальной страницы, включая хеш скрипта в CSP.
 - Проверка мобильного крейта на macOS подтверждает компиляцию общей части.
   Для проверки конкретной платформы нужна сборка с её SDK. Не утверждайте,
   что приложение проверено на телефоне, по одному лишь Cargo test.
