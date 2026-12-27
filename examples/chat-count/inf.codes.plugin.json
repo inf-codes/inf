@@ -1,10 +1,13 @@
 {
   "id": "chat-count",
   "title": "Счётчик чатов",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
-  "slot": "root",
+  "slot": "chats.widgets",
   "app": "./app.tsx",
+  "settings": [
+    { "id": "display", "title": { "ru": "Счётчик чатов", "en": "Chat count" } }
+  ],
   "server": "./server.ts",
   "methods": ["count"],
   "calls": ["chats.list"]

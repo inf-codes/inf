@@ -155,3 +155,30 @@ HTTPS-ссылки без логина, пароля, строки запрос�
 лежать в его поддиректории. Для UI и вызовов между плагинами см.
 [пример с React и сервером](../examples/chat-count) и [контракт SDK](../agents/plugins.md).
 Проверки каталога и CLI запускаются командой `bun test plugin-marketplace apps/cli`.
+
+## Как встроить один плагин в другой
+
+Штатный чат предоставляет область `chats.widgets` над полем ввода.
+[Счётчик чатов](../examples/chat-count/app.tsx) занимает её и открывает
+собственную область `<Slot name="details" />`. Компонент `Slot` приходит
+через аргумент `defineApp`. В [манифесте второго плагина](../examples/chat-sources/inf.codes.plugin.json)
+адрес этой области указан в поле `"slot": "chat-count.details"`.
+
+Чтобы проверить пример, запустите приложение и выполните из корня проекта
+
+```sh
+bun run cli plugins add examples/chat-count
+bun run cli plugins add examples/chat-sources
+bun run cli plugins install chat-count
+bun run cli plugins install chat-sources
+```
+
+Оба плагина появятся в активном чате. Выключите `chat-sources`, чтобы убрать
+только вложенную строку. Если выключить `chat-count`, его область исчезнет
+вместе со строкой. Порядок установки не важен.
+
+Чтобы добавить страницу настроек, укажите в манифесте
+`"settings": [{"id":"display","title":{"ru":"Вид","en":"Display"}}]`.
+Компонент получит `page === "display"` при открытии этой страницы.
+`saveSettings` заменяет локальные настройки плагина JSON-объектом до 16 КиБ.
+Новые значения получают все открытые представления плагина на этом устройстве.

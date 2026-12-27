@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./index.ts",
-    "./style.css": "./workbench/style.css"
+    "./style.css": "./workbench/style.css",
+    "./theme": "./settings/theme.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

@@ -1,0 +1,150 @@
+import { expect, mock, test } from "bun:test";
+import {
+  type Action,
+  type Installation,
+  type Json,
+  mergeState,
+} from "@inf.codes/plugin-sdk";
+import {
+  fetchApp,
+  handleRequest,
+  positions,
+  publicNodes,
+} from "../src/extensions/permissions";
+
+const digest = "a".repeat(64);
+
+function fixture() {
+  const state = mergeState({
+    local: "mac",
+    nodes: {
+      mac: {
+        online: true,
+        snapshot: { revision: 1, plugins: { chats: "private text" } },
+      },
+      pc: { online: true, snapshot: { revision: 3, plugins: {} } },
+      laptop: { online: false, snapshot: null },
+    },
+  });
+  const entry: Installation = {
+    manifest: {
+      id: "counter",
+      version: "1",
+      api: 1,
+      title: "Counter",
+      slot: "chats.widgets",
+      methods: ["count"],
+      calls: [
+        "chats.list",
+        "plugins.enable",
+        "node.view",
+        "providers.respond",
+        "providers.send",
+        "providers.enable",
+      ],
+    },
+    status: "enabled",
+    required: false,
+    revision: 1,
+    writer: "mac",
+    sources: ["mac", "pc"],
+    digest,
+  };
+  const dispatch = mock(async (_target: string, _action: Action) => "ok");
+  const save = mock((_value: Record<string, Json>) => {});
+  const context = {
+    state: { ...state, catalog: new Map([["counter", entry]]) },
+    dispatch,
+  };
+  const request = (data: Record<string, Json>) =>
+    handleRequest(context, "counter", digest, data, save);
+  return { request, entry, dispatch, save, state };
+}
+
+test("a frame receives only presence and revision, with calls scoped to the current bundle", async () => {
+  const { request, dispatch, state, entry } = fixture();
+  expect(publicNodes(state)[0]).toEqual({
+    id: "mac",
+    online: true,
+    revision: 1,
+  });
+  expect(JSON.stringify(publicNodes(state))).not.toContain("private text");
+  const call = { type: "call", plugin: "counter", method: "count" };
+  expect(await request(call)).toBe("ok");
+  expect(dispatch).toHaveBeenCalledWith("mac", {
+    plugin: "counter",
+    action: "count",
+    payload: null,
+  });
+  await request({ ...call, plugin: "chats", method: "list", target: "pc" });
+  expect(dispatch).toHaveBeenCalledWith("pc", {
+    plugin: "chats",
+    action: "list",
+    payload: null,
+  });
+  for (const [plugin, method] of [
+    ["chats", "send"],
+    ["plugins", "enable"],
+    ["node", "view"],
+    ["providers", "respond"],
+    ["providers", "send"],
+    ["providers", "enable"],
+    ["counter", "run"],
+    ["node.view", "run"],
+  ]) {
+    await expect(request({ ...call, plugin, method })).rejects.toThrow(
+      "forbidden",
+    );
+  }
+  for (const target of ["laptop", "unknown", "constructor"])
+    await expect(request({ ...call, target })).rejects.toThrow("offline");
+  entry.status = "disabled";
+  await expect(request(call)).rejects.toThrow("unavailable");
+  entry.status = "enabled";
+  entry.digest = "b".repeat(64);
+  await expect(request(call)).rejects.toThrow("unavailable");
+  expect(dispatch).toHaveBeenCalledTimes(2);
+});
+
+test("settings are bounded and a frame cannot switch its storage identity", async () => {
+  const { request, save, entry } = fixture();
+  await request({ type: "save", plugin: "other", settings: { details: true } });
+  expect(save).toHaveBeenCalledWith({ details: true });
+  await expect(
+    request({ type: "save", settings: { large: "я".repeat(9000) } }),
+  ).rejects.toThrow("too_large");
+  entry.status = "disabled";
+  await expect(request({ type: "save", settings: {} })).rejects.toThrow(
+    "unavailable",
+  );
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+test("a slot cannot claim a different owner's address or duplicate a child", () => {
+  const valid = { name: "details", left: 0, top: 25, width: 340 };
+  expect(
+    positions([
+      valid,
+      valid,
+      { ...valid, name: "workbench.root" },
+      { ...valid, name: "x", top: -8 },
+      null,
+    ]),
+  ).toEqual([valid]);
+});
+
+test("a bundle read can recover when one replica goes offline", async () => {
+  const dispatch = mock(async (target: string, _action: Action) => {
+    if (target === "mac") throw Error("offline");
+    return "code";
+  });
+  expect(await fetchApp(dispatch, "counter", digest, ["mac", "pc"])).toBe(
+    "code",
+  );
+  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch).toHaveBeenLastCalledWith("pc", {
+    plugin: "plugins",
+    action: "bundle",
+    payload: { id: "counter", digest },
+  });
+});

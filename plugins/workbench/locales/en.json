@@ -1,5 +1,7 @@
 {
   "back": "Back",
+  "extensionError": "Could not load {{name}}",
+  "retry": "Try again",
   "forward": "Forward",
   "open": "Show sidebar",
   "hide": "Hide sidebar",

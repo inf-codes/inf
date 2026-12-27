@@ -7,6 +7,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { Extension } from "./extensions/Extension";
 import { connect, dispatch } from "./native";
 
 const root = document.getElementById("root");
@@ -40,6 +41,7 @@ void connect((view) => {
         official={official}
         view={view}
         dispatch={dispatch}
+        extension={Extension}
       />
     </StrictMode>,
   );

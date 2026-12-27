@@ -98,6 +98,19 @@
         "typescript": "catalog:",
       },
     },
+    "examples/chat-sources": {
+      "name": "@inf.codes/example-chat-sources",
+      "dependencies": {
+        "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "packages/app/plugin-sdk": {
       "name": "@inf.codes/plugin-sdk",
       "devDependencies": {
@@ -364,6 +377,8 @@
     "@img/sharp-win32-x64": ["@img/sharp-win32-x64@0.35.6", "", { "os": "win32", "cpu": "x64" }, "sha512-EUgDbmorr4LYwGXHxhioVad3HkCu3kFVuuDzIQqEKrk6XwOCxXEIgqQchMdZpzfb1rnWLa/jDlC2ZLU5hz6zNQ=="],
 
     "@inf.codes/example-chat-count": ["@inf.codes/example-chat-count@workspace:examples/chat-count"],
+
+    "@inf.codes/example-chat-sources": ["@inf.codes/example-chat-sources@workspace:examples/chat-sources"],
 
     "@inf.codes/i18n": ["@inf.codes/i18n@workspace:packages/i18n"],
 
