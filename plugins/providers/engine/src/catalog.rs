@@ -163,6 +163,19 @@ fn resolve(command: &Path) -> Option<PathBuf> {
 }
 
 impl Engine {
+    /// Scope a single launch or metadata query to a locally registered project.
+    /// Never change the working directory of the host or other active chats.
+    pub fn with_cwd(&self, cwd: &Path) -> Result<Self> {
+        ensure!(
+            cwd.is_absolute() && cwd.is_dir(),
+            "invalid provider workspace"
+        );
+        Ok(Self {
+            cwd: cwd.to_owned(),
+            ..self.clone()
+        })
+    }
+
     pub fn empty() -> Self {
         Self {
             providers: Arc::from([]),

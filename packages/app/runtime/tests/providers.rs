@@ -11,6 +11,9 @@ use std::{
 };
 use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 
+#[path = "providers/projects.rs"]
+mod projects;
+
 // Fixed local test process. No input is executed. A permission request keeps
 // the turn open while the test exercises other RPC and replicated state.
 const AGENT: &str = r#"

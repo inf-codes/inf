@@ -23,6 +23,10 @@ struct Chat {
     updated_at: i64,
     #[serde(default)]
     message_count: i64,
+    #[serde(default)]
+    archived: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -43,9 +47,17 @@ pub(crate) enum Author<'a> {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
     title: String,
+    project_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Archive {
+    id: String,
+    archived: bool,
 }
 
 #[derive(Deserialize)]
@@ -108,6 +120,59 @@ fn send(store: &Store, host: &Host, input: SendMessage) -> Outcome {
     })
 }
 
+pub(crate) fn project_id(store: &Store, id: &str) -> Result<Option<String>, ActionError> {
+    let chats: Vec<Chat> = store.get("chats").map_err(|_| ActionError::Failed)?;
+    let chat = chats
+        .into_iter()
+        .find(|row| row.id == id)
+        .ok_or(ActionError::Unavailable)?;
+    Ok(chat.project_id)
+}
+
+fn archive(store: &Store, host: &Host, input: Archive) -> Outcome {
+    store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+        let chat = chats
+            .iter_mut()
+            .find(|chat| chat.id == input.id)
+            .ok_or(ActionError::Unavailable)?;
+        if crate::providers::busy(tx, &input.id)? {
+            return Err(ActionError::Busy);
+        }
+        chat.archived = input.archived;
+        Ok(json!(chat))
+    })
+}
+
+// The provider runtime holds its lock until both views have committed. Failed
+// writes leave the private transcript and both synchronized views untouched.
+pub(crate) fn delete(
+    store: &Store,
+    host: &Host,
+    id: &str,
+    providers: Value,
+    cleanup: impl FnOnce(&Transaction<'_>) -> Result<(), ActionError>,
+) -> Outcome {
+    store.update_related(
+        host,
+        "chats",
+        Some(("providers", providers)),
+        |chats: &mut Vec<Chat>, tx| {
+            let index = chats
+                .iter()
+                .position(|chat| chat.id == id)
+                .ok_or(ActionError::Unavailable)?;
+            if crate::providers::busy(tx, id)? {
+                return Err(ActionError::Busy);
+            }
+            cleanup(tx)?;
+            tx.execute("DELETE FROM chat_messages WHERE chat_id=?1", [id])
+                .map_err(|_| ActionError::Failed)?;
+            chats.remove(index);
+            Ok(json!(true))
+        },
+    )
+}
+
 // A branch gets an independent transcript. The caller stages its provider
 // identity and receipt in this transaction before any native fork is started.
 pub(crate) fn fork(
@@ -124,11 +189,16 @@ pub(crate) fn fork(
             .iter()
             .find(|chat| chat.id == source)
             .ok_or(ActionError::Unavailable)?;
+        if parent.archived {
+            return Err(ActionError::Forbidden);
+        }
         let chat = Chat {
             id: id.into(),
             title,
             updated_at: timestamp()?,
             message_count: parent.message_count,
+            archived: false,
+            project_id: parent.project_id.clone(),
         };
         tx.execute(
             "INSERT INTO chat_messages(chat_id,id,text,created_at,role,turn_id)
@@ -175,6 +245,9 @@ pub(crate) fn append(
     }
     store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
         let chat = touch(chats, id)?;
+        if chat.archived {
+            return Err(ActionError::Forbidden);
+        }
         chat.message_count = chat
             .message_count
             .checked_add(1)
@@ -278,6 +351,10 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
         if !db.column_exists(None, "chat_messages", "turn_id")? {
             db.execute_batch("ALTER TABLE chat_messages ADD COLUMN turn_id TEXT")?;
         }
+        db.execute_batch(
+            "CREATE INDEX IF NOT EXISTS chats_by_turn ON chat_messages(turn_id,id,chat_id)
+             WHERE turn_id IS NOT NULL",
+        )?;
         Ok(())
     })?;
     let chats: Vec<Chat> = store.get("chats")?;
@@ -298,6 +375,9 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
     host.register("chats", "create", move |host, payload| {
         let input: Create = parse(payload)?;
         let title = title(&input.title)?;
+        if let Some(id) = input.project_id.as_deref() {
+            crate::projects::resolve(&create_store, id)?;
+        }
         let mut bytes = [0; 16];
         getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
         create_store.update(host, "chats", |chats: &mut Vec<Chat>| {
@@ -306,12 +386,18 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
                 title,
                 updated_at: timestamp()?,
                 message_count: 0,
+                archived: false,
+                project_id: input.project_id,
             };
             chats.insert(0, chat);
             Ok(json!(chats[0]))
         })
     })?;
 
+    let archive_store = store.clone();
+    host.register("chats", "archive", move |host, payload| {
+        archive(&archive_store, host, parse(payload)?)
+    })?;
     let rename_store = store.clone();
     host.register("chats", "rename", move |host, payload| {
         let input: Rename = parse(payload)?;

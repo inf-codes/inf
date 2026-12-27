@@ -5,6 +5,13 @@ use url::Url;
 const LIVE_BYTES: usize = 8 * 1024;
 const LIVE_ITEMS: usize = 16;
 
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct ContextUsage {
+    used: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limit: Option<u64>,
+}
+
 // Only forward known presentation fields. A file name is a display label,
 // never a capability to load a path, and an image must already be inline.
 fn normalize(mut activity: Value) -> Option<Value> {
@@ -90,6 +97,17 @@ impl Turn {
         let Some(activity) = normalized else {
             return;
         };
+        // Store the latest reading outside the bounded activity window so a
+        // long tool output or finishing the turn cannot hide the meter.
+        if activity["kind"] == "context" {
+            let Some(used) = activity["used"].as_u64() else {
+                return;
+            };
+            self.context = Some(ContextUsage {
+                used,
+                limit: activity["limit"].as_u64().filter(|n| *n > 0),
+            });
+        }
         self.activity_revision = self.activity_revision.saturating_add(1);
         self.history
             .record(json!({"type":"activity","activity":activity}));
@@ -175,6 +193,9 @@ mod tests {
             turn.activity(json!({"kind":"output","text":"x".repeat(1200)}));
         }
         assert!(serde_json::to_vec(&turn.activities).unwrap().len() <= LIVE_BYTES);
+        turn.activities.clear();
+        turn.activity(json!({"kind":"context","used":-1,"limit":1000}));
+        assert_eq!(json!(turn)["context"], json!({"used":15,"limit":1000}));
     }
 
     #[test]

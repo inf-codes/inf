@@ -162,7 +162,11 @@ impl Runtime {
             .store
             .with_connection(|db| {
                 db.query_row(
-                    "SELECT t.state, t.prompt_id, t.history FROM provider_turns t
+                    "SELECT t.state, t.prompt_id, t.history FROM (
+                        SELECT turn_id,prompt_id,state,history FROM provider_turns WHERE turn_id=?2
+                        UNION ALL
+                        SELECT turn_id,prompt_id,state,history FROM provider_ancestry WHERE turn_id=?2
+                     ) t
                      JOIN chat_messages m ON m.chat_id=?1 AND m.id=t.prompt_id AND m.turn_id=t.turn_id
                      WHERE t.turn_id=?2",
                     params![request.id, request.turn_id],

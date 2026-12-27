@@ -5,6 +5,8 @@ mod engine;
 mod node;
 #[path = "../../../../plugins/plugins/server.rs"]
 mod plugins;
+#[path = "../../../../plugins/projects/server.rs"]
+mod projects;
 #[path = "../../../../plugins/providers/server.rs"]
 mod providers;
 mod rpc;
@@ -49,6 +51,7 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
+        projects::install(&mut host, store.clone())?;
         chats::install(&mut host, store.clone())?;
         providers::install(&mut host, store.clone(), providers)?;
         voice::install(&mut host, voice_home)?;

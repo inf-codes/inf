@@ -2,6 +2,7 @@ use anyhow::{Result, ensure};
 use inf_codes_sync::{ActionError, Config, Host, Outcome};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::Value;
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -109,13 +110,23 @@ impl Store {
         plugin: &str,
         change: impl FnOnce(&mut T, &Transaction<'_>) -> Outcome,
     ) -> Outcome {
+        self.update_related(host, plugin, None, change)
+    }
+
+    pub(crate) fn update_related<T: DeserializeOwned + Default + Serialize>(
+        &self,
+        host: &Host,
+        plugin: &str,
+        related: Option<(&str, Value)>,
+        change: impl FnOnce(&mut T, &Transaction<'_>) -> Outcome,
+    ) -> Outcome {
         let mut connection = self.connection.lock().expect("plugin store");
         let tx = connection.transaction().map_err(|_| ActionError::Failed)?;
         let mut value = Self::read(&tx, plugin).map_err(|_| ActionError::Failed)?;
         let result = change(&mut value, &tx)?;
         let state = serde_json::to_value(&value).map_err(|_| ActionError::Failed)?;
         let json = serde_json::to_string(&state).map_err(|_| ActionError::Failed)?;
-        host.publish_after(plugin, state, move || {
+        let commit = move || {
             tx.execute(
                 "INSERT INTO state(plugin, value) VALUES (?1, ?2)
                  ON CONFLICT(plugin) DO UPDATE SET value = excluded.value",
@@ -123,7 +134,11 @@ impl Store {
             )
             .map_err(|_| ActionError::Failed)?;
             tx.commit().map_err(|_| ActionError::Failed)
-        })?;
+        };
+        match related {
+            Some(other) => host.publish_batch_after([(plugin, state), other], commit)?,
+            None => host.publish_after(plugin, state, commit)?,
+        }
         Ok(result)
     }
 

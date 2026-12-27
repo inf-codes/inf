@@ -66,6 +66,9 @@ export async function handleRequest(
     !slug.test(method) ||
     plugin === "plugins" ||
     plugin === "voice" ||
+    plugin === "projects" ||
+    (plugin === "chats" &&
+      !["list", "create", "rename", "messages", "send"].includes(method)) ||
     (plugin === "providers" && method !== "list") ||
     (plugin === "node" && method === "view")
   )

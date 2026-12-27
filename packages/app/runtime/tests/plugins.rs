@@ -100,6 +100,7 @@ fn required_plugins_cannot_be_disabled_removed_or_overridden() {
     let before = host.snapshot();
     for plugin in [
         "chats",
+        "projects",
         "plugins",
         "node",
         "window",
@@ -216,6 +217,10 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     for call in [
         "plugins.install",
         "node.view",
+        "projects.list",
+        "projects.create",
+        "chats.archive",
+        "chats.delete",
         "voice.transcribe",
         "providers.respond",
         "providers.answer",

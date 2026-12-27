@@ -36,6 +36,12 @@ function fixture() {
       methods: ["count"],
       calls: [
         "chats.list",
+        "chats.archive",
+        "chats.delete",
+        "chats.upload",
+        "chats.attachment",
+        "projects.list",
+        "projects.create",
         "plugins.enable",
         "node.view",
         "voice.transcribe",
@@ -85,6 +91,12 @@ test("a frame receives only presence and revision, with calls scoped to the curr
   });
   for (const [plugin, method] of [
     ["chats", "send"],
+    ["chats", "archive"],
+    ["chats", "delete"],
+    ["chats", "upload"],
+    ["chats", "attachment"],
+    ["projects", "list"],
+    ["projects", "create"],
     ["plugins", "enable"],
     ["node", "view"],
     ["voice", "transcribe"],

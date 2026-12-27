@@ -115,17 +115,36 @@ impl Host {
         value: Value,
         commit: impl FnOnce() -> Result<(), ActionError>,
     ) -> Result<(), ActionError> {
-        if !valid_name(plugin) {
+        self.publish_batch_after([(plugin, value)], commit)
+    }
+
+    /// One revision and one storage commit for related plugin views. A reader
+    /// must never observe the removal of a chat with an orphaned live turn.
+    pub fn publish_batch_after<const N: usize>(
+        &self,
+        changes: [(&str, Value); N],
+        commit: impl FnOnce() -> Result<(), ActionError>,
+    ) -> Result<(), ActionError> {
+        if N == 0
+            || changes.iter().enumerate().any(|(i, (name, _))| {
+                !valid_name(name) || changes[..i].iter().any(|(other, _)| other == name)
+            })
+        {
             return Err(ActionError::InvalidPayload);
         }
         let mut result = Ok(());
         self.state.send_if_modified(|state| {
-            if state.plugins.get(plugin) == Some(&value) {
+            if changes
+                .iter()
+                .all(|(plugin, value)| state.plugins.get(*plugin) == Some(value))
+            {
                 return false;
             }
             let mut next = state.clone();
             next.revision += 1;
-            next.plugins.insert(plugin.into(), value);
+            for (plugin, value) in changes {
+                next.plugins.insert(plugin.into(), value);
+            }
             let update = Packet::Snapshot { state: next };
             if !serde_json::to_vec(&update).is_ok_and(|bytes| bytes.len() <= MAX_MESSAGE) {
                 result = Err(ActionError::InvalidPayload);
@@ -155,6 +174,36 @@ fn valid_name(name: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn related_plugin_views_validate_and_commit_as_one_revision() {
+        let host = Host::default();
+        let views = [("one", json!([1])), ("two", json!([2]))];
+        let initial = host.snapshot();
+        assert_eq!(
+            host.publish_batch_after(views.clone(), || Err(ActionError::Failed)),
+            Err(ActionError::Failed)
+        );
+        for invalid in [
+            [("one", json!(1)), ("one", json!(2))],
+            [("one", json!(1)), ("", json!(2))],
+            [("one", json!(1)), ("two", json!("x".repeat(MAX_MESSAGE)))],
+        ] {
+            assert_eq!(
+                host.publish_batch_after(invalid, || panic!("invalid snapshot committed")),
+                Err(ActionError::InvalidPayload)
+            );
+        }
+        assert_eq!(host.snapshot(), initial);
+        host.publish_batch_after(views.clone(), || Ok(())).unwrap();
+        let committed = host.snapshot();
+        assert_eq!(committed.revision, initial.revision + 1);
+        assert_eq!(committed.plugins["one"], json!([1]));
+        assert_eq!(committed.plugins["two"], json!([2]));
+        host.publish_batch_after(views, || panic!("duplicate commit"))
+            .unwrap();
+        assert_eq!(host.snapshot(), committed);
+    }
 
     #[test]
     fn unchanged_or_invalid_publications_preserve_the_last_snapshot() {

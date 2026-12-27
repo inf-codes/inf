@@ -7,6 +7,7 @@ use anyhow::Result;
 use inf_codes_sync::{ActionError, Host, Outcome};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet<String>)> {
@@ -31,6 +32,13 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
                  request_id TEXT PRIMARY KEY, source TEXT NOT NULL,
                  turn_id TEXT NOT NULL, title TEXT NOT NULL, receipt TEXT NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS provider_ancestry (
+                 turn_id TEXT PRIMARY KEY, prompt_id INTEGER NOT NULL,
+                 state TEXT NOT NULL, history TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS retired_forks (
+                 digest BLOB PRIMARY KEY
+             ) WITHOUT ROWID;
              CREATE UNIQUE INDEX IF NOT EXISTS one_active_turn
                  ON provider_turns(chat_id) WHERE active=1;
              CREATE INDEX IF NOT EXISTS native_sessions
@@ -65,6 +73,68 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
         .map(|(chat, json)| Ok((chat, Turn::from_record(&json)?)))
         .collect::<Result<_>>()?;
     Ok((turns, disabled))
+}
+
+pub(super) fn retired_fork(store: &Store, request_id: &str) -> Result<bool, ActionError> {
+    let digest = Sha256::digest(request_id.as_bytes());
+    store
+        .with_connection(|db| {
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM retired_forks WHERE digest=?1)",
+                [digest.as_slice()],
+                |row| row.get(0),
+            )
+        })
+        .map_err(|_| ActionError::Failed)
+}
+
+pub(super) fn delete_chat(tx: &rusqlite::Transaction<'_>, chat: &str) -> Result<(), ActionError> {
+    purge(tx, chat).map_err(|_| ActionError::Failed)
+}
+
+fn purge(db: &Connection, chat: &str) -> rusqlite::Result<()> {
+    // Older turns copied into an independent branch still have their original
+    // IDs. Retain only the details required by another transcript. No native
+    // session, request receipt or owner metadata crosses into this table.
+    db.execute(
+        "INSERT INTO provider_ancestry(turn_id,prompt_id,state,history)
+         SELECT turn_id,prompt_id,state,history FROM provider_turns t
+         WHERE chat_id=?1 AND EXISTS (
+            SELECT 1 FROM chat_messages m WHERE m.chat_id<>?1
+            AND m.id=t.prompt_id AND m.turn_id=t.turn_id
+         )",
+        [chat],
+    )?;
+    db.execute(
+        "DELETE FROM provider_ancestry AS t
+         WHERE t.turn_id IN (SELECT turn_id FROM chat_messages WHERE chat_id=?1)
+           AND NOT EXISTS (
+              SELECT 1 FROM chat_messages m WHERE m.chat_id<>?1
+              AND m.id=t.prompt_id AND m.turn_id=t.turn_id
+           )",
+        [chat],
+    )?;
+    // A replay of a fork request targets the surviving parent and could
+    // otherwise resurrect a deleted child. Keep an opaque spent key only.
+    let mut keys = db.prepare(
+        "SELECT request_id FROM provider_forks WHERE source=?1
+         OR request_id IN (SELECT request_id FROM provider_turns WHERE chat_id=?1)",
+    )?;
+    for key in keys.query_map([chat], |row| row.get::<_, String>(0))? {
+        let digest = Sha256::digest(key?.as_bytes());
+        db.execute(
+            "INSERT OR IGNORE INTO retired_forks(digest) VALUES (?1)",
+            [digest.as_slice()],
+        )?;
+    }
+    db.execute(
+        "DELETE FROM provider_forks WHERE source=?1
+         OR request_id IN (SELECT request_id FROM provider_turns WHERE chat_id=?1)",
+        [chat],
+    )?;
+    db.execute("DELETE FROM provider_steers WHERE chat_id=?1", [chat])?;
+    db.execute("DELETE FROM provider_turns WHERE chat_id=?1", [chat])?;
+    Ok(())
 }
 
 pub(crate) fn busy(db: &Connection, id: &str) -> Result<bool, ActionError> {

@@ -36,6 +36,21 @@ struct Select {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CatalogQuery {
+    id: String,
+    chat_id: Option<String>,
+    project_id: Option<String>,
+}
+
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+struct QueryKey {
+    method: &'static str,
+    provider: String,
+    project: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
     id: String,
     text: String,
@@ -123,6 +138,8 @@ struct Turn {
     tools: Vec<Tool>,
     #[serde(default)]
     activities: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    context: Option<activity::ContextUsage>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     subagents: Vec<subagents::Subagent>,
     #[serde(default)]
@@ -188,6 +205,7 @@ impl Request {
             thinking: String::new(),
             tools: Vec::new(),
             activities: Vec::new(),
+            context: None,
             subagents: Vec::new(),
             activity_revision: 0,
             permissions: Vec::new(),
@@ -205,7 +223,7 @@ struct State {
     turns: BTreeMap<String, Turn>,
     running: BTreeMap<String, Control>,
     forks: BTreeMap<String, String>,
-    loading: BTreeMap<(&'static str, String), Arc<OnceLock<Outcome>>>,
+    loading: BTreeMap<QueryKey, Arc<OnceLock<Outcome>>>,
 }
 
 impl State {
@@ -222,7 +240,7 @@ impl State {
             .collect()
     }
 
-    fn publish(&self, host: &Host) -> Result<(), ActionError> {
+    fn snapshot(&self) -> Value {
         let mut budget = subagents::SETTLED_BYTES;
         let turns = self
             .turns
@@ -231,7 +249,11 @@ impl State {
             .collect();
         let mut snapshot = json!({"items":self.items()});
         snapshot["turns"] = Value::Object(turns);
-        host.publish("providers", snapshot)
+        snapshot
+    }
+
+    fn publish(&self, host: &Host) -> Result<(), ActionError> {
+        host.publish("providers", self.snapshot())
     }
 
     fn available(&self, id: &str) -> Result<&Provider, ActionError> {
@@ -267,6 +289,41 @@ fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
 }
 
 impl Runtime {
+    fn project_engine(&self, project: Option<&str>) -> Result<Engine, ActionError> {
+        let Some(id) = project else {
+            return Ok(self.engine.clone());
+        };
+        let cwd = crate::projects::resolve(&self.store, id)?;
+        self.engine
+            .with_cwd(&cwd)
+            .map_err(|_| ActionError::Unavailable)
+    }
+
+    fn chat_engine(&self, id: &str) -> Result<Engine, ActionError> {
+        let project = chats::project_id(&self.store, id)?;
+        self.project_engine(project.as_deref())
+    }
+
+    fn delete_chat(&self, host: &Host, id: &str) -> Outcome {
+        let mut state = self.state.lock().expect("provider state");
+        if state.running.contains_key(id)
+            || state.forks.contains_key(id)
+            || state.forks.values().any(|source| source == id)
+        {
+            return Err(ActionError::Busy);
+        }
+        let previous = state.turns.remove(id);
+        let result = chats::delete(&self.store, host, id, state.snapshot(), |tx| {
+            journal::delete_chat(tx, id)
+        });
+        if result.is_err()
+            && let Some(previous) = previous
+        {
+            state.turns.insert(id.to_owned(), previous);
+        }
+        result
+    }
+
     fn list(&self, host: &Host, payload: Value) -> Outcome {
         if !payload.is_null() {
             return Err(ActionError::InvalidPayload);
@@ -306,13 +363,22 @@ impl Runtime {
         Ok(state.item(&state.catalog[index]))
     }
 
-    fn query(&self, method: &'static str, id: String) -> Outcome {
+    fn query(&self, method: &'static str, request: CatalogQuery) -> Outcome {
         // Simultaneous menus and React StrictMode mounts must observe the
-        // same result. A completed request (including failure) is never cached.
-        let key = (method, id);
+        // same result. Never share workspace commands across projects.
+        let project = match (&request.chat_id, request.project_id) {
+            (Some(_), Some(_)) => return Err(ActionError::InvalidPayload),
+            (Some(id), None) => chats::project_id(&self.store, id)?,
+            (None, project) => project,
+        };
+        let key = QueryKey {
+            method,
+            provider: request.id,
+            project,
+        };
         let query = {
             let mut state = self.state.lock().expect("provider state");
-            state.available(&key.1)?;
+            state.available(&key.provider)?;
             if state.loading.len() >= 4 && !state.loading.contains_key(&key) {
                 return Err(ActionError::Busy);
             }
@@ -323,7 +389,10 @@ impl Runtime {
             }
             query.clone()
         };
-        let outcome = query.get_or_init(|| self.read_catalog(method, &key.1));
+        let outcome = query.get_or_init(|| {
+            let engine = self.project_engine(key.project.as_deref())?;
+            Self::read_catalog(&engine, method, &key.provider)
+        });
         let mut state = self.state.lock().expect("provider state");
         if state
             .loading
@@ -332,12 +401,15 @@ impl Runtime {
         {
             state.loading.remove(&key);
         }
-        state.available(&key.1)?;
+        state.available(&key.provider)?;
         drop(state);
+        if let Some(id) = request.chat_id {
+            chats::project_id(&self.store, &id)?;
+        }
         outcome.clone()
     }
 
-    fn read_catalog(&self, method: &str, id: &str) -> Outcome {
+    fn read_catalog(engine: &Engine, method: &str, id: &str) -> Outcome {
         // Host handlers are synchronous even when a CLI query needs an async
         // process. Use a bounded query worker; no registry lock is held here.
         std::thread::scope(|scope| {
@@ -352,12 +424,10 @@ impl Runtime {
                         .block_on(async {
                             tokio::time::timeout(Duration::from_secs(20), async {
                                 match method {
-                                    "models" => {
-                                        self.engine.models(id).await.map(|models| json!(models))
-                                    }
-                                    "commands" => self.engine.commands(id).await,
-                                    "health" => self.engine.health(id).await,
-                                    "usage" => self.engine.usage(id).await,
+                                    "models" => engine.models(id).await.map(|models| json!(models)),
+                                    "commands" => engine.commands(id).await,
+                                    "health" => engine.health(id).await,
+                                    "usage" => engine.usage(id).await,
                                     _ => unreachable!("registered query"),
                                 }
                             })
@@ -381,7 +451,7 @@ impl Runtime {
     }
 
     fn start(self: &Arc<Self>, host: &Host, request: Request) -> Outcome {
-        let turn = request.new_turn()?;
+        let mut turn = request.new_turn()?;
         let mut state = self.state.lock().expect("provider state");
         if let Some(receipt) = journal::replay(&self.store, &request)? {
             return Ok(receipt);
@@ -419,7 +489,17 @@ impl Runtime {
         }
 
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
+        let engine = self.chat_engine(&request.id)?;
         let session_id = journal::session(&self.store, &request.id, &request.provider)?;
+        // Until this turn reports a new reading, keep the last known context
+        // of the same resumed session. Never carry it to another model.
+        if session_id.is_some()
+            && let Some(previous) = state.turns.get(&request.id)
+            && previous.provider == turn.provider
+            && previous.model == turn.model
+        {
+            turn.context = previous.context;
+        }
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
         let receipt = journal::begin(&self.store, host, &request, &turn)?;
@@ -437,7 +517,7 @@ impl Runtime {
             return Ok(receipt);
         }
 
-        let run = self.engine.start(inf_codes_providers::Turn {
+        let run = engine.start(inf_codes_providers::Turn {
             provider: request.provider,
             prompt: request.text,
             model: request.model,
@@ -518,13 +598,17 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>, engine: Engine) -> Res
         state: Mutex::new(state),
     });
     let r = runtime.clone();
+    host.register("chats", "delete", move |host, payload| {
+        r.delete_chat(host, &parse::<Select>(payload)?.id)
+    })?;
+    let r = runtime.clone();
     host.register("providers", "list", move |host, payload| {
         r.list(host, payload)
     })?;
     for method in ["models", "commands", "usage", "health"] {
         let r = runtime.clone();
         host.register_query("providers", method, move |_, payload| {
-            r.query(method, parse::<Select>(payload)?.id)
+            r.query(method, parse(payload)?)
         })?;
     }
     runtime.register_actions(host)?;

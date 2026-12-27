@@ -167,6 +167,9 @@ impl Runtime {
             return Err(ActionError::InvalidPayload);
         }
         let mut state = self.state.lock().expect("provider state");
+        if journal::retired_fork(&self.store, &req.request_id)? {
+            return Err(ActionError::Unavailable);
+        }
         let previous = self
             .store
             .with_connection(|db| {
@@ -194,7 +197,8 @@ impl Runtime {
             .filter(|t| t.id == req.turn_id && t.status == TurnStatus::Completed)
             .ok_or(ActionError::Unavailable)?;
         state.available(&parent.provider)?;
-        if !self.engine.has_bridge(&parent.provider) {
+        let engine = self.chat_engine(&req.id)?;
+        if !engine.has_bridge(&parent.provider) {
             return Err(ActionError::Unavailable);
         }
         let provider = parent.provider.clone();
@@ -258,7 +262,7 @@ impl Runtime {
             let session = if visible {
                 tokio::time::timeout(
                     Duration::from_secs(20),
-                    manager.engine.fork(&provider, &native, &chat),
+                    engine.fork(&provider, &native, &chat),
                 )
                 .await
                 .ok()
