@@ -780,3 +780,299 @@ test("nested subagents fold in place and show only the selected journal without 
     await browser.close();
   }
 }, 20000);
+
+test.each([390, 1180])(
+  "windowed history and chat list keep independent reading positions at %i px",
+  async (width) => {
+    const html = (require("../dist-mobile/page.js") as string)
+      .replace(channelMarker, "history")
+      .replace(localeMarker, "en");
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const compact = width < 600;
+      const page = await browser.newPage({
+        viewport: { width, height: 760 },
+        hasTouch: compact,
+        isMobile: compact,
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(5000);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await page.route("**/*", (route) =>
+        route.request().url() === appOrigin
+          ? route.fulfill({ contentType: "text/html", body: html })
+          : route.abort(),
+      );
+      await page.addInitScript(() => {
+        const now = Date.now();
+        let revision = 0;
+        let saved = false;
+        let hold = false;
+        let release: (() => void) | undefined;
+        let text = "Streaming";
+        const length = (node: string) =>
+          119 + Number(saved && node === "atlas");
+        function publish() {
+          revision++;
+          const node = (owner: string) => ({
+            online: true,
+            snapshot: {
+              revision,
+              plugins: {
+                chats: Array.from({ length: 300 }, (_, i) => ({
+                  id: String(i),
+                  title: i ? `Chat ${i}` : "Shared title",
+                  updatedAt: now - i * 3600000,
+                  messageCount: length(owner),
+                })),
+                providers: {
+                  items: [
+                    {
+                      id: "codex",
+                      name: "Codex",
+                      kind: "codex",
+                      available: true,
+                      enabled: true,
+                    },
+                  ],
+                  turns:
+                    owner === "atlas"
+                      ? {
+                          "0": {
+                            id: "reply",
+                            provider: "codex",
+                            status: saved ? "completed" : "running",
+                            text: saved ? "" : text,
+                            tools: [],
+                          },
+                        }
+                      : ({} as Json),
+                },
+              },
+            },
+          });
+          window.__infReceive?.({
+            type: "view",
+            view: {
+              local: null,
+              nodes: { atlas: node("atlas"), luna: node("luna") },
+            },
+          });
+        }
+        window.addEventListener("stream", () => {
+          text += " more words".repeat(80);
+          publish();
+        });
+        window.addEventListener("hold", () => {
+          hold = true;
+        });
+        window.addEventListener("save", () => {
+          saved = true;
+          publish();
+        });
+        window.addEventListener("release", () => release?.());
+        window.ReactNativeWebView = {
+          postMessage(raw) {
+            const message: PageMessage = JSON.parse(raw);
+            if (message.type === "ready") return publish();
+            if (message.type !== "dispatch") return;
+            const { id, target, action } = message;
+            const send = (Ok: Json) =>
+              window.__infReceive?.({ type: "response", id, result: { Ok } });
+            if (action.action !== "messages") return send(null);
+            const { before } = action.payload as { before?: number };
+            const last = before ? before - 1 : length(target);
+            const first = Math.max(1, last - 19);
+            const messages = Array.from(
+              { length: last - first + 1 },
+              (_, index) => {
+                const id = first + index;
+                return {
+                  id,
+                  createdAt: now + id,
+                  role: id % 2 ? "user" : "assistant",
+                  turnId: id >= 119 ? "reply" : String(Math.ceil(id / 2)),
+                  text:
+                    id === 120
+                      ? text
+                      : `${target}-${id}${" line".repeat(id % 9)}`,
+                };
+              },
+            );
+            const respond = () => send({ messages, hasMore: first > 1 });
+            if (before && hold) release = respond;
+            else respond();
+          },
+        };
+      });
+      await page.goto(appOrigin);
+      const sidebar = page.getByRole("region", { name: "Chats", exact: true });
+      const chats = sidebar.locator("button[aria-keyshortcuts]");
+      async function open() {
+        if (compact)
+          await page.getByRole("button", { name: "Show sidebar" }).tap();
+        await chats.first().waitFor();
+      }
+      async function choose(index: number) {
+        if (compact) await chats.nth(index).tap();
+        else await chats.nth(index).click();
+      }
+      await open();
+      expect(await chats.count()).toBeLessThan(40);
+      const search = sidebar.getByRole("searchbox");
+      await search.fill("Chat 299");
+      await sidebar.getByText("Chat 299", { exact: true }).first().waitFor();
+      expect(await chats.count()).toBe(2);
+      await search.fill("");
+      await choose(0);
+      const view = page.getByRole("region", { name: "Messages" });
+      const previous = view.getByRole("button", {
+        name: "Show earlier messages",
+      });
+      const signal = (name: string) =>
+        page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+      async function settle() {
+        await page.evaluate(
+          () =>
+            new Promise<void>((done) => {
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => done()),
+                ),
+              );
+            }),
+        );
+      }
+      async function anchor() {
+        await settle();
+        return view.evaluate((box) => {
+          const y = box.getBoundingClientRect().top;
+          const row = Array.from(
+            box.querySelectorAll("li[aria-posinset]"),
+          ).find((row) => row.getBoundingClientRect().bottom > y);
+          if (!row) throw Error("No visible message");
+          return {
+            text: row.textContent,
+            offset: Math.round(row.getBoundingClientRect().top - y),
+          };
+        });
+      }
+      const atEnd = () =>
+        view.evaluate(
+          (box) => box.scrollHeight - box.clientHeight - box.scrollTop,
+        );
+      await previous.waitFor();
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      const first = view.getByText(/^atlas-100\b/);
+      await view.evaluate((box) => {
+        box.scrollTop = 0;
+      });
+      await settle();
+      const y = (await first.boundingBox())?.y;
+      expect(y).toBeGreaterThan(0);
+      await previous.click();
+      await view.locator("li[aria-setsize='41']").first().waitFor();
+      await settle();
+      expect((await first.boundingBox())?.y).toBe(y);
+      for (let i = 0; i < 3; i++) {
+        await previous.click();
+        await view
+          .locator(`li[aria-setsize='${61 + 20 * i}']`)
+          .first()
+          .waitFor();
+      }
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight / 3;
+      });
+      const atlas = await anchor();
+      expect(atlas.text).toContain("atlas-");
+      expect(await view.locator("li[aria-posinset]").count()).toBeLessThan(40);
+      await signal("stream");
+      await view.getByText(/^Streaming more/).waitFor();
+      expect(await anchor()).toEqual(atlas);
+      // A late image or diff changes a measured row above the viewport.
+      await view
+        .locator("li[aria-posinset]")
+        .first()
+        .evaluate((row) => {
+          row.style.minHeight = "325px";
+        });
+      expect(await anchor()).toEqual(atlas);
+      await page.setViewportSize({ width, height: 470 });
+      expect(await anchor()).toEqual(atlas);
+      await page.setViewportSize({ width, height: 760 });
+
+      await open();
+      await choose(1);
+      await view.getByText(/^luna-119\b/).waitFor();
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight / 3;
+      });
+      const luna = await anchor();
+      expect(luna.text).toContain("luna-");
+      await open();
+      await choose(0);
+      await view.locator("li[aria-setsize='101']").first().waitFor();
+      expect(await anchor()).toEqual(atlas);
+      await open();
+      await choose(1);
+      await view
+        .getByText(/^luna-/)
+        .first()
+        .waitFor();
+      expect(await anchor()).toEqual(luna);
+
+      await open();
+      await choose(0);
+      await signal("hold");
+      await previous.click();
+      await view.getByText("Loading…").waitFor();
+      await signal("save");
+      await view.locator("[data-live-reply]").waitFor({ state: "detached" });
+      await signal("release");
+      await view.locator("li[aria-setsize='120']").first().waitFor();
+      expect(await previous.count()).toBe(0);
+      const rail = page.locator("[data-slot=preview-rail-item]");
+      expect(await rail.count()).toBeLessThan(70);
+      await rail.first().press("End");
+      await page.keyboard.press("Enter");
+      await view.getByText(/^Streaming more/).waitFor();
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Enter");
+      await view.getByText(/^atlas-1\b/).waitFor();
+      await view.evaluate((box) => {
+        const first = box.querySelector("li[aria-posinset]");
+        if (!first) throw Error("Missing row to select");
+        const range = document.createRange();
+        range.selectNodeContents(first);
+        const selection = document.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        box.scrollTop = box.scrollHeight / 2;
+      });
+      await settle();
+      expect(await page.evaluate(() => getSelection()?.toString())).toContain(
+        "atlas-1",
+      );
+      expect(await rail.and(page.locator(":focus")).count()).toBe(1);
+      await page.evaluate(() => getSelection()?.removeAllRanges());
+      await view.press("End");
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      await view.press("Home");
+      await settle();
+      expect(await view.evaluate((box) => box.scrollTop)).toBe(0);
+      await page.getByRole("button", { name: "Jump to latest" }).click();
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  30000,
+);

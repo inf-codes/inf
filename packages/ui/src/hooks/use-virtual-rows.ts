@@ -1,0 +1,368 @@
+"use client";
+
+import {
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
+import { RowLayout, type RowRange, rowSlice } from "../lib/virtual-rows";
+
+export interface ReadingPosition {
+  key?: string;
+  offset?: number;
+  following?: boolean;
+}
+
+interface Options {
+  keys: readonly string[];
+  viewport: RefObject<HTMLElement | null>;
+  estimate: number;
+  position?: ReadingPosition;
+  follow?: boolean;
+  pin?: string;
+}
+
+interface View extends RowRange {
+  layout: RowLayout;
+  height: number;
+  active: number;
+  overflow: boolean;
+  following: boolean;
+  retained: number[];
+}
+
+function initial(layout: RowLayout, position: ReadingPosition, height: number) {
+  const index = layout.indices.get(position.key ?? "");
+  const following = !!position.following;
+  const top = following
+    ? layout.offset(layout.keys.length) - height
+    : index !== undefined
+      ? layout.offset(index) + (position.offset ?? 0)
+      : 0;
+  return {
+    ...layout.window(top, height),
+    layout,
+    height,
+    active: following ? layout.keys.length - 1 : (index ?? 0),
+    overflow: false,
+    following,
+    retained: [],
+  };
+}
+
+function rowOf(node: Node | null, root: HTMLElement) {
+  const element = node instanceof Element ? node : node?.parentElement;
+  const row = element?.closest<HTMLElement>("[data-virtual-row]");
+  return row && root.contains(row) ? Number(row.dataset.virtualRow) : -1;
+}
+
+function retainRows(
+  root: HTMLElement,
+  range: RowRange,
+  pin: number,
+  interaction: number,
+) {
+  const keep = new Set<number>();
+  function add(index: number) {
+    if (index >= 0 && (index < range.first || index >= range.end))
+      keep.add(index);
+  }
+  add(pin);
+  add(interaction);
+  add(rowOf(document.activeElement, root));
+  const selection = document.getSelection();
+  if (selection && !selection.isCollapsed) {
+    const start = rowOf(selection.anchorNode, root);
+    const end = rowOf(selection.focusNode, root);
+    // Keep the entire native selection, including intermediate rows during a drag.
+    if (start >= 0 && end >= 0)
+      for (let i = Math.min(start, end); i <= Math.max(start, end); i++) add(i);
+    else {
+      add(start);
+      add(end);
+    }
+  }
+  return [...keep].sort((a, b) => a - b);
+}
+
+/**
+ * Normal flow keeps selection, tab order, and dynamic content intact. A single
+ * observer batches row changes. The scroll path never measures individual rows
+ * and only publishes range, active rail entry and live edge changes.
+ *
+ * Attach root to the list inside the scrollport, with native anchoring disabled.
+ * Give each row its logical key, data-virtual-row index, measure ref and the
+ * returned before margin. Apply after as padding at the end of each slice.
+ */
+export function useVirtualRows({
+  keys,
+  viewport,
+  estimate,
+  position: saved,
+  follow = false,
+  pin,
+}: Options) {
+  const [local] = useState<ReadingPosition>(() => ({ following: follow }));
+  const position = saved ?? local;
+  const [sizes] = useState(() => new Map<string, number>());
+  const layout = useMemo(
+    () => new RowLayout(keys, sizes, estimate),
+    [keys, sizes, estimate],
+  );
+  const [view, setView] = useState<View>(() => initial(layout, position, 640));
+  const current =
+    view.layout === layout ? view : initial(layout, position, view.height);
+  const interaction = useRef<string | undefined>(undefined);
+  const root = useRef<HTMLDivElement>(null);
+  const rows = useRef(new Set<HTMLElement>());
+  const observer = useRef<ResizeObserver | null>(null);
+  const update = useRef<((index?: number) => void) | null>(null);
+  const measure = useCallback((node: HTMLElement | null) => {
+    if (!node) return;
+    rows.current.add(node);
+    observer.current?.observe(node);
+    return () => {
+      rows.current.delete(node);
+      observer.current?.unobserve(node);
+    };
+  }, []);
+  const scrollTo = useCallback((index: number) => update.current?.(index), []);
+
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    const list = root.current;
+    if (!box || !list) return;
+    const length = keys.length;
+    // Keep collapse/expand estimates, but release old chat keys after churn.
+    if (sizes.size > length * 2 + 64) {
+      for (const key of sizes.keys())
+        if (!layout.indices.has(key)) sizes.delete(key);
+    }
+    const pinned = pin === undefined ? -1 : (layout.indices.get(pin) ?? -1);
+    let previous: View | undefined;
+    let inset = 0;
+    let height = 0;
+    let extent = 0;
+    let expected = -1;
+    let target: number | undefined;
+    let input = false;
+
+    function remember(top: number) {
+      const index = layout.at(top - inset);
+      position.key = keys[index];
+      position.offset = top - inset - layout.offset(index);
+    }
+
+    function sync(top: number, scrolling = false) {
+      if (!list || !height || !length) return;
+      const relative = top - inset;
+      remember(top);
+
+      const range = layout.window(relative, height, previous);
+      const following = !!position.following;
+      const active = !follow
+        ? -1
+        : following
+          ? length - 1
+          : top <= 1
+            ? 0
+            : layout.at(relative + height / 2);
+      const overflow = extent > 1;
+      if (
+        previous &&
+        range === previous &&
+        previous.active === active &&
+        previous.height === height &&
+        previous.following === following &&
+        previous.overflow === overflow
+      )
+        return;
+      // A fling or scrollbar drag can cross the entire overscan in one
+      // frame. Commit just these jumps before the browser paints the gap.
+      const jump =
+        scrolling &&
+        previous &&
+        range !== previous &&
+        ((previous.first > 0 && relative < layout.offset(previous.first)) ||
+          (previous.end < length &&
+            relative + height > layout.offset(previous.end)));
+      const next = {
+        layout,
+        first: range.first,
+        end: range.end,
+        active,
+        height,
+        following,
+        overflow,
+        retained: retainRows(
+          list,
+          range,
+          pinned,
+          layout.indices.get(interaction.current ?? "") ?? -1,
+        ),
+      };
+      previous = next;
+      if (jump) flushSync(() => setView(next));
+      else setView(next);
+    }
+
+    function moved(top: number, limit: number) {
+      // Removing an estimate or closing an overlay can clamp scrollTop
+      // before ResizeObserver delivers the new extent. That is not a gesture.
+      if (
+        expected < 0 ||
+        Math.abs(top - Math.min(expected, limit)) <= 1 ||
+        (position.following && !input && extent !== limit)
+      )
+        return false;
+      input = false;
+      expected = top;
+      target = undefined;
+      position.following = follow && limit - top <= 2;
+      return true;
+    }
+
+    function resize(entries?: ResizeObserverEntry[]) {
+      if (!box || !list || !length || !box.clientHeight) return;
+      const top = box.scrollTop;
+      const limit = Math.max(0, box.scrollHeight - box.clientHeight);
+      // The user can scroll after a render but before observer delivery.
+      // Capture that intent against the old heights before replacing them.
+      if (entries && moved(top, limit)) remember(top);
+      input = false;
+      let measuredTarget = false;
+      function record(node: HTMLElement, size: number) {
+        const index = Number(node.dataset.virtualRow);
+        if (!keys[index]) return;
+        if (index === target) measuredTarget = true;
+        layout.measure(index, size);
+        sizes.set(keys[index], size);
+      }
+      if (entries) {
+        for (const entry of entries) {
+          const node = entry.target as HTMLElement;
+          if (rows.current.has(node))
+            record(
+              node,
+              entry.borderBoxSize?.[0]?.blockSize ??
+                node.getBoundingClientRect().height,
+            );
+        }
+      } else {
+        for (const node of rows.current)
+          record(node, node.getBoundingClientRect().height);
+      }
+      inset =
+        list.getBoundingClientRect().top -
+        box.getBoundingClientRect().top +
+        top;
+      height = Math.max(
+        1,
+        box.clientHeight -
+          (Number.parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0),
+      );
+      extent = limit;
+      const index = target ?? layout.indices.get(position.key ?? "");
+      let next = top;
+      if (position.following) next = extent;
+      else if (index !== undefined) {
+        const offset =
+          target === undefined
+            ? (position.offset ?? 0)
+            : Math.min(
+                0,
+                (layout.offset(index + 1) - layout.offset(index) - height) / 2,
+              );
+        next = inset + layout.offset(index) + offset;
+      }
+      expected = Math.max(0, Math.min(next, extent));
+      if (Math.abs(top - expected) > 0.5) box.scrollTop = expected;
+      if (measuredTarget) target = undefined;
+      sync(expected);
+    }
+
+    function onScroll() {
+      if (!box || !height || !length) return;
+      const top = box.scrollTop;
+      if (Math.abs(top - expected) <= 1) return;
+      const limit =
+        top < expected ? box.scrollHeight - box.clientHeight : extent;
+      if (moved(top, limit)) sync(top, true);
+    }
+
+    function onInteraction(event: Event) {
+      if (list) interaction.current = keys[rowOf(event.target as Node, list)];
+    }
+
+    function onInput() {
+      input = true;
+    }
+
+    update.current = (index) => {
+      if (index === undefined || index < 0 || index >= length) return;
+      position.following = follow && index === length - 1;
+      target = index;
+      resize();
+    };
+    box.addEventListener("scroll", onScroll, { passive: true });
+    box.addEventListener("wheel", onInput, { passive: true });
+    box.addEventListener("touchmove", onInput, { passive: true });
+    box.addEventListener("keydown", onInput);
+    box.addEventListener("focusin", onInteraction, true);
+    box.addEventListener("pointerdown", onInteraction, true);
+    box.addEventListener("contextmenu", onInteraction, true);
+    const watch = new ResizeObserver(resize);
+    observer.current = watch;
+    watch.observe(box);
+    watch.observe(list);
+    // Loading, retry and offline controls may change the inset above the rows.
+    if (list.parentElement && list.parentElement !== box)
+      watch.observe(list.parentElement);
+    for (const node of rows.current) watch.observe(node);
+    resize();
+    return () => {
+      watch.disconnect();
+      observer.current = null;
+      update.current = null;
+      box.removeEventListener("scroll", onScroll);
+      box.removeEventListener("wheel", onInput);
+      box.removeEventListener("touchmove", onInput);
+      box.removeEventListener("keydown", onInput);
+      box.removeEventListener("focusin", onInteraction, true);
+      box.removeEventListener("pointerdown", onInteraction, true);
+      box.removeEventListener("contextmenu", onInteraction, true);
+    };
+  }, [viewport, keys, layout, position, sizes, follow, pin]);
+
+  // Preserve retained keys across prepends and reorders before React removes
+  // their old DOM nodes. The next measurement checks focus and selection again.
+  const retained =
+    view.layout === layout
+      ? current.retained
+      : view.retained
+          .flatMap((index) => {
+            const next = layout.indices.get(view.layout.keys[index]);
+            return next === undefined ? [] : [next];
+          })
+          .sort((a, b) => a - b);
+  const pinned = pin === undefined ? undefined : layout.indices.get(pin);
+  const keep =
+    pinned !== undefined && !retained.includes(pinned)
+      ? [...retained, pinned].sort((a, b) => a - b)
+      : retained;
+  return {
+    root,
+    measure,
+    scrollTo,
+    active: current.active,
+    following: current.following,
+    overflow: current.overflow,
+    height: current.height,
+    slice: (from?: number, to?: number) =>
+      rowSlice(layout, current, keep, from, to),
+  };
+}

@@ -3,10 +3,13 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type MouseEvent,
+  memo,
   type PointerEvent,
   type ReactNode,
   useCallback,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -56,6 +59,8 @@ export interface PreviewRailProps {
   onActiveChange?: (id: string) => void;
   /** Called with the item when it is clicked or tapped. */
   onItemSelect?: (item: PreviewRailItem) => void;
+  /** A long vertical rail can scroll independently of its transcript. */
+  windowed?: { active: number; height: number; scrollTo(index: number): void };
   /** Custom content for the hover card. Default: the item's label and description. */
   renderPreview?: (item: PreviewRailItem) => ReactNode;
   /** Show a preview card beside the hovered or focused tick. Default: true */
@@ -78,6 +83,31 @@ export interface PreviewRailProps {
   /** Override any built-in string. */
   labels?: Partial<PreviewRailMessages>;
 }
+
+// A change of active message only affects that tick and its two neighbors.
+const RailTick = memo(function RailTick({
+  horizontal,
+  scale,
+  reduce,
+}: {
+  horizontal: boolean;
+  scale: number;
+  reduce: boolean;
+}) {
+  return (
+    <motion.span
+      data-slot="preview-rail-tick"
+      aria-hidden="true"
+      animate={horizontal ? { scaleY: scale } : { scaleX: scale }}
+      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+      className={cn(
+        "block bg-current",
+        horizontal ? "h-12 w-0.5 origin-bottom" : "h-0.5 w-12 origin-left",
+        scale === 1 && "text-foreground",
+      )}
+    />
+  );
+});
 
 function DefaultPreview({ item }: { item: PreviewRailItem }) {
   return (
@@ -116,6 +146,7 @@ export function PreviewRail({
   previewSide = "after",
   highlightActive = false,
   itemSize = 24,
+  windowed,
   children,
   className,
   railClassName,
@@ -149,14 +180,77 @@ export function PreviewRail({
   useDismiss(pinnedId !== null, clearPinned, rootRef);
 
   const requestedActiveId = activeId ?? internalActiveId;
-  const selectedId = items.some((item) => item.id === requestedActiveId)
+  const selectedId = windowed
     ? requestedActiveId
-    : (items[0]?.id ?? "");
+    : items.some((item) => item.id === requestedActiveId)
+      ? requestedActiveId
+      : (items[0]?.id ?? "");
+  const nav = useRef<HTMLElement>(null);
+  const [offset, setOffset] = useState(0);
+  const focus = useRef<number | null>(null);
+  const capacity = windowed
+    ? Math.max(1, Math.ceil((windowed.height - 32) / itemSize))
+    : items.length;
+  const scrollable = capacity < items.length;
+  const first = scrollable
+    ? Math.max(
+        0,
+        Math.min(items.length - capacity, Math.floor(offset / itemSize)) - 4,
+      )
+    : 0;
+  const visible = scrollable ? items.slice(first, first + capacity + 9) : items;
+  const active = windowed?.active;
+  const focused = useMemo(
+    () =>
+      scrollable && focusedId
+        ? items.findIndex((item) => item.id === focusedId)
+        : -1,
+    [scrollable, focusedId, items],
+  );
+  // Retain a keyboard-focused button even when the transcript scrolls
+  // independently. Exactly one stop keeps Tab from traversing a long rail.
+  const inside = (index: number) =>
+    index >= first && index < first + visible.length;
+  const ticks =
+    focused >= 0 && !inside(focused) ? [...visible, items[focused]] : visible;
+  const tabStop =
+    focused >= 0
+      ? focused
+      : active !== undefined && inside(active)
+        ? active
+        : first + Math.min(4, visible.length - 1);
+  useLayoutEffect(() => {
+    const node = nav.current;
+    if (!node || !scrollable || active === undefined) return;
+    const top = active * itemSize;
+    if (
+      top < node.scrollTop ||
+      top + itemSize > node.scrollTop + node.clientHeight - 8
+    ) {
+      node.scrollTop = top - (node.clientHeight - itemSize) / 2;
+      setOffset(node.scrollTop);
+    }
+  }, [active, itemSize, scrollable, capacity]);
+  useLayoutEffect(() => {
+    if (focus.current === null) return;
+    const button = nav.current?.querySelector<HTMLElement>(
+      `[data-rail-index="${focus.current}"]`,
+    );
+    if (button) {
+      button.focus({ preventScroll: true });
+      focus.current = null;
+    }
+  });
   const displayedId = hoveredId ?? pinnedId ?? focusedId ?? "";
   const highlightedId = displayedId || (highlightActive ? selectedId : "");
-  const displayedIndex = items.findIndex((item) => item.id === highlightedId);
-  const rowTemplate = items.length
-    ? `repeat(${items.length}, ${itemSize}px)`
+  const displayedIndex = visible.findIndex((item) => item.id === highlightedId);
+  const previews = windowed
+    ? displayedId && displayedIndex >= 0
+      ? [visible[displayedIndex]]
+      : []
+    : visible;
+  const rowTemplate = visible.length
+    ? `repeat(${visible.length}, ${itemSize}px)`
     : undefined;
   const isHorizontal = orientation === "horizontal";
 
@@ -186,7 +280,50 @@ export function PreviewRail({
       )}
     >
       <nav
+        ref={nav}
         aria-label={label}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget))
+            setFocusedId(null);
+        }}
+        onScroll={
+          scrollable
+            ? (event) => setOffset(event.currentTarget.scrollTop)
+            : undefined
+        }
+        onKeyDown={
+          windowed
+            ? (event) => {
+                const index = Number(
+                  (event.target as HTMLElement).dataset.railIndex,
+                );
+                if (!Number.isInteger(index)) return;
+                const next =
+                  event.key === "Home"
+                    ? 0
+                    : event.key === "End"
+                      ? items.length - 1
+                      : event.key === "ArrowDown"
+                        ? index + 1
+                        : event.key === "ArrowUp"
+                          ? index - 1
+                          : undefined;
+                if (next === undefined) return;
+                event.preventDefault();
+                if (!items[next]) return;
+                const node = event.currentTarget;
+                const button = node.querySelector<HTMLElement>(
+                  `[data-rail-index="${next}"]`,
+                );
+                if (button) button.focus();
+                else {
+                  focus.current = next;
+                  node.scrollTop = next * itemSize - node.clientHeight / 2;
+                  setOffset(node.scrollTop);
+                }
+              }
+            : undefined
+        }
         onPointerLeave={(event) => {
           // A touch pointer leaves on lift, which would clear the tick the tap
           // just chose - that one is cleared by the outside tap instead.
@@ -195,7 +332,11 @@ export function PreviewRail({
         style={
           isHorizontal
             ? { gridTemplateColumns: rowTemplate }
-            : { gridTemplateRows: rowTemplate }
+            : {
+                gridTemplateRows: scrollable
+                  ? `${first * itemSize}px ${rowTemplate} ${(items.length - first - visible.length) * itemSize}px`
+                  : rowTemplate,
+              }
         }
         className={cn(
           "relative z-10 grid shrink-0",
@@ -203,13 +344,23 @@ export function PreviewRail({
             ? "h-12 w-fit max-w-full self-center justify-center"
             : "w-12 content-center",
           railClassName,
+          scrollable &&
+            "content-start overflow-y-auto overscroll-contain [overflow-anchor:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         )}
       >
-        {items.map((item, index) => {
+        {scrollable && <span aria-hidden="true" />}
+        {ticks.map((item, index) => {
+          const retained = index === visible.length;
+          const logicalIndex = retained ? focused : first + index;
+          const tabIndex = scrollable
+            ? logicalIndex === tabStop
+              ? 0
+              : -1
+            : undefined;
           const selected = item.id === selectedId;
           const highlighted = item.id === highlightedId;
           const distance =
-            displayedIndex < 0
+            retained || displayedIndex < 0
               ? Number.POSITIVE_INFINITY
               : Math.abs(index - displayedIndex);
           const scale = highlighted
@@ -221,21 +372,11 @@ export function PreviewRail({
                 : 0.25;
 
           const itemContent = (
-            <>
-              <motion.span
-                data-slot="preview-rail-tick"
-                aria-hidden="true"
-                animate={isHorizontal ? { scaleY: scale } : { scaleX: scale }}
-                transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
-                className={cn(
-                  "block bg-current",
-                  isHorizontal
-                    ? "h-12 w-0.5 origin-bottom"
-                    : "h-0.5 w-12 origin-left",
-                  highlighted ? "text-foreground" : undefined,
-                )}
-              />
-            </>
+            <RailTick
+              horizontal={isHorizontal}
+              reduce={!!reduce}
+              scale={scale}
+            />
           );
 
           const sharedClassName = cn(
@@ -244,9 +385,15 @@ export function PreviewRail({
               ? "h-12 w-6 items-end justify-center"
               : "h-6 w-12 items-center",
           );
-          const sharedStyle = isHorizontal
-            ? { width: itemSize }
-            : { height: itemSize };
+          const sharedStyle = retained
+            ? {
+                height: itemSize,
+                position: "absolute" as const,
+                top: logicalIndex * itemSize,
+              }
+            : isHorizontal
+              ? { width: itemSize }
+              : { height: itemSize };
           const handlePointerEnter = (event: PointerEvent<HTMLElement>) => {
             if (hover.enter(event)) setHoveredId(item.id);
           };
@@ -280,6 +427,7 @@ export function PreviewRail({
             }
 
             selectItem(item.id);
+            windowed?.scrollTo(logicalIndex);
             onItemSelect?.(item);
           };
 
@@ -287,6 +435,8 @@ export function PreviewRail({
             <a
               key={item.id}
               data-slot="preview-rail-item"
+              data-rail-index={windowed ? logicalIndex : undefined}
+              tabIndex={tabIndex}
               href={item.href}
               target={item.target}
               rel={
@@ -310,6 +460,8 @@ export function PreviewRail({
             <button
               key={item.id}
               data-slot="preview-rail-item"
+              data-rail-index={windowed ? logicalIndex : undefined}
+              tabIndex={tabIndex}
               type="button"
               aria-label={item.ariaLabel ?? item.label}
               aria-current={selected ? "location" : undefined}
@@ -326,6 +478,7 @@ export function PreviewRail({
             </button>
           );
         })}
+        {scrollable && <span aria-hidden="true" />}
       </nav>
 
       {showPreview ? (
@@ -334,7 +487,13 @@ export function PreviewRail({
           style={
             isHorizontal
               ? { gridTemplateColumns: rowTemplate }
-              : { gridTemplateRows: rowTemplate }
+              : {
+                  gridTemplateRows: rowTemplate,
+                  ...(scrollable && {
+                    top: 16 + first * itemSize - offset,
+                    bottom: "auto",
+                  }),
+                }
           }
           className={cn(
             "pointer-events-none absolute z-50 grid",
@@ -346,10 +505,17 @@ export function PreviewRail({
             previewContainerClassName,
           )}
         >
-          {items.map((item) => (
+          {previews.map((item) => (
             <div
               key={item.id}
-              style={isHorizontal ? { width: itemSize } : { height: itemSize }}
+              style={
+                isHorizontal
+                  ? { width: itemSize }
+                  : {
+                      height: itemSize,
+                      gridRow: windowed ? displayedIndex + 1 : undefined,
+                    }
+              }
               className={cn(
                 "relative flex items-center",
                 isHorizontal ? "justify-center" : undefined,

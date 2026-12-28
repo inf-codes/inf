@@ -9,6 +9,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -63,19 +64,21 @@ function getMessageText(message: HTMLElement) {
 }
 
 function getMessagePreview(
-  message: HTMLElement,
+  message: HTMLElement | string,
   emptyLabel: string,
-  assistantResponse?: HTMLElement,
+  assistantResponse?: HTMLElement | string,
 ) {
-  const text = getMessageText(message);
+  const text = typeof message === "string" ? message : getMessageText(message);
+  const response =
+    typeof assistantResponse === "string"
+      ? assistantResponse
+      : assistantResponse && getMessageText(assistantResponse);
   if (!text) {
     return { label: emptyLabel, description: undefined };
   }
 
   if (text.length <= PREVIEW_TITLE_LENGTH) {
-    const responseText = assistantResponse
-      ? getMessageText(assistantResponse)
-      : "";
+    const responseText = response;
     return {
       label: text,
       description: responseText
@@ -91,9 +94,7 @@ function getMessagePreview(
       ? titleBoundary
       : PREVIEW_TITLE_LENGTH;
   const label = `${text.slice(0, titleEnd).trim()}…`;
-  const responseText = assistantResponse
-    ? getMessageText(assistantResponse)
-    : text.slice(titleEnd).trim();
+  const responseText = response ?? text.slice(titleEnd).trim();
   return {
     label,
     description: responseText
@@ -117,6 +118,15 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   busy?: boolean;
   /** Adds a compact rail for navigating between rendered Message rows. */
   navigation?: "rail";
+  /** Use logical rows instead of walking the DOM of a windowed transcript. */
+  history?: {
+    items: readonly { id: string; from: "user" | "assistant"; text?: string }[];
+    active: number;
+    following: boolean;
+    overflow: boolean;
+    height: number;
+    scrollTo(index: number): void;
+  };
   /** Shows a button back to the latest message once the reader scrolls up. Default true. */
   jumpButton?: boolean;
   /** Accessible label for the optional message navigation rail. */
@@ -151,6 +161,7 @@ export function MessageScroller({
   label,
   busy,
   navigation,
+  history,
   jumpButton = true,
   navigationLabel,
   viewportClassName,
@@ -181,7 +192,51 @@ export function MessageScroller({
   const railTargetsRef = useRef(new Map<string, HTMLElement>());
   const [railItems, setRailItems] = useState<PreviewRailItem[]>([]);
   const [activeRailId, setActiveRailId] = useState("");
-  const [railOverflowing, setRailOverflowing] = useState(false);
+  const [domOverflow, setRailOverflowing] = useState(false);
+  const hasRail = !!history || navigation === "rail";
+  const railOverflowing = history
+    ? history.overflow && history.items.length > 1
+    : domOverflow;
+  const logicalItems = history?.items;
+  const logicalRail = useMemo(() => {
+    if (!logicalItems) return;
+    const items: PreviewRailItem[] = [];
+    let answer: string | undefined;
+    const total = logicalItems.length;
+    for (let index = total - 1; index >= 0; index--) {
+      const row = logicalItems[index];
+      const next = row.from === "user" ? answer : undefined;
+      // Generate excerpts on demand. A stream update should never rescan the log.
+      function preview() {
+        const live =
+          row.text === undefined
+            ? contentRef.current?.querySelector<HTMLElement>(
+                "[data-live-reply]",
+              )
+            : null;
+        return getMessagePreview(row.text ?? live ?? "", t("preview"), next);
+      }
+      let accessible: string | undefined;
+      items[index] = {
+        id: row.id,
+        get label() {
+          return preview().label;
+        },
+        get description() {
+          return preview().description;
+        },
+        get ariaLabel() {
+          accessible ??= t(row.from === "user" ? "goToUser" : "goToAssistant", {
+            index: index + 1,
+            total,
+          });
+          return accessible;
+        },
+      };
+      if (row.from === "assistant") answer = row.text;
+    }
+    return items;
+  }, [logicalItems, t]);
   // Mirrors followingRef for rendering: the jump button shows while false.
   const [atLiveEdge, setAtLiveEdge] = useState(true);
   const {
@@ -395,17 +450,18 @@ export function MessageScroller({
 
   useLayoutEffect(() => {
     followingRef.current = followOutput;
-    if (!followOutput) return;
+    if (logicalItems || !followOutput) return;
 
     frameRef.current = requestAnimationFrame(() => scrollToEnd("auto"));
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
-  }, [followOutput, scrollToEnd]);
+  }, [followOutput, scrollToEnd, logicalItems]);
 
   useEffect(() => {
     const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
+    if (logicalItems || !content || typeof ResizeObserver === "undefined")
+      return;
 
     const viewport = viewportRef.current;
     if (!viewport) return;
@@ -422,10 +478,11 @@ export function MessageScroller({
     observer.observe(viewport);
 
     return () => observer.disconnect();
-  }, [followOutput, scheduleRailSync, scrollToEnd]);
+  }, [followOutput, scheduleRailSync, scrollToEnd, logicalItems]);
 
   useEffect(() => {
     if (navigation !== "rail") {
+      if (!railTargetsRef.current.size) return;
       railTargetsRef.current.clear();
       setRailItems([]);
       setRailOverflowing(false);
@@ -510,30 +567,41 @@ export function MessageScroller({
       aria-label={label ?? t("label")}
       {...restViewportProps}
       onScroll={(event) => {
-        handleScroll();
+        if (!history) handleScroll();
         onViewportScroll?.(event);
       }}
       onWheel={(event) => {
-        leaveLiveEdge();
+        if (!history) leaveLiveEdge();
         onViewportWheel?.(event);
       }}
       onTouchStart={(event) => {
-        leaveLiveEdge();
+        if (!history) leaveLiveEdge();
         onViewportTouchStart?.(event);
       }}
       onKeyDown={(event) => {
-        if (["ArrowUp", "PageUp", "Home"].includes(event.key)) {
+        if (
+          history &&
+          event.target === event.currentTarget &&
+          !event.shiftKey &&
+          (event.key === "Home" || event.key === "End")
+        ) {
+          // Native smooth keyboard scrolling targets the old estimated extent.
+          event.preventDefault();
+          if (event.key === "Home") event.currentTarget.scrollTop = 0;
+          else history.scrollTo(history.items.length - 1);
+        }
+        if (!history && ["ArrowUp", "PageUp", "Home"].includes(event.key)) {
           leaveLiveEdge();
         }
         onViewportKeyDown?.(event);
       }}
       className={cn(
         "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        navigation === "rail"
+        hasRail
           ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",
         viewportClassName,
-        navigation === "rail" && railOverflowing && "pr-10",
+        hasRail && railOverflowing && "pr-10",
       )}
     >
       <div
@@ -551,27 +619,26 @@ export function MessageScroller({
   );
 
   const jumpToLatest = () => {
+    if (history) return history.scrollTo(history.items.length - 1);
     setFollowing(true);
     scrollToEnd(reduce || !smooth ? "auto" : "smooth");
   };
-  const showJump = jumpButton && followOutput && !atLiveEdge;
+  const showJump =
+    jumpButton && followOutput && !(history?.following ?? atLiveEdge);
 
   return (
     <div
       data-slot="message-scroller"
-      className={cn(
-        "relative min-h-0",
-        navigation === "rail" && "overflow-clip",
-        className,
-      )}
+      className={cn("relative min-h-0", hasRail && "overflow-clip", className)}
       {...props}
     >
-      {navigation === "rail" ? (
+      {hasRail ? (
         <PreviewRail
-          items={railOverflowing ? railItems : []}
+          items={railOverflowing ? (logicalRail ?? railItems) : []}
           label={navigationLabel ?? t("navigationLabel")}
-          activeId={activeRailId}
-          onItemSelect={scrollToRailItem}
+          windowed={history}
+          activeId={history ? history.items[history.active]?.id : activeRailId}
+          onItemSelect={history ? undefined : scrollToRailItem}
           previewSide="before"
           highlightActive
           itemSize={14}
