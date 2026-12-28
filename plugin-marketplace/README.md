@@ -158,15 +158,15 @@ reserved. Plugin IDs and method names must match `^[a-z][a-z0-9-]{0,63}$`.
 Each ID must be unique within its catalog. The `id`, `title` and `version`
 fields must match the package manifest. The supported API version is 1.
 
-| Field                      | UTF-8 limit              |
-| -------------------------- | ------------------------ |
-| Catalog and local manifest | 1 MiB each               |
-| Built package              | 512 KiB                  |
-| `title`, `category`        | 120 bytes each           |
-| `version`                  | 48 bytes                 |
-| `description`              | 1,024 bytes              |
-| Listing `source`           | 512 bytes                |
-| `tags`                     | 24 tags, 64 bytes each   |
+| Field                      | UTF-8 limit            |
+| -------------------------- | ---------------------- |
+| Catalog and local manifest | 1 MiB each             |
+| Built package              | 512 KiB                |
+| `title`, `category`        | 120 bytes each         |
+| `version`                  | 48 bytes               |
+| `description`              | 1,024 bytes            |
+| Listing `source`           | 512 bytes              |
+| `tags`                     | 24 tags, 64 bytes each |
 
 Only local catalogs can use a `path:` source. The package must be in a
 subdirectory of the catalog. For UI code and calls between plugins, see the
@@ -211,9 +211,7 @@ To add a settings page, include both localized titles in the manifest.
 
 ```json
 {
-  "settings": [
-    { "id": "display", "title": { "ru": "Вид", "en": "Display" } }
-  ]
+  "settings": [{ "id": "display", "title": { "ru": "Вид", "en": "Display" } }]
 }
 ```
 
