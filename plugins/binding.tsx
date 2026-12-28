@@ -120,13 +120,23 @@ function watch(...plugins: string[]) {
 
 export const deviceSnapshot = watch("devices", "window");
 const shell = shared((a, b) => a.catalog === b.catalog);
+const themes = watch("settings");
 const editor = watch("chats");
 const terminal = watch("terminal", "projects");
 const projects = watch("projects");
 const browser = watch("browser");
 
 function reader(id: string, slot?: string) {
-  if (id === "workbench" || (id === "settings" && slot)) return shell;
+  if (id === "workbench" && slot === "root") return shell;
+  if (id === "settings") {
+    if (slot === "chat-renderer.blocks") return themes;
+    if (
+      slot === "activityBar.footer" ||
+      slot === "page.settings" ||
+      slot === "title.settings"
+    )
+      return shell;
+  }
   if (id === "chats" && slot === "editor.content") return editor;
   if (id === "terminal" && slot === "workbench.bottom") return terminal;
   if (id === "projects" && slot === "chat-composer.project") return projects;

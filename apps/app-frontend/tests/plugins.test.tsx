@@ -179,3 +179,34 @@ test("fresh wire objects preserve identity only for unchanged data", () => {
   }
   expect(changed).toHaveBeenCalledTimes(2);
 });
+
+test("publishing reused wire objects cannot modify a previous snapshot", () => {
+  const source = createStateSource();
+  const library: Record<string, Json> = {};
+  const input = {
+    local: "mac",
+    nodes: {
+      mac: {
+        online: true,
+        snapshot: {
+          revision: 1,
+          plugins: { settings: { themes: library } },
+        },
+      },
+    },
+  };
+  source.publish(input);
+  const first = source.getSnapshot();
+  const theme = { name: "Plum" };
+  library.plum = theme;
+  input.nodes.mac.snapshot.revision++;
+  source.publish(input);
+  const second = source.getSnapshot();
+  theme.name = "Clay";
+  source.publish(input);
+  const settings = (state: ReturnType<typeof source.getSnapshot>) =>
+    state.nodes.mac.snapshot?.plugins.settings;
+  expect(settings(first)).toEqual({ themes: {} });
+  expect(settings(second)).toEqual({ themes: { plum: { name: "Plum" } } });
+  expect(settings(source.getSnapshot())).toEqual({ themes: { plum: theme } });
+});

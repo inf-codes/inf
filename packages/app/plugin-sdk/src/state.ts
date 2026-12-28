@@ -99,19 +99,19 @@ function installations(view: NetworkView, official: readonly Installation[]) {
 // Each bridge deserializes a fresh JSON tree, even when only one turn changed.
 // Reuse equal branches without mutating either input. Preserve enumeration order
 // (notably the order of nodes) and stop sharing unusually deep extension data.
-function share<T>(previous: T, next: T, depth = 0): T {
+function share<T>(previous: T | undefined, next: T, depth = 0): T {
+  if (previous === next || !next || typeof next !== "object") return next;
+  // A bridge can reuse an object when publishing a later revision. Own each
+  // branch the first time we see it so a future write cannot mutate our cache.
   if (
-    previous === next ||
     !previous ||
-    !next ||
     typeof previous !== "object" ||
-    typeof next !== "object" ||
+    Array.isArray(previous) !== Array.isArray(next) ||
     depth >= 64
   )
-    return next;
+    return structuredClone(next);
 
-  if (Array.isArray(next)) {
-    if (!Array.isArray(previous)) return next;
+  if (Array.isArray(next) && Array.isArray(previous)) {
     let copy: unknown[] | undefined =
       previous.length === next.length ? undefined : next.slice();
     for (let i = 0; i < next.length; i++) {
@@ -121,16 +121,17 @@ function share<T>(previous: T, next: T, depth = 0): T {
     }
     return (copy ?? previous) as T;
   }
-  if (Array.isArray(previous)) return next;
 
   const keys = Object.keys(next) as (keyof T)[];
-  const old = Object.keys(previous);
+  const oldKeys = Object.keys(previous);
   const sameKeys =
-    old.length === keys.length && keys.every((key, i) => old[i] === key);
+    oldKeys.length === keys.length &&
+    keys.every((key, i) => oldKeys[i] === key);
   let copy = sameKeys ? undefined : { ...next };
   for (const key of keys) {
-    if (!sameKeys && !Object.hasOwn(previous, key)) continue;
-    const value = share(previous[key], next[key], depth + 1);
+    const old =
+      sameKeys || Object.hasOwn(previous, key) ? previous[key] : undefined;
+    const value = share(old, next[key], depth + 1);
     if (!copy && value !== previous[key]) copy = { ...previous };
     if (copy) copy[key] = value;
   }
