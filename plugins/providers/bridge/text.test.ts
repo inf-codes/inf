@@ -116,6 +116,67 @@ test("the private pipe accepts a full Unicode budget and rejects oversized JSON"
   expect(apiResult).toEqual({ text: "Summary of notes" });
 });
 
+test("Codex lists and rechecks the cheapest supported effort for both text features", async () => {
+  for (const usesApiKey of [true, false]) {
+    const calls: unknown[] = [];
+    const row = (slug: string, ...efforts: string[]) => ({
+      ...sample,
+      slug,
+      display_name: slug,
+      supported_in_api: true,
+      default_reasoning_level: "high",
+      supported_reasoning_levels: efforts.map((effort) => ({ effort })),
+    });
+    const models = [
+      row("no-reasoning", "high", "minimal", "none"),
+      row("minimal-only", "minimal"),
+      row("low-cost", "high", "medium", "low"),
+      row("high-cost", "medium", "high"),
+      row("unknown"),
+      { ...row("chat-only", "low"), supported_in_api: false },
+    ];
+    const connection: Parameters<typeof handleText>[0] = {
+      id: "codex",
+      catalog: async () => ({ models }),
+      handlers: {
+        "codex.ai.status": async () => ({ ready: true, usesApiKey }),
+        "codex.ai.complete": async ({ model, effort }) => {
+          calls.push({ model, effort });
+          return { ok: true, text: "Result" };
+        },
+      },
+    };
+    const allowed = [
+      { model: "no-reasoning", effort: "none" },
+      { model: "minimal-only", effort: "minimal" },
+      { model: "low-cost", effort: "low" },
+      ...(!usesApiKey ? [{ model: "chat-only", effort: "low" }] : []),
+    ];
+    expect(await handleText(connection, { provider: "codex" })).toEqual(
+      allowed.map(({ model }) => ({ id: model, name: model })),
+    );
+    expect(calls).toBeEmpty();
+    for (const profile of ["brief", "context"]) {
+      for (const { slug: model } of models) {
+        expect(
+          await handleText(connection, { ...input, model, profile }),
+        ).toEqual(
+          allowed.some((item) => item.model === model)
+            ? { text: "Result" }
+            : { error: "failed" },
+        );
+      }
+    }
+    models[2] = row("low-cost", "high");
+    for (const profile of ["brief", "context"]) {
+      expect(
+        await handleText(connection, { ...input, model: "low-cost", profile }),
+      ).toEqual({ error: "failed" });
+    }
+    expect(calls).toEqual([...allowed, ...allowed]);
+  }
+});
+
 test("Codex offers only usable local models and invokes just the text handler with the selected model", async () => {
   const calls: unknown[] = [];
   const connection: Parameters<typeof handleText>[0] = {
