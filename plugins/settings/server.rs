@@ -31,6 +31,7 @@ const ROLES: [&str; 11] = [
     "selection",
     "border",
 ];
+const OPTIONAL_ROLES: [&str; 3] = ["control", "separator", "focus"];
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -45,13 +46,12 @@ impl Theme {
             LazyLock::new(|| regex::Regex::new(r"^[\p{L}\p{M}\p{N} ._()-]{1,48}$").unwrap());
         self.name.trim() == self.name
             && NAME.is_match(&self.name)
-            && self.colors.len() == ROLES.len()
-            && ROLES.iter().all(|role| {
-                self.colors.get(*role).is_some_and(|color| {
-                    color.len() == 7
-                        && color.starts_with('#')
-                        && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
-                })
+            && ROLES.iter().all(|role| self.colors.contains_key(*role))
+            && self.colors.iter().all(|(role, color)| {
+                (ROLES.contains(&role.as_str()) || OPTIONAL_ROLES.contains(&role.as_str()))
+                    && color.len() == 7
+                    && color.starts_with('#')
+                    && color.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
             })
     }
 }
