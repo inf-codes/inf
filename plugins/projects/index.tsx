@@ -29,6 +29,7 @@ import {
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
+import { inDeviceGroup } from "../devices/group";
 import { AddProject } from "./add-project";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -54,6 +55,7 @@ const ProjectOptions = memo(function ProjectOptions({
   return (
     <MenuRows
       items={choices}
+      loading={online && !items[0]?.path}
       id="id"
       estimate={items[0]?.path ? 46 : 32}
       label={(item) => (online ? item.name : undefined)}
@@ -297,14 +299,14 @@ export function Projects(context: PluginContext) {
 export default {
   id: "projects",
   slot: "chat-composer.project",
-  Component: Projects,
+  Component: inDeviceGroup(Projects),
   settings: [
     {
       id: "folders",
       order: 6,
       title: { ru: ru.settings, en: en.settings },
       icon: <Folder aria-hidden="true" />,
-      Component: ProjectSettings,
+      Component: inDeviceGroup(ProjectSettings),
     },
   ],
 } satisfies Plugin;

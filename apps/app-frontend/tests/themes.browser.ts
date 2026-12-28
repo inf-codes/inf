@@ -30,7 +30,7 @@ async function open(page: Page, suggestion?: NamedTheme) {
       const entries: Record<string, Json> = JSON.parse(
         localStorage.getItem("test-library") ?? "{}",
       );
-      const scope = "a".repeat(64);
+      let scope = "a".repeat(64);
       const now = Date.now();
       const turn = {
         id: "turn",
@@ -65,6 +65,10 @@ async function open(page: Page, suggestion?: NamedTheme) {
           },
         });
       }
+      window.addEventListener("fixture-group", () => {
+        scope = "b".repeat(64);
+        publish();
+      });
       window.ReactNativeWebView = {
         postMessage(raw) {
           const message: PageMessage = JSON.parse(raw);
@@ -254,6 +258,13 @@ test("a long custom theme library keeps distant previews and editor focus", asyn
     await page.keyboard.press("Shift+Tab");
     await remove.and(page.locator(":focus")).waitFor();
     expect(await buttons.count()).toBeLessThan(80);
+    await edit.press("Enter");
+    const name = page.getByRole("textbox", { name: "Theme name" });
+    await name.fill("Private palette");
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-group")));
+    await name.waitFor({ state: "detached" });
+    await edit.press("Enter");
+    expect(await name.inputValue()).toBe("Palette 300");
   } finally {
     await browser.close();
   }

@@ -1,4 +1,7 @@
-import { useVirtualRows } from "@inf.codes/ui/hooks/use-virtual-rows";
+import {
+  type ReadingPosition,
+  useVirtualRows,
+} from "@inf.codes/ui/hooks/use-virtual-rows";
 import {
   memo,
   type ReactNode,
@@ -8,6 +11,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from "react";
 import { flushSync } from "react-dom";
 
@@ -21,6 +25,7 @@ type RowProps = {
 
 interface Props<K extends string, T extends Record<K, string>> {
   enabled?: boolean;
+  loading?: boolean;
   items: readonly T[];
   id: K;
   label: (item: T) => string | undefined;
@@ -117,6 +122,7 @@ function LongMenuRows<K extends string, T extends Record<K, string>>({
   label,
   estimate,
   selected,
+  loading,
   children,
 }: Props<K, T>) {
   // A select's empty string is a valid value. Keep its row distinct from
@@ -132,9 +138,14 @@ function LongMenuRows<K extends string, T extends Record<K, string>>({
         : estimate,
     [estimate],
   );
+  // Start at the top. If the user reaches the end while details are loading,
+  // keep it in view when the response changes both row content and estimates.
+  const [position] = useState<ReadingPosition>({});
   const window = useVirtualRows({
     keys,
     viewport,
+    position,
+    follow: loading,
     estimate: height,
     pin: selected === undefined ? keys.at(-1) : `:${selected}`,
   });

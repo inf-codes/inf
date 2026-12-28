@@ -35,6 +35,8 @@ async function fixture(page: Page) {
     };
     let online = true,
       rev = 1;
+    let group = "a";
+    let holdWrite = false;
     const writes: string[] = [];
     const publish = () => {
       function host(name: string) {
@@ -43,6 +45,7 @@ async function fixture(page: Page) {
           snapshot: {
             revision: rev,
             plugins: {
+              settings: { scope: group.repeat(64), themes: {} },
               terminal: { revision: rev, count: catalog[name].length },
               chats:
                 name === "mac"
@@ -86,6 +89,13 @@ async function fixture(page: Page) {
       catalog.mac.shift();
       rev++;
       publish();
+    });
+    window.addEventListener("fixture-group", () => {
+      group = group === "a" ? "b" : "a";
+      publish();
+    });
+    window.addEventListener("fixture-hold-write", () => {
+      holdWrite = true;
     });
     window.ReactNativeWebView = {
       postMessage(raw) {
@@ -137,14 +147,23 @@ async function fixture(page: Page) {
         if (action.action === "write") {
           writes.push(`${target}:${key}:${atob(bytes)}`);
           data.writes = JSON.stringify(writes);
+          if (holdWrite) {
+            holdWrite = false;
+            window.addEventListener("fixture-release", () => reply(true), {
+              once: true,
+            });
+            return;
+          }
           return reply(true);
         }
         if (action.action === "open") {
+          data.opens = String(Number(data.opens ?? "0") + 1);
           data.created = `${target}-${projectId ?? "home"}`;
           const created = session(rows.length + 1);
           rows.push(created);
           reply(created);
         } else if (action.action === "rename" && row) {
+          data.renamed = title;
           row.title = title;
           reply(row);
         } else if (action.action === "close" && row) {
@@ -159,6 +178,121 @@ async function fixture(page: Page) {
   });
   await page.goto(appOrigin);
 }
+
+test("a new group using the same terminal IDs cannot inherit session or project actions", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 746 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await fixture(page);
+    const changeGroup = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("fixture-group")));
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const open = button("Open terminal");
+    const sessions = button("All terminals (500)");
+    const search = page.getByRole("textbox", { name: "Find a terminal" });
+    await open.tap();
+    await sessions.tap();
+    await search.fill("shell 500");
+    await search.press("Enter");
+    await page.locator(".xterm-rows").filter({ hasText: "mac-0500" }).waitFor();
+    await sessions.tap();
+    await search.fill("private query");
+    await changeGroup();
+    await open.waitFor();
+    await search.waitFor({ state: "detached" });
+    await open.tap();
+    await page.locator(".xterm-rows").filter({ hasText: "mac-0001" }).waitFor();
+    await sessions.tap();
+    expect(await search.inputValue()).toBe("");
+    await button("Rename Shell 1").tap();
+    const title = page.getByRole("textbox", { name: "Terminal name" });
+    await title.fill("Private session");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-online")),
+    );
+    expect(await title.inputValue()).toBe("Private session");
+    await changeGroup();
+    await title.waitFor({ state: "detached" });
+    await open.waitFor();
+    await button("Open in project folder").tap();
+    const menu = page.getByRole("menu");
+    await menu.waitFor();
+    await changeGroup();
+    await menu.waitFor({ state: "detached" });
+    const data = await page.evaluate(() => ({ ...document.body.dataset }));
+    expect(data.created).toBeUndefined();
+    expect(data.renamed).toBeUndefined();
+    expect(data.closed).toBeUndefined();
+    await button("Open in project folder").tap();
+    await menu.waitFor();
+    await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await menu
+      .getByRole("menuitem", { name: "mac service 600", exact: true })
+      .tap();
+    await page.locator(".xterm-rows").filter({ hasText: "mac-0501" }).waitFor();
+    expect(await page.evaluate(() => document.body.dataset.opens)).toBe("1");
+    expect(await page.evaluate(() => document.body.dataset.created)).toBe(
+      `mac-${"600".padStart(32, "0")}`,
+    );
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test("queued input survives folding but stops at a device group change", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(4500);
+    await fixture(page);
+    const signal = (name: string) =>
+      page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+    const open = page.getByRole("button", { name: "Open terminal" });
+    const screen = page.locator(".xterm-rows").filter({ hasText: "mac-0001" });
+    const terminal = page.locator(".xterm-helper-textarea");
+    const writes = (count: number) =>
+      page.waitForFunction(
+        (count) =>
+          JSON.parse(document.body.dataset.writes ?? "[]").length >= count,
+        count,
+      );
+    await open.click();
+    await screen.waitFor();
+    await signal("fixture-hold-write");
+    await terminal.pressSequentially("abc");
+    await writes(1);
+    await page.keyboard.press("Control+Backquote");
+    await open.waitFor();
+    await signal("fixture-release");
+    await writes(2);
+    await open.click();
+    await screen.waitFor();
+    await signal("fixture-hold-write");
+    await terminal.pressSequentially("xyz");
+    await writes(3);
+    await signal("fixture-group");
+    await open.waitFor();
+    await signal("fixture-release");
+    await open.click();
+    await screen.waitFor();
+    await terminal.press("k");
+    await writes(4);
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(document.body.dataset.writes ?? "[]"),
+      ),
+    ).toEqual(["mac:0001:a", "mac:0001:bc", "mac:0001:x", "mac:0001:k"]);
+  } finally {
+    await browser.close();
+  }
+}, 18000);
 
 test("global terminal survives chat changes, supports mobile controls and never misroutes input", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

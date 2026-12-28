@@ -15,6 +15,7 @@ import { Input } from "@inf.codes/ui/components/input";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
+import { inDeviceGroup } from "../devices/group";
 import { useNodeProjects } from "../projects/use-folders";
 import { Editor } from "./editor";
 import en from "./locales/en.json";
@@ -339,7 +340,7 @@ export default {
       title: { ru: ru.title, en: en.title },
       order: 7,
       icon: <Brain aria-hidden="true" />,
-      Component: MemorySettings,
+      Component: inDeviceGroup(MemorySettings),
     },
   ],
 } satisfies Plugin;

@@ -47,6 +47,8 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
         throw Error("Oversized projects reply");
     }
     let revision = 0;
+    let group = "a";
+    let holdList = false;
     let online = true;
     let loseReply = false;
     const publish = () => {
@@ -56,6 +58,10 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
         snapshot: {
           revision,
           plugins: {
+            // Only a peer publishes the scope, as with a legacy project owner.
+            ...(id === "server"
+              ? { settings: { scope: group.repeat(64), themes: {} } }
+              : {}),
             chats: [
               {
                 id: "shared",
@@ -88,6 +94,14 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
       online = !online;
       publish();
     });
+    window.addEventListener("fixture-group", () => {
+      group = group === "a" ? "b" : "a";
+      folders.laptop[0].path = group === "a" ? "/work/local" : "/other/local";
+      publish();
+    });
+    window.addEventListener("fixture-hold-list", () => {
+      holdList = true;
+    });
     window.addEventListener("fixture-rename", () => {
       folders.server[0].name = "Updated";
       publish();
@@ -108,7 +122,17 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
         if (target !== "server" && target !== "laptop")
           throw Error("Unexpected machine");
         const rows = folders[target];
-        if (action.action === "list") return reply(rows);
+        if (action.action === "list") {
+          if (!holdList) return reply(rows);
+          holdList = false;
+          const previous = structuredClone(rows);
+          window.addEventListener(
+            "fixture-release-list",
+            () => reply(previous),
+            { once: true },
+          );
+          return;
+        }
         const payload = action.payload as {
           id: string;
           path: string;
@@ -148,6 +172,128 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
   }, projects);
   await page.goto(appOrigin);
 }
+
+test("the project menu keeps the bottom visible when folder paths arrive during opening", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    page.setDefaultTimeout(4500);
+    await fixture(page, "en", 250);
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-hold-list")),
+    );
+    await page.getByRole("button", { name: /^Choose a project/ }).tap();
+    const menu = page.getByRole("menu");
+    await menu.getByRole("menuitemradio", { name: "Local" }).waitFor();
+    await menu.evaluate(async (box) => {
+      box.scrollTop = box.scrollHeight;
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)),
+      );
+      window.dispatchEvent(new Event("fixture-release-list"));
+    });
+    await menu.getByText("/work/web/dashboard-0250").waitFor();
+    await page.waitForFunction(() => {
+      const box = document.querySelector('[role="menu"]');
+      return box && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    });
+    expect(await menu.getByRole("menuitemradio").count()).toBeLessThan(80);
+  } finally {
+    await browser.close();
+  }
+}, 12000);
+
+test("reusing project and chat IDs in another group clears local paths, filters and pending actions", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 760 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await fixture(page, "en", 250);
+    const changeGroup = () =>
+      page.evaluate(() => window.dispatchEvent(new Event("fixture-group")));
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const picker = page.getByRole("button", { name: /^Choose a project/ });
+    const menu = page.getByRole("menu");
+    const dialog = page.getByRole("dialog");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-hold-list")),
+    );
+    await picker.press("Enter");
+    await menu.getByRole("menuitemradio", { name: "Local" }).waitFor();
+    await changeGroup();
+    await menu.waitFor({ state: "detached" });
+    await picker.press("Enter");
+    await page.getByText("/other/local").waitFor();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-release-list")),
+    );
+    expect(await page.getByText("/work/local").count()).toBe(0);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("textbox").first().fill("/other/private");
+    await changeGroup();
+    await dialog.waitFor({ state: "detached" });
+
+    await button("Chat filters").click();
+    const filter = page.getByRole("combobox", { name: "Filter by project" });
+    await filter.press("Enter");
+    await page.getByRole("listbox").waitFor();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    const search = page.getByRole("searchbox", { name: "Search chats" });
+    await search.fill("Private project query");
+    await changeGroup();
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLInputElement>('input[type="search"]')
+          ?.value === "",
+    );
+    await button("Chat filters").click();
+    expect(await filter.innerText()).toBe("All projects");
+    await page.keyboard.press("Escape");
+
+    await button("Settings").click();
+    await button("Projects").click();
+    await page.getByText("/other/local").waitFor();
+    await button('Rename project "Local"').click();
+    const name = dialog.getByRole("textbox", { name: "Project name" });
+    await name.fill("Private rename");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-rename")),
+    );
+    expect(await name.inputValue()).toBe("Private rename");
+    await changeGroup();
+    await page.getByText("/work/local").waitFor();
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.getByText("/other/local").count()).toBe(0);
+    await button('Delete project "Local"').click();
+    await dialog.waitFor();
+    await changeGroup();
+    await page.getByText("/other/local").waitFor();
+    await dialog.waitFor({ state: "detached" });
+    expect(
+      await page.evaluate(() => document.body.dataset.projectWrites),
+    ).toBeUndefined();
+    await button('Rename project "Local"').press("Enter");
+    await name.fill("Fresh");
+    await name.press("Enter");
+    await button('Rename project "Fresh"').waitFor();
+    expect(await page.evaluate(() => document.body.dataset.projectWrites)).toBe(
+      JSON.stringify(["laptop.rename.p"]),
+    );
+  } finally {
+    await browser.close();
+  }
+}, 20000);
 
 test("the project menu and device filter navigate beyond the mounted rows", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

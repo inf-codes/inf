@@ -25,6 +25,7 @@ async function open(page: Page, count = 0) {
     let enabled = true;
     let online = true;
     let conflict = false;
+    let group = "a";
     const writes: string[] = [];
     const versions: Record<string, Json>[] = [];
     const publish = () => {
@@ -34,6 +35,7 @@ async function open(page: Page, count = 0) {
         snapshot: {
           revision,
           plugins: {
+            settings: { scope: group.repeat(64), themes: {} },
             chats: [],
             projects: [
               { id: "p", name: id === "laptop" ? "Local" : "Remote" },
@@ -79,6 +81,10 @@ async function open(page: Page, count = 0) {
     window.addEventListener("fixture-conflict", () => {
       conflict = true;
     });
+    window.addEventListener("fixture-group", () => {
+      group = group === "a" ? "b" : "a";
+      publish();
+    });
     window.ReactNativeWebView = {
       postMessage(raw) {
         const message: PageMessage = JSON.parse(raw);
@@ -97,6 +103,8 @@ async function open(page: Page, count = 0) {
         if (!enabled) throw Error("Unexpected request after disabling memory");
         const row = versions.at(-1);
         if (action.action === "list") {
+          if (group === "b")
+            document.body.dataset.nextGroupFilter = JSON.stringify(payload);
           if (count)
             document.body.dataset.memoryFilter = JSON.stringify([
               target,
@@ -201,6 +209,49 @@ test("the memory filter and editor reach distant scopes without losing input", a
     await combo("Компьютер").tap();
     await option("server").tap();
     expect(await scope.innerText()).toBe("Все записи");
+    await scope.tap();
+    await option("Remote").tap();
+    await search.fill("private search");
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    await name.fill("private-note");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-network")),
+    );
+    expect(await name.inputValue()).toBe("private-note");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-network")),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-group")));
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.body.dataset.nextGroupFilter);
+    expect(await search.inputValue()).toBe("");
+    expect(await scope.innerText()).toBe("Все записи");
+    expect(await combo("Компьютер").innerText()).toContain("laptop");
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(document.body.dataset.nextGroupFilter ?? "null"),
+      ),
+    ).toEqual({ limit: 20, offset: 0 });
+    expect(
+      await page.evaluate(() => document.body.dataset.memoryWrites),
+    ).toBeUndefined();
+    await combo("Компьютер").tap();
+    await option("server").tap();
+    await scope.tap();
+    await option("Remote").tap();
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    await name.fill("fresh-note");
+    await dialog
+      .getByRole("textbox", { name: "Кратко для агента" })
+      .fill("Check");
+    await dialog
+      .getByRole("textbox", { name: "Подробности" })
+      .fill("Run tests");
+    await dialog.getByRole("button", { name: "Сохранить" }).tap();
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.body.dataset.memoryWrites)).toBe(
+      JSON.stringify(["add.project"]),
+    );
   } finally {
     await browser.close();
   }

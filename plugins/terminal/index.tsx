@@ -25,8 +25,16 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { toast } from "@inf.codes/ui/components/toast";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useComputers } from "../devices/display";
+import { inDeviceGroup } from "../devices/group";
 import { useNodeProjects } from "../projects/use-folders";
 import { list, metadata, type Session, session } from "./model";
 import { Screen } from "./screen";
@@ -419,7 +427,21 @@ function Panel({
 }
 
 function Terminal(context: PluginContext) {
-  const { state } = context;
+  const { state, dispatch } = context;
+  // The screen drains accepted input when folded. A retired group must
+  // never drain that queue through a bridge now serving another group.
+  const live = useRef(true);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const send = useCallback<PluginContext["dispatch"]>(
+    (node, action) =>
+      live.current ? dispatch(node, action) : Promise.reject("offline"),
+    [dispatch],
+  );
   const [target, setTarget] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<
@@ -442,6 +464,7 @@ function Terminal(context: PluginContext) {
   return (
     <Panel
       {...context}
+      dispatch={send}
       key={node}
       current={current}
       choose={setTarget}
@@ -461,5 +484,5 @@ export default {
   id: "terminal",
   optional: true,
   slot: "workbench.bottom",
-  Component: Terminal,
+  Component: inDeviceGroup(Terminal),
 } satisfies Plugin;
