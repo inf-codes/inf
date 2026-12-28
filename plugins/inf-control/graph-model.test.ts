@@ -10,6 +10,7 @@ import {
   initialComputer,
   type Message,
   overview,
+  refreshCursor,
 } from "./graph-model";
 import type { Owner } from "./model";
 
@@ -122,6 +123,9 @@ test("history validates direction, journal position and worker independently of 
     newer: false,
   };
   expect(exchange(page, chain, worker).items).toEqual(page.items);
+  expect(refreshCursor()).toBeUndefined();
+  expect(refreshCursor(page)).toEqual({ after: 0 });
+  expect(refreshCursor({ ...page, older: true })).toEqual({ after: 9 });
   for (const invalid of [
     { worker: "different" },
     { taskId: "f".repeat(32) },

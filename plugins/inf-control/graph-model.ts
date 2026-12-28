@@ -39,6 +39,14 @@ export type Message = {
   assignment: boolean;
 };
 export type Exchange = { items: Message[]; newer: boolean; older: boolean };
+// Keep the first visible entry when an initially short exchange grows past
+// one page. There may be unrelated journal entries before that first row.
+export function refreshCursor(page?: Exchange) {
+  const first = page?.items[0];
+  if (!first) return;
+  return { after: page.older ? first.seq - 1 : 0 };
+}
+
 export type GraphChat = {
   id: string;
   title: string;

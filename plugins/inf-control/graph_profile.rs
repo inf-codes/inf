@@ -165,4 +165,16 @@ fn graph_cost_of_a_sparse_connection_and_long_unrelated_history() {
     assert!(others.1 < baseline.1 + 100);
     assert!(next.1 < baseline.1 + 100);
     eprintln!("total graph/history steps {baseline:?} {siblings:?} {others:?} {next:?}");
+
+    // Ranking distinct chains costs more than skipping a long exchange.
+    // Keep the larger comparison opt-in alongside the full query plans.
+    if std::env::var_os("INF_GRAPH_PROFILE_PLAN").is_some() {
+        for root in 53..=8192 {
+            seed(&db, &grant, root, 1, 1);
+        }
+        let many = measure(&db, &grant, "8192 chains", 0, 0, None);
+        let deep = measure(&db, &grant, "deep page", 340, 1, Some(12));
+        assert_eq!(many.1, others.1);
+        assert_eq!(deep.1, next.1);
+    }
 }

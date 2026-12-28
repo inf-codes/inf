@@ -88,7 +88,8 @@ impl Runtime {
                 } if task(&task_id)
                     && worker.as_deref().is_none_or(|id| super::valid(id, 128))
                     && before.zip(after).is_none()
-                    && before.or(after).is_none_or(|n| n > 0) =>
+                    && before.is_none_or(|n| n > 0)
+                    && after.is_none_or(|n| n >= 0) =>
                 {
                     messages(db, &grant, &task_id, worker.as_deref(), before, after)
                 }
@@ -374,7 +375,8 @@ fn messages(
     if worker == Some(&owner) {
         return Ok(Err(ActionError::InvalidPayload));
     }
-    // Cursor by journal position, never by wall time or a moving offset.
+    // Zero anchors the first page even when many deliveries arrive at once.
+    // A positive cursor follows a real, previously visible position.
     let mut statement = db.prepare_cached(&history_sql(after.is_some(), worker.is_some()))?;
     let mut rows = statement.query(params![
         root,
@@ -402,6 +404,7 @@ fn messages(
     }
     Ok(Ok(json!({
         "kind":"messages", "taskId":id, "worker":worker, "items":items,
-        "older":after.is_some() || more, "newer":before.is_some() || (after.is_some() && more)
+        "older":after.map_or(more, |seq| seq > 0),
+        "newer":before.is_some() || (after.is_some() && more)
     })))
 }

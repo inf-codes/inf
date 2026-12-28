@@ -38,7 +38,8 @@ fn graph_requires_a_live_owner_installation_and_an_exact_query() {
         json!({"kind":"overview","chainPage":0,"proof":"unexpected"}),
         json!({"kind":"messages","taskId":"short"}),
         json!({"kind":"messages","taskId":"a".repeat(32),"before":2,"after":1}),
-        json!({"kind":"messages","taskId":"a".repeat(32),"after":0}),
+        json!({"kind":"messages","taskId":"a".repeat(32),"after":-1}),
+        json!({"kind":"messages","taskId":"a".repeat(32),"before":0}),
         json!({"kind":"send","message":"no"}),
     ] {
         assert_eq!(
@@ -250,6 +251,12 @@ fn graph_pages_active_chains_workers_and_long_exchanges_by_stable_ids() {
         );
     }
     let mut query = json!({"kind":"messages","taskId":id,"worker":"worker-20"});
+    let first_page = json!({"kind":"messages","taskId":id,"worker":"worker-20","after":0});
+    let beginning = read(&owner, first_page.clone());
+    assert_eq!(beginning["older"], false);
+    assert_eq!(beginning["newer"], true);
+    assert_eq!(beginning["items"][0]["seq"], 20);
+    assert_eq!(beginning["items"][0]["assignment"], true);
     let last = read(&owner, query.clone());
     assert_eq!(last["items"].as_array().unwrap().len(), 12);
     assert_eq!(last["older"], true);
@@ -267,6 +274,7 @@ fn graph_pages_active_chains_workers_and_long_exchanges_by_stable_ids() {
         })
         .unwrap();
     assert_eq!(read(&owner, query), page);
+    assert_eq!(read(&owner, first_page), beginning);
     let forward = read(
         &owner,
         json!({"kind":"messages","worker":"worker-20","taskId":id,"after":boundary-1}),

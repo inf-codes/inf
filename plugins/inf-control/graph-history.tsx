@@ -17,7 +17,13 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import { useChatNavigation } from "../workbench/context";
 import type { GraphProps, Part } from "./graph-diagram";
-import { active, deliveryLabel, type Exchange, exchange } from "./graph-model";
+import {
+  active,
+  deliveryLabel,
+  type Exchange,
+  exchange,
+  refreshCursor,
+} from "./graph-model";
 import { useGraphRead } from "./graph-session";
 import { plugin } from "./model";
 
@@ -52,19 +58,12 @@ export function GraphHistory({
     channel,
     target,
     [chain.taskId, worker, cursor],
-    (lastPage) => {
-      // Once the last page fills, anchor its first visible entry. Later
-      // deliveries can be read with Next without moving the reader's place.
-      const start = lastPage?.items[0]?.seq;
-      const anchor =
-        lastPage?.older && start && start > 1 ? { after: start - 1 } : null;
-      return {
-        kind: "messages",
-        taskId: chain.taskId,
-        worker,
-        ...(cursor ?? anchor),
-      };
-    },
+    (lastPage) => ({
+      kind: "messages",
+      taskId: chain.taskId,
+      worker,
+      ...(cursor ?? refreshCursor(lastPage)),
+    }),
     (data) => exchange(data, chain, worker),
   );
   useLayoutEffect(() => {
