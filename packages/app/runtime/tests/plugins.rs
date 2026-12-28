@@ -67,6 +67,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "automations"
                     | "browser"
                     | "chat-list"
+                    | "computer-use"
                     | "concurrency-limit"
                     | "inline-vis"
                     | "memory"
@@ -312,6 +313,19 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.list",
         "projects.search",
         "projects.file",
+        "computer-use.status",
+        "computer-use.route",
+        "computer-use.new-chat",
+        "computer-use.install",
+        "computer-use.check",
+        "computer-use.windows",
+        "computer-use.extension",
+        "computer-use.connect",
+        "computer-use.review",
+        "computer-use.decide",
+        "computer-use.pause",
+        "computer-use.resume",
+        "computer-use.disconnect",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
         "settings.theme",

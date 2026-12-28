@@ -359,6 +359,7 @@ fn control() -> (Control, watch::Receiver<bool>) {
     (
         Control {
             cancel,
+            offered: Default::default(),
             pending: Default::default(),
             steer: Default::default(),
         },

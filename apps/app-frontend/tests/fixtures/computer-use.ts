@@ -1,0 +1,312 @@
+import { join } from "node:path";
+import {
+  appOrigin,
+  channelMarker,
+  localeMarker,
+  type PageMessage,
+} from "@inf.codes/mobile-bridge";
+import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk";
+import { official } from "@inf.codes/plugins";
+import type { Page } from "playwright-core";
+import copy from "./automations.ru.json";
+
+const dist = join(import.meta.dir, "../../dist");
+export const hasDesktop = await Bun.file(join(dist, "index.html")).exists();
+export const plugin = "computer-use";
+
+export async function setup(page: Page, mobile: boolean, locale = "ru") {
+  const origin = mobile ? appOrigin : "https://tauri.localhost";
+  const html = (require("../../dist-mobile/page.js") as string)
+    .replace(channelMarker, "use")
+    .replace(localeMarker, locale);
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (mobile && url.href === appOrigin)
+      return route.fulfill({ contentType: "text/html", body: html });
+    if (!mobile && url.origin === origin)
+      return route.fulfill({
+        path: join(dist, url.pathname === "/" ? "index.html" : url.pathname),
+      });
+    return route.abort();
+  });
+  const entry = official.find((p) => p.manifest.id === plugin);
+  if (!entry) throw Error("Missing built-in");
+  await page.addInitScript(
+    ({ mobile, locale, plugin, entry, title }) => {
+      localStorage.setItem("inf.codes.language", locale);
+      let revision = 1;
+      let enabled = true;
+      let old = false;
+      let fresh = false;
+      let online = true;
+      let unknown = false;
+      let phase = "missing";
+      let error = "";
+      let session: Record<string, Json> | null = null;
+      const calls: Json[] = [];
+      const clock = Date.now();
+      const tools = ["read", "click", "type", "key", "scroll", "screenshot"];
+      let send: (view: NetworkView) => void = () => {};
+      function publish() {
+        revision++;
+        const machine = (id: string): NetworkView["nodes"][string] => ({
+          online: id !== "mac" || online,
+          snapshot: {
+            revision,
+            plugins: {
+              devices: { computer: { name: "MacBook Pro", icon: "laptop" } },
+              chats: [
+                ...(fresh
+                  ? [
+                      {
+                        id: "fresh",
+                        title: "Computer Use",
+                        updatedAt: clock + 1,
+                        messageCount: 0,
+                      },
+                    ]
+                  : []),
+                { id: "sample", title, updatedAt: clock, messageCount: 1 },
+              ],
+              providers: {
+                items: [
+                  {
+                    id: "codex",
+                    name: "Codex",
+                    kind: "codex",
+                    available: true,
+                    enabled: true,
+                    bridge: true,
+                  },
+                  {
+                    id: "acp-test",
+                    name: "ACP",
+                    kind: "acp",
+                    available: true,
+                    enabled: true,
+                    bridge: false,
+                  },
+                ],
+                turns: {},
+              },
+              [plugin]: {
+                owner: id,
+                scope: `scope-${id}`,
+                platform: "macos",
+                arch: "aarch64",
+                version: "0.87.0",
+                phase: id === "mac" ? phase : "missing",
+                installed:
+                  id === "mac" &&
+                  ["installed", "checking", "permissions", "ready"].includes(
+                    phase,
+                  ),
+                progress: 42,
+                tools,
+                error: id === "mac" ? error : null,
+                permissions:
+                  phase === "permissions" || phase === "ready"
+                    ? { accessibility: true, screen: phase === "ready" }
+                    : {},
+                session: id === "mac" ? session : null,
+              },
+              plugins: {
+                [plugin]: {
+                  manifest: { ...entry.manifest },
+                  required: false,
+                  digest: null,
+                  writer: "mac",
+                  revision: enabled ? 1 : 2,
+                  status: enabled ? "enabled" : "disabled",
+                },
+              },
+            },
+          },
+        });
+        send({
+          local: mobile ? null : "mac",
+          nodes: { mac: machine("mac"), lab: machine("lab") },
+        });
+      }
+      window.addEventListener("fixture-state", (e) => {
+        const state = (e as CustomEvent<string>).detail;
+        if (state === "offline") online = false;
+        else if (state === "online") online = true;
+        else if (state === "old") old = true;
+        else if (state === "disable") enabled = false;
+        else if (state === "unknown") unknown = true;
+        else if (state === "approval" && session) session.ticket = "one";
+        else if (state === "failed") {
+          phase = "failed";
+          error = "checksum";
+        } else {
+          phase = state;
+          error = "";
+        }
+        publish();
+      });
+      function run(target: string, action: Action): Json {
+        if (action.plugin !== plugin) {
+          if (action.action === "messages")
+            return { messages: [], hasMore: false };
+          return null;
+        }
+        const payload = action.payload as Record<string, Json>;
+        if (
+          payload.owner !== target ||
+          payload.scope !== `scope-${target}` ||
+          !enabled
+        )
+          throw Error("Invalid owner");
+        calls.push({ target, action: action.action, payload });
+        document.body.dataset.computerCalls = JSON.stringify(calls);
+        if (unknown) {
+          unknown = false;
+          throw Error("outcome_unknown");
+        }
+        switch (action.action) {
+          case "route":
+            return { catalog: old && payload.chatId === "sample" ? [] : null };
+          case "new-chat":
+            fresh = true;
+            publish();
+            return { id: "fresh" };
+          case "install":
+            phase = "downloading";
+            error = "";
+            break;
+          case "check":
+            phase = "checking";
+            break;
+          case "windows":
+            return [{ id: "window-1", label: "Calculator" }];
+          case "extension":
+            return { folder: "groups/test/mac/computer-use/extension" };
+          case "connect":
+            session = {
+              id: "access",
+              chatId: payload.chatId,
+              provider: payload.provider,
+              tools: payload.tools,
+              route: payload.route,
+              mode: payload.mode,
+              status: payload.mode === "tab" ? "pairing" : "connected",
+              expiresAt: clock + 900_000,
+            };
+            if (payload.mode === "tab") {
+              publish();
+              return { id: "access", code: "synthetic-code" };
+            }
+            break;
+          case "review":
+            return {
+              id: "access",
+              target: "Calculator",
+              ticket: session?.ticket ?? null,
+              proof: session?.ticket ? "user-reviewed" : null,
+              tool: "click",
+              detail: "7",
+            };
+          case "pause":
+            if (session) {
+              session.status = "paused";
+              session.ticket = null;
+            }
+            break;
+          case "resume":
+            if (session) session.status = "connected";
+            break;
+          case "decide":
+            if (payload.allow && payload.proof !== "user-reviewed")
+              throw Error("Missing review");
+            if (session) session.ticket = null;
+            break;
+          case "disconnect":
+            session = null;
+            break;
+        }
+        publish();
+        return true;
+      }
+      if (mobile) {
+        send = (view) => window.__infReceive?.({ type: "view", view });
+        window.ReactNativeWebView = {
+          postMessage(raw) {
+            const m: PageMessage = JSON.parse(raw);
+            if (m.type === "ready") publish();
+            if (m.type !== "dispatch") return;
+            try {
+              const Ok = run(m.target, m.action);
+              window.__infReceive?.({
+                type: "response",
+                id: m.id,
+                result: { Ok },
+              });
+            } catch (e) {
+              window.__infReceive?.({
+                type: "response",
+                id: m.id,
+                result: { Err: (e as Error).message },
+              });
+            }
+          },
+        };
+      } else
+        Object.assign(window, {
+          isTauri: true,
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            async invoke(
+              command: string,
+              args: {
+                onUpdate: { onmessage(view: NetworkView): void };
+                target: string;
+                action: Action;
+              },
+            ) {
+              if (command === "subscribe") {
+                send = (view) => args.onUpdate.onmessage(view);
+                publish();
+              }
+              if (command === "dispatch") return run(args.target, args.action);
+              return null;
+            },
+          },
+        });
+    },
+    {
+      mobile,
+      locale,
+      plugin,
+      entry,
+      title: locale === "ru" ? copy.chat : "Release check",
+    },
+  );
+  await page.goto(origin);
+  await page.evaluate(() => {
+    location.hash = "/settings/computer-use/access";
+  });
+  await page
+    .locator("main:visible h2")
+    .filter({ hasText: "Computer Use" })
+    .waitFor({ state: "attached" });
+}
+
+export function change(page: Page, detail: string) {
+  return page.evaluate(
+    (detail) =>
+      window.dispatchEvent(new CustomEvent("fixture-state", { detail })),
+    detail,
+  );
+}
+
+export function calls(page: Page) {
+  return page.evaluate(
+    () =>
+      JSON.parse(document.body.dataset.computerCalls ?? "[]") as {
+        target: string;
+        action: string;
+        payload: Record<string, Json>;
+      }[],
+  );
+}

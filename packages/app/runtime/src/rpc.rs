@@ -132,7 +132,11 @@ impl Server {
             }
             // Agent processes can access the CLI. Keep credentials and
             // authorization of recurring work in the built-in interface.
-            ("automations", _)
+            ("plugins", "install" | "enable") if payload["id"] == "computer-use" => {
+                Err(ActionError::Forbidden)
+            }
+            ("computer-use", _)
+            | ("automations", _)
             | ("secrets", "submit")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
@@ -239,10 +243,35 @@ mod tests {
     #[tokio::test]
     async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
+        for method in ["plugins.install", "plugins.enable"] {
+            for target in [None, Some("other".to_string())] {
+                let params = Params {
+                    target,
+                    payload: json!({"id":"computer-use"}),
+                };
+                assert_eq!(
+                    server.call(method, params).await,
+                    Err(ActionError::Forbidden)
+                );
+            }
+        }
         for method in [
             "devices.pair",
             "devices.cancel",
             "devices.revoke",
+            "computer-use.status",
+            "computer-use.route",
+            "computer-use.new-chat",
+            "computer-use.install",
+            "computer-use.check",
+            "computer-use.windows",
+            "computer-use.extension",
+            "computer-use.connect",
+            "computer-use.review",
+            "computer-use.decide",
+            "computer-use.pause",
+            "computer-use.resume",
+            "computer-use.disconnect",
             "automations.list",
             "automations.create",
             "automations.edit",

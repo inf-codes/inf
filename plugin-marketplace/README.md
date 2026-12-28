@@ -12,6 +12,12 @@ agent memory (`memory`) and [concurrency limits](../plugins/concurrency-limit)
 computers. Disabling [secret requests](../plugins/secrets) (`secrets`) closes
 pending forms and leaves existing files intact.
 
+[Computer Use](../plugins/computer-use) starts with no driver, targets or
+grants. A built-in settings page can install the pinned driver on the selected
+node, prepare the optional Inf extension and authorize tools for one chat.
+Disabling the plugin revokes the connection. Installation, grants and
+approvals are unavailable through the CLI and third-party plugin API.
+
 Under **Plugin development**, you can enable each tool independently.
 
 - **Slot catalog** lists places where a plugin can render its UI. Select

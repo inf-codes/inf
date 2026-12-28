@@ -75,6 +75,7 @@ impl Client {
             }
             definitions.push(definition);
         }
+        let _ = self.control.offered.set(self.tools.listed.clone());
         if !definitions.is_empty() {
             params["dynamicTools"] = Value::Array(definitions);
         }

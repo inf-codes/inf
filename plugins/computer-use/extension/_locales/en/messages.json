@@ -1,0 +1,35 @@
+{
+  "name": {
+    "message": "Inf Browser Bridge"
+  },
+  "description": {
+    "message": "Let Inf use selected controls in one tab after you approve each action."
+  },
+  "code": {
+    "message": "Single-use code from Computer Use"
+  },
+  "connect": {
+    "message": "Share this tab"
+  },
+  "stop": {
+    "message": "Disconnect"
+  },
+  "failed": {
+    "message": "Connection failed. Check the code and try again on a regular web page."
+  },
+  "confirm": {
+    "message": "Check the address. Approve each action in Inf. Navigating away ends access."
+  },
+  "connected": {
+    "message": "Sharing with Inf"
+  },
+  "connecting": {
+    "message": "Connecting…"
+  },
+  "none": {
+    "message": "Open a regular web page first."
+  },
+  "unsupported": {
+    "message": "The selected tab does not support this action."
+  }
+}

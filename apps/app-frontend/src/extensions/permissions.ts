@@ -67,6 +67,7 @@ export async function handleRequest(
     plugin === "plugins" ||
     plugin === "ask-user-question" ||
     plugin === "automations" ||
+    plugin === "computer-use" ||
     plugin === "concurrency-limit" ||
     plugin === "settings" ||
     plugin === "voice" ||
