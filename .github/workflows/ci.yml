@@ -2,15 +2,27 @@ name: CI and builds
 
 on:
   push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "!v0[0-9]+.*.*"
+      - "!v*.0[0-9]+.*"
+      - "!v*.*.0[0-9]+"
   pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Full checks plus optional test builds (main, mobile also on release/*)
+        type: choice
+        options: [checks, desktop, ios, android, mobile, services, all]
+        required: true
+        default: checks
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CI: "true"
@@ -22,6 +34,10 @@ env:
 jobs:
   web:
     name: Biome, TypeScript, Bun tests and web builds
+    if: &full >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'inf-codes/inf' && github.event_name == 'push' &&
+       !github.event.deleted && github.ref_type == 'tag')
     runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 15
     outputs:
@@ -59,6 +75,7 @@ jobs:
 
   rust:
     name: Rustfmt, Clippy and workspace tests
+    if: *full
     # Keep the shared gate off the Apple silicon queue. The desktop and
     # iOS jobs below still build and exercise the actual arm64 packages.
     runs-on: macos-26-intel
@@ -79,10 +96,33 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
+  quick:
+    name: Quick checks
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit and its parents include the exact base SHA.
+          fetch-depth: 2
+          persist-credentials: false
+      - *node
+      - *bun
+      - name: Check changed components
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CARGO_PROFILE_TEST_DEBUG: "0"
+        shell: bash
+        run: git diff --name-only -z --no-renames "$BASE" HEAD | bun .github/quick-checks.ts
+
   desktop:
     name: Desktop for ${{ matrix.os }}
     needs: [web, rust]
-    if: (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || needs.web.outputs.version != ''
+    if: >-
+      needs.web.outputs.version != '' ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+       (inputs.target == 'desktop' || inputs.target == 'all'))
     strategy:
       fail-fast: false
       matrix:
@@ -299,7 +339,11 @@ jobs:
   ios-sdk:
     name: Check the Avrea image for the iPhone Duo SDK
     needs: web
-    if: &build-mobile (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))) || needs.web.outputs.version != ''
+    if: &build-ios >-
+      needs.web.outputs.version != '' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
+       (inputs.target == 'ios' || inputs.target == 'mobile' || inputs.target == 'all'))
     runs-on: avrea-macos-27-8-vcpu
     timeout-minutes: 5
     outputs:
@@ -318,7 +362,7 @@ jobs:
   ios:
     name: iPhone and iOS Simulator
     needs: [web, rust, ios-sdk]
-    if: *build-mobile
+    if: *build-ios
     runs-on: &ios-runner ${{ needs.ios-sdk.outputs.available == 'true' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 55
     steps:
@@ -435,7 +479,11 @@ jobs:
   android:
     name: Android for arm64 and x86_64
     needs: [web, rust]
-    if: *build-mobile
+    if: >-
+      needs.web.outputs.version != '' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
+       (inputs.target == 'android' || inputs.target == 'mobile' || inputs.target == 'all'))
     runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 55
     steps:
@@ -588,7 +636,9 @@ jobs:
   services:
     name: Relay and server for Linux
     needs: [web, rust]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      (inputs.target == 'services' || inputs.target == 'all')
     runs-on: avrea-ubuntu-latest-2-vcpu
     timeout-minutes: 20
     steps:

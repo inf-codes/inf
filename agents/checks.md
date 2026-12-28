@@ -198,16 +198,39 @@ Chrome открывает обе production-сборки с тестовыми �
 - При изменении выбора модели проверьте открытие меню до ответа провайдера,
   после фоновой загрузки и при недоступном CLI. Убедитесь, что смена компьютера
   или папки не показывает список из другого проекта.
-- В GitHub Actions для push и pull request выполняются проверки Bun, Rust,
-  сборки CLI, документации и обоих вариантов общего интерфейса. Rustfmt,
-  Clippy и тесты workspace идут на стандартном `macos-26-intel`, чтобы очередь
-  Apple Silicon не задерживала Windows, Linux и Android. Сборку и подпись
-  приложений Apple проверяйте на arm64. После успешных проверок при push
-  или ручном запуске на `main` идут сборки приложений. На ветках `release/*`
-  также собираются тестовые пакеты Android и iOS без доступа к ключам релиза.
-  Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
-  14 дней для готовых пакетов. Только публикация [релиза приложений](updates.md)
-  по стабильному тегу получает `contents: write`. У relay отдельный workflow.
+
+## GitHub Actions
+
+[CI and builds](../.github/workflows/ci.yml) runs when a pull request opens,
+reopens or receives new commits. Branch pushes, including merges into `main`
+and pushes to `release/*`, do not trigger it. On `main`, the
+[relay](#%D0%BA%D0%BE%D0%BD%D1%82%D0%B5%D0%B9%D0%BD%D0%B5%D1%80-relay)
+and [sites](../deployment/sites/README.md) run their own checks before deployment.
+
+- `Quick checks` compares the PR merge commit with its base on Linux. Changes
+  limited to `agents/` or the root README skip dependency installation. For
+  individual apps, including `apps/docs`, the job checks types and runs Bun
+  tests for the affected workspaces. Changes to shared dependencies, the SDK
+  or plugin UI code run all type checks and Bun tests. Run
+  `bun test ./.github/quick-checks.test.ts` to check the selection rules.
+- Rust changes trigger rustfmt, Cargo metadata checks and tests for affected
+  crates that can run without Tauri. [Relay and sites](../.github/workflows/relay.yml)
+  covers relay and sync tests when the relay, protocol or Cargo manifests change.
+  Run the full suite for changes to native desktop code.
+- Manual runs default to `target=checks`. Both manual runs and stable
+  [release tags](updates.md) run the full suite, including Biome, TypeScript,
+  Bun tests, browser tests and builds of the CLI, both versions of the shared
+  UI and both sites. The `macos-26-intel` runner runs rustfmt, Clippy and tests
+  for the entire Cargo workspace.
+- To build test packages after the full checks on `main`, select `desktop`,
+  `ios`, `android`, `mobile` (both mobile platforms), `services` or `all`.
+  On `release/*`, only mobile builds are available, even with `all`. Other
+  branches run checks only. Manual runs never publish releases or upload to
+  TestFlight. Only the release job for a stable tag in the upstream repository
+  receives `contents: write`.
+- Check the run SHA and the list of uploaded artifacts. GitHub retains finished
+  packages for 14 days. Verify Apple builds and signatures on arm64.
+
 - Для desktop проверьте DMG, NSIS и DEB с нативным процессом провайдеров.
   В Windows проверьте целостность NSIS и извлеките адаптер через 7-Zip. В Linux
   распакуйте DEB через `dpkg-deb --extract` и отдельно распакуйте серверный архив.
@@ -284,8 +307,11 @@ nginx и проверка после обновления. Перед отпра
 На GitHub `verify` проверяет Rust, собирает образ и поднимает Compose с
 синтетическими ключами. Проверяются ответ 401 на WebSocket-запрос без токена,
 адрес порта, UID и обмен новой пары через контейнер на loopback.
-Для PR это последний этап. При push с изменениями relay
-и при ручном запуске из `main` за ним следует `deploy` на выделенном раннере.
+
+Pull requests stop after verification. Once verification passes, `deploy` runs
+on the dedicated runner for pushes that change the relay on `main` and for
+manual runs on `main` targeting `relay` or `all`. Tag pushes skip this workflow.
+
 Сверяйте SHA запуска, метку образа, состояние контейнера и ответ через WSS.
 Для обмена кадрами используйте отдельную пару без рабочих данных.
 Тесты в `apps/relay/tests/public.rs` проверяют публичное сопряжение без
