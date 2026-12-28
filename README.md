@@ -64,6 +64,14 @@ Use `bun run start` to run the desktop app directly. The first build needs an in
 connection to fetch the agent adapters and the pinned sources for the
 [standalone TinyASR filter](plugins/voice/engine/BUILD.md).
 
+Run `bun run build:providers` once to prepare the provider hosts for a manual
+build. After that, `cargo build --locked -p inf-codes-desktop` checks the
+worker against its current sources and rebuilds stale copies from the cached
+hosts offline. Debug builds prefer the workspace worker. Packaged apps use
+the worker shipped beside the executable. Run `bun run build:providers --check`
+to verify the desktop copies, chat handshakes and private text pipe without
+changing files, connecting to a provider or sending a model request.
+
 Desktop and server builds include the filter, its GPL licence and corresponding
 source archive. Desktop tasks prepare the filter automatically, including
 for local debug builds. `bun run build:tinyasr --test` verifies the sources and
@@ -171,6 +179,9 @@ The result contains `{ id, name }` rows or `{ error: "auth_required" }`.
 Codex uses its local model cache and sign-in. Claude (API) uses the Anthropic
 model list and an explicit `ANTHROPIC_API_KEY` in the node's Claude Code
 environment. A Claude Code subscription alone does not grant API access.
+The Codex text worker lists visible text models that support `none`, `minimal`
+or `low` reasoning effort for the active connection. It checks the same list
+again before sending a request. The chat model picker has a separate catalog.
 
 Require `state.text_catalog.offered(id, model) == Some(true)` when saving a new
 selection. A missing catalog after restart is distinct from a missing model.

@@ -12,6 +12,7 @@ export function probeEnvironment() {
     HOME: home,
     USERPROFILE: home,
     PATH: "",
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
     ...(process.platform === "win32"
       ? { SystemRoot: process.env.SystemRoot }
       : {}),
@@ -109,10 +110,29 @@ function selfCheck() {
   });
   if (!probe.success) throw Error("Provider host or SQLite probe failed");
   checkHandshakes(probe.stdout.toString());
+
+  // A chat handshake alone cannot prove that the private text pipe exists.
+  // Point CODEX_HOME at a regular file so no credentials can be loaded.
+  const text = Bun.spawnSync(
+    [process.execPath, ...source, "--plain-text", "codex"],
+    {
+      env: { ...probeEnvironment(), CODEX_HOME: process.execPath },
+      stdin: Buffer.from('{"provider":"codex"}'),
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 5000,
+    },
+  );
+  if (
+    !text.success ||
+    JSON.parse(text.stdout.toString())?.error !== "auth_required"
+  )
+    throw Error("Provider plain-text probe failed");
   console.log(
     JSON.stringify({
       runtime: Bun.version,
       protocolVersion: 2,
+      plainTextVersion: 1,
       providers: hostIds,
     }),
   );

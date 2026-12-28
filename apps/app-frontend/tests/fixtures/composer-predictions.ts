@@ -17,11 +17,13 @@ type Feed = {
   status?: string;
   turn?: string;
   scope?: string;
+  node?: string;
   legacy?: boolean;
   peers?: string[];
   peerOffline?: boolean;
   review?: boolean;
   modelCount?: number;
+  catalog?: { id: string; name: string }[] | "error" | null;
   result?: string;
   hold?: boolean;
   holdModels?: boolean;
@@ -203,9 +205,9 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
           },
         };
         publishTo({
-          local: mobile ? null : "studio",
+          local: mobile ? null : (feed.node ?? "studio"),
           nodes: {
-            studio: {
+            [feed.node ?? "studio"]: {
               online: feed.online ?? true,
               snapshot: { revision: ++version, plugins },
             },
@@ -227,11 +229,13 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
 
       window.addEventListener("fixture-state", (e) => {
         const next = (e as CustomEvent<Feed>).detail;
-        if (next.scope && next.scope !== feed.scope) {
-          configurations.set(feed.scope ?? "", config);
-          config = configurations.get(next.scope) ?? { ...defaults };
-        }
+        const owner = () => JSON.stringify([feed.node ?? "studio", feed.scope]);
+        const previous = owner();
         Object.assign(feed, next);
+        if (previous !== owner()) {
+          configurations.set(previous, config);
+          config = configurations.get(owner()) ?? { ...defaults };
+        }
         if (next.change !== undefined) config.change = next.change;
         if (next.revision !== undefined) config.revision = next.revision;
         if (next.enabled !== undefined) config.enabled = next.enabled;
@@ -239,7 +243,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
       });
 
       async function run(target: string, action: Action): Promise<Json> {
-        if (target !== "studio") throw Error("Unexpected node");
+        if (target !== (feed.node ?? "studio")) throw Error("Unexpected node");
         const payload = action.payload as Record<string, Json>;
         if (action.plugin === "computer-use") {
           if (action.action === "review")
@@ -274,6 +278,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
             return { ...owner };
           }
           if (action.action === "models") {
+            const catalog = feed.catalog;
             const available = feed.modelCount
               ? Array.from({ length: feed.modelCount }, (_, index) => ({
                   id: `variant-${index + 1}`,
@@ -288,6 +293,8 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
                 ? [{ id: "other", name: "Other group" }]
                 : [{ id: "small", name: "Small" }];
             if (feed.holdModels) await waitForRelease();
+            if (catalog === "error") throw Error("unavailable");
+            if (catalog) return catalog;
             return payload.provider === "codex"
               ? available
               : { error: "auth_required" };

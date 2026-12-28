@@ -1,5 +1,5 @@
 import { copyFile, mkdir, rename } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { packageManager } from "../../../package.json";
 import { injectInlineImages, injectText } from "./prepare";
 import { hostIds, probeEnvironment } from "./worker";
@@ -24,6 +24,8 @@ const generated = {
   pi: "a04b1d2ba5eb40e13321b4d4394a19ce1728b285340943ebac8002d65f39442d",
 };
 const dist = join(import.meta.dir, "dist");
+const root = resolve(import.meta.dir, "../../..");
+type Mode = "build" | "desktop" | "check";
 
 function verified(bytes: ArrayBuffer | string, digest: string) {
   return new Bun.CryptoHasher("sha256").update(bytes).digest("hex") === digest;
@@ -40,14 +42,18 @@ export function prepareHost(id: (typeof hostIds)[number], bytes: ArrayBuffer) {
   return bundle;
 }
 
-async function ensureHosts() {
-  await mkdir(dist, { recursive: true });
+async function ensureHosts(mode: Mode) {
+  if (mode === "build") await mkdir(dist, { recursive: true });
   let archive: Map<string, Blob> | undefined;
   for (const id of hostIds) {
     const path = join(dist, `${id}-host.js`);
     const raw = Bun.file(path);
     const cached = await raw.exists();
     if (!cached && !archive) {
+      if (mode !== "build")
+        throw Error(
+          `Missing cached ${id} host. Run bun run build:providers first.`,
+        );
       const response = await fetch(
         `https://registry.npmjs.org/bb-app/-/bb-app-${release}.tgz`,
         { signal: AbortSignal.timeout(90_000) },
@@ -74,7 +80,15 @@ async function ensureHosts() {
     if (!bytes) throw Error(`Missing provider module: ${id}`);
     const bundle = prepareHost(id, bytes);
     if (!cached) await Bun.write(path, bytes);
-    await Bun.write(join(dist, `${id}-inline-host.js`), bundle);
+    const output = join(dist, `${id}-inline-host.js`);
+    if (
+      (await Bun.file(output)
+        .text()
+        .catch(() => undefined)) !== bundle
+    ) {
+      if (mode === "check") throw Error(`Outdated provider adapter: ${id}`);
+      await Bun.write(output, bundle);
+    }
   }
 }
 
@@ -96,6 +110,7 @@ export function verifyProbe(success: boolean, output: string, version: string) {
   if (
     result?.runtime !== version ||
     result.protocolVersion !== 2 ||
+    result.plainTextVersion !== 1 ||
     !Array.isArray(result.providers) ||
     result.providers.length !== hostIds.length ||
     !hostIds.every((id) => result.providers.includes(id))
@@ -103,18 +118,101 @@ export function verifyProbe(success: boolean, output: string, version: string) {
     throw Error("Incompatible provider worker");
 }
 
-async function buildWorker() {
+// Track shared plugin code and dynamic imports. The pinned host digests are
+// in this script. Generated adapters are verified separately, never inputs
+// to the source fingerprint.
+export function workerSources(imports: string[]) {
+  return [
+    import.meta.path,
+    join(import.meta.dir, "prepare.ts"),
+    ...imports.map((input) => resolve(root, input)),
+  ]
+    .filter((input) => !input.startsWith(dist + sep))
+    .sort();
+}
+
+async function workerSource(triple: string, mode: Mode) {
+  const build = await Bun.build({
+    root,
+    entrypoints: [join(import.meta.dir, "worker.ts")],
+    target: "bun",
+    metafile: true,
+  });
+  if (!build.metafile) throw Error("Missing provider worker dependencies");
+  const hash = new Bun.CryptoHasher("sha256")
+    .update(triple)
+    .update(packageManager);
+  for (const input of workerSources(Object.keys(build.metafile.inputs))) {
+    if (mode === "desktop") console.log(`cargo:rerun-if-changed=${input}`);
+    hash.update(relative(root, input)).update(await digest(input));
+  }
+  return hash.digest("hex");
+}
+
+async function digest(path: string) {
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of Bun.file(path).stream()) hash.update(chunk);
+  return hash.digest("hex");
+}
+
+export async function currentWorker(
+  stamp: Blob,
+  source: string,
+  binaries: [string, string],
+) {
+  try {
+    const saved = JSON.parse(await stamp.text());
+    if (saved.source !== source) return false;
+    for (const binary of binaries)
+      if ((await digest(binary)) !== saved.binary) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function probeWorker(binary: string, version: string) {
+  const probe = Bun.spawnSync([binary, "--self-check"], {
+    cwd: dist,
+    env: probeEnvironment(),
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "inherit",
+    timeout: 25_000,
+  });
+  verifyProbe(probe.success, probe.stdout.toString(), version);
+}
+
+async function buildWorker(mode: Mode) {
   const version = pinnedRuntime(packageManager);
   const rust = Bun.spawnSync(["rustc", "-vV"]);
   const triple = rust.stdout.toString().match(/^host: ([\w.-]+)/m)?.[1];
   if (!rust.success || !triple) throw Error("Unable to determine Rust host");
-  await ensureHosts();
+  await ensureHosts(mode);
   const suffix = process.platform === "win32" ? ".exe" : "";
   const bin = `inf-codes-provider${suffix}`;
+  const worker = join(dist, bin);
+  const external = join(dist, `inf-codes-provider-${triple}${suffix}`);
+  const stamp = join(dist, "worker.json");
+  const source = await workerSource(triple, mode);
+  if (
+    mode !== "build" &&
+    (await currentWorker(Bun.file(stamp), source, [worker, external]))
+  ) {
+    if (mode === "check") probeWorker(worker, version);
+    console.log(
+      `Provider worker current (Bun ${version}, bridge v2, plain text v1)`,
+    );
+    return;
+  }
+  if (mode === "check")
+    throw Error("Outdated provider worker. Run bun run build:providers.");
+
   const staged = join(dist, `.inf-codes-provider-${process.pid}.next${suffix}`);
   const build = Bun.spawn(
     [
       process.execPath,
+      "--no-env-file",
       "build",
       "worker.ts",
       "--compile",
@@ -138,7 +236,12 @@ async function buildWorker() {
   // Embedding a bundle can invalidate the launcher's linker signature on macOS.
   // Ad hoc signing uses no developer identity or keychain. Tauri can still
   // replace it when signing the final application.
-  if (process.platform === "darwin") {
+  if (
+    process.platform === "darwin" &&
+    (mode === "build" ||
+      !Bun.spawnSync(["/usr/bin/codesign", "--verify", "--strict", staged])
+        .success)
+  ) {
     const signing = Bun.spawnSync([
       "/usr/bin/codesign",
       "--force",
@@ -158,31 +261,40 @@ async function buildWorker() {
 
   // Do not truncate a working executable, even when a provider import is
   // missing or the compiler exits successfully with an unusable runtime.
-  const probe = Bun.spawnSync([staged, "--self-check"], {
-    cwd: dist,
-    env: probeEnvironment(),
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "inherit",
-    timeout: 20_000,
-  });
-  verifyProbe(probe.success, probe.stdout.toString(), version);
+  probeWorker(staged, version);
+  const binary = await digest(staged);
 
   // Tauri identifies external binaries by Rust's host triple. The standalone
   // server instead starts the binary next to its own executable.
-  const target = join(import.meta.dir, "../../../target/release");
-  await mkdir(target, { recursive: true });
-  const copies = [
-    join(dist, `inf-codes-provider-${triple}${suffix}`),
-    join(target, bin),
-  ].map((destination) => ({
+  const destinations = [external];
+  if (mode === "build") {
+    const target = join(import.meta.dir, "../../../target/release");
+    await mkdir(target, { recursive: true });
+    destinations.push(join(target, bin));
+  }
+  const copies = destinations.map((destination) => ({
     destination,
     next: `${destination}.${process.pid}.next`,
   }));
   for (const { next } of copies) await copyFile(staged, next);
   for (const { next, destination } of copies) await rename(next, destination);
-  await rename(staged, join(dist, bin));
-  console.log(`Provider worker verified (Bun ${version}, bridge v2, SQLite)`);
+  await rename(staged, worker);
+  const next = `${stamp}.${process.pid}.next`;
+  await Bun.write(next, JSON.stringify({ source, binary }));
+  await rename(next, stamp);
+  console.log(
+    `Provider worker verified (Bun ${version}, bridge v2, SQLite, plain text v1)`,
+  );
 }
 
-if (import.meta.main) await buildWorker();
+if (import.meta.main) {
+  // Bun emits paths relative to the current directory in both the bundle and
+  // metafile. Cargo and the package script start in different directories.
+  process.chdir(root);
+  const flag = process.argv[2];
+  if (flag && flag !== "--desktop" && flag !== "--check")
+    throw Error("Expected --desktop or --check");
+  await buildWorker(
+    flag === "--desktop" ? "desktop" : flag === "--check" ? "check" : "build",
+  );
+}

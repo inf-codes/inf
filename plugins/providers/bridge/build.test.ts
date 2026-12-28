@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { pinnedRuntime, runtimeFlags, verifyProbe } from "./build";
+import { join } from "node:path";
+import {
+  currentWorker,
+  pinnedRuntime,
+  runtimeFlags,
+  verifyProbe,
+  workerSources,
+} from "./build";
 import { acpStdio, checkHandshakes, hostIds, probeEnvironment } from "./worker";
 
 test("only the embedded ACP module can enter its stdio MCP mode", () => {
@@ -60,14 +67,17 @@ test("the bridge probe requires an independent v2 and grammar 3 handshake from e
   expect(() => checkHandshakes("not a JSON-RPC response")).toThrow();
 });
 
-test("a successful compile alone cannot pass the publishing gate", () => {
-  const report = { runtime: "1.5.0", protocolVersion: 2, providers: hostIds };
+test("a bridge with working chat but no plain-text mode cannot pass the publishing gate", () => {
+  const chatOnly = { runtime: "1.5.0", protocolVersion: 2, providers: hostIds };
+  expect(() => verifyProbe(true, JSON.stringify(chatOnly), "1.5.0")).toThrow();
+  const report = { ...chatOnly, plainTextVersion: 1 };
   const line = JSON.stringify(report);
   expect(() => verifyProbe(true, line, "1.5.0")).not.toThrow();
   expect(() => verifyProbe(false, line, "1.5.0")).toThrow();
   expect(() => verifyProbe(true, line, "1.3.14")).toThrow();
   for (const invalid of [
     { protocolVersion: 1 },
+    { plainTextVersion: 2 },
     { providers: hostIds.slice(1) },
     { providers: [...hostIds.slice(1), "pi"] },
   ]) {
@@ -77,11 +87,52 @@ test("a successful compile alone cannot pass the publishing gate", () => {
   expect(() => verifyProbe(true, "", "1.5.0")).toThrow();
 });
 
+test("the source fingerprint covers shared imports and excludes generated files", () => {
+  const inputs = [
+    "plugins/providers/bridge/text.ts",
+    "plugins/agent-cli.ts",
+    "plugins/providers/bridge/dist/codex-inline-host.js",
+    "plugins/providers/bridge/worker.ts",
+    "plugins/providers/bridge/dist/worker.json",
+  ];
+  const sources = workerSources(inputs);
+  expect(sources).toEqual(
+    ["text.ts", "../../agent-cli.ts", "worker.ts", "prepare.ts", "build.ts"]
+      .map((item) => join(import.meta.dir, item))
+      .sort(),
+  );
+  expect(workerSources(inputs.reverse())).toEqual(sources);
+});
+
+test("the desktop requires matching sources and both verified worker copies", async () => {
+  const file = import.meta.path;
+  const stale = import.meta.resolveSync("./worker");
+  const binary = new Bun.CryptoHasher("sha256")
+    .update(await Bun.file(file).arrayBuffer())
+    .digest("hex");
+  const stamp = new Blob([JSON.stringify({ source: "current", binary })]);
+  expect(await currentWorker(stamp, "current", [file, file])).toBe(true);
+  expect(await currentWorker(stamp, "changed", [file, file])).toBe(false);
+  expect(await currentWorker(stamp, "current", [stale, file])).toBe(false);
+  expect(await currentWorker(stamp, "current", [file, stale])).toBe(false);
+  expect(await currentWorker(stamp, "current", [file, `${file}.missing`])).toBe(
+    false,
+  );
+  expect(await currentWorker(new Blob(), "current", [file, file])).toBe(false);
+});
+
 test("the probe has no CLI path or inherited account environment", () => {
   const env = probeEnvironment();
   expect(env.PATH).toBe("");
   expect(env.HOME).toEndWith(".provider-self-check");
   expect(env.USERPROFILE).toBe(env.HOME);
-  const allowed = new Set(["HOME", "USERPROFILE", "PATH", "SystemRoot"]);
+  expect(env.BUN_RUNTIME_TRANSPILER_CACHE_PATH).toBe("0");
+  const allowed = new Set([
+    "HOME",
+    "USERPROFILE",
+    "PATH",
+    "SystemRoot",
+    "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
+  ]);
   expect(Object.keys(env).every((key) => allowed.has(key))).toBe(true);
 });
