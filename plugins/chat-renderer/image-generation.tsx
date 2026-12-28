@@ -1,6 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { ImageGeneration } from "@inf.codes/ui/agents/image-generation";
-import { CircleStop, ImageOff, WifiOff } from "lucide-react";
+import { CircleStop, ImageOff, WifiOff } from "@inf.codes/ui/components/icons";
 import { useSyncExternalStore } from "react";
 import { useVisibleDownload } from "./attachments";
 import { ImagePreview } from "./image-preview";

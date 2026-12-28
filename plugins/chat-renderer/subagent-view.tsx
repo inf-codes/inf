@@ -8,7 +8,7 @@ import {
 } from "@inf.codes/plugin-sdk/chat";
 import { MessageScroller } from "@inf.codes/ui/agents/message";
 import { Button } from "@inf.codes/ui/components/button";
-import { ChevronDown, Play } from "lucide-react";
+import { ChevronDown, Play } from "@inf.codes/ui/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatRow } from "../chats/model";
 import { type Selection, useWorkbench } from "../workbench/context";

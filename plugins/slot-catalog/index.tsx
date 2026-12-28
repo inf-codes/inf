@@ -8,8 +8,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import { Check, Copy, MapPinned, Search } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
-import { Check, Copy, MapPinned, Search } from "lucide-react";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import { useEffect, useRef, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import en from "./locales/en.json";
@@ -142,7 +143,10 @@ function Directory() {
               <p className="text-[13px] text-muted-foreground">{description}</p>
               {count > 0 && (
                 <p className="text-xs [overflow-wrap:anywhere]">
-                  <span className="mr-1.5 inline-block size-1.5 rounded-full bg-emerald-500 align-middle" />
+                  <StatusDot
+                    active
+                    className="mr-1.5 align-middle text-emerald-500"
+                  />
                   {t("mounted")}
                   {count > 1 && ` ×${count}`}
                   {contributors.size > 0 && (

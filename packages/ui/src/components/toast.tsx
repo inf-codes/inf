@@ -1,5 +1,5 @@
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, X } from "lucide-react";
+import { CircleAlert, X } from "./icons";
 
 export const toast = Toast.createToastManager();
 

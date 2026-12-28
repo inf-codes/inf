@@ -1,7 +1,11 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { CalendarClock, Check, PencilLine } from "lucide-react";
+import {
+  CalendarClock,
+  Check,
+  PencilLine,
+} from "@inf.codes/ui/components/icons";
 import { useContext, useEffect, useState } from "react";
 import { ReplyIdentity, useReplyBlock } from "../chat-renderer/response";
 import { SavedReply, useChatComposer } from "../chats/model";
@@ -59,11 +63,7 @@ function Card({
   return (
     <div className="ui-card my-2 grid w-full max-w-lg min-w-0 gap-3 p-3.5 text-sm [overflow-wrap:anywhere] sm:p-4">
       <div className="flex items-start gap-2.5">
-        <CalendarClock
-          className="mt-0.5 size-5 shrink-0"
-          strokeWidth={1.6}
-          aria-hidden="true"
-        />
+        <CalendarClock className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
         <div className="grid min-w-0 gap-1">
           <strong className="font-semibold" dir="auto">
             {confirmed ? t("title") : plan.title}

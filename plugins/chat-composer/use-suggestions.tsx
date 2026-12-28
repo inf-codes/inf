@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { PromptSuggestions } from "@inf.codes/ui/agents/prompt-input";
-import { FileText, Sparkles } from "lucide-react";
+import { FileText, Sparkles } from "@inf.codes/ui/components/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fileScopeMismatch } from "../chats/attachments";
 import type { ChatSurface, Draft } from "../chats/model";

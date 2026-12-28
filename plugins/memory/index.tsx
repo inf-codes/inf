@@ -1,17 +1,18 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { SelectField } from "@inf.codes/ui/components/select";
 import {
+  ArrowLeft,
+  ArrowRight,
   Brain,
-  ChevronLeft,
   ChevronRight,
   Pin,
   Plus,
   RotateCw,
   Search,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { useEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
@@ -239,7 +240,7 @@ function Machine({
                 disabled={!offset}
                 onClick={() => setOffset(offset - limit)}
               >
-                <ChevronLeft aria-hidden="true" />
+                <ArrowLeft aria-hidden="true" />
               </Button>
               <span className="text-xs text-muted-foreground" role="status">
                 {t("range", {
@@ -255,7 +256,7 @@ function Machine({
                 disabled={offset + limit >= page.total}
                 onClick={() => setOffset(offset + limit)}
               >
-                <ChevronRight aria-hidden="true" />
+                <ArrowRight aria-hidden="true" />
               </Button>
             </div>
           )}
