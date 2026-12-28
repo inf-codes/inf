@@ -22,14 +22,13 @@ fn excerpt(input: &str) -> Option<String> {
     static ATTACHMENT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"\[(?:Image|File) #[0-9]+\]|\x{fffc}").expect("attachment marker")
     });
-    let text = ATTACHMENT.replace_all(input, " ");
-    let text: String = text
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(400)
-        .collect();
+    // Mask markers in place. Normalizing or removing them before clipping
+    // must never pull text from beyond the first 400 characters.
+    let masked = ATTACHMENT.replace_all(input, |matched: &regex::Captures| {
+        " ".repeat(matched[0].chars().count())
+    });
+    let prefix = masked.chars().take(400).collect::<String>();
+    let text = prefix.split_whitespace().collect::<Vec<_>>().join(" ");
     (!text.is_empty()).then_some(text)
 }
 
@@ -97,7 +96,19 @@ impl State {
             let view = host.subscribe();
             let snapshot = view.borrow();
             let data = snapshot.plugins.get(ID)?;
-            if data["enabled"] != true {
+            if data["enabled"] != true
+                || !snapshot
+                    .plugins
+                    .get("chats")?
+                    .as_array()?
+                    .iter()
+                    .any(|chat| {
+                        chat["id"] == request.id
+                            && chat["messageCount"] == 0
+                            && chat["manuallyNamed"] != true
+                            && chat["archived"] != true
+                    })
+            {
                 return None;
             }
             (
@@ -248,6 +259,12 @@ mod tests {
         );
         assert!(excerpt("[File #2]\u{fffc}").is_none());
         assert_eq!(excerpt(&"ф".repeat(900)).unwrap(), "ф".repeat(400));
+        assert_eq!(
+            excerpt(&format!("Topic{}[Image #1]private", " ".repeat(391))).unwrap(),
+            "Topic"
+        );
+        assert!(excerpt(&format!("{}private", " ".repeat(400))).is_none());
+        assert!(excerpt(&format!("{}\nfile.txt\n```\nbody\n```", "a".repeat(500))).is_none());
         assert!(excerpt("Topic\nfile.txt\n```\nsecret\n```").is_none());
         assert_eq!(
             clean_title("  \"Планы  на май\" ".into()).unwrap(),

@@ -178,7 +178,7 @@ async fn only_the_first_committed_prompt_reaches_the_chosen_text_worker() {
     request.payload["attachments"] = json!([file]);
     let receipt = host.dispatch(request.clone()).unwrap();
     let socket = intercept(&listener, json!({
-        "provider":"codex", "model":"small", "text":format!("Organize meetings {}", "x".repeat(382))
+        "provider":"codex", "model":"small", "text":format!("Organize meetings {}", "x".repeat(368))
     })).await;
     let completed = wait(host, &id, "completed").await;
     assert_eq!(completed["provider"], "test");
