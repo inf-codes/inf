@@ -138,6 +138,7 @@ const ChatButton = memo(function ChatButton({
   statusLabel,
   queued,
   Device,
+  sharedName,
   label,
   fullName,
   showComputer,
@@ -155,6 +156,7 @@ const ChatButton = memo(function ChatButton({
   statusLabel?: string;
   queued: boolean;
   Device: typeof Folder;
+  sharedName: string;
   label: string;
   fullName: string;
   showComputer: boolean;
@@ -169,6 +171,8 @@ const ChatButton = memo(function ChatButton({
   const showLocation = item.pinned || fallback;
   const device =
     !online || (!group && showComputer) || (showLocation && showComputer);
+  // On a dedicated line, keep the shared name and truncate it before the ID.
+  const prefix = !showLocation && online && !queued && sharedName;
   const updated = time.format(item.updatedAt);
   return (
     <ChatActions
@@ -231,8 +235,17 @@ const ChatButton = memo(function ChatButton({
             {device && (
               <>
                 <Device className="size-3.5" aria-hidden="true" />
-                <span dir="auto" className="truncate" title={fullName}>
-                  {label}
+                <span className="flex min-w-0" title={fullName}>
+                  {prefix && <bdi className="truncate">{prefix}</bdi>}
+                  <bdi
+                    className={cn(
+                      "truncate",
+                      prefix && "max-w-[65%] shrink-0 whitespace-pre",
+                    )}
+                  >
+                    {prefix && " · "}
+                    {label}
+                  </bdi>
                 </span>
               </>
             )}
@@ -486,6 +499,9 @@ function ChatGroups({
                     statusLabel={statusLabel}
                     queued={turn?.status === "queued"}
                     Device={online ? machine.Icon : WifiOff}
+                    sharedName={
+                      machine.label !== machine.name ? machine.name : ""
+                    }
                     label={shortComputer(machine)}
                     fullName={machine.fullName}
                     showComputer={showComputer}
