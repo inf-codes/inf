@@ -48,6 +48,28 @@
       }
     },
     {
+      "id": "storage",
+      "source": "builtin:storage",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": null,
+      "methods": ["usage"],
+      "calls": [],
+      "title": "Хранилище",
+      "description": "Узнайте, сколько места на каждом компьютере занимают чаты, вложения и созданные файлы.",
+      "category": "Система",
+      "tags": ["место", "диск", "вложения", "файлы"],
+      "locales": {
+        "en": {
+          "title": "Storage",
+          "description": "See how much space chats, attachments and generated files use on each computer.",
+          "category": "System",
+          "tags": ["usage", "disk", "attachments", "files"]
+        }
+      }
+    },
+    {
       "id": "memory",
       "source": "builtin:memory",
       "version": "1.0.0",

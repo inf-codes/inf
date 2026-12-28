@@ -10,6 +10,8 @@ use tokio::sync::watch;
 mod links;
 #[path = "../../../../plugins/plugins/desktop.rs"]
 mod local_plugins;
+#[path = "../../../../plugins/storage/desktop.rs"]
+mod storage;
 #[path = "../../../../plugins/settings/desktop.rs"]
 mod updates;
 pub use local_plugins::LocalInstaller;
@@ -109,6 +111,7 @@ pub fn builder() -> Builder<Wry> {
             dispatch,
             links::open_web_link,
             links::save_chat_image,
+            storage::open_storage_folder,
             local_plugins::pick_local_plugin,
             local_plugins::finish_local_plugin,
             updates::desktop_update_info,

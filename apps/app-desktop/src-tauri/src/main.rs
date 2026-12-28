@@ -41,6 +41,7 @@ fn main() {
             })?;
             plugins::window::observe(&server.host, &window)?;
             app.manage(LocalInstaller::new(&server));
+            app.manage(server.storage.clone());
             app.state::<Bridge>().attach(server.network.clone());
             let services = server.services()?;
             tauri::async_runtime::spawn(async move {

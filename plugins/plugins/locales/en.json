@@ -109,6 +109,17 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "storage": {
+      "overview": "Check the space used by this device group on each computer.",
+      "features": [
+        "See chat history, attachments, generated images, reports and browser data separately.",
+        "Open the local data folder on your desktop."
+      ],
+      "steps": [
+        "Open Settings → Storage and select a computer.",
+        "Select Refresh to measure again."
+      ]
+    },
     "push-notifications": {
       "overview": "When an agent needs your input or finishes work, tap the notification to open the chat.",
       "features": [

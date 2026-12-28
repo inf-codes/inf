@@ -1,0 +1,240 @@
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import {
+  appOrigin,
+  channelMarker,
+  localeMarker,
+  type PageMessage,
+} from "@inf.codes/mobile-bridge";
+import { chromium } from "playwright-core";
+
+const size = (bytes: number, count: number) => ({
+  bytes,
+  count,
+  partial: false,
+});
+const report = {
+  database: size(1_142_845_440, 3),
+  tables: {
+    history: size(108_871_680, 14862),
+    attachments: size(681_431_040, 284),
+    images: size(276_471_808, 92),
+  },
+  artifacts: size(345_824_125, 137),
+  browser: size(231_841_701, 1824),
+  allocated: 1_733_017_600,
+};
+
+for (const phone of [true, false]) {
+  const desktop = join(import.meta.dir, "../dist");
+  test.skipIf(!phone && !existsSync(join(desktop, "index.html")))(
+    `storage on ${phone ? "mobile" : "desktop"} refreshes only the selected machine and never opens a remote folder`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      try {
+        const page = await browser.newPage({
+          viewport: phone
+            ? { width: 390, height: 844 }
+            : { width: 1240, height: 920 },
+          hasTouch: phone,
+          isMobile: phone,
+          locale: "ru",
+          reducedMotion: "reduce",
+        });
+        page.setDefaultTimeout(5000);
+        const errors: string[] = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        const origin = phone ? appOrigin : "https://tauri.localhost/";
+        const html = phone
+          ? (require("../dist-mobile/page.js") as string)
+              .replace(channelMarker, "storage")
+              .replace(localeMarker, "ru")
+          : "";
+        await page.route("**/*", (route) => {
+          const url = new URL(route.request().url());
+          if (url.origin !== new URL(origin).origin) return route.abort();
+          if (phone)
+            return route.fulfill({ contentType: "text/html", body: html });
+          return route.fulfill({
+            path: join(
+              desktop,
+              url.pathname === "/" ? "index.html" : url.pathname,
+            ),
+          });
+        });
+        await page.addInitScript(
+          ({ phone, report }) => {
+            let revision = 0;
+            let online = true;
+            const machine = (name: string, icon: string, online: boolean) => ({
+              online,
+              snapshot: {
+                revision,
+                plugins: {
+                  devices: { computer: { name, icon } },
+                  chats: [],
+                  plugins: { storage: { digest: null, status: "enabled" } },
+                },
+              },
+            });
+            const view = () => ({
+              local: phone ? null : "laptop",
+              nodes: {
+                laptop: machine("MacBook Pro", "laptop", true),
+                server: machine("Домашний сервер", "server", online),
+                legacy: { online: true, snapshot: { revision, plugins: {} } },
+              },
+            });
+            let publish: () => void;
+            window.addEventListener("fixture", () => {
+              revision++;
+              publish();
+            });
+            window.addEventListener("connection", () => {
+              online = !online;
+              publish();
+            });
+            let calls = 0;
+            const usage = (target: string) => {
+              const data = document.body.dataset;
+              data.calls = String(++calls);
+              data.target = target;
+              if (calls === 2) return null;
+              return target === "laptop"
+                ? report
+                : {
+                    ...report,
+                    artifacts: { count: 0, bytes: 0, partial: true },
+                  };
+            };
+            if (phone) {
+              window.ReactNativeWebView = {
+                postMessage(raw) {
+                  const message: PageMessage = JSON.parse(raw);
+                  if (message.type === "ready") {
+                    publish = () =>
+                      window.__infReceive?.({ type: "view", view: view() });
+                    publish();
+                  }
+                  if (message.type === "dispatch") {
+                    const { action, id, target } = message;
+                    const Ok =
+                      action.plugin === "storage" ? usage(target) : null;
+                    window.__infReceive?.({
+                      type: "response",
+                      id,
+                      result: { Ok },
+                    });
+                  }
+                },
+              };
+              return;
+            }
+            Object.assign(window, {
+              isTauri: true,
+              __TAURI_INTERNALS__: {
+                transformCallback: () => 1,
+                async invoke(
+                  command: string,
+                  args: {
+                    onUpdate: { onmessage(state: unknown): void };
+                    target: string;
+                    action: { plugin: string; action: string };
+                  },
+                ) {
+                  if (command === "subscribe") {
+                    publish = () => args.onUpdate.onmessage(view());
+                    publish();
+                  }
+                  if (command === "open_storage_folder") {
+                    document.body.dataset.folder = JSON.stringify(args);
+                  }
+                  if (
+                    command === "dispatch" &&
+                    args.action.plugin === "storage" &&
+                    args.action.action === "usage"
+                  ) {
+                    return usage(args.target);
+                  }
+                  return null;
+                },
+              },
+            });
+          },
+          { phone, report },
+        );
+        const button = (name: string) =>
+          page.getByRole("button", { name, exact: true });
+        const attr = (name: string) =>
+          page.locator("body").getAttribute(`data-${name}`);
+        const signal = (name: string) =>
+          page.evaluate(
+            (event) => window.dispatchEvent(new Event(event)),
+            name,
+          );
+        const folder = button("Открыть папку данных");
+        await page.goto(`${origin}#/settings`);
+        if (phone) {
+          await page.getByRole("combobox", { name: "Раздел настроек" }).tap();
+          await page.getByRole("option", { name: "Хранилище" }).tap();
+        } else {
+          await button("Хранилище").click();
+        }
+        const total = page.getByText("Общий размер файлов");
+        await total.waitFor();
+        expect(await attr("target")).toBe("laptop");
+        await signal("fixture");
+        expect(await folder.count()).toBe(phone ? 0 : 1);
+        await page.getByText("Вложения", { exact: true }).click();
+        await page.getByText(/Картинки и документы/).waitFor();
+        if (process.env.STORAGE_SCREENSHOTS) {
+          await page.mouse.move(0, 0);
+          await page.screenshot({
+            path: join(
+              process.env.STORAGE_SCREENSHOTS,
+              phone ? "phone.png" : "desktop.png",
+            ),
+          });
+        }
+        if (!phone) {
+          await folder.click();
+          expect(await attr("folder")).toBe("{}");
+        }
+        expect(await attr("calls")).toBe("1");
+        await button("Обновить").click();
+        await page.getByText(/Не удалось измерить/).waitFor();
+        await button("Обновить").click();
+        await total.waitFor();
+        expect(await attr("calls")).toBe("3");
+        await page.getByRole("combobox", { name: "Компьютер" }).click();
+        await page.getByRole("option", { name: "Домашний сервер" }).click();
+        await page.getByText(/Часть файлов/).waitFor();
+        expect(await attr("target")).toBe("server");
+        expect(await folder.count()).toBe(0);
+        await page.getByText("Неизвестно").waitFor();
+        if (phone) await page.setViewportSize({ width: 320, height: 568 });
+        expect(
+          await page
+            .getByRole("main")
+            .evaluate((el) => el.scrollWidth <= el.clientWidth),
+        ).toBe(true);
+        await signal("connection");
+        await page.getByText(/Компьютер не в сети/).waitFor();
+        expect(await total.count()).toBe(0);
+        await signal("connection");
+        await total.waitFor();
+        expect(await attr("calls")).toBe("5");
+        await page.getByRole("combobox", { name: "Компьютер" }).click();
+        await page.getByRole("option", { name: "legacy" }).click();
+        await page.getByText(/Хранилище недоступно/).waitFor();
+        expect(await attr("calls")).toBe("5");
+        expect(await folder.count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await browser.close();
+      }
+    },
+    20000,
+  );
+}

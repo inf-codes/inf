@@ -74,6 +74,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "secrets"
                     | "slot-catalog"
                     | "slot-overlay"
+                    | "storage"
                     | "terminal"
             )
         );
@@ -334,6 +335,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "memory.forget",
         "memory.history",
         "memory.list",
+        "storage.usage",
         "browser.open",
         "browser.input",
         "browser.frame",

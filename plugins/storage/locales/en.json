@@ -1,0 +1,49 @@
+{
+  "title": "Storage",
+  "computer": "Computer",
+  "local": "{{node}} · This computer",
+  "disconnected": "{{node}} · Offline",
+  "noMachine": "Connect a computer to see its storage usage.",
+  "loading": "Measuring file sizes…",
+  "unsupported": "Storage is unavailable on this computer. Check that the app is up to date and the plugin is enabled.",
+  "offline": "This computer is offline. Usage will refresh when it reconnects.",
+  "failed": "Could not measure storage on this computer. Check the connection and try again.",
+  "refresh": "Refresh",
+  "total": "Total file size",
+  "allocated": "Space on disk · {{size}}",
+  "partial": "Some files could not be measured. Only the files counted so far are included.",
+  "atLeast": "At least {{size}}",
+  "unknown": "Unknown",
+  "unavailable": "The database breakdown is unavailable. Its files are listed together.",
+  "empty": "No stored files yet.",
+  "open": "Open data folder",
+  "openFailed": "Could not open the data folder.",
+  "folder": "The local data folder holds the database, browser profile and chat files for this device group.",
+  "scope": "Includes only this group on the selected computer. Project folders are excluded. Sizes inside the shared database are estimates based on the pages each table uses.",
+  "labels": {
+    "history": "Chat history",
+    "attachments": "Attachments",
+    "images": "Generated images",
+    "artifacts": "Files created in chats",
+    "browser": "Browser data",
+    "other": "Other database space",
+    "database": "Database and journals"
+  },
+  "counts": {
+    "history": "Messages · {{value}}",
+    "attachments": "Stored copies · {{value}}",
+    "images": "Images · {{value}}",
+    "artifacts": "Files · {{value}}",
+    "browser": "Files · {{value}}",
+    "database": "Files · {{value}}"
+  },
+  "details": {
+    "history": "Messages, agent responses and turn history, including archived chats.",
+    "attachments": "Images and documents saved with messages. Forks can store separate copies of the same attachment.",
+    "images": "Images saved by providers. A shared image is counted once across chat branches.",
+    "artifacts": "Reports and other files saved in dedicated chat folders outside your projects.",
+    "browser": "The built-in browser profile, including its cache and site data.",
+    "other": "Indexes, settings, plugin data, journals and unused space in the database files.",
+    "database": "The shared database stores chats, attachments, generated images, indexes and other app data."
+  }
+}
