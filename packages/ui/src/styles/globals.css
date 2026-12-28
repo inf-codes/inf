@@ -42,9 +42,13 @@
   --font-mono:
     ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
   --color-canvas: var(--canvas);
+  --color-field: var(--field);
+  --color-field-edge: var(--field-edge, transparent);
   --shadow-floating: var(--shadow-panel);
-  --color-success: var(--foreground);
-  --color-warning: var(--foreground);
+  --color-success: var(--online);
+  --color-warning: var(--warning);
+  --color-highlight: var(--highlight);
+  --color-selection: var(--selection);
   --color-border-strong: color-mix(in srgb, var(--foreground) 12%, transparent);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -90,10 +94,10 @@
   /* Shared by forms, list sections and plugin-provided settings. */
   .ui-card,
   .ui-group {
-    @apply min-w-0 rounded-2xl border bg-card text-card-foreground;
+    @apply min-w-0 rounded-xl bg-card text-card-foreground;
   }
   .ui-group {
-    @apply divide-y px-4 empty:hidden;
+    @apply px-[clamp(12px,1rem,16px)] empty:hidden;
   }
   .ui-row {
     @apply flex min-h-14 min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3;
@@ -102,7 +106,7 @@
     @apply text-base font-semibold leading-6 tracking-tight text-foreground;
   }
   .ui-title {
-    @apply text-xl font-semibold leading-tight tracking-tight text-foreground md:text-2xl;
+    @apply text-xl font-semibold leading-tight tracking-tight text-foreground md:text-[1.6875rem];
     overflow-wrap: anywhere;
     text-wrap: balance;
   }
@@ -111,7 +115,7 @@
     text-wrap: pretty;
   }
   .ui-empty {
-    @apply flex min-w-0 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground;
+    @apply flex min-w-0 flex-col items-center justify-center gap-2 rounded-xl bg-card px-4 py-8 text-center text-sm text-muted-foreground;
   }
   .ui-segments {
     @apply relative isolate inline-flex min-w-0 items-center gap-0.5 rounded-lg bg-foreground/[0.065] p-1 text-muted-foreground;
@@ -124,7 +128,7 @@
     @apply text-foreground;
   }
   .ui-indicator {
-    @apply rounded-md border border-input bg-background shadow-xs;
+    @apply rounded-md bg-background;
   }
 }
 
@@ -163,7 +167,7 @@
       scale: 0.98;
     }
     .ui-reveal {
-      animation: ui-reveal 160ms var(--ease-ui);
+      animation: ui-reveal var(--duration-reveal) var(--ease-ui);
     }
     .ui-pop {
       animation: ui-pop 140ms var(--ease-ui);
@@ -175,13 +179,12 @@
       .w-full,
       .ui-card
     ) {
-      scale: 0.96;
+      filter: brightness(0.94);
     }
   }
   @keyframes ui-reveal {
     from {
       opacity: 0.6;
-      translate: 0 4px;
     }
   }
   @keyframes ui-pop {
@@ -194,7 +197,7 @@
 
 @layer base {
   :root {
-    --text-ui: 0.8125rem;
+    --text-ui: 0.875rem;
     --text-message: 0.9375rem;
   }
   :where(button, [role="button"], [role="switch"], [role="radio"]):not(

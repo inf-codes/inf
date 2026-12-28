@@ -604,7 +604,7 @@ export function PromptInput({
                                   {command.description}
                                 </span>
                               ) : null}
-                              <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
+                              <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
                                 /{command.value}
                               </span>
                             </>

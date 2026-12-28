@@ -37,7 +37,7 @@ export const ActivityButton = memo(function ActivityButton({
             className={
               compact
                 ? "size-9 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-7"
-                : "relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground aria-pressed:hover:text-primary-foreground md:size-9 md:rounded-lg"
+                : "relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-highlight aria-pressed:hover:text-highlight md:size-10"
             }
             disabled={disabled}
             onClick={onClick}
@@ -45,7 +45,7 @@ export const ActivityButton = memo(function ActivityButton({
             {active && (
               <span
                 aria-hidden="true"
-                className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary"
+                className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-selection"
               />
             )}
             <Icon

@@ -47,13 +47,13 @@ function SelectTrigger({
       data-size={size}
       data-variant={variant}
       className={cn(
-        "inline-flex w-fit min-w-0 max-w-full items-center justify-between gap-1.5 rounded-lg border bg-background pr-2 pl-2.5 text-(length:--text-ui) whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "inline-flex w-fit min-w-0 max-w-full items-center justify-between gap-1.5 rounded-lg border pr-2 pl-2.5 text-(length:--text-ui) whitespace-nowrap transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 data-placeholder:text-muted-foreground dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         variant === "ghost"
           ? "border-transparent bg-transparent hover:bg-foreground/[0.065] hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground"
-          : "border-input hover:bg-muted",
+          : "border-field-edge bg-field hover:bg-accent",
         size === "sm"
           ? "h-7 rounded-md px-2 text-(length:--text-ui) pointer-coarse:min-h-10"
-          : "h-8 pointer-coarse:min-h-10",
+          : "h-9 pointer-coarse:min-h-[44px]",
         className,
       )}
       {...props}

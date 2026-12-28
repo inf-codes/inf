@@ -6,6 +6,11 @@
   background-color: var(--primary);
 }
 
+/* Built-ins use tone. A custom palette can still request field strokes. */
+:root[data-custom-frame] {
+  --field-edge: var(--input);
+}
+
 /* Use the opaque colors checked against custom surfaces and button labels. */
 :root[data-custom-frame] [data-slot="button"].bg-primary:hover {
   background-color: var(--primary-hover);
@@ -39,22 +44,47 @@
 }
 
 /* A checkbox needs a visible boundary even without its checkmark. */
-:root[data-custom-frame] [data-slot="checkbox"]:not([data-checked]) {
+:root [data-slot="checkbox"]:not([data-checked]) {
   border-color: var(--muted-foreground);
 }
 @media (prefers-contrast: more) {
-  :root[data-custom-frame] body {
+  :root body {
     --border: var(--muted-foreground);
     --sidebar-border: var(--border);
     --input: var(--border);
+    --field-edge: var(--input);
     --separator: var(--border);
     --ring: var(--foreground);
     --scrollbar-thumb: var(--muted-foreground);
     --sidebar-ring: var(--ring);
+    --muted-foreground: var(--foreground);
+  }
+  :is(
+    .ui-card,
+    .ui-group,
+    .ui-empty,
+    .ui-segment,
+    [data-slot="button"],
+    [data-slot="select-trigger"],
+    input,
+    textarea
+  ) {
+    outline: 1px solid currentColor;
+    outline-offset: -1px;
   }
 }
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [aria-current="page"], [aria-checked="true"]) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+:is(.ui-card, .ui-group) :is(.ui-card, .ui-group),
+[data-slot$="-content"]:is([role="dialog"], [role="alertdialog"]) {
+  --field: var(--background);
+}
 
-:root[data-custom-frame]
+:root
   :is(
     button,
     input,
@@ -66,14 +96,18 @@
     [role="tab"],
     [role^="menuitem"],
     [role="option"],
-    [role="checkbox"]
+    [role="checkbox"],
+    [role="switch"],
+    [role="radio"]
   ):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   box-shadow: none;
 }
 :root[data-custom-frame]
-  .border-input:focus-visible:not([aria-invalid="true"]) {
+  :is(.border-input, .border-field-edge):focus-visible:not(
+    [aria-invalid="true"]
+  ) {
   border-color: var(--input);
 }
 :root[data-custom-frame]
@@ -85,7 +119,7 @@
 
 /* The prompt has one rounded frame. Keep the buttons inside it separately
    focusable without drawing a second rectangle around the text area. */
-:root[data-custom-frame] [data-chat-composer] form:has([data-prompt-body]) {
+:root [data-chat-composer] form:has([data-prompt-body]) {
   &:focus-within {
     border-color: var(--input);
   }
@@ -123,9 +157,9 @@ body {
   scrollbar-width: thin;
 }
 .workbench {
-  --rail: 56px;
+  --rail: 60px;
   --list: 0px;
-  --panel-border: 1px;
+  --panel-border: 0px;
   --footer-height: 36px;
   --chat-gutter: 0.75rem;
   display: flex;
@@ -155,7 +189,7 @@ body {
   }
 }
 .workbench[data-sidebar="true"] {
-  --list: clamp(264px, 24vw, 324px);
+  --list: clamp(244px, 22vw, 316px);
 }
 .workspace-titlebar,
 .workspace-navigation,
@@ -169,6 +203,7 @@ body {
   height: 44px;
   flex: none;
   padding-right: 8px;
+  container: titlebar / inline-size;
 }
 .workspace-navigation {
   width: calc(var(--rail) + var(--list) + var(--panel-border));
@@ -179,9 +214,6 @@ body {
 [data-mac-window] .workspace-navigation {
   padding-left: 90px;
 }
-.workbench[data-sidebar="true"] .workspace-navigation {
-  border-right: 1px solid var(--separator, var(--border));
-}
 .workspace-body {
   display: flex;
   flex: 1;
@@ -191,9 +223,23 @@ body {
 .workspace-rail {
   flex: none;
   width: var(--rail);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   flex-direction: column;
   gap: 6px;
   padding: 6px 0;
+}
+@container titlebar (width < 17rem) {
+  .workspace-navigation button > span {
+    display: none;
+  }
+  .workspace-navigation button {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
 }
 .workspace-panels {
   display: flex;
@@ -202,7 +248,7 @@ body {
   min-height: 0;
   overflow: hidden;
   border: var(--panel-border) solid var(--sidebar-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-2xl);
   background: var(--surface, var(--background));
 
   /* Match the rail's bottom action and keep the collapsed terminal divider
@@ -567,7 +613,7 @@ body {
   width: var(--list);
   flex: none;
   background: var(--sidebar);
-  border-right: 1px solid var(--separator, var(--border));
+  border-right: 1px solid var(--separator, transparent);
 }
 .workspace-sidebar:has(> .sidebar-grip) {
   position: relative;
@@ -610,9 +656,9 @@ body {
     padding: 0 2px;
   }
   .workspace-titlebar {
-    height: 48px;
+    height: max(48px, 1.75rem);
     padding: 0 4px;
-    border-bottom: 1px solid var(--separator, var(--border));
+    background: var(--canvas);
   }
   /* Keep the native traffic lights centered in 44px above the divider. */
   [data-mac-window] .workspace-titlebar {
@@ -630,8 +676,12 @@ body {
     flex-direction: row;
     width: auto;
     justify-content: space-around;
-    border-top: 1px solid var(--separator, var(--border));
     gap: 2px;
+    & button[aria-pressed] {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+    }
     padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
   }
   .workbench input,

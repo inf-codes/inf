@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { contrast, presets } from "./palette";
 import {
   createThemeStore,
   getTheme,
@@ -84,41 +85,46 @@ function palette(theme: Theme) {
   expect(start).toBeGreaterThanOrEqual(0);
   const rule = css.slice(start, css.indexOf("}", start));
   expect(rule).toContain(`[data-theme-preview="${theme}"]`);
-  const tokens: Record<string, number> = {};
-  for (const [, name, red, green, blue, alpha] of rule.matchAll(
-    /--([\w-]+): #([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?;/gi,
-  )) {
-    expect(red).toBe(green);
-    expect(red).toBe(blue);
-    tokens[name] = Number.parseInt(red, 16);
-    if (alpha) tokens[`${name}-alpha`] = Number.parseInt(alpha, 16) / 255;
-  }
-  return tokens;
+  return Object.fromEntries(
+    Array.from(
+      rule.matchAll(/--([\w-]+): (#[\da-f]+);/gi),
+      ([, name, value]) => [name, value],
+    ),
+  );
 }
 
-// R = G = B, so the linearized sRGB channel is the relative luminance.
-function contrast(a: number, b: number) {
-  function linear(channel: number) {
-    const value = channel / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  }
-  return (linear(Math.max(a, b)) + 0.05) / (linear(Math.min(a, b)) + 0.05);
+function blend(over: string, under: string, opacity: number) {
+  return `#${[1, 3, 5]
+    .map((i) => {
+      const channel = (hex: string) => Number.parseInt(hex.slice(i, i + 2), 16);
+      return Math.round(
+        channel(over) * opacity + channel(under) * (1 - opacity),
+      )
+        .toString(16)
+        .padStart(2, "0");
+    })
+    .join("")}`;
 }
 
-function blend(over: number, under: number, opacity: number) {
-  return Math.round(over * opacity + under * (1 - opacity));
-}
-
-test("the three monochrome themes include black OLED surfaces and neutral status colors", () => {
+test("theme previews and custom theme starting colors match the built-in surfaces", () => {
   expect(themes).toEqual(["dark", "light", "oled"]);
   expect(css).not.toContain("gradient(");
-  expect(css).toContain("--online: var(--foreground)");
-  expect(css).toContain("--destructive: var(--foreground)");
-  const oled = palette("oled");
-  for (const surface of ["background", "frame", "sidebar"])
-    expect(oled[surface]).toBe(0);
-  expect(palette("dark").background).toBeGreaterThan(0);
-  expect(palette("light").background).toBe(255);
+  for (const theme of themes) {
+    const colors = palette(theme);
+    for (const [role, value] of Object.entries(presets[theme]))
+      expect(colors[role === "secondary" ? "muted-foreground" : role]).toBe(
+        value,
+      );
+    expect(
+      contrast(colors.primary, colors["primary-foreground"]),
+    ).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colors.highlight, colors.selection)).toBeGreaterThanOrEqual(
+      4.5,
+    );
+  }
+  for (const surface of ["background", "frame", "canvas", "sidebar"])
+    expect(palette("oled")[surface]).toBe("#000000");
+  expect(palette("dark").background).not.toBe("#000000");
 });
 
 for (const theme of themes) {
@@ -135,20 +141,21 @@ for (const theme of themes) {
       "popover",
       "muted",
       "accent",
+      "selection",
     ]) {
       const surface = colors[role];
       expect(contrast(foreground, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(muted, surface)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(colors["chart-5"], surface)).toBeGreaterThanOrEqual(3);
-      expect(
-        contrast(blend(colors.ring, surface, 0.5), surface),
-      ).toBeGreaterThanOrEqual(3);
+      expect(contrast(colors.ring, surface)).toBeGreaterThanOrEqual(3);
+      for (const role of ["online", "warning", "destructive", "highlight"])
+        expect(contrast(colors[role], surface)).toBeGreaterThanOrEqual(4.5);
     }
     expect(contrast(colors.border, colors.background)).toBeLessThan(1.3);
     expect(contrast(colors["sidebar-border"], colors.sidebar)).toBeLessThan(
       1.3,
     );
-    const opacity = colors["input-alpha"];
+    const opacity = Number.parseInt(colors.input.slice(7), 16) / 255;
     expect(opacity).toBeGreaterThanOrEqual(0.1);
     expect(opacity).toBeLessThanOrEqual(0.14);
     // Check tinted fields and the hover state of destructive actions.
@@ -156,9 +163,7 @@ for (const theme of themes) {
       theme === "light"
         ? colors.popover
         : blend(colors.input, colors.popover, opacity * 0.3);
-    expect(
-      contrast(blend(colors.ring, field, 0.5), field),
-    ).toBeGreaterThanOrEqual(3);
+    expect(contrast(colors.ring, field)).toBeGreaterThanOrEqual(3);
     expect(contrast(muted, field)).toBeGreaterThanOrEqual(4.5);
     expect(
       contrast(foreground, blend(foreground, colors.popover, 0.2)),

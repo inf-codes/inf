@@ -317,7 +317,7 @@ test("a reply card saves only on demand and the editor previews, restores and sy
     await input("Page").fill("url(x)");
     expect(await button("Save and apply").isDisabled()).toBe(true);
     await button("Reset changes").click();
-    expect(await input("Page").inputValue()).toBe("#181818");
+    expect(await input("Page").inputValue()).toBe(presets.dark.background);
     await button("Red").click();
     await page.keyboard.press("Escape");
     expect(await page.locator("html").getAttribute("data-theme")).toBe("dark");

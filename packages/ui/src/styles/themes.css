@@ -2,65 +2,86 @@
 :root[data-theme="dark"],
 [data-theme-preview="dark"] {
   color-scheme: dark;
-  --frame: #111111;
-  --canvas: #181818;
   --shadow-panel: 0 2px 6px #00000024, 0 12px 36px #00000042;
-  --sidebar: #141414;
-  --background: #181818;
-  --card: #202020;
-  --popover: #242424;
-  --muted: #282828;
-  --accent: #343434;
-  --border: #2d2d2d;
-  --sidebar-border: #262626;
+  --frame: #111113;
+  --canvas: #19191c;
+  --sidebar: #111113;
+  --background: #19191c;
+  --card: #252529;
+  --popover: #303035;
+  --muted: #303035;
+  --accent: #343439;
+  --border: #2d2d31;
+  --sidebar-border: #252529;
   --input: #ffffff1f;
-  --chart-5: #8f8f8f;
-  --muted-foreground: #adadad;
-  --foreground: #f2f2f2;
-  --ring: #f3f3f3;
+  --chart-5: #96959d;
+  --muted-foreground: #b7b6bd;
+  --foreground: #f5f4f2;
+  --ring: #ff936c;
+  --primary: #ff895e;
+  --primary-foreground: #30150b;
+  --highlight: #ff936c;
+  --selection: #3a2824;
+  --online: #81ddb3;
+  --warning: #ffc373;
+  --destructive: #ff9997;
 }
 
 :root:not(.dark, [data-theme]),
 :root[data-theme="light"],
 [data-theme-preview="light"] {
   color-scheme: light;
-  --frame: #f5f5f5;
-  --canvas: #fafafa;
   --shadow-panel: 0 2px 6px #0000000a, 0 12px 36px #00000014;
-  --sidebar: #f8f8f8;
-  --background: #ffffff;
-  --card: #ffffff;
+  --frame: #efeeeb;
+  --canvas: #fcfcfb;
+  --sidebar: #efeeeb;
+  --background: #fcfcfb;
+  --card: #f1f0ed;
   --popover: #ffffff;
-  --muted: #f1f1f1;
-  --accent: #e5e5e5;
-  --border: #e5e5e5;
-  --sidebar-border: #e6e6e6;
+  --muted: #ecebe8;
+  --accent: #e8e7e4;
+  --border: #e3e2df;
+  --sidebar-border: #dfdfdd;
   --input: #00000022;
-  --chart-5: #777777;
-  --muted-foreground: #595959;
-  --foreground: #181818;
-  --ring: #111111;
+  --chart-5: #737277;
+  --muted-foreground: #626169;
+  --foreground: #202021;
+  --ring: #972f12;
+  --primary: #bb4119;
+  --primary-foreground: #ffffff;
+  --highlight: #ac3914;
+  --selection: #fce7dc;
+  --online: #116c4a;
+  --warning: #86500d;
+  --destructive: #af3030;
 }
 
 :root[data-theme="oled"],
 [data-theme-preview="oled"] {
   color-scheme: dark;
+  --shadow-panel: 0 0 0 1px #ffffff12, 0 12px 36px #00000080;
   --frame: #000000;
   --canvas: #000000;
-  --shadow-panel: 0 0 0 1px #ffffff12, 0 12px 36px #00000080;
   --sidebar: #000000;
   --background: #000000;
-  --card: #101010;
-  --popover: #111111;
-  --muted: #1b1b1b;
-  --accent: #242424;
-  --border: #1a1a1a;
-  --sidebar-border: #1a1a1a;
+  --card: #19191b;
+  --popover: #29292d;
+  --muted: #29292d;
+  --accent: #303035;
+  --border: #1e1e21;
+  --sidebar-border: #19191b;
   --input: #ffffff1f;
-  --chart-5: #858585;
-  --muted-foreground: #b2b2b2;
-  --foreground: #f4f4f4;
-  --ring: #ededed;
+  --chart-5: #96959d;
+  --muted-foreground: #b7b6bd;
+  --foreground: #f5f4f2;
+  --ring: #ff936c;
+  --primary: #ff895e;
+  --primary-foreground: #30150b;
+  --highlight: #ff936c;
+  --selection: #3a2824;
+  --online: #81ddb3;
+  --warning: #ffc373;
+  --destructive: #ff9997;
 }
 
 /* Rebind shadcn roles on previews too, so they resolve against their own palette. */
@@ -69,15 +90,16 @@
 [data-theme-preview] {
   --radius: 0.625rem;
   --surface: var(--background);
+  --field: var(--popover);
+  --measure: 45.75rem;
+  --duration-press: 110ms;
+  --duration-reveal: 165ms;
+  --duration-move: 235ms;
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
-  --primary: var(--foreground);
-  --primary-foreground: var(--background);
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
   --accent-foreground: var(--foreground);
-  --destructive: var(--foreground);
-  --online: var(--foreground);
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
