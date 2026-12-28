@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { channelMarker, localeMarker } from "@inf.codes/mobile-bridge";
+import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
+const iconNotice = `<!--\n${phosphorLicense}\n-->`;
 const extension = fileURLToPath(
   new URL("./src/extensions/frame.tsx", import.meta.url),
 );
@@ -121,6 +123,7 @@ function mobilePage(): Plugin {
   <meta http-equiv="Content-Security-Policy" content="${csp}">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>inf.codes</title>
+  ${iconNotice}
   <style>${css.source}</style>
 </head>
 <body><div id="root"></div><script type="module">${entry.script}</script></body>
@@ -142,6 +145,10 @@ export default defineConfig(({ mode }) => ({
     mode === "mobile"
       ? mobilePage()
       : [
+          {
+            name: "inf-icon-license",
+            transformIndexHtml: (html) => `${html}\n${iconNotice}`,
+          },
           pluginFrame(extension, "inf-plugin-frame.js"),
           pluginFrame(preview, "inf-vis-frame.js"),
         ],

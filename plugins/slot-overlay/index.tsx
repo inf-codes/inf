@@ -1,6 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin } from "@inf.codes/plugin-sdk";
-import { Scan } from "lucide-react";
+import { Scan } from "@inf.codes/ui/components/icons";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { markers } from "../slot-catalog/model";

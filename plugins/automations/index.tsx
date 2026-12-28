@@ -6,7 +6,11 @@ import {
   useRoute,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { ArrowUpRight, CalendarClock, CalendarPlus } from "lucide-react";
+import {
+  ArrowUpRight,
+  CalendarClock,
+  CalendarPlus,
+} from "@inf.codes/ui/components/icons";
 import { useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";

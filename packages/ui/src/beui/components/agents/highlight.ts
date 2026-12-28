@@ -79,11 +79,20 @@ export async function prepareHighlighter(lang: Grammar, theme: CodeTheme) {
 }
 
 // Some editor colors assume a token background or fall below 4.5:1 on
-// their own scheme's paper. Use readable shades for the text-only spans.
+// the scheme's paper or the tinted lines in FileDiff.
 const colorReplacements = {
-  "github-light-high-contrast": { "#f6f8fa": "#747576", "#e6eaef": "#737578" },
-  "github-dark-high-contrast": { "#151b23": "#75787d" },
-  "light-plus": { "#d16969": "#b45a5a" },
+  "github-light-high-contrast": { "#f6f8fa": "#6a6b6c", "#e6eaef": "#6a6c6e" },
+  "github-dark-high-contrast": { "#151b23": "#85888d" },
+  "light-plus": {
+    "#008000": "#007d00",
+    "#098658": "#087b51",
+    "#e50000": "#da0000",
+    "#cd3131": "#cb3131",
+    "#267f99": "#23758d",
+    "#0070c1": "#006fbf",
+    "#d16969": "#a55353",
+    "#ee0000": "#db0000",
+  },
   "dark-plus": {
     "#000080": "#8282c1",
     "#646695": "#8385aa",
@@ -91,16 +100,17 @@ const colorReplacements = {
   },
   dracula: { "#6272a4": "#8692b9" },
   "gruvbox-light-hard": {
-    "#458588": "#3d7679",
-    "#928374": "#786b5f",
-    "#b57614": "#986311",
-    "#b16286": "#9e5777",
-    "#79740e": "#75710e",
-    "#689d6a": "#4f7751",
-    "#d79921": "#906716",
-    "#7c6f64": "#786c61",
-    "#d65d0e": "#b64f0c",
-    "#98971a": "#727114",
+    "#458588": "#3d7578",
+    "#928374": "#766a5e",
+    "#427b58": "#407755",
+    "#b57614": "#946110",
+    "#b16286": "#9c5676",
+    "#79740e": "#746f0d",
+    "#689d6a": "#4d744e",
+    "#d79921": "#8e6516",
+    "#7c6f64": "#76695f",
+    "#d65d0e": "#b24d0c",
+    "#98971a": "#707013",
   },
 };
 
@@ -118,5 +128,9 @@ export function highlight(
     // The JS engine compiles regexes on first use, including on slower phones.
     tokenizeTimeLimit: 200,
   });
-  return { tokens, style: { backgroundColor: bg, color: fg } };
+  return {
+    tokens,
+    dark: highlighter.getTheme(theme).type === "dark",
+    style: { backgroundColor: bg, color: fg },
+  };
 }

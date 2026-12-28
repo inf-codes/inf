@@ -9,6 +9,18 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
+import {
+  Check,
+  ChevronDown,
+  Folder,
+  ListSearch,
+  PencilLine,
+  Plus,
+  Search,
+  SquareTerminal,
+  Trash2,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import {
   MenuHighlights,
@@ -22,18 +34,7 @@ import {
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
 import { Selection } from "@inf.codes/ui/components/selection";
-import {
-  Check,
-  ChevronDown,
-  Folder,
-  ListFilter,
-  PencilLine,
-  Plus,
-  Search,
-  SquareTerminal,
-  Trash2,
-  X,
-} from "lucide-react";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import {
   memo,
   type RefObject,
@@ -90,7 +91,12 @@ export function Computer({
       >
         <span className="relative shrink-0">
           <active.Icon aria-hidden="true" />
-          <span className="terminal-dot" data-online={current.online} />
+          <StatusDot
+            active={current.online}
+            className={
+              current.online ? "terminal-dot text-foreground" : "terminal-dot"
+            }
+          />
         </span>
         <span className="terminal-host-name truncate" title={active.fullName}>
           {active.label}
@@ -378,7 +384,7 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
           <span className="terminal-title truncate">
             {active?.title ?? t("title")}
           </span>
-          <ListFilter aria-hidden="true" className="terminal-list-icon" />
+          <ListSearch aria-hidden="true" className="terminal-list-icon" />
           <span className="terminal-count">{items.length}</span>
           <ChevronDown aria-hidden="true" className="terminal-title size-3" />
         </PopoverTrigger>

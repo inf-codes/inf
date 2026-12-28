@@ -129,6 +129,17 @@ pub fn codex(mode: &str) {
         write(
             json!({"method":"item/agentMessage/delta","params":{"threadId":"child","turnId":"sub-turn","delta":"private details"}}),
         );
+        for (thread, patch) in [
+            ("unrelated", "+private details"),
+            (
+                "child",
+                "--- /dev/null\n+++ b/maze.ts\n@@ -0,0 +1 @@\n+const width = 24;\n",
+            ),
+        ] {
+            write(json!({"method":"turn/diff/updated","params":{
+                "threadId":thread,"turnId":"sub-turn","diff":patch,"output":"private details"
+            }}));
+        }
         item["id"] = json!("wait");
         item["tool"] = json!("wait");
         item["prompt"] = Value::Null;

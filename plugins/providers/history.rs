@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 // Details can include both an ordered timeline and projections of the same
 // events. Reserve enough space for both in a single bounded RPC response.
 const MAX_HISTORY: usize = 208 * 1024;
+const MAX_CONTENT: usize = MAX_HISTORY - 16 * 1024;
 
 // Offsets count UTF-16 code units, the index used by String.slice on both
 // clients. Order breaks ties between tool and activity projections.
@@ -31,6 +32,10 @@ pub(super) struct History {
     cursor: Position,
     #[serde(skip)]
     calls: BTreeMap<String, Position>,
+}
+
+fn event_bytes(event: &Value) -> usize {
+    serde_json::to_vec(event).expect("serializable event").len() + 1
 }
 
 impl History {
@@ -63,11 +68,40 @@ impl History {
             .any(|e| e["activity"]["kind"] == "imageGeneration")
     }
 
-    pub(super) fn record(&mut self, event: Value) {
-        let bytes = serde_json::to_vec(&event)
-            .expect("serializable event")
-            .len()
-            + 1;
+    pub(super) fn record(&mut self, mut event: Value) {
+        if self.size == 0 && !self.events.is_empty() {
+            self.size = self.events.iter().map(event_bytes).sum();
+        }
+        // A child can report the same cumulative patch many times, with other
+        // steps interleaved. Preserve its first timestamp and position. Never
+        // merge a start without source, a sibling's step or a parent edit.
+        let activity = &event["activity"];
+        if activity["kind"] == "subagent"
+            && activity["blocks"].is_array()
+            && let Some(previous) = self.events.iter_mut().rev().find(|entry| {
+                let row = &entry["activity"];
+                row["kind"] == "subagent"
+                    && row["id"] == activity["id"]
+                    && row["step"]["id"] == activity["step"]["id"]
+                    && row["step"]["kind"] == activity["step"]["kind"]
+                    && row["blocks"].is_array()
+            })
+        {
+            event["activity"]["at"] = previous["activity"]["at"].clone();
+            if *previous == event {
+                return;
+            }
+            let size = self.size - event_bytes(previous) + event_bytes(&event);
+            self.dirty = true;
+            if size > MAX_CONTENT.max(self.size) {
+                self.truncated = true;
+            } else {
+                *previous = event;
+                self.size = size;
+            }
+            return;
+        }
+        let bytes = event_bytes(&event);
         self.dirty = true;
         let image = event["activity"]["kind"] == "imageGeneration";
         // Keep one small record at the invocation's original position. Even
@@ -78,7 +112,7 @@ impl History {
                     && row["activity"]["id"] == event["activity"]["id"]
             })
         {
-            self.size -= serde_json::to_vec(previous).expect("image event").len() + 1;
+            self.size -= event_bytes(previous);
             *previous = event;
             self.size += bytes;
             return;
@@ -90,7 +124,7 @@ impl History {
         let budget = if image {
             MAX_HISTORY
         } else if large {
-            MAX_HISTORY - 16 * 1024
+            MAX_CONTENT
         } else {
             MAX_HISTORY - 8 * 1024
         };
@@ -114,7 +148,7 @@ impl History {
         {
             let bytes = encoded_len(delta);
             self.dirty = true;
-            if self.size + bytes > MAX_HISTORY - 16 * 1024 {
+            if self.size + bytes > MAX_CONTENT {
                 self.truncated = true;
             } else {
                 self.size += bytes;
@@ -268,5 +302,37 @@ impl Runtime {
         }
         let history: History = serde_json::from_str(&history).map_err(|_| ActionError::Failed)?;
         history.details(&turn, prompt_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaying_a_child_source_recounts_bytes_and_preserves_a_full_journal() {
+        let source = |at: u64, text: &str| {
+            json!({"type":"activity","activity":{
+                "kind":"subagent","id":"worker","at":at,
+                "step":{"id":1,"kind":"edit","status":"completed"},
+                "blocks":[{"kind":"diff","text":text}]
+            }})
+        };
+        let mut history = History::default();
+        history.record(source(1, "+original"));
+        history.thinking(&"x".repeat(MAX_CONTENT - history.size - 128));
+        let size = history.size;
+        let mut restored: History = serde_json::from_value(json!(history)).unwrap();
+        restored.record(source(2, "+original"));
+        assert_eq!(restored.size, size);
+        assert!(!restored.dirty && !restored.truncated);
+        restored.record(source(3, &"+more\n".repeat(1024)));
+        assert!(restored.dirty && restored.truncated);
+        assert_eq!(restored.size, size);
+        assert_eq!(restored.events[0], source(1, "+original"));
+        restored.record(source(4, "+last"));
+        assert_eq!(restored.events.len(), 2);
+        assert_eq!(restored.events[0], source(1, "+last"));
+        assert_eq!(restored.size, size - 4);
     }
 }

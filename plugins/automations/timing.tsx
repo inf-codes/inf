@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, isObject } from "@inf.codes/plugin-sdk";
+import { Clock } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import {
   NativeSelect,
@@ -7,7 +8,6 @@ import {
 } from "@inf.codes/ui/components/native-select";
 import { Segmented } from "@inf.codes/ui/components/segmented";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { Clock3 } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   dateTime,
@@ -128,7 +128,7 @@ export function NextRun({
       role="status"
       className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground"
     >
-      <Clock3 className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+      <Clock className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
       {preview?.error ? (
         <span className="text-destructive">
           {t(`error.${preview.error}`, { defaultValue: t("error.invalid") })}

@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/image-generation
 
-import { Check, CircleAlert, RotateCcw } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -10,6 +10,7 @@ import {
 } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useRef } from "react";
+import { Check, CircleAlert, RotateCcw } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_IN_OUT, EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useHoverCapable } from "../../lib/hooks/use-hover-capable";

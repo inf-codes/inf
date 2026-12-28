@@ -1,8 +1,8 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cn } from "cn";
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import type * as React from "react";
 import { memo, useLayoutEffect, useRef } from "react";
+import { Check, ChevronDown, ChevronUp } from "./icons";
 import { MenuHighlights, menuPanelClass, renderMenuPanel } from "./menu-motion";
 import { MenuRows, menuWindowThreshold, useMenuTypeahead } from "./menu-rows";
 
@@ -62,7 +62,7 @@ function SelectTrigger({
       <SelectPrimitive.Icon
         data-slot="select-icon"
         render={
-          <ChevronDownIcon
+          <ChevronDown
             aria-hidden="true"
             className="size-4 text-muted-foreground motion-safe:transition-transform in-aria-expanded:rotate-180"
           />
@@ -158,7 +158,7 @@ function SelectItem({
           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center" />
         }
       >
-        <CheckIcon aria-hidden="true" className="size-3.5" />
+        <Check aria-hidden="true" className="size-3.5" />
       </SelectPrimitive.ItemIndicator>
     </SelectPrimitive.Item>
   );
@@ -190,10 +190,7 @@ function SelectScrollUpButton({
       )}
       {...props}
     >
-      <ChevronUpIcon
-        aria-hidden="true"
-        className="size-4 text-muted-foreground"
-      />
+      <ChevronUp aria-hidden="true" className="size-4 text-muted-foreground" />
     </SelectPrimitive.ScrollUpArrow>
   );
 }
@@ -211,7 +208,7 @@ function SelectScrollDownButton({
       )}
       {...props}
     >
-      <ChevronDownIcon
+      <ChevronDown
         aria-hidden="true"
         className="size-4 text-muted-foreground"
       />

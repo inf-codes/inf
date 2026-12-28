@@ -12,7 +12,7 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
   s.source_files = '*.{h,swift}'
   s.vendored_libraries = 'libinf_codes_mobile.a'
-  s.frameworks = 'Security', 'SystemConfiguration'
+  s.frameworks = 'Security', 'SystemConfiguration', 'WebKit'
   options = { 'DEFINES_MODULE' => 'YES' }
   # The default bar layout guide is available in the iOS 27.2 SDK and above.
   sdk = Pod::Executable.execute_command('xcrun', %w[--sdk iphoneos --show-sdk-version]).strip

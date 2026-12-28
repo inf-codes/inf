@@ -6,17 +6,17 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { Input } from "@inf.codes/ui/components/input";
-import { SelectField } from "@inf.codes/ui/components/select";
 import {
   CalendarClock,
   CalendarPlus,
   ListOrdered,
   Plus,
-  Repeat2,
+  Repeat,
   Search,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { memo, useState, useSyncExternalStore } from "react";
 import type { ChatRow } from "../chats/model";
 import type { Navigation } from "../workbench/context";
@@ -50,7 +50,7 @@ const Summary = memo(function Summary({
   const last = recent[0];
   const recurring = plan.schedule.kind === "cron";
   const pipeline = plan.steps.length > 1;
-  const Icon = pipeline ? ListOrdered : recurring ? Repeat2 : CalendarClock;
+  const Icon = pipeline ? ListOrdered : recurring ? Repeat : CalendarClock;
   return (
     <li className="min-w-0">
       <Button
@@ -365,7 +365,6 @@ function TaskPage(context: Props) {
             <CalendarPlus
               aria-hidden="true"
               className="mb-1 size-7 text-muted-foreground"
-              strokeWidth={1.5}
             />
             <h2 className="ui-heading">
               {t(

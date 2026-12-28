@@ -1,53 +1,52 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch } from "@inf.codes/plugin-sdk";
-import type { Turn } from "@inf.codes/plugin-sdk/chat";
+import type { Subagent } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
+import { ChevronDown, GitFork } from "@inf.codes/ui/components/icons";
 import { cn } from "@inf.codes/ui/lib/utils";
-import { ChevronDown, GitFork } from "lucide-react";
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import { AgentMark, useAgentLabels } from "../chat-renderer/agent-status";
 import type { ChatRow } from "../chats/model";
 import type { Navigation } from "../workbench/context";
 
 const byId = new Intl.Collator("en", { numeric: true });
 
-// The mobile drawer unmounts on close. Remember only explicit folds, scoped
-// to this connection, computer and chat. A new turn starts expanded.
-const folded = new WeakMap<Dispatch, Map<string, string>>();
-
-export function SubagentRows({
+function Branches({
   row,
-  turn,
-  selected,
+  turnId,
+  agents,
+  selectedId,
   select,
-  dispatch,
+  folds,
 }: {
   row: ChatRow;
-  turn: Turn;
-  dispatch?: Dispatch;
-} & Pick<Navigation, "selected" | "select">) {
+  turnId: string;
+  agents: Subagent[];
+  selectedId?: string;
+  select: Navigation["select"];
+  folds: Map<string, string>;
+}) {
   const { t } = useTranslation("chat-renderer");
   const { t: list } = useTranslation("chat-list");
   const labels = useAgentLabels();
   const { nodeId, item, online } = row;
   const listId = useId();
   const [collapsed, setCollapsed] = useState(
-    () => !!dispatch && folded.get(dispatch)?.get(row.key) === turn.id,
+    () => folds.get(row.key) === turnId,
   );
   function toggle() {
-    if (dispatch) {
-      const branches = folded.get(dispatch) ?? new Map<string, string>();
-      if (collapsed) branches.delete(row.key);
-      else branches.set(row.key, turn.id);
-      folded.set(dispatch, branches);
+    // Keep only explicit folds from this group. A new turn starts expanded.
+    folds.delete(row.key);
+    if (!collapsed) {
+      folds.set(row.key, turnId);
+      if (folds.size > 256) {
+        const oldest = folds.keys().next();
+        if (!oldest.done) folds.delete(oldest.value);
+      }
     }
     setCollapsed(!collapsed);
   }
   // Keep the click target stationary while siblings finish in a different order.
-  const agents = turn.subagents
-    ?.slice()
-    .sort((a, b) => byId.compare(a.id, b.id));
-  if (!agents?.length) return null;
+  const sorted = agents.slice().sort((a, b) => byId.compare(a.id, b.id));
   const toggleLabel = list(collapsed ? "expandAgents" : "collapseAgents", {
     title: item.title,
     total: agents.length,
@@ -63,7 +62,7 @@ export function SubagentRows({
         className="absolute top-6.5 right-1.5 flex h-6 w-14 items-center justify-end gap-1 rounded-md px-1 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:bottom-0 pointer-coarse:before:h-11"
         onClick={toggle}
       >
-        <GitFork className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+        <GitFork className="size-3.5" aria-hidden="true" />
         {agents.length}
         <ChevronDown
           aria-hidden="true"
@@ -79,12 +78,8 @@ export function SubagentRows({
         aria-label={t("agents.title")}
         className="ml-4 pb-1"
       >
-        {agents.map((agent, index) => {
-          const current =
-            selected?.nodeId === nodeId &&
-            selected.id === item.id &&
-            selected.subagent?.turnId === turn.id &&
-            selected.subagent.id === agent.id;
+        {sorted.map((agent, index) => {
+          const current = selectedId === agent.id;
           const name = labels.name(agent, index);
           const status = labels.status(agent.status, online);
           const preview =
@@ -111,7 +106,7 @@ export function SubagentRows({
                   select({
                     nodeId,
                     id: item.id,
-                    subagent: { turnId: turn.id, id: agent.id },
+                    subagent: { turnId, id: agent.id },
                   })
                 }
               >
@@ -148,3 +143,27 @@ export function SubagentRows({
     </>
   );
 }
+
+// Each token brings a new snapshot, including fresh copies of unchanged
+// child summaries. Compare the fields the sidebar actually displays.
+export const SubagentRows = memo(
+  Branches,
+  (previous, next) =>
+    previous.row === next.row &&
+    previous.turnId === next.turnId &&
+    previous.selectedId === next.selectedId &&
+    previous.select === next.select &&
+    previous.folds === next.folds &&
+    previous.agents.length === next.agents.length &&
+    previous.agents.every((agent, index) => {
+      const other = next.agents[index];
+      return (
+        agent.id === other.id &&
+        agent.name === other.name &&
+        agent.task === other.task &&
+        agent.status === other.status &&
+        agent.step?.kind === other.step?.kind &&
+        agent.step?.label === other.step?.label
+      );
+    }),
+);

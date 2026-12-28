@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build:providers": "bun providers/bridge/build.ts",
+    "build:tinyasr": "bun voice/engine/build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -23,7 +24,6 @@
     "@tauri-apps/plugin-notification": "2.8.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "lucide-react": "1.96.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-grab": "0.2.0"

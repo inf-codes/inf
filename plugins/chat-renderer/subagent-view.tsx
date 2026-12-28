@@ -8,11 +8,13 @@ import {
 } from "@inf.codes/plugin-sdk/chat";
 import { MessageScroller } from "@inf.codes/ui/agents/message";
 import { Button } from "@inf.codes/ui/components/button";
-import { ChevronDown, Play } from "lucide-react";
+import { ChevronDown, Play } from "@inf.codes/ui/components/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatRow } from "../chats/model";
 import { type Selection, useWorkbench } from "../workbench/context";
+import { TurnActivity } from "./activity";
 import { AgentMark, useAgentLabels } from "./agent-status";
+import { ReplyIdentity, useDetails } from "./disclosure";
 
 type Props = PluginContext & {
   chat: ChatRow;
@@ -102,12 +104,19 @@ function useAgentLog({ chat, child, state, dispatch }: Props) {
     };
   }, [service, dispatch, nodeId, id, turnId, agentId, live, online]);
 
-  // A full snapshot can omit an oversized step. In that case the activity
-  // revision is the remaining signal that more details may be available.
+  // The compact summary omits source. An edit can keep the same step id and
+  // status while its patch changes, so also observe the journal revision.
   const revision =
     live &&
     (snapshot?.step
-      ? JSON.stringify([snapshot.status, snapshot.step])
+      ? JSON.stringify([
+          snapshot.status,
+          snapshot.step,
+          snapshot.step.kind === "edit" &&
+          (snapshot.status === "running" || snapshot.status === "waiting")
+            ? turn?.activityRevision
+            : undefined,
+        ])
       : turn?.activityRevision);
   useEffect(() => {
     let active = true;
@@ -155,15 +164,21 @@ function useAgentLog({ chat, child, state, dispatch }: Props) {
 function ActivityLog({
   entries,
   agent,
+  turnId,
   online,
   loaded,
 }: {
   entries: SubagentEntry[];
   agent: Subagent;
+  turnId: string;
   online: boolean;
   loaded: boolean;
 }) {
   const { t, i18n } = useTranslation("chat-renderer");
+  const { open, summary } = useDetails(`agent-log:${agent.id}`, {
+    turnId,
+    defaultOpen: true,
+  });
   const labels = useAgentLabels();
   const time = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" }),
@@ -172,8 +187,11 @@ function ActivityLog({
   const running = agent.status === "running" || agent.status === "waiting";
   if (!entries.length && !loaded) return null;
   return (
-    <details open className="group/log">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:pointer-fine:min-h-7 [&::-webkit-details-marker]:hidden">
+    <details open={open} className="group/log">
+      <summary
+        {...summary}
+        className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:pointer-fine:min-h-7 [&::-webkit-details-marker]:hidden"
+      >
         {t("agents.activity")}
         <ChevronDown
           aria-hidden="true"
@@ -181,7 +199,7 @@ function ActivityLog({
         />
       </summary>
       <ol className="text-(length:--text-ui) leading-5">
-        {entries.map(({ step, status: state, at }, index) => {
+        {entries.map(({ step, status: state, at, blocks }, index) => {
           const pending = state === "running" || state === "waiting";
           const status =
             step && !running && pending
@@ -198,42 +216,52 @@ function ActivityLog({
           return (
             <li
               key={step ? step.id : `state-${index}-${status}`}
-              className="flex items-start gap-2.5 py-1.5"
+              className="min-w-0 space-y-1 py-1.5"
             >
-              {at && (
-                <time
-                  dateTime={new Date(at).toISOString()}
-                  className="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground"
-                >
-                  {time.format(at)}
-                </time>
-              )}
-              {start ? (
-                <Play
-                  aria-hidden="true"
-                  className="mt-1 size-3.5 shrink-0 text-muted-foreground"
-                />
-              ) : (
-                <AgentMark
-                  status={status}
-                  online={!step || online}
-                  className="mt-1 text-muted-foreground"
-                />
-              )}
-              <span className="min-w-0" dir="auto">
-                {label}
-              </span>
-              {step && (
-                <span
-                  className={
-                    status === "completed"
-                      ? "sr-only"
-                      : "ml-auto text-right text-xs leading-5 text-muted-foreground"
-                  }
-                >
-                  {labels.status(status, online)}
+              <div className="flex items-start gap-2.5">
+                {at && (
+                  <time
+                    dateTime={new Date(at).toISOString()}
+                    className="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground"
+                  >
+                    {time.format(at)}
+                  </time>
+                )}
+                {start ? (
+                  <Play
+                    aria-hidden="true"
+                    className="mt-1 size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <AgentMark
+                    status={status}
+                    online={!step || online}
+                    className="mt-1 text-muted-foreground"
+                  />
+                )}
+                <span className="min-w-0" dir="auto">
+                  {label}
                 </span>
-              )}
+                {step && (
+                  <span
+                    className={
+                      status === "completed"
+                        ? "sr-only"
+                        : "ml-auto text-right text-xs leading-5 text-muted-foreground"
+                    }
+                  >
+                    {labels.status(status, online)}
+                  </span>
+                )}
+              </div>
+              {blocks?.length ? (
+                <ReplyIdentity value={step && [turnId, agent.id, step.id]}>
+                  <TurnActivity
+                    activities={blocks.map((block) => ({ ...block, status }))}
+                    busy={pending && running}
+                  />
+                </ReplyIdentity>
+              ) : null}
             </li>
           );
         })}
@@ -303,6 +331,7 @@ export function SubagentView(props: Props) {
           <ActivityLog
             entries={entries}
             agent={agent}
+            turnId={props.child.turnId}
             online={online}
             loaded={loaded}
           />

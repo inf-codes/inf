@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { i18n } from "@inf.codes/i18n";
 import type { Json } from "@inf.codes/plugin-sdk";
+import { FileDiff, parseDiff } from "@inf.codes/ui/agents/file-diff";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   citationSources,
-  diffLines,
   groupCommands,
   projectActivities,
   TurnActivity,
@@ -174,6 +174,9 @@ test("one row per invocation, preserving repeated commands and separating runs a
   const extra = { id: "five", name: "pwd", status: "completed" };
   expect(unmatchedTools([...tools, extra], commands)).toEqual([extra]);
   expect(
+    unmatchedTools([{ ...extra, status: "running" }, ...tools, extra], []),
+  ).toEqual([extra, ...tools]);
+  expect(
     unmatchedTools([extra], [{ kind: "status", id: "five", text: "working" }]),
   ).toEqual([extra]);
   expect(groupCommands(projectActivities(commands).blocks)).toHaveLength(1);
@@ -191,10 +194,44 @@ test("one row per invocation, preserving repeated commands and separating runs a
   expect(render(commands.slice(0, 1))).not.toContain('hidden=""');
 });
 
+test("activity keys survive prepended history, repeated files and clipped tool output", () => {
+  const position = { offset: 7, order: 4 };
+  const diff = {
+    kind: "diff",
+    id: "edit",
+    path: "same.ts",
+    text: "+line",
+    position,
+  };
+  const prefix = "a".repeat(128);
+  const call = { kind: "command", id: `${prefix}1`, text: "pwd" };
+  const again = { ...call, id: `${prefix}2` };
+  const legacy = { kind: "result", text: "line" };
+  const activities = [diff, diff, call, again, legacy, legacy];
+  const keys = (rows: Json[]) =>
+    projectActivities(rows).blocks.map((row) => row.key);
+  const live = keys(activities);
+  expect(new Set(live).size).toBe(activities.length);
+  expect(
+    keys([
+      { ...diff, position: { ...position, order: 2 } },
+      { ...diff, path: "other.ts" },
+      { ...call, id: "earlier" },
+      ...activities,
+      { kind: "output", id: call.id, text: "line" },
+    ]).slice(3),
+  ).toEqual(live);
+  expect(keys([{ kind: "output", id: call.id, text: "new output" }])).toEqual([
+    live[2],
+  ]);
+  const trace = { id: call.id, name: "Shell", status: "running", position };
+  expect(projectActivities([], [trace]).blocks[0].key).toBe(live[2]);
+});
+
 test("unified diffs preserve headers and supplied hunk counters without inventing line numbers", () => {
   const diff =
     "--- a/file.rs\n+++ b/file.rs\n@@ -3,2 +6,3 @@\n keep\n-old\n+new\n+extra\n@@ -10 +14 @@\n-last\n+final\n";
-  const lines = diffLines(diff);
+  const lines = parseDiff(diff).sections[0].lines;
   expect(lines.slice(0, 3).every((line) => line.type === "context")).toBe(true);
   expect(lines[3]).toMatchObject({ content: "keep", oldLine: 3, newLine: 6 });
   expect(lines[4]).toMatchObject({
@@ -209,14 +246,67 @@ test("unified diffs preserve headers and supplied hunk counters without inventin
     newLine: 8,
   });
   expect(lines.at(-1)).toMatchObject({ content: "final", newLine: 14 });
-  expect(diffLines("+partial")[0].newLine).toBeUndefined();
+  expect(parseDiff("+partial").sections[0].lines[0].newLine).toBeUndefined();
   const html = render([
     { kind: "diff", path: "file.rs", text: diff },
     { kind: "code", language: "python", text: "print(42)" },
   ]);
   expect(html).toContain("file.rs");
   expect(html).toContain("print(42)");
-  expect(html).toContain("extra");
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("+3");
+  expect(html).toContain("−2");
+  expect(html).not.toContain("extra");
+  expect(renderToStaticMarkup(<FileDiff patch={diff} defaultOpen />)).toContain(
+    "extra",
+  );
+});
+
+test("activity grammars respect explicit metadata and keep one disclosure per file in a call", () => {
+  const patch = "+++ b/other.py\n@@ -0,0 +1 @@\n+const value = 2;";
+  const call = { kind: "diff", id: "edit", text: patch, status: "running" };
+  const first = { ...call, path: "src/one file.ts", language: "rs" };
+  const second = { ...call, path: "two.py", language: "text" };
+  const { blocks } = projectActivities([
+    first,
+    second,
+    call,
+    { kind: "code", language: "patch", text: patch },
+    { kind: "code", path: "lib/test.TS", text: "const n = 1;" },
+    { kind: "code", path: "test.ts", language: "py", text: "print(2)" },
+  ]);
+  expect(blocks[0]).toMatchObject({
+    kind: "diff",
+    file: "one file.ts",
+    language: "rust",
+    streaming: true,
+  });
+  expect(blocks[1]).toMatchObject({ file: "two.py", language: "text" });
+  expect(blocks[2]).toMatchObject({ kind: "diff", body: patch });
+  expect(blocks[3]).toMatchObject({ kind: "diff", body: patch });
+  expect(blocks[4]).toMatchObject({
+    kind: "code",
+    file: "test.TS",
+    language: "typescript",
+  });
+  expect(blocks[5]).toMatchObject({ kind: "code", language: "python" });
+  expect(new Set(blocks.map((block) => block.key)).size).toBe(blocks.length);
+  const updated = projectActivities([
+    { kind: "command", text: "test" },
+    second,
+    { ...first, text: `${patch}\n+more`, status: "completed" },
+  ]);
+  expect(updated.blocks[2]).toMatchObject({
+    key: blocks[0].key,
+    streaming: false,
+  });
+  expect(updated.blocks[1].key).toBe(blocks[1].key);
+  const html = render([first, second, call], true);
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(3);
+  expect(html).toContain("one file.ts");
+  expect(html).toContain("other.py");
+  expect(html).not.toContain("src/");
+  expect(html).not.toContain("const value");
 });
 
 test("citations remove credentials, fragments and queries, deduplicate receipts and never request an icon", () => {

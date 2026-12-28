@@ -9,9 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import { LoaderCircle } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { LoaderCircle } from "lucide-react";
 import { type RefObject, useEffect, useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import {

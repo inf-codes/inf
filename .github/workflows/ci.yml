@@ -89,6 +89,8 @@ jobs:
       - run: bun install --frozen-lockfile --ignore-scripts --filter @inf.codes/plugins
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
+      - run: rustfmt --edition 2024 --check plugins/voice/engine/main.rs
+      - run: bun run build:tinyasr --test
       - &rust-cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -155,6 +157,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build:frontend
       - run: bun run build:providers
+      - run: bun run build:tinyasr
       - name: Use a local signature until the separate Apple signing job
         if: runner.os == 'macOS'
         run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
@@ -185,12 +188,16 @@ jobs:
           test "$audio_input" = true
           # Tauri signs the worker again after its build-time self-check.
           "$app/Contents/MacOS/inf-codes-provider" --self-check
+          test "$("$app/Contents/MacOS/inf-codes-tinyasr" --version)" = "$(cat plugins/voice/engine/version.txt)"
+          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$app/Contents/Resources/licenses/tinyasr.txt"
+          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$app/Contents/Resources/licenses/tinyasr-source.tar.gz"
       - name: Preserve executable permissions for the signing runner
         if: runner.os == 'macOS' && needs.web.outputs.version != ''
         run: |
           cd target/release/bundle/macos
           codesign --verify --deep --strict inf.codes.app
           inf.codes.app/Contents/MacOS/inf-codes-provider --self-check
+          test "$(inf.codes.app/Contents/MacOS/inf-codes-tinyasr --version)" = "$(cat "$GITHUB_WORKSPACE/plugins/voice/engine/version.txt")"
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/desktop-input.tar.gz" inf.codes.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: runner.os == 'macOS' && needs.web.outputs.version != ''
@@ -200,7 +207,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Verify the application and provider in the Windows installer
+      - name: Verify the application and helpers in the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -208,21 +215,33 @@ jobs:
           7z t $installer.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $files = 7z l -slt $installer.FullName
-          foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe') {
+          foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe', 'inf-codes-tinyasr.exe') {
             if ($files -notcontains "Path = $binary") { throw "Missing $binary in NSIS" }
           }
+          foreach ($resource in 'tinyasr.txt', 'tinyasr-source.tar.gz') {
+            if ($files -notcontains "Path = licenses\$resource") { throw "Missing $resource in NSIS" }
+          }
           $output = Join-Path $env:RUNNER_TEMP 'provider-check'
-          7z e $installer.FullName 'inf-codes-provider.exe' "-o$output"
+          7z e $installer.FullName 'inf-codes-provider.exe' 'inf-codes-tinyasr.exe' "-o$output"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & (Join-Path $output 'inf-codes-provider.exe') --self-check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Verify both executables in the Debian package
+          $speech = Join-Path $output 'inf-codes-tinyasr.exe'
+          $hash = (Get-Content 'plugins/voice/engine/dist/x86_64-pc-windows-msvc.sha256')[-1]
+          if ((Get-FileHash $speech).Hash -ne $hash) { throw "TinyASR hash mismatch" }
+          if ((& $speech --version) -ne (Get-Content 'plugins/voice/engine/version.txt')) { throw "TinyASR version mismatch" }
+      - name: Verify the application and helpers in the Debian package
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           dpkg-deb --extract target/release/bundle/deb/*.deb "$RUNNER_TEMP/deb"
           test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-desktop"
           "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider" --self-check
+          speech="$RUNNER_TEMP/deb/usr/bin/inf-codes-tinyasr"
+          test "$(sha256sum "$speech" | cut -d' ' -f1)" = "$(tail -1 plugins/voice/engine/dist/x86_64-unknown-linux-gnu.sha256)"
+          test "$("$speech" --version)" = "$(cat plugins/voice/engine/version.txt)"
+          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$(find "$RUNNER_TEMP/deb" -path '*/licenses/tinyasr.txt' -print -quit)"
+          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$(find "$RUNNER_TEMP/deb" -path '*/licenses/tinyasr-source.tar.gz' -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.web.outputs.version == ''
         with:
@@ -647,13 +666,18 @@ jobs:
       - *bun
       - run: bun install --frozen-lockfile
       - run: bun run build:providers
+      - run: bun run build:tinyasr
       - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
       - name: Run 500 live shells on the isolated Linux runner
         run: |
           ulimit -n 4096
           cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::five_hundred_live_shells -- --ignored --exact
       # Preserve executable permissions when downloading the binaries.
-      - run: tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-codes-relay inf-codes-server inf-codes-provider -C ../../plugins/providers/bridge LICENSE.bb
+      - run: |
+          tar -czf inf-codes-linux-x86_64.tar.gz -C target/release \
+            inf-codes-relay inf-codes-server inf-codes-provider inf-codes-tinyasr \
+            -C ../../plugins/providers/bridge LICENSE.bb \
+            -C ../../voice/engine/dist LICENSE.tinyasr tinyasr-source.tar.gz
       - name: Verify the shipped server tools
         run: |
           tools=$(mktemp -d "$RUNNER_TEMP/inf-tools.XXXXXXXX")
@@ -661,6 +685,10 @@ jobs:
           test -x "$tools/inf-codes-relay"
           test -x "$tools/inf-codes-server"
           "$tools/inf-codes-provider" --self-check
+          cmp target/release/inf-codes-tinyasr "$tools/inf-codes-tinyasr"
+          test "$("$tools/inf-codes-tinyasr" --version)" = "$(cat plugins/voice/engine/version.txt)"
+          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$tools/LICENSE.tinyasr"
+          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$tools/tinyasr-source.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: inf-codes-linux-x86_64.tar.gz

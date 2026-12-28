@@ -1,5 +1,17 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  Archive,
+  Folder,
+  Folders,
+  FunnelX,
+  type IconComponent,
+  MessageCirclePlus,
+  MonitorSmartphone,
+  Search,
+  SlidersHorizontal,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import {
   Popover,
@@ -14,18 +26,6 @@ import {
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
 import { cn } from "@inf.codes/ui/lib/utils";
-import {
-  Archive,
-  Folder,
-  Folders,
-  FunnelX,
-  type LucideIcon,
-  MessageCirclePlus,
-  MonitorSmartphone,
-  Search,
-  SlidersHorizontal,
-  X,
-} from "lucide-react";
 import { type Ref, useCallback, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { type ProjectRow, unassigned } from "./filters";
@@ -43,7 +43,7 @@ function ActiveFilter({
   label,
   clear,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   value: string;
   label: string;
   clear: () => void;
@@ -211,11 +211,7 @@ export function ChatListHeader({
           className="h-11 min-w-0 flex-1 justify-start gap-2 px-2.5 text-sm font-semibold md:pointer-fine:h-9 in-[:root[data-custom-frame]]:border-input in-[:root[data-custom-frame]]:bg-card"
           onClick={newChat}
         >
-          <MessageCirclePlus
-            className="size-[18px]"
-            strokeWidth={1.7}
-            aria-hidden="true"
-          />
+          <MessageCirclePlus className="size-[18px]" aria-hidden="true" />
           <span className="truncate">{t("newChat")}</span>
         </Button>
         <Tooltip>
@@ -241,11 +237,7 @@ export function ChatListHeader({
                 <X className="size-3.5" aria-hidden="true" />
               </>
             ) : (
-              <Archive
-                className="size-[18px]"
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
+              <Archive className="size-[18px]" aria-hidden="true" />
             )}
           </TooltipTrigger>
           <TooltipContent role="tooltip">
@@ -257,7 +249,6 @@ export function ChatListHeader({
         <div className="relative min-w-0 flex-1">
           <Search
             className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-            strokeWidth={1.6}
             aria-hidden="true"
           />
           <Input
@@ -308,11 +299,7 @@ export function ChatListHeader({
                 />
               }
             >
-              <SlidersHorizontal
-                className="size-[18px]"
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
+              <SlidersHorizontal className="size-[18px]" aria-hidden="true" />
             </TooltipTrigger>
             <TooltipContent role="tooltip">{t("filters")}</TooltipContent>
           </Tooltip>
