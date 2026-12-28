@@ -201,33 +201,36 @@ Chrome открывает обе production-сборки с тестовыми �
 
 ## GitHub Actions
 
-[CI and builds](../.github/workflows/ci.yml) проверяет PR один раз на каждое
-обновление. Push в ветку, включая `main` и `release/*`, его не запускает.
-Выкладка [relay](#контейнер-relay) и [сайтов](../deployment/sites/README.md)
-на `main` проходит со своими проверками.
+[CI and builds](../.github/workflows/ci.yml) runs when a pull request opens,
+reopens or receives new commits. Branch pushes, including merges into `main`
+and pushes to `release/*`, do not trigger it. On `main`, the
+[relay](#%D0%BA%D0%BE%D0%BD%D1%82%D0%B5%D0%B9%D0%BD%D0%B5%D1%80-relay)
+and [sites](../deployment/sites/README.md) run their own checks before deployment.
 
-- `Quick checks` на Linux сравнивает результат слияния с базой PR. Для правок
-  в `agents/` и корневом README задание завершается без установки зависимостей.
-  Для `apps/docs` оно проверяет типы и тесты справки. Для остальных приложений
-  также выбирает затронутые пакеты. Общие зависимости, SDK и код интерфейса плагинов включают
-  все проверки типов и тесты Bun. Правила выбора проверяет
-  `bun test ./.github/quick-checks.test.ts`.
-- Для Rust выполняются rustfmt, проверка манифестов и тесты затронутых
-  крейтов без Tauri. Тесты relay и sync при изменениях relay, протокола
-  или манифестов запускает [Relay and sites](../.github/workflows/relay.yml).
-  Изменения нативного desktop проверяйте дополнительно полным запуском.
-- Ручной запуск с `target=checks` (по умолчанию) и [релизный тег](updates.md)
-  запускают полный набор. В него входят Biome, TypeScript, тесты Bun, сборка
-  CLI, обеих версий интерфейса, сайтов и браузерные сценарии. На
-  `macos-26-intel` выполняются Rustfmt, Clippy и тесты всего workspace.
-- Для тестовых пакетов после полных проверок на `main` выберите `desktop`,
-  `ios`, `android`, `mobile` (обе мобильные платформы), `services` или `all`.
-  На `release/*` доступны только мобильные пакеты, в том числе при `all`.
-  На остальных ветках выполняются только проверки. Ручной запуск не публикует
-  релиз и не отправляет сборку в TestFlight. Только публикация по стабильному
-  тегу в основном репозитории получает `contents: write`.
-- Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
-  готовых пакетов 14 дней. Сборку и подпись приложений Apple проверяйте на arm64.
+- `Quick checks` compares the PR merge commit with its base on Linux. Changes
+  limited to `agents/` or the root README skip dependency installation. For
+  individual apps, including `apps/docs`, the job checks types and runs Bun
+  tests for the affected workspaces. Changes to shared dependencies, the SDK
+  or plugin UI code run all type checks and Bun tests. Run
+  `bun test ./.github/quick-checks.test.ts` to check the selection rules.
+- Rust changes trigger rustfmt, Cargo metadata checks and tests for affected
+  crates that can run without Tauri. [Relay and sites](../.github/workflows/relay.yml)
+  covers relay and sync tests when the relay, protocol or Cargo manifests change.
+  Run the full suite for changes to native desktop code.
+- Manual runs default to `target=checks`. Both manual runs and stable
+  [release tags](updates.md) run the full suite, including Biome, TypeScript,
+  Bun tests, browser tests and builds of the CLI, both versions of the shared
+  UI and both sites. The `macos-26-intel` runner runs rustfmt, Clippy and tests
+  for the entire Cargo workspace.
+- To build test packages after the full checks on `main`, select `desktop`,
+  `ios`, `android`, `mobile` (both mobile platforms), `services` or `all`.
+  On `release/*`, only mobile builds are available, even with `all`. Other
+  branches run checks only. Manual runs never publish releases or upload to
+  TestFlight. Only the release job for a stable tag in the upstream repository
+  receives `contents: write`.
+- Check the run SHA and the list of uploaded artifacts. GitHub retains finished
+  packages for 14 days. Verify Apple builds and signatures on arm64.
+
 - Для desktop проверьте DMG, NSIS и DEB с нативным процессом провайдеров.
   В Windows проверьте целостность NSIS и извлеките адаптер через 7-Zip. В Linux
   распакуйте DEB через `dpkg-deb --extract` и отдельно распакуйте серверный архив.
@@ -304,9 +307,11 @@ nginx и проверка после обновления. Перед отпра
 На GitHub `verify` проверяет Rust, собирает образ и поднимает Compose с
 синтетическими ключами. Проверяются ответ 401 на WebSocket-запрос без токена,
 адрес порта, UID и обмен новой пары через контейнер на loopback.
-Для PR это последний этап. При push с изменениями relay в `main`
-и при ручном запуске из `main` с целью `relay` или `all` за ним следует
-`deploy` на выделенном раннере. Push тегов этот workflow не запускает.
+
+Pull requests stop after verification. Once verification passes, `deploy` runs
+on the dedicated runner for pushes that change the relay on `main` and for
+manual runs on `main` targeting `relay` or `all`. Tag pushes skip this workflow.
+
 Сверяйте SHA запуска, метку образа, состояние контейнера и ответ через WSS.
 Для обмена кадрами используйте отдельную пару без рабочих данных.
 Тесты в `apps/relay/tests/public.rs` проверяют публичное сопряжение без
