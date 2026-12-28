@@ -83,6 +83,49 @@ test("the newest group settings control every row, even across a disconnect", ()
   expect(limitsView(mergeState({ local: null, nodes: {} }))).toBeUndefined();
 });
 
+test("the saved number, local ceiling and last offline limit stay distinct", () => {
+  const state = mergeState({
+    local: "a",
+    nodes: {
+      a: {
+        online: true,
+        snapshot: {
+          revision: 1,
+          plugins: { [pluginId]: { ...config, availableParallelism: 8 } },
+        },
+      },
+      b: {
+        online: false,
+        snapshot: {
+          revision: 7,
+          plugins: { [pluginId]: { ...config, availableParallelism: 4 } },
+        },
+      },
+    },
+  });
+  const update = (limit: number | null) => {
+    const next = readSettings({
+      ...config,
+      revision: 4,
+      globalLimit: 1,
+      hostOverrides: limit === null ? [] : [{ hostId: "b", limit }],
+    });
+    if (!next) throw Error("Invalid fixture");
+    return limitsView(state, { id: "a", config: next });
+  };
+  const manual = update(10_000);
+  expect(manual?.config.globalLimit).toBe(1);
+  expect(manual?.hosts).toMatchObject([
+    { id: "a", effective: 8, override: null },
+    { id: "b", effective: 16, override: 10_000, lastEffective: 0 },
+  ]);
+  expect(update(null)?.hosts[1]).toMatchObject({
+    effective: 4,
+    override: null,
+    lastEffective: 0,
+  });
+});
+
 test("the CLI reads status and edits just the requested limit on the selected node", async () => {
   const row = {
     id: "b",

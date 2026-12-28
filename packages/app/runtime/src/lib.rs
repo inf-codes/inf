@@ -27,6 +27,8 @@ mod secrets;
 #[path = "../../../../plugins/settings/server.rs"]
 mod settings;
 mod storage;
+#[path = "../../../../plugins/storage/server.rs"]
+mod storage_usage;
 #[path = "../../../../plugins/terminal/server.rs"]
 mod terminal;
 #[path = "../../../../plugins/voice/server.rs"]
@@ -38,11 +40,13 @@ use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, LocalPlugin, Plugins};
 use std::sync::Arc;
 use storage::Store;
+pub use storage_usage::StorageFolder;
 
 pub struct Server {
     pub network: Arc<Network>,
     pub host: Arc<Host>,
     pub plugins: Plugins,
+    pub storage: StorageFolder,
     limits: Arc<concurrency_limit::Limits>,
     themes: settings::Themes,
     notifications: Arc<push_notifications::Hub>,
@@ -86,6 +90,7 @@ impl Server {
         inline_vis::install(&mut host, store.clone(), providers.workspace())?;
         secrets::install(&mut host, store.clone(), providers.workspace())?;
         memory::install(&mut host, store.clone())?;
+        storage_usage::install(&mut host, store.clone())?;
         let limits = concurrency_limit::install(&mut host, store.clone())?;
         let themes = settings::install(&mut host, store.clone(), &config)?;
         providers::install(&mut host, store.clone(), providers, limits.clone())?;
@@ -95,6 +100,7 @@ impl Server {
         let notifications = push_notifications::install(&mut host, store.clone(), &config)?;
         install(&mut host)?;
         let host = Arc::new(host);
+        let storage = StorageFolder::new(host.clone(), store.clone());
         let mut network = Network::server(host.clone(), config.clone())?;
         devices::install(&mut network, host.clone(), config, store)?;
         notifications.local(&mut network, &host)?;
@@ -107,6 +113,7 @@ impl Server {
             host,
             network,
             plugins,
+            storage,
         })
     }
 

@@ -264,6 +264,7 @@ function Editor({ state, dispatch }: PluginContext) {
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
   const key = draftKey(selected);
   const draft = drafts[key] ?? blankDraft;
+  const [annotationsBlocked, setAnnotationsBlocked] = useState(false);
   const [recording, setRecording] = useState(false);
   const locked =
     draft.status === "sending" ||
@@ -386,6 +387,8 @@ function Editor({ state, dispatch }: PluginContext) {
           selected,
           nodes,
           recording,
+          annotationsBlocked,
+          setAnnotationsBlocked,
           draft,
           delivery,
           update,

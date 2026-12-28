@@ -1,4 +1,4 @@
-use super::{ID, ROLES};
+use super::{ID, OPTIONAL_ROLES, ROLES};
 use inf_codes_providers::DynamicTool;
 use inf_codes_sync::{Action, ActionError, Host};
 use serde_json::{Value, json};
@@ -11,11 +11,13 @@ pub(crate) fn instructions(host: &Host) -> Option<String> {
 }
 
 pub(crate) fn definition() -> DynamicTool {
-    let properties =
-        ROLES.map(|role| (role, json!({"type":"string","pattern":"^#[0-9a-fA-F]{6}$"})));
+    let properties = ROLES
+        .into_iter()
+        .chain(OPTIONAL_ROLES)
+        .map(|role| (role, json!({"type":"string","pattern":"^#[0-9a-fA-F]{6}$"})));
     DynamicTool {
         name: TOOL,
-        description: "Only when the user asks for an inf.codes app theme, design and save a new named palette in Settings > Appearance for this device group. Supply opaque #RRGGBB colors. Use primary for buttons, secondary for muted text and selection for highlighted surfaces. Contrast is adjusted automatically. Never include private data. This does not select or overwrite a theme.",
+        description: "Only when the user asks for an inf.codes app theme, design and save a new named palette in Settings > Appearance for this device group. Supply opaque #RRGGBB colors. Use primary for buttons, secondary for muted text and selection for highlighted surfaces. Optional control and separator default to border. Optional focus defaults to primary. Text and focus contrast adjust automatically. Never include private data. This does not select or overwrite a theme.",
         input_schema: json!({
             "type":"object", "additionalProperties":false,
             "properties":{
@@ -42,7 +44,7 @@ pub(crate) fn create(host: &Host, arguments: Value) -> Result<Value, &'static st
         .map_err(|error| match error {
             ActionError::Busy => "That name is taken. Choose a different theme name.",
             ActionError::InvalidPayload => {
-                "Check the name and all eleven #RRGGBB colors. Supply only name and colors."
+                "Check the name and the eleven required #RRGGBB colors. Only control, separator and focus are optional colors."
             }
             _ => "Could not save this theme on the current computer.",
         })?;

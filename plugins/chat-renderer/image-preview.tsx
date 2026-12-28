@@ -8,58 +8,69 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
+import { FilePreview } from "@inf.codes/ui/components/file-preview";
 import {
   Check,
   Copy,
   Download,
   Expand,
+  Hand,
+  LoaderCircle,
+  MessageSquare,
   X,
   ZoomIn,
   ZoomOut,
 } from "@inf.codes/ui/components/icons";
 import {
-  type MouseEvent,
+  type ComponentProps,
+  type KeyboardEvent,
+  type ReactNode,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import type { LocalFile } from "../chats/attachments";
+import { renderImage } from "./annotation-export";
+import { AnnotationPanel, annotationAction } from "./annotation-panel";
+import type { Point } from "./annotations";
 import { useImageDownload } from "./image-download";
+import { ImageStage, type Zoom } from "./image-stage";
+import { useAnnotations } from "./use-annotations";
 
 type Preview = {
   src: string;
   name: string;
-  dimensions: string;
+  dimensions?: string;
+  source?: LocalFile;
+  children?: ReactNode;
+  className?: string;
 };
 
-const barMargins =
-  "in-data-[vertical-bar=left]:ml-(--bar-inset) in-data-[vertical-bar=right]:mr-(--bar-inset)";
-const controlSize = "size-10 max-md:size-12 in-data-mobile-app:size-12";
+const controlSize = "size-9 max-md:size-10 pointer-coarse:size-10";
+const shortcut =
+  "rounded bg-current/10 px-1.5 py-0.5 font-sans text-xs max-md:hidden pointer-coarse:hidden";
 
-// Clipboard implementations commonly accept PNG only. Supply the promise
-// during the gesture so WebKit keeps user activation while encoding.
-async function asPng(image: HTMLImageElement) {
-  await image.decode();
-  const canvas = document.createElement("canvas");
-  canvas.width = image.naturalWidth;
-  canvas.height = image.naturalHeight;
-  const context = canvas.getContext("2d");
-  if (!context) throw Error("No canvas");
-  context.drawImage(image, 0, 0);
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob(
-      (blob) => (blob ? resolve(blob) : reject(Error("PNG encoding failed"))),
-      "image/png",
-    );
-  });
-}
-
-function Viewer({ src, name, dimensions }: Preview) {
+function Viewer({
+  src,
+  name,
+  dimensions,
+  source,
+  close,
+  annotating,
+  start,
+}: Preview & {
+  close: () => void;
+  annotating: boolean;
+  start: () => void;
+}) {
   const { t } = useTranslation("provider-activity");
   const { link, error } = useImageDownload(src);
-  const viewport = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
-  const [zoom, setZoom] = useState<{ width: number; x: number; y: number }>();
+  const [zoom, setZoom] = useState<Zoom>();
+  const [pan, setPan] = useState(false);
+  const [loaded, setLoaded] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
   const [copy, setCopy] = useState<"idle" | "copying" | "copied" | "failed">(
     "idle",
   );
@@ -67,28 +78,30 @@ function Viewer({ src, name, dimensions }: Preview) {
     typeof ClipboardItem !== "undefined" &&
     typeof navigator.clipboard?.write === "function";
   const scaleLabel = t(zoom ? "fitImage" : "zoomImage");
-  const Zoom = zoom ? ZoomOut : ZoomIn;
+  const ZoomIcon = zoom ? ZoomOut : ZoomIn;
+  const state = useAnnotations(
+    source?.name ?? (dimensions === undefined || !link ? name : link.download),
+    close,
+    source,
+  );
+  const ready = loaded === "ready";
+  const finish = () => void state.finish(image.current);
 
-  function toggleZoom(event?: MouseEvent) {
+  function toggleZoom(point: Point = { x: 0.5, y: 0.5 }) {
+    setPan(false);
     if (zoom || !image.current) return setZoom(undefined);
     const rect = image.current.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
+    const width = Math.max(
+      rect.width * 2,
+      Math.min(image.current.naturalWidth, rect.width * 3),
+    );
     setZoom({
-      width: Math.max(
-        rect.width * 2,
-        Math.min(image.current.naturalWidth, rect.width * 3),
-      ),
-      x: event?.detail ? (event.clientX - rect.x) / rect.width : 0.5,
-      y: event?.detail ? (event.clientY - rect.y) / rect.height : 0.5,
+      width,
+      percent: Math.round((width * 100) / image.current.naturalWidth),
+      ...point,
     });
   }
-
-  useLayoutEffect(() => {
-    const box = viewport.current;
-    if (!box || !zoom) return;
-    box.scrollLeft = box.scrollWidth * zoom.x - box.clientWidth / 2;
-    box.scrollTop = box.scrollHeight * zoom.y - box.clientHeight / 2;
-  }, [zoom]);
 
   useEffect(() => {
     if (copy !== "failed" && copy !== "copied") return;
@@ -100,8 +113,11 @@ function Viewer({ src, name, dimensions }: Preview) {
     if (!image.current || copy === "copying") return;
     setCopy("copying");
     try {
+      // Supply the promise during the gesture to retain WebKit activation.
       await navigator.clipboard.write([
-        new ClipboardItem({ "image/png": asPng(image.current) }),
+        new ClipboardItem({
+          "image/png": renderImage(image.current, []).then(({ blob }) => blob),
+        }),
       ]);
       setCopy("copied");
     } catch {
@@ -109,127 +125,271 @@ function Viewer({ src, name, dimensions }: Preview) {
     }
   }
 
-  return (
-    <>
-      <div className={`min-w-0 self-center px-4 py-2 sm:px-5 ${barMargins}`}>
-        <DialogTitle dir="auto" className="truncate text-sm font-medium">
-          {name}
-        </DialogTitle>
-        <DialogDescription className="font-mono text-xs tabular-nums">
-          {dimensions || t("generated")}
-        </DialogDescription>
-      </div>
-      <div
-        className={`flex items-center justify-center gap-1 px-2 py-1.5 sm:px-4 max-md:row-start-3 max-md:gap-2 in-data-mobile-app:row-start-3 in-data-mobile-app:gap-2 sm:in-data-mobile-app:gap-4 in-data-[vertical-bar]:pb-3.5 ${barMargins}`}
-      >
-        {link && (
-          <a
-            {...link}
-            href={src}
-            className={buttonVariants({
-              variant: "ghost",
-              size: "icon",
-              className: controlSize,
-            })}
-            title={t("saveImage")}
-            aria-label={t("saveImage")}
-          >
-            <Download />
-          </a>
-        )}
-        {canCopy && (
-          <Button
-            type="button"
-            className={controlSize}
-            variant="ghost"
-            size="icon"
-            title={t("copyImage")}
-            aria-label={t("copyImage")}
-            onClick={copyImage}
-          >
-            {copy === "copied" ? <Check /> : <Copy />}
-          </Button>
-        )}
-        <Button
-          type="button"
-          className={controlSize}
-          variant="ghost"
-          size="icon"
-          aria-label={scaleLabel}
-          title={scaleLabel}
-          onClick={() => toggleZoom()}
-        >
-          <Zoom />
-        </Button>
-        <DialogClose
-          aria-label={t("closeImage")}
-          title={t("closeImage")}
-          render={
-            <Button className={controlSize} variant="ghost" size="icon" />
-          }
-        >
-          <X />
-        </DialogClose>
-      </div>
-      <div
-        ref={viewport}
-        className="col-span-full row-start-2 min-h-0 min-w-0 overflow-auto overscroll-contain [container-type:size]"
-      >
-        <button
-          type="button"
-          className="grid min-h-full min-w-full place-items-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={name}
-          tabIndex={-1}
-          onClick={toggleZoom}
-        >
-          <img
-            ref={image}
-            src={src}
-            alt={name}
-            style={{ width: zoom?.width }}
-            className={
-              zoom
-                ? "h-auto max-w-none cursor-zoom-out"
-                : "max-h-[100cqh] max-w-[100cqw] cursor-zoom-in object-contain"
-            }
-          />
-        </button>
-      </div>
-      <div
-        role="status"
-        className="pointer-events-none absolute col-span-full row-start-2 row-end-3 bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-foreground px-3 py-1.5 text-xs text-background shadow-sm empty:hidden"
-      >
-        {copy === "copied"
+  function key(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    )
+      return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (state.editor) state.cancel();
+      else if (annotating) finish();
+      else close();
+      return;
+    }
+    if (state.editor || event.repeat) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (annotating && event.code === "KeyZ" && !event.shiftKey) {
+        event.preventDefault();
+        state.revert();
+      }
+    } else if (!event.altKey && ready) {
+      if (
+        (event.code === "KeyC" || event.key.toLowerCase() === "c") &&
+        !annotating &&
+        !state.limit
+      ) {
+        event.preventDefault();
+        start();
+      }
+      if (["+", "=", "-", "0"].includes(event.key)) {
+        event.preventDefault();
+        if (Boolean(zoom) === (event.key === "-" || event.key === "0"))
+          toggleZoom();
+      }
+    }
+  }
+
+  const notice =
+    loaded === "failed"
+      ? t("imageReadFailed")
+      : !annotating && state.limit
+        ? t(state.limit)
+        : copy === "copied"
           ? t("imageCopied")
           : copy === "failed"
             ? t("copyImageFailed")
             : error
               ? t("saveImageFailed")
-              : null}
+              : null;
+
+  return (
+    <DialogContent
+      showCloseButton={false}
+      onKeyDown={key}
+      onClick={(event) => {
+        if (
+          !annotating &&
+          event.target instanceof Element &&
+          !event.target.closest("button, a")
+        )
+          close();
+      }}
+      className="h-dvh max-h-none max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-none bg-black/30 p-1 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none sm:px-4"
+    >
+      <div className="flex min-h-0 min-w-0 items-center justify-center [container-type:size] [--mark:#2851ca] in-data-[vertical-bar=left]:ml-(--bar-inset) in-data-[vertical-bar=right]:mr-(--bar-inset)">
+        <DialogTitle dir="auto" className="sr-only">
+          {name}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          {dimensions || name}
+        </DialogDescription>
+        <div
+          className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${state.editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-12rem)]" : ""}`}
+        >
+          <div className="relative flex max-h-[100cqh] min-h-0 min-w-0 max-w-(--image-width) flex-col items-center gap-3">
+            <ImageStage
+              image={image}
+              src={src}
+              name={name}
+              state={annotating ? state : undefined}
+              zoom={zoom}
+              toggleZoom={toggleZoom}
+              pan={pan}
+              onLoad={() => setLoaded("ready")}
+              onError={() => setLoaded("failed")}
+            />
+            {loaded === "loading" && (
+              <LoaderCircle
+                aria-label={t("loadingImage")}
+                className="size-6 motion-safe:animate-spin"
+              />
+            )}
+            <div
+              className={`flex shrink-0 items-center gap-0.5 rounded-2xl bg-popover/95 p-1 text-popover-foreground shadow-floating ring-1 ring-foreground/10 ${state.editor ? "max-md:[@media(max-height:580px)]:hidden" : ""}`}
+            >
+              <Button
+                type="button"
+                className={`${controlSize} md:pointer-fine:w-auto md:pointer-fine:gap-1.5 md:pointer-fine:px-2`}
+                variant="ghost"
+                size="icon"
+                disabled={!ready}
+                aria-label={scaleLabel}
+                title={scaleLabel}
+                onClick={() => toggleZoom()}
+              >
+                <ZoomIcon />
+                <span className="text-xs tabular-nums max-md:hidden pointer-coarse:hidden">
+                  {zoom ? `${zoom.percent}%` : t("annotations.fitted")}
+                </span>
+              </Button>
+              {annotating && zoom && (
+                <Button
+                  type="button"
+                  className={controlSize}
+                  variant={pan ? "secondary" : "ghost"}
+                  size="icon"
+                  aria-label={t("annotations.pan")}
+                  title={t("annotations.pan")}
+                  aria-pressed={pan}
+                  onClick={() => setPan(!pan)}
+                >
+                  <Hand />
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant={annotating ? "default" : "ghost"}
+                className={`h-9 max-md:h-10 pointer-coarse:h-10 max-sm:px-2 ${annotating ? annotationAction : ""}`}
+                disabled={
+                  !ready ||
+                  state.saving ||
+                  !!state.editor ||
+                  (!!state.limit && (!annotating || !!state.notes.length))
+                }
+                onClick={annotating ? finish : start}
+                aria-label={t(
+                  annotating ? "annotations.done" : "annotations.start",
+                )}
+                aria-keyshortcuts={annotating ? "Escape" : "C"}
+              >
+                {state.saving ? (
+                  <LoaderCircle className="animate-spin" />
+                ) : (
+                  <MessageSquare />
+                )}
+                {t(annotating ? "annotations.done" : "annotations.start")}
+                <kbd className={shortcut}>{annotating ? "Esc" : "C"}</kbd>
+              </Button>
+              <span className="mx-0.5 h-5 w-px bg-foreground/10" />
+              {canCopy && (
+                <Button
+                  type="button"
+                  className={controlSize}
+                  variant="ghost"
+                  size="icon"
+                  title={t("copyImage")}
+                  aria-label={t("copyImage")}
+                  disabled={!ready || copy === "copying"}
+                  onClick={copyImage}
+                >
+                  {copy === "copied" ? <Check /> : <Copy />}
+                </Button>
+              )}
+              {link && (
+                <a
+                  {...link}
+                  href={src}
+                  className={buttonVariants({
+                    variant: "ghost",
+                    size: "icon",
+                    className: controlSize,
+                  })}
+                  title={t("saveImage")}
+                  aria-label={t("saveImage")}
+                >
+                  <Download />
+                </a>
+              )}
+              {!annotating && (
+                <DialogClose
+                  aria-label={t("closeImage")}
+                  title={t("closeImage")}
+                  render={
+                    <Button
+                      className={controlSize}
+                      variant="ghost"
+                      size="icon"
+                    />
+                  }
+                >
+                  <X />
+                </DialogClose>
+              )}
+            </div>
+            <div
+              role="status"
+              className="pointer-events-none absolute bottom-16 left-1/2 w-max max-w-full -translate-x-1/2 rounded-xl bg-foreground px-3 py-1.5 text-center text-xs text-background shadow-sm empty:hidden"
+            >
+              {notice}
+            </div>
+          </div>
+          {annotating && <AnnotationPanel state={state} finish={finish} />}
+        </div>
       </div>
-    </>
+    </DialogContent>
   );
 }
 
 export function ImagePreview(props: Preview) {
   const { t } = useTranslation("provider-activity");
+  const [open, setOpen] = useState(false);
+  const [annotating, setAnnotating] = useState(false);
   return (
-    <Dialog>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setAnnotating(false);
+        if (next || !annotating) setOpen(next);
+      }}
+    >
       <DialogTrigger
         type="button"
-        aria-label={t("openImage", { name: props.name })}
-        className="group absolute inset-0 cursor-zoom-in rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-label={
+          props.children ? props.name : t("openImage", { name: props.name })
+        }
+        title={props.name}
+        className={
+          props.className ??
+          "group absolute inset-0 cursor-zoom-in rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        }
       >
-        <span className="absolute right-2 bottom-2 grid size-8 place-items-center rounded-full bg-background/85 text-foreground motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
-          <Expand aria-hidden="true" className="size-4" />
-        </span>
+        {props.children ?? (
+          <span className="absolute right-2 bottom-2 grid size-8 place-items-center rounded-full bg-background/85 text-foreground motion-safe:transition-opacity [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+            <Expand aria-hidden="true" className="size-4" />
+          </span>
+        )}
       </DialogTrigger>
-      <DialogContent
-        showCloseButton={false}
-        className="h-dvh max-h-none max-w-none grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-0 rounded-none bg-background p-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none max-md:grid-cols-1 in-data-mobile-app:grid-cols-1"
-      >
-        <Viewer {...props} />
-      </DialogContent>
+      {open && (
+        <Viewer
+          {...props}
+          annotating={annotating}
+          start={() => setAnnotating(true)}
+          close={() => setOpen(false)}
+        />
+      )}
     </Dialog>
+  );
+}
+
+export function AttachmentPreview({
+  source,
+  ...props
+}: ComponentProps<typeof FilePreview> & { source?: LocalFile }) {
+  return props.image ? (
+    <ImagePreview
+      src={props.image}
+      source={source}
+      name={props.name}
+      className={props.className}
+    >
+      {props.children}
+    </ImagePreview>
+  ) : (
+    <FilePreview {...props} />
   );
 }

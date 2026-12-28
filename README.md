@@ -228,6 +228,7 @@ bun run cli --node mac provider list --all
 bun run cli --node mac concurrency-limit status --json
 bun run cli --node mac push-notifications status --json
 bun run cli --node mac memory catalog
+bun run cli --node mac --target server storage usage
 bun run cli --node mac plugins add examples/chat-count
 bun run cli --node mac plugins install chat-count
 ```
@@ -235,6 +236,15 @@ bun run cli --node mac plugins install chat-count
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
 [Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
+
+[Storage](plugins/storage) exposes a read-only `storage.usage` query with no
+payload. The selected node measures its own group directory. Sum `database`,
+`artifacts` and `browser` file sizes once. The optional `tables` breakdown
+estimates parts of `database` from SQLite pages. Above 64 MiB or when the
+page budget runs out, `payloads` reports logical byte counts for message
+text, attachments and generated images separately. Never add either
+breakdown to the file total. Partial counts are lower bounds. Only the
+local desktop window can open the data folder.
 
 </details>
 

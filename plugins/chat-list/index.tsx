@@ -42,6 +42,7 @@ import {
   searchChats,
   unassigned,
 } from "./filters";
+import { FooterActions } from "./footer";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { SubagentRows } from "./subagents";
@@ -373,7 +374,7 @@ export function Sidebar({
         <Group group="today" rows={today} names={names} {...navigation} />
         <Group group="earlier" rows={earlier} names={names} {...navigation} />
       </div>
-      <PluginSlot name="footer" builtin="provider-limits" />
+      <PluginSlot name="footer" builtinActions={FooterActions} />
     </section>
   );
 }

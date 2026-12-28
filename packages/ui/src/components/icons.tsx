@@ -1,5 +1,6 @@
 import appWindowData from "@iconify-icons/ph/app-window-duotone";
 import archiveData from "@iconify-icons/ph/archive-duotone";
+import arrowBendUpLeftData from "@iconify-icons/ph/arrow-bend-up-left-duotone";
 import arrowCircleUpData from "@iconify-icons/ph/arrow-circle-up-duotone";
 import arrowClockwiseData from "@iconify-icons/ph/arrow-clockwise-duotone";
 import arrowCounterClockwiseData from "@iconify-icons/ph/arrow-counter-clockwise-duotone";
@@ -57,6 +58,8 @@ import gearSixData from "@iconify-icons/ph/gear-six-duotone";
 import gitForkData from "@iconify-icons/ph/git-fork-duotone";
 import globeData from "@iconify-icons/ph/globe-duotone";
 import globeHemisphereWestData from "@iconify-icons/ph/globe-hemisphere-west-duotone";
+import handData from "@iconify-icons/ph/hand-duotone";
+import hardDriveData from "@iconify-icons/ph/hard-drive-duotone";
 import hardDrivesData from "@iconify-icons/ph/hard-drives-duotone";
 import houseData from "@iconify-icons/ph/house-duotone";
 import imageBrokenData from "@iconify-icons/ph/image-broken-duotone";
@@ -310,6 +313,8 @@ export const History = /* @__PURE__ */ duotone(
   clockCounterClockwiseData,
 );
 export const House = /* @__PURE__ */ duotone("house", houseData);
+export const Hand = /* @__PURE__ */ duotone("hand", handData);
+export const HardDrive = /* @__PURE__ */ duotone("hard-drive", hardDriveData);
 export const ImageIcon = /* @__PURE__ */ duotone("image", imageData);
 export const ImageOff = /* @__PURE__ */ duotone(
   "image-broken",
@@ -441,6 +446,10 @@ export const ThumbsDown = /* @__PURE__ */ duotone(
 export const ThumbsUp = /* @__PURE__ */ duotone("thumbs-up", thumbsUpData);
 export const Trash2 = /* @__PURE__ */ duotone("trash", trashData);
 export const TriangleAlert = /* @__PURE__ */ duotone("warning", warningData);
+export const Undo = /* @__PURE__ */ duotone(
+  "arrow-bend-up-left",
+  arrowBendUpLeftData,
+);
 export const WifiOff = /* @__PURE__ */ duotone("wifi-slash", wifiSlashData);
 export const Wrench = /* @__PURE__ */ duotone("wrench", wrenchData);
 export const Zap = /* @__PURE__ */ duotone("lightning", lightningData);
