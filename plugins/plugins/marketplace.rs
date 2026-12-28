@@ -27,6 +27,23 @@ pub(super) struct Listing {
 }
 
 impl Listing {
+    pub(super) fn external(
+        marketplace: &str,
+        source: String,
+        description: String,
+        category: String,
+        tags: Vec<String>,
+    ) -> Self {
+        Self {
+            marketplace: marketplace.into(),
+            source,
+            description,
+            category,
+            tags,
+            locales: BTreeMap::new(),
+        }
+    }
+
     pub(super) fn origin(&self) -> (&str, &str) {
         (&self.marketplace, &self.source)
     }
