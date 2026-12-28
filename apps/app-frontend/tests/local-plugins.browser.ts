@@ -576,19 +576,24 @@ test("community browsing fetches only metadata, then native screenshots and an e
       );
     await capture("community");
     expect(await data("events")).toBe("CCCSSS");
+    const detailsPage = page.getByRole("main");
+    const pageBackground = () =>
+      detailsPage.evaluate((el) => getComputedStyle(el).backgroundColor);
+    const originalBackground = await pageBackground();
     const pageFilter = () =>
-      page
-        .getByRole("main")
+      detailsPage
         .getByRole("article")
         .evaluate((el) => getComputedStyle(el).filter);
     expect(await pageFilter()).toBe("none");
     const first = gallery.getByRole("button").first();
     await first.click();
-    const viewer = page.getByRole("main").getByRole("figure");
+    const viewer = detailsPage.getByRole("figure");
     const image = viewer.locator("img");
     await image.evaluate((img: HTMLImageElement) => img.decode());
     await button("Увеличить изображение").waitFor();
     expect(await pageFilter()).toContain("blur(");
+    expect(await pageFilter()).toContain("brightness(0.7)");
+    expect(await pageBackground()).not.toBe(originalBackground);
     expect(await page.getByRole("dialog").count()).toBe(0);
     expect(
       await page.locator('[data-slot="dialog-overlay"], [inert]').count(),
@@ -652,6 +657,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "detached" });
     expect(await pageFilter()).toBe("none");
+    expect(await pageBackground()).toBe(originalBackground);
     expect(await first.evaluate((el) => el === document.activeElement)).toBe(
       true,
     );
@@ -670,6 +676,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     await sourceLink.click();
     await viewer.waitFor({ state: "detached" });
     expect(await pageFilter()).toBe("none");
+    expect(await pageBackground()).toBe(originalBackground);
     expect(
       await sourceLink.evaluate((el) => el === document.activeElement),
     ).toBe(true);

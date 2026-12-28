@@ -249,10 +249,10 @@ export function Details({
   }, []);
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size]">
+    <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size] has-[>.peer>figure]:bg-black/30">
       {/* Keep the preview in the page's scroll chain, above the article. */}
       <div ref={setTarget} className="peer sticky top-[58%] z-10 h-0" />
-      <article className="ui-reveal mx-auto max-w-3xl p-4 text-sm leading-5 [overflow-wrap:anywhere] peer-has-[figure]:blur-xs sm:p-6 lg:p-10">
+      <article className="ui-reveal mx-auto max-w-3xl p-4 text-sm leading-5 [overflow-wrap:anywhere] peer-has-[figure]:blur-xs peer-has-[figure]:brightness-70 sm:p-6 lg:p-10">
         <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 max-w-full">
             <h1

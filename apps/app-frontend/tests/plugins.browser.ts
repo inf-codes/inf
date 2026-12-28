@@ -370,6 +370,7 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     const pageFilter = () =>
       main.getByRole("article").evaluate((el) => getComputedStyle(el).filter);
     expect(await pageFilter()).toContain("blur(");
+    expect(await pageFilter()).toContain("brightness(0.7)");
     await viewer
       .locator("img")
       .evaluate((img: HTMLImageElement) => img.decode());
