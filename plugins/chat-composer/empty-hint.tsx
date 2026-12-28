@@ -1,6 +1,8 @@
 import type { PromptInputProps } from "@inf.codes/ui/agents/prompt-input";
 import {
+  type ButtonHTMLAttributes,
   createContext,
+  type PointerEvent,
   type ReactNode,
   type TouchEvent,
   useEffect,
@@ -15,7 +17,10 @@ export interface EmptyHint {
   text: string;
   description: string;
   current(): boolean;
-  render(accept: () => void, dismiss: () => void): ReactNode;
+  render(
+    insert: ButtonHTMLAttributes<HTMLButtonElement>,
+    dismiss: () => void,
+  ): ReactNode;
   dismiss(): void;
 }
 
@@ -56,15 +61,17 @@ export function useEmptyHint(
   const target = enabled && !composing && empty(draft) ? publish : null;
   const hint = target && offer;
   const description = useId();
-  const swipe = useRef<{
+  const gesture = useRef<{
     id: number;
     x: number;
     y: number;
     time: number;
+    // Only a gesture that began on the insert button can count as a tap.
+    tap?: boolean;
   } | null>(null);
 
   function cancel() {
-    swipe.current = null;
+    gesture.current = null;
   }
 
   useLayoutEffect(() => cancel, [hint]);
@@ -123,23 +130,47 @@ export function useEmptyHint(
     );
   }
 
-  function track(event: TouchEvent<HTMLTextAreaElement>) {
-    const start = swipe.current;
-    const finger = event.changedTouches[0];
+  function track(id: number, x: number, y: number, time: number) {
+    const start = gesture.current;
     if (
       !start ||
+      start.id !== id ||
+      time - start.time > 1000 ||
+      Math.abs(y - start.y) > 24 ||
+      x < start.x - 8
+    ) {
+      cancel();
+      return false;
+    }
+    // A native click can still follow a short drag or a return to the start.
+    if (start.tap && Math.hypot(x - start.x, y - start.y) > 6)
+      start.tap = false;
+    return x - start.x >= 48;
+  }
+
+  function trackEditor(event: TouchEvent<HTMLTextAreaElement>) {
+    const finger = event.changedTouches[0];
+    if (
       !finger ||
-      start.id !== finger.identifier ||
-      event.timeStamp - start.time > 1000 ||
-      Math.abs(finger.clientY - start.y) > 24 ||
-      finger.clientX < start.x - 8 ||
       event.touches.length > 1 ||
       !available(event.currentTarget)
     ) {
       cancel();
       return false;
     }
-    return finger.clientX - start.x >= 48;
+    return track(
+      finger.identifier,
+      finger.clientX,
+      finger.clientY,
+      event.timeStamp,
+    );
+  }
+
+  function trackButton(event: PointerEvent<HTMLButtonElement>) {
+    return (
+      gesture.current?.tap !== undefined &&
+      track(event.pointerId, event.clientX, event.clientY, event.timeStamp)
+    );
   }
 
   const props: PromptInputProps = {
@@ -172,9 +203,36 @@ export function useEmptyHint(
     },
   };
   if (hint) {
+    const insert: ButtonHTMLAttributes<HTMLButtonElement> = {
+      onPointerDown(event) {
+        cancel();
+        if (!event.isPrimary || event.button !== 0) return;
+        // Keep the text cursor and mobile keyboard in place.
+        event.preventDefault();
+        gesture.current = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          time: event.timeStamp,
+          tap: true,
+        };
+      },
+      onPointerMove: trackButton,
+      onPointerUp(event) {
+        if (trackButton(event) && event.pointerType === "touch") accept();
+      },
+      onPointerCancel: cancel,
+      onContextMenu: cancel,
+      onClick(event) {
+        // Keyboard and assistive activation have no preceding pointer press.
+        const intentional = event.detail === 0 || gesture.current?.tap;
+        cancel();
+        if (intentional) accept();
+      },
+    };
     props.emptyHint = (
       <>
-        {hint.render(accept, dismiss)}
+        {hint.render(insert, dismiss)}
         <span className="sr-only" role="status" id={description}>
           {hint.description}
         </span>
@@ -214,16 +272,20 @@ export function useEmptyHint(
         !available(event.currentTarget)
       )
         return;
-      swipe.current = {
+      gesture.current = {
         id: finger.identifier,
         x: finger.clientX,
         y: finger.clientY,
         time: event.timeStamp,
       };
     };
-    props.onTouchMove = track;
+    props.onTouchMove = trackEditor;
     props.onTouchEnd = (event) => {
-      if (track(event) && !event.touches.length && !event.defaultPrevented)
+      if (
+        trackEditor(event) &&
+        !event.touches.length &&
+        !event.defaultPrevented
+      )
         accept();
       cancel();
     };

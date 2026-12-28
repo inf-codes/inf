@@ -231,7 +231,7 @@ function Prediction({
           payload: { id, scope, generation },
         }).catch(() => {});
       },
-      render: (accept, dismiss) => (
+      render: (insert, dismiss) => (
         <div
           data-composer-prediction=""
           className="pointer-events-none absolute inset-x-0 top-0 flex min-w-0 items-center gap-2 pl-2 text-muted-foreground select-none"
@@ -248,8 +248,8 @@ function Prediction({
               type="button"
               aria-label={t("accept")}
               title={t("accept")}
-              className="flex h-9 items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={accept}
+              className="pointer-events-auto flex h-9 touch-pan-y touch-pinch-zoom items-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+              {...insert}
             >
               <span className="rounded border border-foreground/15 px-1.5 text-xs leading-5 whitespace-nowrap">
                 <span className="pointer-coarse:hidden">Tab / →</span>

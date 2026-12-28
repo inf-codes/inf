@@ -1,10 +1,10 @@
 {
   "title": "Composer Predictions",
-  "announce": "Suggested message. {{text}} Press Tab, right arrow or swipe right to insert. Escape dismisses it.",
+  "announce": "Suggested message. {{text}} Choose Insert as a draft, press Tab or the right arrow, or swipe right. Escape dismisses it.",
   "accept": "Insert as a draft",
   "dismiss": "Dismiss suggestion",
   "swipe": "Swipe",
-  "intro": "After an agent replies, you can get one suggestion in the empty message box of the open chat. Tab, the right arrow or a right swipe inserts a draft. You decide when to send it.",
+  "intro": "After an agent replies, a suggestion can appear in the empty message box. Select the arrow button beside it, press Tab or the right arrow, or swipe right to insert a draft. You decide when to send it.",
   "enable": "Suggest replies",
   "cost": "Each new suggestion uses one model request, even if the model returns nothing. Your provider may charge for it. Reopening an unchanged chat reuses the saved result.",
   "privacy": "The selected provider receives recent messages from you and the agent, up to 400 per request. Drafts, attachments, tool logs and reasoning stay out. Avoid including secrets in messages.",

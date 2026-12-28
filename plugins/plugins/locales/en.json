@@ -372,7 +372,7 @@
       ],
       "steps": [
         "Open Settings → Composer Predictions and enable generation on the computer that owns the chat.",
-        "Press Tab or the right arrow, or swipe right in the message box to insert an editable draft.",
+        "Select the arrow button beside the suggestion, press Tab or the right arrow, or swipe right to insert a draft.",
         "Edit the draft and send it yourself, or press Escape to dismiss the suggestion."
       ]
     },

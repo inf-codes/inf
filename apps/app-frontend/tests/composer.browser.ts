@@ -1961,6 +1961,123 @@ test("prediction ignores late replies while typing, after a group change and dur
 }, 20000);
 
 test.each(hasDesktop ? [false, true] : [true])(
+  "only an intentional press on the prediction button inserts a draft (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 320, height: 640 }
+          : { width: 1180, height: 800 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const { input, hint, feed, calls, errors } = await predictions(
+        page,
+        mobile,
+      );
+      const insert = hint.getByRole("button", {
+        name: copy.accept,
+        exact: true,
+      });
+      await insert.waitFor();
+      await input.focus();
+      if (mobile) await page.setViewportSize({ width: 320, height: 390 });
+      const point = await insert.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        return { x, y, hit: el.contains(document.elementFromPoint(x, y)) };
+      });
+      expect(point.hit).toBe(true);
+      const text = await hint.locator("span[dir]").boundingBox();
+      if (!text) throw Error("Missing prediction text");
+      if (mobile) await page.touchscreen.tap(text.x + 5, point.y);
+      else await page.mouse.click(text.x + 5, point.y);
+      expect(await input.inputValue()).toBe("");
+      expect(await input.evaluate((el) => el === document.activeElement)).toBe(
+        true,
+      );
+
+      const { x, y } = point;
+      if (mobile) {
+        const cdp = await page.context().newCDPSession(page);
+        for (const [dx, dy] of [
+          [12, 0],
+          [1, -60],
+          [0, 0],
+        ]) {
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [{ x, y }],
+          });
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: x + dx, y: y + dy }],
+          });
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: dx || dy ? "touchEnd" : "touchCancel",
+            touchPoints: [],
+          });
+        }
+      } else {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + 12, y);
+        await page.mouse.move(x, y);
+        await page.mouse.up();
+        await page.mouse.down();
+        await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+        await page.mouse.up();
+      }
+      expect(await input.inputValue()).toBe("");
+      expect(await calls()).toHaveLength(1);
+      await input.dispatchEvent("compositionstart");
+      await insert.waitFor({ state: "hidden" });
+      await input.dispatchEvent("compositionend");
+      await insert.waitFor();
+      await input.evaluate((el) =>
+        el.addEventListener("blur", () => {
+          el.setAttribute("data-lost-focus", "");
+        }),
+      );
+      if (mobile) await insert.tap();
+      else await insert.click();
+      expect(await input.inputValue()).toBe(reply);
+      expect(await input.evaluate((el) => el === document.activeElement)).toBe(
+        true,
+      );
+      expect(await input.getAttribute("data-lost-focus")).toBeNull();
+      await page.keyboard.press(mobile ? "Meta+z" : "Control+z");
+      expect(await input.inputValue()).toBe("");
+      await feed({ turn: "keyboard" });
+      await insert.press("Enter");
+      expect(await input.inputValue()).toBe(reply);
+      await input.press("Meta+z");
+      expect(await input.inputValue()).toBe("");
+      await feed({ turn: "repeat" });
+      await insert.waitFor();
+      if (mobile) {
+        await page.touchscreen.tap(x, y);
+        await page.touchscreen.tap(x, y);
+      } else {
+        await page.mouse.dblclick(x, y);
+      }
+      expect(await input.inputValue()).toBe(reply);
+      expect(
+        (await calls()).filter((e) => e.action === "dismiss"),
+      ).toHaveLength(3);
+      expect(await page.locator("body[data-sent]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  15000,
+);
+
+test.each(hasDesktop ? [false, true] : [true])(
   "prediction inserts an editable draft only on an explicit gesture (mobile %s)",
   async (mobile) => {
     const browser = await chromium.launch({ channel: "chrome" });
