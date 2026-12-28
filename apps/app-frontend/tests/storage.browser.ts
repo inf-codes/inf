@@ -161,7 +161,9 @@ for (const phone of [true, false]) {
                     publish();
                   }
                   if (command === "open_storage_folder") {
-                    document.body.dataset.folder = JSON.stringify(args);
+                    const data = document.body.dataset;
+                    data.folder = JSON.stringify(args);
+                    data.opens = String(Number(data.opens ?? 0) + 1);
                   }
                   if (
                     command === "dispatch" &&
@@ -213,8 +215,11 @@ for (const phone of [true, false]) {
           });
         }
         if (!phone) {
+          await folder.dispatchEvent("click");
+          expect(await attr("opens")).toBeNull();
           await folder.click();
           expect(await attr("folder")).toBe("{}");
+          expect(await attr("opens")).toBe("1");
         }
         expect(await attr("calls")).toBe("1");
         await button("Обновить").click();
@@ -254,6 +259,12 @@ for (const phone of [true, false]) {
         expect(await attr("target")).toBe("server");
         expect(await folder.count()).toBe(0);
         await page.getByText("Неизвестно").waitFor();
+        if (!phone && process.env.STORAGE_SCREENSHOTS) {
+          await page.mouse.move(0, 0);
+          await page.screenshot({
+            path: join(process.env.STORAGE_SCREENSHOTS, "remote-desktop.png"),
+          });
+        }
         if (phone) await page.setViewportSize({ width: 320, height: 568 });
         expect(
           await page
@@ -271,6 +282,7 @@ for (const phone of [true, false]) {
         await page.getByText(/Хранилище недоступно/).waitFor();
         expect(await attr("calls")).toBe("5");
         expect(await folder.count()).toBe(0);
+        expect(await attr("opens")).toBe(phone ? null : "1");
         expect(errors).toEqual([]);
       } finally {
         await browser.close();
