@@ -19,6 +19,7 @@ type Feed = {
   permissionModes?: string[];
   context?: { used: number; limit?: number };
   turn?: string;
+  savedTurn?: string;
   scope?: string;
   node?: string;
   legacy?: boolean;
@@ -346,7 +347,7 @@ export async function predictions(
                 },
                 {
                   id: 2,
-                  turnId: feed.turn ?? "first",
+                  turnId: feed.savedTurn ?? feed.turn ?? "first",
                   role: "assistant",
                   text: transcript,
                   createdAt: now,

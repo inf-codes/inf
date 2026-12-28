@@ -38,10 +38,15 @@ interface View extends RowRange {
 function initial(layout: RowLayout, position: ReadingPosition, height: number) {
   const index = layout.indices.get(position.key ?? "");
   const following = !!position.following;
+  // A saved offset can be many screens into a reply that is currently
+  // just an estimate. Mount that row so resize can apply the full offset.
   const top = following
     ? layout.offset(layout.keys.length) - height
     : index !== undefined
-      ? layout.offset(index) + (position.offset ?? 0)
+      ? Math.min(
+          layout.offset(index) + (position.offset ?? 0),
+          layout.offset(index + 1),
+        )
       : 0;
   return {
     ...layout.window(top, height),
@@ -363,8 +368,9 @@ export function useVirtualRows({
         box.clientHeight -
           (Number.parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0),
       );
-      // When a panel folds there may be too little content below the
-      // anchor. Keep only the clipped distance for the reverse resize.
+      // When a panel folds, or before the composer is first measured on
+      // return, there may be too little content below the anchor. Keep
+      // only the clipped distance for the reverse resize.
       // New output, a different row set or a gesture uses the visible
       // position, never that old target.
       if (height === previousHeight && limit > extent) clipped = 0;
@@ -402,9 +408,7 @@ export function useVirtualRows({
       }
       width = box.clientWidth;
       clipped =
-        follow &&
-        target === undefined &&
-        (clipped || (previousHeight && height > previousHeight))
+        follow && target === undefined && (clipped || height > previousHeight)
           ? Math.max(0, next - extent)
           : 0;
       expected = Math.max(0, Math.min(next, extent));

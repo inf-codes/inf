@@ -15,6 +15,7 @@ import copy from "../../../plugins/composer-predictions/locales/ru.json";
 import access from "../../../plugins/computer-use/locales/ru.json";
 import math from "../../../plugins/latex/locales/ru.json";
 import voice from "../../../plugins/voice/locales/ru.json";
+import workbench from "../../../plugins/workbench/locales/ru.json";
 import {
   hasDesktop,
   predictions,
@@ -1120,7 +1121,33 @@ test.each(hasDesktop ? [false, true] : [true])(
       expect(
         await page.evaluate(() => document.getSelection()?.toString()),
       ).toBe("Line26");
-      await feed({ turn: "next", status: "running", output: "Streaming" });
+      await feed({
+        turn: "next",
+        savedTurn: "first",
+        status: "running",
+        output: "Streaming",
+      });
+      await viewport.getByText("Streaming", { exact: true }).waitFor();
+      expect((await read()).y).toBe(origin.y);
+
+      // On return the saved offset inside the table is larger than the
+      // initial estimated height of all rows, including the live response.
+      const select = async (name: string) => {
+        if (mobile)
+          await page
+            .getByRole("button", { name: workbench.open, exact: true })
+            .tap();
+        await page
+          .getByText(name, { exact: true })
+          .filter({ visible: true })
+          .first()
+          .click();
+      };
+      await select("Agenda");
+      await viewport.getByText("Streaming", { exact: true }).waitFor({
+        state: "hidden",
+      });
+      await select("Invitations");
       await viewport.getByText("Streaming", { exact: true }).waitFor();
       expect((await read()).y).toBe(origin.y);
 
