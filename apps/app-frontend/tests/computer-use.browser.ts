@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chromium, type Locator, type Page } from "playwright-core";
 import en from "../../../plugins/computer-use/locales/en.json";
 import ru from "../../../plugins/computer-use/locales/ru.json";
+import storage from "../../../plugins/storage/locales/ru.json";
 import copy from "./fixtures/automations.ru.json";
 import { calls, change, hasDesktop, setup } from "./fixtures/computer-use";
 
@@ -65,6 +66,52 @@ function ui(page: Page, touch: boolean) {
   }
   return { main, button, box, use, pick, fits };
 }
+
+test.skipIf(!hasDesktop)(
+  "only an explicit local gesture opens a prepared extension in the current group",
+  () =>
+    withPage(1280, async (page) => {
+      const { main, button, pick } = ui(page, false);
+      const opens = () =>
+        page.evaluate(() =>
+          JSON.parse(document.body.dataset.folderCalls ?? "[]"),
+        );
+      const open = button(ru.openFolder);
+      await button(ru.tab).click();
+      expect(await open.count()).toBe(0);
+      await button(ru.export).click();
+      await open.waitFor();
+      await open.dispatchEvent("click");
+      expect(await opens()).toEqual([]);
+      await open.focus();
+      await page.keyboard.press("Enter");
+      await main.getByText(ru.openFailed).waitFor();
+      const expected = {
+        owner: "mac",
+        scope: "scope-mac",
+        prepared: "c".repeat(32),
+      };
+      expect(await opens()).toEqual([expected]);
+      await open.click();
+      await main.getByText(ru.openFailed).waitFor({ state: "detached" });
+      expect(await opens()).toEqual([expected, expected]);
+      await change(page, "otherGroup");
+      await open.waitFor({ state: "detached" });
+      await button(ru.tab).click();
+      expect(await open.count()).toBe(0);
+      await pick(ru.computer, "lab");
+      await button(ru.tab).click();
+      await button(ru.export).click();
+      await main.getByText(storage.open, { exact: false }).waitFor();
+      expect(await open.count()).toBe(0);
+      await change(page, "badFolder");
+      await button(ru.export).click();
+      await main.getByText(ru.failed).waitFor();
+      expect(await main.innerText()).not.toContain("/invalid/");
+      expect(await opens()).toEqual([expected, expected]);
+    }),
+  30000,
+);
 
 for (const width of [1280, 390, 320]) {
   const touch = width < 600;
@@ -181,9 +228,11 @@ for (const width of [1280, 390, 320]) {
         expect(await button(ru.connect).isDisabled()).toBe(true);
         await use(button(ru.tab));
         await use(button(ru.export));
-        await main
-          .getByText("groups/test/mac/computer-use/extension")
-          .waitFor();
+        await main.getByText("computer-use/extension-0123456789ab").waitFor();
+        expect(await button(ru.openFolder).count()).toBe(touch ? 0 : 1);
+        if (touch)
+          await main.getByText(storage.open, { exact: false }).waitFor();
+        await fits();
         await use(box(ru.tool.tabRead));
         await use(button(ru.pair));
         await main.getByText("synthetic-code").waitFor();

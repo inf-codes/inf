@@ -27,6 +27,7 @@ rquickjs = "0.15.0"
 rubato = { version = "0.16.2", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+same-file = "1.0.6"
 inf-codes-providers.workspace = true
 inf-codes-sync.workspace = true
 serde.workspace = true

@@ -41,46 +41,96 @@ const FILES: &[(&str, &[u8])] = &[
     ),
 ];
 
-pub(super) fn export(root: &Path, live: impl Fn() -> bool) -> Result<String, Problem> {
-    ensure_live(&live)?;
-    installer::ensure_root(root)?;
+const DIRECTORIES: [(&str, usize); 4] = [
+    ("", 6),
+    ("_locales", 2),
+    ("_locales/en", 1),
+    ("_locales/ru", 1),
+];
+
+fn extension_name() -> String {
     let mut hash = Sha256::new();
     for (name, bytes) in FILES {
         hash.update(name);
         hash.update(bytes);
     }
-    let name = format!("extension-{}", &hex::encode(hash.finalize())[..12]);
-    let path = root.join(&name);
-    let exists = installer::directory(&path);
-    for folder in ["", "_locales", "_locales/en", "_locales/ru"] {
-        let directory = path.join(folder);
-        ensure_live(&live)?;
-        if !exists {
-            installer::create_directory(&directory)?;
-        } else if !installer::directory(&directory) {
+    format!("extension-{}", &hex::encode(hash.finalize())[..12])
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub(super) struct Folder(same_file::Handle);
+
+impl Folder {
+    pub(super) fn relative() -> String {
+        format!("computer-use/{}", extension_name())
+    }
+
+    fn identity(path: &Path) -> Result<Self, Problem> {
+        if !installer::directory(path) {
             return Err(Problem::Changed);
         }
+        same_file::Handle::from_path(path)
+            .map(Self)
+            .map_err(|_| Problem::Changed)
     }
-    for (file, bytes) in FILES {
-        ensure_live(&live)?;
-        let dest = path.join(file);
-        if !exists {
-            installer::write_new(&dest, bytes, false)?;
-        } else if !installer::matches_file(&dest, bytes) {
+
+    pub(super) fn verify(&self, root: &Path) -> Result<std::path::PathBuf, Problem> {
+        let path = root.join(extension_name());
+        if !installer::directory(root) || &Self::identity(&path)? != self {
             return Err(Problem::Changed);
         }
+        for (folder, count) in DIRECTORIES {
+            let directory = if folder.is_empty() {
+                path.clone()
+            } else {
+                path.join(folder)
+            };
+            if !installer::directory(&directory) {
+                return Err(Problem::Changed);
+            }
+            let mut entries = std::fs::read_dir(&directory).map_err(|_| Problem::Changed)?;
+            // Bound the walk and reject extra entries, including links.
+            for _ in 0..count {
+                entries
+                    .next()
+                    .and_then(Result::ok)
+                    .ok_or(Problem::Changed)?;
+            }
+            if entries.next().is_some() {
+                return Err(Problem::Changed);
+            }
+        }
+        if !FILES
+            .iter()
+            .all(|(name, bytes)| installer::matches_file(&path.join(name), bytes))
+            || !installer::directory(root)
+            || &Self::identity(&path)? != self
+        {
+            return Err(Problem::Changed);
+        }
+        Ok(path)
     }
-    let node = root.parent().ok_or(Problem::Storage)?;
-    let group = node.parent().ok_or(Problem::Storage)?;
-    let relative = path
-        .strip_prefix(
-            group
-                .parent()
-                .and_then(Path::parent)
-                .ok_or(Problem::Storage)?,
-        )
-        .map_err(|_| Problem::Storage)?;
-    Ok(relative.to_string_lossy().into_owned())
+}
+
+pub(super) fn export(root: &Path, live: impl Fn() -> bool) -> Result<Folder, Problem> {
+    ensure_live(&live)?;
+    installer::ensure_root(root)?;
+    let path = root.join(extension_name());
+    if !installer::directory(&path) {
+        installer::create_directory(&path)?;
+        for (folder, _) in DIRECTORIES.iter().skip(1) {
+            ensure_live(&live)?;
+            installer::create_directory(&path.join(folder))?;
+        }
+        for (file, bytes) in FILES {
+            ensure_live(&live)?;
+            installer::write_new(&path.join(file), bytes, false)?;
+        }
+    }
+    ensure_live(&live)?;
+    let folder = Folder::identity(&path)?;
+    folder.verify(root)?;
+    Ok(folder)
 }
 
 type Socket = WebSocketStream<TcpStream>;
@@ -253,7 +303,147 @@ impl Tab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{fs::OpenOptions, io::Write};
+    use crate::{Server, storage::Store};
+    use inf_codes_providers::Engine;
+    use inf_codes_sync::{Action, Config};
+    use std::{
+        fs::{self, OpenOptions},
+        io::Write,
+        path::PathBuf,
+    };
+
+    fn owner(group: &str) -> (Server, PathBuf) {
+        let home = std::env::temp_dir().join(format!("inf-folder-{}", random_id().unwrap()));
+        let mut config = Config::local();
+        config.group = group.repeat(32);
+        let store = Store::open(&home, &config).unwrap();
+        let node = store.node().unwrap().0.to_owned();
+        (
+            Server::new(config, store, Engine::empty(), None, |_| Ok(())).unwrap(),
+            node,
+        )
+    }
+
+    fn prepare(server: &Server) -> (String, String) {
+        let view = &server.host.snapshot().plugins["computer-use"];
+        let response = server
+            .host
+            .dispatch(Action {
+                plugin: "computer-use".into(),
+                action: "extension".into(),
+                payload: json!({"owner":view["owner"],"scope":view["scope"]}),
+            })
+            .unwrap();
+        let id = response["prepared"].as_str().unwrap();
+        assert_eq!(response, json!({"folder":Folder::relative(),"prepared":id}));
+        assert!(
+            !server.host.snapshot().plugins["computer-use"]
+                .to_string()
+                .contains(id)
+        );
+        (view["scope"].as_str().unwrap().into(), id.into())
+    }
+
+    #[test]
+    fn native_folder_calls_recheck_owner_scope_generation_and_lifetime() {
+        let (server, node) = owner("a");
+        let capability = server.computer_use_folder();
+        let denied = |owner, scope, id| {
+            assert!(capability.open(owner, scope, id, |_| panic!()).is_err());
+        };
+        denied("desktop", "unknown", "unknown");
+        let (scope, first) = prepare(&server);
+        let (_, receipt) = prepare(&server);
+        denied("desktop", &scope, &first);
+        denied("other", &scope, &receipt);
+        denied("desktop", "old", &receipt);
+        let (other, _) = owner("b");
+        let (other_scope, other_id) = prepare(&other);
+        denied("desktop", &other_scope, &other_id);
+        assert!(
+            other
+                .computer_use_folder()
+                .open("desktop", &scope, &receipt, |_| panic!())
+                .is_err()
+        );
+        let toggle = |id, action: &str| {
+            server
+                .host
+                .dispatch(Action {
+                    plugin: "plugins".into(),
+                    action: action.into(),
+                    payload: json!({"id":id}),
+                })
+                .unwrap();
+        };
+        assert_eq!(server.storage.path().unwrap(), node);
+        toggle("storage", "disable");
+        assert!(server.storage.path().is_err());
+        let mut opened = Vec::new();
+        capability
+            .open("desktop", &scope, &receipt, |path| {
+                opened.push(path.to_owned());
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(opened, [node.join(Folder::relative())]);
+        toggle("storage", "enable");
+        toggle("computer-use", "disable");
+        denied("desktop", &scope, &receipt);
+        assert_eq!(server.storage.path().unwrap(), node);
+        toggle("computer-use", "enable");
+        denied("desktop", &scope, &receipt);
+        let (_, final_id) = prepare(&server);
+        drop(server);
+        denied("desktop", &scope, &final_id);
+    }
+
+    #[test]
+    fn native_folder_calls_refuse_replaced_directory_lease_and_changed_files() {
+        for change in ["folder", "lease", "file", "extra", "hardlink", "symlink"] {
+            let (server, node) = owner("a");
+            let (scope, receipt) = prepare(&server);
+            let path = node.join(Folder::relative());
+            let worker = path.join("worker.js");
+            match change {
+                "folder" => {
+                    fs::rename(&path, node.join("original")).unwrap();
+                    // Even a byte-identical copy requires a fresh receipt.
+                    export(&node.join("computer-use"), || true).unwrap();
+                }
+                "lease" => {
+                    let lease = node.join("server.lock");
+                    fs::rename(&lease, node.join("original.lock")).unwrap();
+                    installer::write_new(&lease, b"", false).unwrap();
+                    assert!(server.storage.path().is_err());
+                }
+                "file" => {
+                    OpenOptions::new()
+                        .append(true)
+                        .open(worker)
+                        .unwrap()
+                        .write_all(b"X")
+                        .unwrap();
+                }
+                "extra" => installer::write_new(&path.join("extra"), b"", false).unwrap(),
+                "hardlink" => fs::hard_link(worker, node.join("alias")).unwrap(),
+                #[cfg(unix)]
+                "symlink" => {
+                    let locale = path.join("_locales/en");
+                    fs::rename(&locale, node.join("original")).unwrap();
+                    std::os::unix::fs::symlink(node.join("original"), locale).unwrap();
+                }
+                _ => continue,
+            }
+            assert!(
+                server
+                    .computer_use_folder()
+                    .open("desktop", &scope, &receipt, |_| panic!())
+                    .is_err(),
+                "{change}"
+            );
+        }
+    }
 
     #[test]
     fn export_stays_on_the_owner_and_checks_the_embedded_extension_on_reuse() {
@@ -265,7 +455,8 @@ mod tests {
         assert!(!root.exists());
         let folder = export(&root, || true).unwrap();
         assert_eq!(export(&root, || true).unwrap(), folder);
-        let path = home.join(&folder);
+        let path = node.join(Folder::relative());
+        assert_eq!(folder.verify(&root).unwrap(), path);
         assert_eq!(path.parent(), Some(root.as_path()));
         let manifest: Value =
             serde_json::from_slice(&std::fs::read(path.join("manifest.json")).unwrap()).unwrap();

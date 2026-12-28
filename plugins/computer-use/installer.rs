@@ -114,9 +114,16 @@ pub(super) fn matches_file(path: &Path, expected: &[u8]) -> bool {
     {
         return false;
     }
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    if !winapi_util::file::information(&file).is_ok_and(|info| info.number_of_links() == 1) {
+        return false;
+    }
     let mut bytes = Vec::new();
-    File::open(path)
-        .and_then(|f| f.take(expected.len() as u64 + 1).read_to_end(&mut bytes))
+    file.take(expected.len() as u64 + 1)
+        .read_to_end(&mut bytes)
         .is_ok()
         && bytes == expected
 }

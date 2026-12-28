@@ -40,6 +40,9 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       let fresh = false;
       let online = true;
       let unknown = false;
+      let group = "a".repeat(64);
+      let badFolder = false;
+      const opens: unknown[] = [];
       let current: Json = null;
       let request = "click";
       let phase = "missing";
@@ -56,6 +59,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
           snapshot: {
             revision,
             plugins: {
+              settings: { scope: group },
               devices: { computer: { name: "MacBook Pro", icon: "laptop" } },
               chats: [
                 ...(fresh
@@ -136,6 +140,8 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         else if (state === "old") old = true;
         else if (state === "disable") enabled = false;
         else if (state === "unknown") unknown = true;
+        else if (state === "otherGroup") group = "b".repeat(64);
+        else if (state === "badFolder") badFolder = true;
         else if (
           ["approval", "typing", "incomplete"].includes(state) &&
           session
@@ -213,7 +219,12 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
           case "windows":
             return [{ id: "window-1", label: "Calculator" }];
           case "extension":
-            return { folder: "groups/test/mac/computer-use/extension" };
+            return {
+              folder: badFolder
+                ? "/invalid/extension"
+                : "computer-use/extension-0123456789ab",
+              prepared: "c".repeat(32),
+            };
           case "connect":
             session = {
               id: "access",
@@ -302,6 +313,11 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                 publish();
               }
               if (command === "dispatch") return run(args.target, args.action);
+              if (command === "open_computer_use_extension") {
+                opens.push(args);
+                document.body.dataset.folderCalls = JSON.stringify(opens);
+                if (opens.length === 1) throw Error("unavailable");
+              }
               return null;
             },
           },

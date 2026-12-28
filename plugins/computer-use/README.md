@@ -109,6 +109,14 @@ A saved name cannot authorize an action in a later turn.
 
 ## Optional browser connection
 
+Preparing the bundled browser extension returns a path relative to the
+owning node's data folder and an ephemeral receipt. The local desktop's
+**Open folder** action accepts only the owner, runtime scope and receipt.
+The main window checks the server lease, plugin generation, directory
+identity and exact embedded contents at use time. No path, URL or native
+open command is accepted over the network. A phone or remote computer
+shows directions to **Settings → Storage → Open data folder** on the owner.
+
 The packaged Manifest V3 extension requires Chromium 116 or later. It uses Chrome's
 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 and [scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting)

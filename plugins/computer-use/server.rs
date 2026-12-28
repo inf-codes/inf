@@ -13,7 +13,7 @@ mod session;
 #[path = "tools.rs"]
 mod tools;
 
-use crate::{plugins, storage::Store};
+use crate::{plugins, storage::Store, storage_usage::verified_node};
 use driver::{Driver, Health, Window};
 use inf_codes_sync::{ActionError, Host, Outcome};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use session::Session;
 use std::{
     env::consts::{ARCH, OS},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -99,6 +99,12 @@ struct Selection {
     installation: Installation,
 }
 
+struct Prepared {
+    id: String,
+    installation: Installation,
+    folder: browser::Folder,
+}
+
 struct State {
     phase: Phase,
     installed: bool,
@@ -107,6 +113,7 @@ struct State {
     health: Health,
     listing: bool,
     windows: Vec<Selection>,
+    prepared: Option<Prepared>,
     session: Option<Session>,
     stopped: bool,
 }
@@ -150,8 +157,58 @@ impl Drop for Shutdown {
         let mut state = self.0.state();
         self.0.shutdown.send_replace(true);
         state.stopped = true;
+        state.prepared = None;
         state.session.take();
         state.windows.clear();
+    }
+}
+
+/// Native capability held by the desktop application on the owning node.
+#[derive(Clone)]
+pub struct ComputerUseFolder {
+    host: Arc<Host>,
+    plugin: Arc<ComputerUse>,
+}
+
+impl crate::Server {
+    pub fn computer_use_folder(&self) -> ComputerUseFolder {
+        ComputerUseFolder {
+            host: self.host.clone(),
+            plugin: self.computer_use.0.clone(),
+        }
+    }
+}
+
+impl ComputerUseFolder {
+    pub fn open(
+        &self,
+        owner: &str,
+        scope: &str,
+        prepared: &str,
+        open: impl FnOnce(&Path) -> std::io::Result<()>,
+    ) -> Result<(), ActionError> {
+        let plugin = &self.plugin;
+        if owner != plugin.owner || scope != plugin.scope {
+            return Err(ActionError::Forbidden);
+        }
+        let state = plugin.state();
+        let receipt = state.prepared.as_ref().ok_or(ActionError::Unavailable)?;
+        if state.stopped
+            || receipt.id != prepared
+            || receipt.installation != plugin.installation(&self.host)?
+        {
+            return Err(ActionError::Forbidden);
+        }
+        let node = verified_node(&plugin.store)?;
+        let path = receipt
+            .folder
+            .verify(&node.join(PLUGIN))
+            .map_err(|_| ActionError::Unavailable)?;
+        verified_node(&plugin.store)?;
+        if receipt.installation != plugin.installation(&self.host)? {
+            return Err(ActionError::Forbidden);
+        }
+        open(&path).map_err(|_| ActionError::Failed)
     }
 }
 
@@ -235,10 +292,22 @@ impl ComputerUse {
             "install" | "check" => self.setup(host, generation, method == "install"),
             "windows" => self.windows(host, &generation),
             "extension" => {
-                let root = self.root.as_ref().ok_or(ActionError::Unavailable)?;
-                let folder = browser::export(root, || self.active(host, &generation))
+                let root = verified_node(&self.store)?.join(PLUGIN);
+                let folder = browser::export(&root, || self.active(host, &generation))
                     .map_err(|_| ActionError::Failed)?;
-                Ok(json!({"folder":folder}))
+                let mut state = self.state();
+                verified_node(&self.store)?;
+                if state.stopped || self.installation(host)? != generation {
+                    return Err(ActionError::Forbidden);
+                }
+                let id = random_id()?;
+                let response = json!({"folder":browser::Folder::relative(),"prepared":id});
+                state.prepared = Some(Prepared {
+                    id,
+                    installation: generation,
+                    folder,
+                });
+                Ok(response)
             }
             _ => Err(ActionError::Unavailable),
         }
@@ -450,6 +519,7 @@ pub(crate) fn register(host: &mut Host, store: &Arc<Store>) -> anyhow::Result<Ar
             health: Health::default(),
             listing: false,
             windows: Vec::new(),
+            prepared: None,
             session: None,
             stopped: false,
         }),

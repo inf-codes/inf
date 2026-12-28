@@ -39,6 +39,7 @@ mod terminal;
 mod voice;
 
 use anyhow::Result;
+pub use computer_use::ComputerUseFolder;
 use inf_codes_providers::Engine;
 use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, LocalPlugin, Plugins};
@@ -51,7 +52,7 @@ pub struct Server {
     pub host: Arc<Host>,
     pub plugins: Plugins,
     pub storage: StorageFolder,
-    _computer_use: computer_use::Shutdown,
+    computer_use: computer_use::Shutdown,
     automations: automations::Scheduler,
     limits: Arc<concurrency_limit::Limits>,
     themes: settings::Themes,
@@ -111,7 +112,7 @@ impl Server {
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {
-            _computer_use: computer_use,
+            computer_use,
             automations,
             themes,
             notifications,

@@ -12,6 +12,7 @@ import {
   Check,
   CircleAlert,
   Download,
+  FolderOpen,
   Globe,
   LoaderCircle,
   Monitor,
@@ -21,6 +22,7 @@ import {
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useState } from "react";
 import { chats, useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
@@ -173,6 +175,97 @@ function providerName(providers: Provider[], id: string) {
     : match.name;
 }
 
+function BrowserExtension({
+  status,
+  computer,
+  local,
+  actions,
+}: {
+  status: Status;
+  computer: string;
+  local: boolean;
+  actions: Actions;
+}) {
+  const { t } = useTranslation(plugin);
+  const [extension, setExtension] = useState<{
+    folder: string;
+    prepared: string;
+  }>();
+  const [opening, setOpening] = useState<"opening" | "failed">();
+  const busy =
+    !!actions.busy || actions.error === "unknown" || opening === "opening";
+
+  function prepare() {
+    setExtension(undefined);
+    setOpening(undefined);
+    void actions.run("extension", {}, (v) => {
+      if (
+        !isObject(v) ||
+        typeof v.folder !== "string" ||
+        !/^computer-use\/extension-[0-9a-f]{12}$/.test(v.folder) ||
+        typeof v.prepared !== "string" ||
+        !/^[0-9a-f]{32}$/.test(v.prepared)
+      )
+        throw Error("failed");
+      setExtension({ folder: v.folder, prepared: v.prepared });
+    });
+  }
+
+  return (
+    <section className="ui-card grid min-w-0 gap-3 p-4">
+      <h3 className="ui-heading">{t("extension")}</h3>
+      <p className="ui-hint">{t("extensionHint")}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          className="min-h-10"
+          variant="outline"
+          disabled={busy}
+          onClick={prepare}
+        >
+          <Download aria-hidden="true" />
+          {t("export")}
+        </Button>
+        {local && extension && (
+          <Button
+            className="min-h-10"
+            variant="outline"
+            disabled={busy}
+            onClick={(event) => {
+              if (!event.isTrusted) return;
+              setOpening("opening");
+              void invoke("open_computer_use_extension", {
+                owner: status.node,
+                scope: status.scope,
+                prepared: extension.prepared,
+              }).then(
+                () => setOpening(undefined),
+                () => setOpening("failed"),
+              );
+            }}
+          >
+            <FolderOpen aria-hidden="true" />
+            {t("openFolder")}
+          </Button>
+        )}
+      </div>
+      {opening === "failed" && (
+        <p role="alert" className="ui-hint">
+          {t("openFailed")}
+        </p>
+      )}
+      {extension && (
+        <>
+          {!local && <p className="ui-hint">{t("locate", { computer })}</p>}
+          <code className="min-w-0 rounded-md bg-muted p-2 text-sm select-all [overflow-wrap:anywhere]">
+            {extension.folder}
+          </code>
+          <p className="ui-hint">{t("load")}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const { t } = useTranslation(plugin);
   const { state, dispatch } = context;
@@ -203,7 +296,6 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const [mode, setMode] = useState<"tab" | "window">("window");
   const [windows, setWindows] = useState<ReturnType<typeof readWindows>>();
   const [target, setTarget] = useState<string>();
-  const [extension, setExtension] = useState("");
   const [pairing, setPairing] = useState<{ id: string; code: string }>();
   const [allowed, setAllowed] = useState<Tool[]>([]);
   const tab = mode === "tab";
@@ -325,33 +417,18 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
         ))}
       </fieldset>
       {tab ? (
-        <section className="ui-card grid gap-3 p-4">
-          <h3 className="ui-heading">{t("extension")}</h3>
-          <p className="ui-hint">{t("extensionHint")}</p>
-          <Button
-            className="min-h-10 justify-self-start"
-            variant="outline"
-            disabled={!!busy}
-            onClick={() =>
-              void run("extension", {}, (v) => {
-                if (!isObject(v) || typeof v.folder !== "string")
-                  throw Error("failed");
-                setExtension(v.folder);
-              })
-            }
-          >
-            <Download aria-hidden="true" />
-            {t("export")}
-          </Button>
-          {extension && (
-            <>
-              <p className="ui-hint">{t("load", { computer })}</p>
-              <code className="rounded-md bg-muted p-2 text-sm select-all">
-                {extension}
-              </code>
-            </>
-          )}
-        </section>
+        <BrowserExtension
+          status={status}
+          computer={computer}
+          local={
+            state.local === node &&
+            !state.phoneId &&
+            typeof window !== "undefined" &&
+            isTauri() &&
+            !document.documentElement.hasAttribute("data-mobile-app")
+          }
+          actions={actions}
+        />
       ) : (
         <Driver status={status} computer={computer} actions={actions} />
       )}

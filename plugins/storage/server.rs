@@ -30,10 +30,14 @@ impl StorageFolder {
 
     pub fn path(&self) -> Result<&Path, ActionError> {
         plugins::enabled(&self.host, "storage")?;
-        let (path, lease) = self.store.node().ok_or(ActionError::Unavailable)?;
-        files::verify(path, lease).map_err(|_| ActionError::Unavailable)?;
-        Ok(path)
+        verified_node(&self.store)
     }
+}
+
+pub(crate) fn verified_node(store: &Store) -> Result<&Path, ActionError> {
+    let (path, lease) = store.node().ok_or(ActionError::Unavailable)?;
+    files::verify(path, lease).map_err(|_| ActionError::Unavailable)?;
+    Ok(path)
 }
 
 #[derive(Default, Serialize)]
