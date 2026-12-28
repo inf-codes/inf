@@ -477,11 +477,9 @@ body {
   padding-bottom: var(--message-overlap);
 }
 .chat-history .chat-viewport {
+  --message-tail: var(--message-spacing, 1.5rem);
   height: calc(100% + var(--message-overlap, 0px));
-  padding-bottom: calc(
-    var(--message-spacing, 1.5rem) +
-    var(--message-overlap, 0px)
-  );
+  padding-bottom: calc(var(--message-tail) + var(--message-overlap, 0px));
   scroll-padding-bottom: var(--message-overlap, 0px);
 }
 .chat-history:has(~ [data-chat-composer]) .chat-viewport {
@@ -514,7 +512,10 @@ body {
 /* Fade the whole line behind the jump button. Keep the extra fade out
    of short panes where the keyboard and terminal leave only a few lines. */
 .chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
-  --fade-edge: calc(var(--edge) - clamp(0px, var(--edge) - 5rem, 1.75rem));
+  --fade-edge: calc(
+    var(--edge) -
+    clamp(0px, var(--edge) - 5rem, var(--message-tail) + var(--jump-gap))
+  );
   mask-image:
     var(--message-fade),
     radial-gradient(
@@ -523,6 +524,28 @@ body {
       black 2.5rem
     );
   mask-composite: intersect;
+
+  /* The mask hides pixels but leaves links clickable. Start at the end
+     of the content box, just inside the bottom padding. Keep this strip
+     in the scrollport so wheel and touch gestures still reach the chat. */
+  &::before {
+    content: "";
+    display: block;
+    position: sticky;
+    top: 100%;
+    z-index: 1;
+    height: calc(var(--message-tail) + 0.5rem);
+    margin-bottom: calc(-1 * (var(--message-tail) + 0.5rem));
+  }
+}
+@layer base {
+  /* Let individual controls, including incoming reports, set their own
+     scroll margins. Other keyboard targets should clear the fade. */
+  .chat-history[data-jump-visible]:has(~ [data-chat-composer])
+    .chat-viewport
+    :focus-visible {
+    scroll-margin-bottom: 4rem;
+  }
 }
 @container editor-pane (height >= 32rem) and (width >= 30rem) {
   /* Center the empty state only when the logo and editor both fit. */

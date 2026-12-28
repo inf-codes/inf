@@ -1196,6 +1196,78 @@ test.each(hasDesktop ? [false, true] : [true])(
   20000,
 );
 
+test("the faded part of a table scrolls without activating hidden links", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const table = [
+      "| Reference |",
+      "| --- |",
+      ...Array.from(
+        { length: 60 },
+        (_, i) => `| [Line ${i}](https://example.invalid/${i}) |`,
+      ),
+    ].join("\n");
+    const { composer, errors } = await predictions(page, true, false, table);
+    const viewport = page.locator(".chat-viewport");
+    const links = viewport.locator("tbody a");
+    const link = links.nth(26);
+    const edge = await composer.evaluate(
+      (el) => el.getBoundingClientRect().top,
+    );
+    await link.evaluate((el, y) => {
+      const box = el.closest(".chat-viewport");
+      if (!box) throw Error("Missing viewport");
+      const rect = el.getBoundingClientRect();
+      box.scrollTop += rect.top + rect.height / 2 - y;
+    }, edge - 12);
+    await page
+      .getByRole("button", { name: agents.messageScroller.jumpToLatest })
+      .waitFor();
+    const atLink = () =>
+      link.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          scrolls: hit === el.closest(".chat-viewport"),
+          clickable: el.contains(hit),
+          focused: el === document.activeElement,
+        };
+      });
+    const hidden = await atLink();
+    expect(Math.abs(hidden.y - (edge - 12))).toBeLessThanOrEqual(0.5);
+    expect(hidden.scrolls).toBe(true);
+    expect(hidden.clickable).toBe(false);
+    await page.mouse.move(hidden.x, hidden.y);
+    for (const delta of [48, -48]) {
+      const top = await viewport.evaluate((el) => el.scrollTop);
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction(
+        (y) => document.querySelector(".chat-viewport")?.scrollTop === y,
+        top + delta,
+      );
+    }
+    await links.nth(25).focus();
+    await page.keyboard.press("Tab");
+    const focused = await atLink();
+    expect(focused.focused).toBe(true);
+    expect(focused.clickable).toBe(true);
+    expect(focused.y).toBeLessThan(edge - 40);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
 test("the permission shield, token details and destination stay usable in a narrow chat", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
