@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { navigateTo, type PluginContext } from "@inf.codes/plugin-sdk";
+import { type Dispatch, navigateTo } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   CircleAlert,
@@ -11,8 +11,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useState } from "react";
-import { chats } from "../chats/model";
-import { useWorkbench } from "../workbench/context";
+import type { ChatRow } from "../chats/model";
+import type { Navigation } from "../workbench/context";
 import { History } from "./history";
 import { dateTime, endedOnce, failure, invoke, plugin, presets } from "./model";
 import { Outcome } from "./outcome";
@@ -94,7 +94,6 @@ function Controls({
         id: task.id,
         version: task.version,
       });
-      refresh();
     } catch (reason) {
       setError(failure(reason));
     } finally {
@@ -182,10 +181,23 @@ function Controls({
   );
 }
 
-type Details = PluginContext & { row: Row; edit(): void; refresh(): void };
-export function Detail({ row, edit, refresh, ...context }: Details) {
+type Details = {
+  dispatch: Dispatch;
+  sourceChats: ChatRow[];
+  row: Row;
+  select: Navigation["select"];
+  edit(): void;
+  refresh(): void;
+};
+export function Detail({
+  row,
+  select,
+  edit,
+  refresh,
+  dispatch,
+  sourceChats,
+}: Details) {
   const { t } = useTranslation(plugin);
-  const { select } = useWorkbench();
   const { task, nodeId, source, project, stale } = row;
   const { active, recent, plan, agent } = task;
   const rule = plan.schedule;
@@ -194,7 +206,6 @@ export function Detail({ row, edit, refresh, ...context }: Details) {
     presets.find(([, value]) => value === rule.expression);
   const runs = [...(active ? [active] : []), ...recent];
   const [inspection, inspect] = useState<string>();
-  const known = chats(context).filter((chat) => chat.nodeId === nodeId);
   const open = (id: string) => {
     select({ nodeId, id });
     navigateTo("/");
@@ -241,12 +252,7 @@ export function Detail({ row, edit, refresh, ...context }: Details) {
           </p>
         )}
       </div>
-      <Controls
-        row={row}
-        edit={edit}
-        refresh={refresh}
-        dispatch={context.dispatch}
-      />
+      <Controls row={row} edit={edit} refresh={refresh} dispatch={dispatch} />
       <details
         className="border-t pt-4"
         open={!runs.some((run) => run.id === inspection)}
@@ -284,9 +290,11 @@ export function Detail({ row, edit, refresh, ...context }: Details) {
               run={run}
               expanded={inspection === run.id}
               toggle={() => inspect(inspection === run.id ? undefined : run.id)}
-              dispatch={context.dispatch}
+              dispatch={dispatch}
               open={
-                known.some((c) => c.item.id === run.chatId)
+                sourceChats.some(
+                  (c) => c.nodeId === nodeId && c.item.id === run.chatId,
+                )
                   ? () => open(run.chatId)
                   : undefined
               }

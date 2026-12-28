@@ -56,6 +56,7 @@ function ChatAction({
       {open && (
         <Editor
           {...context}
+          service={service}
           nodeId={nodeId}
           source={chatId}
           close={(saved) => {
@@ -69,7 +70,18 @@ function ChatAction({
 }
 
 function Page(context: PluginContext) {
-  return <Manager key={viewer(context.state)} {...context} />;
+  const service = useChatService();
+  const navigation = useWorkbench();
+  const visible = useRoute() === "/automations";
+  return (
+    <Manager
+      key={viewer(context.state)}
+      {...context}
+      visible={visible}
+      navigation={navigation}
+      service={service}
+    />
+  );
 }
 
 function Launcher() {

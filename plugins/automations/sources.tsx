@@ -1,8 +1,4 @@
-import {
-  type Dispatch,
-  type PluginContext,
-  useChatService,
-} from "@inf.codes/plugin-sdk";
+import type { Dispatch } from "@inf.codes/plugin-sdk";
 import {
   type SetStateAction,
   type Dispatch as Update,
@@ -11,7 +7,7 @@ import {
 } from "react";
 import { chats } from "../chats/model";
 import { projects } from "../projects/model";
-import { invoke, revision, type Task, tasks } from "./model";
+import { invoke, revision, type Task, type TaskContext, tasks } from "./model";
 
 type Source = {
   rows: Task[];
@@ -70,7 +66,7 @@ function status(task: Task, queued: boolean) {
 }
 
 export type Row = {
-  key: string;
+  uid: string;
   nodeId: string;
   task: Task;
   status: ReturnType<typeof status>;
@@ -79,9 +75,8 @@ export type Row = {
   stale: boolean;
 };
 
-export function useTasks(context: PluginContext) {
-  const { state, dispatch } = context;
-  const service = useChatService();
+export function useTasks(context: TaskContext) {
+  const { state, dispatch, service } = context;
   const [results, set] = useState<Sources>(new Map());
   useEffect(() => {
     // Keep an offline owner's rows only while it belongs to this view.
@@ -118,7 +113,7 @@ export function useTasks(context: PluginContext) {
         !!task.active &&
         service?.turn(state, nodeId, task.active.chatId)?.status === "queued";
       rows.push({
-        key: JSON.stringify([nodeId, task.id]),
+        uid: JSON.stringify([nodeId, task.id]),
         nodeId,
         task,
         stale,
@@ -153,6 +148,7 @@ export function useTasks(context: PluginContext) {
   return {
     nodes,
     ready,
+    sourceChats,
     rows,
     problems,
     loading,

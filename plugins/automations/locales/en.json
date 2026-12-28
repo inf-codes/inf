@@ -5,7 +5,7 @@
   "empty": "No tasks scheduled",
   "natural": "Ask the agent \"Check this build in an hour\" or create a task here.",
   "server": "The Inf server on the source computer must be running.",
-  "limit": "Remove an old task to create another. Each computer holds up to 24.",
+  "limit": "Each computer holds up to 24 tasks, including completed ones. Delete an old task to make room. Its chat stays available.",
   "create": "Create task",
   "newTask": "New task",
   "editTask": "Edit task",

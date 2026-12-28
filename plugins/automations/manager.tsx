@@ -1,5 +1,4 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -18,12 +17,12 @@ import {
   Search,
   WifiOff,
 } from "lucide-react";
-import { useState, useSyncExternalStore } from "react";
-import { chats } from "../chats/model";
-import { useWorkbench } from "../workbench/context";
+import { memo, useState, useSyncExternalStore } from "react";
+import type { ChatRow } from "../chats/model";
+import type { Navigation } from "../workbench/context";
 import { Detail, Status, When } from "./detail";
 import { Editor } from "./editor";
-import { plugin, type Task } from "./model";
+import { plugin, type Task, type TaskContext } from "./model";
 import { Outcome } from "./outcome";
 import { type Row, useTasks } from "./sources";
 
@@ -37,14 +36,13 @@ function subscribe(notify: () => void) {
 }
 const initial = { query: "", node: "", status: "", type: "" };
 
-function Summary({
-  row,
+const Summary = memo(function Summary({
   selected,
   choose,
-}: {
-  row: Row;
+  ...row
+}: Row & {
   selected: boolean;
-  choose(): void;
+  choose(id: string): void;
 }) {
   const { t } = useTranslation(plugin);
   const { task, nodeId, source, project } = row;
@@ -58,7 +56,7 @@ function Summary({
       <Button
         variant="ghost"
         aria-pressed={selected}
-        onClick={choose}
+        onClick={() => choose(row.uid)}
         className="h-auto min-h-14 w-full items-start justify-start gap-3 rounded-xl px-3 py-3 text-start font-normal whitespace-normal aria-pressed:bg-muted"
       >
         <Icon
@@ -113,18 +111,32 @@ function Summary({
       </Button>
     </li>
   );
-}
+});
 
-export function Manager(context: PluginContext) {
+type Props = TaskContext & { navigation: Navigation; visible: boolean };
+
+// Activity suspends effects but React can still render hidden children.
+// Subscribe to the live host and navigation contexts above this boundary.
+export const Manager = memo(TaskPage, (_, next) => !next.visible);
+
+function TaskPage(context: Props) {
   const { t } = useTranslation(plugin);
-  const { selected } = useWorkbench();
+  const { selected, select } = context.navigation;
   const desktop = useSyncExternalStore(
     subscribe,
     () => wide?.matches ?? false,
     () => false,
   );
-  const { nodes, ready, rows, loading, problems, subscriptions, refresh } =
-    useTasks(context);
+  const {
+    nodes,
+    ready,
+    rows,
+    sourceChats,
+    loading,
+    problems,
+    subscriptions,
+    refresh,
+  } = useTasks(context);
   const [filters, setFilters] = useState(initial);
   const [selection, choose] = useState<string>();
   const [editing, setEditing] = useState<{
@@ -132,15 +144,12 @@ export function Manager(context: PluginContext) {
     task?: Task;
     source?: string;
   }>();
-  const service = useChatService();
-  const candidates = chats(context).filter(
-    ({ nodeId, item }) =>
-      ready.includes(nodeId) &&
-      !item.archived &&
-      service?.turn(context.state, nodeId, item.id)?.status === "completed",
-  );
+  const { service } = context;
+  const canUse = ({ nodeId, item }: ChatRow) =>
+    !item.archived &&
+    service?.turn(context.state, nodeId, item.id)?.status === "completed";
   const eligible = ready.filter((node) =>
-    candidates.some((row) => row.nodeId === node),
+    sourceChats.some((row) => row.nodeId === node && canUse(row)),
   );
   const computer = nodes.includes(filters.node) ? filters.node : "";
   const needle = filters.query.trim().toLowerCase();
@@ -174,27 +183,31 @@ export function Manager(context: PluginContext) {
     );
   });
   const active =
-    filtered.find((row) => row.key === selection) ??
+    filtered.find((row) => row.uid === selection) ??
     (desktop ? filtered[0] : undefined);
   const options = (values: string[]) =>
     values.map((value) => ({ value, label: t(`filters.${value}`) }));
   const selectClass = "h-10 min-w-0 w-full sm:h-9 pointer-coarse:min-h-11";
   const detail = active && (
     <Detail
-      {...context}
+      dispatch={context.dispatch}
+      sourceChats={sourceChats}
       row={active}
+      select={select}
       refresh={refresh}
-      key={active.key}
+      key={active.uid}
       edit={() => setEditing({ nodeId: active.nodeId, task: active.task })}
     />
   );
   const anyOnline = nodes.some((id) => context.state.nodes[id].online);
   const create = () => {
-    const current = candidates.find(
-      ({ nodeId, item }) =>
-        nodeId === selected?.nodeId &&
-        item.id === selected.id &&
-        !selected.subagent,
+    const current = sourceChats.find(
+      (row) =>
+        row.nodeId === selected?.nodeId &&
+        row.item.id === selected.id &&
+        !selected.subagent &&
+        eligible.includes(row.nodeId) &&
+        canUse(row),
     );
     const nodeId = eligible.includes(computer)
       ? computer
@@ -310,17 +323,17 @@ export function Manager(context: PluginContext) {
               <ul className="grid min-h-0 content-start gap-1 overflow-y-auto overscroll-contain pe-1">
                 {filtered.map((row) => (
                   <Summary
-                    key={row.key}
-                    row={row}
-                    selected={active?.key === row.key}
-                    choose={() => choose(row.key)}
+                    key={row.uid}
+                    {...row}
+                    selected={active?.uid === row.uid}
+                    choose={choose}
                   />
                 ))}
               </ul>
             </div>
             {desktop ? (
               <section
-                key={active?.key}
+                key={active?.uid}
                 className="ui-card min-h-0 overflow-y-auto overscroll-contain p-5"
               >
                 {detail}
@@ -384,7 +397,7 @@ export function Manager(context: PluginContext) {
             )}
           </div>
         )}
-        {!loading && anyOnline && (
+        {!loading && problems.length < nodes.length && (
           <p className="ui-hint max-sm:text-xs">
             {t(
               !ready.length && rows.length
@@ -402,12 +415,9 @@ export function Manager(context: PluginContext) {
             nodes={editing.task ? undefined : eligible}
             close={(saved) => {
               setEditing(undefined);
-              if (saved) {
-                if (!editing.task) {
-                  setFilters(initial);
-                  choose(undefined);
-                }
-                refresh();
+              if (saved && !editing.task) {
+                setFilters(initial);
+                choose(undefined);
               }
             }}
           />

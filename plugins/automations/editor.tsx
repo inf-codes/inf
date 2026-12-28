@@ -1,5 +1,4 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -27,10 +26,11 @@ import {
   type Proposal,
   save,
   type Task,
+  type TaskContext,
 } from "./model";
 import { NextRun, Timing, usePreview } from "./timing";
 
-type Props = PluginContext & {
+type Props = TaskContext & {
   nodeId: string;
   nodes?: string[];
   source?: string;
@@ -160,8 +160,7 @@ export function Editor({
   ...context
 }: Props) {
   const { t } = useTranslation("automations");
-  const { state, dispatch } = context;
-  const service = useChatService();
+  const { state, dispatch, service } = context;
   const restart = task && endedOnce(task);
   const [nodeId, setNodeId] = useState(initialNode);
   const [data, setData] = useState<Plan>(

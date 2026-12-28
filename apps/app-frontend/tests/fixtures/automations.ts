@@ -52,6 +52,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       let confirmed = false;
       let otherGroup = false;
       let revision = 1;
+      let localVersion = 1;
+      let remoteVersion = 1;
+      let frame = 0;
+      let streamed = "";
       let publishTo: (view: NetworkView) => void = () => {};
       const agent = { provider: "codex", model: "gpt-5.4" };
       const turn = { id: "turn", status: "completed", text: "", ...agent };
@@ -80,6 +84,14 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       });
       window.addEventListener("test-agent", () => {
         turn.id = "new-turn";
+        publish();
+      });
+      window.addEventListener("test-token", () => {
+        streamed += "x";
+        publish(true);
+      });
+      window.addEventListener("test-enable", () => {
+        enabled = true;
         publish();
       });
       if (group) {
@@ -174,6 +186,28 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           }
           publish();
         });
+        window.addEventListener("test-full", () => {
+          for (const tasks of [local, remote]) {
+            while (tasks.length < 24) {
+              tasks.push({
+                ...base,
+                id: `retained-${tasks.length}`,
+                plan: rule,
+                nextAt: null,
+                recent: [
+                  {
+                    ...run,
+                    status: "completed",
+                    step: 0,
+                    total: 1,
+                    error: null,
+                  },
+                ],
+              });
+            }
+          }
+          publish();
+        });
         window.addEventListener("test-offline", () => {
           remoteOnline = false;
           publish();
@@ -209,11 +243,17 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         });
       }
       const raw = ["```automations", JSON.stringify(plan), "```"].join("\n");
-      function publish() {
+      function publish(textOnly = false, owner?: string) {
+        ++frame;
+        if (!textOnly && !otherGroup) {
+          if (!owner || owner === "macbook") ++localVersion;
+          if (!owner || owner === "linux") ++remoteVersion;
+          if (!owner) ++revision;
+        }
         const current = {
           ...entry,
           status: enabled ? "enabled" : "disabled",
-          revision: otherGroup ? revision : ++revision,
+          revision,
           writer: "macbook",
         };
         publishTo({
@@ -224,10 +264,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
               linux: {
                 online: remoteOnline,
                 snapshot: {
-                  revision,
+                  revision: frame,
                   plugins: {
                     plugins: { automations: current } as unknown as Json,
-                    automations: revision,
+                    automations: remoteVersion,
                     chats: [{ ...chat, title: copy.otherChat }, result],
                     projects: [{ id: "project", name: copy.otherProject }],
                     providers: {
@@ -249,10 +289,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
             macbook: {
               online: true,
               snapshot: {
-                revision,
+                revision: frame,
                 plugins: {
                   plugins: { automations: current } as unknown as Json,
-                  automations: revision,
+                  automations: localVersion,
                   chats: [chat, result],
                   projects: [{ id: "project", name: copy.project }],
                   providers: {
@@ -261,6 +301,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                       result: {
                         ...turn,
                         id: "other",
+                        ...(textOnly && { status: "running", text: streamed }),
                         ...(queued && {
                           status: "queued",
                           queue: { scope: "host", position: 1, limit: 0 },
@@ -360,7 +401,11 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 : day + 21 * 3_600_000,
           };
         }
-        if (action.action === "list") return structuredClone(rows);
+        if (action.action === "list") {
+          const counts = document.body.dataset;
+          counts.lists = String(Number(counts.lists || 0) + 1);
+          return structuredClone(rows);
+        }
         if (action.action === "history") {
           const row = rows.find((row) => row.id === data.id);
           const run = [row?.active, ...(row?.recent ?? [])].find(
@@ -409,7 +454,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           else row.paused = action.action === "pause";
           row.version++;
         }
-        publish();
+        publish(false, target);
         return true;
       }
       window.addEventListener("test-runs", () => {

@@ -289,6 +289,46 @@ async fn native_card_needs_confirmation_and_runs_an_ordered_pipeline_once() {
 }
 
 #[tokio::test]
+async fn completed_one_time_tasks_count_toward_the_owner_limit_until_deleted() {
+    let owner = Node::memory();
+    let (chat, turn) = owner.draft(None).await;
+    let due = owner.create(&chat, &turn, plan("new", &["check once"]));
+    owner.tick(due);
+    let result = owner.task()["active"]["chatId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    owner.wait(&result, "status", "completed").await;
+    owner.tick(due + 1);
+    let completed = owner.task();
+    assert_eq!(completed["recent"][0]["status"], "completed");
+    let history = owner.messages(&result);
+
+    // Exercise the list with plans close to the byte limit.
+    let step = "a".repeat(4_000);
+    let large = plan("source", &[&step, &step, &step]);
+    for _ in 1..LIMIT {
+        owner.create(&chat, &turn, large.clone());
+    }
+    let request = json!({
+        "requestId":new_id().unwrap(), "source":chat, "turnId":turn, "plan":large
+    });
+    assert_eq!(
+        call(&owner.host, ID, "create", request.clone()),
+        Err(ActionError::Busy)
+    );
+    owner.action(
+        "delete",
+        json!({"id":completed["id"], "version":completed["version"]}),
+    );
+    owner.action("create", request);
+    let list = owner.action("list", Value::Null);
+    assert_eq!(list.as_array().unwrap().len(), LIMIT as usize);
+    assert!(list.to_string().len() < 1024 * 1024);
+    assert_eq!(owner.messages(&result), history);
+}
+
+#[tokio::test]
 async fn fresh_chats_keep_project_model_and_one_context_per_coalesced_run() {
     let owner = Node::memory();
     let workspace = std::env::current_dir().unwrap().canonicalize().unwrap();

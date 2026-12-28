@@ -4,10 +4,16 @@ import {
   isObject,
   type Json,
   navigateTo,
+  type PluginContext,
 } from "@inf.codes/plugin-sdk";
+import type { ChatService } from "@inf.codes/plugin-sdk/chat";
 
 export const plugin = "automations";
 export const maxSteps = 8;
+
+export type TaskContext = PluginContext & {
+  service?: ChatService;
+};
 
 export function showTasks() {
   navigateTo("/automations");

@@ -79,6 +79,141 @@ async function checkContrast(page: Page, device: string) {
 for (const mobile of [false, true]) {
   const device = mobile ? "phone" : "desktop";
   test.skipIf(!mobile && !desktop)(
+    `packaged ${device} keeps an editor across navigation without refreshing hidden rows while streaming`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      const page = await browser.newPage({
+        locale: "ru-RU",
+        viewport: mobile
+          ? { width: 390, height: 844 }
+          : { width: 1240, height: 840 },
+        isMobile: mobile,
+        hasTouch: mobile,
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(4500);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const search = page.getByRole("searchbox", { name: ru.search });
+      const editor = page.getByRole("dialog", { name: ru.newTask });
+      // Measure one compact row and the editor preview separately. Both
+      // have a distinct time zone in this fixture.
+      await page.addInitScript(() => {
+        Intl.DateTimeFormat = new Proxy(Intl.DateTimeFormat, {
+          construct(target, args) {
+            const opts = args[1];
+            const row = opts?.timeZone === "UTC" && opts.month === "short";
+            const draft =
+              opts?.timeZone === "Pacific/Auckland" && opts.dateStyle;
+            if (row || draft) {
+              const counters = document.body.dataset;
+              const key = row ? "times" : "draftTimes";
+              counters[key] = String(Number(counters[key] || 0) + 1);
+            }
+            return Reflect.construct(target, args);
+          },
+        });
+      });
+      const count = () =>
+        page.evaluate(() => ({
+          lists: Number(document.body.dataset.lists || 0),
+          rows: Number(document.body.dataset.times || 0),
+          draft: Number(document.body.dataset.draftTimes || 0),
+          previews: Number(document.body.dataset.previews || 0),
+        }));
+      const stream = () =>
+        page.evaluate(async () => {
+          for (let i = 0; i < 12; ++i) {
+            window.dispatchEvent(new Event("test-token"));
+            await new Promise(requestAnimationFrame);
+          }
+          await new Promise(requestAnimationFrame);
+        });
+      try {
+        await openFixture(page, mobile, true);
+        await button(ru.title).click();
+        await page.getByText(ru.count.replace("{{value}}", "4")).waitFor();
+        const shown = await count();
+        expect(shown.lists).toBe(2);
+        expect(shown.rows).toBeGreaterThan(0);
+        await stream();
+        expect(await count()).toEqual(shown);
+        await search.fill(copy.monitor);
+        await button(ru.create).click();
+        await editor.getByLabel(ru.name).fill(copy.title);
+        await editor.getByLabel(ru.instructions).fill(copy.step);
+        await button(ru.add).click();
+        await editor.locator("textarea").last().fill(copy.second);
+        await editor.getByLabel(ru.timezone).selectOption("Pacific/Auckland");
+        await editor.getByText(/23:00/).waitFor();
+        await page.evaluate(() => {
+          location.hash = "/plugins";
+        });
+        await editor.waitFor({ state: "hidden" });
+        await page.getByRole("searchbox").waitFor();
+        const hidden = await count();
+        expect(hidden.draft).toBeGreaterThan(0);
+        await stream();
+        expect(await count()).toEqual(hidden);
+        await button(ru.title).click();
+        await editor.waitFor();
+        expect(await editor.getByLabel(ru.name).inputValue()).toBe(copy.title);
+        expect(await editor.getByLabel(ru.timezone).inputValue()).toBe(
+          "Pacific/Auckland",
+        );
+        expect(await editor.locator("textarea").last().inputValue()).toBe(
+          copy.second,
+        );
+        await button(ru.cancel).click();
+        expect(await search.inputValue()).toBe(copy.monitor);
+        if (mobile)
+          await page
+            .getByRole("button", { name: new RegExp(copy.monitor) })
+            .tap();
+        await button(ru.pause).waitFor();
+        const returned = await count();
+        expect(returned.lists).toBe(shown.lists + 2);
+        await button(ru.pause).click();
+        await button(ru.resume).waitFor();
+        expect((await count()).lists).toBe(returned.lists + 1);
+        if (mobile) await button(ru.close).click();
+        await button(ru.create).click();
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("test-disable")),
+        );
+        await editor.waitFor({ state: "hidden" });
+        await page.waitForURL(/#\/$/);
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("test-enable")),
+        );
+        await button(ru.title).click();
+        await search.waitFor();
+        expect(await search.inputValue()).toBe("");
+        expect(await editor.count()).toBe(0);
+        await button(copy.back).click();
+        const chats = await count();
+        for (const name of [copy.chat, copy.result]) {
+          if (mobile) await button(copy.open).tap();
+          await page
+            .getByText(name, { exact: true })
+            .filter({ visible: true })
+            .first()
+            .click();
+        }
+        await stream();
+        // The newly opened chat may request its own proposal preview.
+        expect(await count()).toMatchObject({
+          lists: chats.lists,
+          rows: chats.rows,
+          draft: chats.draft,
+        });
+      } finally {
+        await browser.close();
+      }
+    },
+    25000,
+  );
+  test.skipIf(!mobile && !desktop)(
     `packaged ${device} automation proposal, pipeline, run management and toggle`,
     async () => {
       const browser = await chromium.launch({ channel: "chrome" });
@@ -464,6 +599,10 @@ for (const mobile of [false, true]) {
           await button(ru.close).click();
           await page.setViewportSize({ width: 390, height: 844 });
         }
+        await event("test-full");
+        await page.getByText(ru.count.replace("{{value}}", "48")).waitFor();
+        await page.getByText(ru.limit, { exact: true }).waitFor();
+        expect(await button(ru.create).isDisabled()).toBe(true);
         await event("test-empty");
         await page.getByText(ru.empty, { exact: true }).waitFor();
         await capture(page, `${device}-empty`);

@@ -34,14 +34,20 @@ the handlers.
 
 Only a revision counter enters the plugin's replicated snapshot. The page
 joins results by node and local ID, labels offline data and refreshes from
-the owner. SQLite keeps a request digest and ID even after deletion so a
+each owner on entry or reconnection. While visible, it reads the changed
+owner's list on a revision change. Chat text and selection updates do not
+trigger reads. Leaving the page suspends subscriptions and retains filters
+and an open editor. Disabling the plugin discards that local state.
+SQLite keeps a request digest and ID even after deletion so a
 stale confirmation cannot resurrect a task. A conflicting request fails.
 After an unknown mutation outcome refresh the owner's list before acting.
 
-Each node accepts up to 24 tasks. Each plan is bounded to 12 KiB of JSON,
-an 80-character title and up to eight ordinary prompts. These bounds keep
-the owner's list within the transport budget. Deleting a task leaves its
-chat history intact.
+Each node holds up to 24 tasks, including paused and completed one-time
+tasks. They remain available for review or explicit rescheduling until
+deleted. Each plan is bounded to 12 KiB of JSON, an 80-character title and
+up to eight ordinary prompts. This allows up to 288 KiB of plans, leaving
+room for agent metadata and recent run summaries in a single list response.
+Deleting a task leaves its chat history intact.
 
 ## Timing and recovery
 
