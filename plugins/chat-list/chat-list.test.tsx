@@ -99,9 +99,16 @@ test("a sidebar renders escaped titles and offline state and selects the right o
   expect(html).toContain("&lt;plan&gt;");
   expect(html).toContain(i18n.t("offline", { ns: "chat-list" }));
   expect(html.match(/aria-current="true"/g)).toHaveLength(1);
-  expect(html.match(/data-slot="select-trigger"/g)).toHaveLength(2);
+  expect(html).not.toContain('data-slot="select-trigger"');
+  expect(html).toContain(i18n.t("filters", { ns: "chat-list" }));
+  expect(html).toContain('type="search"');
   expect(html.match(/data-slot="context-menu-trigger"/g)).toHaveLength(3);
-  expect(html.match(/aria-keyshortcuts="Shift\+F10"/g)).toHaveLength(3);
+  expect(
+    html.match(/aria-keyshortcuts="Shift\+F10 ContextMenu"/g),
+  ).toHaveLength(3);
+  expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(3);
+  expect(html).not.toContain("lucide-ellipsis");
+  expect(html).not.toContain("dropdown-menu-trigger");
   expect(html).not.toContain("<select");
   expect(html).not.toContain('role="alertdialog"');
   expect(html).toContain(i18n.t("archiveTab", { ns: "chat-list" }));
