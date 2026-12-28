@@ -181,6 +181,31 @@ test.each([false, true])(
       const input = composer.locator("textarea");
       const option = (name: string) =>
         composer.getByRole("option", { name, exact: false });
+      await input.waitFor();
+      const height = () => input.evaluate((field) => field.clientHeight);
+      const single = await height();
+      await input.fill("First\nSecond\n");
+      const multiline = await height();
+      expect(multiline).toBeGreaterThan(single * 2);
+      await page.evaluate(() => {
+        window.addEventListener("error", (event) => {
+          if (event.message.includes("ResizeObserver loop"))
+            document.body.dataset.loop = event.message;
+        });
+        location.hash = "/settings";
+      });
+      await input.waitFor({ state: "hidden" });
+      await page.keyboard.press("Escape");
+      await input.waitFor();
+      expect(await input.inputValue()).toBe("First\nSecond\n");
+      expect(await height()).toBe(multiline);
+      await input.fill("Long line ".repeat(120));
+      expect(
+        await input.evaluate((el) => el.scrollHeight > el.clientHeight),
+      ).toBe(true);
+      await input.fill("");
+      expect(await height()).toBe(single);
+      expect(await page.locator("body").getAttribute("data-loop")).toBeNull();
       await composer.getByRole("button", { name: /Выбрать проект/ }).click();
       await page.getByRole("menuitemradio", { name: /Atlas/ }).click();
       await page

@@ -17,6 +17,7 @@ import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { CornerLeftUp, PencilLine, Plus } from "lucide-react";
 import {
+  type ContextType,
   useCallback,
   useId,
   useLayoutEffect,
@@ -36,7 +37,9 @@ import {
   chats,
   type Delivery,
   type Draft,
+  DraftContext,
   draftKey,
+  SteerContext,
   SurfaceContext,
   steerDraft,
   submitDraft,
@@ -222,7 +225,7 @@ function Editor({ state, dispatch }: PluginContext) {
   const known = useRef(new Map<string, { nodeId: string; id: string }>());
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const nodes = useMemo(() => targets({ state, dispatch }), [state, dispatch]);
-  const chat = activeChat(list, selected);
+  const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
   const projectId = selected ? chat?.item.projectId : target.projectId;
   const setTarget = useCallback((nodeId: string) => {
@@ -282,26 +285,29 @@ function Editor({ state, dispatch }: PluginContext) {
     return () =>
       setDelivery((previous) => (previous === current ? undefined : previous));
   }, []);
-  const active = useRef(key);
+  const active = useRef({ key, draft });
   useLayoutEffect(() => {
-    active.current = key;
-  }, [key]);
+    active.current = { key, draft };
+  }, [key, draft]);
 
-  function update(value: Draft | ((previous: Draft) => Draft)) {
-    // Typing pins the chosen node. Losing a connection must never silently
-    // redirect the first message of a new conversation to a different machine.
-    if (!selected && nodeId) setTarget(nodeId);
-    setDrafts((all) => ({
-      ...all,
-      [key]:
-        typeof value === "function" ? value(all[key] ?? blankDraft) : value,
-    }));
-  }
+  const update = useCallback(
+    (value: Draft | ((previous: Draft) => Draft)) => {
+      // Typing pins the chosen node. Losing a connection must never silently
+      // redirect the first message of a new conversation to a different machine.
+      if (key === "new" && nodeId) setTarget(nodeId);
+      setDrafts((all) => {
+        const current = all[key] ?? blankDraft;
+        const next = typeof value === "function" ? value(current) : value;
+        return next === current ? all : { ...all, [key]: next };
+      });
+    },
+    [key, nodeId, setTarget],
+  );
 
   const insert = useCallback(
     (spoken: string) => {
       const phrase = spoken.trim();
-      if (!phrase || active.current !== key) return;
+      if (!phrase || active.current.key !== key) return;
       if (key === "new" && nodeId) setTarget(nodeId);
       setDrafts((all) => {
         const current = all[key] ?? blankDraft;
@@ -338,7 +344,7 @@ function Editor({ state, dispatch }: PluginContext) {
           [key]: blankDraft,
           [destination]: pending,
         }));
-        if (active.current === key) select(created);
+        if (active.current.key === key) select(created);
       },
       delivery,
       projectId,
@@ -346,65 +352,83 @@ function Editor({ state, dispatch }: PluginContext) {
     setDrafts((all) => ({ ...all, [destination]: result }));
   }
 
+  const canSteer =
+    !!selected &&
+    !selected.subagent &&
+    !recording &&
+    !draft.files?.length &&
+    !draft.skills &&
+    delivery?.mode === "busy" &&
+    canSend(draft, online);
+  const steer = useMemo<ContextType<typeof SteerContext>>(() => {
+    if (!canSteer) return;
+    return (action) => {
+      // The button only changes as the draft becomes eligible or ineligible.
+      // Submit the latest committed edit for this chat, never a render in flight.
+      const current = active.current;
+      if (current.key !== key) return;
+      update({ ...current.draft, status: "sending" });
+      void steerDraft(dispatch, nodeId, current.draft, action).then(
+        (result) => {
+          setDrafts((all) => ({ ...all, [key]: result }));
+        },
+      );
+    };
+  }, [canSteer, key, update, dispatch, nodeId]);
+  const editable = !selected && !locked && !recording;
+  const readOnly = locked || !!chat?.item.archived || !!selected?.subagent;
+  const scope = useMemo<ContextType<typeof ComposerContext>>(
+    () => ({
+      nodeId,
+      id: selected?.id,
+      online,
+      projectId,
+      onProject: editable
+        ? (id) => setDestination({ nodeId, projectId: id })
+        : undefined,
+      locked: readOnly,
+      insert,
+      voiceBusy: setRecording,
+      bind,
+    }),
+    [nodeId, selected?.id, online, projectId, editable, readOnly, insert, bind],
+  );
+  const surface = useMemo(
+    () => ({ chat, selected, delivery }),
+    [chat, selected, delivery],
+  );
+
   return (
-    <ComposerContext
-      value={{
-        nodeId,
-        id: selected?.id,
-        online,
-        projectId,
-        onProject:
-          selected || locked || recording
-            ? undefined
-            : (id) => setDestination({ nodeId, projectId: id }),
-        locked: locked || !!chat?.item.archived || !!selected?.subagent,
-        insert,
-        voiceBusy: setRecording,
-        steer:
-          selected &&
-          !selected.subagent &&
-          !recording &&
-          !draft.files?.length &&
-          !draft.skills &&
-          delivery?.mode === "busy" &&
-          canSend(draft, online)
-            ? (action) => {
-                update({ ...draft, status: "sending" });
-                void steerDraft(dispatch, nodeId, draft, action).then(
-                  (result) => {
-                    setDrafts((all) => ({ ...all, [key]: result }));
-                  },
-                );
-              }
-            : undefined,
-        bind,
-      }}
-    >
+    <ComposerContext value={scope}>
       <PluginSlot name="runtime" />
-      <SurfaceContext
-        value={{
-          chat,
-          selected,
-          nodes,
-          recording,
-          annotationsBlocked,
-          setAnnotationsBlocked,
-          draft,
-          delivery,
-          update,
-          onTarget: selected ? undefined : setTarget,
-          onSend: () => void send(),
-        }}
-      >
-        <PluginSlot name="renderer" />
-        {!selected?.subagent && (
-          <>
-            <div className="mx-auto max-h-[35%] w-[calc(100%-2*var(--chat-gutter))] max-w-3xl shrink-0 space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-question-panel]]:max-h-[60%] has-[[data-question-panel]]:shrink has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16">
-              <PluginSlot name="widgets" />
-            </div>
-            <PluginSlot name="composer" />
-          </>
-        )}
+      <SurfaceContext value={surface}>
+        <DraftContext
+          value={{
+            chat,
+            selected,
+            nodes,
+            recording,
+            annotationsBlocked,
+            setAnnotationsBlocked,
+            draft,
+            delivery,
+            update,
+            onTarget: selected ? undefined : setTarget,
+            onSend: () => void send(),
+          }}
+        >
+          <PluginSlot name="renderer" />
+          {!selected?.subagent && (
+            <>
+              <div className="mx-auto max-h-[35%] w-[calc(100%-2*var(--chat-gutter))] max-w-3xl shrink-0 space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-question-panel]]:max-h-[60%] has-[[data-question-panel]]:shrink has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16">
+                <PluginSlot name="widgets" />
+              </div>
+              <SteerContext value={steer}>
+                <PluginSlot name="composer" />
+              </SteerContext>
+            </>
+          )}
+        </DraftContext>
       </SurfaceContext>
     </ComposerContext>
   );

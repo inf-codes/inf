@@ -22,6 +22,7 @@ import {
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -137,7 +138,10 @@ export function Composer({
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
-      pane.style.setProperty("--composer-height", `${height}px`);
+      // A covered chat reports a zero size. Retain the last visible inset
+      // so showing the chat does not briefly move the scroll position.
+      if (height > 0)
+        pane.style.setProperty("--composer-height", `${height}px`);
     });
     observer.observe(composer, { box: "border-box" });
     return () => {
@@ -209,7 +213,9 @@ export function Composer({
   ];
   const { text, status } = draft;
   const sending = status === "sending";
-  const length = Array.from(messageText(draft)).length;
+  const message = messageText(draft);
+  const length =
+    message.length > 3600 ? Array.from(message).length : message.length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
   const picker = useSuggestions({
     dispatch,
@@ -260,8 +266,11 @@ export function Composer({
     }));
   }
 
+  const clearFileError = useEffectEvent(() => {
+    if (fileError) setFileError(false);
+  });
   useLayoutEffect(() => {
-    setFileError(false);
+    clearFileError();
     return () => {
       pending.current++;
     };

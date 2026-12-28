@@ -16,6 +16,7 @@ import {
 } from "@inf.codes/ui/components/sheet";
 import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
 import {
+  memo,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -79,7 +80,7 @@ export function ModelIndicators({
   );
 }
 
-export function ModelButton({
+export const ModelButton = memo(function ModelButton({
   selector,
   showRequest,
   mode,
@@ -237,4 +238,4 @@ export function ModelButton({
       </PopoverContent>
     </Popover>
   );
-}
+});

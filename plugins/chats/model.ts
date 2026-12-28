@@ -71,7 +71,6 @@ interface ComposerScope {
   locked: boolean;
   insert: (text: string) => void;
   voiceBusy: (busy: boolean) => void;
-  steer?: (action: (text: string) => Action) => void;
   bind: (delivery: Delivery) => () => void;
 }
 
@@ -89,12 +88,21 @@ export interface ChatSurface {
   onSend: () => void;
 }
 
-export const SurfaceContext = createContext<ChatSurface | null>(null);
+// The timeline, widgets and context meter must not subscribe to every edit.
+type ChatInfo = Pick<ChatSurface, "chat" | "selected" | "delivery">;
+export const SurfaceContext = createContext<ChatInfo | ChatSurface | null>(
+  null,
+);
 export function useChatSurface() {
   const value = useContext(SurfaceContext);
   if (!value) throw Error("Missing chat surface");
   return value;
 }
+
+export const DraftContext = createContext<ChatSurface | null>(null);
+export const SteerContext = createContext<
+  ((action: (text: string) => Action) => void) | undefined
+>(undefined);
 
 export const ComposerContext = createContext<ComposerScope | null>(null);
 
@@ -119,6 +127,15 @@ export function draftKey(selected: Selection | null) {
 
 export const blankDraft: Draft = { text: "", status: "idle" };
 
+function fitsMessage(text: string) {
+  // A code point occupies one or two UTF-16 code units. Count only when
+  // the cheap length check cannot decide which side of the limit we are on.
+  return (
+    text.length <= 4096 ||
+    (text.length <= 8192 && Array.from(text).length <= 4096)
+  );
+}
+
 export function canSend(draft: Draft, online: boolean) {
   return (
     online &&
@@ -126,7 +143,7 @@ export function canSend(draft: Draft, online: boolean) {
       draft.status === "failed" ||
       draft.status === "uploadFailed") &&
     (!!draft.text.trim() || !!draft.files?.length) &&
-    Array.from(messageText(draft)).length <= 4096
+    fitsMessage(messageText(draft))
   );
 }
 

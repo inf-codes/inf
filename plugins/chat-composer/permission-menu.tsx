@@ -11,8 +11,9 @@ import {
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
 import { ChevronDown, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import { memo } from "react";
 
-export function PermissionMenu({
+export const PermissionMenu = memo(function PermissionMenu({
   selector,
   disabled,
 }: {
@@ -105,4 +106,4 @@ export function PermissionMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

@@ -8,10 +8,10 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { ArchiveRestore } from "lucide-react";
-import { useRef, useState } from "react";
+import { type ReactNode, useContext, useRef, useState } from "react";
 import { AgentPanel, useTurnAgents } from "../chat-renderer/subagents";
 import type { ChatRow } from "../chats/model";
-import { useChatComposer, useChatSurface } from "../chats/model";
+import { DraftContext, useChatComposer, useChatSurface } from "../chats/model";
 import { Composer } from "./composer";
 import { ChatContextMeter } from "./context-meter";
 import { Steer, Submit } from "./controls";
@@ -66,12 +66,36 @@ function ArchivedChat({ chat }: { chat: ChatRow }) {
   );
 }
 
+function DraftComposer({
+  dispatch,
+  agentPanel,
+}: Pick<PluginContext, "dispatch"> & { agentPanel?: ReactNode }) {
+  const draft = useContext(DraftContext);
+  const { nodeId, online, projectId, id } = useChatComposer();
+  if (!draft) throw Error("Missing chat draft");
+  const { delivery, selected, ...props } = draft;
+  return (
+    <Composer
+      key={selected ? JSON.stringify([selected.nodeId, selected.id]) : "new"}
+      dispatch={dispatch}
+      projectId={projectId}
+      chatId={id}
+      nodeId={nodeId}
+      online={online}
+      selector={delivery?.selector}
+      mode={delivery?.mode}
+      commands={delivery?.commands}
+      agentPanel={agentPanel}
+      {...props}
+    />
+  );
+}
+
 function ChatComposer(context: PluginContext) {
   const { i18n } = useTranslation("chat-composer");
-  const { delivery, selected, ...props } = useChatSurface();
-  const { nodeId, online, projectId, id } = useChatComposer();
+  const { chat } = useChatSurface();
   const agents = useTurnAgents(context);
-  if (props.chat?.item.archived)
+  if (chat?.item.archived)
     return (
       <>
         {agents && (
@@ -79,21 +103,13 @@ function ChatComposer(context: PluginContext) {
             <AgentPanel key={agents.turnId} {...agents} />
           </div>
         )}
-        <ArchivedChat key={props.chat.key} chat={props.chat} />
+        <ArchivedChat key={chat.key} chat={chat} />
       </>
     );
   return (
     <ChatLocale locale={i18n.language}>
-      <Composer
-        key={selected ? JSON.stringify([selected.nodeId, selected.id]) : "new"}
+      <DraftComposer
         dispatch={context.dispatch}
-        projectId={projectId}
-        chatId={id}
-        nodeId={nodeId}
-        online={online}
-        selector={delivery?.selector}
-        mode={delivery?.mode}
-        commands={delivery?.commands}
         agentPanel={
           agents && (
             <AgentPanel key={agents.turnId} {...agents}>
@@ -101,7 +117,6 @@ function ChatComposer(context: PluginContext) {
             </AgentPanel>
           )
         }
-        {...props}
       />
     </ChatLocale>
   );

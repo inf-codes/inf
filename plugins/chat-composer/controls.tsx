@@ -8,8 +8,9 @@ import { active, type Turn } from "@inf.codes/plugin-sdk/chat";
 import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
 import { LoaderCircle, Send, Square } from "lucide-react";
+import { useContext } from "react";
 import { useControl } from "../chats/control";
-import { useChatComposer } from "../chats/model";
+import { SteerContext, useChatComposer } from "../chats/model";
 
 function StopAction({
   dispatch,
@@ -76,7 +77,8 @@ export function Submit({ state, dispatch }: PluginContext) {
 
 export function Steer({ state }: PluginContext) {
   const { t } = useTranslation("chat-composer");
-  const { nodeId, id, steer } = useChatComposer();
+  const { nodeId, id } = useChatComposer();
+  const steer = useContext(SteerContext);
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
   if (!id || !steer || !turn || turn.status !== "running" || turn.forkOf)
