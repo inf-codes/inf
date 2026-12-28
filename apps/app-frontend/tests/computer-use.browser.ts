@@ -124,6 +124,7 @@ for (const width of [1280, 390, 320]) {
       withPage(width, async (page) => {
         const { main, button, box, use, pick, fits } = ui(page, touch);
         await button(ru.install).waitFor();
+        await main.getByText(ru.driverHint).waitFor();
         expect(await calls(page)).toEqual([]);
         await fits();
         await change(page, "unsupported");

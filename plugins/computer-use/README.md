@@ -70,7 +70,9 @@ that escalates privileges.
 
 [driver.json](driver.json) pins release names, exact archive sizes, SHA-256
 digests and the allowed file paths and digests for macOS, glibc Linux and
-Windows on x86-64 and ARM64. Check [Cua's supported macOS minimum](https://github.com/trycua/cua/blob/58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1/libs/cua-driver/README.md)
+Windows on x86-64 and ARM64. GitHub marks the upstream 0.87.0 tag as a
+prerelease. Inf never follows a moving release channel.
+Check [Cua's supported macOS minimum](https://github.com/trycua/cua/blob/58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1/libs/cua-driver/README.md)
 (14) and the ELF version requirements of both Linux executables (glibc 2.30)
 before offering a release. For an update, verify the upstream tag, release
 asset metadata and `SHA256SUMS`, then review the archive members, notices

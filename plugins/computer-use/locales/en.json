@@ -13,7 +13,7 @@
   "check": "Check permissions",
   "recheck": "Check again",
   "refresh": "Refresh status",
-  "driverHint": "Inf downloads a verified copy from GitHub for this computer only. No administrator access needed.",
+  "driverHint": "Inf downloads the official prerelease from GitHub to this computer and verifies the files. No administrator access needed.",
   "permissionsTitle": "System permissions",
   "granted": "Granted",
   "denied": "Missing",
