@@ -130,7 +130,7 @@ function ModelPicker({
     () => (models ?? []).map(({ id, name }) => ({ value: id, label: name })),
     [models],
   );
-  const typeahead = useMenuTypeahead();
+  const { typeahead, reset } = useMenuTypeahead();
   const windowed = items.length > menuWindowThreshold;
   const Icon = loading ? LoaderCircle : RotateCw;
   return (
@@ -160,6 +160,7 @@ function ModelPicker({
             aria-busy={loading}
             aria-describedby={message ? `${id}-hint` : undefined}
             onBlur={() => {
+              reset();
               if (loading) setOpen(false);
             }}
             onKeyDownCapture={(event) => {

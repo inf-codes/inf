@@ -4,6 +4,8 @@ mod automations;
 mod browser;
 #[path = "../../../../plugins/chats/server.rs"]
 mod chats;
+#[path = "../../../../plugins/computer-use/server.rs"]
+mod computer_use;
 #[path = "../../../../plugins/concurrency-limit/server.rs"]
 mod concurrency_limit;
 #[path = "../../../../plugins/devices/server.rs"]
@@ -37,6 +39,7 @@ mod terminal;
 mod voice;
 
 use anyhow::Result;
+pub use computer_use::ComputerUseFolder;
 use inf_codes_providers::Engine;
 use inf_codes_sync::{Config, Host, Network};
 pub use plugins::{Bundle, LocalPlugin, Plugins};
@@ -49,6 +52,7 @@ pub struct Server {
     pub host: Arc<Host>,
     pub plugins: Plugins,
     pub storage: StorageFolder,
+    computer_use: computer_use::Shutdown,
     automations: automations::Scheduler,
     limits: Arc<concurrency_limit::Limits>,
     themes: settings::Themes,
@@ -92,6 +96,7 @@ impl Server {
         let themes = settings::install(&mut host, store.clone(), &config)?;
         let runtime = providers::install(&mut host, store.clone(), providers, limits.clone())?;
         automations::install(&mut host, store.clone())?;
+        let computer_use = computer_use::Shutdown(runtime.computer_use.clone());
         let automations = automations::Scheduler::new(store.clone(), runtime);
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store.clone(), &config.id);
@@ -107,6 +112,7 @@ impl Server {
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {
+            computer_use,
             automations,
             themes,
             notifications,

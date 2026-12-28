@@ -1,0 +1,104 @@
+---
+title: Computer Use
+description: Share one app window or browser tab with one chat and review each action.
+---
+
+In **Settings → Computer Use**, select the computer that runs your chat. Check
+its name and ID, especially if two computers have the same name. A paired
+[phone](/en/mobile) controls the same session on that computer.
+
+## Share an app window
+
+1. Select **Install Cua Driver**. Inf downloads a verified release from GitHub
+   into its own data folder on that computer. You can follow the download,
+   verification and connection check here. Installation gives the agent no access.
+2. Review **System permissions** on the selected computer. After any changes,
+   select **Check again**. If the computer is offline, reconnect it first.
+3. Choose a chat and the provider you will use for the next message. Select
+   **Show windows** and choose the app window. Use **Browser tab** for a website.
+4. Select only the tools you need. Clicks and text entry need a prior read
+   to identify the control. Leave screenshots off if the window shows anything private.
+5. Select **Connect window**, then **Open chat**. Use the same provider when
+   sending your message. Check the target and proposed action before choosing
+   **Allow once** or **Deny**. Each read, click, key, text entry, scroll or
+   window screenshot needs a new decision.
+
+GitHub marks [Cua Driver 0.87.0](https://github.com/trycua/cua/releases/tag/cua-driver-rs-v0.87.0)
+as a prerelease. Inf checks the archive against the pinned SHA-256 digest
+and verifies the files before each launch. Separate downloads are available
+for macOS 14 or later, Windows and Linux with glibc 2.30 or later on ARM64
+and x86-64. The computer needs a signed-in graphical session.
+
+- On **macOS**, open **System Settings → Privacy & Security**. Review
+  **Accessibility** and **Screen & System Audio Recording** for Inf or the app
+  running the server. Restart that app if requested. macOS can ask for separate
+  consent on the first approved capture. Answer on the Mac yourself.
+- On **Windows**, run Inf in the desktop session where the app is open. An
+  elevated app or a secure desktop can block input. Handle system prompts yourself.
+- On **Linux**, make sure the display and AT-SPI are available in the session
+  running Inf. Some Wayland sessions restrict available windows, input or capture.
+  Review any portal requests on that computer.
+
+See [Cua's permission guide](https://cua.ai/docs/cua-driver/guides/permissions)
+for platform details. Inf checks permissions without taking a test screenshot.
+If secure input is active, complete the protected step yourself and check again.
+Keep secure input enabled.
+
+## Share a browser tab
+
+The optional **Inf Browser Bridge** works independently of the driver. Use a
+Chromium browser (version 116 or later) that supports Manifest V3 and allows
+unpacked extensions.
+
+1. Choose **Browser tab → Prepare extension**. On this computer select
+   **Open folder**. If you started from a phone or another computer, open
+   **Settings → Computer Use → Browser tab** in Inf on the selected computer.
+   Select **Prepare extension** there to verify the files, then **Open folder**.
+   Inf also shows the relative path inside this computer's data folder.
+   Open the browser's extensions page (`chrome://extensions` in Chrome).
+   If permitted, enable developer mode, select **Load unpacked** and choose
+   the prepared folder.
+2. Choose a chat, a provider and tools. Select **Connect tab**. Open the
+   extension on the page you want to share, check the site address, enter
+   the private one-use code within two minutes and select **Share this tab**.
+3. Leave the tab active. The extension can list visible buttons and empty
+   text fields, click a button, fill a field or scroll. Reading controls shares
+   labels. It does not send field values, cookies, browser history or other tabs.
+   Use a test page without private information.
+
+The extension shows **ON** while connected. Switching tabs, moving the tab
+to another window, navigating, closing the tab or disconnecting in the
+extension ends access. Returning to the tab needs a new connection.
+Browser settings pages, private browsing and protected pages are unavailable.
+
+## Choose a provider
+
+**Prefer provider tools** leaves control with a provider that advertises
+native computer use. Otherwise Inf offers the selected driver tools.
+**Use Cua Driver** explicitly offers the selected tools. **Off** stops Inf
+from offering a window connection. Provider-managed permissions remain separate.
+
+Codex supports Inf tools through the provider bridge or the direct app server.
+A resumed Codex chat keeps its original tools. If a tool is missing, choose
+**Create an empty chat** and connect before sending the first message.
+Your previous chat and its history stay intact. Claude Code, Pi and ACP use
+the Inf provider bridge. The ACP agent must accept local stdio MCP servers. A provider
+or model may ignore tools or lack image input.
+
+## Pause or end access
+
+Results of approved actions go to the selected provider. Close private
+content before sharing. Never approve a request for a password, token,
+payment or unexpected system change.
+
+**Pause** rejects a pending request. **Resume** permits new requests. If you
+pause during an action, Inf disconnects. Check whether the action took effect
+before connecting again.
+**Disconnect** ends access. The connection expires at the end of one response
+or after 15 minutes, whichever comes first. Disabling **Computer Use** in
+[Plugins](/en/plugins) revokes Inf access and leaves the installed files in place.
+
+If contact is lost during an action, check the window or tab before trying again.
+Use **Refresh status** after a missing reply. Inf never repeats an uncertain
+action automatically. A file that fails verification stays blocked. Use
+**Try again** to install a fresh copy from the pinned release.

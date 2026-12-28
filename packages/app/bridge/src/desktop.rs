@@ -7,6 +7,8 @@ use tauri::{
 };
 use tokio::sync::watch;
 
+#[path = "../../../../plugins/computer-use/desktop.rs"]
+mod computer_use;
 mod links;
 #[path = "../../../../plugins/plugins/desktop.rs"]
 mod local_plugins;
@@ -111,6 +113,7 @@ pub fn builder() -> Builder<Wry> {
             dispatch,
             links::open_web_link,
             links::save_chat_image,
+            computer_use::open_computer_use_extension,
             storage::open_storage_folder,
             local_plugins::pick_local_plugin,
             local_plugins::finish_local_plugin,

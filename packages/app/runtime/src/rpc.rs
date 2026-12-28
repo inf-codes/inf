@@ -130,10 +130,18 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
+            // Serde accepts the catalog's one-field Selection as an object
+            // or a positional sequence. Protect both before routing to a peer.
+            ("plugins", "install" | "enable")
+                if payload["id"] == "computer-use" || payload[0] == "computer-use" =>
+            {
+                Err(ActionError::Forbidden)
+            }
             // Agent processes can access the CLI. Keep credentials, site
-            // access and authorization of recurring work in the built-in UI.
+            // and computer access and approval of recurring work in the built-in UI.
             ("automations", _)
             | ("browser", "share" | "revoke")
+            | ("computer-use", _)
             | ("secrets", "submit")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
@@ -240,12 +248,39 @@ mod tests {
     #[tokio::test]
     async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
+        for method in ["plugins.install", "plugins.enable"] {
+            for payload in [json!({"id":"computer-use"}), json!(["computer-use"])] {
+                for target in [None, Some("other".to_string())] {
+                    let params = Params {
+                        target,
+                        payload: payload.clone(),
+                    };
+                    assert_eq!(
+                        server.call(method, params).await,
+                        Err(ActionError::Forbidden)
+                    );
+                }
+            }
+        }
         for method in [
             "devices.pair",
             "devices.cancel",
             "devices.revoke",
             "browser.share",
             "browser.revoke",
+            "computer-use.status",
+            "computer-use.route",
+            "computer-use.new-chat",
+            "computer-use.install",
+            "computer-use.check",
+            "computer-use.windows",
+            "computer-use.extension",
+            "computer-use.connect",
+            "computer-use.review",
+            "computer-use.decide",
+            "computer-use.pause",
+            "computer-use.resume",
+            "computer-use.disconnect",
             "automations.list",
             "automations.create",
             "automations.edit",

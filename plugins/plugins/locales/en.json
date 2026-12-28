@@ -195,6 +195,19 @@
         "Select a memory to edit it, view its history or delete it."
       ]
     },
+    "computer-use": {
+      "overview": "Connect a single chat to an application window or a browser tab on its computer. The plugin starts with no access.",
+      "features": [
+        "Install a verified copy of Cua Driver without administrator access.",
+        "Choose a provider and tools for the next turn. Confirm each request in chat.",
+        "Share one tab with the optional Inf extension. Pause or disconnect at any time."
+      ],
+      "steps": [
+        "Go to Settings → Computer Use and choose the computer that owns the chat.",
+        "Install Cua Driver and check permissions on that computer, or pair a tab with the extension.",
+        "Choose a chat, a provider and tools. Connect before sending your next message."
+      ]
+    },
     "concurrency-limit": {
       "overview": "When all slots are in use, new requests wait in a queue. The chat shows why a request is waiting. The next request starts automatically when a slot opens.",
       "features": [
@@ -467,6 +480,7 @@
     }
   },
   "slots": {
+    "computer-use": "Computer access and approvals in chat",
     "automations": "Automations page, chat calendar and cards in agent replies",
     "push-notifications": "Bell in the chat header",
     "browser": "Right of the chat",

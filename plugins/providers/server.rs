@@ -363,7 +363,16 @@ impl State {
     }
 }
 
+pub(crate) fn computer_use_session(
+    store: &Store,
+    chat: &str,
+    provider: &str,
+) -> Result<Option<String>, ActionError> {
+    journal::session(store, chat, provider)
+}
+
 pub(crate) struct Runtime {
+    pub(crate) computer_use: Arc<crate::computer_use::ComputerUse>,
     engine: Engine,
     limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
@@ -712,6 +721,13 @@ impl Runtime {
                     return Vec::new();
                 }
                 let mut tools = ask_user_question::tools(host, provider.kind);
+                tools.extend(self.computer_use.bind(
+                    host,
+                    &chat,
+                    &state.turns[&chat].id,
+                    &request.provider,
+                    session_id.as_deref(),
+                ));
                 if offer.is_some() && (provider.kind == Kind::Codex || provider.bridge) {
                     tools.push(crate::automations::agent::definition());
                 }
@@ -879,6 +895,7 @@ pub(crate) fn install(
         .publish(host)
         .map_err(|_| anyhow!("Invalid provider metadata"))?;
     let runtime = Arc::new(Runtime {
+        computer_use: crate::computer_use::register(host, &store)?,
         engine,
         limits,
         store,
