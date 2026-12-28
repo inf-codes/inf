@@ -112,11 +112,7 @@ async function approve(
 ) {
   const pkg = await registry.package(offer, source);
   const details = permissions(offer, pkg.manifest);
-  const warning =
-    marketplace === community
-      ? "We don't audit third-party plugins for safety. Only install plugins from developers you trust.\n"
-      : "";
-  const notice = `${warning}Trust plugin code from ${marketplace} on all paired devices? ${details}`;
+  const notice = `Trust plugin code from ${marketplace} on all paired devices? ${details}`;
   if (!yes)
     throw new Error(
       `${notice}\nReview permissions and pass --yes to trust this source.`,

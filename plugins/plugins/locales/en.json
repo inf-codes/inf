@@ -48,7 +48,7 @@
     "verifying": "Checking package…",
     "installing": "Installing…",
     "update": "Version {{version}} available",
-    "updateWarning": "This package will replace the previous version and enable the plugin on every device in your group. Review its permissions before continuing.",
+    "updateDescription": "This package will replace the previous version and enable the plugin on every device in your group.",
     "errors": {
       "busy": "Wait for the other installation to finish.",
       "download": "Could not download the package from GitHub. Try again later.",
@@ -61,8 +61,7 @@
       "unavailable": "Check the plugin's current status in the catalog before trying again."
     },
     "retry": "Retry",
-    "warning": "We don't audit third-party plugins for safety. Be careful and install plugins only from developers you trust.",
-    "installWarning": "The plugin will be enabled on all devices in the group."
+    "installDescription": "The plugin will be enabled on all devices in the group."
   },
   "folder": {
     "action": "Install from folder",

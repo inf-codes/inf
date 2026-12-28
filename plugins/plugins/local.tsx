@@ -95,13 +95,12 @@ function ReviewDetails({
           {t(
             updating
               ? pkg
-                ? "community.updateWarning"
+                ? "community.updateDescription"
                 : "folder.updateWarning"
               : pkg
-                ? "community.installWarning"
+                ? "community.installDescription"
                 : "folder.warning",
           )}
-          {pkg && ` ${t("community.warning")}`}
         </DialogDescription>
       </DialogHeader>
       <dl className="grid grid-cols-2 gap-3 text-(length:--text-ui) [&_dt]:text-muted-foreground">

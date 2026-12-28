@@ -562,9 +562,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     await button("Следующий скриншот").click();
     await page.keyboard.press("Escape");
     await button("Следующий скриншот").waitFor({ state: "detached" });
-    expect(await page.getByRole("note").innerText()).toContain(
-      "Мы не проверяем безопасность сторонних плагинов",
-    );
+    expect(await page.getByRole("note").count()).toBe(0);
     await author.click();
     expect(await data("opened")).toBe(
       "https://github.com/example/test-reports",
@@ -582,9 +580,14 @@ test("community browsing fetches only metadata, then native screenshots and an e
     await review.click();
     await page.getByText("chats.list", { exact: true }).waitFor();
     await page.getByText("d".repeat(64)).waitFor();
-    expect(await page.getByRole("dialog").innerText()).toContain(
-      "устанавливайте плагины только от разработчиков, которым доверяете",
-    );
+    expect(
+      await page
+        .getByRole("dialog")
+        .getByText("Плагин включится на всех устройствах группы.", {
+          exact: true,
+        })
+        .count(),
+    ).toBe(1);
     await page.waitForFunction(() => {
       const dialog = document.querySelector('[role="dialog"]');
       return (

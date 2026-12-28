@@ -14,7 +14,6 @@ import {
   Settings,
   ShieldCheck,
   Tag,
-  TriangleAlert,
 } from "@inf.codes/ui/components/icons";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { PluginMenu } from "./actions";
@@ -305,18 +304,6 @@ export function Details({
         <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {description || t("local")}
         </p>
-        {!isBuiltin(entry) && (
-          <p
-            role="note"
-            className="mb-6 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] p-3 text-(length:--text-ui) leading-5"
-          >
-            <TriangleAlert
-              className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400"
-              aria-hidden="true"
-            />
-            {t("community.warning")}
-          </p>
-        )}
         {approved && children && offer && (
           <div className="ui-card mb-6 flex flex-wrap items-center justify-between gap-3 p-4">
             <p className="font-medium">

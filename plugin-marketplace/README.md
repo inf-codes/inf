@@ -130,11 +130,6 @@ Maintainers check the listing, repository links and screenshots before
 merging. Quick checks read changed packages and images as data. They never
 run a submitted plugin. An issue alone never publishes anything.
 
-**We don't audit third-party code.** A SHA-256 match only confirms that the
-downloaded package matches the listing. It cannot establish that the package
-was built from the published source or that it is safe. Only install plugins
-from developers you trust.
-
 Keep the same ID and repository for updates. Increase the version whenever
 the package changes. Submit the new commit and SHA-256 through the same review
 process. Updating the index never updates an installation automatically.

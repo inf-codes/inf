@@ -385,8 +385,7 @@ Only install code you trust. Changes apply to the entire group.
 
 On desktop, **Plugins → Catalog** groups built-in and third-party plugins by
 category. Select a GitHub username to visit the author's repository or open
-**Source code** on the plugin page to inspect the listed commit. We don't
-audit third-party code. Only install plugins from developers you trust.
+**Source code** on the plugin page to inspect the listed commit.
 
 To [submit a plugin](plugin-marketplace/README.md#submit-a-community-plugin),
 select **Submit a plugin** next to **Install from folder** or open a

@@ -148,9 +148,7 @@ test("a phone can inspect an approved community repository without downloading a
     const link = main.getByRole("link", { name: "Исходный код", exact: true });
     expect(await link.getAttribute("href")).toBe(repo);
     expect(await link.getAttribute("target")).toBe("_blank");
-    expect(await main.getByRole("note").innerText()).toBe(
-      catalogRu.community.warning,
-    );
+    expect(await main.getByRole("note").count()).toBe(0);
     expect(await main.evaluate((el) => el.scrollWidth === el.clientWidth)).toBe(
       true,
     );

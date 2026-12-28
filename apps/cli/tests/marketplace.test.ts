@@ -366,9 +366,6 @@ test("community pins never change the owner and only explicit newer versions can
   await expect(
     pluginCommand(registry, call, "install", spec, {}),
   ).rejects.toThrow(sha256);
-  await expect(
-    pluginCommand(registry, call, "install", spec, {}),
-  ).rejects.toThrow("We don't audit third-party plugins for safety");
   expect(mutations).toBeEmpty();
   await pluginCommand(registry, call, "install", spec, { yes: true });
   const listing = {
