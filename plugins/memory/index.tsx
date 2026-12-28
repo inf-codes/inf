@@ -13,9 +13,10 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
-import { projects } from "../projects/model";
+import { inDeviceGroup } from "../devices/group";
+import { useNodeProjects } from "../projects/use-folders";
 import { Editor } from "./editor";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -38,14 +39,23 @@ function Machine({
   const computer = useComputers();
   const { online, snapshot } = state.nodes[node];
   const revision = snapshot?.plugins.memory;
-  const folders = projects(context)
-    .filter(({ nodeId }) => nodeId === node)
-    .map(({ item }) => ({ value: item.id, label: item.name }));
-  const scopes = [{ value: "global", label: t("global") }, ...folders];
+  const folders = useNodeProjects(state, node);
+  const scopes = useMemo(
+    () => [
+      { value: "global", label: t("global") },
+      ...folders.map(({ id, name }) => ({ value: id, label: name })),
+    ],
+    [folders, t],
+  );
+  const options = useMemo(
+    () => [{ value: "all", label: t("all") }, ...scopes],
+    [scopes, t],
+  );
   const [filter, setFilter] = useState("all");
-  const selected = scopes.some(({ value }) => value === filter)
-    ? filter
-    : "all";
+  const selected = useMemo(
+    () => options.find(({ value }) => value === filter)?.value ?? "all",
+    [options, filter],
+  );
   const [search, setSearch] = useState("");
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -159,9 +169,10 @@ function Machine({
             />
           </div>
           <SelectField
+            virtualized
             className="h-10 w-full min-w-0 sm:h-9"
             aria-label={t("scope")}
-            items={[{ value: "all", label: t("all") }, ...scopes]}
+            items={options}
             value={selected}
             onValueChange={(value) => {
               if (value === selected) return;
@@ -329,7 +340,7 @@ export default {
       title: { ru: ru.title, en: en.title },
       order: 7,
       icon: <Brain aria-hidden="true" />,
-      Component: MemorySettings,
+      Component: inDeviceGroup(MemorySettings),
     },
   ],
 } satisfies Plugin;
