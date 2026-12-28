@@ -159,6 +159,19 @@ function finish(answer: string) {
 
 async function respond() {
   if (text === copy.introduction) return copy.initialAnswer;
+  if (text === copy.stream) {
+    const words = copy.streamAnswer.split(" ");
+    const last = words.pop();
+    for (const word of words) {
+      delta({
+        kind: "item.textDelta",
+        channel: "agentMessage",
+        text: `${word} `,
+      });
+      await Bun.sleep(85);
+    }
+    return last ?? "";
+  }
   if (text === copy.create) {
     const renamed = await call({
       action: "rename",

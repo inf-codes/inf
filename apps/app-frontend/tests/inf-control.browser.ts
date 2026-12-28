@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import browserPlugin from "../../../plugins/browser/locales/ru.json";
-import composer from "../../../plugins/chat-composer/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
 import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import predictions from "../../../plugins/composer-predictions/locales/ru.json";
@@ -10,57 +9,23 @@ import copy from "../../../plugins/inf-control/fixture.ru.json";
 import control from "../../../plugins/inf-control/locales/ru.json";
 import store from "../../../plugins/plugins/locales/ru.json";
 import workbench from "../../../plugins/workbench/locales/ru.json";
-import { pair } from "./fixtures/inf-control";
+import {
+  button,
+  capture,
+  composerBox,
+  folder,
+  pair,
+  selectChat,
+  send,
+  text,
+} from "./fixtures/inf-control";
 
-const folder = process.env.INF_CONTROL_PREVIEW_DIR;
-const button = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true });
-const text = (page: Page, value: string) =>
-  page.getByText(value, { exact: true }).filter({ visible: true }).first();
-const composerBox = (page: Page) =>
-  page.locator("[data-chat-composer] textarea");
 const tasks = (page: Page) =>
   page.getByRole("button", { name: new RegExp(`^${control.tasks}`) });
 const link = (page: Page, name: string) =>
   page.getByRole("button", {
     name: new RegExp(control.open.replace("{{title}}", name)),
   });
-
-async function capture(page: Page, name: string) {
-  if (!folder) return;
-  await page.evaluate(() => document.fonts.ready);
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-      ),
-  );
-  await page.screenshot({
-    path: join(folder, `${name}.png`),
-    animations: "disabled",
-  });
-  expect(
-    await page.evaluate(
-      () =>
-        document.documentElement.scrollWidth <=
-        document.documentElement.clientWidth,
-    ),
-  ).toBe(true);
-}
-
-async function send(page: Page, prompt: string) {
-  await composerBox(page).fill(prompt);
-  await button(page, composer.send).click();
-}
-
-async function selectChat(page: Page, title: string) {
-  const sidebar = button(page, workbench.open);
-  if (await sidebar.isVisible()) await sidebar.click();
-  await page
-    .getByRole("region", { name: list.chats, exact: true })
-    .getByText(title, { exact: true })
-    .click();
-}
 
 test("a real desktop and paired phone see one model request, reports and a local-only open action", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -117,6 +82,23 @@ test("a real desktop and paired phone see one model request, reports and a local
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
     await capture(pc, "desktop-reports");
     await capture(phone, "phone-reports");
+    await button(phone, workbench.open).tap();
+    for (const page of pages) {
+      for (const branch of ["main", "design", "writing"])
+        await page
+          .locator("[data-worktree]")
+          .getByTitle(branch, { exact: true })
+          .first()
+          .waitFor();
+      await capture(
+        page,
+        page === pc ? "desktop-short-branches" : "phone-short-branches",
+      );
+    }
+    await phone.setViewportSize({ width: 320, height: 680 });
+    await capture(phone, "narrow-short-branches");
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await selectChat(phone, copy.renamed);
     for (const page of pages) {
       await tasks(page).click();
       const dialog = page.getByRole("dialog");

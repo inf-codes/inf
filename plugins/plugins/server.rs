@@ -122,6 +122,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "ask-user-question"
             | "automations"
             | "inf-control"
+            | "worktrees"
             | "chat-title-generation"
             | "composer-predictions" => false,
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),

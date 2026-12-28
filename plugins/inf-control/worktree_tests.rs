@@ -1,47 +1,6 @@
 use super::*;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
-
-pub(super) fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
-        .current_dir(dir)
-        .env_clear()
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "user.name=Fixture",
-            "-c",
-            "user.email=test@example.invalid",
-        ])
-        .args(args)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap().trim().to_owned()
-}
-
-pub(super) fn repository(name: &str) -> PathBuf {
-    let base = Path::new("/tmp")
-        .canonicalize()
-        .unwrap()
-        .join(format!("inf-{}", &random_id().unwrap()[..12]));
-    fs::create_dir(&base).unwrap();
-    let dir = base.join(name);
-    fs::create_dir(&dir).unwrap();
-    git(&dir, &["init", "-b", "main"]);
-    fs::write(dir.join("notes"), "base").unwrap();
-    git(&dir, &["add", "notes"]);
-    git(&dir, &["commit", "-m", "Fixture base"]);
-    dir
-}
+pub(super) use crate::projects::worktrees::fixture::{git, repository};
+use std::{fs, path::Path};
 
 fn register(owner: &Owner, path: &Path) -> String {
     owner
@@ -57,6 +16,63 @@ fn confirm(owner: &Owner, chat: &str, turn: &str, draft: &Value) -> Outcome {
     req["turnId"] = json!(turn);
     req["proof"] = draft["proof"].clone();
     owner.call(ID, "confirm", req)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn turning_off_worktrees_revokes_old_plans_but_keeps_chat_controls_and_messages() {
+    let owner = Owner::with("bridge");
+    let root = repository("studio");
+    let project = register(&owner, &root);
+    let chat = owner.chat("Owner", Some(&project));
+    let turn = owner
+        .scenario(
+            &chat,
+            "codex",
+            json!({"commands":[
+                {"action":"start","title":"Isolated","message":"workspace","worktree":"new:review"},
+                {"action":"create","title":"Empty"}
+            ]}),
+        )
+        .await;
+    let card = owner.review(&chat, &turn);
+    let draft = &card["proposals"][0];
+    assert!(draft["proof"].is_string());
+    for action in ["disable", "enable", "disable"] {
+        owner
+            .call("plugins", action, json!({"id":"worktrees"}))
+            .unwrap();
+        let card = owner.review(&chat, &turn);
+        assert_eq!(card["problem"], "stale");
+        assert_eq!(card["proposals"], json!([]));
+        assert_eq!(card["links"][0]["title"], "Empty");
+        assert!(confirm(&owner, &chat, &turn, draft).is_err());
+    }
+    let result = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([
+                {"action":"worktrees"},
+                {"action":"create","title":"Isolated","worktree":"new:review"},
+                {"action":"start","title":"Other","message":"workspace","worktree":"new:review"},
+                {"action":"rename","chat":"current","title":"Coordinator"},
+                {"action":"create","title":"Notes"},
+                {"action":"send","chat":"Empty","message":"workspace"}
+            ]),
+        )
+        .await;
+    let replies = &result["replies"];
+    for reply in &replies.as_array().unwrap()[..3] {
+        assert!(reply["error"].is_string());
+    }
+    assert_eq!(replies[3]["chat"]["title"], "Coordinator");
+    assert_eq!(replies[4]["chat"]["title"], "Notes");
+    assert!(replies[5]["taskId"].is_string());
+    let worker = card["links"][0]["id"].as_str().unwrap();
+    owner.wait(worker, |t| t["status"] == "completed").await;
+    assert_eq!(owner.messages(worker)[1]["text"], "studio");
+    assert!(!root.with_file_name("studio-inf-review").exists());
+    assert_eq!(git(&root, &["branch", "--list"]), "* main");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -155,6 +171,50 @@ async fn reviewed_branches_are_isolated_and_retry_returns_the_original_chat() {
     };
     assert_eq!(project_for("Review"), project_for("Beta"));
     assert_ne!(project_for("Alpha"), project_for("Beta"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn worktree_follow_ups_accept_new_commits_but_never_a_different_branch() {
+    let owner = Owner::with("bridge");
+    let root = repository("atlas");
+    let project = register(&owner, &root);
+    let chat = owner.chat("Owner", Some(&project));
+    let turn = owner
+        .scenario(
+            &chat,
+            "codex",
+            json!({"commands":[
+                {"action":"start","title":"Isolated","message":"workspace","worktree":"new:review"}
+            ]}),
+        )
+        .await;
+    let card = owner.review(&chat, &turn);
+    let draft = &card["proposals"][0];
+    let receipt = confirm(&owner, &chat, &turn, draft).unwrap();
+    let worker = draft["id"].as_str().unwrap();
+    owner.wait(worker, |t| t["status"] == "completed").await;
+    let folder = root.with_file_name("atlas-inf-review");
+    let first_turn = owner.view("providers")["turns"][worker]["id"].clone();
+    git(
+        &folder,
+        &["commit", "--allow-empty", "-m", "Advance this branch"],
+    );
+    let follow = json!([{"action":"reply","task":receipt["taskId"],"message":"workspace"}]);
+    let sent = owner.commands(&chat, "codex", follow.clone()).await;
+    assert_eq!(sent["replies"][0]["taskId"], receipt["taskId"]);
+    owner
+        .wait(worker, |t| {
+            t["status"] == "completed" && t["id"] != first_turn
+        })
+        .await;
+    assert_eq!(owner.messages(worker)[3]["text"], "atlas-inf-review");
+    git(&folder, &["branch", "another"]);
+    git(&folder, &["symbolic-ref", "HEAD", "refs/heads/another"]);
+    let denied = owner.commands(&chat, "codex", follow).await;
+    assert!(denied["replies"][0]["error"].is_string());
+    assert_eq!(owner.messages(worker).len(), 4);
+    assert_eq!(git(&folder, &["branch", "--show-current"]), "another");
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

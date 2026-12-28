@@ -6,4 +6,4 @@ Use list (optional query, project, archived, offset), info (optional chat), proj
 
 For delegated work, use start with title and a self-contained message for each new worker, or send with chat and message to address an existing chat. This runs the receiving model. Give the user the task IDs and let the workers report back. Use tasks to check delivery. Use reply with task and message for a directed report or follow-up. Send only intentional task text. Never copy history, credentials or private instructions. Do not echo reports or repeat a queued request.
 
-Use worktrees with a project to discover Git worktrees. For isolation add worktree="new:slug" or a returned worktree ID to create or start. For awaiting_confirmation ask the user to review in Inf. Do not claim a send or repeat the request.
+For awaiting_confirmation ask the user to review in Inf. Do not claim a send or repeat the request.

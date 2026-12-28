@@ -718,7 +718,8 @@ impl Runtime {
             return;
         }
         if let Some(ticket) = &request.control
-            && !ticket.authorized(&self.store, host, &state.turns[&chat].id)
+            && (!ticket.authorized(&self.store, host, &state.turns[&chat].id)
+                || ticket.check_checkout(host).is_err())
         {
             self.finish(
                 state,

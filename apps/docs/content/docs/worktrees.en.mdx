@@ -1,0 +1,48 @@
+---
+title: Git worktrees
+description: Start a new chat in a separate folder and see the branch each chat uses.
+---
+
+Each Git worktree has its own folder. For example, one agent can review a form
+on `inf/form` while another writes copy on `inf/copy`. The two folders share
+Git history. Uncommitted file changes stay in their own folder.
+
+## Start a chat in a worktree
+
+1. Select a project below the message field. Choose the root of a repository
+   with at least one commit. The computer hosting the project needs Git.
+2. Click **Choose Git worktree** beside the project and enter a chat title.
+3. In **Use existing**, check the branch and full path. Chats that share a
+   folder can see each other's file changes. For a separate copy, select
+   **New branch** and enter a name. For example, entering `form` for a project
+   in the `atlas` folder proposes the branch `inf/form` and the adjacent
+   folder `atlas-inf-form`.
+4. Click **Review**. Check the computer, project, base commit, branch and folder.
+   Select **Create chat** or **Create branch and chat**. To cancel, close
+   the window before confirming.
+5. Select **Open chat** on the device where you want to use it. The chat
+   starts empty. A model runs when you send a message. The original chat
+   keeps its folder and draft.
+
+## Check the branch
+
+Open the chat list. Below the project you'll see the current branch and
+folder name. Matching names appear once. For long names, right-click the
+chat or touch and hold it on a phone to see the full names. A detached
+worktree shows `HEAD` and the start of the commit ID in place of a branch.
+
+If you switch branches outside Inf, wait for the list to refresh or reopen
+it. If a folder is unavailable, check the path on the computer that hosts
+the project. Existing chats keep their original folder.
+
+## If creation fails
+
+Choose another name if the branch or folder already exists. If the repository
+changes, you re-enable the plugin or the 15-minute review expires, refresh the
+list and review the details again. If the connection drops, select **Check
+result**. Check both the chat list and the folders before trying again.
+Git may already have created the worktree.
+
+Find **Worktrees** in [Plugins](/en/plugins). It works independently of agent
+chat controls. Disabling it hides the picker and branch labels. Existing
+chats, folders and branches stay in place.

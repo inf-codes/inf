@@ -331,11 +331,18 @@ impl<'a> Index<'a> {
     pub fn prepare(
         &self,
         runtime: &Runtime,
+        host: &Host,
         source: &Source,
         input: &Command,
     ) -> ToolResult<Prepared> {
         use Command::*;
         let current = self.chat(&source.chat)?;
+        let trees = || {
+            source
+                .worktrees
+                .as_ref()
+                .ok_or("Worktrees is disabled on this computer.")
+        };
         let target = |value: &str| self.target(&current.id, value);
         let read = |result| Ok(Prepared::Read(result, vec![]));
         let edit = |value: &str, edit| {
@@ -459,7 +466,9 @@ impl<'a> Index<'a> {
                 let project = self.project(current, project)?.ok_or(STALE)?;
                 read(page(
                     "worktrees",
-                    worktrees::list(&runtime.store, &project.id).map_err(|_| STALE)?,
+                    trees()?
+                        .list(&runtime.store, host, &project.id)
+                        .map_err(|_| STALE)?,
                     *offset,
                 ))
             }
@@ -508,14 +517,11 @@ impl<'a> Index<'a> {
                 {
                     runtime.validate_agent(&mut agent, project.as_ref())?;
                 }
-                let tree =
-                    worktree
-                        .as_ref()
-                        .map(|key| {
-                            worktrees::plan(&runtime.store,&project.as_ref().ok_or(STALE)?.id,key)
-                        .map_err(|_| "Check the Git project, branch name and worktree destination.")
-                        })
-                        .transpose()?;
+                let tree = worktree.as_ref().map(|key| {
+                    let project = project.as_ref().ok_or(STALE)?;
+                    trees()?.plan(&runtime.store, host, &project.id, key)
+                        .map_err(|_| "Check Worktrees, the Git project, branch name and destination.")
+                }).transpose()?;
                 let chat = chats::new_chat(
                     &title,
                     project.as_ref().map(|p| p.id.clone()),

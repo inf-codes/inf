@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
@@ -9,6 +10,52 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk";
 import type { Page } from "playwright-core";
+
+import composer from "../../../../plugins/chat-composer/locales/ru.json";
+import list from "../../../../plugins/chat-list/locales/ru.json";
+import workbench from "../../../../plugins/workbench/locales/ru.json";
+export const folder = process.env.INF_CONTROL_PREVIEW_DIR;
+export const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+export const text = (page: Page, value: string) =>
+  page.getByText(value, { exact: true }).filter({ visible: true }).first();
+export const composerBox = (page: Page) =>
+  page.locator("[data-chat-composer] textarea");
+export async function capture(page: Page, name: string) {
+  if (!folder) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await page.screenshot({
+    path: join(folder, `${name}.png`),
+    animations: "disabled",
+  });
+  expect(
+    await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth <=
+        document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
+}
+
+export async function send(page: Page, prompt: string) {
+  await composerBox(page).fill(prompt);
+  await button(page, composer.send).click();
+}
+
+export async function selectChat(page: Page, title: string) {
+  const sidebar = button(page, workbench.open);
+  if (await sidebar.isVisible()) await sidebar.click();
+  await page
+    .getByRole("region", { name: list.chats, exact: true })
+    .getByText(title, { exact: true })
+    .click();
+}
 
 export type Device = "desktop" | "phone";
 type Result = { Ok: Json } | { Err: string };
@@ -43,6 +90,12 @@ export function pair() {
       stderr: "inherit",
     },
   );
+  const stats = {
+    desktop: 0,
+    phone: 0,
+    projects: [] as number[],
+    stream: new Set<string>(),
+  };
   const latest = new Map<Device, NetworkView>();
   const post = new Map<Device, (view: NetworkView) => void>();
   const pending = new Map<number, (value: Result) => void>();
@@ -56,6 +109,17 @@ export function pair() {
       const event = JSON.parse(line.slice(offset + 9));
       if (event.view) {
         latest.set(event.device, event.view);
+        if (event.device === "desktop") {
+          const turns =
+            event.view.nodes?.studio?.snapshot?.plugins.providers?.turns ?? {};
+          for (const turn of Object.values(turns) as {
+            status: string;
+            text: string;
+          }[]) {
+            if (turn.status === "running" && turn.text)
+              stats.stream.add(turn.text);
+          }
+        }
         post.get(event.device)?.(event.view);
       } else {
         pending.get(event.id)?.(event.result);
@@ -70,6 +134,12 @@ export function pair() {
 
   function request(device: Device, target: string, action: Action) {
     if (closed) throw Error("The runtime fixture has closed");
+    if (action.plugin === "worktrees" && action.action === "status") {
+      stats[device]++;
+      stats.projects.push(
+        (action.payload as { projects: string[] }).projects.length,
+      );
+    }
     const id = ++seq;
     return new Promise<Result>((resolve) => {
       pending.set(id, resolve);
@@ -169,6 +239,16 @@ export function pair() {
     attach,
     request,
     latest,
+    stats,
+    async git(action: "count" | "switch") {
+      const result = await request("desktop", "studio", {
+        plugin: "test-worktrees",
+        action,
+      });
+      if ("Err" in result || typeof result.Ok !== "number")
+        throw Error("No Git counter");
+      return result.Ok;
+    },
     async close() {
       post.clear();
       if (!closed) {

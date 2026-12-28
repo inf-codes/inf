@@ -119,7 +119,7 @@ function Review({
       {!problem && !status && (
         <p className="text-xs text-muted-foreground">{t("pending")}</p>
       )}
-      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs leading-4 sm:leading-5 [&>dt]:text-muted-foreground">
+      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs leading-4 max-[380px]:grid-cols-1 max-[380px]:gap-y-0.5 max-[380px]:[&>dt:not(:first-child)]:mt-2 sm:leading-5 [&>dt]:text-muted-foreground">
         <dt>{t("computer")}</dt>
         <dd>
           <bdi>{computer.fullName}</bdi>
@@ -181,7 +181,7 @@ function Review({
         <summary className="w-fit cursor-pointer leading-6">
           {t("identifiers")}
         </summary>
-        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 select-text">
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 select-text max-[380px]:grid-cols-1">
           {project && (
             <>
               <dt>{t("project")}</dt>
@@ -321,8 +321,8 @@ function Response({
   const channel = useChannel(context, target, chatId, session);
   const data = context.state.nodes[target.nodeId]?.snapshot?.plugins;
   const revision = useMemo(
-    () => [data?.chats, data?.projects, target.revision],
-    [data?.chats, data?.projects, target.revision],
+    () => [data?.chats, data?.projects, data?.plugins, target.revision],
+    [data?.chats, data?.projects, data?.plugins, target.revision],
   );
   const { value, failed, refresh } = useRequest(
     channel,

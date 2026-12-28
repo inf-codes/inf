@@ -106,6 +106,7 @@ const tools = new Set([
   "storage",
   "terminal",
   "voice",
+  "worktrees",
 ]);
 
 export function sections(results: Result[]) {

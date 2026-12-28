@@ -198,6 +198,8 @@ export const summarySnapshot = shared(
         sameScope(a, b, node) &&
         left?.chats === right?.chats &&
         left?.projects === right?.projects &&
+        left?.worktrees === right?.worktrees &&
+        left?.plugins === right?.plugins &&
         left?.["push-notifications"] === right?.["push-notifications"] &&
         first?.items === second?.items &&
         sameFields(first?.turns, second?.turns, summaryTurn)
@@ -222,7 +224,8 @@ const notifications = watch(
 );
 const voice = watch("voice");
 const secrets = watch("secrets");
-const infControl = watch("inf-control", "chats", "projects");
+const infControl = watch("inf-control", "chats", "projects", "plugins");
+const worktrees = watch("worktrees", "chats", "projects", "plugins");
 const predictionSettings = shared(
   (a, b) =>
     sameGroups(a, b) &&
@@ -238,6 +241,7 @@ const predictionSettings = shared(
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
   if (id === "inf-control") return infControl;
+  if (id === "worktrees") return worktrees;
   if (id === "computer-use" && !slot) return accessSettingsSnapshot;
   if (id === "composer-predictions" && !slot) return predictionSettings;
   if (id === "automations")

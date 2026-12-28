@@ -406,6 +406,20 @@ async fn browser_fixture() {
             break;
         }
         let req: Request = serde_json::from_str(&line).unwrap();
+        if req.device == DESKTOP && req.action.plugin == "test-worktrees" {
+            let repo = pair.home.with_file_name("atlas");
+            let count = match req.action.action.as_str() {
+                "count" => crate::projects::worktrees::fixture::invocations(),
+                "switch" => {
+                    worktrees::git(&repo, &["branch", "review/ui"]);
+                    worktrees::git(&repo, &["symbolic-ref", "HEAD", "refs/heads/review/ui"]);
+                    crate::projects::worktrees::fixture::invocations()
+                }
+                _ => panic!("invalid test control"),
+            };
+            publish(json!({"id":req.id,"result":{"Ok":count}}));
+            continue;
+        }
         let client = match req.device.as_str() {
             DESKTOP => pair.owner.0.network.clone(),
             PHONE => pair.phone.clone(),
@@ -430,6 +444,10 @@ async fn browser_fixture() {
                             | "journal"
                     )
                     | ("plugins", "disable" | "enable")
+                    | (
+                        "worktrees",
+                        "status" | "list" | "preview" | "confirm" | "result"
+                    )
                     | ("projects", "list")
             );
             let result = if req.target == NODE && allowed {

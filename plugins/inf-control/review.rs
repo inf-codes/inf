@@ -144,6 +144,7 @@ impl Runtime {
         let (source, card) = self.card(host, &req)?;
         let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
         let mut links = card.links;
+        let mut problem = card.problem;
         let mut drafts = Vec::new();
         for proposal in card.proposals {
             let plan = &proposal.plan;
@@ -165,6 +166,16 @@ impl Runtime {
                 links.push(plan.chat.id.clone());
                 continue;
             }
+            if plan
+                .worktree
+                .as_ref()
+                .is_some_and(|tree| tree.access.check(host).is_err())
+            {
+                // Replacing an installation revokes the old plan and its
+                // private paths. Other results in this card remain usable.
+                problem = Some("stale".into());
+                continue;
+            }
             let valid = live
                 && (plan.fresh() || index.chat(&plan.chat.id) == Ok(&plan.chat))
                 && plan
@@ -176,9 +187,7 @@ impl Runtime {
             } else {
                 None
             };
-            let tree=plan.worktree.as_ref().map(|t|json!({
-                "create":t.create, "source":t.source,"path":t.path,"branch":t.branch,"base":t.base
-            }));
+            let tree = plan.worktree.as_ref().map(worktrees::Plan::details);
             drafts.push(json!({
                 "proof":valid.then(||proposal.proof(host)), "expiresAt":proposal.expires,
                 "action":plan.action(),"id":plan.chat.id,"title":plan.chat.title,
@@ -198,7 +207,7 @@ impl Runtime {
         source.grant.check(host)?;
         Ok(
             json!({"nodeId":req.node_id,"scope":req.scope,"chatId":req.chat_id,"turnId":req.turn_id,
-            "proposals":drafts,"links":links,"result":card.result,"problem":card.problem}),
+            "proposals":drafts,"links":links,"result":card.result,"problem":problem}),
         )
     }
 
@@ -272,7 +281,7 @@ impl Runtime {
         };
         check()?;
         self.check_model(&plan)?;
-        if let Some(tree) = plan.worktree.take() {
+        if let Some(tree) = &plan.worktree {
             let project = plan.project.as_ref().ok_or(ActionError::Unavailable)?;
             // Reserve only after re-reading Git, immediately before the first
             // side effect. Never redo a checkout with an uncertain outcome.
@@ -291,7 +300,7 @@ impl Runtime {
                     })
                     .map_err(failed)?
             };
-            let id = worktrees::materialize(&self.store, host, &project.id, &tree, reserve, check)?;
+            let id = tree.materialize(&self.store, host, &project.id, reserve, check)?;
             let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
             plan.project = Some(
                 index
@@ -301,6 +310,7 @@ impl Runtime {
             );
             plan.chat.project_id = Some(id);
             self.check_model(&plan)?;
+            tree.check_checkout(host)?;
         }
         self.commit_control(host, &source, &proposal.key, &plan, Some(proposal))
     }
@@ -318,6 +328,9 @@ impl Runtime {
             .message()
             .map(|body| self.prepare_ticket(source, key, plan, body, &index))
             .transpose()?;
+        if let Some(ticket) = &ticket {
+            ticket.check_checkout(host)?;
+        }
         let guard = |tx: &Transaction<'_>| {
             if let Some(review) = approval {
                 verify(host, tx, source, review)?;
@@ -413,6 +426,9 @@ fn verify(
         return Err(ActionError::Unavailable);
     }
     source.check(host, db, true)?;
+    if let Some(tree) = &proposal.plan.worktree {
+        tree.access.check(host)?;
+    }
     if proposal.plan.message().is_some() {
         mail::check_capacity(db, &source.root, source.began, source.grant.limit)?;
     } else if proposal.plan.worktree.is_some() {

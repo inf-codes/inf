@@ -76,6 +76,9 @@ pub(super) struct Task {
     grant: Grant,
     pub owner: Endpoint,
     worker: Endpoint,
+    // Private approval details never appear in tool results or messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    workspace: Option<Box<crate::projects::worktrees::Plan>>,
 }
 
 impl Task {
@@ -149,6 +152,15 @@ pub(in crate::providers) struct Ticket {
 }
 
 impl Ticket {
+    pub(in crate::providers) fn check_checkout(&self, host: &Host) -> Result<(), ActionError> {
+        if self.to == self.task.worker.id
+            && let Some(tree) = &self.task.workspace
+        {
+            tree.check_checkout(host)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn sender(&self) -> String {
         self.task.grant.reference("chat", &self.from)
     }
@@ -362,6 +374,7 @@ impl Runtime {
                 grant: source.grant.clone(),
                 owner: Endpoint::new(sender, source.agent.clone()),
                 worker: Endpoint::new(&plan.chat, agent),
+                workspace: plan.worktree.clone().map(Box::new),
             }
         };
         Ok(Ticket {
@@ -485,6 +498,7 @@ impl Runtime {
         index
             .chat(&ticket.from)
             .map_err(|_| ActionError::Unavailable)?;
+        ticket.check_checkout(host)?;
         match self.start_locked(host, ticket.request()?, state) {
             Ok(receipt) => receipt["turnId"]
                 .as_str()

@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "chats",
+    "worktrees",
     "terminal",
     "browser",
     "computer-use",

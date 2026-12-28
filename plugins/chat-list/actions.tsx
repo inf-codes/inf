@@ -95,11 +95,13 @@ export function ChatActions({
   row,
   canPin,
   lastAgent,
+  worktree,
   children,
 }: {
   row: ChatRow;
   canPin?: boolean;
   lastAgent?: string;
+  worktree?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation("chat-list");
@@ -207,16 +209,17 @@ export function ChatActions({
         />
         <ContextMenuContent
           aria-label={label}
-          aria-describedby={lastAgent ? agentId : undefined}
+          aria-describedby={lastAgent || worktree ? agentId : undefined}
           className={menuClass}
           finalFocus={dialog ? false : focusTarget}
         >
-          {lastAgent && (
+          {(lastAgent || worktree) && (
             <p
               id={agentId}
               className="max-w-60 px-2 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"
             >
               {lastAgent}
+              {worktree && <bdi className="block">{worktree}</bdi>}
             </p>
           )}
           <ContextMenuItem

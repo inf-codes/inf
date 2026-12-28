@@ -228,6 +228,12 @@ pub(crate) fn new_chat(
     })
 }
 
+pub(crate) fn named_chat(title: &str, project: Option<String>) -> Result<Chat, ActionError> {
+    let mut chat = new_chat(title, project, None)?;
+    chat.manually_named = true;
+    Ok(chat)
+}
+
 // Trusted callers can bind a receipt to the same commit as the header.
 // The ordinary create and edit handlers never accept a guard from the wire.
 pub(crate) fn create(

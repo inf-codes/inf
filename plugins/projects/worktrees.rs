@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    fs::File,
+    io::Read,
     path::{Path, PathBuf},
     process::Stdio,
     time::Duration,
@@ -15,6 +17,9 @@ use tokio::{io::AsyncReadExt, process::Command, runtime::Builder, time::timeout}
 type Result<T> = std::result::Result<T, ActionError>;
 const INVALID: ActionError = ActionError::Unavailable;
 const LIMIT: usize = 512 * 1024;
+#[cfg(test)]
+pub(crate) static INVOCATIONS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,7 +30,66 @@ pub(crate) struct Plan {
     pub branch: String,
     pub base: String,
     pub create: bool,
+    #[serde(default)]
+    source_branch: String,
     common: String,
+}
+
+// A queued task can outlive a checkout. Recheck the selected folder and
+// branch immediately before launch without starting Git under the provider
+// lock. New commits on an attached branch are normal during a conversation.
+impl Plan {
+    pub(super) fn check_checkout(&self) -> Result<()> {
+        let folder = Path::new(&self.path);
+        if directory(&self.path).as_deref() != Some(folder) {
+            return Err(INVALID);
+        }
+        let marker = folder.join(".git");
+        let common = Path::new(&self.common);
+        let git_dir = if marker == common {
+            marker
+        } else {
+            let raw = git_line(&marker)?;
+            let target = raw.strip_prefix("gitdir: ").ok_or(INVALID)?;
+            let actual = folder.join(target).canonicalize().map_err(|_| INVALID)?;
+            if actual != common && actual.parent() != Some(common.join("worktrees").as_path()) {
+                return Err(INVALID);
+            }
+            if actual != common {
+                let back = actual.join(git_line(&actual.join("gitdir"))?);
+                if back.canonicalize().map_err(|_| INVALID)? != marker {
+                    return Err(INVALID);
+                }
+            }
+            actual
+        };
+        let expected = if self.branch == "HEAD" {
+            self.base.clone()
+        } else {
+            format!("ref: refs/heads/{}", self.branch)
+        };
+        if git_dir.canonicalize().map_err(|_| INVALID)? != git_dir
+            || git_line(&git_dir.join("HEAD"))? != expected
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+}
+
+fn git_line(path: &Path) -> Result<String> {
+    let meta = path.symlink_metadata().map_err(|_| INVALID)?;
+    if !meta.is_file() || meta.len() > 8192 {
+        return Err(INVALID);
+    }
+    let mut line = String::new();
+    File::open(path)
+        .and_then(|file| file.take(8193).read_to_string(&mut line))
+        .map_err(|_| INVALID)?;
+    if line.len() > 8192 {
+        return Err(INVALID);
+    }
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
 // Resolve Git before setting the working directory. Do not inherit provider
@@ -46,7 +110,7 @@ fn git_path(project: &Path) -> Result<PathBuf> {
     .ok_or(INVALID)
 }
 
-fn git(path: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
+pub(super) fn git(path: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
     let exe = git_path(path)?;
     std::thread::scope(|scope| {
         std::thread::Builder::new()
@@ -96,6 +160,8 @@ fn git(path: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
                                 cmd.env("SystemRoot", root);
                             }
                         }
+                        #[cfg(test)]
+                        INVOCATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                         let mut child = cmd.spawn().map_err(|_| INVALID)?;
                         let mut bytes = Vec::new();
                         child
@@ -126,7 +192,7 @@ fn git(path: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
     })
 }
 
-fn read(path: &Path, args: &[&str]) -> Result<String> {
+pub(super) fn read(path: &Path, args: &[&str]) -> Result<String> {
     let (ok, raw) = git(path, args)?;
     if !ok {
         return Err(INVALID);
@@ -148,7 +214,22 @@ fn root(path: &Path) -> Result<String> {
         .ok_or(INVALID)
 }
 
-fn registered(path: &Path, project: &str) -> Result<Vec<Plan>> {
+// Git for Windows displays slash-separated paths. Project records use the
+// canonical system path, including any extended-length path prefix.
+fn checkout_path(raw: &str) -> Option<String> {
+    let path = Path::new(raw);
+    if path.symlink_metadata().ok()?.is_symlink() {
+        return None;
+    }
+    let canonical = directory(raw)?;
+    #[cfg(not(windows))]
+    if canonical != path {
+        return None;
+    }
+    canonical.into_os_string().into_string().ok()
+}
+
+pub(super) fn registered(path: &Path, project: &str) -> Result<Vec<Plan>> {
     let common = root(path)?;
     let source = path.to_str().ok_or(INVALID)?;
     let list = read(path, &["worktree", "list", "--porcelain", "-z"])?;
@@ -158,7 +239,7 @@ fn registered(path: &Path, project: &str) -> Result<Vec<Plan>> {
         let (Some(folder), Some(base), Some(branch)) = (
             field("worktree "),
             field("HEAD "),
-            field("branch refs/heads/"),
+            field("branch refs/heads/").or_else(|| field("detached").map(|_| "HEAD")),
         ) else {
             continue;
         };
@@ -167,32 +248,51 @@ fn registered(path: &Path, project: &str) -> Result<Vec<Plan>> {
             || !matches!(base.len(), 40 | 64)
             || !base.bytes().all(|c| c.is_ascii_hexdigit())
             || branch.len() > 240
-            || branch.chars().any(char::is_control)
-            || directory(folder).as_deref() != Some(Path::new(folder))
+            || branch.chars().any(|c| {
+                c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            || base.bytes().all(|c| c == b'0')
         {
             continue;
         }
+        let Some(folder) = checkout_path(folder) else {
+            continue;
+        };
         let key = hex::encode(Sha256::digest(format!(
             "{project}\0{common}\0{folder}\0{branch}\0{base}"
         )));
         plans.push(Plan {
             key: format!("tree/{key}"),
             source: source.into(),
-            path: folder.into(),
+            path: folder,
             branch: branch.into(),
             base: base.into(),
             common: common.clone(),
             create: false,
+            source_branch: String::new(),
         });
+    }
+    let current = plans
+        .iter()
+        .find(|p| p.source == p.path)
+        .ok_or(INVALID)?
+        .branch
+        .clone();
+    for tree in &mut plans {
+        tree.source_branch.clone_from(&current);
     }
     Ok(plans)
 }
 
 pub(crate) fn list(store: &Store, project: &str) -> Result<Vec<Value>> {
     let path = resolve(store, project)?;
-    Ok(registered(&path,project)?.into_iter().map(|plan|json!({
-        "id":plan.key, "name":plan.branch, "commit":plan.base, "current":plan.path==plan.source
-    })).collect())
+    Ok(registered(&path, project)?
+        .into_iter()
+        .map(|plan| json!({
+            "id":plan.key, "name":plan.branch, "commit":plan.base, "current":plan.path==plan.source,
+            "detached":plan.branch=="HEAD"
+        }))
+        .collect())
 }
 
 pub(crate) fn plan(store: &Store, project: &str, key: &str) -> Result<Plan> {
@@ -306,10 +406,9 @@ pub(crate) fn materialize(
     allowed()?;
     let name = approved
         .branch
-        .replace(['/', '\\'], " · ")
-        .chars()
-        .take(120)
-        .collect::<String>();
+        .strip_prefix("inf/")
+        .unwrap_or(&approved.branch)
+        .replace(['/', '\\'], " · ");
     let result = create(
         store,
         host,
@@ -317,6 +416,7 @@ pub(crate) fn materialize(
             path: approved.path.clone(),
             name: Some(name),
         },
+        Some(project),
     )?;
     result["id"].as_str().map(String::from).ok_or(INVALID)
 }

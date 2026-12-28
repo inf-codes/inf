@@ -116,6 +116,7 @@ struct Source {
     task: Option<String>,
     coordinator: bool,
     sender: Option<String>,
+    worktrees: Option<crate::projects::worktrees::Access>,
 }
 
 impl Source {
@@ -229,6 +230,7 @@ impl Offer {
             task: task.map(|t| t.id.clone()),
             coordinator: task.is_some_and(|t| t.owner.id == request.id),
             sender: request.control.as_ref().map(Ticket::sender),
+            worktrees: crate::projects::worktrees::Access::read(host).ok(),
             original,
             agent: Agent {
                 provider: request.provider.clone(),
@@ -263,6 +265,9 @@ impl Offer {
         } else {
             include_str!("instructions.md").trim().to_owned()
         };
+        if self.source.task.is_none() && self.source.worktrees.is_some() {
+            text.push_str("\nUse worktrees with a project to discover Git worktrees. For isolation add worktree=\"new:slug\" or a returned worktree ID to create or start. Wait for the user to review the branch and folder in Inf.");
+        }
         text.push_str(&format!("\nThis chain allows at most {} cross-chat messages including reports. Never work around a limit.",self.source.grant.limit));
         if let Some(marker) = &self.marker {
             text.push_str(&format!("\nOnly when the tool is missing, submit ONE Inf request as the entire final answer, a single line without quotes, Markdown or explanation: {marker}{{\"action\":\"info\"}}. Replace the JSON with your request. Never echo examples. Inf verifies the original turn and shows any required review."));
@@ -482,7 +487,7 @@ impl Runtime {
             if let Some(prior) = self.receipt(&source, &key, &index).map_err(reason)? {
                 return Ok((key, Ok(prior)));
             }
-            let plan = index.prepare(self, &source, &command)?;
+            let plan = index.prepare(self, host, &source, &command)?;
             Ok((key, Err(plan)))
         })();
         // Catalog and Git discovery above may block. Do not hold a provider

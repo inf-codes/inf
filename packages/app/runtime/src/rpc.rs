@@ -132,10 +132,11 @@ impl Server {
             }
             // Serde accepts the catalog's one-field Selection as an object
             // or a positional sequence. Protect both before routing to a peer.
-            ("plugins", "install" | "enable")
-                if ["computer-use", "inf-control"]
-                    .iter()
-                    .any(|id| payload["id"] == *id || payload[0] == *id) =>
+            ("plugins", "install" | "enable" | "disable" | "uninstall")
+                if [&payload["id"], &payload[0]].into_iter().any(|id| {
+                    matches!(id.as_str(), Some("inf-control" | "worktrees"))
+                        || (id == "computer-use" && matches!(action, "install" | "enable"))
+                }) =>
             {
                 Err(ActionError::Forbidden)
             }
@@ -143,6 +144,7 @@ impl Server {
             // and computer access and approval of recurring work in the built-in UI.
             ("automations", _)
             | ("inf-control", _)
+            | ("worktrees", _)
             | ("browser", "share" | "revoke")
             | ("computer-use", _)
             | ("secrets", "submit")
@@ -251,13 +253,25 @@ mod tests {
     #[tokio::test]
     async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
-        for method in ["plugins.install", "plugins.enable"] {
+        for method in [
+            "plugins.install",
+            "plugins.enable",
+            "plugins.disable",
+            "plugins.uninstall",
+        ] {
             for payload in [
                 json!({"id":"computer-use"}),
                 json!(["computer-use"]),
                 json!({"id":"inf-control"}),
                 json!(["inf-control"]),
+                json!({"id":"worktrees"}),
+                json!(["worktrees"]),
             ] {
+                if (payload["id"] == "computer-use" || payload[0] == "computer-use")
+                    && matches!(method, "plugins.disable" | "plugins.uninstall")
+                {
+                    continue;
+                }
                 for target in [None, Some("other".to_string())] {
                     let params = Params {
                         target,
@@ -296,6 +310,11 @@ mod tests {
             "inf-control.stop",
             "inf-control.inbox",
             "inf-control.configure",
+            "worktrees.status",
+            "worktrees.list",
+            "worktrees.preview",
+            "worktrees.confirm",
+            "worktrees.result",
             "automations.create",
             "automations.edit",
             "automations.restart",

@@ -56,6 +56,7 @@ import {
   useChatNavigation,
   type Navigation as WorkbenchNavigation,
 } from "../workbench/context";
+import { Branches, useBranch } from "../worktrees/badges";
 import { ChatActions } from "./actions";
 import { confirmation, useDeleteConfirmation } from "./confirmation";
 import {
@@ -84,6 +85,7 @@ type Navigation = Pick<
 type GroupNavigation = Navigation & { agentFolds: Map<string, string> };
 
 const AgentIcon = createContext<ReactNode>(undefined);
+type ProjectCaption = { name: string; source?: string };
 
 function supportsPin(node: PluginContext["state"]["nodes"][string]) {
   const catalog = node.snapshot?.plugins.plugins;
@@ -119,7 +121,7 @@ function LastAgent({ label }: { label: string }) {
 const ChatButton = memo(function ChatButton({
   row,
   canPin,
-  project,
+  project: caption,
   select,
   active,
   unread,
@@ -135,7 +137,7 @@ const ChatButton = memo(function ChatButton({
 }: {
   row: ChatRow;
   canPin: boolean;
-  project?: string;
+  project?: ProjectCaption;
   select: Navigation["select"];
   active: boolean;
   unread?: boolean;
@@ -151,9 +153,21 @@ const ChatButton = memo(function ChatButton({
 }) {
   const { t } = useTranslation("chat-list");
   const { nodeId, item, online } = row;
+  const tree = useBranch(
+    nodeId,
+    item.projectId,
+    caption?.source ?? caption?.name,
+  );
+  const project = (tree.known && caption?.source) || caption?.name;
   return (
-    <ChatActions row={row} canPin={canPin} lastAgent={lastAgent}>
+    <ChatActions
+      row={row}
+      canPin={canPin}
+      lastAgent={lastAgent}
+      worktree={tree.full}
+    >
       <Button
+        ref={tree.button}
         type="button"
         aria-keyshortcuts="Shift+F10 ContextMenu"
         variant="ghost"
@@ -207,7 +221,7 @@ const ChatButton = memo(function ChatButton({
               <>
                 <span
                   className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
-                  title={project}
+                  title={caption?.name}
                 >
                   {project}
                 </span>
@@ -234,6 +248,7 @@ const ChatButton = memo(function ChatButton({
             {time.format(item.updatedAt)}
           </time>
         </span>
+        {tree.line}
       </Button>
     </ChatActions>
   );
@@ -261,7 +276,7 @@ function Group({
   collapsed: boolean;
   toggle: () => void;
   rows: ChatRow[];
-  names: ReadonlyMap<string, string>;
+  names: ReadonlyMap<string, ProjectCaption>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
   const { t: renderer } = useTranslation("chat-renderer");
@@ -411,7 +426,7 @@ function ChatGroups({
   pinned: ChatRow[];
   today: ChatRow[];
   earlier: ChatRow[];
-  names: ReadonlyMap<string, string>;
+  names: ReadonlyMap<string, ProjectCaption>;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
   const [folded, setFolded] = useState({
@@ -511,6 +526,23 @@ export function Sidebar({
   const names = useMemo(
     () => new Map(available.map(({ key, item }) => [key, item.name])),
     [available],
+  );
+  // Keep the full, distinct names in filters and while the owner is offline.
+  // A verified branch row can share its original project's short caption.
+  const captions = useMemo(
+    () =>
+      new Map(
+        available.map(({ key, item, nodeId }) => [
+          key,
+          {
+            name: item.name,
+            source: item.worktreeOf
+              ? names.get(JSON.stringify([nodeId, item.worktreeOf]))
+              : undefined,
+          },
+        ]),
+      ),
+    [available, names],
   );
   const chosen = available.find(({ key }) => key === project);
   const projectFilter =
@@ -633,7 +665,7 @@ export function Sidebar({
           pinned={pinned}
           today={today}
           earlier={earlier}
-          names={names}
+          names={captions}
           {...navigation}
         />
       )}
@@ -716,21 +748,23 @@ function ChatList({ state, dispatch }: PluginContext) {
   );
   const nodes = Object.keys(state.nodes).sort();
   return (
-    <Sidebar
-      key={scope}
-      scope={scope}
-      list={list}
-      nodes={nodes}
-      pinOwners={new Set(nodes.filter((id) => supportsPin(state.nodes[id])))}
-      projects={projectRows}
-      selected={selected}
-      select={select}
-      newChat={newChat}
-      dispatch={dispatch}
-      agents={agents}
-      unread={unread}
-      turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
-    />
+    <Branches context={{ state, dispatch }}>
+      <Sidebar
+        key={scope}
+        scope={scope}
+        list={list}
+        nodes={nodes}
+        pinOwners={new Set(nodes.filter((id) => supportsPin(state.nodes[id])))}
+        projects={projectRows}
+        selected={selected}
+        select={select}
+        newChat={newChat}
+        dispatch={dispatch}
+        agents={agents}
+        unread={unread}
+        turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
+      />
+    </Branches>
   );
 }
 
