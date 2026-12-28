@@ -334,8 +334,19 @@ test.each(["messages", "details"])(
         page.getByRole("button", { name, exact: true });
       const compact = slow === "messages";
       if (compact) await page.setViewportSize({ width: 390, height: 760 });
+      else await page.emulateMedia({ reducedMotion: "no-preference" });
       await button("Открыть браузер").click();
-      if (!compact) await button("Развернуть браузер").click();
+      const browserPanel = page.locator("[data-right-panel] [data-browser]");
+      const entrance = () =>
+        browserPanel.evaluate((node) => getComputedStyle(node).animationName);
+      expect(await entrance()).toBe(compact ? "none" : "workspace-panel-in");
+      if (!compact) {
+        const expand = button("Развернуть браузер");
+        await expand.focus();
+        await page.keyboard.press("Enter");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        expect(await entrance()).toBe("none");
+      }
       await main.waitFor({ state: "hidden" });
       for (let i = 0; i < 3; i++) {
         await advance("fragment");

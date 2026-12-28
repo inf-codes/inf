@@ -240,6 +240,19 @@ body {
   max-width: none;
   border-left: none;
 }
+/* Use the final width immediately. Fade only the sidebar content so the
+   grip can still overlap the editor outside the sidebar's stacking context. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar:not([hidden]) > section,
+  .workspace-panels > [data-right-panel].contents > aside {
+    animation: workspace-panel-in 140ms var(--ease-ui);
+  }
+}
+@keyframes workspace-panel-in {
+  from {
+    opacity: 0.65;
+  }
+}
 .workspace-editor {
   container: editor-pane / size;
 }
