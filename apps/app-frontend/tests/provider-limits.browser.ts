@@ -23,6 +23,7 @@ async function fixture(page: Page, locale = "ru") {
   await page.addInitScript(() => {
     let enabled = true;
     let installed = true;
+    let group = "a";
     const plugin = "provider-limits";
     const publish = () => {
       const revision = !installed ? 3 : enabled ? 1 : 2;
@@ -31,6 +32,7 @@ async function fixture(page: Page, locale = "ru") {
         snapshot: {
           revision,
           plugins: {
+            settings: { scope: group.repeat(64) },
             chats: [],
             terminal: { revision, count: 0 },
             providers: {
@@ -74,6 +76,10 @@ async function fixture(page: Page, locale = "ru") {
       enabled = false;
       publish();
     });
+    window.addEventListener("switch-group", () => {
+      group = group === "a" ? "b" : "a";
+      publish();
+    });
     window.addEventListener("no-installed-agents", () => {
       installed = false;
       publish();
@@ -94,6 +100,7 @@ async function fixture(page: Page, locale = "ru") {
         } = (action.payload ?? {}) as Record<string, Json>;
         if (action.action === "usage") {
           const label = [target, agent].join("/");
+          const windowLabel = group === "a" ? label : `next/${label}`;
           usage.push(label);
           document.body.dataset.usage = usage.join(",");
           const report = () =>
@@ -102,7 +109,7 @@ async function fixture(page: Page, locale = "ru") {
               usage: {
                 status: "ok",
                 accountEmail: "private@example.test",
-                windows: [{ label, usedPercent: 40 }],
+                windows: [{ label: windowLabel, usedPercent: 40 }],
               },
             });
           if (usage.length === 1)
@@ -455,6 +462,15 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await popup.getByText("mac/codex").waitFor();
     await popup.getByText("mac/claude").waitFor();
     expect(await calls()).toBe(expected);
+    await signal("switch-group");
+    await popup.getByText("next/mac/codex").waitFor();
+    expect(await popup.getByText("mac/claude", { exact: true }).count()).toBe(
+      0,
+    );
+    await signal("switch-group");
+    await popup.getByText("mac/codex", { exact: true }).waitFor();
+    const afterSwitch = [expected, mac, mac].join(",");
+    expect(await calls()).toBe(afterSwitch);
     await page.keyboard.press("Escape");
     await popup.waitFor({ state: "detached" });
     await signal("disable-limits");
@@ -488,7 +504,7 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await page.getByText(/Агенты не найдены/).waitFor();
     expect(await button("Переменные ENV для Codex").count()).toBe(0);
     expect(await button("Проверить наличие CLI").isEnabled()).toBe(true);
-    expect(await calls()).toBe(expected);
+    expect(await calls()).toBe(afterSwitch);
   } finally {
     await browser.close();
   }

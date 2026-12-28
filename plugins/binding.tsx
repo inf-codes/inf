@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { useContext, useMemo, useSyncExternalStore } from "react";
 import { ComposerContext, SavedReply } from "./chats/model";
+import { publishedScope } from "./groups";
 import { readTurnValue } from "./providers/model";
 import { useChatVisible } from "./workbench/context";
 
@@ -137,11 +138,21 @@ function providers(state: AppState, node: string) {
 const providerItems = shared(
   (a, b) =>
     a.catalog === b.catalog &&
+    a.phoneId === b.phoneId &&
     Object.keys(a.nodes).every(
-      (node) => providers(a, node)?.items === providers(b, node)?.items,
+      (node) =>
+        providers(a, node)?.items === providers(b, node)?.items &&
+        sameScope(a, b, node),
     ),
   controlSnapshot,
 );
+
+// Older chat owners may depend on the scope published by a peer.
+function sameScope(a: AppState, b: AppState, node: string) {
+  const left = a.nodes[node].snapshot?.plugins.settings;
+  const right = b.nodes[node].snapshot?.plugins.settings;
+  return left === right || publishedScope(left) === publishedScope(right);
+}
 
 function summaryTurn(_: string, a: Json, b: Json) {
   if (!isObject(a) || !isObject(b)) return false;
@@ -170,17 +181,10 @@ export const summarySnapshot = shared(
       const left = a.nodes[node].snapshot?.plugins;
       const right = b.nodes[node].snapshot?.plugins;
       if (left === right) return true;
-      // Older chat owners may depend on the scope published by a peer.
-      const oldScope = isObject(left?.settings)
-        ? left.settings.scope
-        : undefined;
-      const newScope = isObject(right?.settings)
-        ? right.settings.scope
-        : undefined;
       const first = providers(a, node);
       const second = providers(b, node);
       return (
-        oldScope === newScope &&
+        sameScope(a, b, node) &&
         left?.chats === right?.chats &&
         left?.projects === right?.projects &&
         left?.["push-notifications"] === right?.["push-notifications"] &&

@@ -26,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { groupScopes } from "../groups";
 import { ActivityButton } from "../workbench/activity";
 import { useChatNavigation } from "../workbench/context";
 import { Mascot } from "./mascot";
@@ -39,7 +40,6 @@ import {
   type Delivery,
   type Draft,
   DraftContext,
-  draftGroups,
   draftKey,
   SteerContext,
   SurfaceContext,
@@ -168,7 +168,7 @@ function RenameButton({ chat }: { chat: ChatRow }) {
 function Toolbar({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("chats");
   const { selected, select } = useChatNavigation();
-  const groupOf = useMemo(() => draftGroups(state), [state]);
+  const groupOf = useMemo(() => groupScopes(state), [state]);
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   const service = useChatService();
@@ -244,7 +244,7 @@ function Editor({ state, dispatch }: PluginContext) {
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   // An offline owner's last published group is still authoritative for its
   // draft. Resolve it once per node, not for each chat in the snapshot.
-  const groupOf = useMemo(() => draftGroups(state), [state]);
+  const groupOf = useMemo(() => groupScopes(state), [state]);
   const home = groupOf(state.local ?? nodes[0] ?? "");
   const target = destinations[home] ?? {};
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";

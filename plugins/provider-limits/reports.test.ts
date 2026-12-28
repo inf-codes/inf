@@ -2,6 +2,31 @@ import { expect, test } from "bun:test";
 import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
 import { reportsFor } from "./reports";
 
+test("a group switch retires queued usage reads even after switching back", async () => {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const dispatch: Dispatch = async (_, { payload }) => {
+    calls.push((payload as { id: string }).id);
+    await gate.promise;
+    return { supported: false };
+  };
+  const reports = (group: string) =>
+    reportsFor(dispatch, "one", "codex,claude,other", 1, group);
+  const first = reports("a");
+  const pending = first.load();
+  expect(reports("b")).not.toBe(first);
+  const restored = reports("a");
+  expect(restored).not.toBe(first);
+  gate.resolve();
+  await pending;
+  expect(calls).toEqual(["codex", "claude"]);
+  expect(first.snapshot().loading).toBe(false);
+  expect(first.snapshot().reports.size).toBe(0);
+  expect(restored.snapshot().reports.size).toBe(0);
+  await restored.load();
+  expect(restored.snapshot().reports.size).toBe(3);
+});
+
 test("preload shares in-flight work, isolates failures and limits concurrent requests", async () => {
   const gate = Promise.withResolvers<void>();
   const calls: string[] = [];
