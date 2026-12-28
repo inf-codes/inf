@@ -17,6 +17,23 @@ const proof = "f".repeat(64);
 const taskId = "e".repeat(32);
 const turn = "turn";
 
+test("archive availability is per owner and does not invalidate task or policy state", () => {
+  const { state, config } = fixture();
+  const get = () => owner(state, address.nodeId, 1);
+  const key = get()?.key;
+  expect(get()?.autoArchive).toBeUndefined();
+  for (const value of [false, true, false, "true", 1, null]) {
+    Object.assign(config, { autoArchive: value });
+    config.revision++;
+    expect(get()?.autoArchive).toBe(
+      typeof value === "boolean" ? value : undefined,
+    );
+    expect(get()?.limit).toBe(8);
+    expect(get()?.key).toBe(key);
+    expect(owner(state, "other")).toBeUndefined();
+  }
+});
+
 function fixture() {
   const installation = {
     status: "enabled",
