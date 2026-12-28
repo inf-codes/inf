@@ -46,6 +46,9 @@ function string(value: unknown): value is string {
 function digest(value: unknown): value is string {
   return string(value) && /^[a-f0-9]{64}$/.test(value);
 }
+function taskId(value: unknown): value is string {
+  return string(value) && /^[a-f0-9]{32}$/.test(value);
+}
 function target(data: Json): data is Target {
   return isObject(data) && string(data.id) && string(data.title);
 }
@@ -195,6 +198,36 @@ function matching(data: Json, address: Address): data is ObjectValue {
   );
 }
 
+function lookup(result: Json, nodeId: string) {
+  if (result == null) return;
+  if (
+    !isObject(result) ||
+    result.nodeId !== nodeId ||
+    !Array.isArray(result.items) ||
+    result.items.length > 16
+  )
+    throw Error("invalid_lookup");
+  return result.items.map((row) => {
+    if (!isObject(row)) throw Error("invalid_lookup");
+    const title = [row.title, row.name, row.project, row.provider, row.model]
+      .filter(string)
+      .join(" · ");
+    if (result.kind === "tasks") {
+      // Several deliveries can belong to a single task. Only the task ID
+      // is a usable address for a follow-up.
+      if (
+        !taskId(row.taskId) ||
+        !digest(row.messageId) ||
+        !oneOf(statuses, row.status)
+      )
+        throw Error("invalid_lookup");
+      return { title, key: row.messageId, id: row.taskId, status: row.status };
+    }
+    if (!string(row.id)) throw Error("invalid_lookup");
+    return { title, key: row.id, id: row.id };
+  });
+}
+
 export function review(data: Json, address: Address, turnId: string) {
   if (
     !matching(data, address) ||
@@ -207,7 +240,6 @@ export function review(data: Json, address: Address, turnId: string) {
     !data.proposals.every(proposal)
   )
     throw Error("invalid_review");
-  const result = data.result;
   return {
     proposals: data.proposals,
     links: data.links,
@@ -217,10 +249,7 @@ export function review(data: Json, address: Address, turnId: string) {
         : data.problem
           ? "stale"
           : undefined,
-    result:
-      isObject(result) && Array.isArray(result.items)
-        ? result.items.filter(isObject)
-        : undefined,
+    result: lookup(data.result, address.nodeId),
   };
 }
 
@@ -243,8 +272,7 @@ function delivery(data: Json): data is Delivery {
   return (
     isObject(data) &&
     digest(data.messageId) &&
-    string(data.taskId) &&
-    /^[a-f0-9]{32}$/.test(data.taskId) &&
+    taskId(data.taskId) &&
     string(data.targetId) &&
     string(data.title) &&
     oneOf(statuses, data.status) &&

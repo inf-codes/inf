@@ -132,6 +132,32 @@ const listing = {
 };
 const stop = { ...listing, stop: { proof, targets: [origin, worker] } };
 
+test("fallback lookups show reusable addresses, keeping repeated deliveries distinct", () => {
+  const second = {
+    ...delivery,
+    messageId: "a".repeat(64),
+    status: "completed",
+  };
+  const tasks = { ...listing, items: [delivery, second] };
+  const read = (result: Json) =>
+    review({ ...card, result }, address, turn).result;
+  const rows = read(tasks);
+  expect(rows?.map((row) => row.id)).toEqual([taskId, taskId]);
+  expect(rows?.map((row) => row.key)).toEqual([
+    delivery.messageId,
+    second.messageId,
+  ]);
+  expect(rows?.map((row) => row.status)).toEqual(["admitted", "completed"]);
+  expect(JSON.stringify(rows)).not.toContain(delivery.text);
+  expect(() => read({ ...tasks, nodeId: "other" })).toThrow();
+  expect(() =>
+    read({ ...tasks, items: [{ ...delivery, taskId: null }] }),
+  ).toThrow();
+  expect(
+    read({ nodeId: address.nodeId, kind: "chats", items: [worker] })?.[0]?.id,
+  ).toBe(worker.id);
+});
+
 test("decisions reject another group, node, chat, turn or task and incomplete targets", () => {
   expect(review(card, address, turn).proposals[0]).toEqual(plan);
   expect(inbox(listing, address).active).toBe(1);

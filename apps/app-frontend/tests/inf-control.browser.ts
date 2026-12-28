@@ -121,6 +121,27 @@ test("the first active task stays easy to find and stop across both history page
     await pc.keyboard.press("Escape");
     for (const page of pages)
       await tasks(page).filter({ hasText: control.history }).waitFor();
+
+    // A client with a cached tool catalog can ask for task addresses in
+    // its answer. Both pages must show the IDs accepted by reply.
+    await send(phone, 'test:{"fallback":{"action":"tasks"}}');
+    let taskIds: string[] | undefined;
+    for (const page of pages) {
+      const entries = page
+        .locator("li code")
+        .filter({ hasText: /^[0-9a-f]{32}$/ });
+      await entries.first().waitFor();
+      const ids = await entries.allTextContents();
+      expect(new Set(ids).size).toBe(12);
+      if (taskIds) expect(ids).toEqual(taskIds);
+      taskIds = ids;
+      expect(
+        await page
+          .locator("li code")
+          .filter({ hasText: /^[0-9a-f]{64}$/ })
+          .count(),
+      ).toBe(0);
+    }
   } catch (error) {
     await capture(pc, "debug-queue-desktop");
     await capture(phone, "debug-queue-phone");

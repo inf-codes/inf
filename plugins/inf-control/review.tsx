@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { isObject, type Json, type PluginContext } from "@inf.codes/plugin-sdk";
+import { isObject, type PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowUpRight,
@@ -270,32 +270,25 @@ function Review({
   );
 }
 
-function Result({ items }: { items: Record<string, Json>[] }) {
+function Result({
+  items,
+}: {
+  items: NonNullable<ReturnType<typeof review>["result"]>;
+}) {
   const { t } = useTranslation(plugin);
   if (!items.length) return <p className="ui-hint">{t("empty")}</p>;
   return (
     <ul className="grid gap-2 rounded-xl border p-3 text-sm [overflow-wrap:anywhere]">
-      {items.map((row) => {
-        const id = row.id ?? row.messageId;
-        if (typeof id !== "string") return null;
-        const title = [
-          row.title,
-          row.name,
-          row.project,
-          row.provider,
-          row.model,
-        ]
-          .filter((value) => typeof value === "string")
-          .join(" · ");
-        return (
-          <li className="grid gap-1" key={id}>
-            <bdi>{title}</bdi>
-            <code className="select-text text-xs text-muted-foreground">
-              {id}
-            </code>
-          </li>
-        );
-      })}
+      {items.map(({ key, title, id, status }) => (
+        <li className="grid gap-1" key={key}>
+          <bdi>{title}</bdi>
+          {status && <span>{t(`status.${status}`)}</span>}
+          <div className="text-xs text-muted-foreground">
+            {status && `${t("taskLabel")} · `}
+            <code className="select-text">{id}</code>
+          </div>
+        </li>
+      ))}
     </ul>
   );
 }
