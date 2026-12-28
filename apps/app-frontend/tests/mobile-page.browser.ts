@@ -1141,11 +1141,14 @@ test("nested subagents fold in place and show only the selected journal without 
     expect(await side.getByText("Inspector").isVisible()).toBe(false);
     expect(await page.locator("body[data-requested]").count()).toBe(0);
     await toggle.press("Enter");
+    await side.getByText(/view\.ts/).waitFor();
     await side.getByText("Inspector").click();
     const main = page.locator("main");
     await main.getByText("Started", { exact: true }).waitFor();
     expect(await input.count()).toBe(0);
     await advance();
+    await side.getByText(/bun test/).waitFor();
+    expect(await side.getByText(/view\.ts/).count()).toBe(0);
     await main.getByText(/bun test/).waitFor();
     await main.locator("ol time").nth(2).waitFor();
     expect(await main.getByText(/view\.ts/).count()).toBe(1);

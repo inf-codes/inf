@@ -314,10 +314,8 @@ function Group({
           const statusLabel = status
             ? renderer(turn?.question ? "status.question" : `status.${status}`)
             : undefined;
-          const active =
-            selected?.nodeId === nodeId &&
-            selected.id === item.id &&
-            !selected.subagent;
+          const current =
+            selected?.nodeId === nodeId && selected.id === item.id;
           const machine = computer(nodeId);
           const Device = online ? (project ? Folder : machine.Icon) : WifiOff;
           return (
@@ -338,7 +336,7 @@ function Group({
                   row={row}
                   project={project}
                   select={select}
-                  active={active}
+                  active={current && !selected.subagent}
                   unread={unread?.has(key)}
                   status={status}
                   statusLabel={statusLabel}
@@ -356,8 +354,13 @@ function Group({
                   key={turn.id}
                   dispatch={dispatch}
                   row={row}
-                  turn={turn}
-                  selected={selected}
+                  turnId={turn.id}
+                  agents={turn.subagents}
+                  selectedId={
+                    current && selected.subagent?.turnId === turn.id
+                      ? selected.subagent.id
+                      : undefined
+                  }
                   select={select}
                 />
               )}
@@ -622,11 +625,19 @@ function ChatList({ state, dispatch }: PluginContext) {
     const old = previous.current;
     if (!old || old.dispatch !== dispatch) return next;
     let changed = next.length !== old.list.length;
+    let byKey: Map<string, ChatRow> | undefined;
     for (let index = 0; index < next.length; index++) {
       const row = next[index];
-      const prior = old.list[index];
+      let prior: ChatRow | undefined = old.list[index];
+      // Most snapshots have the same ordering. Build the index only if
+      // a new message moves a chat past otherwise unchanged rows.
+      if (prior?.key !== row.key) {
+        changed = true;
+        byKey ??= new Map(old.list.map((entry) => [entry.key, entry]));
+        prior = byKey.get(row.key);
+      }
       if (
-        prior?.key === row.key &&
+        prior &&
         prior.online === row.online &&
         prior.item.title === row.item.title &&
         prior.item.projectId === row.item.projectId &&

@@ -1,10 +1,10 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
-import type { Turn } from "@inf.codes/plugin-sdk/chat";
+import type { Subagent } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChevronDown, GitFork } from "@inf.codes/ui/components/icons";
 import { cn } from "@inf.codes/ui/lib/utils";
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import { AgentMark, useAgentLabels } from "../chat-renderer/agent-status";
 import type { ChatRow } from "../chats/model";
 import type { Navigation } from "../workbench/context";
@@ -15,39 +15,40 @@ const byId = new Intl.Collator("en", { numeric: true });
 // to this connection, computer and chat. A new turn starts expanded.
 const folded = new WeakMap<Dispatch, Map<string, string>>();
 
-export function SubagentRows({
+function Branches({
   row,
-  turn,
-  selected,
+  turnId,
+  agents,
+  selectedId,
   select,
   dispatch,
 }: {
   row: ChatRow;
-  turn: Turn;
+  turnId: string;
+  agents: Subagent[];
+  selectedId?: string;
+  select: Navigation["select"];
   dispatch?: Dispatch;
-} & Pick<Navigation, "selected" | "select">) {
+}) {
   const { t } = useTranslation("chat-renderer");
   const { t: list } = useTranslation("chat-list");
   const labels = useAgentLabels();
   const { nodeId, item, online } = row;
   const listId = useId();
   const [collapsed, setCollapsed] = useState(
-    () => !!dispatch && folded.get(dispatch)?.get(row.key) === turn.id,
+    () => !!dispatch && folded.get(dispatch)?.get(row.key) === turnId,
   );
   function toggle() {
     if (dispatch) {
       const branches = folded.get(dispatch) ?? new Map<string, string>();
       if (collapsed) branches.delete(row.key);
-      else branches.set(row.key, turn.id);
+      else branches.set(row.key, turnId);
       folded.set(dispatch, branches);
     }
     setCollapsed(!collapsed);
   }
   // Keep the click target stationary while siblings finish in a different order.
-  const agents = turn.subagents
-    ?.slice()
-    .sort((a, b) => byId.compare(a.id, b.id));
-  if (!agents?.length) return null;
+  const sorted = agents.slice().sort((a, b) => byId.compare(a.id, b.id));
   const toggleLabel = list(collapsed ? "expandAgents" : "collapseAgents", {
     title: item.title,
     total: agents.length,
@@ -79,12 +80,8 @@ export function SubagentRows({
         aria-label={t("agents.title")}
         className="ml-4 pb-1"
       >
-        {agents.map((agent, index) => {
-          const current =
-            selected?.nodeId === nodeId &&
-            selected.id === item.id &&
-            selected.subagent?.turnId === turn.id &&
-            selected.subagent.id === agent.id;
+        {sorted.map((agent, index) => {
+          const current = selectedId === agent.id;
           const name = labels.name(agent, index);
           const status = labels.status(agent.status, online);
           const preview =
@@ -111,7 +108,7 @@ export function SubagentRows({
                   select({
                     nodeId,
                     id: item.id,
-                    subagent: { turnId: turn.id, id: agent.id },
+                    subagent: { turnId, id: agent.id },
                   })
                 }
               >
@@ -148,3 +145,27 @@ export function SubagentRows({
     </>
   );
 }
+
+// Each token brings a new snapshot, including fresh copies of unchanged
+// child summaries. Compare the fields the sidebar actually displays.
+export const SubagentRows = memo(
+  Branches,
+  (previous, next) =>
+    previous.row === next.row &&
+    previous.turnId === next.turnId &&
+    previous.selectedId === next.selectedId &&
+    previous.select === next.select &&
+    previous.dispatch === next.dispatch &&
+    previous.agents.length === next.agents.length &&
+    previous.agents.every((agent, index) => {
+      const other = next.agents[index];
+      return (
+        agent.id === other.id &&
+        agent.name === other.name &&
+        agent.task === other.task &&
+        agent.status === other.status &&
+        agent.step?.kind === other.step?.kind &&
+        agent.step?.label === other.step?.label
+      );
+    }),
+);
