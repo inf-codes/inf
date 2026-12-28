@@ -42,21 +42,44 @@ export function checksFor(files: string[]) {
     tests.push("./packages/relay/pairing");
   }
 
-  // Relay and sync already run in relay.yml for relay, protocol and Cargo changes.
+  // A mixed PR may already run both suites in relay.yml's verify job.
+  const relay = new Bun.Glob(
+    "{apps/relay,deployment/relay,packages/relay/protocol}/**",
+  );
+  const relayVerified =
+    changed(".github/workflows/relay.yml", "Cargo.lock", "**/Cargo.toml") ||
+    files.some((file) => !file.endsWith(".md") && relay.match(file));
+
   const cargo = changed("Cargo.toml", "Cargo.lock", ".cargo/**");
   const crates: string[] = [];
+
   if (cargo || changed("plugins/providers/engine/**")) crates.push("providers");
-  if (cargo || changed("apps/app-mobile/**/rust/**", "packages/app/bridge/**"))
-    crates.push("mobile", "bridge");
-  if (changed("packages/relay/sync/**", "packages/relay/production-url.txt"))
-    crates.push("sync", "relay");
   if (
     cargo ||
+    changed(
+      "apps/app-mobile/**/rust/**",
+      "packages/app/bridge/{Cargo.toml,src/lib.rs}",
+    )
+  )
+    crates.push("mobile", "bridge");
+  if (
+    !relayVerified &&
+    changed(
+      ".cargo/**",
+      "packages/relay/sync/**",
+      "packages/relay/production-url.txt",
+    )
+  )
+    crates.push("sync", "relay");
+  // Only the full workspace check enables the desktop feature and Tauri.
+  const plugin = new Bun.Glob("plugins/*/*.rs");
+  if (
+    cargo ||
+    files.some((file) => !file.endsWith("/desktop.rs") && plugin.match(file)) ||
     changed(
       "apps/server/**",
       "packages/app/runtime/**",
       "plugin-marketplace/marketplace.json",
-      "plugins/*/*.rs",
       "plugins/*/instructions.md",
       "plugins/*/schema.*",
       "plugins/voice/fixtures/**",

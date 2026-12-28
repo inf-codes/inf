@@ -63,3 +63,27 @@ test("Rust inputs include embedded resources and avoid repeating relay.yml", () 
     shared: false,
   });
 });
+
+test("mixed relay changes and desktop-only modules avoid unrelated Cargo suites", () => {
+  const sync = "packages/relay/sync/src/link.rs";
+  for (const path of [
+    "apps/relay/src/lib.rs",
+    "packages/relay/sync/Cargo.toml",
+    "Cargo.lock",
+    ".github/workflows/relay.yml",
+  ])
+    expect(checksFor([sync, path]).crates).not.toContain("sync");
+  expect(checksFor([sync, "deployment/relay/README.md"]).crates).toContain(
+    "sync",
+  );
+  expect(
+    checksFor([
+      "plugins/settings/desktop.rs",
+      "packages/app/bridge/src/desktop.rs",
+    ]),
+  ).toMatchObject({ rust: true, crates: [] });
+  expect(checksFor(["plugins/memory/server.rs"]).crates).toContain("runtime");
+  expect(checksFor(["packages/app/bridge/src/lib.rs"]).crates).toContain(
+    "bridge",
+  );
+});
