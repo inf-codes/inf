@@ -212,6 +212,46 @@ async fn only_the_first_committed_prompt_reaches_the_chosen_text_worker() {
 }
 
 #[tokio::test]
+async fn tool_events_and_reloading_history_do_not_name_or_overwrite_a_chat() {
+    let (owner, listener) = fixture().await;
+    let host = &owner.host;
+    enable(host);
+    let id = chat(host);
+    host.dispatch(run(&id, "first", "computer-events")).unwrap();
+    let socket = intercept(
+        &listener,
+        json!({"provider":"codex","model":"small","text":"computer-events"}),
+    )
+    .await;
+    let turn = wait(host, &id, "completed").await;
+    let details = providers("details", json!({"id":id,"turnId":turn["id"]}));
+    let before = host.dispatch(details.clone()).unwrap();
+    assert_eq!(before["tools"][0]["name"], "computer_use");
+    assert_eq!(before["tools"][0]["status"], "completed");
+    assert!(
+        before["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["kind"] == "result" && row["text"] == "Synthetic window contents")
+    );
+    host.dispatch(action(
+        "chats",
+        "rename",
+        json!({"id":id,"title":"Chosen name"}),
+    ))
+    .unwrap();
+    reply(socket, json!({"text":"Outdated answer"})).await;
+    for _ in 0..3 {
+        assert_eq!(host.dispatch(details.clone()).unwrap(), before);
+        assert_eq!(messages(host, &id).as_array().unwrap().len(), 2);
+        host.dispatch(action("chats", "list", Value::Null)).unwrap();
+    }
+    no_call(&listener).await;
+    assert_eq!(header(host, &id)["title"], "Chosen name");
+}
+
+#[tokio::test]
 async fn node_settings_use_a_real_catalog_and_an_independent_claude_api_connection() {
     let (owner, listener) = fixture().await;
     let host = &owner.host;
@@ -353,7 +393,20 @@ async fn never_backfill_chats_from_notes_replays_switches_retries_or_disabled_st
     let initial = run(&old, "first", "No naming yet");
     host.dispatch(initial.clone()).unwrap();
     wait(host, &old, "completed").await;
+    let failed = chat(host);
+    host.dispatch(run(&failed, "before-selection", "fail-first"))
+        .unwrap();
+    let prior = wait(host, &failed, "failed").await;
     enable(host);
+    host.dispatch(providers(
+        "retry",
+        json!({
+            "id":failed, "turnId":prior["id"], "requestId":"retry","permissionMode":"accept-edits"
+        }),
+    ))
+    .unwrap();
+    wait(host, &failed, "completed").await;
+    assert_eq!(header(host, &failed)["title"], "Test");
     host.dispatch(initial).unwrap();
     host.dispatch(run(&old, "later", "Settings changed"))
         .unwrap();
