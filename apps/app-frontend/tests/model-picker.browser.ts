@@ -150,10 +150,41 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     const search = picker.getByRole("searchbox");
     const active = () =>
       page.evaluate(() => (document.activeElement as HTMLElement)?.title);
+    const viewport = picker.locator(
+      "[data-menu-highlights]:has([data-model-position])",
+    );
+    const mounted = viewport.locator("[data-menu-option]");
+    const visibleFocus = () =>
+      viewport.evaluate((list) => {
+        const row = document.activeElement?.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        return (
+          !!row && row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1
+        );
+      });
+    expect(await mounted.count()).toBeLessThan(60);
     await search.press("ArrowDown");
+    expect(await active()).toBe("Example Model");
+    await viewport.evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    await picker.getByText("Test 239", { exact: true }).waitFor();
+    expect(await active()).toBe("Example Model");
+    expect(await mounted.count()).toBeLessThan(60);
+    await page.keyboard.press("Tab");
+    expect(await active()).toBe("Test 0");
+    expect(await visibleFocus()).toBe(true);
+    await page.keyboard.press("Shift+Tab");
     expect(await active()).toBe("Example Model");
     await page.keyboard.press("End");
     expect(await active()).toBe("Test 239");
+    expect(await visibleFocus()).toBe(true);
+    expect(
+      await viewport.locator("li:focus-within").getAttribute("aria-posinset"),
+    ).toBe("241");
+    expect(
+      await viewport.locator("li:focus-within").getAttribute("aria-setsize"),
+    ).toBe("241");
     await page.keyboard.press("ArrowDown");
     expect(await active()).toBe("Example Model");
     await page.keyboard.press("ArrowUp");
@@ -163,6 +194,7 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     await picker.getByText("Example Model").tap();
     await picker.waitFor({ state: "hidden" });
     expect(await button.getAttribute("aria-label")).toContain("Example Model");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 480, height: 750 });
     await button.tap();
     const sheet = page.locator('[data-slot="sheet-content"]');
@@ -181,6 +213,8 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
       480,
     );
     const filter = sheet.getByRole("searchbox");
+    await filter.press("ArrowUp");
+    expect(await active()).toBe("Test 239");
     await filter.fill("codex 238");
     await filter.press("Home");
     expect(await filter.evaluate((el) => el === document.activeElement)).toBe(

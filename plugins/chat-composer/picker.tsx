@@ -27,7 +27,18 @@ import {
   MenuHighlights,
   MenuOption,
 } from "@inf.codes/ui/components/menu-motion";
-import { type KeyboardEvent, type Ref, useMemo, useRef, useState } from "react";
+import { useVirtualRows } from "@inf.codes/ui/hooks/use-virtual-rows";
+import {
+  type KeyboardEvent,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { useComputers } from "../devices/display";
 import { useCatalog } from "./model-catalog";
 import { modelNamespace } from "./model-i18n";
@@ -41,6 +52,54 @@ interface Props extends ModelSelector {
   fixed?: string;
   adjust?: (choice: Choice) => void;
   inputRef?: Ref<HTMLInputElement>;
+}
+
+type Row =
+  | { label: ReactNode }
+  | { provider: AgentInfo; model?: Model; position: number };
+
+type Catalog = { rows: Row[]; keys: string[]; options: number[] };
+
+function VirtualModels({
+  catalog,
+  viewport,
+  jump,
+  render,
+  wrap,
+}: {
+  catalog: Catalog;
+  viewport: RefObject<HTMLDivElement | null>;
+  jump: Ref<(index: number) => void>;
+  render: (index: number) => ReactNode;
+  wrap: (options: ReactNode) => ReactNode;
+}) {
+  const { keys, rows, options } = catalog;
+  const window = useVirtualRows({ keys, viewport, estimate: 40 });
+  useImperativeHandle(jump, () => window.scrollTo, [window.scrollTo]);
+  const slice = window.slice();
+  return wrap(
+    <div ref={window.root} className="shrink-0">
+      <ul className="flex flex-col" style={{ paddingBottom: slice.after }}>
+        {slice.rows.map(({ index, before }) => {
+          const row = rows[index];
+          const position = "position" in row ? row.position + 1 : undefined;
+          return (
+            <li
+              key={keys[index]}
+              ref={window.measure}
+              data-virtual-row={index}
+              role={position ? undefined : "presentation"}
+              aria-setsize={position ? options.length : undefined}
+              aria-posinset={position}
+              style={{ marginTop: before }}
+            >
+              {render(index)}
+            </li>
+          );
+        })}
+      </ul>
+    </div>,
+  );
 }
 
 export function Picker({
@@ -90,20 +149,67 @@ export function Picker({
   const missing = !!previous?.model && !!models && !selected;
   const checkedChoice = fixed ? (pending ?? choice) : choice;
   const draft = agent && modelChoice(agent, selected, previous, fallback);
-  const groups = useMemo(
-    () =>
-      shown.map((provider) => {
-        const result = entries?.get(provider.id);
-        return {
-          provider,
-          error: result?.error,
-          items: result?.models
-            ? searchModels(result.models, query, provider)
-            : [],
-        };
-      }),
-    [shown, entries, query],
-  );
+  const jump = useRef<((index: number) => void) | null>(null);
+  const catalog = useMemo(() => {
+    const rows: Row[] = [];
+    const keys: string[] = [];
+    const options: number[] = [];
+    const label = (key: string, label: ReactNode) => {
+      keys.push(key);
+      rows.push({ label });
+    };
+    const option = (provider: AgentInfo, model?: Model) => {
+      keys.push(JSON.stringify([provider.id, model?.id]));
+      options.push(rows.length);
+      rows.push({ provider, model, position: options.length - 1 });
+    };
+    let failed = false;
+    for (const provider of shown) {
+      const result = entries.get(provider.id);
+      const items = result?.models
+        ? searchModels(result.models, query, provider)
+        : [];
+      const error = result?.error;
+      if (!error && !items.length) continue;
+      if (error) failed = true;
+      if ((searching && !fixed) || error) {
+        label(
+          JSON.stringify([provider.id]),
+          <>
+            {searching && !fixed && (
+              <div className="flex items-center gap-2 px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
+                {provider.icon}
+                <span className="truncate">{provider.name}</span>
+              </div>
+            )}
+            {error && (
+              <p
+                role="alert"
+                className="p-3 text-xs leading-5 text-muted-foreground"
+              >
+                {t(error)}
+              </p>
+            )}
+          </>,
+        );
+      }
+      for (const model of items) option(provider, model);
+    }
+    if (!options.length && (loading || !failed))
+      label(
+        "status",
+        <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
+          {t(
+            loading ? "loadingModels" : searching ? "noMatches" : "emptyModels",
+          )}
+        </p>,
+      );
+    if (agent && !searching && !loading && (!models?.length || fixed))
+      option(agent);
+    return { rows, keys, options };
+  }, [shown, entries, query, searching, fixed, loading, agent, models, t]);
+
+  const { rows, keys, options } = catalog;
 
   function select(provider: AgentInfo, model?: Model) {
     const saved = provider.id === agent?.id ? previous : choice;
@@ -125,48 +231,103 @@ export function Picker({
     setPending(saved);
     if (!fixed && choice?.provider === agent.id) adjust?.(saved);
   }
+  function renderRow(index: number) {
+    const row = rows[index];
+    if ("label" in row) return row.label;
+    const { provider, model, position } = row;
+    if (!model)
+      return (
+        <MenuOption
+          type="button"
+          className="w-full justify-start text-(length:--text-ui)"
+          data-model-position={position}
+          onClick={() => select(provider)}
+        >
+          {t("providerDefault")}
+        </MenuOption>
+      );
+    const checked =
+      checkedChoice?.provider === provider.id &&
+      (checkedChoice.model === model.id ||
+        (!checkedChoice.model && model.default));
+    return (
+      <MenuOption
+        type="button"
+        className="h-11 w-full justify-start gap-2 px-2.5 text-(length:--text-ui) font-normal aria-pressed:font-medium md:h-9"
+        data-model-position={position}
+        title={model.name}
+        aria-pressed={checked}
+        onClick={() => select(provider, model)}
+      >
+        <span className="min-w-0 flex-1 truncate text-left">{model.name}</span>
+        {checked && (
+          <Check
+            className="size-3.5 text-muted-foreground"
+            aria-hidden="true"
+          />
+        )}
+      </MenuOption>
+    );
+  }
   function navigate(event: KeyboardEvent<HTMLElement>) {
     if (
+      !options.length ||
       event.nativeEvent.isComposing ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey
     )
       return;
-    const searchingInput = event.target instanceof HTMLInputElement;
-    const accept = searchingInput && searching && event.key === "Enter";
-    if (
-      !accept &&
-      event.key !== "ArrowDown" &&
-      event.key !== "ArrowUp" &&
-      (searchingInput || (event.key !== "Home" && event.key !== "End"))
-    )
-      return;
-    const rows = Array.from(
-      list.current?.querySelectorAll<HTMLButtonElement>(
-        "[data-menu-option]:not(:disabled)",
-      ) ?? [],
-    );
-    if (!rows.length) return;
-    if (accept) {
-      event.preventDefault();
-      rows[0].click();
-      return;
+    const input = event.target instanceof HTMLInputElement;
+    const position =
+      event.target instanceof HTMLButtonElement
+        ? Number(event.target.dataset.modelPosition)
+        : -1;
+    const accept = input && searching && event.key === "Enter";
+    let next: number;
+    if (accept || (!input && event.key === "Home")) next = 0;
+    else if (!input && event.key === "End") next = options.length - 1;
+    else if (event.key === "ArrowDown") next = (position + 1) % options.length;
+    else if (event.key === "ArrowUp")
+      next = position < 1 ? options.length - 1 : position - 1;
+    else if (event.key === "Tab" && !input && jump.current) {
+      next = position + (event.shiftKey ? -1 : 1);
+      if (next < 0 || next >= options.length) return;
+    } else return;
+    const find = () =>
+      list.current?.querySelector<HTMLButtonElement>(
+        `[data-model-position="${next}"]`,
+      );
+    let button = find();
+    if (button && event.key === "Tab") return;
+    // A long jump can address a row outside the mounted range. Publish that
+    // window before moving focus, keeping the search field's native keys.
+    if (!button && jump.current) {
+      flushSync(() => jump.current?.(options[next]));
+      button = find();
     }
-    const position = rows.indexOf(event.target as HTMLButtonElement);
-    const next =
-      event.key === "ArrowDown"
-        ? position + 1
-        : event.key === "ArrowUp"
-          ? position < 1
-            ? rows.length - 1
-            : position - 1
-          : event.key === "Home"
-            ? 0
-            : rows.length - 1;
+    if (!button) return;
     event.preventDefault();
-    rows[next % rows.length].focus({ preventScroll: true });
-    rows[next % rows.length].scrollIntoView({ block: "nearest" });
+    if (accept) return button.click();
+    button.focus({ preventScroll: true });
+    button.scrollIntoView({ block: "nearest" });
+  }
+
+  function results(content: ReactNode) {
+    return (
+      <MenuHighlights
+        ref={list}
+        className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain [overflow-anchor:none]"
+        onKeyDown={navigate}
+      >
+        {missing && !searching && (
+          <p role="alert" className="px-3 py-2 text-xs text-muted-foreground">
+            {t("missingModel")}
+          </p>
+        )}
+        {content}
+      </MenuHighlights>
+    );
   }
 
   return (
@@ -185,6 +346,7 @@ export function Picker({
           value={query}
           onKeyDown={navigate}
           onChange={(event) => {
+            if (list.current) list.current.scrollTop = 0;
             search(event.target.value);
           }}
         />
@@ -223,6 +385,7 @@ export function Picker({
                     aria-pressed={item.id === agent.id && !searching}
                     className="size-10 p-0 aria-pressed:bg-accent md:size-8 [&_svg]:size-[18px]"
                     onClick={() => {
+                      if (list.current) list.current.scrollTop = 0;
                       browse(item.id);
                       search("");
                     }}
@@ -273,90 +436,24 @@ export function Picker({
               )}
             </div>
 
-            <MenuHighlights
-              ref={list}
-              className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain"
-              onKeyDown={navigate}
-            >
-              {missing && !searching && (
-                <p
-                  role="alert"
-                  className="px-3 py-2 text-xs text-muted-foreground"
-                >
-                  {t("missingModel")}
-                </p>
-              )}
-              {groups.map(({ provider, error, items }) => {
-                if (!error && !items.length) return null;
-                return (
-                  <div key={provider.id} className="shrink-0">
-                    {searching && !fixed && (
-                      <div className="flex items-center gap-2 px-2.5 pt-2 pb-1 text-xs text-muted-foreground">
-                        {provider.icon}
-                        <span className="truncate">{provider.name}</span>
-                      </div>
-                    )}
-                    {error && (
-                      <p
-                        role="alert"
-                        className="p-3 text-xs leading-5 text-muted-foreground"
-                      >
-                        {t(error)}
-                      </p>
-                    )}
-                    {items.map((model) => {
-                      const checked =
-                        checkedChoice?.provider === provider.id &&
-                        (checkedChoice.model === model.id ||
-                          (!checkedChoice.model && model.default));
-                      return (
-                        <MenuOption
-                          key={model.id}
-                          type="button"
-                          className="h-11 w-full justify-start gap-2 px-2.5 text-(length:--text-ui) font-normal aria-pressed:font-medium md:h-9"
-                          title={model.name}
-                          aria-pressed={checked}
-                          onClick={() => select(provider, model)}
-                        >
-                          <span className="min-w-0 flex-1 truncate text-left">
-                            {model.name}
-                          </span>
-                          {checked && (
-                            <Check
-                              className="size-3.5 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                          )}
-                        </MenuOption>
-                      );
-                    })}
+            {rows.length > 64 ? (
+              <VirtualModels
+                key={JSON.stringify([agent.id, query])}
+                catalog={catalog}
+                viewport={list}
+                jump={jump}
+                render={renderRow}
+                wrap={results}
+              />
+            ) : (
+              results(
+                rows.map((_, index) => (
+                  <div key={keys[index]} className="shrink-0">
+                    {renderRow(index)}
                   </div>
-                );
-              })}
-              {loading && groups.every((group) => !group.items.length) && (
-                <p
-                  role="status"
-                  className="px-3 py-2 text-xs text-muted-foreground"
-                >
-                  {t("loadingModels")}
-                </p>
-              )}
-              {!loading &&
-                groups.every((row) => !row.items.length && !row.error) && (
-                  <p role="status" className="px-3 py-2 text-muted-foreground">
-                    {t(searching ? "noMatches" : "emptyModels")}
-                  </p>
-                )}
-              {!searching && !loading && (!models?.length || fixed) && (
-                <MenuOption
-                  type="button"
-                  className="w-full justify-start text-(length:--text-ui)"
-                  onClick={() => select(agent)}
-                >
-                  {t("providerDefault")}
-                </MenuOption>
-              )}
-            </MenuHighlights>
+                )),
+              )
+            )}
           </>
         ) : (
           <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-3 overflow-y-auto p-4">
