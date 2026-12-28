@@ -12,7 +12,6 @@ import arrowSquareOutData from "@iconify-icons/ph/arrow-square-out-duotone";
 import arrowUpData from "@iconify-icons/ph/arrow-up-duotone";
 import arrowUpRightData from "@iconify-icons/ph/arrow-up-right-duotone";
 import arrowsClockwiseData from "@iconify-icons/ph/arrows-clockwise-duotone";
-import arrowsVerticalData from "@iconify-icons/ph/arrows-vertical-duotone";
 import backspaceData from "@iconify-icons/ph/backspace-duotone";
 import bellData from "@iconify-icons/ph/bell-duotone";
 import bellRingingData from "@iconify-icons/ph/bell-ringing-duotone";
@@ -22,7 +21,6 @@ import bracketsCurlyData from "@iconify-icons/ph/brackets-curly-duotone";
 import brainData from "@iconify-icons/ph/brain-duotone";
 import briefcaseData from "@iconify-icons/ph/briefcase-duotone";
 import caretDownData from "@iconify-icons/ph/caret-down-duotone";
-import caretLeftData from "@iconify-icons/ph/caret-left-duotone";
 import caretRightData from "@iconify-icons/ph/caret-right-duotone";
 import caretUpData from "@iconify-icons/ph/caret-up-duotone";
 import chartLineUpData from "@iconify-icons/ph/chart-line-up-duotone";
@@ -193,10 +191,6 @@ export const ArrowRight = /* @__PURE__ */ duotone(
   arrowRightData,
 );
 export const ArrowUp = /* @__PURE__ */ duotone("arrow-up", arrowUpData);
-export const ArrowUpDown = /* @__PURE__ */ duotone(
-  "arrows-vertical",
-  arrowsVerticalData,
-);
 export const ArrowUpRight = /* @__PURE__ */ duotone(
   "arrow-up-right",
   arrowUpRightData,
@@ -231,7 +225,6 @@ export const ChartPie = /* @__PURE__ */ duotone(
 );
 export const Check = /* @__PURE__ */ duotone("check-fat", checkFatData);
 export const ChevronDown = /* @__PURE__ */ duotone("caret-down", caretDownData);
-export const ChevronLeft = /* @__PURE__ */ duotone("caret-left", caretLeftData);
 export const ChevronRight = /* @__PURE__ */ duotone(
   "caret-right",
   caretRightData,
@@ -475,6 +468,10 @@ export const FileCode2 = /* @__PURE__ */ duotone("file-code", {
 export const FileText = /* @__PURE__ */ duotone("file-text", {
   fill: page,
   line: `${pageOutline}M88 128H168M88 168H144`,
+});
+export const ArrowUpDown = /* @__PURE__ */ duotone("arrows-down-up", {
+  fill: "M16 144H120L68 216ZM136 112H240L188 40Z",
+  line: "M68 40V144M16 144H120L68 216ZM188 216V112M136 112H240L188 40Z",
 });
 export const Expand = /* @__PURE__ */ duotone("expand", {
   fill: "M136 40H216V120ZM40 136V216H120Z",
