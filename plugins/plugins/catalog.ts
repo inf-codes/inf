@@ -94,6 +94,7 @@ const tools = new Set([
   "concurrency-limit",
   "devices",
   "inline-vis",
+  "latex",
   "memory",
   "projects",
   "providers",

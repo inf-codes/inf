@@ -7,13 +7,8 @@ import {
   RotateCw,
   WifiOff,
 } from "@inf.codes/ui/components/icons";
-import {
-  type ReactNode,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from "react";
+import type { InlinePart } from "@inf.codes/ui/lib/inline-markdown";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   type Attachment,
   downloadAttachment,
@@ -21,6 +16,7 @@ import {
 } from "../chats/attachments";
 import type { ChatRow, Message } from "../chats/model";
 import { AttachmentPreview } from "./image-preview";
+import { MessageText } from "./response";
 
 // Keep capacity free on the relay for a live turn and stops/approvals.
 // A queued preview checks its abort signal before requesting its first byte.
@@ -201,36 +197,37 @@ export function HistoryFiles(source: Source) {
   );
 }
 
-export function AnnotatedText({ entry }: { entry: Message }) {
+export const AnnotatedText = memo(function AnnotatedText({
+  entry,
+}: {
+  entry: Message;
+}) {
   const { t } = useTranslation("chat-renderer");
-  if (!entry.attachments?.length) return entry.text;
-  const parts: ReactNode[] = [];
-  let previous = 0;
+  if (!entry.attachments?.length)
+    return <MessageText text={entry.text} plain />;
+  const annotations: InlinePart[] = [];
   for (const match of entry.text.matchAll(/\[(Image|File) #([1-9]\d?)\]/g)) {
     const index = Number(match[2]);
     const file = entry.attachments[index - 1];
     if (!file || (file.mimeType === "text/plain") !== (match[1] === "File"))
       continue;
     const Icon = match[1] === "Image" ? ImageIcon : FileText;
-    parts.push(entry.text.slice(previous, match.index));
-    parts.push(
-      <span
-        key={match.index}
-        title={file.name}
-        className="mr-1.5 inline-flex items-center gap-1 rounded-full border border-current/10 bg-current/5 px-1.5 align-middle text-xs leading-5"
-      >
-        <Icon aria-hidden="true" className="size-3" />
-        {t(match[1] === "Image" ? "imageToken" : "fileToken", {
-          number: index,
-        })}
-      </span>,
-    );
-    previous = match.index + match[0].length;
+    annotations.push({
+      start: match.index,
+      end: match.index + match[0].length,
+      content: (
+        <span
+          key={match.index}
+          title={file.name}
+          className="mr-1.5 inline-flex items-center gap-1 rounded-full border border-current/10 bg-current/5 px-1.5 align-middle text-xs leading-5"
+        >
+          <Icon aria-hidden="true" className="size-3" />
+          {t(match[1] === "Image" ? "imageToken" : "fileToken", {
+            number: index,
+          })}
+        </span>
+      ),
+    });
   }
-  return (
-    <>
-      {parts}
-      {entry.text.slice(previous)}
-    </>
-  );
-}
+  return <MessageText text={entry.text} annotations={annotations} plain />;
+});

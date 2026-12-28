@@ -112,6 +112,13 @@ export function useChatSurface() {
 }
 
 export const DraftContext = createContext<ChatSurface | null>(null);
+
+export function useDraftSurface() {
+  const value = useContext(DraftContext);
+  if (!value) throw Error("Missing chat draft");
+  return value;
+}
+
 export const SteerContext = createContext<
   ((action: (text: string) => Action) => void) | undefined
 >(undefined);

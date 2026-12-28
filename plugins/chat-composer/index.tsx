@@ -8,10 +8,14 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { ArchiveRestore } from "@inf.codes/ui/components/icons";
-import { type ReactNode, useContext, useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { AgentPanel, useTurnAgents } from "../chat-renderer/subagents";
 import type { ChatRow } from "../chats/model";
-import { DraftContext, useChatComposer, useChatSurface } from "../chats/model";
+import {
+  useChatComposer,
+  useChatSurface,
+  useDraftSurface,
+} from "../chats/model";
 import { Composer } from "./composer";
 import { ChatContextMeter } from "./context-meter";
 import { Steer, Submit } from "./controls";
@@ -70,10 +74,9 @@ function DraftComposer({
   dispatch,
   agentPanel,
 }: Pick<PluginContext, "dispatch"> & { agentPanel?: ReactNode }) {
-  const draft = useContext(DraftContext);
+  const draft = useDraftSurface();
   const { nodeId, online, projectId, id } = useChatComposer();
   const { delivery: display } = useChatSurface();
-  if (!draft) throw Error("Missing chat draft");
   const { delivery, selected, ...props } = draft;
   return (
     <Composer

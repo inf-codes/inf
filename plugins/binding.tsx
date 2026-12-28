@@ -230,6 +230,7 @@ function reader(id: string, slot?: string) {
       slot === "chat-renderer.blocks"
       ? automationSnapshot
       : shell;
+  if (id === "latex" && slot === "chats.widgets") return groupSnapshot;
   if (id === "plugins") return shell;
   if (id === "devices") return deviceDetails;
   if (id === "browser" && slot === "workbench.tools") return shell;

@@ -324,7 +324,7 @@ bun run cli --node mac plugins install chat-count
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
 [Automations](plugins/automations) ·
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
-[Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
+[Inline visualizations](plugins/inline-vis) · [LaTeX](plugins/latex) · [Providers](plugins/providers)
 
 Desktop and mobile publish immutable network snapshots to one store per bridge.
 The host reuses unchanged JSON branches and indexes the latest revisions by

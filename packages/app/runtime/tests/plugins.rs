@@ -70,6 +70,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "chat-title-generation"
                     | "concurrency-limit"
                     | "inline-vis"
+                    | "latex"
                     | "memory"
                     | "provider-limits"
                     | "push-notifications"
@@ -92,22 +93,24 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
             "disabled"
         );
     }
-    assert_eq!(
-        host.dispatch(change("disable", "chat-list")).unwrap()["status"],
-        "disabled"
-    );
-    assert_eq!(
-        host.dispatch(action("chats", "list", Value::Null)).unwrap()[0]["title"],
-        "Visible"
-    );
-    assert_eq!(
-        host.dispatch(change("uninstall", "chat-list")),
-        Err(ActionError::Protected)
-    );
-    assert_eq!(
-        host.dispatch(change("enable", "chat-list")).unwrap()["status"],
-        "enabled"
-    );
+    for id in ["chat-list", "latex"] {
+        assert_eq!(
+            host.dispatch(change("disable", id)).unwrap()["status"],
+            "disabled"
+        );
+        assert_eq!(
+            host.dispatch(action("chats", "list", Value::Null)).unwrap()[0]["title"],
+            "Visible"
+        );
+        assert_eq!(
+            host.dispatch(change("uninstall", id)),
+            Err(ActionError::Protected)
+        );
+        assert_eq!(
+            host.dispatch(change("enable", id)).unwrap()["status"],
+            "enabled"
+        );
+    }
 }
 
 #[test]

@@ -418,6 +418,28 @@
       }
     },
     {
+      "id": "latex",
+      "source": "builtin:latex",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-renderer.text",
+      "methods": [],
+      "calls": [],
+      "title": "LaTeX",
+      "description": "Читайте формулы в сообщениях и ответах агента. Копируйте их и вставляйте в черновик как LaTeX.",
+      "category": "Чаты",
+      "tags": ["формулы", "математика", "уравнения", "latex", "katex"],
+      "locales": {
+        "en": {
+          "title": "LaTeX",
+          "description": "Read equations in your messages and agent replies. Copy or quote them as LaTeX.",
+          "category": "Chats",
+          "tags": ["math", "formulas", "equations", "latex", "katex"]
+        }
+      }
+    },
+    {
       "id": "chat-renderer",
       "source": "builtin:chat-renderer",
       "version": "1.0.0",

@@ -363,6 +363,19 @@
         "Turn off the plugin to see the original reply text on every device."
       ]
     },
+    "latex": {
+      "overview": "LaTeX displays math in your messages and agent replies on computers and phones. Equations render on the device, even offline.",
+      "features": [
+        "Read inline equations, matrices and calculations across several lines.",
+        "Select any part of an equation to copy its complete LaTeX source.",
+        "Copy an entire reply to get the original message with its formatting."
+      ],
+      "steps": [
+        "Send a formula between $ signs, or put $$ on a line above and below a longer equation.",
+        "Select the equation and any surrounding text, then choose Quote to add them to your draft.",
+        "Switch off LaTeX to use the usual chat formatting. You can turn it back on at any time."
+      ]
+    },
     "chat-renderer": {
       "overview": "Your messages, agent replies and task progress appear in one timeline. Read a command's output, revisit earlier messages and answer the agent's questions in the chat.",
       "features": [
@@ -468,6 +481,7 @@
     "chats": "Chat area",
     "devices": "Toolbar",
     "inline-vis": "Blocks in agent replies",
+    "latex": "Your messages and agent replies",
     "plugins": "Toolbar",
     "projects": "Project picker in chat",
     "providers": "Agent selection in chat",
