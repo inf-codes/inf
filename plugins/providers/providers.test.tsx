@@ -104,8 +104,11 @@ function fixture(value: Json = turn, online = true) {
 
 test("the last launch is independent of queued choices and tolerates legacy snapshots", () => {
   const last = (fields: Record<string, Json>) =>
-    readTurn(fixture({ ...turn, ...fields }, false), "mac", "42")
-      ?.lastRunProvider;
+    readTurn(
+      fixture({ id: "turn", ...choice, status: "running", ...fields }, false),
+      "mac",
+      "42",
+    )?.lastRunProvider;
   for (const status of ["running", "waiting", "cancelling", "completed"]) {
     expect(last({ status })).toBe("codex");
   }
@@ -113,6 +116,12 @@ test("the last launch is independent of queued choices and tolerates legacy snap
     expect(last({ status })).toBeUndefined();
     expect(last({ status, lastRunProvider: "claude" })).toBe("claude");
   }
+  for (const status of ["cancelled", "interrupted", "failed"]) {
+    expect(last({ status, usage: turn.usage })).toBe("codex");
+    expect(last({ status, activityRevision: 1 })).toBe("codex");
+  }
+  expect(last({ status: "queued", usage: turn.usage })).toBeUndefined();
+  expect(last({ status: "running", lastRunProvider: null })).toBeUndefined();
   for (const lastRunProvider of [null, 1, "", "bad value", "x".repeat(65)]) {
     expect(last({ lastRunProvider })).toBeUndefined();
   }
