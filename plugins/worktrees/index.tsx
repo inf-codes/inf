@@ -593,7 +593,7 @@ function Launcher({
         aria-haspopup="dialog"
         variant="ghost"
         size="icon"
-        className="h-10 w-8 shrink-0 text-muted-foreground sm:h-8"
+        className="size-11 shrink-0 text-muted-foreground md:size-9 pointer-coarse:size-11"
         onClick={() => setOpen(true)}
       >
         <GitFork aria-hidden="true" className="size-4" />

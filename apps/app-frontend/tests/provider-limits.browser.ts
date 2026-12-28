@@ -224,7 +224,7 @@ test("the sidebar owns one icon trigger with a stable hit area, tooltip and keyb
   }
 }, 15000);
 
-test("the sidebar dividers meet the header and collapsed terminal on both sides of the mobile bar", async () => {
+test("the sidebar meets the header and the terminal stays in the composer on either side of the mobile bar", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
     const page = await browser.newPage({
@@ -262,13 +262,28 @@ test("the sidebar dividers meet the header and collapsed terminal on both sides 
       expect(await divider(".workspace-navigation")).toBe(
         await divider(".workspace-sidebar"),
       );
-      const limitsTop = await page
-        .locator("[data-chat-list-actions]")
-        .evaluate((el) => el.getBoundingClientRect().top);
-      const terminalTop = await page
-        .locator(".terminal-panel")
-        .evaluate((el) => el.getBoundingClientRect().top);
-      expect(limitsTop).toBe(terminalTop);
+      expect(await limits.isVisible()).toBe(true);
+      const trigger = page.locator("[data-chat-destination] [data-terminal]");
+      expect(
+        await trigger.evaluate((el) => {
+          const row = el
+            .closest("[data-chat-destination]")
+            ?.getBoundingClientRect();
+          const rect = el.getBoundingClientRect();
+          return (
+            !!row &&
+            rect.top >= row.top &&
+            rect.bottom <= row.bottom &&
+            rect.right <= row.right &&
+            el.contains(
+              document.elementFromPoint(
+                rect.x + rect.width / 2,
+                rect.y + rect.height / 2,
+              ),
+            )
+          );
+        }),
+      ).toBe(true);
     }
     // Touch dragging must follow the finger, not jump to the end of a slider.
     const side = page.locator(".workspace-sidebar");

@@ -33,9 +33,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { useComputers } from "../devices/display";
 import { inDeviceGroup } from "../devices/group";
 import { useNodeProjects } from "../projects/use-folders";
+import { useFooterTarget } from "../workbench/footer";
 import { list, metadata, type Session, session } from "./model";
 import { Screen } from "./screen";
 import { Computer, Create, type Machine, Tabs } from "./toolbar";
@@ -77,6 +79,17 @@ function Panel({
   const panel = useRef<HTMLElement>(null);
   const titleField = useRef<HTMLInputElement>(null);
   const home = useRoute() === "/";
+  const footer = useFooterTarget();
+  const launch = useRef<HTMLButtonElement>(null);
+  const collapse = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(expanded);
+  useLayoutEffect(() => {
+    if (wasOpen.current !== expanded) {
+      const target = expanded ? collapse.current : launch.current;
+      target?.focus({ preventScroll: true });
+    }
+    wasOpen.current = expanded;
+  }, [expanded]);
   const active = items?.find((item) => item.id === selected);
   const visible = expanded && home && online && !hidden;
   const folders = useNodeProjects(state, node);
@@ -197,6 +210,41 @@ function Panel({
     setHeight(Math.min(max, Math.max(140, Math.round(value))));
   }
 
+  if (footer && !expanded) {
+    const target = [
+      computer(node).label,
+      !online && t("offline"),
+      count > 0 && t("switch", { total: count }),
+      active?.title,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    return createPortal(
+      <Button
+        ref={launch}
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="relative size-9 text-muted-foreground pointer-coarse:size-11 max-md:size-11"
+        data-terminal=""
+        data-open="false"
+        aria-label={t("show")}
+        aria-description={target}
+        title={`${t("show")} · ${target}`}
+        aria-expanded={false}
+        onClick={() => toggle(true)}
+      >
+        <SquareTerminal className="size-4" aria-hidden="true" />
+        {count > 0 && (
+          <span
+            aria-hidden="true"
+            className="absolute top-[calc(50%-10px)] right-[calc(50%-11px)] size-[6px] rounded-full bg-highlight"
+          />
+        )}
+      </Button>,
+      footer,
+    );
+  }
   return (
     <section
       ref={panel}
@@ -242,6 +290,7 @@ function Panel({
         {!expanded && (
           <Button
             type="button"
+            ref={launch}
             className="terminal-launch"
             size="sm"
             variant="ghost"
@@ -295,6 +344,7 @@ function Panel({
               variant="ghost"
               size="icon-sm"
               className="terminal-icon"
+              ref={collapse}
               title={t("hide")}
               aria-label={t("hide")}
               aria-expanded={true}

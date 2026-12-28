@@ -36,6 +36,7 @@ import {
 } from "../chats/model";
 import { editDraft } from "../chats/skills";
 import { useComputers } from "../devices/display";
+import { FooterOutlet } from "../workbench/footer";
 import { useAttachments } from "./attachments";
 import { EmptyHintTarget, useEmptyHint } from "./empty-hint";
 import { ModelButton } from "./model-button";
@@ -442,7 +443,7 @@ export function Composer({
       <div
         data-chat-destination=""
         inert={recording}
-        className="pointer-events-auto flex min-w-0 items-center gap-0.5 px-1.5 text-[0.6875rem] text-muted-foreground"
+        className="pointer-events-auto flex min-w-0 items-center gap-0.5 px-0.5 text-xs text-muted-foreground"
       >
         {onTarget ? (
           <SelectField
@@ -492,6 +493,7 @@ export function Composer({
           </span>
         )}
         <PluginSlot name="project" />
+        <FooterOutlet />
       </div>
       {length > 3600 && (
         <span

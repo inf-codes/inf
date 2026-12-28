@@ -238,7 +238,7 @@ body {
   scrollbar-width: none;
   flex-direction: column;
   gap: 6px;
-  padding: 6px 0;
+  padding: 6px 0 3px;
 }
 @container titlebar (width < 17rem) {
   .workspace-navigation button > span {
@@ -260,8 +260,7 @@ body {
   border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
   background: var(--surface, var(--background));
 
-  /* Match the rail's bottom action and keep the collapsed terminal divider
-     level with the sidebar only while there are visible actions. */
+  /* Match the rail's bottom action when sidebar actions are visible. */
   &:where(:has(> .workspace-sidebar:not([hidden]) [data-chat-list-actions])) {
     --footer-height: 46px;
     --sidebar-action-size: 36px;
@@ -370,11 +369,12 @@ body {
 }
 @media (pointer: coarse) {
   [data-chat-destination] {
-    min-height: 2.25rem;
+    min-height: 44px;
   }
   [data-chat-destination] button {
-    height: 2.25rem;
-    min-height: 2.25rem;
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
   }
 }
 /* Keep the input and destination reachable. On short screens tasks,
@@ -779,11 +779,16 @@ body {
 [data-mobile-app] .workspace-rail {
   padding-bottom: 4px;
 }
+@media (min-width: 768px) {
+  [data-mobile-app] .workspace-rail {
+    padding-bottom: 2px;
+  }
+}
 [data-mobile-app]
   :is(.workspace-rail, .workspace-navigation, .workspace-titlebar)
   button[aria-pressed] {
-  min-width: 42px;
-  min-height: 42px;
+  min-width: 44px;
+  min-height: 44px;
 }
 [data-mobile-app] .workspace-rail button svg {
   width: 20px;

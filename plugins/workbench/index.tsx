@@ -45,6 +45,7 @@ import {
   NavigationProvider,
   navigate,
 } from "./context";
+import { FooterHost } from "./footer";
 import { SidebarResize } from "./sidebar-resize";
 
 const mobile =
@@ -406,13 +407,15 @@ function Workbench({ state }: PluginContext) {
                       : "relative flex min-h-0 min-w-0 flex-1 flex-col"
                 }
               >
-                <div className="workspace-editor flex min-h-0 min-w-0 flex-1 flex-col">
-                  <Slot name="editor.content" />
-                  <div className="max-h-[42%] shrink-0 overflow-auto empty:hidden">
-                    <Slot name="extensions" />
+                <FooterHost>
+                  <div className="workspace-editor flex min-h-0 min-w-0 flex-1 flex-col">
+                    <Slot name="editor.content" />
+                    <div className="max-h-[42%] shrink-0 overflow-auto empty:hidden">
+                      <Slot name="extensions" />
+                    </div>
                   </div>
-                </div>
-                <PluginSlot name="bottom" />
+                  <PluginSlot name="bottom" />
+                </FooterHost>
               </main>
               {retained && (
                 <div

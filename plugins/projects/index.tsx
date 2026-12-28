@@ -133,7 +133,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
       type="button"
       size="sm"
       variant="ghost"
-      className="h-7 min-w-0 max-w-[50%] shrink gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground pointer-coarse:h-10"
+      className="h-9 min-w-[44px] max-w-[50%] shrink gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground pointer-coarse:h-11"
       title={tooltip}
       aria-label={tooltip}
     >

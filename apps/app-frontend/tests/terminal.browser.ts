@@ -221,6 +221,7 @@ test("a new group using the same terminal IDs cannot inherit session or project 
     await changeGroup();
     await title.waitFor({ state: "detached" });
     await open.waitFor();
+    await open.tap();
     await button("Open in project folder").tap();
     const menu = page.getByRole("menu");
     await menu.waitFor();
@@ -230,6 +231,7 @@ test("a new group using the same terminal IDs cannot inherit session or project 
     expect(data.created).toBeUndefined();
     expect(data.renamed).toBeUndefined();
     expect(data.closed).toBeUndefined();
+    await open.tap();
     await button("Open in project folder").tap();
     await menu.waitFor();
     await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));
@@ -319,6 +321,26 @@ test("global terminal survives chat changes, supports mobile controls and never 
     const dataset = async () =>
       page.locator("body").evaluate((el) => ({ ...el.dataset }));
     await draft.fill("Keep me");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 680 });
+      const launch = page.locator("[data-chat-destination] [data-terminal]");
+      await launch.waitFor();
+      expect(await page.locator(".terminal-toolbar").count()).toBe(0);
+      expect(
+        await launch.evaluate((el) => {
+          const { left, right, top, bottom, width, height } =
+            el.getBoundingClientRect();
+          return (
+            width >= 44 &&
+            height >= 44 &&
+            right <= innerWidth &&
+            el.contains(
+              document.elementFromPoint((left + right) / 2, (top + bottom) / 2),
+            )
+          );
+        }),
+      ).toBe(true);
+    }
     await button("Open terminal").tap();
     await displayed("mac-0001");
     const wordmark = page.locator(".inf-wordmark");
@@ -358,6 +380,14 @@ test("global terminal survives chat changes, supports mobile controls and never 
     await page.keyboard.press("Control+Backquote");
     await button("Open terminal").waitFor();
     expect(await terminal.count()).toBe(0);
+    expect(
+      await button("Open terminal").evaluate(
+        (el) => el === document.activeElement,
+      ),
+    ).toBe(true);
+    expect(
+      await button("Open terminal").getAttribute("aria-description"),
+    ).toContain("Shell 1");
     expect((await dataset()).closed).toBeUndefined();
     await page.keyboard.press("Control+Backquote");
     await displayed("mac-0001");
