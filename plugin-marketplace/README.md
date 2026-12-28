@@ -55,6 +55,106 @@ The `plugins` commands require a running local node. The CLI uses `desktop`
 by default. To select a different node, run `bun run cli --node mac plugins list`.
 You can manage sources with `marketplace` even when the node is offline.
 
+## Submit a community plugin
+
+Keep the source, compiled package and screenshots in your own public GitHub
+repository. The [community index](community.json) contains listings only.
+After a maintainer merges your listing, people can find it in **Plugins →
+Catalog** on a computer. A catalog refresh picks up new listings without an
+app update. Choose an existing category from the filter when it fits. The
+English and Russian category names map to the same group for all authors.
+The author's GitHub login opens the repository. **Source code** opens the
+pinned commit when available and the repository otherwise.
+
+### Package a release
+
+Start with the [SDK example](../examples/chat-count). Use API 1, an unused
+plugin ID and a stable version such as `1.0.0`. From an inf.codes checkout
+with the [pinned Bun version](../package.json) and dependencies installed,
+build your own folder. In this example the two repositories are siblings.
+
+```sh
+bun plugin-marketplace/submit.ts pack ../my-plugin > ../my-plugin/plugin.json
+```
+
+Commit the bundle, its source, build instructions and optional screenshots in
+your repository. Push the commit. Copy the direct raw URL for `plugin.json`
+using the full 40-character lowercase commit ID in place of a branch or tag.
+
+### Send a link or open a pull request
+
+- **[Open a plugin issue](https://github.com/inf-codes/inf/issues/new?template=plugin.yml).**
+  Paste the package URL. Describe what it does, how to test it and why it
+  needs each permission. Include screenshot paths and captions if available.
+  A maintainer can prepare the listing from your issue.
+- **Open a PR.** Generate a listing with the command below. Edit its description,
+  category, tags and optional screenshots. Add the object to `plugins` in
+  [community.json](community.json). Change only that file. Include testing
+  instructions and a link to the source in the PR description.
+
+```sh
+bun plugin-marketplace/submit.ts inspect "https://raw.githubusercontent.com/OWNER/REPO/COMMIT/plugin.json"
+bun plugin-marketplace/submit.ts check "$(git rev-parse origin/main)"
+```
+
+`inspect` reads the exact published bytes, computes SHA-256 and copies the ID,
+title and version from the manifest. `check` compares the index to the given
+base commit. Without a base, it checks all packages and images.
+
+### Add screenshots
+
+Set the optional `screenshots` field to an array of up to six images. Paths
+start at the root of the author's repository, at the same commit as the
+bundle. Use a short description of what each image shows. For example, the
+following array pairs desktop and phone views.
+
+```json
+[
+  {
+    "path": "screenshots/desktop.webp",
+    "alt": "Test results in the project terminal"
+  },
+  { "path": "screenshots/phone.png", "alt": "The same test results on a phone" }
+]
+```
+
+Use PNG, JPEG or WebP, up to 2 MiB per file and 4096 pixels per side. Use
+lowercase extensions and at most 240 UTF-8 bytes per description. Use sample
+data. Keep paths relative and use letters, digits, underscores, hyphens and
+dots. Each segment must start with a letter, digit, underscore or hyphen.
+Avoid credentials, private paths, pairing codes and real conversations.
+
+### Review and update
+
+Maintainers check the listing, repository links and screenshots before
+merging. Quick checks read changed packages and images as data. They never
+run a submitted plugin. An issue alone never publishes anything.
+
+**We don't audit third-party code.** A SHA-256 match only confirms that the
+downloaded package matches the listing. It cannot establish that the package
+was built from the published source or that it is safe. Only install plugins
+from developers you trust.
+
+Keep the same ID and repository for updates. Increase the version whenever
+the package changes. Submit the new commit and SHA-256 through the same review
+process. Updating the index never updates an installation automatically.
+Removing a listing leaves previously approved installations intact.
+
+Desktop users can review permissions before installing or updating a package.
+The CLI supports the same index. Replace `my-plugin` with the published ID.
+
+```sh
+bun run cli marketplace add community
+bun run cli marketplace refresh inf-community
+bun run cli plugins search my-plugin
+bun run cli plugins install my-plugin@inf-community
+```
+
+The last command stops after showing the pinned URL, hash and permissions.
+If you trust that package, repeat the command with `--yes`. The approved
+version syncs to your device group. Server methods run on the computer.
+Optional UI code runs in a sandboxed frame on clients that display it.
+
 ## Composer Predictions
 
 [Composer Predictions](../plugins/composer-predictions) contributes to
@@ -204,12 +304,13 @@ for both files. Credentials, query strings, fragments and redirects are not allo
   Installed packages keep working. The official catalog ships with the server.
 - If several catalogs offer the same unused ID, specify `id@catalog-name`.
   Once an ID is in use, the server checks both the catalog name and `source`.
-  A package from another source cannot replace it.
+  The community catalog records the author's repository URL as the stable
+  source so it can pin each version to a different commit.
 
 ## Limits
 
-Catalog names must match `^[a-z][a-z0-9._-]{0,63}$`. The name `inf.codes` is
-reserved. Plugin IDs and method names must match `^[a-z][a-z0-9-]{0,63}$`.
+Catalog names must match `^[a-z][a-z0-9._-]{0,63}$`. The names `inf.codes` and
+`inf-community` are reserved. Plugin IDs and method names must match `^[a-z][a-z0-9-]{0,63}$`.
 Each ID must be unique within its catalog. The `id`, `title` and `version`
 fields must match the package manifest. The supported API version is 1.
 
