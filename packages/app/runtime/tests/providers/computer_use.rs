@@ -83,6 +83,10 @@ complete
 "#;
 
 fn bridge(kind: Kind, flow: &str) -> Server {
+    bridge_with(kind, BRIDGE.replace("%FLOW%", flow))
+}
+
+fn bridge_with(kind: Kind, script: String) -> Server {
     let dir = tempfile::Builder::new()
         .prefix("inf-use-provider-")
         .tempdir()
@@ -95,7 +99,7 @@ fn bridge(kind: Kind, flow: &str) -> Server {
             name: "Local test provider".into(),
             kind,
             command: "/bin/sh".into(),
-            args: vec!["-c".into(), BRIDGE.replace("%FLOW%", flow)],
+            args: vec!["-c".into(), script],
             ..Default::default()
         }],
         cwd: Some(dir),
@@ -369,6 +373,87 @@ async fn direct_codex_can_resume_the_saved_catalog_but_never_the_grant() {
         }
         wait(host, &id, "completed").await;
         assert!(host.snapshot().plugins[ID]["session"].is_null());
+    }
+}
+
+// These requests only exercise the draft tool. The test never confirms a
+// proposal, creates a schedule or starts an automated turn.
+#[tokio::test]
+async fn codex_and_bridge_revoke_computer_access_and_draft_tools_independently() {
+    const BOTH: &str = r#"
+read -r _ || exit 1
+if [ %TRANSPORT% = bridge ]; then
+    echo '{"id":1,"result":{"protocolVersion":2,"capabilities":{"grammarVersions":[3,3]}}}'
+    read -r open || exit 2
+    echo '{"id":2,"result":{"providerThreadId":"native"}}'
+    read -r _ || exit 3
+    echo '{"method":"thread/delta","params":{"deltas":[{"kind":"turn.open","providerTurnId":"active"}]}}'
+    identity='"threadId":"'"$INF_CODES_AGENT_CHAT"'","providerThreadId":"native"'
+else
+    echo '{"id":1,"result":{}}'
+    read -r _ && read -r open || exit 4
+    echo '{"id":2,"result":{"thread":{"id":"native"}}}'
+    read -r _ || exit 5
+    echo '{"id":3,"result":{"turn":{"id":"active"}}}'
+    identity='"threadId":"native"'
+fi
+case "$open" in *'"name":"inf_tab_read"'*) ;; *) exit 6 ;; esac
+case "$open" in *'"name":"propose_automation"'*) ;; *) exit 7 ;; esac
+printf '{"id":10,"method":"item/tool/call","params":{%s,"turnId":"active","callId":"first","tool":"inf_tab_read","arguments":{}}}\n' "$identity"
+read -r first || exit 8
+printf '{"id":11,"method":"item/tool/call","params":{%s,"turnId":"active","callId":"second","tool":"propose_automation","arguments":{"title":"Local preview","target":"source","timezone":"UTC","schedule":{"kind":"delay","minutes":60},"steps":["Synthetic step"]}}}\n' "$identity"
+read -r second || exit 9
+if [ %REVOKED% = computer-use ]; then
+    case "$first" in *'"success":false'*) ;; *) exit 10 ;; esac
+    case "$second" in *awaiting_user_confirmation*) ;; *) exit 11 ;; esac
+else
+    case "$first" in *'"success":true'*) ;; *) exit 12 ;; esac
+    case "$second" in *'"success":false'*) ;; *) exit 13 ;; esac
+fi
+if [ %TRANSPORT% = bridge ]; then
+    echo '{"method":"thread/delta","params":{"deltas":[{"kind":"item.textDelta","channel":"agentMessage","text":"done"},{"kind":"turn.boundary","status":"completed"}]}}'
+else
+    echo '{"method":"item/agentMessage/delta","params":{"threadId":"native","turnId":"active","delta":"done"}}'
+    echo '{"method":"turn/completed","params":{"threadId":"native","turn":{"id":"active","status":"completed"}}}'
+fi
+"#;
+    for transport in ["codex", "bridge"] {
+        for revoked in [ID, "automations"] {
+            let script = BOTH
+                .replace("%TRANSPORT%", transport)
+                .replace("%REVOKED%", revoked);
+            let owner = if transport == "codex" {
+                server_with(Kind::Codex, &script)
+            } else {
+                bridge_with(Kind::Pi, script)
+            };
+            let host = &owner.host;
+            let id = chat(host);
+            let (mut tab, session) = pair(host, &id).await;
+            host.dispatch(send(&id, "both")).unwrap();
+            let decision = pending(host, &session).await;
+            for change in ["disable", "enable"] {
+                host.dispatch(action("plugins", change, json!({"id":revoked})))
+                    .unwrap();
+            }
+            if revoked == ID {
+                assert!(run(host, "decide", decision).is_err());
+                let closed = timeout(Duration::from_secs(2), tab.next()).await.unwrap();
+                assert!(!matches!(closed, Some(Ok(Message::Text(_)))));
+            } else {
+                run(host, "decide", decision).unwrap();
+                let message = receive(&mut tab).await;
+                assert_eq!(message["tool"], "tabRead");
+                write(
+                    &mut tab,
+                    json!({"id":message["id"], "ok":true, "controls":[]}),
+                )
+                .await;
+            }
+            let turn = wait(host, &id, "completed").await;
+            assert_eq!(turn["automationProposal"].is_array(), revoked == ID);
+            assert!(host.snapshot().plugins[ID]["session"].is_null());
+        }
     }
 }
 
