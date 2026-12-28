@@ -11,6 +11,8 @@ use std::{
 
 #[path = "files.rs"]
 mod files;
+#[path = "worktrees.rs"]
+pub(crate) mod worktrees;
 
 #[cfg(test)]
 #[path = "tests.rs"]
