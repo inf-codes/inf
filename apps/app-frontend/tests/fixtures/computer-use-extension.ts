@@ -62,6 +62,13 @@ async function agent() {
   };
   await call("inf_tab_click", { control: (await controls())[0].id });
   const replace = process.argv[3] === "replace";
+  if (replace) {
+    const field = (await controls())[1];
+    const entry = { control: field.id, text: "reviewed" };
+    await call("inf_tab_fill", entry, false);
+    // Reusing the declined handle must not even open another review.
+    await call("inf_tab_fill", entry, false);
+  }
   await call(
     "inf_tab_fill",
     { control: (await controls())[1].id, text: "reviewed" },

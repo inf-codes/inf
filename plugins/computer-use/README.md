@@ -60,6 +60,9 @@ The agent sees a subset of the available driver tools. Window reads request
 structured controls without an image. Inf discards values and exposes fresh
 control handles. A separate screenshot request returns one size-limited
 raster image. Clicks and single-line text entry use only handles from the last read.
+Opening a review consumes those handles, including when the user declines.
+Inf forwards the original Cua snapshot token and stops on a stale target.
+It never looks for a replacement by label or coordinates.
 Keys are limited to navigation. Input can be unavailable for an app or
 session. Inf does not expose a generic MCP call, desktop capture, raw
 coordinates, clipboard, scripts, process management or an input fallback

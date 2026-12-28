@@ -739,21 +739,24 @@ async fn exercise_document(event: &str) {
         .unwrap();
     state(host, |s| s["status"] == "connected").await;
     host.dispatch(send(&id, "document")).unwrap();
-    let tools = ["tabRead", "tabClick", "tabRead", "tabFill", "tabScroll"];
-    let count = if event == "replace" { 3 } else { tools.len() };
-    for tool in &tools[..count] {
+    let after_input = if event == "replace" {
+        "tabRead"
+    } else {
+        "tabScroll"
+    };
+    for tool in ["tabRead", "tabClick", "tabRead", "tabFill", after_input] {
         let session = state(host, |s| s["ticket"].is_string()).await;
         let mut payload = json!({"id":session["id"], "chatId":id, "ticket":session["ticket"]});
         let review = run(host, "review", payload.clone()).unwrap();
         assert_eq!(review["target"], "https://fixture.invalid");
-        assert_eq!(review["tool"], *tool);
-        if *tool == "tabFill" {
+        assert_eq!(review["tool"], tool);
+        if tool == "tabFill" {
             assert_eq!(review["label"], "Note");
             assert_eq!(review["parameter"], "reviewed");
             let public = host.snapshot().plugins[ID].to_string();
             assert!(!public.contains("Note") && !public.contains("reviewed"));
         }
-        payload["allow"] = json!(true);
+        payload["allow"] = json!(event != "replace" || tool != "tabFill");
         payload["proof"] = review["proof"].clone();
         run(host, "decide", payload).unwrap();
     }

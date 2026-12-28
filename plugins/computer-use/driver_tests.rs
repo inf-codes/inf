@@ -30,7 +30,8 @@ while IFS= read -r request; do
     *'"name":"list_windows"'*)
       case "$request" in *'"on_screen_only":true'*) ;; *) exit 2 ;; esac
       result='{"structuredContent":{"windows":[{"pid":41,"window_id":33,"title":"Test","app_name":"Calculator","is_on_screen":true,"bounds":{"width":128,"height":128}},{"pid":44,"window_id":99,"title":"Private","app_name":"Google Chrome","is_on_screen":true}]}}'
-      if [ "$seq" -gt 4 ] && [ "$mode" = replaced ]; then result='{"structuredContent":{"windows":[]}}'; fi ;;
+      if [ "$seq" -gt 4 ] && [ "$mode" = replaced ]; then result='{"structuredContent":{"windows":[]}}'; fi
+      if [ "$seq" -gt 4 ] && [ "$mode" = renamed ]; then result='{"structuredContent":{"windows":[{"pid":41,"window_id":33,"title":"Other document","app_name":"Calculator","is_on_screen":true,"bounds":{"width":128,"height":128}}]}}'; fi ;;
     *'"name":"get_window_state"'*)
       case "$request" in
         *'"include_accessibility_tree":true'*'"include_screenshot":false'*'"pid":41'*'"window_id":33'*)
@@ -45,7 +46,8 @@ while IFS= read -r request; do
         *'"element_token":"s00000001:4"'*|*'"element_token":"s00000001:5"'*'"text":"hello"'*|*'"key":"tab"'*|*'"direction":"down"'*) ;;
         *) exit 5 ;;
       esac
-      result='{"structuredContent":{"ok":true}}' ;;
+      result='{"structuredContent":{"ok":true}}'
+      if [ "$mode" = stale ]; then result='{"structuredContent":{"status":"refused","refusal":{"code":"stale_element_token"}}}'; fi ;;
     *) exit 6 ;;
   esac
   printf '{"jsonrpc":"2.0","id":%s,"result":%s}\n' "$seq" "$result"
@@ -144,6 +146,7 @@ async fn changed_version_window_permissions_or_live_approval_stop_delivery() {
         ("revoked", Problem::Permission),
         ("protected", Problem::SecureInput),
         ("replaced", Problem::Window),
+        ("renamed", Problem::Window),
         ("stopped", Problem::Cancelled),
     ] {
         let mut driver = fixture(mode);
@@ -154,6 +157,18 @@ async fn changed_version_window_permissions_or_live_approval_stop_delivery() {
         let result = driver.execute(&windows[0], &request, &live).await;
         assert_eq!(result.err(), Some(expected));
     }
+    let mut driver = fixture("stale");
+    let live = || true;
+    driver.handshake(&live).await.unwrap();
+    let windows = driver.windows(&live).await.unwrap();
+    let read = Invocation::parse(Tool::Read, &json!({}), &[]).unwrap();
+    let Output::Elements(rows) = driver.execute(&windows[0], &read, &live).await.unwrap() else {
+        panic!("missing controls")
+    };
+    let args = json!({"control":json!(rows)[1]["id"],"text":"hello"});
+    let entry = Invocation::parse(Tool::Type, &args, &rows).unwrap();
+    let result = driver.execute(&windows[0], &entry, &live).await;
+    assert_eq!(result.err(), Some(Problem::Window));
 }
 
 #[test]
@@ -184,6 +199,12 @@ fn no_generic_dispatch_coordinates_shortcuts_hidden_fields_or_foreign_targets() 
             .unwrap();
     assert_eq!(json!(search)["label"], "Search");
     assert!(element(&json!({"role":"entry","label":"Private","value":"Private"})).is_none());
+    for token in ["", "4", "s00000001:", "s00000001:-1", "s00000001:4:5"] {
+        let row =
+            element(&json!({"role":"button","label":"Example","element_token":token})).unwrap();
+        let args = json!({"control":json!(row)["id"]});
+        assert!(Invocation::parse(Tool::Click, &args, &[row]).is_none());
+    }
     for (role, expected) in [
         ("Edit", "textbox"),
         ("entry", "textbox"),

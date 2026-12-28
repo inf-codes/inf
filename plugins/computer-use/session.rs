@@ -615,12 +615,16 @@ impl ComputerUse {
                 .tools
                 .iter()
                 .find(|t| t.name() == name && control.offered_tool(name))?;
+            let invocation = Invocation::parse(*tool, &args, &session.elements)?;
+            // A review consumes the last observation even if the owner declines
+            // it. A later request cannot redirect the same handle to a new field.
+            session.elements.clear();
             session.request = Some(Request {
                 id: id.into(),
                 ticket: random_id().ok()?,
                 proof: random_id().ok()?,
                 control: control.clone(),
-                invocation: Invocation::parse(*tool, &args, &session.elements)?,
+                invocation,
             });
             Some(())
         });

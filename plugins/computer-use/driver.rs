@@ -270,7 +270,10 @@ impl Driver {
             .request("tools/call", json!({"name":name,"arguments":args}))
             .await?;
         ensure_live(live)?;
-        if result["isError"] == true || !result["structuredContent"]["refusal"].is_null() {
+        if result["isError"] == true
+            || result["structuredContent"]["status"] == "refused"
+            || !result["structuredContent"]["refusal"].is_null()
+        {
             return Err(if name == "check_permissions" {
                 Problem::Permission
             } else {
@@ -472,11 +475,23 @@ fn element(row: &Value) -> Option<Element> {
     if role == "textbox" && row["value"] == label {
         return None;
     }
+    // Keep Cua's original snapshot handle. Never re-target a changed control
+    // by matching a label, row number or coordinates after driver refusal.
     let token = row["element_token"]
         .as_str()
-        .filter(|value| value.len() <= 64 && row["enabled"] != false)
+        .filter(|value| row["enabled"] != false && snapshot_token(value))
         .map(String::from);
     Element::new(role, label, token)
+}
+
+fn snapshot_token(value: &str) -> bool {
+    let Some((id, row)) = value.strip_prefix('s').and_then(|v| v.split_once(':')) else {
+        return false;
+    };
+    id.len() == 8
+        && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        && (1..=10).contains(&row.len())
+        && row.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn screenshot(result: &Value) -> Result<Output, Problem> {
