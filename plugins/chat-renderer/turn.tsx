@@ -1,6 +1,15 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
-import { active, type Turn } from "@inf.codes/plugin-sdk/chat";
+import {
+  type Dispatch,
+  type PluginContext,
+  useChatService,
+} from "@inf.codes/plugin-sdk";
+import {
+  type AgentInfo,
+  active,
+  type ChatService,
+  type Turn,
+} from "@inf.codes/plugin-sdk/chat";
 import {
   AgentActivity,
   type AgentActivityItem,
@@ -16,11 +25,14 @@ import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { Check, CircleStop } from "@inf.codes/ui/components/icons";
 import {
   type ComponentProps,
+  createContext,
+  memo,
   type ReactNode,
   useContext,
   useMemo,
 } from "react";
 import {
+  type Message as Entry,
   LastReply,
   SavedReply,
   SurfaceContext,
@@ -165,21 +177,30 @@ function QueueStatus({
   );
 }
 
+// Fork and retry permissions are live even after the response itself settles.
+const LatestAction = createContext<{ turn: Turn; provider?: AgentInfo } | null>(
+  null,
+);
+
+function ReplyAction(props: { id: string; dispatch: Dispatch; title: string }) {
+  const latest = useContext(LatestAction);
+  return latest && <NextAction {...props} {...latest} />;
+}
+
 export function Timeline({ state, dispatch }: PluginContext) {
-  const { t, i18n } = useTranslation("chat-renderer");
   const { nodeId, id, online } = useChatComposer();
   const lastReply = useContext(LastReply);
   const saved = useContext(SavedReply);
   const view = useContext(ChatView);
   const selected = useContext(SurfaceContext)?.delivery?.selector?.choice;
   const service = useChatService();
+  const canBeCurrent = !saved || !lastReply || saved.turnId === lastReply;
   const latest = useMemo(
-    () => service?.turn(state, nodeId, id),
-    [service, state, nodeId, id],
+    () => (canBeCurrent ? service?.turn(state, nodeId, id) : undefined),
+    [service, state, nodeId, id, canBeCurrent],
   );
   const turnId = saved?.turnId ?? latest?.id;
   const current = turnId === latest?.id ? latest : undefined;
-  const busy = active(current);
   const visible = saved || turnId !== lastReply;
   const { ref, details, preview } = useTurnDetails(
     view ? view.readJournal : dispatch,
@@ -190,6 +211,70 @@ export function Timeline({ state, dispatch }: PluginContext) {
     current,
     !!saved,
   );
+  if (!id || !turnId || !visible) return null;
+  const choice = (details ?? current)?.choice;
+  const provider =
+    choice &&
+    service?.agents(state, nodeId).find((item) => item.id === choice.provider);
+  return (
+    <LatestAction
+      value={current && !active(current) ? { turn: current, provider } : null}
+    >
+      <TurnContent
+        dispatch={dispatch}
+        id={id}
+        nodeId={nodeId}
+        turnId={turnId}
+        online={online}
+        service={service}
+        current={current && saved && details ? details : current}
+        saved={saved}
+        ref={ref}
+        details={details}
+        preview={saved && details ? undefined : preview}
+        providerName={provider?.name}
+        modelName={
+          choice &&
+          selected?.provider === choice.provider &&
+          selected.model === choice.model
+            ? selected.modelName
+            : undefined
+        }
+      />
+    </LatestAction>
+  );
+}
+
+// Snapshots and composer state change throughout a stream. Only the live row
+// needs the full turn. Settled rows use immutable details and display names.
+const TurnContent = memo(function TurnContent({
+  dispatch,
+  id,
+  nodeId,
+  turnId,
+  online,
+  service,
+  current,
+  saved,
+  ref,
+  details,
+  preview,
+  providerName,
+  modelName,
+}: ReturnType<typeof useTurnDetails> & {
+  dispatch: Dispatch;
+  id: string;
+  nodeId: string;
+  turnId: string;
+  online: boolean;
+  service?: ChatService;
+  current?: Turn;
+  saved?: Entry;
+  providerName?: string;
+  modelName?: string;
+}) {
+  const { t, i18n } = useTranslation("chat-renderer");
+  const busy = active(current);
   const turn = details ?? current;
   const content = details ?? preview ?? current;
   const legacyTools = useMemo(
@@ -205,12 +290,8 @@ export function Timeline({ state, dispatch }: PluginContext) {
     [content?.activities],
   );
 
-  if (!id || !turnId || !visible) return null;
   const text = saved?.text ?? preview?.text ?? current?.text ?? "";
-  const provider = service
-    ?.agents(state, nodeId)
-    .find((item) => item.id === turn?.choice.provider);
-  const label = provider?.name ?? turn?.choice.provider ?? t("reply");
+  const label = providerName ?? turn?.choice.provider ?? t("reply");
   const working = !!current && current.status === "running" && online;
   const error = turn?.status === "failed" || turn?.status === "interrupted";
   const format = new Intl.NumberFormat(i18n.language);
@@ -247,12 +328,10 @@ export function Timeline({ state, dispatch }: PluginContext) {
           </span>
         )}
         {current && !busy && (
-          <NextAction
+          <ReplyAction
             key={turnId}
             dispatch={dispatch}
             id={id}
-            turn={current}
-            provider={provider}
             title={text.trim().replace(/\s+/gu, " ").slice(0, 80) || label}
           />
         )}
@@ -272,11 +351,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
           </span>
           {turn?.choice.model && (
             <span className="truncate">
-              {turn.choice.modelName ??
-                (selected?.provider === turn.choice.provider &&
-                selected?.model === turn.choice.model
-                  ? selected?.modelName
-                  : null)}
+              {turn.choice.modelName ?? modelName}
             </span>
           )}
         </MessageHeader>
@@ -402,4 +477,4 @@ export function Timeline({ state, dispatch }: PluginContext) {
       </ReplyContent>
     </Message>
   );
-}
+});
