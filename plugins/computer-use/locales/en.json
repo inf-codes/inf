@@ -63,6 +63,8 @@
   "copy": "Copy code",
   "copied": "Copied",
   "copyFailed": "Select and copy the code manually.",
+  "inspect": "Review action",
+  "close": "Close",
   "allow": "Allow once",
   "reject": "Deny",
   "pause": "Pause",

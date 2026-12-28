@@ -210,6 +210,7 @@ for (const width of [1280, 390, 320]) {
         await pick(ru.chooseWindow, "Calculator");
         await use(box(ru.tool.read));
         await use(box(ru.tool.click));
+        await use(box(ru.tool.type));
         await use(button(ru.connect));
         await use(button(ru.openChat));
         await change(page, "approval");
@@ -220,20 +221,28 @@ for (const width of [1280, 390, 320]) {
         await card.getByText(ru.action.click).waitFor();
         expect(await card.innerText()).toContain("Codex · Calculator");
         expect(await control(ru.allow).isEnabled()).toBe(true);
-        for (const name of [ru.allow, ru.reject, ru.pause, ru.disconnect]) {
-          const fits = await control(name).evaluate((b) => {
-            const r = b.getBoundingClientRect();
-            const x = r.x + r.width / 2;
-            return (
-              r.height >= 40 &&
-              r.width >= 40 &&
-              [r.top + 2, r.bottom - 2].every((y) =>
-                b.contains(document.elementFromPoint(x, y)),
-              )
-            );
-          });
-          expect(fits).toBe(true);
+        async function expectControlsVisible(names: string[]) {
+          for (const name of names) {
+            const fits = await control(name).evaluate((b) => {
+              const r = b.getBoundingClientRect();
+              const x = r.x + r.width / 2;
+              return (
+                r.height >= 40 &&
+                r.width >= 40 &&
+                [r.top + 2, r.bottom - 2].every((y) =>
+                  b.contains(document.elementFromPoint(x, y)),
+                )
+              );
+            });
+            expect(fits).toBe(true);
+          }
         }
+        await expectControlsVisible([
+          ru.allow,
+          ru.reject,
+          ru.pause,
+          ru.disconnect,
+        ]);
         if (touch) {
           await use(control(ru.allow));
         } else {
@@ -256,6 +265,53 @@ for (const width of [1280, 390, 320]) {
           await page.keyboard.press("Space");
         }
         await control(ru.allow).waitFor({ state: "detached" });
+        // Long input must be readable in full without pushing the decision
+        // controls under the composer or focusing the approval automatically.
+        await change(page, "typing");
+        const inspect = control(ru.inspect);
+        await inspect.waitFor();
+        expect(await control(ru.allow).count()).toBe(0);
+        await expectControlsVisible([
+          ru.inspect,
+          ru.reject,
+          ru.pause,
+          ru.disconnect,
+        ]);
+        const dialog = page.getByRole("dialog", { name: ru.action.type });
+        if (touch) await use(inspect);
+        else {
+          await inspect.focus();
+          await page.keyboard.press("Enter");
+        }
+        await dialog.getByText("Note", { exact: true }).waitFor();
+        expect(
+          await dialog.getByText("abcdef", { exact: false }).textContent(),
+        ).toBe("abcdef ".repeat(70));
+        expect(
+          await dialog.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && el.scrollTop === 0,
+          ),
+        ).toBe(true);
+        const deny = dialog.getByRole("button", {
+          name: ru.reject,
+          exact: true,
+        });
+        if (touch) await use(deny);
+        else {
+          await dialog.locator(":focus").waitFor();
+          expect(await dialog.locator("button:focus").count()).toBe(0);
+          await page.keyboard.press("Tab");
+          expect(
+            await deny.evaluate((el) => el === document.activeElement),
+          ).toBe(true);
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({ state: "detached" });
+          expect(
+            (await calls(page)).filter((r) => r.action === "decide"),
+          ).toHaveLength(1);
+          await use(control(ru.reject));
+        }
+        await inspect.waitFor({ state: "detached" });
         await use(control(ru.pause));
         await use(control(ru.resume));
         await use(control(ru.disconnect));
@@ -264,6 +320,7 @@ for (const width of [1280, 390, 320]) {
           ["decide", "pause", "resume", "disconnect"].includes(r.action),
         );
         expect(actions.map((r) => r.action)).toEqual([
+          "decide",
           "decide",
           "pause",
           "resume",
@@ -275,6 +332,7 @@ for (const width of [1280, 390, 320]) {
           ),
         ).toBe(true);
         expect(actions[0].payload.allow).toBe(true);
+        expect(actions[1].payload.allow).toBe(false);
       }),
     20000,
   );

@@ -2,6 +2,14 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@inf.codes/ui/components/dialog";
+import {
   Check,
   Copy,
   type IconComponent,
@@ -15,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   call,
   plugin,
@@ -181,6 +189,69 @@ export function Access({
         ...(allow && review?.proof && { proof: review.proof }),
       });
   };
+  const heading = useRef<HTMLDivElement>(null);
+  const target = (
+    <>
+      <bdi>{chat ?? computer}</bdi> · <bdi>{provider}</bdi>
+      {review?.target && (
+        <>
+          {" "}
+          · <bdi>{review.target}</bdi>
+        </>
+      )}
+    </>
+  );
+
+  // The shared chat widget area has a limited height above the composer.
+  // Never offer inline approval next to a shortened target or input.
+  const inspect =
+    compact &&
+    !!review?.tool &&
+    (review.typing ||
+      review.label.length > 12 ||
+      computer.length + provider.length + review.target.length > 56);
+  const fields = review?.tool && (
+    <>
+      {(review.label || review.parameter) && (
+        <bdi
+          className={`min-w-0 max-w-full select-text whitespace-pre-wrap rounded-lg bg-muted font-mono text-sm ${compact && !inspect ? "px-2 py-0.5" : "p-2"}`}
+        >
+          {review.label || t(`input.${review.parameter}`)}
+        </bdi>
+      )}
+      {review.typing && (
+        <div className="grid w-full min-w-0 gap-1">
+          <span className="ui-hint">{t("inputText")}</span>
+          <bdi className="select-text whitespace-pre-wrap rounded-lg bg-muted p-2 font-mono text-sm">
+            {review.parameter}
+          </bdi>
+        </div>
+      )}
+      {(!compact || inspect) && <p className="ui-hint">{t("review")}</p>}
+    </>
+  );
+  const allow = (
+    <Button
+      className="min-h-10"
+      disabled={
+        disabled || error === "unknown" || !review?.tool || !review.proof
+      }
+      onClick={() => decide(true)}
+    >
+      {!compact && <Check aria-hidden="true" />}
+      {t("allow")}
+    </Button>
+  );
+  const deny = (
+    <Button
+      className="min-h-10"
+      variant="outline"
+      disabled={disabled}
+      onClick={() => decide(false)}
+    >
+      {t("reject")}
+    </Button>
+  );
   const controls = (
     <>
       {!pairing && session.status !== "connecting" && (
@@ -236,14 +307,16 @@ export function Access({
             <div className="flex shrink-0 items-center gap-1">{controls}</div>
           )}
         </div>
-        <p className={compact ? "ui-hint" : "ui-hint mt-1"}>
-          <bdi>{chat ?? computer}</bdi> · <bdi>{provider}</bdi>
-          {review?.target && (
-            <>
-              {" "}
-              · <bdi>{review.target}</bdi>
-            </>
-          )}
+        <p
+          className={
+            inspect
+              ? "ui-hint line-clamp-2"
+              : compact
+                ? "ui-hint"
+                : "ui-hint mt-1"
+          }
+        >
+          {target}
         </p>
         {!pairing && !(compact && pending) && (
           <p className="ui-hint">{t("until", { time })}</p>
@@ -270,46 +343,44 @@ export function Access({
               <strong className="font-medium">
                 {t(`action.${review.tool}`)}
               </strong>
-              {(review.label || review.parameter) && (
-                <bdi
-                  className={`min-w-0 max-w-full select-text whitespace-pre-wrap rounded-lg bg-muted font-mono text-sm ${compact ? "px-2 py-0.5" : "p-2"}`}
-                >
-                  {review.label || t(`input.${review.parameter}`)}
-                </bdi>
-              )}
-              {review.typing && (
-                <div className="grid w-full min-w-0 gap-1">
-                  <span className="ui-hint">{t("inputText")}</span>
-                  <bdi className="select-text whitespace-pre-wrap rounded-lg bg-muted p-2 font-mono text-sm">
-                    {review.parameter}
-                  </bdi>
-                </div>
-              )}
-              {!compact && <p className="ui-hint">{t("review")}</p>}
+              {!inspect && fields}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button
-              className="min-h-10"
-              disabled={
-                disabled ||
-                error === "unknown" ||
-                !review?.tool ||
-                !review.proof
-              }
-              onClick={() => decide(true)}
-            >
-              {!compact && <Check aria-hidden="true" />}
-              {t("allow")}
-            </Button>
-            <Button
-              className="min-h-10"
-              variant="outline"
-              disabled={disabled}
-              onClick={() => decide(false)}
-            >
-              {t("reject")}
-            </Button>
+            {inspect ? (
+              <Dialog>
+                <DialogTrigger
+                  render={<Button className="min-h-10" disabled={disabled} />}
+                >
+                  {t("inspect")}
+                </DialogTrigger>
+                <DialogContent
+                  closeLabel={t("close")}
+                  initialFocus={heading}
+                  className="max-w-[calc(100%-1rem)] grid-cols-1 gap-3 p-4 [overflow-wrap:anywhere] motion-reduce:animate-none sm:max-w-lg"
+                >
+                  <DialogHeader
+                    ref={heading}
+                    tabIndex={-1}
+                    className="outline-none"
+                  >
+                    <DialogTitle className="pr-10">
+                      {t(`action.${review.tool}`)}
+                    </DialogTitle>
+                    <DialogDescription>{target}</DialogDescription>
+                  </DialogHeader>
+                  {fields}
+                  <div className="flex flex-wrap gap-2">
+                    {deny}
+                    {allow}
+                  </div>
+                  {error && <p role="alert">{t(error)}</p>}
+                </DialogContent>
+              </Dialog>
+            ) : (
+              allow
+            )}
+            {deny}
           </div>
         </fieldset>
       )}
