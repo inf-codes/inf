@@ -511,6 +511,11 @@ function HistoryView({
     opened?.dispatch === dispatch && opened.deliveryScope === deliveryScope
       ? opened.ids
       : undefined;
+  // Forget a retired installation even if the previous catalog returns
+  // before the reader opens a message in the new one.
+  useLayoutEffect(() => {
+    if (opened && !expanded) setOpened(undefined);
+  }, [opened, expanded]);
   const { items, keys, lastReply, live } = useMemo(() => {
     const messages = page?.messages ?? [];
     let lastReply: string | undefined;
@@ -548,7 +553,7 @@ function HistoryView({
     window.preservePosition(trigger);
     const ids = new Set(expanded);
     if (!ids.delete(id)) ids.add(id);
-    setOpened({ dispatch, deliveryScope, ids });
+    setOpened(ids.size ? { dispatch, deliveryScope, ids } : undefined);
   }
   if (!messageCount && !busy) return <EmptyChat />;
   const { rows, after } = window.slice();

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { type Action, isObject } from "@inf.codes/plugin-sdk";
+import { type Action, isObject, type NetworkView } from "@inf.codes/plugin-sdk";
 import { chromium, type Locator, type Page } from "playwright-core";
 import browserPlugin from "../../../plugins/browser/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
@@ -102,6 +102,38 @@ async function checkReport(page: Page, phone: boolean) {
   expect(await topOf(report)).toBeCloseTo(before, 0);
   expect(await report.getAttribute("aria-expanded")).toBe("false");
   return id;
+}
+
+async function checkScopeReturn(phone: Page, original: NetworkView) {
+  const publish = (view: NetworkView) =>
+    phone.evaluate(
+      (raw) => window.__infReceive?.({ type: "view", view: JSON.parse(raw) }),
+      JSON.stringify(view),
+    );
+  const report = incoming(phone, copy.design).last();
+  // Replay the same owner's records under a different group or installation.
+  // Returning without a gesture in between must not revive the old choice.
+  for (const change of ["group", "installation"]) {
+    const next = structuredClone(original);
+    const plugins = next.nodes.studio.snapshot?.plugins;
+    const installation =
+      isObject(plugins?.plugins) && plugins.plugins["inf-control"];
+    if (
+      !isObject(plugins?.settings) ||
+      !isObject(installation) ||
+      typeof installation.revision !== "number"
+    )
+      throw Error("Missing Inf Control installation");
+    if (change === "group") plugins.settings.scope = "a".repeat(64);
+    else installation.revision++;
+    await report.tap();
+    await text(phone, copy.designReport).waitFor();
+    for (const view of [next, original]) {
+      await publish(view);
+      await topOf(report);
+      expect(await report.getAttribute("aria-expanded")).toBe("false");
+    }
+  }
 }
 
 test("the first active task stays easy to find and stop across both history pages", async () => {
@@ -325,6 +357,9 @@ test("a real desktop and paired phone see one model request, reports and a local
     await capture(phone, "phone-reports");
     const taskId = await checkReport(pc, false);
     expect(await checkReport(phone, true)).toBe(taskId);
+    const view = host.latest.get("phone");
+    if (!view) throw Error("Missing phone snapshot");
+    await checkScopeReturn(phone, view);
     await button(phone, workbench.open).tap();
     for (const page of pages) {
       for (const branch of ["main", "design", "writing"])
