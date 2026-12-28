@@ -1139,3 +1139,68 @@ for (const mobile of [false, true]) {
     30000,
   );
 }
+
+test.each(desktop ? [false, true] : [true])(
+  "the automation source picker renders a window of completed chats (touch %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 320, height: 568 }
+          : { width: 1152, height: 760 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(4500);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await openFixture(page, mobile, true, undefined, 2000);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await button(ru.title).click();
+      await button(ru.create).click();
+      const dialog = page.getByRole("dialog", { name: ru.newTask });
+      const field = (name: string) =>
+        dialog.getByRole("combobox", { name, exact: true });
+      const target = field(ru.computer);
+      await target.click();
+      await page.getByRole("option", { name: "macbook", exact: true }).click();
+      const source = field(ru.source);
+      if (mobile) await source.tap();
+      else await source.press("Enter");
+      const rows = page.locator(
+        '[data-slot="select-item"][aria-setsize="2000"]',
+      );
+      await rows.first().waitFor();
+      expect(await rows.count()).toBeLessThan(50);
+      await page.locator('[data-slot="select-content"]:focus-within').waitFor();
+      await page.keyboard.press("End");
+      const last = page.getByRole("option", {
+        name: "Source 2000",
+        exact: true,
+      });
+      await last.and(page.locator(":focus")).waitFor();
+      expect(await last.getAttribute("aria-posinset")).toBe("2000");
+      if (mobile) await last.tap();
+      else await page.keyboard.press("Enter");
+      await source.getByText("Source 2000", { exact: true }).waitFor();
+      await source.click();
+      await page.locator('[data-slot="select-content"]:focus-within').waitFor();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Escape");
+      expect(await source.textContent()).toContain("Source 2000");
+      await source.and(page.locator(":focus")).waitFor();
+      await source.click();
+      await rows.first().waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("test-scope")));
+      await dialog.waitFor({ state: "hidden" });
+      expect(await rows.count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
