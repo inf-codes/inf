@@ -55,15 +55,38 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
                 "ALTER TABLE provider_turns ADD COLUMN history TEXT NOT NULL DEFAULT '{}'",
             )?;
         }
+        // Old journals could end with a cancelled queue entry or an
+        // interrupted request. Resolve those chats in the same query, using
+        // only run metadata. A present null is an explicit "no launch".
         let turns = db
             .prepare(
-                "SELECT chat_id,state FROM provider_turns
-             WHERE (chat_id,prompt_id) IN (
-                SELECT chat_id,MAX(prompt_id) FROM provider_turns GROUP BY chat_id
-             )",
+                "WITH latest AS (
+                    SELECT chat_id,state FROM provider_turns
+                    WHERE (chat_id,prompt_id) IN (
+                        SELECT chat_id,MAX(prompt_id) FROM provider_turns GROUP BY chat_id
+                    )
+                 ), legacy AS (
+                    SELECT chat_id,MAX(prompt_id) AS prompt_id FROM provider_turns
+                    WHERE chat_id IN (
+                        SELECT chat_id FROM latest
+                        WHERE json_type(state,'$.lastRunProvider') IS NULL
+                          AND json_extract(state,'$.status')<>'completed'
+                    ) AND (native_session IS NOT NULL
+                           OR json_extract(state,'$.status')='completed'
+                           OR json_extract(state,'$.activityRevision')>0
+                           OR json_type(state,'$.usage')='object')
+                    GROUP BY chat_id
+                 )
+                 SELECT latest.chat_id,latest.state,run.provider FROM latest
+                 LEFT JOIN legacy USING(chat_id)
+                 LEFT JOIN provider_turns AS run USING(chat_id,prompt_id)",
             )?
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let disabled = db
@@ -74,7 +97,17 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
     })?;
     let turns = turns
         .into_iter()
-        .map(|(chat, json)| Ok((chat, Turn::from_record(&json)?)))
+        .map(|(chat, json, previous)| {
+            let mut turn = Turn::from_record(&json)?;
+            if turn.last_run_provider.is_none() {
+                turn.last_run_provider = if turn.status == TurnStatus::Completed {
+                    Some(turn.provider.clone())
+                } else {
+                    previous
+                };
+            }
+            Ok((chat, turn))
+        })
         .collect::<Result<_>>()?;
     Ok((turns, disabled))
 }
@@ -311,6 +344,23 @@ pub(super) fn begin(
     )
 }
 
+// Keep the launch through a restart even before the first stream event.
+pub(super) fn record_launch(store: &Store, turn: &str) -> Result<(), ActionError> {
+    let updated = store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE provider_turns SET state=json_set(state,'$.lastRunProvider',provider)
+                 WHERE turn_id=?1 AND active=1",
+                [turn],
+            )
+        })
+        .map_err(|_| ActionError::Failed)?;
+    if updated != 1 {
+        return Err(ActionError::Failed);
+    }
+    Ok(())
+}
+
 pub(super) fn finish(
     store: &Store,
     host: &Host,
@@ -424,6 +474,71 @@ mod tests {
         assert_eq!(images.next().unwrap()["status"], "completed");
         assert!(images.next().is_none());
         assert_eq!(read("image", &restored)["data"], "c3RvcmVk");
+    }
+
+    #[test]
+    fn recovery_distinguishes_a_queued_request_from_a_launch_before_the_first_event() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        let mut queued = request.new_turn().unwrap();
+        queued.last_run_provider = Some("previous".into());
+        begin(&store, &host, &request, &queued).unwrap();
+        drop(host);
+
+        let host = open(&store);
+        let row = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(row["status"], "interrupted");
+        assert_eq!(row["lastRunProvider"], "previous");
+        request.request_id = "next".into();
+        let turn = request.new_turn().unwrap();
+        begin(&store, &host, &request, &turn).unwrap();
+        record_launch(&store, &turn.id).unwrap();
+        drop(host);
+
+        let host = open(&store);
+        let row = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(row["status"], "interrupted");
+        assert_eq!(row["lastRunProvider"], "local");
+        assert_eq!(record_launch(&store, &turn.id), Err(ActionError::Failed));
+    }
+
+    #[test]
+    fn legacy_queue_cancellation_preserves_the_latest_proven_run() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        for (provider, status) in [
+            ("first", TurnStatus::Completed),
+            ("second", TurnStatus::Interrupted),
+            ("queued", TurnStatus::Cancelled),
+        ] {
+            request.provider = provider.into();
+            request.request_id = provider.into();
+            let mut turn = request.new_turn().unwrap();
+            begin(&store, &host, &request, &turn).unwrap();
+            if provider == "second" {
+                save_session(&store, &turn.id, "test-session").unwrap();
+            }
+            turn.status = status;
+            finish(&store, &host, &request.id, &turn, String::new()).unwrap();
+        }
+        drop(host);
+        store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE provider_turns SET state=json_remove(state,'$.lastRunProvider')",
+                    [],
+                )
+            })
+            .unwrap();
+
+        let host = open(&store);
+        let row = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(row["provider"], "queued");
+        assert_eq!(row["status"], "cancelled");
+        assert_eq!(row["lastRunProvider"], "second");
+        assert!(!row.to_string().contains("test-session"));
     }
 
     #[test]

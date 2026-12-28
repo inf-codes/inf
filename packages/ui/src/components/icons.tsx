@@ -51,6 +51,7 @@ import folderOpenData from "@iconify-icons/ph/folder-open-duotone";
 import folderSimpleData from "@iconify-icons/ph/folder-simple-duotone";
 import folderSimplePlusData from "@iconify-icons/ph/folder-simple-plus-duotone";
 import foldersData from "@iconify-icons/ph/folders-duotone";
+import funnelXData from "@iconify-icons/ph/funnel-x-duotone";
 import gameControllerData from "@iconify-icons/ph/game-controller-duotone";
 import gaugeData from "@iconify-icons/ph/gauge-duotone";
 import gearSixData from "@iconify-icons/ph/gear-six-duotone";
@@ -297,6 +298,7 @@ export const FolderPlus = /* @__PURE__ */ duotone(
   folderSimplePlusData,
 );
 export const Folders = /* @__PURE__ */ duotone("folders", foldersData);
+export const FunnelX = /* @__PURE__ */ duotone("funnel-x", funnelXData);
 export const Gamepad2 = /* @__PURE__ */ duotone(
   "game-controller",
   gameControllerData,
