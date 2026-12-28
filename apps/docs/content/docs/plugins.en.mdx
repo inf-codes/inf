@@ -41,8 +41,8 @@ finished replying. The task uses that computer, project, provider and model.
   fresh chat for each run. Include any context the agent will need.
 - **Add step** creates a pipeline. The steps run in order in the same chat.
   The agent receives commands as instructions. A failed step, a request
-  for approval or a question stops the run. Earlier approvals do not
-  carry over.
+  for approval or a question stops the run. Inf uses the provider's default
+  permissions for each step, without carrying forward elevated access.
 
 Keep the source computer and its Inf server running. You can close the
 phone app. When the server restarts, an overdue task runs once, even

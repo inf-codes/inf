@@ -27,12 +27,16 @@ fn configured(kind: Kind, script: String) -> ProviderConfig {
     }
 }
 
-fn engine() -> Engine {
+fn bridge_config() -> ProviderConfig {
     let script = include_str!("fixtures/bridge.sh").replace(
         "%PLAN%",
         &plan("source", &["/example review --dry-run", "report result"]).to_string(),
     );
-    Engine::with_bridge(configured(Kind::Codex, script)).unwrap()
+    configured(Kind::Codex, script)
+}
+
+fn engine() -> Engine {
+    Engine::with_bridge(bridge_config()).unwrap()
 }
 
 // Reopen all handlers over the same SQLite database, including provider recovery.
@@ -88,6 +92,20 @@ impl Node {
 
     fn tick(&self, at: i64) {
         self.scheduler.tick(&self.host, at).unwrap();
+    }
+
+    fn limit(&self, limit: u32) {
+        call(
+            &self.host,
+            "concurrency-limit",
+            "update",
+            json!({"globalLimit":limit}),
+        )
+        .unwrap();
+    }
+
+    fn last_run(&self, chat: &str) -> Value {
+        self.host.snapshot().plugins["providers"]["turns"][chat]["lastRunProvider"].clone()
     }
 
     fn toggle(&self, method: &str) {
@@ -150,6 +168,72 @@ impl Node {
             .as_i64()
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn clients_cannot_forge_targets_agent_grants_tickets_or_past_runs() {
+    let owner = Node::memory();
+    let (chat, turn) = owner.draft(None).await;
+    let request = json!({
+        "requestId":new_id().unwrap(), "source":chat, "turnId":turn,
+        "plan":plan("source",&["Review status"])
+    });
+    let invalid = |value| {
+        assert_eq!(
+            call(&owner.host, ID, "create", value),
+            Err(ActionError::InvalidPayload)
+        )
+    };
+    for field in [
+        "agent",
+        "provider",
+        "permissionMode",
+        "sessionOptions",
+        "projectId",
+        "nodeId",
+        "active",
+        "nextAt",
+    ] {
+        let mut bad = request.clone();
+        bad[field] = json!("full");
+        invalid(bad);
+        let mut bad = request.clone();
+        bad["plan"][field] = json!("full");
+        invalid(bad);
+    }
+    for schedule in [
+        json!({"kind":"once","at":"2000-02-01T11:00"}),
+        json!({"kind":"delay","minutes":0}),
+        json!({"kind":"cron","expression":"0 9 31 2 *"}),
+        json!({"kind":"cron","expression":"* * * * *","command":"example"}),
+    ] {
+        let mut bad = request.clone();
+        bad["plan"]["schedule"] = schedule;
+        invalid(bad);
+    }
+    for steps in [
+        json!([]),
+        json!([" "]),
+        json!(vec!["step"; 9]),
+        json!(["x".repeat(4097)]),
+        json!(vec!["x".repeat(4096); 3]),
+    ] {
+        let mut bad = request.clone();
+        bad["plan"]["steps"] = steps;
+        invalid(bad);
+    }
+    for key in ["automation:run:0", "client"] {
+        let mut input = json!({"id":chat,"requestId":key,"provider":"fixture","text":"first"});
+        if key == "client" {
+            input["automation"] = json!({"id":"fake"});
+        }
+        assert_eq!(
+            call(&owner.host, "providers", "send", input),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    assert_eq!(owner.action("list", Value::Null), json!([]));
+    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]
@@ -370,6 +454,31 @@ async fn disabling_during_first_step_cancels_and_prevents_second_step_and_stale_
 }
 
 #[tokio::test]
+async fn disabled_or_paused_jobs_have_no_timer_and_preserve_pending_runs() {
+    let owner = Node::memory();
+    let (chat, turn) = owner.draft(None).await;
+    let timer = |at| owner.scheduler.tick(&owner.host, at).unwrap();
+    assert_eq!(timer(now()), None);
+    let due = owner.create(&chat, &turn, plan("source", &["first"]));
+    assert_eq!(timer(due - 1500), Some(Duration::from_millis(1500)));
+    let job = owner.task();
+    owner.action("pause", json!({"id":job["id"], "version":job["version"]}));
+    assert_eq!(timer(due - 1000), None);
+    let job = owner.task();
+    owner.action("resume", json!({"id":job["id"], "version":job["version"]}));
+    owner.toggle("disable");
+    assert_eq!(timer(due - 500), None);
+    owner.toggle("enable");
+    owner.tick(due - 400);
+    assert_eq!(timer(due - 300), Some(Duration::from_millis(300)));
+    owner.tick(due);
+    owner.wait(&chat, "status", "completed").await;
+    owner.tick(due + 1);
+    assert_eq!(timer(due + 2), None);
+    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 4);
+}
+
+#[tokio::test]
 async fn reenable_between_steps_preserves_the_completed_step_without_launching_another() {
     let owner = Node::memory();
     let (chat, turn) = owner.draft(None).await;
@@ -391,72 +500,6 @@ async fn reenable_between_steps_preserves_the_completed_step_without_launching_a
             {"text":"first", "status":"completed"},
             {"text":"report result", "status":"cancelled"}
         ])
-    );
-}
-
-#[tokio::test]
-async fn queued_receipt_is_interrupted_on_restart_and_never_resubmitted() {
-    let store = Arc::new(Store::memory().unwrap());
-    let owner = Node::open(store.clone());
-    let (chat, turn) = owner.draft(None).await;
-    let due = owner.create(&chat, &turn, plan("source", &["report result", "more"]));
-    call(
-        &owner.host,
-        "concurrency-limit",
-        "update",
-        json!({"globalLimit":0}),
-    )
-    .unwrap();
-    owner.tick(due);
-    owner.wait(&chat, "status", "queued").await;
-    owner.tick(due + 10);
-    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 3);
-    drop(owner);
-    tokio::task::yield_now().await;
-    let owner = Node::open(store);
-    owner.tick(due + 100);
-    assert_eq!(owner.task()["recent"][0]["error"], "unknown");
-    call(
-        &owner.host,
-        "concurrency-limit",
-        "update",
-        json!({"globalLimit":1}),
-    )
-    .unwrap();
-    owner.tick(due + 100_000);
-    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 3);
-}
-
-#[tokio::test]
-async fn restart_after_disable_skips_missed_times_even_if_watch_updates_coalesced() {
-    let store = Arc::new(Store::memory().unwrap());
-    let owner = Node::open(store.clone());
-    let (chat, turn) = owner.draft(None).await;
-    let once = owner.create(&chat, &turn, plan("source", &["first"]));
-    let mut cron = plan("new", &["recurring"]);
-    cron["schedule"] = json!({"kind":"cron","expression":"* * * * *"});
-    owner.create(&chat, &turn, cron);
-    owner.toggle("disable");
-    drop(owner);
-    let owner = Node::open(store);
-    owner.tick(once + 10);
-    assert_eq!(
-        call(&owner.host, ID, "list", Value::Null),
-        Err(ActionError::Unavailable)
-    );
-    owner.toggle("enable");
-    owner.tick(once + 10);
-    let tasks = owner.action("list", Value::Null);
-    assert_eq!(tasks[1]["paused"], true);
-    assert_eq!(tasks[1]["notice"], "skipped");
-    assert!(tasks[0]["nextAt"].as_i64().unwrap() > once + 10);
-    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 2);
-    assert_eq!(
-        owner.host.snapshot().plugins["chats"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
     );
 }
 
@@ -527,24 +570,12 @@ async fn queued_job_loses_authority_when_the_plugin_is_toggled_before_dequeue() 
     let owner = Node::memory();
     let (chat, turn) = owner.draft(None).await;
     let due = owner.create(&chat, &turn, plan("source", &["report result", "second"]));
-    call(
-        &owner.host,
-        "concurrency-limit",
-        "update",
-        json!({"globalLimit":0}),
-    )
-    .unwrap();
+    owner.limit(0);
     owner.tick(due);
     owner.wait(&chat, "status", "queued").await;
     owner.toggle("disable");
     owner.toggle("enable");
-    call(
-        &owner.host,
-        "concurrency-limit",
-        "update",
-        json!({"globalLimit":1}),
-    )
-    .unwrap();
+    owner.limit(1);
     owner.wait(&chat, "status", "cancelled").await;
     owner.tick(due + 100);
     assert_eq!(owner.task()["recent"][0]["error"], "disabled");
@@ -584,135 +615,6 @@ async fn successful_step_is_recovered_once_and_a_changed_chat_stops_the_pipeline
             assert_eq!(result["recent"][0]["status"], "completed");
         }
     }
-}
-
-#[tokio::test]
-async fn native_codex_skill_turn_offers_a_card_and_resumes_with_safe_launch_options() {
-    let draft = plan("source", &["check now"]);
-    let script = include_str!("fixtures/codex.sh").replace("%PLAN%", &draft.to_string());
-    let agent = Engine::new(configured(Kind::Codex, script)).unwrap();
-    let owner = Node::with_agent(Arc::new(Store::memory().unwrap()), agent);
-    let chat = owner.chat(None);
-    let turn = call(
-        &owner.host,
-        "providers",
-        "send",
-        json!({
-            "requestId":new_id().unwrap(), "id":chat, "provider":"fixture",
-            "text":"$review check later","skills":[{"name":"review","start":0}],
-            "model":"fixture-model", "effort":"high", "serviceTier":"fast"
-        }),
-    )
-    .unwrap()["turnId"]
-        .clone();
-    owner.wait(&chat, "status", "completed").await;
-    let card = owner.action("proposal", json!({"source":chat,"turnId":turn}));
-    assert_eq!(card["confirmed"], false);
-    assert_eq!(card["body"], draft.to_string());
-    let due = owner.action(
-        "create",
-        json!({
-            "source":chat,"turnId":turn,"proposal":true,"plan":draft
-        }),
-    )["nextAt"]
-        .as_i64()
-        .unwrap();
-    owner.tick(due);
-    owner.wait(&chat, "status", "completed").await;
-    owner.tick(due + 1);
-    assert_eq!(owner.task()["recent"][0]["status"], "completed");
-    owner.toggle("disable");
-    let disabled = call(
-        &owner.host,
-        "providers",
-        "send",
-        json!({
-            "requestId":new_id().unwrap(), "id":chat, "provider":"fixture","text":"disabled session"
-        }),
-    )
-    .unwrap()["turnId"]
-        .clone();
-    owner.wait(&chat, "status", "completed").await;
-    owner.toggle("enable");
-    for turn_id in [turn, disabled] {
-        assert_eq!(
-            call(
-                &owner.host,
-                ID,
-                "proposal",
-                json!({"source":chat,"turnId":turn_id})
-            ),
-            Err(ActionError::Unavailable)
-        );
-    }
-}
-
-#[tokio::test]
-async fn acp_fallback_only_recognizes_original_replies_and_cannot_recurse() {
-    let draft = plan("source", &["check once", "truncated answer", "never start"]);
-    let block = format!("```automations\n{draft}\n```");
-    let script = include_str!("fixtures/acp.sh")
-        .replace("%BLOCK%", &json!(block).to_string())
-        .replace("%QUOTE%", &json!(format!("A quote:\n{block}")).to_string());
-    let agent = Engine::new(configured(Kind::Acp, script)).unwrap();
-    let owner = Node::with_agent(Arc::new(Store::memory().unwrap()), agent);
-    let chat = owner.chat(None);
-    let send = |text: &str| {
-        call(&owner.host,"providers","send",json!({
-            "requestId":new_id().unwrap(), "id":chat, "provider":"fixture", "model":"fixture-model", "text":text
-        })).unwrap()["turnId"].clone()
-    };
-    let card = |id: &Value| {
-        call(
-            &owner.host,
-            ID,
-            "proposal",
-            json!({"source":chat,"turnId":id}),
-        )
-    };
-    for prompt in ["a quote".to_owned(), format!("copied user\n{block}")] {
-        let turn = send(&prompt);
-        owner.wait(&chat, "status", "completed").await;
-        assert_eq!(card(&turn), Err(ActionError::Unavailable));
-    }
-    let turn = send("check this in an hour");
-    owner.wait(&chat, "status", "completed").await;
-    assert_eq!(card(&turn).unwrap()["body"], draft.to_string());
-    assert_eq!(owner.action("list", Value::Null), json!([]));
-    let due = owner.action(
-        "create",
-        json!({
-            "source":chat,"turnId":turn,"proposal":true,"plan":draft
-        }),
-    )["nextAt"]
-        .as_i64()
-        .unwrap();
-    owner.tick(due);
-    owner.wait(&chat, "status", "completed").await;
-    let transcript = owner.messages(&chat);
-    assert_eq!(transcript[7]["text"], block);
-    assert_eq!(
-        card(&transcript[7]["turnId"]),
-        Err(ActionError::Unavailable)
-    );
-    owner.tick(due + 1);
-    owner.wait(&chat, "status", "failed").await;
-    owner.tick(due + 2);
-    assert_eq!(owner.task()["recent"][0]["step"], 1);
-    assert_eq!(owner.task()["paused"], true);
-    assert!(
-        !owner
-            .messages(&chat)
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["text"] == "never start")
-    );
-    owner.toggle("disable");
-    let disabled = send("disabled session");
-    owner.wait(&chat, "status", "completed").await;
-    owner.toggle("enable");
-    assert_eq!(card(&disabled), Err(ActionError::Unavailable));
 }
 
 #[tokio::test]
@@ -778,84 +680,9 @@ async fn run_history_keeps_original_steps_across_edits_and_bounds_list_responses
     );
 }
 
-#[tokio::test]
-async fn existing_group_picks_up_the_builtin_without_changing_other_choices() {
-    let store = Arc::new(Store::memory().unwrap());
-    let owner = Node::open(store.clone());
-    call(&owner.host, "plugins", "disable", json!({"id":"memory"})).unwrap();
-    let (chat, turn) = owner.draft(None).await;
-    drop(owner);
-    // Older catalog and chat headers lack the new entry and archived flag.
-    store
-        .with_connection(|db| {
-            db.execute(
-                "UPDATE state SET value=json_remove(value,'$[0].archived') WHERE plugin='chats'",
-                [],
-            )?;
-            db.execute(
-                "UPDATE state SET value=json_remove(value,'$.automations') WHERE plugin='plugins'",
-                [],
-            )
-        })
-        .unwrap();
-    let owner = Node::open(store);
-    assert!(plugins::enabled(&owner.host, ID).is_ok());
-    assert_eq!(
-        plugins::enabled(&owner.host, "memory"),
-        Err(ActionError::Unavailable)
-    );
-    assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 2);
-    assert_eq!(owner.action("list", Value::Null), json!([]));
-    let due = owner.create(&chat, &turn, plan("source", &["first"]));
-    owner.tick(due);
-    owner.wait(&chat, "status", "completed").await;
-    owner.tick(due + 1);
-    assert_eq!(owner.task()["recent"][0]["status"], "completed");
-}
-
-#[tokio::test]
-async fn owning_service_runs_overdue_work_without_a_client_and_holds_the_node_lease() {
-    let config = Config::local();
-    // Optional on-disk verification uses an isolated fixture directory. CI
-    // exercises the identical transactions in a private SQLite connection.
-    let folder = std::env::var_os("INF_AUTOMATIONS_FIXTURE_DIR")
-        .map(|path| std::path::PathBuf::from(path).join(new_id().unwrap()));
-    let store = if let Some(path) = &folder {
-        let db = Store::open(path, &config).unwrap();
-        assert!(Store::open(path, &config).is_err());
-        db
-    } else {
-        Store::memory().unwrap()
-    };
-    let store = Arc::new(store);
-    let owner = Node::open(store.clone());
-    let (chat, turn) = owner.draft(None).await;
-    let synthetic_now = now() - 3_601_000;
-    create(&store,&owner.host,json!({"source":chat,"turnId":turn,"requestId":new_id().unwrap(),"plan":plan("source",&["report result"])}),synthetic_now).unwrap();
-    drop(owner);
-    tokio::task::yield_now().await;
-    let storage = if let Some(path) = folder {
-        drop(store);
-        Store::open(&path, &config).unwrap()
-    } else {
-        Arc::try_unwrap(store).ok().expect("released fixture")
-    };
-    let server = crate::Server::new(config, storage, engine(), None, |_| Ok(())).unwrap();
-    let mut watch = server.host.subscribe();
-    let done = async {
-        loop {
-            watch.changed().await.unwrap();
-            let tasks = call(&server.host, ID, "list", Value::Null).unwrap();
-            if tasks[0]["recent"][0]["status"] == "completed" {
-                break;
-            }
-        }
-    };
-    tokio::select! {
-        _ = server.replicate() => panic!("service unexpectedly ended"),
-        result = timeout(Duration::from_secs(5),done) => result.unwrap(),
-    }
-    let history = call(&server.host, "chats", "messages", json!({"id":chat})).unwrap();
-    assert_eq!(history["messages"].as_array().unwrap().len(), 4);
-    assert_eq!(history["messages"][3]["text"], "resumed");
-}
+#[path = "ownership_tests.rs"]
+mod ownership;
+#[path = "recovery_tests.rs"]
+mod recovery;
+#[path = "transport_tests.rs"]
+mod transports;

@@ -9,7 +9,8 @@ a save. A server must be running to execute an instruction.
 
 The host offers [propose_automation](schema.json) on supported native and
 bridge transports. It also supplies [instructions](instructions.md) with
-a single fenced reply format to interactive agents, including ACP. A tool
+a single fenced reply format to interactive agents, including ACP. If the
+prompt includes an automation fence, the text fallback stays inert. A tool
 call only prepares a draft. The fallback accepts a complete, validated
 assistant reply. The original, successfully completed turn stores the
 catalog generation that authorized it. A card resolves against that
@@ -54,7 +55,8 @@ fires on its first occurrence only.
 
 The owning process holds the normal store lease. A serialized service loop
 claims one run per task. It coalesces missed occurrences into one overdue
-run and calculates the next occurrence after completion. The catalog
+run and calculates the next occurrence after completion. Disabled, empty
+and paused queues wait for a state change without a timer. The catalog
 generation invalidates outstanding grants, cards and queued launches on
 disable. Offline nodes learn of a change when they reconnect. Re-enabling
 keeps tasks, skips elapsed occurrences and pauses missed one-time tasks.
@@ -64,7 +66,8 @@ preserves the provider, model and validated inference options. Each step
 uses normal provider admission, concurrency limits and history with the
 provider's default policy. Explicit elevated permissions, attachments,
 selected skills and proposal tools are never copied. Commands go to the
-agent as prompts. Same-chat runs require the existing provider session.
+agent as prompts. A native agent still has its own configuration and
+credentials. Same-chat runs require the existing provider session.
 A fresh chat gets the same project and needs self-contained instructions.
 
 A step's turn ID, provider receipt, prompt and optional new chat commit

@@ -200,9 +200,11 @@ impl Scheduler {
                     snapshot.plugins["plugins"][ID].clone(),
                 )
             };
-            let wait = self.tick(host, now()).unwrap_or(Duration::from_secs(2));
+            let wait = self
+                .tick(host, now())
+                .unwrap_or(Some(Duration::from_secs(2)));
             tokio::select! {
-                _ = tokio::time::sleep(wait) => {}
+                _ = tokio::time::sleep(wait.unwrap_or_default()), if wait.is_some() => {}
                 result = view.wait_for(|v| v.plugins[ID] != revision || v.plugins["plugins"][ID] != catalog) => {
                     if result.is_err() { return; }
                 }
@@ -212,9 +214,11 @@ impl Scheduler {
 
     // The node's Store already holds the exclusive process lease. Serialize
     // service loops too, and use version checks against concurrent UI writes.
-    pub(super) fn tick(&self, host: &Host, at: i64) -> Result<Duration, ActionError> {
+    pub(super) fn tick(&self, host: &Host, at: i64) -> Result<Option<Duration>, ActionError> {
         let _guard = self.gate.lock().expect("automation scheduler");
-        let enabled = plugins::enabled(host, ID).ok();
+        let enabled = plugins::enabled(host, ID)
+            .ok()
+            .map(|value| json!(value).to_string());
         let rows = self
             .store
             .with_connection(|db| {
@@ -235,16 +239,18 @@ impl Scheduler {
                 .collect::<rusqlite::Result<Vec<_>>>()
             })
             .map_err(failed)?;
-        let mut wait = 30_000;
+        // Disabled, empty and paused queues sleep until an owner action or
+        // catalog update. Wake periodically only for live clock adjustments.
+        let mut wait: Option<i64> = None;
         for (id, active, installation, next, paused) in rows {
             if !active {
                 let Some(epoch) = &enabled else { continue };
-                if installation == json!(epoch).to_string() {
+                if &installation == epoch {
                     let Some(due) = next.filter(|_| !paused) else {
                         continue;
                     };
                     if due > at {
-                        wait = wait.min(due - at);
+                        wait = Some(wait.unwrap_or(30_000).min(due - at));
                         continue;
                     }
                 }
@@ -255,9 +261,9 @@ impl Scheduler {
             {
                 return Err(error);
             }
-            wait = wait.min(1_000);
+            wait = Some(wait.unwrap_or(1_000).min(1_000));
         }
-        Ok(Duration::from_millis(wait as u64))
+        Ok(wait.map(|ms| Duration::from_millis(ms as u64)))
     }
 
     fn persist(&self, host: &Host, task: &mut Task) -> Outcome {

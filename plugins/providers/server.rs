@@ -681,7 +681,7 @@ impl Runtime {
                     .get_mut(&chat)
                     .expect("live turn")
                     .offer
-                    .instructions(host)
+                    .instructions(host, &request.text)
             })
             .flatten();
         let themes = (!automated)

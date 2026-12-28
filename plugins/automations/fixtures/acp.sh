@@ -27,7 +27,6 @@ case "$user" in
 esac
 case "$user" in
   *"a quote"*) text='%QUOTE%' ;;
-  *"copied user"*) text='"Plain answer"' ;;
   *) text='%BLOCK%' ;;
 esac
 printf '{"method":"session/update","params":{"sessionId":"fixture","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":%s}}}}\n' "$text"

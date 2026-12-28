@@ -41,11 +41,15 @@ fn draft(value: Value) -> Result<Plan, &'static str> {
 pub(crate) struct Offer {
     installation: Option<Installation>,
     pending: Option<Plan>,
+    allow_text: bool,
 }
 
 impl Offer {
-    pub(crate) fn instructions(&mut self, host: &Host) -> Option<&'static str> {
+    pub(crate) fn instructions(&mut self, host: &Host, prompt: &str) -> Option<&'static str> {
         self.installation = plugins::enabled(host, ID).ok();
+        // Quoted cards are ordinary user content. Even an exact assistant
+        // echo must not make a pasted block eligible for confirmation.
+        self.allow_text = !prompt.contains("```automations");
         self.installation
             .as_ref()
             .map(|_| include_str!("instructions.md").trim())
@@ -77,7 +81,7 @@ impl Offer {
             plan
         } else {
             // Do not turn quotes, snippets, incomplete text or chat history into cards.
-            let body = block.filter(|s| s.len() <= MAX_PLAN)?;
+            let body = block.filter(|s| self.allow_text && s.len() <= MAX_PLAN)?;
             draft(serde_json::from_str(body).ok()?).ok()?
         };
         let prefix = if block.is_some() || answer.trim().is_empty() {
