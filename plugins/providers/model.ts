@@ -412,18 +412,20 @@ function readRunningCommands(input: Json | undefined) {
 }
 
 export function readContext(value: Json | undefined, events?: Json[]) {
-  const meter =
-    isObject(value) && tokenCount(value.used)
-      ? value
-      : events
-          ?.slice()
-          .reverse()
-          .find(
-            (event) =>
-              isObject(event) &&
-              event.kind === "context" &&
-              tokenCount(event.used),
-          );
+  let meter = value;
+  if ((!isObject(meter) || !tokenCount(meter.used)) && events) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i];
+      if (
+        isObject(event) &&
+        event.kind === "context" &&
+        tokenCount(event.used)
+      ) {
+        meter = event;
+        break;
+      }
+    }
+  }
   if (!isObject(meter) || !tokenCount(meter.used)) return;
   return {
     used: meter.used,

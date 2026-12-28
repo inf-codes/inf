@@ -180,6 +180,23 @@ test("fresh wire objects preserve identity only for unchanged data", () => {
   expect(changed).toHaveBeenCalledTimes(2);
 });
 
+test("reordering identical owners preserves each branch and updates source order", () => {
+  const source = createStateSource();
+  source.publish(view);
+  const first = source.getSnapshot();
+  const { mac, server, laptop } = structuredClone(view.nodes);
+  const reordered = { ...view, nodes: { server, mac, laptop } };
+  source.publish(reordered);
+  const next = source.getSnapshot();
+  expect(next.nodes.mac).toBe(first.nodes.mac);
+  expect(next.nodes.server).toBe(first.nodes.server);
+  expect(next.plugins.get("chats")?.map((row) => row.nodeId)).toEqual([
+    "server",
+    "mac",
+  ]);
+  expect(next).toEqual(mergeState(reordered));
+});
+
 test("publishing reused wire objects cannot modify a previous snapshot", () => {
   const source = createStateSource();
   const library: Record<string, Json> = {};

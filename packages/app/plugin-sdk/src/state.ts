@@ -124,14 +124,18 @@ function share<T>(previous: T | undefined, next: T, depth = 0): T {
 
   const keys = Object.keys(next) as (keyof T)[];
   const oldKeys = Object.keys(previous);
-  const sameKeys =
-    oldKeys.length === keys.length &&
-    keys.every((key, i) => oldKeys[i] === key);
+  let sameKeys = oldKeys.length === keys.length;
+  for (let i = 0; sameKeys && i < keys.length; i++)
+    sameKeys = oldKeys[i] === keys[i];
   let copy = sameKeys ? undefined : { ...next };
-  for (const key of keys) {
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
     const old =
       sameKeys || Object.hasOwn(previous, key) ? previous[key] : undefined;
-    const value = share(old, next[key], depth + 1);
+    const raw = next[key];
+    if (!copy && old === raw) continue;
+    const value =
+      raw && typeof raw === "object" ? share(old, raw, depth + 1) : raw;
     if (!copy && value !== previous[key]) copy = { ...previous };
     if (copy) copy[key] = value;
   }
