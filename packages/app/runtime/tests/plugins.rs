@@ -386,6 +386,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "terminal.rename",
         "terminal.close",
         "chats.archive",
+        "chats.pin",
         "chats.delete",
         "chats.upload",
         "chats.attachment",

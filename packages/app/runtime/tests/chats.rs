@@ -73,6 +73,39 @@ fn history_is_scoped_to_one_chat_and_one_node_and_never_part_of_chats_list() {
 }
 
 #[test]
+fn pinning_is_owner_scoped_idempotent_and_independent_of_history_and_archive() {
+    let a = host();
+    let b = host();
+    let chat = create(&a, "Notes");
+    let other = create(&a, "Notes");
+    let before = a.snapshot().plugins["chats"].clone();
+    let pin = json!({"id":chat,"pinned":true});
+    assert_eq!(call(&b, "pin", pin.clone()), Err(ActionError::Unavailable));
+    for bad in [
+        json!([chat, true]),
+        json!({"id":chat,"pinned":true,"title":"other"}),
+        json!({"id":chat}),
+    ] {
+        assert_eq!(call(&a, "pin", bad), Err(ActionError::InvalidPayload));
+    }
+    assert_eq!(call(&a, "pin", pin.clone()).unwrap(), pin);
+    let changed = a.snapshot();
+    assert_eq!(call(&a, "pin", pin.clone()).unwrap(), pin);
+    assert_eq!(a.snapshot(), changed);
+    let rows = &changed.plugins["chats"];
+    assert_eq!(rows[0]["id"], other);
+    assert_eq!(rows[1]["updatedAt"], before[1]["updatedAt"]);
+    assert_eq!(rows[1]["messageCount"], 0);
+    assert_eq!(rows[1]["pinned"], true);
+    for archived in [true, false] {
+        let row = call(&a, "archive", json!({"id":chat,"archived":archived})).unwrap();
+        assert_eq!(row["pinned"], true);
+    }
+    call(&a, "pin", json!({"id":chat,"pinned":false})).unwrap();
+    assert_eq!(a.snapshot().plugins["chats"], before);
+}
+
+#[test]
 fn invalid_requests_cannot_change_history_or_publish_a_revision() {
     let host = host();
     let id = create(&host, "a");

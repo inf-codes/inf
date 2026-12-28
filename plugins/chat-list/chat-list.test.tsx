@@ -195,6 +195,25 @@ test("archived and unassigned chats filter independently of project IDs shared b
   ).toMatchObject([{ nodeId: "server", item: { title: "Archived" } }]);
 });
 
+test("pinning uses the row owner, requires an exact receipt and never toggles on replay", async () => {
+  const { dispatch, list } = grouped();
+  const [row] = searchChats(list, "Active", "server");
+  const [offline] = searchChats(list, "Active", "offline");
+  expect(await changeChat(row, "pin")).toBeUndefined();
+  expect(await changeChat(row, "unpin")).toBeUndefined();
+  expect(await changeChat(offline, "pin")).toBe("unavailable");
+  expect(dispatch.mock.calls).toEqual(
+    [true, false].map((pinned) => [
+      "server",
+      { plugin: "chats", action: "pin", payload: { id: "1", pinned } },
+    ]),
+  );
+  dispatch.mockResolvedValueOnce({ id: "other", pinned: true });
+  dispatch.mockResolvedValueOnce({ id: "1" });
+  expect(await changeChat(row, "pin")).toBe("uncertain");
+  expect(await changeChat(row, "unpin")).toBe("uncertain");
+});
+
 test("archive, restore and permanent deletion target the row owner and never dispatch offline", async () => {
   const { list, dispatch } = grouped();
   const [active] = searchChats(list, "Active", "server");

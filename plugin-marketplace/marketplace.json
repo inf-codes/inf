@@ -579,7 +579,7 @@
       "required": false,
       "slot": "primarySidebar",
       "methods": [],
-      "calls": ["chats.list", "chats.archive", "chats.delete"],
+      "calls": ["chats.list", "chats.pin", "chats.archive", "chats.delete"],
       "title": "Боковая панель чатов",
       "description": "Чаты со всех машин, фильтры по устройству и проекту, поиск, архив и удаление.",
       "category": "Общение",
@@ -659,6 +659,7 @@
         "upload",
         "attachment",
         "send",
+        "pin",
         "archive",
         "delete"
       ],

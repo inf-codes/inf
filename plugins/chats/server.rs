@@ -42,6 +42,8 @@ struct Chat {
     message_count: i64,
     #[serde(default)]
     archived: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     project_id: Option<String>,
 }
@@ -83,6 +85,13 @@ struct Create {
 struct Archive {
     id: String,
     archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pin {
+    id: String,
+    pinned: bool,
 }
 
 #[derive(Deserialize)]
@@ -252,6 +261,7 @@ pub(crate) fn fork(
             updated_at: timestamp()?,
             message_count: parent.message_count,
             archived: false,
+            pinned: false,
             project_id: parent.project_id.clone(),
         };
         tx.execute(
@@ -363,6 +373,7 @@ pub(crate) fn append(
                 updated_at: timestamp()?,
                 message_count: 0,
                 archived: false,
+                pinned: false,
                 project_id: ticket.project.clone(),
             });
         }
@@ -538,6 +549,7 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
                 updated_at: timestamp()?,
                 message_count: 0,
                 archived: false,
+                pinned: false,
                 project_id: input.project_id,
             };
             chats.insert(0, chat);
@@ -548,6 +560,21 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
     let archive_store = store.clone();
     host.register("chats", "archive", move |host, payload| {
         archive(&archive_store, host, parse(payload)?)
+    })?;
+    let pin_store = store.clone();
+    host.register("chats", "pin", move |host, payload| {
+        if !payload.is_object() {
+            return Err(ActionError::InvalidPayload);
+        }
+        let input: Pin = parse(payload)?;
+        pin_store.update(host, "chats", |chats: &mut Vec<Chat>| {
+            let chat = chats
+                .iter_mut()
+                .find(|chat| chat.id == input.id)
+                .ok_or(ActionError::Unavailable)?;
+            chat.pinned = input.pinned;
+            Ok(json!({"id":chat.id,"pinned":chat.pinned}))
+        })
     })?;
     let rename_store = store.clone();
     host.register("chats", "rename", move |host, payload| {

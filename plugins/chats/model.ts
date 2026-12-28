@@ -28,6 +28,7 @@ import {
 
 interface Chat {
   archived?: boolean;
+  pinned?: boolean;
   projectId?: string;
   id: string;
   title: string;
@@ -368,6 +369,7 @@ function readChats(value: Json): Chat[] {
       {
         id: chat.id,
         ...(chat.archived === true && { archived: true }),
+        ...(chat.pinned === true && { pinned: true }),
         ...(typeof chat.projectId === "string" &&
           chat.projectId && { projectId: chat.projectId }),
         title: chat.title,

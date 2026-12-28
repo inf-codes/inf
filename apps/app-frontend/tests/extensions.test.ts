@@ -37,6 +37,7 @@ function fixture() {
       calls: [
         "chats.list",
         "chats.archive",
+        "chats.pin",
         "chats.delete",
         "chats.upload",
         "chats.attachment",
@@ -182,6 +183,7 @@ test("a frame receives only presence and revision, with calls scoped to the curr
     ["devices", "ownPhone"],
     ["chats", "send"],
     ["chats", "archive"],
+    ["chats", "pin"],
     ["chats", "delete"],
     ["chats", "upload"],
     ["chats", "attachment"],

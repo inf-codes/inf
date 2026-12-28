@@ -23,6 +23,7 @@ import {
   ArchiveRestore,
   LoaderCircle,
   PencilLine,
+  Pin,
   Trash2,
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
@@ -31,7 +32,7 @@ import { Rename } from "../chats";
 import type { ChatRow } from "../chats/model";
 import { confirmation, useDeleteConfirmation } from "./confirmation";
 
-type Operation = "archive" | "restore" | "delete";
+type Operation = "archive" | "restore" | "delete" | "pin" | "unpin";
 type Failure = "busy" | "unavailable" | "uncertain" | "denied" | "failed";
 
 export async function changeChat(
@@ -44,6 +45,13 @@ export async function changeChat(
     if (operation === "delete") {
       const result = await row.call("delete", { id });
       return result === true ? undefined : "uncertain";
+    }
+    if (operation === "pin" || operation === "unpin") {
+      const pinned = operation === "pin";
+      const result = await row.call("pin", { id, pinned });
+      return isObject(result) && result.id === id && result.pinned === pinned
+        ? undefined
+        : "uncertain";
     }
     const archived = operation === "archive";
     const result = await row.call("archive", { id, archived });
@@ -85,10 +93,12 @@ export async function requestDeletion(
 
 export function ChatActions({
   row,
+  canPin,
   lastAgent,
   children,
 }: {
   row: ChatRow;
+  canPin?: boolean;
   lastAgent?: string;
   children: ReactNode;
 }) {
@@ -220,6 +230,16 @@ export function ChatActions({
             <PencilLine aria-hidden="true" />
             {t("rename")}
           </ContextMenuItem>
+          {canPin && (
+            <ContextMenuItem
+              disabled={disabled}
+              className={itemClass}
+              onClick={() => void run(row.item.pinned ? "unpin" : "pin")}
+            >
+              <Pin aria-hidden="true" />
+              {t(row.item.pinned ? "unpin" : "pin")}
+            </ContextMenuItem>
+          )}
           <ContextMenuItem
             disabled={disabled}
             className={itemClass}
