@@ -5,6 +5,7 @@ const status = document.getElementById("status");
 const connect = document.getElementById("connect");
 const stop = document.getElementById("stop");
 const code = document.getElementById("code");
+let tabId;
 document.documentElement.lang = chrome.i18n.getUILanguage();
 document.getElementById("label").textContent = t("code");
 connect.textContent = t("connect");
@@ -12,6 +13,7 @@ stop.textContent = t("stop");
 
 async function show() {
   const view = await chrome.runtime.sendMessage({ type: "view" });
+  tabId = view.tabId;
   site.textContent = view.origin;
   status.textContent = t(view.status);
   form.hidden = view.status !== "confirm";
@@ -27,6 +29,7 @@ form.addEventListener("submit", async (event) => {
     type: "connect",
     code: code.value.trim(),
     origin: site.textContent,
+    tabId,
   });
   code.value = "";
   const result = await pending.catch(() => false);

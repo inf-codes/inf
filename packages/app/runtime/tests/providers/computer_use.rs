@@ -635,11 +635,10 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
         .kill_on_drop(true)
         .spawn()
         .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(response["code"].as_str().unwrap().as_bytes())
+    let mut input = child.stdin.take().unwrap();
+    let code = response["code"].as_str().unwrap();
+    input
+        .write_all(format!("{code}\n").as_bytes())
         .await
         .unwrap();
     state(host, |s| s["status"] == "connected").await;
@@ -657,6 +656,18 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
         payload["proof"] = review["proof"].clone();
         run(host, "decide", payload).unwrap();
     }
+    let current = state(host, |s| s["ticket"].is_string()).await;
+    let mut last = json!({"id":current["id"], "chatId":id, "ticket":current["ticket"]});
+    let review = run(host, "review", last.clone()).unwrap();
+    assert_eq!(review["tool"], "tabRead");
+    input.write_all(b"navigate\n").await.unwrap();
+    state(host, Value::is_null).await;
+    assert_eq!(host.snapshot().plugins[ID]["error"], "tab");
+    last["allow"] = json!(true);
+    last["proof"] = review["proof"].clone();
+    assert!(run(host, "decide", last).is_err());
+    input.write_all(b"stop\n").await.unwrap();
+    drop(input);
     wait(host, &id, "completed").await;
     assert!(
         timeout(Duration::from_secs(8), child.wait())

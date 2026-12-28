@@ -1,6 +1,12 @@
 // Chrome runs this self-contained function in the isolated world of the
 // consenting document. No page script, selector or URL comes from the model.
-export function performAction({ tool, parameter, control, documentKey }) {
+export function performAction({
+  tool,
+  parameter,
+  control,
+  documentKey,
+  expected,
+}) {
   if (document.visibilityState !== "visible") return { ok: false };
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
@@ -12,7 +18,7 @@ export function performAction({ tool, parameter, control, documentKey }) {
       rect.height >= 4 &&
       el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
       !el.closest(
-        "[hidden], [inert], [aria-hidden=true], [aria-disabled=true]",
+        "[hidden], [inert], [aria-hidden=true], [aria-disabled=true], dialog, [role=dialog], [role=alertdialog], [aria-modal=true], [contenteditable]",
       ) &&
       hit &&
       (hit === el || el.contains(hit))
@@ -20,13 +26,23 @@ export function performAction({ tool, parameter, control, documentKey }) {
   };
   // biome-ignore lint/performance/useDomNodeTextContent: Only rendered text may be shared.
   const rendered = (el) => el?.innerText;
+  // Form controls can be associated via the form attribute outside the form.
+  const protectedForms = new Set(
+    Array.from(
+      document.querySelectorAll(
+        'input[type="password"], input[autocomplete~="one-time-code" i], input[autocomplete~="cc-number" i]',
+      ),
+      (field) => field.form,
+    ).filter(Boolean),
+  );
   const describe = (el) => {
     if (!el.isConnected || el.matches(":disabled") || !visible(el)) return;
-    if (el.closest("form")?.querySelector('input[type="password"]')) return;
+    if (protectedForms.has(el.form) || protectedForms.has(el.closest("form")))
+      return;
     const button = el instanceof HTMLButtonElement;
     if (button) {
       if (el.type !== "button" && el.form) return;
-      if (el.closest("a, [contenteditable], [role=dialog]")) return;
+      if (el.closest("a")) return;
     } else if (
       !(el instanceof HTMLInputElement) ||
       !["text", "search"].includes(el.type) ||
@@ -55,7 +71,7 @@ export function performAction({ tool, parameter, control, documentKey }) {
       const row = describe(el);
       if (!row) continue;
       controls.push(row);
-      elements.push({ element: new WeakRef(el), ...row });
+      elements.push(new WeakRef(el));
       if (controls.length >= 80) break;
     }
     globalThis.infSharedControls = { documentKey, elements };
@@ -69,10 +85,13 @@ export function performAction({ tool, parameter, control, documentKey }) {
     return { ok: true };
   }
   if (last?.documentKey !== documentKey) return { ok: false };
-  const row = last.elements[control];
-  const el = row?.element.deref();
+  const el = last.elements[control]?.deref();
   const current = el && describe(el);
-  if (!current || row.role !== current.role || row.label !== current.label)
+  if (
+    !current ||
+    expected?.role !== current.role ||
+    expected.label !== current.label
+  )
     return { ok: false };
   if (tool === "tabClick" && current.role === "button") {
     el.click();

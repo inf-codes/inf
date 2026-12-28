@@ -32,7 +32,7 @@ async function agent() {
     params: { deltas: [{ kind: "turn.open", providerTurnId: "current" }] },
   });
   let id = 100;
-  const call = async (tool: string, args: object) => {
+  const call = async (tool: string, args: object, success = true) => {
     id++;
     send({
       id,
@@ -48,8 +48,8 @@ async function agent() {
     });
     const reply = await next();
     assert.equal(reply.id, id);
-    assert.equal(reply.result.success, true);
-    return JSON.parse(reply.result.contentItems[0].text);
+    assert.equal(reply.result.success, success);
+    if (success) return JSON.parse(reply.result.contentItems[0].text);
   };
   const controls = async () => {
     const { controls } = await call("inf_tab_read", {});
@@ -66,6 +66,8 @@ async function agent() {
     text: "reviewed",
   });
   await call("inf_tab_scroll", { direction: "down" });
+  // This pending call must be denied when the shared document is replaced.
+  await call("inf_tab_read", {}, false);
   send({
     method: "thread/delta",
     params: {
@@ -80,7 +82,11 @@ async function agent() {
 async function browser() {
   const executablePath = process.env.INF_COMPUTER_USE_TEST_CHROMIUM;
   assert.ok(executablePath);
-  const code = (await Bun.stdin.text()).trim();
+  const input = createInterface({ input: process.stdin })[
+    Symbol.asyncIterator
+  ]();
+  const code = (await input.next()).value;
+  assert.ok(code);
   assert.ok(/^\d{4,5}:[0-9a-f]{32}$/.test(code));
   const extension = join(
     import.meta.dir,
@@ -114,7 +120,18 @@ async function browser() {
       route.request().url() === url
         ? route.fulfill({
             contentType: "text/html",
-            body: '<body style="height:3000px"><button type="button" onclick="this.dataset.pressed=1">FixtureButton</button><input placeholder="Note"><input type="password" value="private-value"><button hidden>Hidden</button><form><input type="password"><button type="button">Private</button></form></body>',
+            body: `<body style="height:3000px">
+              <button type="button" onclick="this.dataset.pressed=1">FixtureButton</button>
+              <input placeholder="Note">
+              <input type="password" value="private-value">
+              <button hidden>Hidden</button>
+              <form id="private"><input type="password"><button type="button">Private</button></form>
+              <button form="private" type="button">Outside</button>
+              <form id="login"><input placeholder="Account"></form>
+              <input type="password" form="login">
+              <div role="dialog"><input placeholder="Dialog"><button>Confirm</button></div>
+              <input value="private-value"><input autocomplete="one-time-code" placeholder="Code">
+            </body>`,
           })
         : route.abort(),
     );
@@ -187,7 +204,11 @@ async function browser() {
       await page.locator("input[type=password]").first().inputValue(),
       "private-value",
     );
-    await page.goto("about:blank");
+    assert.equal((await input.next()).value, "navigate");
+    await page.reload();
+    // Keep the worker alive until the runtime verifies that navigation alone
+    // revoked the outstanding ticket, before this isolated browser closes.
+    assert.equal((await input.next()).value, "stop");
   } finally {
     await context.close();
   }

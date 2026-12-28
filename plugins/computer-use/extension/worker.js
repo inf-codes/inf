@@ -27,6 +27,9 @@ function changed() {
 function end(item) {
   if (!item || item !== session) return;
   session = undefined;
+  chrome.tabs.onUpdated.removeListener(onUpdated);
+  chrome.tabs.onRemoved.removeListener(onRemoved);
+  chrome.tabs.onReplaced.removeListener(onReplaced);
   clearInterval(item.heartbeat);
   clearTimeout(item.timer);
   item.socket.close();
@@ -102,11 +105,13 @@ async function receive(item, event) {
   ) {
     return end(item);
   }
+  const expected = item.controls?.[packet.control] ?? null;
+  item.controls = undefined;
   const [frame] = await chrome.scripting.executeScript({
     target: { tabId, documentIds: [documentId] },
     world: "ISOLATED",
     func: performAction,
-    args: [{ ...packet, documentKey }],
+    args: [{ ...packet, documentKey, expected }],
   });
   if (
     item !== session ||
@@ -116,15 +121,16 @@ async function receive(item, event) {
   ) {
     return end(item);
   }
+  item.controls = frame.result.controls;
   item.socket.send(JSON.stringify({ id: packet.id, ...frame.result }));
 }
 
-async function start({ code, origin }) {
+async function start({ code, origin, tabId }) {
   const match = /^([1-9]\d{3,4}):([\da-f]{32})$/.exec(code);
   if (!match || Number(match[1]) < 1024 || Number(match[1]) > 65535 || session)
     return false;
   const tab = await active();
-  if (!tab || origin !== tab.origin) return false;
+  if (!tab || tabId !== tab.tabId || origin !== tab.origin) return false;
   const [frame] = await chrome.scripting.executeScript({
     target: { tabId: tab.tabId },
     world: "ISOLATED",
@@ -152,6 +158,10 @@ async function start({ code, origin }) {
       connected: false,
     };
     session = item;
+    // The socket and these listeners live only for this explicit connection.
+    chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved.addListener(onRemoved);
+    chrome.tabs.onReplaced.addListener(onReplaced);
     item.timer = setTimeout(() => end(item), 8000);
     socket.onclose = socket.onerror = () => end(item);
     socket.onmessage = (event) => {
@@ -174,7 +184,11 @@ async function handle(message) {
         origin: session.origin,
       };
     const tab = await active();
-    return { status: tab ? "confirm" : "none", origin: tab?.origin ?? "" };
+    return {
+      status: tab ? "confirm" : "none",
+      origin: tab?.origin ?? "",
+      tabId: tab?.tabId,
+    };
   }
   if (message.type === "disconnect") {
     end(session);
@@ -193,13 +207,13 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   void handle(message).then(respond, () => respond(false));
   return true;
 });
-chrome.tabs.onUpdated.addListener((id, change) => {
+function onUpdated(id, change) {
   if (id === session?.tabId && (change.status === "loading" || change.url))
     end(session);
-});
-chrome.tabs.onRemoved.addListener((id) => {
+}
+function onRemoved(id) {
   if (id === session?.tabId) end(session);
-});
-chrome.tabs.onReplaced.addListener((_, id) => {
+}
+function onReplaced(_, id) {
   if (id === session?.tabId) end(session);
-});
+}
