@@ -41,6 +41,17 @@ fn read_pcm(input: impl Read) -> Result<Vec<f32>, u8> {
     Ok(pcm)
 }
 
+// TinyLID's result for a short phrase can vary with the amount of leading
+// recorder silence. Keep 20 ms of context. ASR still gets every sample.
+fn detection_input(pcm: &[f32]) -> Result<&[f32], u8> {
+    const FRAME: usize = RATE / 100;
+    let first = pcm
+        .chunks(FRAME)
+        .position(|frame| frame.iter().map(|x| x * x).sum::<f32>() > 0.000001 * frame.len() as f32)
+        .ok_or(BAD_AUDIO)?;
+    Ok(&pcm[first.saturating_sub(2) * FRAME..])
+}
+
 fn detect(
     models: &Models,
     pcm: &[f32],
@@ -56,7 +67,9 @@ fn detect(
     // TinyLID always names a candidate, even when it assigns almost all
     // probability to languages outside this pack. Ask for a manual choice
     // instead of forcing an unrelated language in that case.
-    let (language, probability) = detector.detect(pcm, &models.langs()).ok_or(BAD_AUDIO)?;
+    let (language, probability) = detector
+        .detect(detection_input(pcm)?, &models.langs())
+        .ok_or(BAD_AUDIO)?;
     if probability < 0.2 {
         return Err(LANGUAGE_MISMATCH);
     }
@@ -188,6 +201,18 @@ mod tests {
             assert_eq!(read_pcm(bad), Err(BAD_AUDIO));
         }
         assert_eq!(read_pcm(io::repeat(0)), Err(BAD_AUDIO));
+    }
+
+    #[test]
+    fn only_language_detection_skips_initial_recorder_silence() {
+        let mut pcm = vec![0.00001; RATE * 2];
+        assert_eq!(detection_input(&pcm), Err(BAD_AUDIO));
+        pcm.extend_from_slice(&[0.01; RATE / 2]);
+        let input = detection_input(&pcm).unwrap();
+        assert_eq!(input.len(), 320 + RATE / 2);
+        assert_eq!(input[320], 0.01);
+        assert_eq!(pcm.len(), RATE * 5 / 2);
+        assert_eq!(detection_input(&pcm[2 * RATE..]).unwrap().len(), RATE / 2);
     }
 
     #[test]
