@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  createStateSource,
   type Installation,
   mergeState,
   type NetworkView,
@@ -80,6 +81,31 @@ test("replicated records use revision then writer and prefer local online source
   expect(merged.catalog.get("sample")?.sources).toEqual(["mac", "pc"]);
   view.nodes.old.snapshot.plugins.plugins.sample.revision = 3;
   expect(mergeState(view).catalog.get("sample")?.status).toBe("disabled");
+});
+
+test("the live registry observes peer order, connectivity, ownership and removals", () => {
+  const source = createStateSource();
+  const view = fixture();
+  function publish() {
+    source.publish(structuredClone(view));
+    const state = source.getSnapshot();
+    expect(state.catalog).toEqual(mergeState(view).catalog);
+    return state.catalog.get("sample")?.sources;
+  }
+  expect(publish()).toEqual(["mac", "pc"]);
+  view.local = "pc";
+  expect(publish()).toEqual(["pc", "mac"]);
+  view.nodes.tablet.online = true;
+  view.nodes.pc.online = false;
+  expect(publish()).toEqual(["mac", "tablet"]);
+  const { tablet, old, pc, mac } = view.nodes;
+  view.nodes = { tablet, old, pc, mac };
+  expect(publish()).toEqual(["tablet", "mac"]);
+  old.snapshot.plugins.plugins.sample.revision++;
+  expect(publish()).toEqual(["old"]);
+  expect(source.getSnapshot().catalog.get("sample")?.status).toBe("disabled");
+  source.publish({ local: null, nodes: {} });
+  expect(source.getSnapshot().catalog.size).toBe(0);
 });
 
 test("only valid settings declarations and statuses enter the client registry", () => {

@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import type { LocalFile } from "../chats/attachments";
-import { ComposerContext, draftKey, SurfaceContext } from "../chats/model";
+import { ComposerContext, DraftContext, draftKey } from "../chats/model";
 import { exportNotes } from "./annotation-export";
 import {
   annotatedDraft,
@@ -19,7 +19,7 @@ export function useAnnotations(
   source?: LocalFile,
 ) {
   const { t } = useTranslation("provider-activity");
-  const surface = useContext(SurfaceContext);
+  const surface = useContext(DraftContext);
   const scope = useContext(ComposerContext);
   const [notes, setNotes] = useState<Note[]>([]);
   const [undo, setUndo] = useState<Note[][]>([]);
@@ -35,7 +35,7 @@ export function useAnnotations(
   const key = JSON.stringify([
     scope?.nodeId,
     scope?.projectId,
-    surface && draftKey(surface.selected),
+    surface && draftKey(surface.selected, scope?.session?.group),
   ]);
   const [origin] = useState(key);
   const limit =
@@ -47,13 +47,15 @@ export function useAnnotations(
     key !== origin
       ? "annotations.unavailable"
       : annotationLimit(surface.draft, heading, notes);
-  const live = useRef(false);
+  // Leaving and returning to the same draft during encoding must still
+  // invalidate the original export, even if its contents have not changed.
+  const live = useRef<object | null>(null);
   useLayoutEffect(() => {
-    live.current = !limit;
+    live.current = limit ? null : {};
     return () => {
-      live.current = false;
+      live.current = null;
     };
-  }, [limit]);
+  }, [limit, key, surface?.draft]);
 
   // Wait for the controlled draft to contain our exact file. A concurrent
   // edit, send or navigation must never appear to be a successful export.
@@ -110,9 +112,10 @@ export function useAnnotations(
     setSaving(true);
     setError(undefined);
     const { draft, update } = surface;
+    const token = live.current;
     try {
       const file = await exportNotes(image, name, notes, remainingBytes(draft));
-      if (!live.current) throw Error("annotations.changed");
+      if (!token || live.current !== token) throw Error("annotations.changed");
       const next = annotatedDraft(draft, file, heading, notes, source);
       update((previous) => (previous === draft ? next : previous));
       setAppended(file.id);

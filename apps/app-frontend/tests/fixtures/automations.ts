@@ -39,6 +39,7 @@ export async function openFixture(
     unknown?: boolean;
     error?: string;
   },
+  sourceCount = 2,
 ) {
   const origin = mobile ? appOrigin : desktopOrigin;
   const html = (require("../../dist-mobile/page.js") as string)
@@ -61,7 +62,7 @@ export async function openFixture(
   const entry = official.find((p) => p.manifest.id === "automations");
   await page.clock.setFixedTime(day);
   await page.addInitScript(
-    ({ mobile, plan, entry, day, copy, group, conversation }) => {
+    ({ mobile, plan, entry, day, copy, group, conversation, sourceCount }) => {
       localStorage.setItem("inf.codes.language", "ru");
       let enabled = localStorage.getItem("test-enabled") !== "no";
       let confirmed = false;
@@ -102,6 +103,18 @@ export async function openFixture(
         title: copy.result,
         updatedAt: day - 60_000,
       };
+      const additional = Array.from(
+        { length: sourceCount - 2 },
+        (_, index) => ({
+          ...chat,
+          id: `source-${index + 3}`,
+          title: ["Atlas", "Aqua", "Quartz"][index] ?? `Source ${index + 3}`,
+          updatedAt: result.updatedAt - index - 1,
+        }),
+      );
+      const replies = Object.fromEntries(
+        additional.map(({ id }) => [id, { ...turn, id: `turn-${id}` }]),
+      );
       const local: Task[] = [];
       const remote: Task[] = [];
       const delivery: Json[] = [];
@@ -416,10 +429,11 @@ export async function openFixture(
                   ...(!group && { settings }),
                   plugins: { automations: current } as unknown as Json,
                   automations: localVersion,
-                  chats: [chat, result],
+                  chats: [chat, result, ...additional],
                   projects: [{ id: "project", name: copy.project }],
                   providers: {
                     turns: {
+                      ...replies,
                       source: turn,
                       result: {
                         ...turn,
@@ -760,6 +774,7 @@ export async function openFixture(
       copy,
       group,
       conversation,
+      sourceCount,
     },
   );
   await page.goto(origin);

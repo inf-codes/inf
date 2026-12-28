@@ -6,18 +6,20 @@ import { SelectField } from "@inf.codes/ui/components/select";
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
 import { useComputers } from "../devices/display";
+import { groupScopes } from "../groups";
 import { ProviderIcon } from "../providers/icons";
 import { type Provider, readProviders, ready } from "../providers/model";
-import { useWorkbench } from "../workbench/context";
-import { type Report, reportsFor } from "./reports";
+import { useChatNavigation } from "../workbench/context";
+import { type Report, reconcileReports, reportsFor } from "./reports";
 import { Limits } from "./usage";
 
 function useServer(state: AppState, target?: string) {
-  const { selected, destination } = useWorkbench();
+  const { selected, destination } = useChatNavigation();
   const nodes = Object.keys(state.nodes).sort();
   const preferred =
     target ?? selected?.nodeId ?? destination?.nodeId ?? state.local;
@@ -26,6 +28,7 @@ function useServer(state: AppState, target?: string) {
       ? preferred
       : (nodes.find((n) => state.nodes[n].online) ?? nodes[0]);
   const online = state.nodes[node]?.online;
+  const groupOf = useMemo(() => groupScopes(state), [state]);
   const providers = online
     ? readProviders(state, node).filter((p) => ready(p) && p.bridge)
     : [];
@@ -33,17 +36,31 @@ function useServer(state: AppState, target?: string) {
   // stable when a chat update replaces the network snapshot.
   const ids = providers.map((p) => p.id).join(",");
   const revision = state.catalog.get("provider-limits")?.revision;
-  return { nodes, node, online, providers, ids, revision };
+  return {
+    nodes,
+    node,
+    online,
+    providers,
+    ids,
+    revision,
+    group: groupOf(node),
+    groupOf,
+  };
 }
 
 // The narrow layout mounts the chat list only when the drawer opens.
 function Preload({ state, dispatch }: PluginContext) {
-  const { node, ids, revision } = useServer(state);
+  const { node, ids, revision, group, groupOf } = useServer(state);
+  useLayoutEffect(() => {
+    reconcileReports(dispatch, (id) =>
+      state.nodes[id]?.online ? groupOf(id) : undefined,
+    );
+  }, [dispatch, state, groupOf]);
   const enabled = state.catalog.get("chat-list")?.status === "enabled";
   useEffect(() => {
     if (!enabled || !node) return;
-    void reportsFor(dispatch, node, ids, revision).load();
-  }, [enabled, dispatch, node, ids, revision]);
+    void reportsFor(dispatch, node, ids, revision, group).load();
+  }, [enabled, dispatch, node, ids, revision, group]);
   return null;
 }
 
@@ -159,14 +176,14 @@ function Panel({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("provider-limits");
   const [target, setTarget] = useState<string>();
   const server = useServer(state, target);
-  const { node, ids, revision } = server;
+  const { node, ids, revision, group } = server;
   const [batch, setBatch] = useState<ReturnType<typeof reportsFor>>();
   useLayoutEffect(() => {
     if (!node) return;
-    const current = reportsFor(dispatch, node, ids, revision);
+    const current = reportsFor(dispatch, node, ids, revision, group);
     setBatch(current);
     void current.load();
-  }, [dispatch, node, ids, revision]);
+  }, [dispatch, node, ids, revision, group]);
   if (!node) return <p className="ui-empty">{t("noNode")}</p>;
   return (
     batch && <ServerLimits batch={batch} server={server} onSelect={setTarget} />

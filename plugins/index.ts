@@ -1,6 +1,7 @@
 import { type ResourceLanguage, registerTranslations } from "@inf.codes/i18n";
 import marketplace from "@inf.codes/marketplace/marketplace.json";
 import type { Installation, Plugin } from "@inf.codes/plugin-sdk";
+import { BuiltinBinding } from "./binding";
 
 export { CodeSchemeProvider } from "./settings/code-scheme";
 
@@ -45,5 +46,8 @@ export function registerBuiltins(
     const en = resources[`${base}/locales/en.json`];
     if (ru && en) registerTranslations(plugin.id, { ru, en });
   }
-  return Object.values(components);
+  return Object.values(components).map((plugin) => ({
+    ...plugin,
+    Binding: BuiltinBinding,
+  }));
 }

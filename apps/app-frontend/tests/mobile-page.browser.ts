@@ -199,6 +199,7 @@ test.each(["messages", "details"])(
         const check = { id: "b", text: "bun test", position: b };
         let startedAt = now;
         let output = "Подготовка";
+        let streamed = "";
         let revision = 0;
         function publish() {
           const chats = [
@@ -212,7 +213,7 @@ test.each(["messages", "details"])(
           const live = {
             ...turn,
             status: "running",
-            text: phase ? liveText : first,
+            text: phase ? liveText : first + streamed,
             activities: phase
               ? [activities[0], { ...check, kind: "command" }, activities[2]]
               : activities.slice(0, 1),
@@ -232,7 +233,11 @@ test.each(["messages", "details"])(
                   online: true,
                   snapshot: {
                     revision: ++revision,
-                    plugins: { chats, providers: { items: [], turns } },
+                    plugins: {
+                      chats,
+                      browser: {},
+                      providers: { items: [], turns },
+                    },
                   },
                 },
               },
@@ -247,6 +252,10 @@ test.each(["messages", "details"])(
         });
         window.addEventListener("output", () => {
           output = "Подготовка\nПроверено 12 файлов\n";
+          publish();
+        });
+        window.addEventListener("fragment", () => {
+          streamed += " шаг";
           publish();
         });
         window.ReactNativeWebView = {
@@ -334,6 +343,71 @@ test.each(["messages", "details"])(
       };
       await open();
       await page.locator('header [data-mascot="coding"]').waitFor();
+      const input = main.locator("[data-chat-composer] textarea");
+      await input.fill("Keep my draft");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const compact = slow === "messages";
+      if (compact) await page.setViewportSize({ width: 390, height: 760 });
+      else await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => {
+        document.addEventListener("transitionrun", (event) => {
+          if (
+            event.target instanceof HTMLElement &&
+            event.target.dataset.slot === "dialog-content" &&
+            event.propertyName === "opacity"
+          )
+            event.target.dataset.entered = "true";
+        });
+      });
+      await page
+        .locator("header")
+        .getByRole("button", {
+          name: "Переименовать чат",
+        })
+        .click();
+      const dialog = page.locator('[data-slot="dialog-content"]');
+      await dialog.locator("input:focus").waitFor();
+      if (compact) {
+        expect(await dialog.getAttribute("data-entered")).toBeNull();
+        expect(
+          await dialog.evaluate((node) => getComputedStyle(node).opacity),
+        ).toBe("1");
+      } else {
+        await page
+          .locator('[data-slot="dialog-content"][data-entered]')
+          .waitFor();
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      expect(await input.inputValue()).toBe("Keep my draft");
+      await button("Открыть браузер").click();
+      const browserPanel = page.locator("[data-right-panel] [data-browser]");
+      const entrance = () =>
+        browserPanel.evaluate((node) => getComputedStyle(node).animationName);
+      expect(await entrance()).toBe(compact ? "none" : "workspace-panel-in");
+      if (!compact) {
+        const expand = button("Развернуть браузер");
+        await expand.focus();
+        await page.keyboard.press("Enter");
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        expect(await entrance()).toBe("none");
+      }
+      await main.waitFor({ state: "hidden" });
+      for (let i = 0; i < 3; i++) {
+        await advance("fragment");
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      expect(await main.textContent()).not.toContain("шаг");
+      await button(
+        compact ? "Скрыть браузер" : "Вернуть браузер в панель",
+      ).click();
+      await main.getByText("шаг шаг шаг", { exact: true }).waitFor();
+      await advance("fragment");
+      await main.getByText("шаг шаг шаг шаг", { exact: true }).waitFor();
+      expect(await input.inputValue()).toBe("Keep my draft");
+      if (compact) await page.setViewportSize({ width: 1100, height: 760 });
+      else await button("Скрыть браузер").click();
       const first = main.getByRole("button", { name: /pwd/ });
       await first.click();
       await advance();
@@ -1055,6 +1129,11 @@ test("nested subagents fold in place and show only the selected journal without 
               status: "completed",
               result: "Looks good",
             },
+            ...[3, 4, 5].map((id) => ({
+              id: `agent-${id}`,
+              name: `Worker ${id}`,
+              status: "running",
+            })),
           ],
         };
       }
@@ -1221,7 +1300,40 @@ test("nested subagents fold in place and show only the selected journal without 
     expect(await journal.getAttribute("open")).toBeNull();
     await page.getByRole("button", { name: /Back to chat/ }).click();
     expect(await agents.getAttribute("aria-expanded")).toBe("true");
+    // The soft keyboard leaves room for only part of each scrollable region.
+    await page.setViewportSize({ width: 320, height: 470 });
+    const text = "One\nTwo\nThree\nFour\nFive";
+    await input.fill(text);
+    const visibleHistory = await main.evaluate((element) => {
+      const top = element
+        .querySelector(".chat-history")
+        ?.getBoundingClientRect().top;
+      const composer = element
+        .querySelector("[data-chat-composer]")
+        ?.getBoundingClientRect();
+      if (
+        top === undefined ||
+        !composer ||
+        composer.bottom > element.getBoundingClientRect().bottom + 1
+      )
+        return 0;
+      return composer.top - top;
+    });
+    expect(visibleHistory).toBeGreaterThan(64);
+    expect(
+      await strip
+        .locator(":scope > ul")
+        .evaluate((el) => el.scrollHeight > el.clientHeight),
+    ).toBe(true);
+    for (let i = 0; i < 5; i++) await input.press("ArrowUp");
+    expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+    for (let i = 0; i < 5; i++) await input.press("ArrowDown");
+    expect(await input.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await agents.press("Enter");
+    expect(await agents.getAttribute("aria-expanded")).toBe("false");
+    expect(await input.inputValue()).toBe(text);
+    await input.fill("Keep me");
+    await page.setViewportSize({ width: 320, height: 660 });
 
     await page.getByRole("button", { name: "Show sidebar" }).click();
     const drawer = page.getByRole("dialog");
@@ -1270,6 +1382,11 @@ test.each([390, 1180])(
         const now = Date.now();
         let revision = 0;
         let saved = false;
+        let offline = false;
+        let peerOffline = false;
+        let holdOwner = false;
+        let replaced = false;
+        let fail = false;
         let hold = false;
         let release: (() => void) | undefined;
         let text = "Streaming";
@@ -1279,7 +1396,7 @@ test.each([390, 1180])(
         function publish() {
           revision++;
           const node = (owner: string) => ({
-            online: true,
+            online: owner === "atlas" ? !offline : !peerOffline,
             snapshot: {
               revision,
               plugins: {
@@ -1344,6 +1461,14 @@ test.each([390, 1180])(
         window.addEventListener("hold", () => {
           hold = true;
         });
+        window.addEventListener("hold-owner", () => {
+          holdOwner = true;
+          document.body.dataset.ownerReads = "0";
+        });
+        window.addEventListener("toggle-peer", () => {
+          peerOffline = !peerOffline;
+          publish();
+        });
         window.addEventListener("switch-group", () => {
           group = group === "a" ? "b" : "a";
           publish();
@@ -1352,7 +1477,25 @@ test.each([390, 1180])(
           saved = true;
           publish();
         });
-        window.addEventListener("release", () => release?.());
+        window.addEventListener("release", () => {
+          hold = false;
+          holdOwner = false;
+          release?.();
+          release = undefined;
+        });
+        window.addEventListener("offline", () => {
+          offline = true;
+          publish();
+        });
+        window.addEventListener("replace", () => {
+          offline = false;
+          if (replaced) text = "Fresh owner response";
+          replaced = true;
+          publish();
+        });
+        window.addEventListener("fail", () => {
+          fail = true;
+        });
         window.ReactNativeWebView = {
           postMessage(raw) {
             const message: PageMessage = JSON.parse(raw);
@@ -1386,6 +1529,16 @@ test.each([390, 1180])(
               });
             if (action.action !== "messages") return send(null);
             const { before } = action.payload as { before?: number };
+            if (replaced && target === "atlas") {
+              const { dataset } = document.body;
+              dataset.reads = [dataset.reads, before ?? "tail"]
+                .filter(Boolean)
+                .join(",");
+              if (fail) {
+                fail = false;
+                return send(null);
+              }
+            }
             const last = before ? before - 1 : length(target);
             const first = Math.max(1, last - 19);
             const messages = Array.from(
@@ -1400,11 +1553,17 @@ test.each([390, 1180])(
                   text:
                     id === 120
                       ? text
-                      : `${target}-${id}${" line".repeat(id % 9)}${id === 1 ? " $x_i$" : ""}`,
+                      : `${target}-${id}${replaced ? " new" : ""}${" line".repeat(id % 9)}${id === 1 ? " $x_i$" : ""}`,
                 };
               },
             );
             const respond = () => send({ messages, hasMore: first > 1 });
+            if (holdOwner && target === "atlas") {
+              const { dataset } = document.body;
+              dataset.ownerReads = String(Number(dataset.ownerReads) + 1);
+              release = respond;
+              return;
+            }
             if ((before && hold) || (group === "b" && target === "atlas"))
               release = respond;
             else respond();
@@ -1785,6 +1944,122 @@ test.each([390, 1180])(
       await settle();
       expect(await view.evaluate((box) => box.scrollTop)).toBe(0);
       await page.getByRole("button", { name: "Jump to latest" }).click();
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+
+      // The owner can replace a page while offline without changing the
+      // count or timestamp. Don't expose bookmarked text or actions until
+      // both the tail and the distant reading position have been checked.
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight / 4;
+      });
+      const old = await anchor();
+      const id = Number(old.text?.match(/atlas-(\d+)/)?.[1]);
+      expect(id).toBeGreaterThan(10);
+      expect(id).toBeLessThan(69);
+      // Changing only the other computer must not interrupt this reader.
+      const selected = await view
+        .getByText(new RegExp(`^atlas-${id}\\b`))
+        .evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const selection = getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          return selection?.toString();
+        });
+      expect(selected).toContain(`atlas-${id}`);
+      await signal("hold-owner");
+      for (let i = 0; i < 2; i++) {
+        await signal("toggle-peer");
+        await settle();
+        expect(
+          await view.evaluate(
+            (box, text) => ({
+              reads: document.body.dataset.ownerReads,
+              selected: getSelection()?.toString(),
+              visible: !!text && box.textContent?.includes(text),
+            }),
+            selected,
+          ),
+        ).toEqual({ reads: "0", selected, visible: true });
+        expect(await anchor()).toEqual(old);
+      }
+      await signal("release");
+      await page.evaluate(() => getSelection()?.removeAllRanges());
+      await open();
+      await choose(1);
+      await view
+        .getByText(/^luna-/)
+        .first()
+        .waitFor();
+      await signal("offline");
+      await settle();
+      await signal("replace");
+      await settle();
+      await signal("hold");
+      await open();
+      await choose(0);
+      await page.waitForFunction(
+        () => document.body.dataset.reads?.split(",").length === 2,
+      );
+      await settle();
+      expect(await view.getByText(/^atlas-/).count()).toBe(0);
+      expect(
+        await view.getByRole("button", { name: "Copy response" }).count(),
+      ).toBe(0);
+      expect(await page.evaluate(() => document.body.dataset.reads)).toBe(
+        `tail,${id + 11}`,
+      );
+      await signal("release");
+      await view.locator("li[aria-setsize='40']").first().waitFor();
+      const fresh = await anchor();
+      expect(fresh.text).toContain(`atlas-${id} new`);
+      expect(fresh.offset).toBe(old.offset);
+
+      // An interrupted gap read must retry the same cursor. The first
+      // successful read starts at the next row, not at the tail.
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight * 0.43;
+      });
+      const more = view.getByRole("button", {
+        name: `Load more (${90 - id} remaining)`,
+      });
+      await more.scrollIntoViewIfNeeded();
+      const start = await anchor();
+      await signal("fail");
+      await more.press("Enter");
+      await view.getByRole("alert").waitFor();
+      await view.getByRole("button", { name: "Try again" }).press("Enter");
+      await view.locator("li[aria-setsize='60']").first().waitFor();
+      expect(await anchor()).toEqual(start);
+      expect(
+        await view.getByText(new RegExp(`^atlas-${id + 11} new`)).count(),
+      ).toBe(1);
+      expect(await view.evaluate((box) => document.activeElement === box)).toBe(
+        true,
+      );
+      await view.press("End");
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      // Both notifications can reach the same React commit.
+      await signal("hold-owner");
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("replace"));
+      });
+      await settle();
+      expect(await page.evaluate(() => document.body.dataset.ownerReads)).toBe(
+        "1",
+      );
+      expect(await view.getByText(/^atlas-/).count()).toBe(0);
+      expect(await view.getByText(/^Streaming/).count()).toBe(0);
+      expect(
+        await view.getByRole("button", { name: "Copy response" }).count(),
+      ).toBe(0);
+      await signal("release");
+      await view.getByText("Fresh owner response", { exact: true }).waitFor();
+      await view.getByText(/^atlas-118\b/).waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
       expect(errors).toEqual([]);

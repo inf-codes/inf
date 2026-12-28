@@ -5,7 +5,7 @@ import { Quote } from "@inf.codes/ui/components/icons";
 import { memo, type Ref, useEffect, useRef, useState } from "react";
 import { chatIdentity } from "../chat-renderer/disclosure";
 import { inlineFile, messageText } from "../chats/attachments";
-import { useChatComposer, useChatSurface } from "../chats/model";
+import { useChatComposer, useDraftSurface } from "../chats/model";
 import { selectedMath } from "./selection";
 
 const SelectedText = memo(function SelectedText() {
@@ -67,7 +67,7 @@ function QuoteButton({
 }) {
   const { t } = useTranslation("latex");
   const { locked } = useChatComposer();
-  const { draft, update, recording, annotationsBlocked } = useChatSurface();
+  const { draft, update, recording, annotationsBlocked } = useDraftSurface();
   if (locked || recording || annotationsBlocked) return null;
   const separator = draft.text && !draft.text.endsWith("\n") ? "\n" : "";
   const value = `${draft.text + separator}> ${text.trim()}\n\n`;

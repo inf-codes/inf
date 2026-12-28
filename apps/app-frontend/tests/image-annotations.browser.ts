@@ -55,47 +55,56 @@ async function open(page: Page, projectMode = false) {
     };
     const uploads: (typeof file & { data: string })[] = [];
     const now = Date.now();
+    function publish(group: string) {
+      window.__infReceive?.({
+        type: "view",
+        view: {
+          local: null,
+          nodes: {
+            host: {
+              online: true,
+              snapshot: {
+                revision: 1,
+                plugins: {
+                  ...(group && {
+                    settings: { scope: group.repeat(64), themes: {} },
+                  }),
+                  ...(projectMode && {
+                    projects: [project],
+                    providers: { items: [agent], turns: {} },
+                  }),
+                  "push-notifications": {
+                    settings: {
+                      desktopEnabled: false,
+                      webEnabled: false,
+                      mobileEnabled: false,
+                      activeDeviceFirst: false,
+                      defaultLevel: "all",
+                      childLevel: "inherit",
+                    },
+                  },
+                  chats: ["a", "b"].map((id) => ({
+                    id,
+                    title: id,
+                    updatedAt: now,
+                    messageCount: 1,
+                  })),
+                },
+              },
+            },
+          },
+        },
+      });
+    }
+    window.addEventListener("change-group", (event) =>
+      publish((event as CustomEvent<string>).detail),
+    );
     window.ReactNativeWebView = {
       postMessage(raw) {
         const message: PageMessage = JSON.parse(raw);
         if (message.type === "ready") {
           document.body.dataset.original = data;
-          window.__infReceive?.({
-            type: "view",
-            view: {
-              local: null,
-              nodes: {
-                host: {
-                  online: true,
-                  snapshot: {
-                    revision: 1,
-                    plugins: {
-                      ...(projectMode && {
-                        projects: [project],
-                        providers: { items: [agent], turns: {} },
-                      }),
-                      "push-notifications": {
-                        settings: {
-                          desktopEnabled: false,
-                          webEnabled: false,
-                          mobileEnabled: false,
-                          activeDeviceFirst: false,
-                          defaultLevel: "all",
-                          childLevel: "inherit",
-                        },
-                      },
-                      chats: ["a", "b"].map((id) => ({
-                        id,
-                        title: id,
-                        updatedAt: now,
-                        messageCount: 1,
-                      })),
-                    },
-                  },
-                },
-              },
-            },
-          });
+          publish(projectMode ? "" : "a");
           return;
         }
         if (message.type !== "dispatch") return;
@@ -469,12 +478,21 @@ test("phone taps on history target only the current draft, including a navigatio
 
     await mark("Stale");
     await page.evaluate(() => {
+      let completed = 0;
       const encode = HTMLCanvasElement.prototype.toBlob;
       HTMLCanvasElement.prototype.toBlob = function (callback) {
         document.body.dataset.encoding = "true";
-        window.addEventListener("continue", () => encode.call(this, callback), {
-          once: true,
-        });
+        window.addEventListener(
+          "continue",
+          () =>
+            encode.call(this, (blob) => {
+              callback(blob);
+              document.body.dataset.encoded = String(++completed);
+            }),
+          {
+            once: true,
+          },
+        );
       };
     });
     await button("Готово").tap();
@@ -484,7 +502,34 @@ test("phone taps on history target only the current draft, including a navigatio
     await page.evaluate(() => window.dispatchEvent(new Event("continue")));
     expect(await composer.locator("textarea").inputValue()).toBe("");
     await navigate("a");
+    await page.locator('body[data-encoded="1"]').waitFor({ state: "attached" });
     expect(await editor.innerText()).not.toContain("Stale");
+    expect(await composer.locator("[data-prompt-token]").count()).toBe(1);
+
+    // Re-enter the original group before the previous encoder finishes.
+    const changeGroup = (group: string) =>
+      page.evaluate(
+        (detail) =>
+          window.dispatchEvent(new CustomEvent("change-group", { detail })),
+        group,
+      );
+    await mark("Wrong group");
+    await page.evaluate(() => {
+      document.body.dataset.encoding = "idle";
+    });
+    await button("Готово").tap();
+    await page
+      .locator('body[data-encoding="true"]')
+      .waitFor({ state: "attached" });
+    await changeGroup("b");
+    await dialog.waitFor({ state: "hidden" });
+    expect(await composer.locator("textarea").inputValue()).toBe("");
+    await changeGroup("a");
+    await editor.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("continue")));
+    await page.locator('body[data-encoded="2"]').waitFor({ state: "attached" });
+    expect(await editor.innerText()).toContain("1. Point");
+    expect(await editor.innerText()).not.toContain("Wrong group");
     expect(await composer.locator("[data-prompt-token]").count()).toBe(1);
     expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
     expect(errors).toEqual([]);

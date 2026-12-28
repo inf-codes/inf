@@ -23,6 +23,7 @@ import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
@@ -138,13 +139,20 @@ export function Composer({
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
-      pane.style.setProperty("--composer-height", `${height}px`);
+      // A covered chat reports a zero size. Retain the last visible inset
+      // so showing the chat does not briefly move the scroll position.
+      const inset = `${height}px`;
+      if (
+        height > 0 &&
+        pane.style.getPropertyValue("--composer-height") !== inset
+      )
+        pane.style.setProperty("--composer-height", inset);
     });
     observer.observe(composer, { box: "border-box" });
-    return () => {
-      observer.disconnect();
-      pane.style.removeProperty("--composer-height");
-    };
+    // The pane outlives the keyed editor. Only a history with a composer
+    // consumes this inset. Retain it until the next field reports its size
+    // instead of laying out the whole thread once with a zero inset.
+    return () => observer.disconnect();
   }, [onTarget]);
 
   const input = useRef<HTMLInputElement>(null);
@@ -210,7 +218,9 @@ export function Composer({
   ];
   const { text, status } = draft;
   const sending = status === "sending";
-  const length = Array.from(messageText(draft)).length;
+  const message = messageText(draft);
+  const length =
+    message.length > 3600 ? Array.from(message).length : message.length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
   const picker = useSuggestions({
     dispatch,
@@ -262,8 +272,11 @@ export function Composer({
     }));
   }
 
+  const clearFileError = useEffectEvent(() => {
+    if (fileError) setFileError(false);
+  });
   useLayoutEffect(() => {
-    setFileError(false);
+    clearFileError();
     return () => {
       pending.current++;
     };
@@ -299,7 +312,7 @@ export function Composer({
       data-new-chat={onTarget ? "" : undefined}
       className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-(--chat-gutter) pb-3 pt-2 text-(length:--text-ui) sm:pb-5"
     >
-      <div className="ui-reveal @container/editor mx-auto max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2">
+      <div className="@container/editor mx-auto max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2">
         {(unknown || status === "failed" || status === "uploadFailed") && (
           <div
             role="alert"

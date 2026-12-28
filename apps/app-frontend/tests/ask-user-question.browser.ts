@@ -77,6 +77,7 @@ async function openChat(page: Page) {
     let enabled = true;
     let online = true;
     let group = "a";
+    let peers = "";
     let mode = "ask";
     const writes: Json[] = [];
     function turn(): Json {
@@ -147,7 +148,20 @@ async function openChat(page: Page) {
         type: "view",
         view: {
           local: null,
+          phoneId: "phone",
           nodes: {
+            ...Object.fromEntries(
+              Array.from(peers, (hint) => [
+                hint,
+                {
+                  online: true,
+                  snapshot: {
+                    revision,
+                    plugins: { settings: { scope: hint.repeat(64) } },
+                  },
+                },
+              ]),
+            ),
             mac: {
               online,
               snapshot: {
@@ -155,7 +169,9 @@ async function openChat(page: Page) {
                 plugins: {
                   chats,
                   providers,
-                  settings: { scope: group.repeat(64), themes: {} },
+                  settings: peers
+                    ? null
+                    : { scope: group.repeat(64), themes: {} },
                   plugins: { [plugin]: entry },
                   [plugin]: { timeoutMinutes },
                 },
@@ -172,6 +188,7 @@ async function openChat(page: Page) {
       else if (change === "disable" || change === "enable")
         enabled = change === "enable";
       else if (change === "switch-group") group = group === "a" ? "b" : "a";
+      else if (change.startsWith("peers:")) peers = change.slice(6);
       else mode = change;
       publish();
     });
@@ -414,6 +431,21 @@ test("questions stay above the composer and keep their own answers across device
     await decision.getByRole("alert").waitFor();
     expect(await writes()).toHaveLength(5);
     expect((await writes()).at(-1).action).toBe("respond");
+    // A legacy owner has no group hint. Reordering the same peers keeps
+    // pending input and decisions, but changing a conflicting hint must not.
+    await change("peers:ac");
+    await note.fill("Only in the first network");
+    await deny.click();
+    await decision.getByRole("alert").waitFor();
+    await change("peers:ca");
+    expect(await note.inputValue()).toBe("Only in the first network");
+    await decision.getByRole("alert").waitFor();
+    await change("peers:bc");
+    expect(await note.inputValue()).toBe("");
+    expect(await deny.isEnabled()).toBe(true);
+    await change("peers:ac");
+    await decision.getByRole("alert").waitFor();
+    await change("peers:");
     await change("enable");
     await page.evaluate(() => {
       location.hash = "/settings/ask-user-question/questions";
@@ -428,7 +460,7 @@ test("questions stay above the composer and keep their own answers across device
       action: "configure",
       payload: { timeoutMinutes: 240 },
     });
-    expect(await writes()).toHaveLength(6);
+    expect(await writes()).toHaveLength(7);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

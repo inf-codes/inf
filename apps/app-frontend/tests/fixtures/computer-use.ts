@@ -42,6 +42,12 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       let longChats = false;
       let online = true;
       let unknown = false;
+      let failedStatus = "";
+      let updates = 0;
+      let agents = false;
+      let proof = "user-reviewed";
+      let hold = "";
+      const held: (() => void)[] = [];
       let group = "a".repeat(64);
       let badFolder = false;
       const opens: unknown[] = [];
@@ -108,7 +114,37 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                     bridge: false,
                   },
                 ],
-                turns: {},
+                turns:
+                  id === "mac"
+                    ? {
+                        ...(agents && {
+                          sample: {
+                            id: "current",
+                            provider: "codex",
+                            model: "test",
+                            status: "running",
+                            text: "Current message",
+                            tools: [],
+                            permissions: [],
+                            usage: { input: 120, output: 1 },
+                            subagents: Array.from({ length: 5 }, (_, i) => ({
+                              id: `agent-${i}`,
+                              name: `Agent ${i}`,
+                              status: "running",
+                              task: "Check the itinerary",
+                            })),
+                          },
+                        }),
+                        other: {
+                          id: "background",
+                          provider: "codex",
+                          model: "test",
+                          status: "running",
+                          text: "x".repeat(updates),
+                          usage: { input: 120, output: updates },
+                        },
+                      }
+                    : {},
               },
               [plugin]: {
                 owner: id,
@@ -158,13 +194,32 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       }
       window.addEventListener("fixture-state", (e) => {
         const state = (e as CustomEvent<string>).detail;
-        if (state === "offline") online = false;
-        else if (state === "online") online = true;
+        if (state.startsWith("hold-")) {
+          hold = state.slice(5);
+          return;
+        }
+        if (state === "unavailable" || state === "timeout") {
+          failedStatus = state;
+          return;
+        }
+        if (state === "release") {
+          held.shift()?.();
+          return;
+        }
+        if (state === "background") updates++;
+        else if (state === "agents") agents = true;
+        else if (state === "offline") {
+          online = false;
+          proof += "-new";
+        } else if (state === "online") online = true;
         else if (state === "old") old = true;
         else if (state === "longChats") longChats = true;
         else if (state === "disable") enabled = false;
-        else if (state === "unknown") unknown = true;
-        else if (state === "otherGroup") group = "b".repeat(64);
+        else if (state === "unknown") {
+          unknown = true;
+          return;
+        } else if (state === "otherGroup") group = "b".repeat(64);
+        else if (state === "firstGroup") group = "a".repeat(64);
         else if (state === "badFolder") badFolder = true;
         else if (
           ["approval", "typing", "incomplete"].includes(state) &&
@@ -215,17 +270,24 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         document.body.dataset.computerCalls = JSON.stringify(calls);
         if (unknown) {
           unknown = false;
-          if (
-            action.action === "install" &&
-            current &&
-            typeof current === "object"
-          ) {
-            current = { ...current, phase: "downloading" };
+          if (current && typeof current === "object") {
+            if (action.action === "install")
+              current = { ...current, phase: "downloading" };
+            else if (action.action === "pause" && session)
+              current = {
+                ...current,
+                session: { ...session, status: "paused" },
+              };
           }
           throw Error("outcome_unknown");
         }
         switch (action.action) {
           case "status":
+            if (failedStatus) {
+              const error = failedStatus;
+              failedStatus = "";
+              throw Error(error);
+            }
             return current;
           case "route":
             return { catalog: old && payload.chatId === "sample" ? [] : null };
@@ -270,7 +332,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
               id: "access",
               target: "Calculator · Standard (#42)",
               ticket: session?.ticket ?? null,
-              proof: session?.ticket ? "user-reviewed" : null,
+              proof: session?.ticket ? proof : null,
               tool: request === "approval" ? "click" : "type",
               label: request === "approval" ? "7" : "Note",
               parameter: request === "typing" ? "abcdef ".repeat(70) : "",
@@ -285,7 +347,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
             if (session) session.status = "connected";
             break;
           case "decide":
-            if (payload.allow && payload.proof !== "user-reviewed")
+            if (payload.allow && payload.proof !== proof)
               throw Error("Missing review");
             if (session) session.ticket = null;
             break;
@@ -296,15 +358,29 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         publish();
         return true;
       }
+      async function dispatch(target: string, action: Action) {
+        try {
+          return run(target, action);
+        } finally {
+          if (action.plugin === plugin && action.action === hold) {
+            hold = "";
+            await new Promise<void>((resolve) => {
+              held.push(resolve);
+              document.body.dataset.held = String(held.length);
+            });
+            document.body.dataset.held = String(held.length);
+          }
+        }
+      }
       if (mobile) {
         send = (view) => window.__infReceive?.({ type: "view", view });
         window.ReactNativeWebView = {
-          postMessage(raw) {
+          async postMessage(raw) {
             const m: PageMessage = JSON.parse(raw);
             if (m.type === "ready") publish();
             if (m.type !== "dispatch") return;
             try {
-              const Ok = run(m.target, m.action);
+              const Ok = await dispatch(m.target, m.action);
               window.__infReceive?.({
                 type: "response",
                 id: m.id,
@@ -336,7 +412,8 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                 send = (view) => args.onUpdate.onmessage(view);
                 publish();
               }
-              if (command === "dispatch") return run(args.target, args.action);
+              if (command === "dispatch")
+                return dispatch(args.target, args.action);
               if (command === "open_computer_use_extension") {
                 opens.push(args);
                 document.body.dataset.folderCalls = JSON.stringify(opens);

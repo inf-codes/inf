@@ -19,6 +19,7 @@ import {
   Tablet,
 } from "@inf.codes/ui/components/icons";
 import { useMemo } from "react";
+import { deviceSnapshot } from "../binding";
 
 export const icons = {
   monitor: Monitor,
@@ -114,6 +115,6 @@ export function computers(nodes: NetworkView["nodes"]) {
 }
 
 export function useComputers() {
-  const nodes = useNetworkView()?.nodes;
+  const nodes = useNetworkView(deviceSnapshot)?.nodes;
   return useMemo(() => computers(nodes ?? {}), [nodes]);
 }

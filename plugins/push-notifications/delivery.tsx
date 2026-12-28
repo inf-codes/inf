@@ -6,8 +6,16 @@ import {
   navigateTo,
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useWorkbench } from "../workbench/context";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from "react";
+import { groupScopes, publishedScope } from "../groups";
+import { useChatNavigation, useChatVisible } from "../workbench/context";
 import {
   canOpen,
   Inbox,
@@ -37,7 +45,8 @@ function Source({
   open,
 }: SourceProps) {
   const { t } = useTranslation(pluginId);
-  const { selected, chatVisible } = useWorkbench();
+  const { selected } = useChatNavigation();
+  const chatVisible = useChatVisible();
   const local = channel();
   const enabled = config[`${local}Enabled`];
   const inbox = useRef(new Inbox());
@@ -61,9 +70,15 @@ function Source({
     )
       return;
     touched.current = at;
+    const owner = inbox.current;
     try {
       const current = await device(dispatch, nodeId, "status");
-      if (current.enabled && current.permission === "granted" && active()) {
+      if (
+        owner === inbox.current &&
+        current.enabled &&
+        current.permission === "granted" &&
+        active()
+      ) {
         await dispatch(nodeId, {
           plugin: pluginId,
           action: "touch",
@@ -161,8 +176,21 @@ function Source({
 }
 
 export function Delivery({ state, dispatch }: PluginContext) {
-  const { select, showPanel } = useWorkbench();
-  const [destination, open] = useState<Destination>();
+  const { select, showPanel } = useChatNavigation();
+  const groupOf = useMemo(() => groupScopes(state), [state]);
+  const pending = useRef<(Destination & { group?: string }) | undefined>(
+    undefined,
+  );
+  const consume = useRef<{
+    group(node: string): string | undefined;
+    reveal(): void;
+  } | null>(null);
+  // A destination is never drawn. Coalesce taps in the same delivery task
+  // and resolve them against the last committed view without another render.
+  const open = useCallback((next: Destination) => {
+    pending.current = { ...next, group: consume.current?.group(next.nodeId) };
+    queueMicrotask(() => consume.current?.reveal());
+  }, []);
   const sources = state.plugins.get(pluginId);
   const local = channel();
   const windowState = state.local
@@ -174,38 +202,62 @@ export function Delivery({ state, dispatch }: PluginContext) {
   useEffect(() => {
     if (local === "mobile") return listenMobile(open);
     if (local === "desktop" && listening) return listenDesktop();
-  }, [local, listening]);
+  }, [local, listening, open]);
 
-  useEffect(() => {
-    if (!destination) return;
-    const { nodeId, chatId } = destination;
-    const node = state.nodes[nodeId];
-    if (!node?.online || !node.snapshot) return;
-    open(undefined);
-    if (
-      (chatId !== null && !canOpen(node.snapshot.plugins.chats, chatId)) ||
-      !settings(node.snapshot.plugins[pluginId])
-    )
-      return;
-    if (local === "desktop" && state.local) {
-      void dispatch(state.local, { plugin: "window", action: "focus" }).catch(
-        () => undefined,
-      );
-    } else if (local === "web") {
-      window.focus();
-    }
-    if (chatId === null) return;
-    navigateTo("/");
-    showPanel?.();
-    select({ nodeId, id: chatId });
-  }, [destination, state, dispatch, select, showPanel, local]);
+  useLayoutEffect(() => {
+    // A cold-start tap may precede the first snapshot. Once its owner or a
+    // peer identifies the group, never replay the tap in another group.
+    const group = (id: string) =>
+      state.nodes[id]?.snapshot ||
+      Object.values(state.nodes).some((node) =>
+        publishedScope(node.snapshot?.plugins.settings),
+      )
+        ? groupOf(id)
+        : undefined;
+    const reveal = () => {
+      const destination = pending.current;
+      if (!destination) return;
+      const { nodeId, chatId } = destination;
+      const current = group(nodeId);
+      if (destination.group === undefined) destination.group = current;
+      else if (current !== undefined && current !== destination.group) {
+        pending.current = undefined;
+        return;
+      }
+      const node = state.nodes[nodeId];
+      if (!node?.online || !node.snapshot) return;
+      pending.current = undefined;
+      if (
+        (chatId !== null && !canOpen(node.snapshot.plugins.chats, chatId)) ||
+        !settings(node.snapshot.plugins[pluginId])
+      )
+        return;
+      if (local === "desktop" && state.local) {
+        void dispatch(state.local, { plugin: "window", action: "focus" }).catch(
+          () => undefined,
+        );
+      } else if (local === "web") {
+        window.focus();
+      }
+      if (chatId === null) return;
+      navigateTo("/");
+      showPanel?.();
+      select({ nodeId, id: chatId });
+    };
+    consume.current = { group, reveal };
+    // An offline owner's tap remains pending until its snapshot returns.
+    reveal();
+    return () => {
+      consume.current = null;
+    };
+  }, [state, dispatch, select, showPanel, local, groupOf]);
 
   return (
     sources?.map(({ nodeId, value, online }) => {
       const config = settings(value);
       return online && config ? (
         <Source
-          key={nodeId}
+          key={JSON.stringify([groupOf(nodeId), nodeId])}
           nodeId={nodeId}
           value={value}
           config={config}

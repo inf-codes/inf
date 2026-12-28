@@ -29,6 +29,7 @@ test("chat and provider labels are read once and only duplicates need IDs", () =
 
 const groupA = "a".repeat(64);
 const groupB = "b".repeat(64);
+const groupC = "c".repeat(64);
 
 function view(owner?: string, first?: string, second?: string): NetworkView {
   const node = (scope?: string) => ({
@@ -63,7 +64,16 @@ test("a group change replaces setup and review even with reused runtime and tick
   expect(key(view(undefined, groupA, groupA))).toBe(a);
   expect(key(view(undefined, groupB, groupB))).toBe(b);
   expect(key(view(groupA, groupB, groupB))).toBe(a);
-  expect(key(view(undefined, groupA, groupB))).toBe(key(view()));
+  const conflict = key(view(undefined, groupA, groupB));
+  const reordered = key(view(undefined, groupB, groupA));
+  const changed = key(view(undefined, groupA, groupC));
+  expect(conflict).toBe(reordered);
+  expect(reviewKey(conflict, access)).toBe(reviewKey(reordered, access));
+  const owners = [key(view()), a, b, conflict, changed];
+  expect(new Set(owners).size).toBe(owners.length);
+  expect(new Set(owners.map((owner) => reviewKey(owner, access))).size).toBe(
+    owners.length,
+  );
   expect(key(view())).not.toBe(a);
   expect(key({ ...view(groupA), phoneId: "other" })).not.toBe(a);
   expect(ownerKey(view(groupA), "mac", "restarted")).not.toBe(a);

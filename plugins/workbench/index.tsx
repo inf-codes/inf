@@ -28,9 +28,11 @@ import { Toaster } from "@inf.codes/ui/components/toast";
 import { TooltipProvider } from "@inf.codes/ui/components/tooltip";
 import {
   Activity,
+  useCallback,
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -38,7 +40,7 @@ import { ActivityButton } from "./activity";
 import {
   initialHistory,
   type Navigation,
-  NavigationContext,
+  NavigationProvider,
   navigate,
 } from "./context";
 import { SidebarResize } from "./sidebar-resize";
@@ -58,6 +60,44 @@ function subscribeViewport(notify: () => void) {
     mobile?.removeEventListener("change", notify);
     compact?.removeEventListener("change", notify);
   };
+}
+
+// Keep a live document mounted on collapse, without a second commit after
+// every panel change. A different panel replaces the retained one.
+function panelState(
+  current: { open?: string; retained?: string },
+  id: string | undefined,
+) {
+  return current.open === id
+    ? current
+    : { open: id, retained: id ?? current.retained };
+}
+
+function useExpandedPanel(active: boolean) {
+  const panel = useRef<HTMLDivElement>(null);
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      // The browser owns its local expansion state and the CSS already uses
+      // this attribute to cover the editor. Observe only that explicit signal.
+      const browser =
+        active && panel.current?.querySelector(":scope > [data-browser]");
+      if (!browser) return () => {};
+      const observer = new MutationObserver(notify);
+      observer.observe(browser, { attributeFilter: ["data-expanded"] });
+      return () => observer.disconnect();
+    },
+    [active],
+  );
+  const expanded = useSyncExternalStore(
+    subscribe,
+    () =>
+      active &&
+      !!panel.current?.querySelector(
+        ':scope > [data-browser][data-expanded="true"]',
+      ),
+    () => false,
+  );
+  return { panel, expanded };
 }
 
 function BuiltinPage({ id, active }: { id: string; active: boolean }) {
@@ -113,17 +153,22 @@ function Workbench({ state }: PluginContext) {
     window.addEventListener("keydown", leavePage);
     return () => window.removeEventListener("keydown", leavePage);
   }, [page, back]);
-  const [rightPanel, showPanel] = useState<string>();
-  // Keep the last panel mounted so a live document survives collapse.
-  const [lastPanel, retain] = useState<string>();
-  useEffect(() => {
-    if (rightPanel) retain(rightPanel);
-  }, [rightPanel]);
-  const narrow = useSyncExternalStore(
-    subscribeViewport,
-    () => (rightPanel && !page ? compact : mobile)?.matches ?? false,
-    () => false,
+  const [{ open: rightPanel, retained }, showPanel] = useReducer(
+    panelState,
+    {},
   );
+  const viewport = useSyncExternalStore(
+    subscribeViewport,
+    () =>
+      mobile?.matches
+        ? "small"
+        : rightPanel && !page && compact?.matches
+          ? "compact"
+          : "wide",
+    () => "wide",
+  );
+  const small = viewport === "small";
+  const narrow = viewport !== "wide";
   useEffect(() => {
     if (rightPanel && state.catalog.get(rightPanel)?.status !== "enabled")
       showPanel(undefined);
@@ -132,19 +177,20 @@ function Workbench({ state }: PluginContext) {
   const [drawer, setDrawer] = useState(false);
   const sidebar = state.catalog.get("chat-list")?.status === "enabled";
   const visible = sidebar && (narrow ? drawer : !collapsed);
-  const small = useSyncExternalStore(
-    subscribeViewport,
-    () => mobile?.matches ?? false,
-    () => false,
+  const activePanel = page ? undefined : rightPanel;
+  const { panel, expanded } = useExpandedPanel(
+    activePanel === "browser" && !small,
   );
-  const chatVisible = !page && !(narrow && visible) && !(rightPanel && small);
-  const value = useMemo<Navigation>(
+  const chatVisible =
+    !page && !(narrow && visible) && !(rightPanel && small) && !expanded;
+  const actions = useMemo<
+    Pick<
+      Navigation,
+      "newChat" | "select" | "forget" | "openSidebar" | "showPanel"
+    >
+  >(
     () => ({
-      rightPanel: page ? undefined : rightPanel,
       showPanel,
-      selected: history.items[history.cursor],
-      chatVisible,
-      destination,
       newChat(nodeId, projectId) {
         if (mobile?.matches) showPanel(undefined);
         setDestination({ nodeId, projectId });
@@ -164,12 +210,30 @@ function Workbench({ state }: PluginContext) {
         setCollapsed(false);
       },
     }),
-    [history, destination, rightPanel, page, chatVisible],
+    [],
   );
-  function toggle() {
+  const selected = history.items[history.cursor];
+  const value = useMemo<Navigation>(
+    () => ({
+      ...actions,
+      selected,
+      destination,
+      rightPanel: activePanel,
+      chatVisible,
+    }),
+    [actions, selected, destination, activePanel, chatVisible],
+  );
+  const toggle = useCallback(() => {
     if (narrow) setDrawer((prev) => !prev);
     else setCollapsed((prev) => !prev);
-  }
+  }, [narrow]);
+  const previous = useCallback(() => go(-1), []);
+  const next = useCallback(() => go(1), []);
+  const home = useCallback(() => {
+    if (page) navigateTo("/");
+    else if (narrow && sidebar) actions.openSidebar();
+    else actions.select(null);
+  }, [page, narrow, sidebar, actions]);
   useEffect(() => {
     if (!narrow || !sidebar) setDrawer(false);
     function key(event: KeyboardEvent) {
@@ -184,22 +248,19 @@ function Workbench({ state }: PluginContext) {
         return;
       if (event.code === "KeyB" && sidebar && !page) {
         event.preventDefault();
-        if (narrow) setDrawer((prev) => !prev);
-        else setCollapsed((prev) => !prev);
+        toggle();
       }
       if (event.code === "KeyN") {
         event.preventDefault();
-        if (mobile?.matches) showPanel(undefined);
         navigateTo("/");
-        go(null);
-        setDrawer(false);
+        actions.select(null);
       }
     }
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [narrow, sidebar, page]);
+  }, [narrow, sidebar, page, toggle, actions]);
   return (
-    <NavigationContext value={value}>
+    <NavigationProvider value={value}>
       <TooltipProvider delay={350}>
         <Toaster close={t("close")} notifications={t("notifications")} />
         <div
@@ -228,14 +289,14 @@ function Workbench({ state }: PluginContext) {
                   <ActivityButton
                     compact
                     label={t("back")}
-                    onClick={() => go(-1)}
+                    onClick={previous}
                     disabled={history.cursor === 0}
                     icon={ArrowLeft}
                   />
                   <ActivityButton
                     compact
                     label={t("forward")}
-                    onClick={() => go(1)}
+                    onClick={next}
                     disabled={history.cursor === history.items.length - 1}
                     icon={ArrowRight}
                   />
@@ -267,13 +328,7 @@ function Workbench({ state }: PluginContext) {
                 icon={House}
                 active={!page}
                 label={t(page || (narrow && sidebar) ? "chats" : "new")}
-                onClick={() =>
-                  page
-                    ? navigateTo("/")
-                    : narrow && sidebar
-                      ? value.openSidebar()
-                      : value.select(null)
-                }
+                onClick={home}
               />
               <Slot name="activityBar" />
               <span className="hidden flex-1 md:block" />
@@ -339,12 +394,13 @@ function Workbench({ state }: PluginContext) {
                 </div>
                 <PluginSlot name="bottom" />
               </main>
-              {(rightPanel || lastPanel) && (
+              {retained && (
                 <div
+                  ref={panel}
                   data-right-panel=""
                   className={!page && rightPanel ? "contents" : "hidden"}
                 >
-                  <PluginSlot name="right" builtin={rightPanel ?? lastPanel} />
+                  <PluginSlot name="right" builtin={retained} />
                 </div>
               )}
               {page && !standalone && <Slot name={`page.${page}`} />}
@@ -356,7 +412,7 @@ function Workbench({ state }: PluginContext) {
           <Slot name="overlay" />
         </div>
       </TooltipProvider>
-    </NavigationContext>
+    </NavigationProvider>
   );
 }
 

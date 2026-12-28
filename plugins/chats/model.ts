@@ -62,7 +62,13 @@ export interface Delivery {
   created?: (id: string) => void;
 }
 
+export interface GroupSession {
+  readonly group: string;
+  readonly live: boolean;
+}
+
 interface ComposerScope {
+  session?: GroupSession;
   projectId?: string;
   onProject?: (id?: string) => void;
   nodeId: string;
@@ -71,7 +77,6 @@ interface ComposerScope {
   locked: boolean;
   insert: (text: string) => void;
   voiceBusy: (busy: boolean) => void;
-  steer?: (action: (text: string) => Action) => void;
   bind: (delivery: Delivery) => () => void;
 }
 
@@ -89,12 +94,34 @@ export interface ChatSurface {
   onSend: () => void;
 }
 
-export const SurfaceContext = createContext<ChatSurface | null>(null);
+// Timeline and meter consumers only display the current model and busy state.
+// Action callbacks belong to the draft, and can change on each navigation.
+type ChatInfo = Pick<ChatSurface, "chat" | "selected"> & {
+  delivery?: {
+    mode: Delivery["mode"];
+    selector?: Pick<ModelSelector, "choice">;
+  };
+};
+export const SurfaceContext = createContext<ChatInfo | ChatSurface | null>(
+  null,
+);
 export function useChatSurface() {
   const value = useContext(SurfaceContext);
   if (!value) throw Error("Missing chat surface");
   return value;
 }
+
+export const DraftContext = createContext<ChatSurface | null>(null);
+
+export function useDraftSurface() {
+  const value = useContext(DraftContext);
+  if (!value) throw Error("Missing chat draft");
+  return value;
+}
+
+export const SteerContext = createContext<
+  ((action: (text: string) => Action) => void) | undefined
+>(undefined);
 
 export const ComposerContext = createContext<ComposerScope | null>(null);
 
@@ -113,11 +140,22 @@ export function activeChat(rows: ChatRow[], selected: Selection | null) {
     : undefined;
 }
 
-export function draftKey(selected: Selection | null) {
-  return selected ? JSON.stringify([selected.nodeId, selected.id]) : "new";
+export function draftKey(selected: Selection | null, group = "") {
+  // Subagents share the parent draft. A new draft stays in the same group
+  // while the user explicitly changes its destination.
+  return JSON.stringify([group, selected?.nodeId, selected?.id]);
 }
 
 export const blankDraft: Draft = { text: "", status: "idle" };
+
+function fitsMessage(text: string) {
+  // A code point occupies one or two UTF-16 code units. Count only when
+  // the cheap length check cannot decide which side of the limit we are on.
+  return (
+    text.length <= 4096 ||
+    (text.length <= 8192 && Array.from(text).length <= 4096)
+  );
+}
 
 export function canSend(draft: Draft, online: boolean) {
   return (
@@ -126,7 +164,7 @@ export function canSend(draft: Draft, online: boolean) {
       draft.status === "failed" ||
       draft.status === "uploadFailed") &&
     (!!draft.text.trim() || !!draft.files?.length) &&
-    Array.from(messageText(draft)).length <= 4096
+    fitsMessage(messageText(draft))
   );
 }
 
@@ -140,6 +178,7 @@ export async function submitDraft(
   created: (chat: Selection) => void,
   delivery?: Delivery,
   projectId?: string,
+  session?: GroupSession,
 ): Promise<Draft> {
   if (
     selected?.subagent ||
@@ -157,6 +196,12 @@ export async function submitDraft(
     (selected && target !== selected.nodeId)
   )
     return draft;
+  // The same bridge can point to another group between any two awaits.
+  // Check each chunk as well as the final send, even after a round trip.
+  const call: Dispatch = (node, action) =>
+    session?.live === false
+      ? Promise.reject("offline")
+      : dispatch(node, action);
   const text = messageText(draft);
   let id = selected?.id;
   if (!id) {
@@ -174,7 +219,7 @@ export async function submitDraft(
       .join("");
     let result: Json;
     try {
-      result = await dispatch(target, {
+      result = await call(target, {
         plugin: "chats",
         action: "create",
         payload: { title, ...(projectId && { projectId }) },
@@ -190,6 +235,7 @@ export async function submitDraft(
     }
     id = result.id;
     created({ id, nodeId: target });
+    if (session?.live === false) return { ...draft, status: "failed" };
     delivery?.created?.(id);
   }
   const message = delivery?.action?.(id, text, submittedSkills(draft)) ?? {
@@ -200,7 +246,7 @@ export async function submitDraft(
   let action: Action;
   try {
     action = await uploadAttachments(
-      dispatch,
+      call,
       target,
       id,
       message,
@@ -211,7 +257,7 @@ export async function submitDraft(
     return { ...draft, status: "uploadFailed" };
   }
   try {
-    const sent = await dispatch(target, action);
+    const sent = await call(target, action);
     if (
       !isObject(sent) ||
       typeof sent.id !== "number" ||
@@ -290,6 +336,8 @@ export const SavedReply = createContext<Message | undefined>(undefined);
 
 export const LastReply = createContext<string | undefined>(undefined);
 
+export const messagePageSize = 20;
+
 export interface Page {
   messages: Message[];
   hasMore: boolean;
@@ -355,7 +403,7 @@ export function readPage(value: Json): Page {
   if (
     !isObject(value) ||
     !Array.isArray(value.messages) ||
-    value.messages.length > 20 ||
+    value.messages.length > messagePageSize ||
     typeof value.hasMore !== "boolean"
   )
     throw new Error("Invalid history");

@@ -314,9 +314,16 @@ function readModes(values: Json[]) {
   return permissionModes.filter((mode) => values.includes(mode));
 }
 
+// Wire branches owned by the UI store are immutable. Key parsed values by
+// those branches, never by an ID that can repeat on another host or group.
+const catalogs = new WeakMap<Json[], Provider[]>();
+const turns = new WeakMap<Record<string, Json>, Turn>();
+
 export function readProviders(state: AppState, nodeId: string) {
   const data = state.nodes[nodeId]?.snapshot?.plugins.providers;
   if (!isObject(data) || !Array.isArray(data.items)) return [];
+  const previous = catalogs.get(data.items);
+  if (previous) return previous;
   const providers: Provider[] = [];
   for (const item of data.items) {
     if (!isObject(item)) continue;
@@ -343,6 +350,7 @@ export function readProviders(state: AppState, nodeId: string) {
         }),
       });
   }
+  catalogs.set(data.items, providers);
   return providers;
 }
 
@@ -353,7 +361,13 @@ export function readTurn(
 ): Turn | undefined {
   const data = state.nodes[nodeId]?.snapshot?.plugins.providers;
   if (!id || !isObject(data) || !isObject(data.turns)) return;
-  return readTurnValue(data.turns[id]);
+  const raw = data.turns[id];
+  if (!isObject(raw)) return;
+  const previous = turns.get(raw);
+  if (previous) return previous;
+  const turn = readTurnValue(raw);
+  if (turn) turns.set(raw, turn);
+  return turn;
 }
 
 function tokenCount(value: Json | undefined): value is number {
@@ -398,18 +412,20 @@ function readRunningCommands(input: Json | undefined) {
 }
 
 export function readContext(value: Json | undefined, events?: Json[]) {
-  const meter =
-    isObject(value) && tokenCount(value.used)
-      ? value
-      : events
-          ?.slice()
-          .reverse()
-          .find(
-            (event) =>
-              isObject(event) &&
-              event.kind === "context" &&
-              tokenCount(event.used),
-          );
+  let meter = value;
+  if ((!isObject(meter) || !tokenCount(meter.used)) && events) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const event = events[i];
+      if (
+        isObject(event) &&
+        event.kind === "context" &&
+        tokenCount(event.used)
+      ) {
+        meter = event;
+        break;
+      }
+    }
+  }
   if (!isObject(meter) || !tokenCount(meter.used)) return;
   return {
     used: meter.used,

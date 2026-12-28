@@ -23,6 +23,7 @@ async function fixture(page: Page, locale = "ru") {
   await page.addInitScript(() => {
     let enabled = true;
     let installed = true;
+    let group = "a";
     const plugin = "provider-limits";
     const publish = () => {
       const revision = !installed ? 3 : enabled ? 1 : 2;
@@ -31,6 +32,7 @@ async function fixture(page: Page, locale = "ru") {
         snapshot: {
           revision,
           plugins: {
+            settings: { scope: group.repeat(64) },
             chats: [],
             terminal: { revision, count: 0 },
             providers: {
@@ -74,6 +76,10 @@ async function fixture(page: Page, locale = "ru") {
       enabled = false;
       publish();
     });
+    window.addEventListener("switch-group", () => {
+      group = group === "a" ? "b" : "a";
+      publish();
+    });
     window.addEventListener("no-installed-agents", () => {
       installed = false;
       publish();
@@ -94,6 +100,7 @@ async function fixture(page: Page, locale = "ru") {
         } = (action.payload ?? {}) as Record<string, Json>;
         if (action.action === "usage") {
           const label = [target, agent].join("/");
+          const windowLabel = group === "a" ? label : `next/${label}`;
           usage.push(label);
           document.body.dataset.usage = usage.join(",");
           const report = () =>
@@ -102,7 +109,7 @@ async function fixture(page: Page, locale = "ru") {
               usage: {
                 status: "ok",
                 accountEmail: "private@example.test",
-                windows: [{ label, usedPercent: 40 }],
+                windows: [{ label: windowLabel, usedPercent: 40 }],
               },
             });
           if (usage.length === 1)
@@ -311,7 +318,19 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     await page.mouse.move(x, 280);
     await page.mouse.down();
     await page.mouse.move(x + 100, 300, { steps: 4 });
+    await page.waitForFunction(
+      (expected) =>
+        document
+          .querySelector(".sidebar-grip")
+          ?.getAttribute("aria-valuenow") === String(expected),
+      initial + 100,
+    );
+    const saved = () =>
+      page.evaluate(() => localStorage.getItem("inf.codes.chat-list.width"));
+    expect(await saved()).toBeNull();
+    expect(await width()).toBe(initial + 100);
     await page.mouse.up();
+    expect(await saved()).toBe(String(initial + 100));
     expect(await width()).toBe(initial + 100);
     expect(await input.inputValue()).toBe("Черновик");
     const right = (selector: string) =>
@@ -367,8 +386,23 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     expect(await width()).toBe(520);
     await grip.dblclick();
     expect(await width()).toBe(initial);
+    expect(await saved()).toBeNull();
+    // A transient drag must not leave the sidebar width on the workbench
+    // after a compact layout replaces it with a drawer.
+    await page.mouse.move(x, 280);
+    await page.mouse.down();
+    await page.mouse.move(x + 36, 280);
     await page.setViewportSize({ width: 390, height: 760 });
-    await grip.waitFor({ state: "detached" });
+    await page.locator(".sidebar-grip").waitFor({ state: "detached" });
+    await page.mouse.up();
+    expect(
+      await page
+        .locator(".workbench")
+        .evaluate((el) => (el as HTMLElement).style.getPropertyValue("--list")),
+    ).toBe("");
+    await page.setViewportSize({ width: 1200, height: 780 });
+    await grip.waitFor();
+    expect(await width()).toBe(initial);
   } finally {
     await browser.close();
   }
@@ -428,6 +462,20 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await popup.getByText("mac/codex").waitFor();
     await popup.getByText("mac/claude").waitFor();
     expect(await calls()).toBe(expected);
+    // The group owns the entire sidebar, including its open popovers.
+    await signal("switch-group");
+    await popup.waitFor({ state: "detached" });
+    await button("Лимиты").tap();
+    await popup.getByText("next/mac/codex").waitFor();
+    expect(await popup.getByText("mac/claude", { exact: true }).count()).toBe(
+      0,
+    );
+    await signal("switch-group");
+    await popup.waitFor({ state: "detached" });
+    await button("Лимиты").tap();
+    await popup.getByText("mac/codex", { exact: true }).waitFor();
+    const afterSwitch = [expected, mac, mac].join(",");
+    expect(await calls()).toBe(afterSwitch);
     await page.keyboard.press("Escape");
     await popup.waitFor({ state: "detached" });
     await signal("disable-limits");
@@ -461,7 +509,7 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await page.getByText(/Агенты не найдены/).waitFor();
     expect(await button("Переменные ENV для Codex").count()).toBe(0);
     expect(await button("Проверить наличие CLI").isEnabled()).toBe(true);
-    expect(await calls()).toBe(expected);
+    expect(await calls()).toBe(afterSwitch);
   } finally {
     await browser.close();
   }

@@ -9,11 +9,10 @@ import {
   type ReactNode,
   type Ref,
   type TextareaHTMLAttributes,
-  useCallback,
-  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -217,7 +216,6 @@ export function PromptInput({
   const t = useMessages("promptInput", promptInputMessages, labels);
   const reduce = useReducedMotion() ?? false;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const measurementRef = useRef<HTMLDivElement>(null);
   const inlineRef = useRef<PromptEditorHandle>(null);
   const editor = () => inlineRef.current ?? textareaRef.current;
   useImperativeHandle(
@@ -244,6 +242,20 @@ export function PromptInput({
   );
   const [actionsOpen, setActionsOpen] = useState(false);
   const [modelsOpen, setModelsOpen] = useState(false);
+  const addLabel = t("addToPrompt");
+  const addTrigger = useMemo(
+    () => (
+      <Tooltip content={addLabel} side="top">
+        <AddButton
+          open={actionsOpen}
+          reduce={reduce}
+          disabled={disabled || loading}
+          aria-label={addLabel}
+        />
+      </Tooltip>
+    ),
+    [actionsOpen, reduce, disabled, loading, addLabel],
+  );
   const currentValue = value ?? internalValue;
   const currentModelValue = model ?? internalModel;
   const currentModel = models.find(
@@ -330,33 +342,6 @@ export function PromptInput({
       editor()?.setSelectionRange(nextCaret, nextCaret);
     });
   };
-
-  const resizeTextarea = useCallback(() => {
-    const textarea = textareaRef.current;
-    const measurement = measurementRef.current;
-    if (!textarea || !measurement || textarea.value !== currentValue) return;
-
-    const lineHeight = 24;
-    const nextHeight = Math.min(
-      Math.max(measurement.scrollHeight, minRows * lineHeight),
-      maxRows * lineHeight,
-    );
-    // The mirror measures text only. Include vertical padding in the border-box.
-    const height = `calc(${nextHeight}px + 0.75rem)`;
-    if (textarea.style.height !== height) textarea.style.height = height;
-  }, [currentValue, maxRows, minRows, hasAttachments]);
-
-  useLayoutEffect(() => {
-    resizeTextarea();
-  }, [resizeTextarea]);
-
-  useEffect(() => {
-    const textarea = textareaRef.current;
-    if (!textarea || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(resizeTextarea);
-    observer.observe(textarea);
-    return () => observer.disconnect();
-  }, [resizeTextarea]);
 
   function openCommands() {
     // Programmatic updates do not send a textarea selection event in WebKit.
@@ -482,14 +467,6 @@ export function PromptInput({
             : "opacity-100 delay-75 motion-reduce:delay-0",
         )}
       >
-        <div
-          ref={measurementRef}
-          aria-hidden="true"
-          className="pointer-events-none invisible absolute inset-x-2 top-0 sm:inset-x-3 whitespace-pre-wrap px-2 text-(length:--text-message) leading-6 [overflow-wrap:break-word]"
-        >
-          {`${currentValue}\u200b`}
-        </div>
-
         {/* The list rises a few px out of the input as it fades in, and drops
           back faster. Focus stays in the input, which drives it with the arrow
           keys. As you filter, its top edge glides (the list is anchored at its
@@ -649,36 +626,56 @@ export function PromptInput({
             }}
           />
         ) : (
-          <textarea
-            ref={textareaRef}
-            value={currentValue}
-            disabled={disabled}
-            placeholder={placeholder ?? t("placeholder")}
-            aria-label={ariaLabel ?? t("label")}
-            rows={minRows}
-            {...textareaProps}
-            aria-autocomplete={commands.length || listOpen ? "list" : undefined}
-            aria-controls={listOpen ? listId : undefined}
-            aria-activedescendant={
-              activeCommand ? optionId(activeCommand.value) : undefined
-            }
-            onChange={(event) => {
-              setDismissedAt(-1);
-              setValue(event.target.value);
-              selection(event.target.selectionStart, event.target.selectionEnd);
-            }}
-            onSelect={(event) =>
-              selection(
-                event.currentTarget.selectionStart,
-                event.currentTarget.selectionEnd,
-              )
-            }
-            onKeyDown={(event) => {
-              onKeyDown?.(event);
-              if (!event.defaultPrevented) handleKeyDown(event.nativeEvent);
-            }}
-            className="scrollbar-hide block max-h-[28dvh] w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-(length:--text-message) leading-6 text-foreground outline-none placeholder:text-muted-foreground"
-          />
+          <div className="relative min-w-0">
+            {/* Let the mirror size the input in the same layout pass. Its
+                height survives wrapping, trailing newlines and a hidden pane
+                without a synchronous scrollHeight read or a resize callback. */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none invisible overflow-hidden whitespace-pre-wrap px-2 py-1.5 text-(length:--text-message) leading-6 [overflow-wrap:break-word]"
+              style={{
+                minHeight: `min(28dvh, ${minRows * 1.5 + 0.75}rem)`,
+                maxHeight: `min(28dvh, var(--prompt-max-height, 100dvh), ${maxRows * 1.5 + 0.75}rem)`,
+              }}
+            >
+              {`${currentValue}\u200b`}
+            </div>
+            <textarea
+              ref={textareaRef}
+              value={currentValue}
+              disabled={disabled}
+              placeholder={placeholder ?? t("placeholder")}
+              aria-label={ariaLabel ?? t("label")}
+              rows={minRows}
+              {...textareaProps}
+              aria-autocomplete={
+                commands.length || listOpen ? "list" : undefined
+              }
+              aria-controls={listOpen ? listId : undefined}
+              aria-activedescendant={
+                activeCommand ? optionId(activeCommand.value) : undefined
+              }
+              onChange={(event) => {
+                setDismissedAt(-1);
+                setValue(event.target.value);
+                selection(
+                  event.target.selectionStart,
+                  event.target.selectionEnd,
+                );
+              }}
+              onSelect={(event) =>
+                selection(
+                  event.currentTarget.selectionStart,
+                  event.currentTarget.selectionEnd,
+                )
+              }
+              onKeyDown={(event) => {
+                onKeyDown?.(event);
+                if (!event.defaultPrevented) handleKeyDown(event.nativeEvent);
+              }}
+              className="scrollbar-hide absolute inset-0 block h-full w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-(length:--text-message) leading-6 text-foreground outline-none placeholder:text-muted-foreground"
+            />
+          </div>
         )}
 
         <div
@@ -689,14 +686,7 @@ export function PromptInput({
             // The library menu: arrow keys and typeahead, a highlight that
             // glides between rows, and no animation when the keyboard opens it.
             <DropdownMenu open={actionsOpen} onOpenChange={setActionsOpen}>
-              <Tooltip content={t("addToPrompt")} side="top">
-                <AddButton
-                  open={actionsOpen}
-                  reduce={reduce}
-                  disabled={disabled || loading}
-                  aria-label={t("addToPrompt")}
-                />
-              </Tooltip>
+              {addTrigger}
               <DropdownMenuContent
                 side="top"
                 align="start"

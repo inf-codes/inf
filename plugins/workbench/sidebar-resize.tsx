@@ -1,5 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 
 const preference = "inf.codes.chat-list.width";
 const minimum = 228;
@@ -23,10 +23,21 @@ function save(width?: number) {
   }
 }
 
-export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
+interface Drag {
+  start: number;
+  width: number;
+  next: number;
+  frame?: number;
+}
+
+export const SidebarResize = memo(function SidebarResize({
+  rightPanel,
+}: {
+  rightPanel: boolean;
+}) {
   const { t } = useTranslation("workbench");
   const grip = useRef<HTMLHRElement>(null);
-  const drag = useRef<{ start: number; width: number } | null>(null);
+  const drag = useRef<Drag | null>(null);
   const [preferred, setPreferred] = useState(savedWidth);
   const [limit, setLimit] = useState(maximum);
   const [folded, setFolded] = useState(false);
@@ -65,20 +76,35 @@ export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
 
   useLayoutEffect(() => {
     const workbench = grip.current?.closest<HTMLElement>(".workbench");
-    if (!workbench || folded || auto) return;
-    workbench.style.setProperty("--list", `${width}px`);
+    if (!workbench || folded) return;
+    if (!auto) workbench.style.setProperty("--list", `${width}px`);
     return () => {
+      if (drag.current?.frame !== undefined)
+        cancelAnimationFrame(drag.current.frame);
+      drag.current = null;
       workbench.style.removeProperty("--list");
     };
   }, [width, folded, auto]);
 
+  function clamp(value: number) {
+    return Math.max(minimum, Math.min(limit, Math.round(value)));
+  }
+
   function resize(value?: number) {
-    const next =
-      value === undefined
-        ? undefined
-        : Math.max(minimum, Math.min(limit, Math.round(value)));
+    const next = value === undefined ? undefined : clamp(value);
     setPreferred(next);
-    if (!drag.current) save(next);
+    save(next);
+  }
+
+  // Pointer events can arrive faster than the display. Only preview the
+  // latest width per frame, then commit a single preference on release.
+  function preview(value: number) {
+    const element = grip.current;
+    const workbench = element?.closest<HTMLElement>(".workbench");
+    if (!element || !workbench) return;
+    if (auto && value === width) workbench.style.removeProperty("--list");
+    else workbench.style.setProperty("--list", `${value}px`);
+    element.setAttribute("aria-valuenow", String(value));
   }
 
   return (
@@ -96,18 +122,28 @@ export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
         if (!event.isPrimary || event.button !== 0) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { start: event.clientX, width };
+        drag.current = { start: event.clientX, width, next: width };
       }}
       onPointerMove={(event) => {
         const start = drag.current;
         if (!start || !event.currentTarget.hasPointerCapture(event.pointerId))
           return;
-        resize(start.width + event.clientX - start.start);
+        const next = clamp(start.width + event.clientX - start.start);
+        if (next === start.next) return;
+        start.next = next;
+        start.frame ??= requestAnimationFrame(() => {
+          start.frame = undefined;
+          preview(start.next);
+        });
       }}
       onLostPointerCapture={() => {
         const start = drag.current;
+        if (!start) return;
         drag.current = null;
-        if (start && start.width !== width) save(width);
+        if (start.frame !== undefined) cancelAnimationFrame(start.frame);
+        const next = clamp(start.next);
+        preview(next);
+        if (start.width !== next) resize(next);
       }}
       onDoubleClick={() => resize()}
       onKeyDown={(event) => {
@@ -134,4 +170,4 @@ export function SidebarResize({ rightPanel }: { rightPanel: boolean }) {
       }}
     />
   );
-}
+});

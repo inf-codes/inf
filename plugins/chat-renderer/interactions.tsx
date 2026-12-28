@@ -16,6 +16,7 @@ import { ToolApproval } from "@inf.codes/ui/agents/tool-approval";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { type ReactNode, useEffect, useState } from "react";
+import { groupSnapshot } from "../binding";
 import { chatIdentity } from "./disclosure";
 import en from "./locales/interactions.en.json";
 import ru from "./locales/interactions.ru.json";
@@ -454,7 +455,7 @@ export function QuestionPanel({
   ...props
 }: Props & { extras?: QuestionExtras; drafts?: Map<string, QuestionDraft> }) {
   const { i18n } = useTranslation(namespace);
-  const state = useNetworkView();
+  const state = useNetworkView(groupSnapshot);
   const { turn, nodeId, chatId } = props;
   const question = turn.question;
   if (
@@ -480,7 +481,7 @@ export function QuestionPanel({
 }
 
 export function Permissions(props: Props) {
-  const state = useNetworkView();
+  const state = useNetworkView(groupSnapshot);
   const { turn, nodeId, chatId } = props;
   if (turn.status !== "waiting") return null;
   const chat = chatIdentity(state, nodeId, chatId);

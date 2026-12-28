@@ -16,8 +16,9 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
+import { memo } from "react";
 
-export function PermissionMenu({
+export const PermissionMenu = memo(function PermissionMenu({
   selector,
   disabled,
 }: {
@@ -110,4 +111,4 @@ export function PermissionMenu({
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});

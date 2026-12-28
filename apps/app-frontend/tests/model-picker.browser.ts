@@ -46,6 +46,19 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
         efforts: ["low", "high"],
         serviceTiers: ["default", "fast"],
       };
+      const models = [
+        model,
+        ...Array.from({ length: 240 }, (_, index) => ({
+          ...model,
+          id: `test-${index}`,
+          name: `Test ${index}`,
+          default: false,
+        })),
+      ];
+      let delayRefresh = false;
+      window.addEventListener("delay-refresh", () => {
+        delayRefresh = true;
+      });
       window.ReactNativeWebView = {
         postMessage(raw) {
           const message: PageMessage = JSON.parse(raw);
@@ -60,11 +73,18 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
               view: { local: null, nodes: { mac } },
             });
           } else if (message.type === "dispatch") {
-            window.__infReceive?.({
-              type: "response",
-              id: message.id,
-              result: { Ok: message.action.action === "models" ? [model] : [] },
-            });
+            const reply = () =>
+              window.__infReceive?.({
+                type: "response",
+                id: message.id,
+                result: {
+                  Ok: message.action.action === "models" ? models : [],
+                },
+              });
+            if (message.action.action === "models" && delayRefresh) {
+              delayRefresh = false;
+              window.addEventListener("models-ready", reply, { once: true });
+            } else reply();
           }
         },
       };
@@ -116,9 +136,65 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     await check();
     await bar("right", 104, 480);
     await check();
+    const refresh = picker.getByRole("button", {
+      name: "Обновить список моделей",
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("delay-refresh")));
+    await refresh.tap();
+    expect(await refresh.isDisabled()).toBe(true);
+    expect(await picker.getByText("Example Model").isVisible()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("models-ready")));
+    await picker
+      .locator('button[title="Обновить список моделей"]:enabled')
+      .waitFor();
+    const search = picker.getByRole("searchbox");
+    const active = () =>
+      page.evaluate(() => (document.activeElement as HTMLElement)?.title);
+    const viewport = picker.locator(
+      "[data-menu-highlights]:has([data-model-position])",
+    );
+    const mounted = viewport.locator("[data-menu-option]");
+    const visibleFocus = () =>
+      viewport.evaluate((list) => {
+        const row = document.activeElement?.getBoundingClientRect();
+        const bounds = list.getBoundingClientRect();
+        return (
+          !!row && row.top >= bounds.top - 1 && row.bottom <= bounds.bottom + 1
+        );
+      });
+    expect(await mounted.count()).toBeLessThan(60);
+    await search.press("ArrowDown");
+    expect(await active()).toBe("Example Model");
+    await viewport.evaluate((list) => {
+      list.scrollTop = list.scrollHeight;
+    });
+    await picker.getByText("Test 239", { exact: true }).waitFor();
+    expect(await active()).toBe("Example Model");
+    expect(await mounted.count()).toBeLessThan(60);
+    await page.keyboard.press("Tab");
+    expect(await active()).toBe("Test 0");
+    expect(await visibleFocus()).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    expect(await active()).toBe("Example Model");
+    await page.keyboard.press("End");
+    expect(await active()).toBe("Test 239");
+    expect(await visibleFocus()).toBe(true);
+    expect(
+      await viewport.locator("li:focus-within").getAttribute("aria-posinset"),
+    ).toBe("241");
+    expect(
+      await viewport.locator("li:focus-within").getAttribute("aria-setsize"),
+    ).toBe("241");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Example Model");
+    await page.keyboard.press("ArrowUp");
+    expect(await active()).toBe("Test 239");
+    await page.keyboard.press("Home");
+    expect(await active()).toBe("Example Model");
     await picker.getByText("Example Model").tap();
     await picker.waitFor({ state: "hidden" });
     expect(await button.getAttribute("aria-label")).toContain("Example Model");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.setViewportSize({ width: 480, height: 750 });
     await button.tap();
     const sheet = page.locator('[data-slot="sheet-content"]');
@@ -136,6 +212,26 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     expect(await sheet.evaluate((el) => el.getBoundingClientRect().width)).toBe(
       480,
     );
+    const filter = sheet.getByRole("searchbox");
+    await filter.press("ArrowUp");
+    expect(await active()).toBe("Test 239");
+    await filter.fill("codex 238");
+    await filter.press("Home");
+    expect(await filter.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await filter.evaluate((el) =>
+      (el as HTMLInputElement).setSelectionRange(3, 3),
+    );
+    await filter.press("ArrowLeft");
+    expect(
+      await filter.evaluate((el) => (el as HTMLInputElement).selectionStart),
+    ).toBe(2);
+    await filter.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    expect(await sheet.isVisible()).toBe(true);
+    await filter.press("Enter");
+    await sheet.waitFor({ state: "hidden" });
+    expect(await button.getAttribute("aria-label")).toContain("Test 238");
   } finally {
     await browser.close();
   }
@@ -169,6 +265,7 @@ async function titleSettings(page: Page, mobile: boolean) {
       let disabled = "";
       let bridge = true;
       let group = "a";
+      let large = false;
       let hold = "";
       let release: (() => void) | undefined;
       const agent = { enabled: true, available: true, permissionModes: [] };
@@ -178,7 +275,10 @@ async function titleSettings(page: Page, mobile: boolean) {
           revision,
           plugins: {
             devices: { computer: { name, icon: "laptop" } },
-            settings: { scope: group.repeat(64), themes: {} },
+            settings:
+              mobile && id === "home"
+                ? { themes: {} }
+                : { scope: group.repeat(64), themes: {} },
             chats: [],
             providers: {
               items: [
@@ -238,6 +338,7 @@ async function titleSettings(page: Page, mobile: boolean) {
         if (mode === "connect") remote = !remote;
         else if (mode === "home") home = !home;
         else if (mode === "bridge") bridge = !bridge;
+        else if (mode === "large") large = true;
         else if (mode === "a" || mode === "b") group = mode;
         else if (mode.startsWith("hold-")) {
           hold = mode.slice(5);
@@ -275,6 +376,18 @@ async function titleSettings(page: Page, mobile: boolean) {
         calls.push(`${target}/${payload.provider}`);
         sessionStorage.setItem("calls", JSON.stringify(calls));
         if (group === "b") return [{ id: "b-only", name: "Only B" }];
+        if (large)
+          return Array.from({ length: 100 }, (_, i) => ({
+            id: `model-${i}`,
+            name:
+              i === 99
+                ? "Zulu"
+                : i === 98
+                  ? "Quartz"
+                  : i === 97
+                    ? "Aqua"
+                    : `Atlas ${i}`,
+          }));
         if (payload.provider === "claude-code") {
           if (calls.length === 2) return { error: "auth_required" };
           return [{ id: "claude-test", name: "Claude Demo" }];
@@ -508,6 +621,61 @@ for (const mobile of [false, true]) {
         });
         await simulate("a");
         await model.getByText("home-small").waitFor();
+        const previous = await calls();
+        await simulate("large");
+        expect(await calls()).toEqual(previous);
+        // Discovery may finish after the user has left the trigger.
+        await simulate("hold-models");
+        await model.press("Enter");
+        await model.and(page.locator('[aria-busy="true"]')).waitFor();
+        await provider.focus();
+        await simulate("release");
+        await model.and(page.locator('[aria-busy="false"]')).waitFor();
+        expect(await model.getAttribute("aria-expanded")).toBe("false");
+        expect(
+          await provider.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
+        await act(model);
+        const rows = page.locator(
+          '[data-slot="select-item"][aria-setsize="100"]',
+        );
+        await rows.first().waitFor();
+        expect(await rows.count()).toBeLessThan(40);
+        await page
+          .locator('[data-slot="select-content"]:focus-within')
+          .waitFor();
+        await page.keyboard.press("End");
+        const last = rows.filter({ hasText: "Zulu" });
+        await last.and(page.locator(":focus")).waitFor();
+        expect(await last.innerText()).toContain("model-99");
+        expect(await last.getAttribute("aria-posinset")).toBe("100");
+        await page.keyboard.press("Escape");
+        await model.and(page.locator(":focus")).waitFor();
+        await model.getByText("home-small").waitFor();
+        if (mobile) {
+          await model.tap();
+          await page
+            .locator('[data-slot="select-content"]:focus-within')
+            .waitFor();
+          await page.keyboard.press("End");
+          await last.tap();
+        } else {
+          // Search survives snapshots, but leaving the trigger starts a new prefix.
+          await model.press("a");
+          await model.getByText("model-0", { exact: true }).waitFor();
+          await simulate("a");
+          await model.press("q");
+          await model.getByText("model-97", { exact: true }).waitFor();
+          await provider.focus();
+          await model.press("z");
+        }
+        await model.getByText("model-99").waitFor();
+        expect(await calls()).toEqual([...previous, "home/codex"]);
+        await act(model);
+        await last.waitFor();
+        await simulate("b");
+        await rows.first().waitFor({ state: "hidden" });
+        expect(await page.getByText("model-99").count()).toBe(0);
         expect(
           await page
             .getByRole("main")

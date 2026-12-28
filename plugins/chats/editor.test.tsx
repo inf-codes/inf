@@ -15,6 +15,7 @@ import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
 import { PermissionMenu } from "../chat-composer/permission-menu";
 import renderer from "../chat-renderer";
+import { groupScopes } from "../groups";
 import {
   initialHistory,
   NavigationContext,
@@ -43,6 +44,44 @@ const draft: Draft = {
   status: "idle",
 };
 const conversation = { nodeId: "mac", id: "1" };
+
+test("the owning group separates equal chat IDs and new drafts", () => {
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const node = (scope: string) => ({
+    online: true,
+    snapshot: { revision: 1, plugins: { settings: { scope } } },
+  });
+  const view = {
+    local: "mac",
+    nodes: { mac: node(a), peer: node(b), old: node("legacy") },
+  };
+  const group = groupScopes(view);
+  expect(group("mac")).toBe(a);
+  expect(group("peer")).toBe(b);
+  expect(["", a, b]).not.toContain(group("old"));
+  expect(group("missing")).toBe(group("old"));
+  const { old, peer, mac } = view.nodes;
+  expect(groupScopes({ ...view, nodes: { peer, old, mac } })("old")).toBe(
+    group("old"),
+  );
+  const phone = { local: null, phoneId: "phone" };
+  const agreed = groupScopes({
+    ...phone,
+    nodes: { old, peer, remote: node(b) },
+  });
+  expect(agreed("old")).toBe(b);
+  expect(agreed("missing")).toBe(b);
+  const legacy = { ...phone, nodes: { old } };
+  expect(groupScopes(legacy)("old")).not.toBe(
+    groupScopes({ ...legacy, phoneId: "other" })("old"),
+  );
+  expect(draftKey(conversation, a)).not.toBe(draftKey(conversation, b));
+  expect(draftKey(null, a)).not.toBe(draftKey(null, b));
+  expect(
+    draftKey({ ...conversation, subagent: { turnId: "turn", id: "child" } }, b),
+  ).toBe(draftKey(conversation, b));
+});
 
 test("children are read-only navigation entries and share only the parent's draft", async () => {
   const dispatch = mock(async () => null);

@@ -47,6 +47,11 @@ test("only complete token boundaries open a picker at a collapsed caret", () => 
   });
   expect(triggerAt(`${inlineFile}@файл`, 6)?.query).toBe("файл");
   expect(triggerAt("$team:review", 12)?.query).toBe("team:review");
+  const name = "a".repeat(256);
+  const prefix = "x".repeat(4000);
+  expect(triggerAt(`${prefix} @${name}`, 4258)?.query).toBe(name);
+  expect(triggerAt(`${prefix}@${name}`, 4257)).toBeUndefined();
+  expect(triggerAt(`${prefix} @${name}b`, 4259)).toBeUndefined();
 });
 
 test("paths and skill metadata are requested on the owner with mutually exclusive bindings", async () => {

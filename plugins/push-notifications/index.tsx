@@ -21,8 +21,9 @@ import {
 } from "@inf.codes/ui/components/dropdown-menu";
 import { Bell, BellOff, Settings2 } from "@inf.codes/ui/components/icons";
 import { toast } from "@inf.codes/ui/components/toast";
-import { useEffect, useState } from "react";
-import { useWorkbench } from "../workbench/context";
+import { useEffect, useMemo, useState } from "react";
+import { groupScopes } from "../groups";
+import { useChatNavigation } from "../workbench/context";
 import { Delivery } from "./delivery";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -52,14 +53,16 @@ function Menu({
   chatId,
   dispatch,
   online,
-  version,
+  configuration,
+  rules,
   level,
 }: {
   nodeId: string;
   chatId: string;
   dispatch: Dispatch;
   online: boolean;
-  version: string;
+  configuration: Json;
+  rules: Json;
   level: Level;
 }) {
   const { t } = useTranslation(pluginId);
@@ -69,7 +72,7 @@ function Menu({
   const [error, fail] = useState(false);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (!online || saving || !version) return;
+    if (!online || saving || !configuration || !rules) return;
     let live = true;
     void dispatch(nodeId, {
       plugin: pluginId,
@@ -88,7 +91,7 @@ function Menu({
     return () => {
       live = false;
     };
-  }, [nodeId, chatId, dispatch, online, version, saving]);
+  }, [nodeId, chatId, dispatch, online, configuration, rules, saving]);
 
   async function change(next: string) {
     if (saving || !online || next === level || !isLevel(next)) return;
@@ -185,7 +188,8 @@ function Menu({
 }
 
 function ChatNotifications({ state, dispatch }: PluginContext) {
-  const { selected } = useWorkbench();
+  const { selected } = useChatNavigation();
+  const groupOf = useMemo(() => groupScopes(state), [state]);
   if (!selected || selected.subagent) return null;
   const { nodeId, id } = selected;
   const node = state.nodes[nodeId];
@@ -201,13 +205,14 @@ function ChatNotifications({ state, dispatch }: PluginContext) {
   const level = value.levels[id];
   return (
     <Menu
-      key={JSON.stringify([nodeId, id])}
+      key={JSON.stringify([groupOf(nodeId), nodeId, id])}
       nodeId={nodeId}
       chatId={id}
       dispatch={dispatch}
       online={node.online}
       level={isLevel(level) ? level : "inherit"}
-      version={JSON.stringify([value.settings, value.levels])}
+      configuration={value.settings}
+      rules={value.levels}
     />
   );
 }

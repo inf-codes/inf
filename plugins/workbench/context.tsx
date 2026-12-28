@@ -1,4 +1,4 @@
-import { createContext, useContext } from "react";
+import { createContext, type ReactNode, use, useContext, useMemo } from "react";
 
 export interface Selection {
   nodeId: string;
@@ -20,6 +20,54 @@ export interface Navigation {
 }
 
 export const NavigationContext = createContext<Navigation | null>(null);
+
+// Opening a side panel doesn't change the selected chat. Keep selection and
+// visibility independent so a wide panel doesn't wake the editor or replies.
+type ChatNavigation = Pick<
+  Navigation,
+  "selected" | "select" | "newChat" | "destination" | "forget" | "showPanel"
+>;
+const ChatContext = createContext<ChatNavigation | null>(null);
+const VisibleContext = createContext<boolean | undefined>(undefined);
+
+export function NavigationProvider({
+  value,
+  children,
+}: {
+  value: Navigation;
+  children: ReactNode;
+}) {
+  const {
+    selected,
+    select,
+    newChat,
+    destination,
+    forget,
+    showPanel,
+    chatVisible,
+  } = value;
+  const chat = useMemo(
+    () => ({ selected, select, newChat, destination, forget, showPanel }),
+    [selected, select, newChat, destination, forget, showPanel],
+  );
+  return (
+    <NavigationContext value={value}>
+      <ChatContext value={chat}>
+        <VisibleContext value={chatVisible}>{children}</VisibleContext>
+      </ChatContext>
+    </NavigationContext>
+  );
+}
+
+export function useChatNavigation() {
+  const navigation = use(ChatContext) ?? use(NavigationContext);
+  if (!navigation) throw new Error("Missing workbench provider");
+  return navigation;
+}
+
+export function useChatVisible() {
+  return use(VisibleContext) ?? use(NavigationContext)?.chatVisible ?? true;
+}
 
 export function useWorkbench() {
   const navigation = useContext(NavigationContext);

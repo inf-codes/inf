@@ -15,10 +15,13 @@ export function searchModels(
   query: string,
   agent?: AgentInfo,
 ) {
-  const parts = query.toLowerCase().trim().split(/\s+/);
+  const search = query.trim().toLowerCase();
+  if (!search) return models;
+  const provider = agent ? `${agent.name} ${agent.id}`.toLowerCase() : "";
+  const parts = search.split(/\s+/).filter((part) => !provider.includes(part));
+  if (!parts.length) return models;
   return models.filter(({ id, name }) => {
-    const text =
-      `${agent?.name ?? ""} ${agent?.id ?? ""} ${id} ${name}`.toLowerCase();
+    const text = `${id} ${name}`.toLowerCase();
     return parts.every((part) => text.includes(part));
   });
 }
