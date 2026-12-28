@@ -452,20 +452,23 @@ for (const phone of [false, true]) {
           "article[data-from=assistant] .inf-latex-source",
         );
         const quote = page.getByRole("button", { name: "Цитировать" });
-        await editor.fill("Draft");
-        await source.focus();
-        await source.evaluate(({ firstChild }) => {
-          if (!firstChild) throw new Error("Missing selectable formula");
-          document
-            .getSelection()
-            ?.setBaseAndExtent(firstChild, 3, firstChild, 6);
-        });
-        await quote.waitFor();
-        await page.keyboard.press("Tab");
-        await page.keyboard.press("Tab");
         const focused = () =>
           quote.evaluate((el) => el === document.activeElement);
-        expect(await focused()).toBe(true);
+        async function focusQuote() {
+          await source.focus();
+          await source.evaluate(({ firstChild }) => {
+            if (!firstChild) throw new Error("Missing selectable formula");
+            document
+              .getSelection()
+              ?.setBaseAndExtent(firstChild, 3, firstChild, 6);
+          });
+          await quote.waitFor();
+          await page.keyboard.press("Tab");
+          await page.keyboard.press("Tab");
+          expect(await focused()).toBe(true);
+        }
+        await editor.fill("Draft");
+        await focusQuote();
         await page.evaluate(() =>
           window.dispatchEvent(
             new CustomEvent("stream", { detail: "Next token" }),
@@ -479,32 +482,48 @@ for (const phone of [false, true]) {
 
         // The bridge, node, chat, phone and revision are unchanged. Check
         // the first frame of the new history, before moving focus again.
-        const retired = await source.evaluate(async (previous) => {
-          const button = document.activeElement;
-          window.dispatchEvent(new Event("scope"));
-          for (let frame = 0; frame < 30 && previous.isConnected; frame++)
-            await new Promise(requestAnimationFrame);
-          return (
-            !previous.isConnected &&
-            !button?.isConnected &&
-            !document.querySelector('[data-icon="quotes"]')
-          );
-        });
-        expect(retired).toBe(true);
-        await source.filter({ hasText: "54321" }).waitFor();
-        expect(await quote.count()).toBe(0);
-        const draft = await editor.inputValue();
-        await page.keyboard.press("Enter");
-        await editor.focus();
-        expect(await quote.count()).toBe(0);
-        expect(await editor.inputValue()).toBe(draft);
-        expect(
-          await page.locator("body").getAttribute("data-action"),
-        ).toBeNull();
-        await page.evaluate(() => window.dispatchEvent(new Event("scope")));
-        await source.filter({ hasText: "12345" }).waitFor();
-        expect(await quote.count()).toBe(0);
-        expect(await editor.inputValue()).toBe("Draft");
+        async function changeGroup(formula: string, expected: string) {
+          const firstFrame = await source.evaluate(async (previous) => {
+            const button = document.activeElement;
+            window.dispatchEvent(new Event("scope"));
+            for (let frame = 0; frame < 30 && previous.isConnected; frame++)
+              await new Promise(requestAnimationFrame);
+            return {
+              retired:
+                !previous.isConnected &&
+                !button?.isConnected &&
+                !document.querySelector('[data-icon="quotes"]'),
+              draft: document.querySelector<HTMLTextAreaElement>(
+                "[data-chat-composer] textarea",
+              )?.value,
+            };
+          });
+          expect(firstFrame).toEqual({ retired: true, draft: expected });
+          await page.keyboard.press("Enter");
+          await source.filter({ hasText: formula }).waitFor();
+          await editor.focus();
+          expect(await quote.count()).toBe(0);
+          expect(await editor.inputValue()).toBe(expected);
+          expect(
+            await page.locator("body").getAttribute("data-action"),
+          ).toBeNull();
+        }
+        await changeGroup("54321", "");
+        await editor.fill("Other");
+        await focusQuote();
+        await quote.press("Enter");
+        const other = "Other\n> \\(y_{54321}=8\\)\n\n";
+        expect(await editor.inputValue()).toBe(other);
+        await focusQuote();
+        await changeGroup("12345", "Draft");
+        await focusQuote();
+        await quote.press("Enter");
+        const original = "Draft\n> \\(x_{12345}=7\\)\n\n";
+        expect(await editor.inputValue()).toBe(original);
+        await focusQuote();
+        await changeGroup("54321", other);
+        await focusQuote();
+        await changeGroup("12345", original);
         expect(errors).toEqual([]);
         await page.close();
       }
