@@ -4,9 +4,16 @@ import { Button } from "@inf.codes/ui/components/button";
 import { RotateCw } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { SelectField } from "@inf.codes/ui/components/select";
+import {
+  Select,
+  SelectContent,
+  SelectField,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { useId, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { readModels } from "../providers/model";
 import {
@@ -46,12 +53,19 @@ function Machine({
   );
   const [model, setModel] = useState(config.selection?.model ?? "");
   const [items, setItems] = useState<{ value: string; label: string }[]>();
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const requested = config.enabled || preparing;
   const [error, setError] = useState<string>();
   const query = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      query.current++;
+    },
+    [],
+  );
 
   const offered = (Object.keys(providers) as Provider[]).map((value) => ({
     value,
@@ -84,16 +98,22 @@ function Machine({
       if (isObject(result) && result.error === "auth_required") {
         setError(next === "claude-code" ? "authClaude" : "auth");
         setItems([]);
+        setOpen(false);
         return;
       }
       const models = readModels(result)
         .filter((item) => modelId(item.id))
         .map((item) => ({ value: item.id, label: item.name }));
       setItems(models);
-      if (!models.length) setError("unavailable");
+      if (!models.length) {
+        setError("unavailable");
+        setOpen(false);
+      }
+      return models;
     } catch {
       if (current === query.current) {
         setItems([]);
+        setOpen(false);
         setError("unavailable");
       }
     } finally {
@@ -102,6 +122,7 @@ function Machine({
   }
 
   function toggle(enabled: boolean) {
+    setOpen(false);
     if (!enabled && preparing) {
       query.current++;
       setPreparing(false);
@@ -120,9 +141,23 @@ function Machine({
 
   async function save(enabled: boolean) {
     if (!online || saving || (enabled && !valid)) return;
+    const selection = enabled
+      ? provider === "chat"
+        ? null
+        : { provider, model }
+      : config.selection;
+    const contextCharacters = enabled
+      ? Number(characters)
+      : config.contextCharacters;
     setSaving(true);
     setError(undefined);
     try {
+      // The owner may have restarted since this model was saved. Recheck
+      // only on explicit save, never by opening Settings or reconnecting.
+      if (enabled && provider !== "chat" && !items) {
+        const refreshed = await load(provider);
+        if (!refreshed?.some((item) => item.value === model)) return;
+      }
       const result = await dispatch(nodeId, {
         plugin,
         action: "configure",
@@ -130,20 +165,17 @@ function Machine({
           scope,
           revision: config.revision,
           enabled,
-          contextCharacters: enabled
-            ? Number(characters)
-            : config.contextCharacters,
-          selection: enabled
-            ? provider === "chat"
-              ? null
-              : { provider, model }
-            : config.selection,
+          contextCharacters,
+          selection,
         },
       });
       const saved = configuration(result);
       if (
         !saved ||
         saved.enabled !== enabled ||
+        saved.contextCharacters !== contextCharacters ||
+        saved.selection?.provider !== selection?.provider ||
+        saved.selection?.model !== selection?.model ||
         saved.revision !== config.revision + 1
       )
         setError("unknown");
@@ -195,6 +227,7 @@ function Machine({
               items={[{ value: "chat", label: t("current") }, ...offered]}
               onValueChange={(next) => {
                 query.current++;
+                setOpen(false);
                 setProvider(supported(next) ? next : "chat");
                 setModel("");
                 setItems(undefined);
@@ -208,24 +241,59 @@ function Machine({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Label htmlFor={`${id}-model`}>{t("separate")}</Label>
               <div className="flex w-full min-w-0 items-center gap-1 sm:w-56">
-                <SelectField
-                  id={`${id}-model`}
-                  value={model}
-                  className="h-10 min-w-0 flex-1 sm:h-8"
-                  placeholder={t("choose")}
-                  items={
-                    items ?? (model ? [{ value: model, label: model }] : [])
-                  }
-                  disabled={
-                    !requested ||
-                    !online ||
-                    loading ||
-                    saving ||
-                    !ready ||
-                    !items?.length
-                  }
-                  onValueChange={setModel}
-                />
+                <Select<string>
+                  items={items ?? []}
+                  value={model || null}
+                  disabled={!requested || !online || saving || !ready}
+                  open={open && !loading && !!items?.length}
+                  onOpenChange={(next) => {
+                    setOpen(next);
+                    if (next && !loading && !items?.length) void load(provider);
+                  }}
+                  onValueChange={(next) => {
+                    if (next && items?.some((item) => item.value === next))
+                      setModel(next);
+                  }}
+                >
+                  <SelectTrigger
+                    id={`${id}-model`}
+                    aria-label={t("separate")}
+                    aria-busy={loading}
+                    className="h-10 min-w-0 flex-1 sm:h-8"
+                    onBlur={() => {
+                      if (loading) setOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") setOpen(false);
+                    }}
+                  >
+                    <SelectValue>
+                      <span className="truncate">{model || t("choose")}</span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {items?.map(({ value, label }) => (
+                      <SelectItem
+                        key={value}
+                        value={value}
+                        label={label}
+                        aria-description={value !== label ? value : undefined}
+                      >
+                        <span className="min-w-0 wrap-anywhere">
+                          {label}
+                          {value !== label && (
+                            <span
+                              aria-hidden="true"
+                              className="block text-xs text-muted-foreground"
+                            >
+                              {value}
+                            </span>
+                          )}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Button
                   type="button"
                   variant="ghost"

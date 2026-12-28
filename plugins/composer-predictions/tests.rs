@@ -367,6 +367,17 @@ esac
             Self::open(Arc::new(Store::memory().unwrap()))
         }
 
+        fn host_limit(&self, limit: usize) {
+            let id = self.host.snapshot().plugins["node"]["id"].clone();
+            call(
+                &self.host,
+                "concurrency-limit",
+                "update",
+                json!({"hostId": id, "limit":limit}),
+            )
+            .unwrap();
+        }
+
         fn chat(&self, model: &str) -> String {
             let chat = call(
                 &self.host,
@@ -565,6 +576,8 @@ esac
     #[tokio::test]
     async fn clients_cancel_only_their_own_interest_and_concurrency_is_bounded() {
         let node = Node::new();
+        // Spare agent capacity ensures this hits the shared text semaphore.
+        node.host_limit(3);
         let a = node.chat("slow");
         let b = node.chat("slow");
         let c = node.chat("slow");
@@ -613,6 +626,57 @@ esac
     }
 
     #[tokio::test]
+    async fn lowering_a_live_limit_releases_only_the_excess_worker() {
+        let node = Node::new();
+        node.host_limit(2);
+        node.call("configure", node.config(true)).unwrap();
+        let mut chats = [node.chat("slow"), node.chat("slow")];
+        chats.sort();
+        let [first, second] = chats;
+        assert_eq!(node.ensure(&first)["status"], "generating");
+        assert_eq!(node.ensure(&second)["status"], "generating");
+        timeout(Duration::from_secs(2), async {
+            loop {
+                let prepared = node
+                    .store
+                    .with_connection(|db| {
+                        db.query_row(
+                            "SELECT COUNT(*) FROM composer_predictions WHERE fingerprint <> ''",
+                            [],
+                            |row| row.get::<_, i64>(0),
+                        )
+                    })
+                    .unwrap();
+                if prepared == 2 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        call(
+            &node.host,
+            "concurrency-limit",
+            "update",
+            json!({"globalLimit":1}),
+        )
+        .unwrap();
+        let stopped = node.settled(&second).await;
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(node.show(&first)["status"], "generating");
+        call(
+            &node.host,
+            "concurrency-limit",
+            "update",
+            json!({"globalLimit":0}),
+        )
+        .unwrap();
+        assert_eq!(node.settled(&first).await["status"], "cancelled");
+        assert_eq!(node.ensure(&second), stopped);
+    }
+
+    #[tokio::test]
     async fn message_edits_and_budget_changes_never_reuse_the_wrong_suggestion() {
         let node = Node::new();
         let chat = node.chat("demo");
@@ -630,6 +694,15 @@ esac
         node.call("configure", node.config(true)).unwrap();
         assert_eq!(node.ensure(&chat), ready);
 
+        node.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE chat_messages SET text=text,turn_id=turn_id WHERE chat_id=?1",
+                    [&chat],
+                )
+            })
+            .unwrap();
+        assert_eq!(node.ensure(&chat), ready);
         node.store
             .with_connection(|db| {
                 db.execute(
@@ -725,6 +798,20 @@ esac
         assert_eq!(fixed["model"], "demo");
         assert_eq!(fixed["status"], "ready");
         assert_ne!(fixed["generation"], original["generation"]);
+        let store = node.store.clone();
+        drop(node);
+        let node = Node::open(store);
+        assert_eq!(node.ensure(&chat), fixed);
+        let mut adjusted = node.config(true);
+        adjusted["selection"] = json!({"provider":"codex","model":"demo"});
+        adjusted["contextCharacters"] = json!(4_000);
+        assert_eq!(
+            node.call("configure", adjusted.clone()),
+            Err(ActionError::Unavailable)
+        );
+        node.call("models", json!({"provider":"codex"})).unwrap();
+        node.call("configure", adjusted).unwrap();
+        assert_eq!(node.show(&chat)["status"], "idle");
     }
 
     #[tokio::test]

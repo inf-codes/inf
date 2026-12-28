@@ -277,6 +277,8 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
           case "file":
             return { size: 4, version: "a".repeat(64), data: btoa("test") };
           case "transcribe":
+            document.body.dataset.transcribing = "true";
+            await waitForRelease();
             return { text: "From voice" };
           case "send":
           case "create":

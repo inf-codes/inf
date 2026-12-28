@@ -47,6 +47,21 @@ impl Source {
 }
 
 impl Predictions {
+    fn paused(&self, host: &Host, state: &State, source: &Source, ahead: usize) -> bool {
+        self.runtime.blocked(host, state, &source.chat).is_some()
+            || (ahead > 0
+                && self
+                    .runtime
+                    .limits
+                    .wait(
+                        host,
+                        state.running.len() + ahead,
+                        state.forks.len(),
+                        &source.turn,
+                    )
+                    .is_some())
+    }
+
     pub(super) fn request(self: &Arc<Self>, host: &Host, target: Target, op: Operation) -> Outcome {
         target.validate(&op)?;
         let mut interests = self.interests.lock().expect("prediction jobs");
@@ -110,19 +125,7 @@ impl Predictions {
         }
 
         // Predictions cannot jump ahead of a queued turn or start during a pause.
-        if self.runtime.blocked(host, &state, &source.chat).is_some()
-            || (!jobs.is_empty()
-                && self
-                    .runtime
-                    .limits
-                    .wait(
-                        host,
-                        state.running.len() + jobs.len(),
-                        state.forks.len(),
-                        &source.turn,
-                    )
-                    .is_some())
-        {
+        if self.paused(host, &state, &source, jobs.len()) {
             return Ok(source.response("paused", None, None));
         }
         let handle = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
@@ -283,12 +286,19 @@ impl Predictions {
             }
             loop {
                 let current = weak.upgrade().is_some_and(|host| {
+                    // Give agent turns priority. When a limit shrinks, all
+                    // workers agree on the same ordering of remaining chats.
+                    let interests = self.interests.lock().expect("prediction jobs");
+                    let Some(rank) = interests
+                        .active
+                        .values()
+                        .position(|job| job.generation == input.receipt.generation)
+                    else {
+                        return false;
+                    };
                     let state = self.runtime.state.lock().expect("provider state");
                     input.source.current(&host, &state)
-                        && self
-                            .runtime
-                            .blocked(&host, &state, &input.source.chat)
-                            .is_none()
+                        && !self.paused(&host, &state, &input.source, rank)
                 });
                 if !current || updates.changed().await.is_err() {
                     return;

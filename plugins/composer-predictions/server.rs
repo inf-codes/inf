@@ -304,11 +304,10 @@ impl Predictions {
                 if settings.revision != input.revision {
                     return Err(ActionError::Unavailable);
                 }
-                if let Some(choice) = &input.selection {
-                    let changed = settings.selection.as_ref() != Some(choice);
-                    if changed || input.enabled {
-                        worker::connection(&state, choice, changed || !settings.enabled)?;
-                    }
+                if let Some(choice) = &input.selection
+                    && (input.enabled || settings.selection.as_ref() != Some(choice))
+                {
+                    worker::connection(&state, choice, true)?;
                 }
                 settings.selection = input.selection;
                 settings.context_characters = input.context_characters;

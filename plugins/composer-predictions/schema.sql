@@ -19,6 +19,10 @@ AFTER DELETE ON chat_messages BEGIN
     DELETE FROM composer_predictions WHERE chat = OLD.chat_id;
 END;
 CREATE TRIGGER IF NOT EXISTS revise_composer_prediction
-AFTER UPDATE OF chat_id,id,role,turn_id,text ON chat_messages BEGIN
+AFTER UPDATE OF chat_id,id,role,turn_id,text ON chat_messages
+WHEN OLD.chat_id IS NOT NEW.chat_id OR OLD.id IS NOT NEW.id
+    OR OLD.role IS NOT NEW.role OR OLD.turn_id IS NOT NEW.turn_id
+    OR OLD.text IS NOT NEW.text
+BEGIN
     DELETE FROM composer_predictions WHERE chat IN (OLD.chat_id,NEW.chat_id);
 END;

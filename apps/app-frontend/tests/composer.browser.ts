@@ -376,6 +376,15 @@ test("prediction settings and dismissed replies stay with their device group acr
     await model.waitFor();
     expect(await limit.inputValue()).toBe("8000");
     expect(await model.innerText()).toContain("other");
+    const savedCalls = (await calls()).length;
+    await model.tap();
+    await option("Other group").waitFor();
+    expect(await option("Small").count()).toBe(0);
+    await page.keyboard.press("Escape");
+    await option("Other group").waitFor({ state: "hidden" });
+    expect(
+      (await calls()).slice(savedCalls).map((entry) => entry.action),
+    ).toEqual(["models"]);
     await page.getByRole("switch", { name: copy.enable }).tap();
     await page
       .getByRole("switch", { name: copy.enable, checked: false })
@@ -509,7 +518,16 @@ test("prediction yields to IME, annotation, voice, file drag, ProseMirror and sk
       Object.defineProperty(navigator, "mediaDevices", {
         value: {
           async getUserMedia() {
-            return { getTracks: () => [{ stop() {} }] };
+            await new Promise((resolve) =>
+              window.addEventListener("fixture-release", resolve, {
+                once: true,
+              }),
+            );
+            return {
+              getTracks: () => [
+                { readyState: "live", enabled: true, muted: false, stop() {} },
+              ],
+            };
           },
         },
       });
@@ -525,18 +543,29 @@ test("prediction yields to IME, annotation, voice, file drag, ProseMirror and sk
           ondataavailable?: (event: { data: Blob }) => void;
           start() {
             this.state = "recording";
+            window.addEventListener(
+              "fixture-release",
+              () => {
+                for (const chunk of ["t", "e"]) {
+                  this.ondataavailable?.({
+                    data: new Blob([chunk], { type: this.mimeType }),
+                  });
+                }
+              },
+              { once: true },
+            );
           }
           stop() {
             this.state = "inactive";
             this.ondataavailable?.({
-              data: new Blob(["test"], { type: this.mimeType }),
+              data: new Blob(["st"], { type: this.mimeType }),
             });
             queueMicrotask(() => this.onstop?.());
           }
         },
       });
     });
-    const { composer, input, hint, calls, errors } = await predictions(
+    const { composer, input, hint, calls, release, errors } = await predictions(
       page,
       !hasDesktop,
     );
@@ -583,9 +612,28 @@ test("prediction yields to IME, annotation, voice, file drag, ProseMirror and sk
     const voiceButton = (label: string) =>
       composer.getByRole("button", { name: new RegExp(label.split("{{")[0]) });
     await voiceButton(voice.start).click();
+    for (const label of [voice.requesting, voice.preparing]) {
+      await composer
+        .getByText(label, { exact: true })
+        .first()
+        .waitFor({ state: "attached" });
+      expect(await hint.count()).toBe(0);
+      await input.dispatchEvent("keydown", { key: "ArrowRight" });
+      expect(await input.inputValue()).toBe("");
+      await release();
+    }
     await voiceButton(voice.stop).waitFor();
     expect(await hint.count()).toBe(0);
     await voiceButton(voice.stop).click();
+    await composer
+      .getByText(voice.transcribing, { exact: true })
+      .first()
+      .waitFor({ state: "attached" });
+    await page
+      .locator("body[data-transcribing]")
+      .waitFor({ state: "attached" });
+    expect(await hint.count()).toBe(0);
+    await release();
     await page.waitForFunction(
       () =>
         document.querySelector<HTMLTextAreaElement>(
@@ -698,6 +746,20 @@ test("prediction settings require opt-in and an explicit available model", async
         },
       },
     ]);
+    await limit.fill("120000");
+    await save.tap();
+    await save.waitFor({ state: "hidden" });
+    expect((await calls()).slice(-2)).toMatchObject([
+      { action: "models", payload: { provider: "codex" } },
+      {
+        action: "configure",
+        payload: {
+          enabled: true,
+          contextCharacters: 120000,
+          selection: { provider: "codex", model: "small" },
+        },
+      },
+    ]);
     await toggle.tap();
     await page
       .getByRole("switch", { name: copy.enable, checked: false })
@@ -717,7 +779,7 @@ test("prediction settings require opt-in and an explicit available model", async
     await hint.waitFor();
     expect((await calls()).at(-1)).toMatchObject({
       action: "ensure",
-      payload: { revision: 4 },
+      payload: { revision: 5 },
     });
     expect(errors).toEqual([]);
   } finally {
