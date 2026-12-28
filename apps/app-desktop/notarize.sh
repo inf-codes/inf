@@ -15,6 +15,8 @@ image="$work/image"
 out="$RUNNER_TEMP/packages"
 app="$image/inf.codes.app"
 provider="$app/Contents/MacOS/inf-codes-provider"
+speech="$app/Contents/MacOS/inf-codes-tinyasr"
+speech_version=$(cat plugins/voice/engine/version.txt)
 dmg="$out/inf.codes_${VERSION}_aarch64.dmg"
 archive="$out/inf.codes.app.tar.gz"
 entitlements="$(dirname "$0")/src-tauri/ProviderEntitlements.plist"
@@ -26,6 +28,7 @@ test "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist
 codesign --verify --deep --strict "$app"
 xcrun lipo "$app/Contents/MacOS/inf-codes-desktop" -verify_arch arm64
 xcrun lipo "$provider" -verify_arch arm64
+xcrun lipo "$speech" -verify_arch arm64
 
 sign() {
   codesign --force --timestamp --keychain "$SIGNING_KEYCHAIN" --sign "$APPLE_SIGNING_IDENTITY" "$@"
@@ -57,14 +60,17 @@ notarize() {
 
 # Sign inside out. Validate the worker with hardened runtime before submitting.
 sign --options runtime --entitlements "$entitlements" --identifier codes.inf.provider "$provider"
+sign --options runtime --identifier codes.inf.tinyasr "$speech"
 sign --options runtime --entitlements "$entitlements" "$app"
 verify_signature "$provider"
+verify_signature "$speech"
 verify_signature "$app"
 codesign --verify --strict --deep "$app"
 test -n "$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")"
 test "$(codesign --display --entitlements - --xml "$app" | plutil -extract 'com\.apple\.security\.device\.audio-input' raw -)" = true
 test "$(codesign --display --entitlements - --xml "$provider" | plutil -extract 'com\.apple\.security\.cs\.allow-jit' raw -)" = true
 "$provider" --self-check
+test "$("$speech" --version)" = "$speech_version"
 ditto -c -k --keepParent "$app" "$work/app.zip"
 notarize "$work/app.zip" "$app"
 
@@ -86,4 +92,7 @@ for package in "$work/mount/inf.codes.app" "$work/update/inf.codes.app"; do
   xcrun stapler validate "$package"
   spctl --assess --type execute "$package"
   "$package/Contents/MacOS/inf-codes-provider" --self-check
+  test "$("$package/Contents/MacOS/inf-codes-tinyasr" --version)" = "$speech_version"
+  test -s "$package/Contents/Resources/licenses/tinyasr.txt"
+  test -s "$package/Contents/Resources/licenses/tinyasr-source.tar.gz"
 done

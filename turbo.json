@@ -9,6 +9,9 @@
     "@inf.codes/plugins#build:providers": {
       "cache": false
     },
+    "@inf.codes/plugins#build:tinyasr": {
+      "cache": false
+    },
     "app-desktop#dev": {
       "dependsOn": ["@inf.codes/plugins#build:providers"],
       "with": ["app-frontend#dev"],
@@ -17,7 +20,11 @@
       "persistent": true
     },
     "app-desktop#start": {
-      "dependsOn": ["app-frontend#build", "@inf.codes/plugins#build:providers"],
+      "dependsOn": [
+        "app-frontend#build",
+        "@inf.codes/plugins#build:providers",
+        "@inf.codes/plugins#build:tinyasr"
+      ],
       "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
       "cache": false,
       "persistent": true
@@ -52,14 +59,21 @@
       ]
     },
     "app-desktop#build": {
-      "dependsOn": ["app-frontend#build", "@inf.codes/plugins#build:providers"],
+      "dependsOn": [
+        "app-frontend#build",
+        "@inf.codes/plugins#build:providers",
+        "@inf.codes/plugins#build:tinyasr"
+      ],
       "cache": false
     },
     "relay#build": {
       "cache": false
     },
     "server#build": {
-      "dependsOn": ["@inf.codes/plugins#build:providers"],
+      "dependsOn": [
+        "@inf.codes/plugins#build:providers",
+        "@inf.codes/plugins#build:tinyasr"
+      ],
       "cache": false
     },
     "app-mobile#build:ios": {
