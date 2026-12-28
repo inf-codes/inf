@@ -435,6 +435,75 @@ mod tests {
     }
 
     #[test]
+    fn child_patch_snapshots_replace_only_their_own_step_and_survive_reopening() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (payload, request) = request(&host);
+        let mut turn = request.new_turn().unwrap();
+        let (receipt, _) = begin(&store, &host, &request, &turn).unwrap();
+        for id in ["one", "two"] {
+            turn.activity(json!({"kind":"subagent","id":id,"status":"running"}));
+        }
+        let edit = |child: &str, step: u32, n: u32| {
+            let text = format!("+{child}/{step}/{n}\n{}", "+const x = 1;\n".repeat(500));
+            json!({"kind":"subagent","id":child,"status":"running",
+                   "step":{"id":step,"kind":"edit","status":"completed"},
+                   "blocks":[{"kind":"diff","text":text}]})
+        };
+        turn.activity(edit("one", 1, 0));
+        let at = json!(turn.history)["events"][2]["activity"]["at"].clone();
+        turn.activity(json!({"kind":"diff","text":"+parent"}));
+        for n in 1..=64 {
+            turn.activity(edit("one", 2, n));
+            turn.activity(edit("two", 1, n));
+            turn.activity(edit("one", 1, n));
+            if n == 32 {
+                turn.activity(json!({"kind":"output","id":"command","text":"between"}));
+                turn.checkpoint(&store).unwrap();
+            }
+        }
+        turn.checkpoint(&store).unwrap();
+        let saved = json!(turn.history);
+        assert_eq!(saved["truncated"], false);
+        assert_eq!(saved["events"].as_array().unwrap().len(), 7);
+        assert_eq!(saved["events"][2]["activity"]["at"], at);
+        drop(host);
+
+        for _ in 0..2 {
+            let restored = open(&store);
+            let retry = restored
+                .dispatch(Action {
+                    plugin: "providers".into(),
+                    action: "send".into(),
+                    payload: payload.clone(),
+                })
+                .unwrap();
+            assert_eq!(retry, receipt);
+            let snapshot = restored.snapshot();
+            assert!(
+                !snapshot.plugins["providers"]["turns"][&request.id]
+                    .to_string()
+                    .contains("blocks")
+            );
+            let details = restored
+                .dispatch(Action {
+                    plugin: "providers".into(),
+                    action: "details".into(),
+                    payload: json!({"id":request.id,"turnId":turn.id}),
+                })
+                .unwrap();
+            assert_eq!(details["status"], "interrupted");
+            assert_eq!(details["events"], saved["events"]);
+            let rows = &details["activities"];
+            assert_eq!(rows[3]["text"], "+parent");
+            assert_eq!(rows[6]["text"], "between");
+            for (index, id, step) in [(2, "one", 1), (4, "one", 2), (5, "two", 1)] {
+                assert_eq!(rows[index]["blocks"], edit(id, step, 64)["blocks"]);
+            }
+        }
+    }
+
+    #[test]
     fn image_bytes_and_their_timeline_reference_survive_a_full_log_and_reopening() {
         let store = Arc::new(Store::memory().unwrap());
         let host = open(&store);

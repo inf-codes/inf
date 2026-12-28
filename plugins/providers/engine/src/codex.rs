@@ -296,10 +296,8 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
         {
             if let Some(id) = message.get("id") {
                 client.unsupported(id).await?;
-            } else if text(p, "threadId").is_some_and(|id| id != thread)
-                && matches!(method, "item/started" | "item/completed")
-            {
-                let rows = subagents.codex_child(p, method == "item/completed");
+            } else if text(p, "threadId").is_some_and(|id| id != thread) {
+                let rows = subagents.codex_child(p, method);
                 crate::activity::publish_rows(client, rows).await?;
             }
             continue;
@@ -386,8 +384,12 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
                 .await?;
             }
             "turn/diff/updated" => {
-                crate::activity::publish(client, &json!({"kind":"turn.diff","diff":p["diff"]}))
-                    .await?;
+                crate::activity::publish(
+                    client,
+                    &json!({"kind":"turn.diff","diff":p["diff"],
+                    "path":p["path"],"language":p["language"]}),
+                )
+                .await?;
             }
             "thread/tokenUsage/updated" => {
                 if let Some(tokens) = usage(&p["tokenUsage"]["last"], "inputTokens", "outputTokens")
