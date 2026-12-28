@@ -14,7 +14,7 @@ const CLOSE: &str = "\n```";
 pub(crate) fn definition() -> DynamicTool {
     DynamicTool {
         name: TOOL,
-        description: "Propose a timed or recurring sequence of agent instructions in this inf.codes chat. The user must confirm the card. Never use for an immediate action, never claim a save. Supply an IANA timezone or local for the reviewing device.",
+        description: "Use this Inf tool for messages or reminders to send later, one-time tasks and recurring workflows. Draft one card with ordered steps for the user to confirm. This never saves a task. Supply an IANA timezone or local for the reviewing device.",
         input_schema: serde_json::from_str(include_str!("schema.json"))
             .expect("automation tool schema"),
         native_capability: "supportsNativeInfAutomations",
@@ -64,13 +64,21 @@ impl Offer {
         }
         self.pending = Some(draft(args)?);
         Ok(
-            json!({"scheduled":false,"status":"awaiting_user_confirmation","card":"The host will display the proposal. Do not repeat the block."}),
+            json!({"scheduled":false,"status":"awaiting_user_confirmation","card":"Inf will show the draft. Ask the user to confirm in Inf. Do not claim a save, call any scheduler or repeat the block."}),
         )
     }
 
     pub(crate) fn finish(&mut self, host: &Host, answer: &mut String) -> Option<Installation> {
         let installation = self.installation.take()?;
         if installation != plugins::enabled(host, ID).ok()? {
+            return None;
+        }
+        // A provider display hint may refer to a real external task. Keep the
+        // answer intact, even if a draft was also returned during this turn.
+        if answer.trim_end().lines().next_back().is_some_and(|line| {
+            (line.starts_with("genui ") || line.starts_with("\u{e200}genui\u{e202}"))
+                && line.contains("\"display_automation\"")
+        }) {
             return None;
         }
         let block = answer

@@ -711,11 +711,13 @@ impl Runtime {
         }
         let memory = crate::memory::instructions(host, &self.store, project.as_deref());
         let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
+        let scheduled = "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.";
+        let unavailable = "Scheduling is disabled in this chat. Ignore earlier scheduling instructions and tools. Do not schedule work, offer a card or use an external scheduler.";
         let instructions = secrets
             .into_iter()
             .chain(themes)
             .chain(offer.map(str::to_owned))
-            .chain(automated.then(|| "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.".to_owned()))
+            .chain(automated.then(|| scheduled.to_owned()))
             .chain(previews)
             .chain(memory)
             .collect::<Vec<_>>()
@@ -732,6 +734,17 @@ impl Runtime {
             });
         let run = engine.start(inf_codes_providers::Turn {
             dynamic_tools,
+            turn_instructions: if session_id.is_some() {
+                Some(if automated {
+                    scheduled
+                } else {
+                    offer.unwrap_or(unavailable)
+                })
+            } else if !automated && offer.is_none() {
+                Some(unavailable)
+            } else {
+                None
+            },
             require_completion: automated,
             provider: request.provider,
             context,

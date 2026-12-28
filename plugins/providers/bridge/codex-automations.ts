@@ -1,0 +1,213 @@
+// The pinned host owns its app-server connection. Keep its discovery scoped
+// and transient, just like the direct client in engine/src/codex/automations.rs.
+type Request = (
+  method: string,
+  params: Record<string, unknown>,
+  timeoutMs: number,
+) => Promise<unknown>;
+type App = { enabled?: boolean };
+type Settings = {
+  config: {
+    apps?: Record<string, App> | null;
+    features?: { apps?: boolean };
+    mcp_servers?: { codex_apps?: App };
+  };
+};
+type Catalog = "legacy" | "installed" | "scoped";
+type Tool = {
+  name?: string;
+  _meta?: {
+    connector_id?: string;
+    connectorId?: string;
+    connector_name?: string;
+    connectorName?: string;
+  };
+};
+type Page = {
+  data: {
+    name: string;
+    tools: Record<string, Tool>;
+    toolsError?: string | null;
+  }[];
+  nextCursor?: string | null;
+};
+
+function unavailable(): never {
+  // Never include catalog, config, or transport details in provider errors.
+  throw Error("codex_tools_unavailable");
+}
+
+function bounded(request: Request) {
+  const end = performance.now() + 3000;
+  return (method: string, params: Record<string, unknown>) => {
+    const remaining = Math.ceil(end - performance.now());
+    if (remaining <= 0) unavailable();
+    return request(method, params, remaining);
+  };
+}
+
+function appId(id: string | undefined) {
+  if (
+    typeof id !== "string" ||
+    ["_default", "__proto__", "constructor", "prototype"].includes(id) ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(id)
+  )
+    unavailable();
+  return id;
+}
+
+async function installed(
+  rpc: ReturnType<typeof bounded>,
+  params: Record<string, unknown>,
+  ids: Set<string>,
+) {
+  const { apps } = (await rpc("app/installed", params)) as {
+    apps: { id: string; runtimeName: string | null }[];
+  };
+  let incomplete = !apps.length;
+  for (const app of apps) {
+    if (!app.runtimeName) incomplete = true;
+    if (app.runtimeName?.toLowerCase() === "automations")
+      ids.add(appId(app.id));
+  }
+  return incomplete;
+}
+
+function scheduler(name: string, meta: Tool["_meta"]) {
+  const app = meta?.connector_name ?? meta?.connectorName;
+  if (app != null && app.toLowerCase() !== "automations") return;
+  const id = meta?.connector_id ?? meta?.connectorId;
+  const prefix = /^(.*?)(?:create|update|peek)$/.exec(name)?.[1];
+  if (prefix == null) return;
+  const base = /^(.*)[_./]$/.exec(prefix)?.[1];
+  if (
+    base !== "automations" &&
+    !(app && (!prefix || prefix === "_" || (base != null && base === id)))
+  )
+    return;
+  return appId(id);
+}
+
+async function discover(
+  rpc: ReturnType<typeof bounded>,
+  ids: Set<string>,
+  threadId?: string,
+) {
+  const cursors = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = (await rpc("mcpServerStatus/list", {
+      serverName: "codex_apps",
+      detail: "toolsAndAuthOnly",
+      limit: 100,
+      threadId,
+      cursor,
+    })) as Page;
+    for (const row of page.data) {
+      if (row.name !== "codex_apps") continue;
+      if (row.toolsError != null) unavailable();
+      for (const [key, tool] of Object.entries(row.tools)) {
+        const id = scheduler(tool.name ?? key, tool._meta);
+        if (id) ids.add(id);
+      }
+    }
+    if (page.nextCursor == null) return;
+    cursor = page.nextCursor;
+    if (
+      typeof cursor !== "string" ||
+      !cursor ||
+      cursor.length > 4096 ||
+      cursors.size >= 7 ||
+      cursors.has(cursor)
+    )
+      unavailable();
+    cursors.add(cursor);
+  }
+}
+
+// Codex normalizes multiple MCP spellings to the same model-facing name.
+// The policy needs raw method keys, including dots inside a literal key.
+function methods(id: string) {
+  const rules: Record<string, { enabled: false }> = {};
+  for (const method of ["create", "update"]) {
+    for (const prefix of [
+      "",
+      "_",
+      "automations_",
+      "automations.",
+      "automations/",
+      `${id}_`,
+      `${id}.`,
+      `${id}/`,
+    ]) {
+      rules[prefix + method] = { enabled: false };
+    }
+  }
+  return rules;
+}
+
+export async function codexToolPolicy(
+  request: Request,
+  catalog: Catalog,
+  cwd: string,
+) {
+  const config: Record<string, unknown> = {
+    "features.in_app_local_automation": false,
+  };
+  if (catalog === "legacy") return { config };
+  try {
+    const rpc = bounded(request);
+    const settings = (await rpc("config/read", {
+      cwd,
+      includeLayers: false,
+      excludeOrigins: true,
+    })) as Settings;
+    const apps = settings.config.apps;
+    const defaultOff = apps?._default?.enabled === false;
+    if (
+      settings.config.features?.apps === false ||
+      settings.config.mcp_servers?.codex_apps?.enabled === false ||
+      (defaultOff &&
+        !Object.entries(apps).some(
+          ([id, app]) => id !== "_default" && app.enabled !== false,
+        ))
+    )
+      return { config };
+    const ids = new Set<string>();
+    if (await installed(rpc, {}, ids)) {
+      if (catalog === "scoped") await discover(rpc, ids);
+      else await installed(rpc, { forceRefresh: true }, ids);
+    }
+    for (const id of ids) {
+      // An implicit app section must never override a disabled default.
+      if (
+        apps?.[id]?.enabled === false ||
+        (!Object.hasOwn(apps ?? {}, id) && defaultOff)
+      )
+        continue;
+      config[`apps.${id}.tools`] = methods(id);
+    }
+    return {
+      config,
+      async verify(threadId: string) {
+        // A late connector cannot be filtered retroactively in an open
+        // connection. Reject before the first turn and never replay input.
+        try {
+          const current = new Set<string>();
+          const check = bounded(request);
+          if (
+            (await installed(check, { threadId }, current)) &&
+            catalog === "scoped"
+          ) {
+            await discover(check, current, threadId);
+          }
+          for (const id of current) if (!ids.has(id)) unavailable();
+        } catch {
+          unavailable();
+        }
+      },
+    };
+  } catch {
+    unavailable();
+  }
+}

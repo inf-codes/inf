@@ -7,6 +7,8 @@ use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod automations;
+
 async fn rpc(client: &mut Client, method: &str, params: Value) -> Result<Value> {
     let id = client.request(method, params).await?;
     loop {
@@ -24,14 +26,17 @@ async fn rpc(client: &mut Client, method: &str, params: Value) -> Result<Value> 
     }
 }
 
-async fn initialize(client: &mut Client) -> Result<()> {
-    rpc(client,"initialize",json!({
+async fn initialize(client: &mut Client) -> Result<automations::Catalog> {
+    let hello = rpc(client,"initialize",json!({
         "clientInfo":{"name":"inf_codes","title":"inf.codes","version":env!("CARGO_PKG_VERSION")},
         "capabilities":{"experimentalApi":true}
     })).await?;
     client
         .send(json!({"jsonrpc":"2.0","method":"initialized"}))
-        .await
+        .await?;
+    Ok(automations::catalog(
+        text(&hello, "userAgent").unwrap_or_default(),
+    ))
 }
 
 fn model(row: &Value) -> Option<Model> {
@@ -115,8 +120,9 @@ pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
 }
 
 async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
-    initialize(client).await?;
+    let catalog = initialize(client).await?;
     let mut params = json!({"cwd":client.cwd,"approvalPolicy":"on-request","sandbox":"read-only"});
+    let policy = automations::configure(client, &mut params, catalog).await?;
     client.configure_tools(&mut params, &turn.dynamic_tools, None);
     if let Some(context) = &turn.context {
         params["developerInstructions"] = json!(context.instructions);
@@ -139,6 +145,9 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
         turn.session_id.as_ref().is_none_or(|old| old == &thread),
         "session_mismatch"
     );
+    if let Some(policy) = policy {
+        policy.verify(client, &thread).await?;
+    }
     client.session(&thread).await?;
     let mut input = turn.input(crate::attachment::Format::Codex)?;
     if !turn.skills.is_empty() {
@@ -158,6 +167,9 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
         }
     }
     let mut params = json!({"threadId":thread,"input":input});
+    if let Some(instructions) = turn.turn_instructions {
+        params["additionalContext"] = turn_context(instructions);
+    }
     if let Some(model) = &turn.model {
         params["model"] = json!(model);
     }
@@ -176,6 +188,10 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
         .context("missing Codex turn ID")?
         .to_owned();
     Ok((thread, turn))
+}
+
+pub(crate) fn turn_context(instructions: &str) -> Value {
+    json!({"inf_scheduling":{"kind":"application","value":instructions}})
 }
 
 async fn approval(client: &mut Client, method: &str, id: &Value, p: &Value) -> Result<()> {
