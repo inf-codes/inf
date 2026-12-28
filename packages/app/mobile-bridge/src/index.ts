@@ -132,6 +132,10 @@ export function readMessage(
         !record(action) ||
         typeof action.plugin !== "string" ||
         typeof action.action !== "string" ||
+        (action.plugin === "browser" &&
+          (action.action !== "preview" ||
+            typeof action.payload !== "string" ||
+            !/^[0-9a-f]{32}$/.test(action.payload))) ||
         (action.plugin === "push-notifications" &&
           [
             "subscription",

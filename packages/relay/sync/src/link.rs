@@ -1,6 +1,7 @@
 use crate::{
     Action, ActionError, Endpoint, Host, Outcome, Retry, Snapshot,
     transport::{Reader, Session, Writer},
+    tunnel::{Open, Tunnel},
 };
 use anyhow::{Context, Result, bail, ensure};
 use inf_codes_protocol::{MAX_MESSAGE, Packet};
@@ -57,10 +58,15 @@ impl Calls {
     }
 }
 
+struct Outbox {
+    actions: mpsc::Sender<Pending>,
+    tunnels: mpsc::Sender<Open>,
+}
+
 pub struct Remote {
     state: watch::Sender<Option<Snapshot>>,
     // The sender belongs to exactly one session. Never replay a queue after reconnecting.
-    active: Mutex<Option<mpsc::Sender<Pending>>>,
+    active: Mutex<Option<Outbox>>,
 }
 
 impl Default for Remote {
@@ -77,6 +83,37 @@ impl Remote {
         self.state.subscribe()
     }
 
+    pub(crate) async fn open_tunnel(
+        &self,
+        plugin: &str,
+        grant: &str,
+    ) -> Result<tokio::io::DuplexStream, ActionError> {
+        let (reply, result) = oneshot::channel();
+        {
+            let active = self.active.lock().expect("active session");
+            let outbox = active.as_ref().ok_or(ActionError::Offline)?;
+            // Old owners never advertise a tunnel. Never send them an
+            // unknown packet, even if an old UI cached a previous grant.
+            let state = self.state.borrow();
+            let view = state
+                .as_ref()
+                .and_then(|snapshot| snapshot.plugins.get(plugin))
+                .ok_or(ActionError::Unavailable)?;
+            if view["proxyVersion"] != 1 || view["share"]["id"].as_str() != Some(grant) {
+                return Err(ActionError::Forbidden);
+            }
+            outbox
+                .tunnels
+                .try_send(Open {
+                    plugin: plugin.into(),
+                    grant: grant.into(),
+                    reply,
+                })
+                .map_err(|_| ActionError::Busy)?;
+        }
+        result.await.map_err(|_| ActionError::Offline)?
+    }
+
     pub async fn dispatch(&self, action: Action) -> Outcome {
         if !serde_json::to_vec(&action).is_ok_and(|bytes| bytes.len() < MAX_MESSAGE - 64) {
             return Err(ActionError::InvalidPayload);
@@ -87,6 +124,7 @@ impl Remote {
             .expect("active session")
             .as_ref()
             .ok_or(ActionError::Offline)?
+            .actions
             .try_send(Pending { action, reply })
             .map_err(|error| match error {
                 mpsc::error::TrySendError::Full(_) => ActionError::Busy,
@@ -184,11 +222,17 @@ impl Link {
         let calls = Mutex::new(Calls::default());
         let (submit, actions) = mpsc::channel(CAPACITY);
         let (completed, replies) = mpsc::channel(CAPACITY);
+        let (tunnels, opens) = mpsc::channel(1);
+        let (outgoing, data) = mpsc::channel(2);
+        let outbox = Outbox {
+            actions: submit,
+            tunnels,
+        };
         // Keep reading even while a multi-frame snapshot, request or result is
         // blocked by the peer's receive window. Neither half outlives the session.
         tokio::select! {
-            result = self.read(reader, submit, completed, &calls) => result,
-            result = self.write(writer, actions, replies, &calls) => result,
+            result = self.read(reader, outbox, completed, &calls, opens, Tunnel::new(outgoing)) => result,
+            result = self.write(writer, actions, replies, &calls, data) => result,
         }
     }
 
@@ -198,23 +242,43 @@ impl Link {
         mut actions: mpsc::Receiver<Pending>,
         mut replies: mpsc::Receiver<(u64, Outcome)>,
         calls: &Mutex<Calls>,
+        mut data: mpsc::Receiver<Packet>,
     ) -> Result<()> {
         let mut changes = self.host.as_ref().map(|host| host.subscribe());
         if let Some(rx) = &mut changes {
             let state = rx.borrow_and_update().clone();
             writer.send(&self.outgoing(state)).await?;
         }
+        let mut data_due = false;
         loop {
-            let packet = tokio::select! {
-                Some((id, outcome)) = replies.recv() => Packet::Result { id, outcome },
-                state = next_change(&mut changes) => self.outgoing(state?),
-                Some(call) = actions.recv(), if self.remote.is_some() => {
-                    let Some(packet) = calls.lock().expect("pending calls").request(call) else {
-                        continue;
-                    };
-                    packet
+            // Prefer a waiting control message after a data record. Give the
+            // tunnel the next turn under sustained snapshot or action traffic.
+            let control = async {
+                loop {
+                    tokio::select! {
+                        Some((id, outcome)) = replies.recv() => return Ok::<_, anyhow::Error>(Packet::Result { id, outcome }),
+                        state = next_change(&mut changes) => return Ok(self.outgoing(state?)),
+                        Some(call) = actions.recv(), if self.remote.is_some() => {
+                            if let Some(packet) = calls.lock().expect("pending calls").request(call) {
+                                return Ok(packet);
+                            }
+                        }
+                    }
                 }
             };
+            let packet = if data_due && let Ok(record) = data.try_recv() {
+                record
+            } else {
+                tokio::select! {
+                    biased;
+                    result = control => result?,
+                    Some(record) = data.recv() => record,
+                }
+            };
+            data_due = matches!(
+                packet,
+                Packet::Result { .. } | Packet::Request { .. } | Packet::Snapshot { .. }
+            );
             // Only this loop writes. Complete the whole packet before polling
             // another update, so chunks from competing producers never interleave.
             writer.send(&packet).await?;
@@ -231,9 +295,11 @@ impl Link {
     async fn read<S: AsyncRead + AsyncWrite + Unpin>(
         &self,
         mut reader: Reader<S>,
-        submit: mpsc::Sender<Pending>,
+        submit: Outbox,
         completed: mpsc::Sender<(u64, Outcome)>,
         calls: &Mutex<Calls>,
+        mut opens: mpsc::Receiver<Open>,
+        mut tunnel: Tunnel,
     ) -> Result<()> {
         let mut revision = 0;
         let _guard = if let Some(remote) = &self.remote {
@@ -255,7 +321,23 @@ impl Link {
         loop {
             let (slot, id, outcome) = tokio::select! {
                 Some(result) = queries.join_next(), if !queries.is_empty() => result?,
-                update = reader.receive::<Packet>() => match update? {
+                Some(open) = opens.recv() => {
+                    tunnel.connect(open);
+                    continue;
+                }
+                update = reader.receive() => match update? {
+                    Packet::TunnelOpen { id, plugin, grant } => {
+                        tunnel.accept(self.host.as_ref().context("Unexpected tunnel")?, id, plugin, grant)?;
+                        continue;
+                    }
+                    Packet::TunnelData { id, bytes } => {
+                        tunnel.receive(id, bytes);
+                        continue;
+                    }
+                    Packet::TunnelClose { id } => {
+                        tunnel.close(id);
+                        continue;
+                    }
                     Packet::Snapshot { state } => {
                         let remote = self.remote.as_ref().context("Unexpected snapshot")?;
                         ensure!(state.revision > revision, "Stale snapshot");
@@ -342,6 +424,104 @@ mod tests {
             right.endpoint.handshake(server, right.initiator)
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_stalled_tunnel_cannot_starve_actions_or_contaminate_the_next_generation() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut phone = link(true, "p");
+        phone.host = None;
+        let mut computer = link(false, "s");
+        computer.remote = None;
+        let mut host = computer.host.take().unwrap();
+        Arc::get_mut(&mut host)
+            .unwrap()
+            .register_tunnel("browser", |peer, grant, mut io| async move {
+                assert_eq!(peer.phone_id(), Some("phone"));
+                match grant.as_str() {
+                    "first" => {
+                        // This exceeds the bounded receive queue of an unread stream.
+                        let _ = io.write_all(&vec![19; 2 * 1024 * 1024]).await;
+                        std::future::pending::<()>().await;
+                    }
+                    "second" => {
+                        let (mut read, mut write) = tokio::io::split(io);
+                        let _ = tokio::io::copy(&mut read, &mut write).await;
+                    }
+                    _ => panic!("unapproved tunnel"),
+                }
+            })
+            .unwrap();
+        computer.host = Some(host.for_phone("phone"));
+        let (one, two) = sessions(&phone, &computer).await;
+        let exchange = async {
+            let remote = phone.remote.as_ref().unwrap();
+            let mut view = remote.subscribe();
+            drop(view.wait_for(Option::is_some).await.unwrap());
+            assert!(matches!(
+                remote.open_tunnel("browser", "first").await,
+                Err(ActionError::Unavailable)
+            ));
+            let publish = |id| {
+                host.publish("browser", json!({"proxyVersion":1,"share":{"id":id}}))
+                    .unwrap()
+            };
+            publish("first");
+            drop(
+                view.wait_for(|s| {
+                    s.as_ref()
+                        .is_some_and(|s| s.plugins.contains_key("browser"))
+                })
+                .await
+                .unwrap(),
+            );
+            let mut first = remote.open_tunnel("browser", "first").await.unwrap();
+            let echo = |i| Action {
+                plugin: "large".into(),
+                action: "echo".into(),
+                payload: json!(i),
+            };
+            for i in 0..8 {
+                assert_eq!(remote.dispatch(echo(i)).await.unwrap(), json!(i));
+            }
+            // A second publication is also delivered while the application
+            // still hasn't consumed a single byte of the first tunnel.
+            publish("second");
+            drop(
+                view.wait_for(|s| {
+                    s.as_ref()
+                        .is_some_and(|s| s.plugins["browser"]["share"]["id"] == "second")
+                })
+                .await
+                .unwrap(),
+            );
+            assert!(matches!(
+                remote.open_tunnel("browser", "first").await,
+                Err(ActionError::Forbidden)
+            ));
+            let mut second = remote.open_tunnel("browser", "second").await.unwrap();
+            let mut discarded = Vec::new();
+            first.read_to_end(&mut discarded).await.unwrap();
+            assert!(discarded.len() <= crate::tunnel::CHUNK * 2);
+            assert!(discarded.iter().all(|n| *n == 19));
+            let bytes = vec![37; 96_000];
+            let (mut reader, mut writer) = tokio::io::split(&mut second);
+            let mut result = vec![0; bytes.len()];
+            let (read, written, reply) = tokio::join!(
+                reader.read_exact(&mut result),
+                writer.write_all(&bytes),
+                remote.dispatch(echo(99))
+            );
+            read.unwrap();
+            written.unwrap();
+            assert!(result == bytes);
+            assert_eq!(reply.unwrap(), json!(99));
+        };
+        tokio::select! {
+            result = phone.serve(one) => panic!("phone link ended: {result:?}"),
+            result = computer.serve(two) => panic!("computer link ended: {result:?}"),
+            result = timeout(Duration::from_secs(8), exchange) => result.expect("tunnel blocked control"),
+        }
     }
 
     #[tokio::test]
