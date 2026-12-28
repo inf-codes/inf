@@ -20,15 +20,30 @@ import {
   X,
 } from "@inf.codes/ui/components/icons";
 import {
+  createContext,
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
+import { useDisclosure } from "../chat-renderer/disclosure";
+import { useReplyBlock } from "../chat-renderer/response";
 import { HtmlFrame } from "./html-frame";
 
 const button = "text-muted-foreground pointer-coarse:size-10";
+
+// Files reached through a dialog are not blocks in the parent reply.
+const InDialog = createContext(false);
+
+export function usePreviewDisclosure(kind: "html" | "markdown") {
+  const block = useReplyBlock();
+  const nested = useContext(InDialog);
+  return useDisclosure(
+    block && !nested ? `${kind}:${block.offset}` : undefined,
+  );
+}
 
 export function Expanded({
   title,
@@ -73,7 +88,7 @@ export function Expanded({
           {t("preview")}
         </DialogDescription>
         <div className="min-w-0 overflow-auto overscroll-contain text-(length:--text-ui)">
-          {children}
+          <InDialog value={true}>{children}</InDialog>
         </div>
       </DialogContent>
     </Dialog>
@@ -110,7 +125,7 @@ export function HtmlPreview({
   refresh?: () => void;
 }) {
   const { t } = useTranslation("inline-vis");
-  const [shown, show] = useState(false);
+  const { open: shown, onOpenChange: show } = usePreviewDisclosure("html");
   const label = t(shown ? "hideSource" : "showSource");
   const name = title ?? t("preview");
   return (

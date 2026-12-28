@@ -44,6 +44,9 @@ test("common inputs include consumers outside the package graph", () => {
 });
 
 test("Rust inputs include embedded resources and avoid repeating relay.yml", () => {
+  expect(checksFor(["plugins/voice/engine/main.rs"]).tinyasr).toBe(true);
+  expect(checksFor(["plugins/voice/engine/version.txt"]).tinyasr).toBe(true);
+  expect(checksFor(["plugins/voice/recording.ts"]).tinyasr).toBe(false);
   expect(checksFor(["plugins/memory/instructions.md"]).crates).toContain(
     "runtime",
   );

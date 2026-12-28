@@ -1,15 +1,17 @@
 import { PluginSlot } from "@inf.codes/plugin-sdk";
+import { FileDiff } from "@inf.codes/ui/agents/file-diff";
 import type {
   ChatBlock,
+  ChatPatch,
   ResponseProps,
 } from "@inf.codes/ui/components/chat-blocks";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { createContext, useContext } from "react";
+import { ReplyIdentity, useDisclosure } from "./disclosure";
+
+export { ReplyIdentity };
 
 const BlockContext = createContext<ChatBlock | null>(null);
-export const ReplyIdentity = createContext<string | number | undefined>(
-  undefined,
-);
 
 export function useReplyBlock() {
   return useContext(BlockContext);
@@ -47,11 +49,18 @@ function codexFooter(text: string) {
   }
 }
 
+function ReplyPatch({ offset, ...props }: ChatPatch) {
+  const disclosure = useDisclosure(
+    offset === undefined ? undefined : `patch:${offset}`,
+  );
+  return <FileDiff {...props} {...disclosure} />;
+}
+
 export function AssistantResponse({
   replyId,
   provider,
   ...props
-}: Omit<ResponseProps, "Block" | "footer"> & {
+}: Omit<ResponseProps, "Block" | "Patch" | "footer"> & {
   replyId?: string | number;
   provider?: string;
 }) {
@@ -60,6 +69,7 @@ export function AssistantResponse({
       <ChatResponse
         {...props}
         Block={ReplyBlock}
+        Patch={ReplyPatch}
         footer={
           provider === "codex" && !props.streaming
             ? codexFooter(props.text)

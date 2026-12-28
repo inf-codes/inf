@@ -2,6 +2,20 @@ Model download metadata adapted from Orca
 https://github.com/stablyai/orca/tree/fbb99284d439440be2ba1580c6bef7867228c55f/src/main/speech
 The model weights are downloaded separately and are subject to their own licences.
 
+The standalone inf-codes-tinyasr filter and the unmodified TinyASR 0.1.0
+library (API 10) are distributed under GPL-3.0-or-later. They communicate
+with the MIT-licensed runtime via standard PCM input and UTF-8 output.
+The desktop and server packages include the GPL text and the corresponding
+source in tinyasr-source.tar.gz. See engine/BUILD.md for rebuild instructions.
+https://github.com/dkaraush/tinyasr/tree/39021c5372df3d311c9968583c60331e03ab097b
+
+The optional Telegram TinyASR runtime packs and TinyLID are downloaded
+directly from TelegramMessenger/TinyASR (GPL-3.0).
+https://huggingface.co/TelegramMessenger/TinyASR/tree/7a22af6ecb5b28aab96afb92be6b528b079a4d7d/models
+Silero VAD (MIT) https://github.com/snakers4/silero-vad
+Primary training corpus YODAS v3 (ESPnet, CC BY 3.0)
+https://huggingface.co/datasets/espnet/yodas3
+
 MIT License
 
 Copyright (c) 2026 Lovecast Inc.
