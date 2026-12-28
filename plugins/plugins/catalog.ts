@@ -95,6 +95,7 @@ const tools = new Set([
   "computer-use",
   "concurrency-limit",
   "devices",
+  "inf-control",
   "inline-vis",
   "latex",
   "memory",

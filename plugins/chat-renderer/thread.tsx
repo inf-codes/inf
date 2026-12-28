@@ -75,7 +75,16 @@ function ChatEntry({
       className="[overflow-wrap:anywhere]"
     >
       <MessageContent>
-        <span className="sr-only">{t(role)}</span>
+        {entry.origin ? (
+          <div className="flex flex-wrap items-baseline justify-end gap-x-2 text-xs text-muted-foreground">
+            <bdi>{t("agentMessage", { title: entry.origin.title })}</bdi>
+            <code title={entry.origin.taskId}>
+              {t("taskId", { id: entry.origin.taskId.slice(0, 8) })}
+            </code>
+          </div>
+        ) : (
+          <span className="sr-only">{t(role)}</span>
+        )}
         {mine ? (
           <>
             {entry.attachments?.length ? (
@@ -146,6 +155,9 @@ function refreshPage(previous: Page, incoming: Page, keepPosition: boolean) {
       old.role === entry.role &&
       old.turnId === entry.turnId &&
       old.hasControl === entry.hasControl &&
+      old.origin?.taskId === entry.origin?.taskId &&
+      old.origin?.senderId === entry.origin?.senderId &&
+      old.origin?.title === entry.origin?.title &&
       old.text === entry.text &&
       old.createdAt === entry.createdAt &&
       old.attachments?.length === entry.attachments?.length &&
@@ -201,6 +213,9 @@ const MessageRow = memo(
           <PluginSlot name="response" fallback={message} />
         ) : (
           <PluginSlot name="timeline" />
+        )}
+        {entry?.hasControl && (
+          <PluginSlot name="control" builtin="inf-control" />
         )}
       </SavedReply>
     );

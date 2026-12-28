@@ -14,6 +14,7 @@ const internal = new Set([
   "chat-list.footer",
   "chats.settings",
   "chat-renderer.blocks",
+  "chat-renderer.control",
   "chat-renderer.text",
   "workbench.right",
 ]);

@@ -329,6 +329,7 @@ export async function steerDraft(
 export interface Message {
   attachments?: Attachment[];
   hasControl?: boolean;
+  origin?: { taskId: string; senderId: string; title: string };
   id: number;
   text: string;
   createdAt: number;
@@ -445,6 +446,17 @@ export function readPage(value: Json): Page {
       role: raw.role ?? "user",
       ...(raw.role === "assistant" &&
         raw.hasControl === true && { hasControl: true }),
+      ...(raw.role === "user" &&
+        isObject(raw.origin) &&
+        typeof raw.origin.taskId === "string" &&
+        typeof raw.origin.senderId === "string" &&
+        typeof raw.origin.title === "string" && {
+          origin: {
+            taskId: raw.origin.taskId,
+            senderId: raw.origin.senderId,
+            title: raw.origin.title,
+          },
+        }),
       ...(typeof raw.turnId === "string" && { turnId: raw.turnId }),
     });
   }

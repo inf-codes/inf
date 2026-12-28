@@ -222,6 +222,7 @@ const notifications = watch(
 );
 const voice = watch("voice");
 const secrets = watch("secrets");
+const infControl = watch("inf-control", "chats", "projects");
 const predictionSettings = shared(
   (a, b) =>
     sameGroups(a, b) &&
@@ -236,6 +237,7 @@ const predictionSettings = shared(
 
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
+  if (id === "inf-control") return infControl;
   if (id === "computer-use" && !slot) return accessSettingsSnapshot;
   if (id === "composer-predictions" && !slot) return predictionSettings;
   if (id === "automations")

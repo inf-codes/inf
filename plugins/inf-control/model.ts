@@ -1,0 +1,283 @@
+import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
+import { publishedScope } from "../groups";
+
+export const plugin = "inf-control";
+export const limits = [0, 4, 8, 16];
+export const changes = [
+  "create",
+  "start",
+  "send",
+  "reply",
+  "rename",
+  "pin",
+  "unpin",
+  "archive",
+  "restore",
+] as const;
+export const statuses = [
+  "pending",
+  "admitted",
+  "completed",
+  "cancelled",
+  "failed",
+  "stopped",
+  "interrupted",
+] as const;
+
+type ObjectValue = { [name: string]: Json };
+export type Target = { id: string; title: string };
+export type Address = { nodeId: string; scope: string; chatId: string };
+export type Owner = {
+  key: string;
+  nodeId: string;
+  scope: string;
+  online: boolean;
+  revision: number;
+  epoch: number;
+  limit: number;
+};
+
+function number(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+function string(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+function digest(value: unknown): value is string {
+  return string(value) && /^[a-f0-9]{64}$/.test(value);
+}
+function target(data: Json): data is Target {
+  return isObject(data) && string(data.id) && string(data.title);
+}
+function oneOf<T extends string>(
+  choices: readonly T[],
+  value: unknown,
+): value is T {
+  return choices.some((item) => item === value);
+}
+
+// An old node without its own group identity cannot authorize a change.
+// Include the connection generation even when a reconnect reuses every ID.
+export function owner(
+  state: AppState,
+  nodeId: string,
+  generation?: number,
+): Owner | undefined {
+  const local = state.nodes[nodeId];
+  const data = local?.snapshot?.plugins;
+  const scope = publishedScope(data?.settings);
+  const settings = data?.[plugin];
+  const catalog = data?.plugins;
+  const entry = isObject(catalog) ? catalog[plugin] : undefined;
+  if (
+    !scope ||
+    !isObject(data?.node) ||
+    data.node.id !== nodeId ||
+    !isObject(entry) ||
+    entry.status !== "enabled" ||
+    entry.digest !== null ||
+    !number(entry.revision) ||
+    typeof entry.writer !== "string" ||
+    !isObject(settings) ||
+    !number(settings.epoch) ||
+    !number(settings.revision) ||
+    !number(settings.limit) ||
+    !limits.includes(settings.limit)
+  )
+    return;
+  return {
+    nodeId,
+    scope,
+    online: local.online,
+    epoch: settings.epoch,
+    revision: settings.revision,
+    limit: settings.limit,
+    key: JSON.stringify([
+      scope,
+      nodeId,
+      state.local,
+      state.phoneId,
+      generation,
+      entry.revision,
+      entry.writer,
+      settings.epoch,
+    ]),
+  };
+}
+
+export function header(
+  state: AppState,
+  nodeId: string,
+  id: string,
+): Target | undefined {
+  const chats = state.nodes[nodeId]?.snapshot?.plugins.chats;
+  if (!Array.isArray(chats)) return;
+  return chats.find((row): row is Target => target(row) && row.id === id);
+}
+
+export type Proposal = {
+  action: (typeof changes)[number];
+  id: string;
+  title: string;
+  newTitle: string | null;
+  agent: { provider: string; model?: string } | null;
+  project: { id: string; name: string } | null;
+  message: string | null;
+  worktree: {
+    create: boolean;
+    source: string;
+    path: string;
+    branch: string;
+    base: string;
+  } | null;
+  proof: string | null;
+  expiresAt: number;
+  uncertain: boolean;
+};
+
+function proposal(data: Json): data is Proposal {
+  if (
+    !isObject(data) ||
+    !string(data.id) ||
+    !string(data.title) ||
+    !oneOf(changes, data.action) ||
+    !(data.proof === null || digest(data.proof)) ||
+    !number(data.expiresAt) ||
+    typeof data.uncertain !== "boolean"
+  )
+    return false;
+  const { agent, project, worktree, action, message, newTitle } = data;
+  const creating = action === "create" || action === "start";
+  const sending = action === "send" || action === "start" || action === "reply";
+  if (
+    agent !== null &&
+    (!isObject(agent) ||
+      !string(agent.provider) ||
+      !(agent.model === undefined || string(agent.model)))
+  )
+    return false;
+  if (
+    project !== null &&
+    (!isObject(project) || !string(project.id) || !string(project.name))
+  )
+    return false;
+  if (
+    (action === "rename" ? !string(newTitle) : newTitle !== null) ||
+    (sending ? !string(message) : message !== null)
+  )
+    return false;
+  if ((sending || creating) && !agent) return false;
+  return (
+    worktree === null ||
+    (creating &&
+      !!project &&
+      isObject(worktree) &&
+      typeof worktree.create === "boolean" &&
+      string(worktree.source) &&
+      string(worktree.path) &&
+      string(worktree.branch) &&
+      string(worktree.base))
+  );
+}
+
+function matching(data: Json, address: Address): data is ObjectValue {
+  return (
+    isObject(data) &&
+    data.nodeId === address.nodeId &&
+    data.scope === address.scope &&
+    data.chatId === address.chatId
+  );
+}
+
+export function review(data: Json, address: Address, turnId: string) {
+  if (
+    !matching(data, address) ||
+    data.turnId !== turnId ||
+    !Array.isArray(data.links) ||
+    !data.links.every(target) ||
+    !Array.isArray(data.proposals) ||
+    !data.proposals.every(proposal)
+  )
+    throw Error("invalid_review");
+  const result = data.result;
+  return {
+    proposals: data.proposals,
+    links: data.links,
+    problem:
+      data.problem === "ambiguous"
+        ? "ambiguous"
+        : data.problem
+          ? "stale"
+          : undefined,
+    result:
+      isObject(result) && Array.isArray(result.items)
+        ? result.items.filter(isObject)
+        : undefined,
+  };
+}
+
+export type Delivery = {
+  messageId: string;
+  taskId: string;
+  targetId: string;
+  title: string;
+  status: (typeof statuses)[number];
+  text: string;
+  provider: string;
+  model: string | null;
+  used: number;
+  limit: number;
+  incoming: boolean;
+  stopped: boolean;
+};
+
+function delivery(data: Json): data is Delivery {
+  return (
+    isObject(data) &&
+    digest(data.messageId) &&
+    string(data.taskId) &&
+    string(data.targetId) &&
+    string(data.title) &&
+    oneOf(statuses, data.status) &&
+    string(data.text) &&
+    string(data.provider) &&
+    (data.model === null || string(data.model)) &&
+    number(data.used) &&
+    number(data.limit) &&
+    typeof data.incoming === "boolean" &&
+    typeof data.stopped === "boolean"
+  );
+}
+
+export function inbox(data: Json, address: Address) {
+  if (
+    !matching(data, address) ||
+    data.kind !== "tasks" ||
+    !Array.isArray(data.items) ||
+    !data.items.every(delivery) ||
+    !(data.nextOffset === null || number(data.nextOffset))
+  )
+    throw Error("invalid_inbox");
+  return { items: data.items, next: data.nextOffset };
+}
+
+export function stopPreview(data: Json, address: Address, taskId: string) {
+  const { items } = inbox(data, address);
+  const value = isObject(data) ? data.stop : null;
+  if (
+    !items.length ||
+    items.some((item) => item.taskId !== taskId) ||
+    !isObject(value) ||
+    !digest(value.proof) ||
+    !Array.isArray(value.targets) ||
+    !value.targets.every(target) ||
+    !value.targets.some((row) => row.id === address.chatId)
+  )
+    throw Error("invalid_target");
+  return { proof: value.proof, targets: value.targets };
+}
+
+export function failure(error: unknown) {
+  const code = error instanceof Error ? error.message : error;
+  return code === "outcome_unknown" ? "unknown" : "failed";
+}

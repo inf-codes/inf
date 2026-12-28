@@ -109,6 +109,19 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "inf-control": {
+      "overview": "Manage chats in your own words. One agent can assign tasks to other chats on the same computer and receive their reports in your original chat.",
+      "features": [
+        "Find, create, rename, pin and archive chats. Open a chat from the reply on this device only.",
+        "Each message between agents runs a model and may cost money. All tasks from one request share a limit for one hour.",
+        "Select or create a Git worktree to work on a separate branch. Inf shows the folder, branch and base commit first."
+      ],
+      "steps": [
+        "Try asking \"Rename this chat to Release plan and pin it\".",
+        "For teamwork, ask \"Create two chats to review the copy and tests. Collect their reports here\".",
+        "Open Chat tasks above the composer to check messages or stop a chain. Change the limit or turn off messaging in plugin settings."
+      ]
+    },
     "automations": {
       "overview": "Ask an agent to follow up later or schedule a task with the calendar button in the chat header. The agent can only propose a task. You confirm each proposal.",
       "features": [
@@ -493,6 +506,7 @@
     }
   },
   "slots": {
+    "inf-control": "Tasks above the composer and actions in agent replies",
     "computer-use": "Computer access and approvals in chat",
     "automations": "Automations page, chat calendar and cards in agent replies",
     "push-notifications": "Bell in the chat header",

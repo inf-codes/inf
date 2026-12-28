@@ -34,6 +34,7 @@
     "chats.renderer": "Лента сообщений",
     "chat-renderer.timeline": "Текущий ответ агента",
     "chat-renderer.response": "Сохранённый ответ агента",
+    "chat-renderer.control": "Проверенные действия Inf в сохранённом ответе",
     "title.plugins": "Заголовок каталога плагинов",
     "page.plugins": "Содержимое каталога плагинов",
     "title.settings": "Заголовок настроек",
