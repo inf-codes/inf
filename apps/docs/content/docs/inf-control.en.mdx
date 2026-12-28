@@ -37,6 +37,10 @@ sends a report.
 
 ## Check progress or stop work
 
+Messages from other chats start collapsed. Select the **From chat** row on
+the left to read the message, then select the short task number to view and
+copy the full ID.
+
 Open **Chat tasks** above the composer to see the sender, recipient, message
 and status. Active work comes first. Choose **Stop chain**, check the list of
 affected chats and confirm. History stays in place. If the computer restarts,
@@ -47,6 +51,20 @@ can use up to 8 messages within an hour, including questions and reports.
 Choose 4, 8 or 16 messages, or **Messaging off**. Changing the limit stops
 existing chains on that computer. Chat search and management remain available.
 You can disable the entire plugin in the [catalog](/en/plugins).
+
+## Auto-archive worker chats
+
+In **Settings → Inf Control**, turn on **Auto-archive worker chats** for
+the computer you want. It is off by default. Switching it on or off leaves
+the message limit and running tasks unchanged.
+
+Only chats Inf creates for new tasks are eligible, including chats in Git
+worktrees. Inf waits for a final report and the coordinator's response. If
+the coordinator asks for a follow-up, the worker must send a new final report.
+Pinned chats, chats you edited and the coordinator stay in the list.
+
+Open the chat from the link in the reply or from **Archive**, then choose
+**Restore chat**. The conversation and worktree stay intact.
 
 ## When to review a request
 

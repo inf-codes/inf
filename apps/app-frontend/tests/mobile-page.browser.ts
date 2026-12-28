@@ -633,14 +633,19 @@ test("chat rows keep the last launched agent and open actions without navigating
     await page.locator("[data-chat-composer] textarea").fill("Unsent draft");
     expect(await codex.isVisible()).toBe(true);
 
-    async function dismiss() {
+    async function dismiss(fromActions = false) {
       await menu.getByText("Last agent — Claude", { exact: true }).waitFor();
       await menu.getByRole("menuitem", { name: "Rename" }).waitFor();
       await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });
-      await page.waitForFunction(() =>
-        document.activeElement?.textContent?.startsWith("Remote"),
-      );
+      if (fromActions) {
+        await list
+          .getByRole("button", { name: /^Actions for "Remote"/ })
+          .and(page.locator(":focus"))
+          .waitFor();
+      } else {
+        await remote.and(page.locator(":focus")).waitFor();
+      }
       expect(await primary.getAttribute("aria-current")).toBe("true");
       expect(await page.locator("body").getAttribute("data-history")).toBe(
         "laptop",
@@ -654,10 +659,8 @@ test("chat rows keep the last launched agent and open actions without navigating
     }
     await remote.click({ button: "right" });
     await dismiss();
-    await list
-      .getByRole("button", { name: /^Actions for "Remote"/ })
-      .dispatchEvent("click");
-    await dismiss();
+    await list.getByRole("button", { name: /^Actions for "Remote"/ }).tap();
+    await dismiss(true);
     await page.evaluate(() => window.dispatchEvent(new Event("advance")));
     await primary.getByText("Queued").waitFor();
     expect(await codex.isVisible()).toBe(true);
@@ -1664,10 +1667,11 @@ test.each([390, 1180])(
       });
       await settle();
       const search = sidebar.getByRole("searchbox");
+      await sidebar.getByRole("button", { name: "Search chats" }).click();
       await search.fill("Chat 299");
       await sidebar.getByText("Chat 299", { exact: true }).first().waitFor();
       expect(await chats.count()).toBe(2);
-      await search.fill("");
+      await search.press("Escape");
       const view = page.getByRole("region", { name: "Messages" });
       const archive = sidebar.getByRole("button", {
         name: "Archive",

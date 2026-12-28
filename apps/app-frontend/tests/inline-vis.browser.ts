@@ -339,7 +339,7 @@ test("inline previews follow streaming, history and the shared plugin switch in 
     await markdown.getByRole("button", { name: "Показать полностью" }).click();
     await signal("advance");
     const side = page.locator(".workspace-sidebar");
-    await side.getByText("Новый чат", { exact: true }).click();
+    await side.getByRole("button", { name: "Новый чат", exact: true }).click();
     await markdown.waitFor({ state: "detached" });
     await side.getByText("Тест диаграмм", { exact: true }).click();
     await markdown.nth(1).scrollIntoViewIfNeeded();
