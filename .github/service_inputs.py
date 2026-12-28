@@ -177,7 +177,10 @@ def needs_relay(changes, before, after):
 
 
 def services(event, changes, before, after):
-    workflow = event == "pull_request" and ".github/workflows/relay.yml" in changes
+    workflow = event == "pull_request" and any(
+        p == ".github/workflows/relay.yml" or p.startswith(".github/actions/rust-cache/")
+        for p in changes
+    )
     # Docs imports globals.css, whose Tailwind @source scans all of ui/src.
     sites = any(
         path in ("package.json", "bun.lock")

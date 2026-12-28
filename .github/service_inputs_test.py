@@ -54,6 +54,9 @@ class ServiceInputs(unittest.TestCase):
                     "workflow": workflow and event == "pull_request",
                 })
 
+    def test_shared_cache_action_verifies_containers_without_deploying(self):
+        self.check(".github/actions/rust-cache/action.yml", workflow=True)
+
     def test_provider_dependencies_do_not_ship_but_prompt_classes_reach_docs(self):
         self.head[PROVIDER]["dev-dependencies"] = {"tempfile": "1.0.0"}
         self.head[PROVIDER]["target"] = {"cfg(unix)": {"dependencies": {

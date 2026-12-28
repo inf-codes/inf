@@ -104,6 +104,29 @@ The website serves the Phosphor and Radix notices at `/icon-licenses.txt`.
 See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
 and [release workflow](.github/workflows/ci.yml).
 
+### CI and release checks
+
+GitHub Actions runs checks and packaging on [Avrea runners](https://docs.avrea.com/runners/).
+Pull requests run the affected checks. Use **CI and builds → Run workflow → checks**
+to run the complete suite before tagging. Only stable `vX.Y.Z` tags publish installers
+and send the iOS build to TestFlight. The two production deployment jobs still
+use local Unix sockets on the deployment host.
+
+Avrea supplies the Bun and Cargo package proxies, [Turbo remote cache](https://docs.avrea.com/cache/build-cache/turborepo/),
+[Xcode compilation cache](https://docs.avrea.com/cache/build-cache/xcode/) and
+[Gradle backend](https://docs.avrea.com/cache/build-cache/gradle/). CI enables Gradle
+caching and uses [sccache](https://docs.avrea.com/cache/build-cache/sccache/) with
+the runner's WebDAV endpoint. Inspect the post-job statistics for compiler hits.
+Container checks use [separate BuildKit caches](https://docs.avrea.com/cache/build-cache/docker/)
+for the relay, website and documentation. Signing runs in fresh jobs with no
+compiler cache steps. No extra tokens or cache settings are needed locally.
+
+Run `bun test ./.github`, `python3 -B .github/service_inputs_test.py` and
+`actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml` after
+editing the workflows. To reproduce the browser suite, build the desktop
+frontend and mobile document first, then run
+`bun run --cwd apps/app-frontend test:mobile --parallel=4` with Chrome installed.
+
 </details>
 
 ## Start your first chat

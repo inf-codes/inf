@@ -84,13 +84,18 @@
       "passThroughEnv": [
         "APPLE_DEVELOPMENT_TEAM",
         "DEVELOPER_DIR",
+        "XCODE_XCCONFIG_FILE",
         "COCOAPODS_*",
         "EXPO_*",
         "LANG",
         "LC_ALL",
         "NODE_BINARY",
         "RUSTUP_HOME",
-        "CARGO_HOME"
+        "CARGO_HOME",
+        "CARGO_INCREMENTAL",
+        "RUSTC_WRAPPER",
+        "SCCACHE_WEBDAV_ENDPOINT",
+        "SCCACHE_WEBDAV_KEY_PREFIX"
       ],
       "cache": false
     },
@@ -104,7 +109,11 @@
         "EXPO_*",
         "NODE_BINARY",
         "RUSTUP_HOME",
-        "CARGO_HOME"
+        "CARGO_HOME",
+        "CARGO_INCREMENTAL",
+        "RUSTC_WRAPPER",
+        "SCCACHE_WEBDAV_ENDPOINT",
+        "SCCACHE_WEBDAV_KEY_PREFIX"
       ],
       "cache": false
     },
@@ -130,13 +139,18 @@
       "passThroughEnv": [
         "APPLE_DEVELOPMENT_TEAM",
         "DEVELOPER_DIR",
+        "XCODE_XCCONFIG_FILE",
         "COCOAPODS_*",
         "EXPO_*",
         "LANG",
         "LC_ALL",
         "NODE_BINARY",
         "RUSTUP_HOME",
-        "CARGO_HOME"
+        "CARGO_HOME",
+        "CARGO_INCREMENTAL",
+        "RUSTC_WRAPPER",
+        "SCCACHE_WEBDAV_ENDPOINT",
+        "SCCACHE_WEBDAV_KEY_PREFIX"
       ],
       "cache": false
     }
