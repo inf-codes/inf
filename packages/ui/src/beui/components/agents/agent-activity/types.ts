@@ -69,17 +69,17 @@ export interface AgentActivityProps {
   items: AgentActivityItem[];
   /** Expected activity kind before the first streamed item arrives. */
   contentType?: AgentActivityContentType;
-  /** Current run phase. Active runs always stay expanded. */
+  /** Current run phase. Uncontrolled active runs stay expanded. */
   status?: AgentActivityStatus;
   /** Elapsed run time, in seconds. Used by the step-only summary. */
   duration?: number;
-  /** Controlled expanded state used after the run completes. */
+  /** Controlled expanded state, including while the run is active. */
   open?: boolean;
   /** Initial expanded state used after the run completes. */
   defaultOpen?: boolean;
-  /** Called when the completed activity disclosure changes state. */
+  /** Called on a toggle. Controlled runs leave status transitions to the caller. */
   onOpenChange?: (open: boolean) => void;
-  /** Collapse the disclosure when status changes from working to complete. */
+  /** Collapse an uncontrolled disclosure when the run completes. */
   collapseOnComplete?: boolean;
   /** Optional label shown while the run is active. */
   activeLabel?: ReactNode;

@@ -6,8 +6,52 @@ import {
 } from "@inf.codes/plugin-sdk/chat";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+// The provider deduplicates journal reads by dispatch, node, chat and turn.
+// A bridge can outlive its device group. Share one reader across the timeline,
+// composer and child view, but retire its archive cache when the group changes.
+interface Journal {
+  scope: string;
+  read: Dispatch;
+  users: number;
+}
+
+const readers = new WeakMap<Dispatch, Journal>();
+
+export function journalReader(dispatch: Dispatch, scope: string) {
+  const current = readers.get(dispatch);
+  if (current?.scope === scope) return current;
+  const read: Dispatch = async (target, action) => {
+    // The provider may still have queued work or a response in flight.
+    if (readers.get(dispatch)?.read !== read) return null;
+    const result = await dispatch(target, action);
+    return readers.get(dispatch)?.read === read ? result : null;
+  };
+  const reader = { scope, read, users: 0 };
+  readers.set(dispatch, reader);
+  return reader;
+}
+
+export function useJournalReader(dispatch: Dispatch, scope: string) {
+  const [reader, setReader] = useState(() => readers.get(dispatch));
+  // Hidden Activities and abandoned renders must never invalidate the
+  // visible group's reader. Bind only on commit, before any passive reads.
+  useLayoutEffect(() => {
+    const active = journalReader(dispatch, scope);
+    active.users++;
+    setReader(active);
+    return () => {
+      active.users--;
+      if (!active.users && readers.get(dispatch) === active)
+        readers.delete(dispatch);
+    };
+  }, [dispatch, scope]);
+  return reader?.scope === scope && readers.get(dispatch) === reader
+    ? reader.read
+    : undefined;
+}
+
 export function useTurnDetails(
-  dispatch: Dispatch,
+  dispatch: Dispatch | undefined,
   nodeId: string,
   id: string | undefined,
   turnId: string | undefined,
@@ -27,6 +71,7 @@ export function useTurnDetails(
   }>();
   const key = JSON.stringify([nodeId, id, turnId]);
   const details =
+    dispatch &&
     !busy &&
     record?.dispatch === dispatch &&
     record.service === service &&
@@ -52,7 +97,7 @@ export function useTurnDetails(
     >;
   }>(null);
   useLayoutEffect(() => {
-    if (busy && current) {
+    if (dispatch && busy && current) {
       const {
         text,
         textStart,
@@ -81,6 +126,7 @@ export function useTurnDetails(
     }
   }, [busy, current, details, dispatch, key, saved, service]);
   const preview =
+    dispatch &&
     !busy &&
     current?.error !== "storage_failed" &&
     live.current?.dispatch === dispatch &&
@@ -89,7 +135,8 @@ export function useTurnDetails(
       ? live.current.value
       : undefined;
   useEffect(() => {
-    if (!service || !id || !turnId || !online || busy || details) return;
+    if (!dispatch || !service || !id || !turnId || !online || busy || details)
+      return;
     let cancelled = false;
     const load = () => {
       if (cancelled) return;
