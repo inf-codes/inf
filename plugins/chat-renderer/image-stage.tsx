@@ -42,6 +42,7 @@ export function ImageStage({
   zoom,
   toggleZoom,
   pan,
+  onSwipe,
   onLoad,
   onError,
 }: {
@@ -52,6 +53,7 @@ export function ImageStage({
   zoom?: Zoom;
   toggleZoom: (point?: Point) => void;
   pan: boolean;
+  onSwipe?: (step: -1 | 1) => void;
   onLoad: () => void;
   onError: () => void;
 }) {
@@ -123,8 +125,15 @@ export function ImageStage({
     reset();
     const point = { x: event.clientX, y: event.clientY };
     if (!state || pan) {
-      if (!pan && Math.hypot(point.x - g.screen.x, point.y - g.screen.y) < 5)
-        toggleZoom(g.start);
+      const dx = point.x - g.screen.x;
+      const dy = point.y - g.screen.y;
+      if (!pan && Math.hypot(dx, dy) < 5) toggleZoom(g.start);
+      else if (
+        !zoom &&
+        event.pointerType === "touch" &&
+        Math.abs(dx) > Math.max(50, Math.abs(dy) * 1.5)
+      )
+        onSwipe?.(dx < 0 ? 1 : -1);
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();

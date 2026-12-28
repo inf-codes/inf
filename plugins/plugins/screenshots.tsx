@@ -1,23 +1,10 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { CommunityPlugin } from "@inf.codes/plugin-sdk/community";
-import { Button } from "@inf.codes/ui/components/button";
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogTitle,
-} from "@inf.codes/ui/components/dialog";
-import {
-  ArrowLeft,
-  ArrowRight,
-  ImageOff,
-  LoaderCircle,
-  X,
-  ZoomIn,
-  ZoomOut,
-} from "@inf.codes/ui/components/icons";
+import { Dialog } from "@inf.codes/ui/components/dialog";
+import { ImageOff, LoaderCircle, ZoomIn } from "@inf.codes/ui/components/icons";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { GalleryViewer } from "../chat-renderer/image-preview";
 import { builtinScreens } from "./previews";
 
 type Shot = { alt: string; src: string | null | undefined };
@@ -110,17 +97,13 @@ function Gallery({ shots }: { shots: Shot[] }) {
   const { t } = useTranslation("plugins");
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
-  const [zoom, setZoom] = useState(false);
   const [failed, setFailed] = useState<Set<number>>(new Set());
   const trigger = useRef<HTMLButtonElement>(null);
-  const touch = useRef<{ x: number; y: number } | null>(null);
   const current = shots[index];
   const available = shots.flatMap((shot, i) =>
     shot.src && !failed.has(i) ? [i] : [],
   );
-  function move(direction: number) {
-    if (available.length < 2) return;
-    setZoom(false);
+  function move(direction: -1 | 1) {
     setIndex(
       available[
         (available.indexOf(index) + direction + available.length) %
@@ -142,7 +125,6 @@ function Gallery({ shots }: { shots: Shot[] }) {
               onClick={(event) => {
                 trigger.current = event.currentTarget;
                 setIndex(i);
-                setZoom(false);
                 setOpen(true);
               }}
               className="group relative grid h-44 max-w-[86%] shrink-0 cursor-zoom-in snap-start place-items-center overflow-hidden rounded-xl border bg-muted/40 outline-none transition-colors hover:border-foreground/30 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-60"
@@ -179,110 +161,24 @@ function Gallery({ shots }: { shots: Shot[] }) {
         )}
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          showCloseButton={false}
-          finalFocus={trigger}
-          className="flex h-[94dvh] w-[96vw] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-[96vw]"
-          onKeyDown={(event) => {
-            if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
-              event.preventDefault();
-              move(event.key === "ArrowRight" ? 1 : -1);
+        {open && current.src && (
+          <GalleryViewer
+            src={current.src}
+            name={current.alt}
+            dimensions={`${index + 1} / ${shots.length}`}
+            close={() => setOpen(false)}
+            finalFocus={trigger}
+            navigation={
+              available.length > 1
+                ? {
+                    previous: t("screens.previous"),
+                    next: t("screens.next"),
+                    move,
+                  }
+                : undefined
             }
-          }}
-        >
-          <div className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
-            <DialogTitle className="min-w-0 truncate px-2 text-sm">
-              {t("screens.title")} · {index + 1} / {shots.length}
-            </DialogTitle>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                className="pointer-coarse:size-11"
-                aria-label={t(zoom ? "screens.fit" : "screens.zoom")}
-                onClick={() => setZoom(!zoom)}
-              >
-                {zoom ? <ZoomOut /> : <ZoomIn />}
-              </Button>
-              <DialogClose
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="pointer-coarse:size-11"
-                    aria-label={t("close")}
-                  />
-                }
-              >
-                <X />
-              </DialogClose>
-            </div>
-          </div>
-          <div
-            key={index}
-            className="flex min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/30"
-            onTouchStart={(event) => {
-              const point = event.touches[0];
-              touch.current =
-                zoom || event.touches.length !== 1
-                  ? null
-                  : { x: point.clientX, y: point.clientY };
-            }}
-            onTouchEnd={(event) => {
-              const start = touch.current;
-              touch.current = null;
-              if (!start) return;
-              const point = event.changedTouches[0];
-              const dx = point.clientX - start.x;
-              if (
-                Math.abs(dx) >
-                Math.max(50, Math.abs(point.clientY - start.y) * 1.5)
-              )
-                move(dx < 0 ? 1 : -1);
-            }}
-          >
-            <img
-              src={current.src ?? undefined}
-              alt={current.alt}
-              draggable={false}
-              className={
-                zoom
-                  ? "m-auto max-w-none shrink-0"
-                  : "m-auto size-full object-contain"
-              }
-            />
-          </div>
-          <div className="flex items-center justify-between gap-2 border-t p-2">
-            {available.length > 1 && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("screens.previous")}
-                className="pointer-coarse:size-11"
-                onClick={() => move(-1)}
-              >
-                <ArrowLeft />
-              </Button>
-            )}
-            <p
-              className="max-h-24 flex-1 overflow-auto text-center text-sm [overflow-wrap:anywhere]"
-              aria-live="polite"
-            >
-              {current.alt}
-            </p>
-            {available.length > 1 && (
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t("screens.next")}
-                className="pointer-coarse:size-11"
-                onClick={() => move(1)}
-              >
-                <ArrowRight />
-              </Button>
-            )}
-          </div>
-        </DialogContent>
+          />
+        )}
       </Dialog>
     </section>
   );

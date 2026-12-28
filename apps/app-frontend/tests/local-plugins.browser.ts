@@ -309,6 +309,16 @@ test("community browsing fetches only metadata, then native screenshots and an e
     );
     await page.addInitScript(
       ({ shots }) => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            async write(items: ClipboardItem[]) {
+              const png = await items[0].getType("image/png");
+              const image = await createImageBitmap(png);
+              document.body.dataset.copiedWidth = String(image.width);
+              image.close();
+            },
+          },
+        });
         const sha256 = "d".repeat(64);
         const source = `https://raw.githubusercontent.com/example/test-reports/${"a".repeat(40)}/dist/plugin.json`;
         const card = {
@@ -443,6 +453,14 @@ test("community browsing fetches only metadata, then native screenshots and an e
               } else if (command === "open_web_link") {
                 log.opened = args.url;
               } else if (
+                command === "save_chat_image" &&
+                args instanceof Uint8Array
+              ) {
+                const bytes = Array.from(args, (byte) =>
+                  String.fromCharCode(byte),
+                ).join("");
+                log.savedImage = String(shots.indexOf(btoa(bytes)));
+              } else if (
                 command === "dispatch" &&
                 args.action.plugin === "plugins"
               )
@@ -558,10 +576,67 @@ test("community browsing fetches only metadata, then native screenshots and an e
       );
     await capture("community");
     expect(await data("events")).toBe("CCCSSS");
-    await gallery.getByRole("button").first().click();
+    const first = gallery.getByRole("button").first();
+    await first.click();
+    const viewer = page.getByRole("dialog");
+    const image = viewer.locator("img");
+    await image.evaluate((img: HTMLImageElement) => img.decode());
+    await button("Увеличить изображение").waitFor();
+    expect(
+      await viewer.evaluate(
+        (el) =>
+          el.clientWidth === window.innerWidth &&
+          el.clientHeight === window.innerHeight &&
+          getComputedStyle(el).borderRadius === "0px",
+      ),
+    ).toBe(true);
+    expect(await viewer.locator('[aria-keyshortcuts="C"]').count()).toBe(0);
+    await page.keyboard.press("c");
+    expect(await viewer.getByText(/Разметить|Разметка доступна/).count()).toBe(
+      0,
+    );
+    expect(await viewer.locator("aside").count()).toBe(0);
+    await button("Скопировать изображение").waitFor();
+    const save = viewer.getByRole("link", {
+      name: "Скачать оригинал изображения",
+    });
+    expect(await save.getAttribute("href")).toBe(
+      await image.getAttribute("src"),
+    );
+    await capture("viewer-ru");
+    await button("Скопировать изображение").click();
+    await page.waitForFunction(() => !!document.body.dataset.copiedWidth);
+    expect(await data("copied-width")).toBe(
+      await image.evaluate((img: HTMLImageElement) => String(img.naturalWidth)),
+    );
+    expect(
+      await viewer.evaluate((el) => el.contains(document.activeElement)),
+    ).toBe(true);
+    const fitWidth = await image.evaluate((img) => img.clientWidth);
+    await page.keyboard.press("+");
+    await button("Вписать в экран").waitFor();
+    expect(await image.evaluate((img) => img.clientWidth)).toBeGreaterThan(
+      fitWidth,
+    );
     await button("Следующий скриншот").click();
-    await page.keyboard.press("Escape");
+    await button("Увеличить изображение").waitFor();
+    expect(await image.getAttribute("alt")).toBe(
+      "Результаты тестов на телефоне",
+    );
+    expect(await save.getAttribute("href")).toBe(
+      await image.getAttribute("src"),
+    );
+    await save.click();
+    await page.waitForFunction(() => document.body.dataset.savedImage === "1");
+    await page.keyboard.press("ArrowRight");
+    expect(await image.getAttribute("alt")).toBe(
+      "Результаты тестов на компьютере",
+    );
+    await page.mouse.click(10, 10);
     await button("Следующий скриншот").waitFor({ state: "detached" });
+    expect(await first.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
     expect(await page.getByRole("note").count()).toBe(0);
     await author.click();
     expect(await data("opened")).toBe(
@@ -622,6 +697,16 @@ test("community browsing fetches only metadata, then native screenshots and an e
     await button("Назад").click();
     expect(await card.count()).toBe(1);
     expect(await page.getByRole("main").getByRole("listitem").count()).toBe(1);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await search.fill("terminal");
+    await button("Подробнее о плагине Терминал").click();
+    await first.click();
+    expect(await image.getAttribute("src")).toStartWith("/assets/");
+    await save.click();
+    await page.waitForFunction(() => document.body.dataset.savedImage === "0");
+    await button("Закрыть изображение").click();
+    await viewer.waitFor({ state: "detached" });
+    expect(page.url()).toEndWith("#/plugins/terminal");
     expect(await data("unexpected")).toBeNull();
     expect(errors).toEqual([]);
   } finally {

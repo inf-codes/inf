@@ -367,10 +367,47 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     await first.tap();
     const viewer = page.getByRole("dialog");
     await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
+    expect(
+      await viewer.getByRole("button", { name: "Разметить" }).count(),
+    ).toBe(0);
+    const touch = await page.context().newCDPSession(page);
+    const swipe = async () => {
+      const y = await viewer.locator("img").evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      });
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: 210, y }],
+      });
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 108, y }],
+      });
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    };
+    await swipe();
+    await viewer.getByRole("img", { name: /на телефоне/ }).waitFor();
+    await button("Предыдущий скриншот").tap();
+    await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
     await button("Следующий скриншот").tap();
     await viewer.getByRole("img", { name: /на телефоне/ }).waitFor();
-    await button("Исходный размер").tap();
-    await button("По размеру окна").tap();
+    await button("Увеличить изображение").tap();
+    await swipe();
+    await touch.detach();
+    await viewer.getByRole("img", { name: /на телефоне/ }).waitFor();
+    await button("Вписать в экран").tap();
+    const picture = await viewer.locator("img").boundingBox();
+    const close = await button("Закрыть изображение").boundingBox();
+    expect(close?.y).toBeGreaterThan(
+      (picture?.y ?? 0) + (picture?.height ?? 0),
+    );
+    expect(
+      await viewer.evaluate((el) => el.scrollWidth === el.clientWidth),
+    ).toBe(true);
     if (process.env.INF_PLUGIN_SCREENSHOTS)
       await page.screenshot({
         path: `${process.env.INF_PLUGIN_SCREENSHOTS}/mobile-preview.png`,

@@ -54,6 +54,13 @@ bun test ./apps/app-frontend/tests/code-scheme.browser.ts
 bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/tests/inline-vis.browser.ts ./apps/app-frontend/tests/ask-user-question.browser.ts
 ```
 
+## Image previews
+
+Chat images and plugin screenshots share the full-screen viewer and its
+zoom, pan, copy and download controls. The catalog supplies navigation for
+multiple screenshots. Only the chat mounts the annotation editor and binds
+its draft and keyboard shortcuts.
+
 ## Image annotations
 
 Open an image from the composer, a sent message or a generated image card.

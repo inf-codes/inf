@@ -34,9 +34,7 @@
     "loading": "Loading screenshot",
     "failed": "Screenshot unavailable · {{alt}}",
     "previous": "Previous screenshot",
-    "next": "Next screenshot",
-    "zoom": "Actual size",
-    "fit": "Fit to window"
+    "next": "Next screenshot"
   },
   "community": {
     "preview": "View details",
