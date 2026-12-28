@@ -39,6 +39,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       let enabled = true;
       let old = false;
       let fresh = false;
+      let longChats = false;
       let online = true;
       let unknown = false;
       let group = "a".repeat(64);
@@ -62,19 +63,32 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
             plugins: {
               settings: { scope: group },
               devices: { computer: { name: "MacBook Pro", icon: "laptop" } },
-              chats: [
-                ...(fresh
-                  ? [
+              chats:
+                longChats && id === "mac"
+                  ? Array.from({ length: 2000 }, (_, i) => ({
+                      id: `chat-${i}`,
+                      title: i === 1000 || i === 1001 ? "Middle" : `Chat ${i}`,
+                      updatedAt: clock - i,
+                      messageCount: 0,
+                    }))
+                  : [
+                      ...(fresh
+                        ? [
+                            {
+                              id: "fresh",
+                              title: "Computer Use",
+                              updatedAt: clock + 1,
+                              messageCount: 0,
+                            },
+                          ]
+                        : []),
                       {
-                        id: "fresh",
-                        title: "Computer Use",
-                        updatedAt: clock + 1,
-                        messageCount: 0,
+                        id: "sample",
+                        title,
+                        updatedAt: clock,
+                        messageCount: 100,
                       },
-                    ]
-                  : []),
-                { id: "sample", title, updatedAt: clock, messageCount: 100 },
-              ],
+                    ],
               providers: {
                 items: [
                   {
@@ -147,6 +161,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         if (state === "offline") online = false;
         else if (state === "online") online = true;
         else if (state === "old") old = true;
+        else if (state === "longChats") longChats = true;
         else if (state === "disable") enabled = false;
         else if (state === "unknown") unknown = true;
         else if (state === "otherGroup") group = "b".repeat(64);

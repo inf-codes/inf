@@ -116,6 +116,53 @@ test.skipIf(!hasDesktop)(
   30000,
 );
 
+for (const width of [1280, 390]) {
+  const touch = width < 600;
+  test.skipIf(!touch && !hasDesktop)(
+    `Computer Use at ${width}px keeps a large chat choice only in its original group`,
+    () =>
+      withPage(width, async (page) => {
+        const { main, use } = ui(page, touch);
+        const field = main.getByRole("combobox", {
+          name: ru.chat,
+          exact: true,
+        });
+        const list = page.getByRole("listbox");
+        await change(page, "longChats");
+        await use(field);
+        await list.waitFor();
+        expect(await list.getByRole("option").count()).toBeLessThan(80);
+        await page.keyboard.press("End");
+        await list.locator('[aria-posinset="2000"]:focus').waitFor();
+        await page.keyboard.press("Enter");
+        await list.waitFor({ state: "hidden" });
+        expect(await field.innerText()).toBe("Chat 1999");
+
+        await use(field);
+        await list.waitFor();
+        await page.keyboard.type("middle");
+        const middle = list.locator('[aria-posinset="1001"]:focus');
+        await middle.waitFor();
+        expect(await middle.innerText()).toBe("Middle · chat-1000");
+        expect(await list.locator('[aria-posinset="1002"]').innerText()).toBe(
+          "Middle · chat-1001",
+        );
+        await use(middle);
+        await list.waitFor({ state: "hidden" });
+        await change(page, "ready");
+        await main.getByText(ru.phase.ready).first().waitFor();
+        expect(await field.innerText()).toBe("Middle · chat-1000");
+        await use(field);
+        await list.waitFor();
+        await change(page, "otherGroup");
+        await list.waitFor({ state: "hidden" });
+        expect(await field.innerText()).not.toBe("Middle · chat-1000");
+        expect(await calls(page)).toEqual([]);
+      }),
+    20000,
+  );
+}
+
 for (const width of [1280, 390, 320]) {
   const touch = width < 600;
   test.skipIf(!touch && !hasDesktop)(

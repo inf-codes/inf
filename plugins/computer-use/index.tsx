@@ -37,6 +37,7 @@ import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
   type Actions,
+  namedOptions,
   ownerKey,
   plugin,
   type Route,
@@ -167,12 +168,12 @@ function Driver({
   );
 }
 
+function providerOptions(providers: Provider[]) {
+  return namedOptions(providers, (provider) => provider.name);
+}
+
 function providerName(providers: Provider[], id: string) {
-  const match = providers.find((p) => p.id === id);
-  if (!match) return id;
-  return providers.some((p) => p.id !== id && p.name === match.name)
-    ? `${match.name} · ${id}`
-    : match.name;
+  return providerOptions(providers).find((p) => p.value === id)?.label ?? id;
 }
 
 function BrowserExtension({
@@ -275,8 +276,11 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const { run, busy: pending, error } = actions;
   const busy = pending || error === "unknown";
   const { selected, select } = useWorkbench();
-  const rows = chats(context).filter(
-    ({ nodeId, item }) => nodeId === node && !item.archived,
+  const rows = namedOptions(
+    chats(context)
+      .filter(({ nodeId, item }) => nodeId === node && !item.archived)
+      .map(({ item }) => item),
+    (chat) => chat.title,
   );
   const providers = readProviders(state, node).filter(
     (p) => p.enabled && p.available,
@@ -284,7 +288,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const [choice, setChoice] = useState(
     selected?.nodeId === node ? selected.id : undefined,
   );
-  const chatId = rows.find(({ item }) => item.id === choice)?.item.id;
+  const chatId = rows.find((row) => row.value === choice)?.value;
   const [picked, setPicked] = useState<string>();
   const turn = readTurn(state, node, chatId);
   const previous = turn?.choice.provider;
@@ -346,7 +350,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           navigateTo("/");
         }}
         chat={
-          rows.find(({ item }) => item.id === session.chatId)?.item.title ??
+          rows.find((row) => row.value === session.chatId)?.label ??
           session.chatId
         }
         code={pairing?.id === session.id ? pairing.code : undefined}
@@ -443,19 +447,13 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           <Label className="grid min-w-0 gap-1.5 font-medium">
             {t("chat")}
             <SelectField
+              virtualized
               aria-label={t("chat")}
               className={fieldClass}
               value={chatId ?? null}
               disabled={!!busy || !rows.length}
               placeholder={t("selectChat")}
-              items={rows.map(({ item }) => ({
-                value: item.id,
-                label: rows.some(
-                  (r) => r.item.id !== item.id && r.item.title === item.title,
-                )
-                  ? `${item.title} · ${item.id}`
-                  : item.title,
-              }))}
+              items={rows}
               onValueChange={(id) => {
                 setChoice(id);
                 setPicked(undefined);
@@ -466,15 +464,13 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           <Label className="grid min-w-0 gap-1.5 font-medium">
             {t("provider")}
             <SelectField
+              virtualized
               aria-label={t("provider")}
               className={fieldClass}
               disabled={!!busy || !providers.length}
               value={provider?.id ?? null}
               placeholder={t("chooseProvider")}
-              items={providers.map((p) => ({
-                value: p.id,
-                label: providerName(providers, p.id),
-              }))}
+              items={providerOptions(providers)}
               onValueChange={(id) => {
                 setPicked(id);
                 setAllowed([]);
@@ -595,6 +591,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           </div>
           {!!windows?.length && (
             <SelectField
+              virtualized
               aria-label={t("chooseWindow")}
               className={fieldClass}
               disabled={!!busy}
@@ -704,6 +701,7 @@ function Settings(context: PluginContext) {
         <Label className="flex min-w-0 flex-wrap items-center justify-between gap-2 font-medium">
           {t("computer")}
           <SelectField
+            virtualized
             aria-label={t("computer")}
             className="h-10 w-full sm:h-9 sm:w-auto"
             value={node}

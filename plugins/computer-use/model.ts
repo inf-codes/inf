@@ -188,6 +188,23 @@ export function useStatus(state: AppState, node: string) {
 export type Status = NonNullable<ReturnType<typeof useStatus>>;
 export type Session = NonNullable<Status["session"]>;
 
+export function namedOptions<T extends { id: string }>(
+  rows: readonly T[],
+  name: (row: T) => string,
+) {
+  const counts = new Map<string, number>();
+  const options = rows.map((row) => {
+    const label = name(row);
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+    return { value: row.id, label };
+  });
+  for (const option of options) {
+    if (counts.get(option.label) !== 1)
+      option.label = `${option.label} · ${option.value}`;
+  }
+  return options;
+}
+
 export function readWindows(input: Json) {
   if (!Array.isArray(input)) throw Error("unavailable");
   return input.flatMap((item) => {

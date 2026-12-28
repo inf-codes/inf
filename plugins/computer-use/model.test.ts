@@ -1,6 +1,31 @@
 import { expect, test } from "bun:test";
 import type { NetworkView } from "@inf.codes/plugin-sdk";
-import { ownerKey, readReview, reviewKey, type Session } from "./model";
+import {
+  namedOptions,
+  ownerKey,
+  readReview,
+  reviewKey,
+  type Session,
+} from "./model";
+
+test("chat and provider labels are read once and only duplicates need IDs", () => {
+  const rows = Array.from({ length: 2000 }, (_, index) => ({
+    id: String(index),
+    name: index % 2 ? `Unique ${index}` : "Shared",
+  }));
+  let reads = 0;
+  const options = namedOptions(rows, (row) => {
+    reads++;
+    return row.name;
+  });
+  expect(reads).toBe(rows.length);
+  expect(options).toHaveLength(rows.length);
+  expect(options[0]).toEqual({ value: "0", label: "Shared · 0" });
+  expect(options[1000]).toEqual({ value: "1000", label: "Shared · 1000" });
+  expect(options[1999]).toEqual({ value: "1999", label: "Unique 1999" });
+  expect(rows[1000].name).toBe("Shared");
+  expect(namedOptions([rows[0]], (row) => row.name)[0].label).toBe("Shared");
+});
 
 const groupA = "a".repeat(64);
 const groupB = "b".repeat(64);
