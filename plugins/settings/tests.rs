@@ -75,6 +75,7 @@ async fn a_phone_paired_after_creation_receives_the_standalone_library_and_can_e
     .unwrap();
     let mut theme = example();
     theme["name"] = json!("Copper");
+    theme["colors"]["separator"] = json!("#ae8562");
     phone
         .dispatch(
             "desktop",
@@ -105,9 +106,11 @@ fn rejects_unstructured_themes_forged_operations_and_storage_errors() {
         "<svg>",
         "var(--input)",
     ] {
-        let mut bad = example();
-        bad["colors"]["primary"] = json!(invalid);
-        assert!(agent::create(&host, bad).is_err());
+        for key in ["primary", "control", "separator", "focus"] {
+            let mut bad = example();
+            bad["colors"][key] = json!(invalid);
+            assert!(agent::create(&host, bad).is_err());
+        }
     }
     for key in [
         "name",
@@ -126,6 +129,10 @@ fn rejects_unstructured_themes_forged_operations_and_storage_errors() {
     let mut bad = example();
     bad["colors"]["unknown"] = json!("#000000");
     assert!(agent::create(&host, bad).is_err());
+    let mut missing = example();
+    missing["colors"].as_object_mut().unwrap().remove("border");
+    missing["colors"]["control"] = json!("#000000");
+    assert!(agent::create(&host, missing).is_err());
     for name in ["", "a\nb", "https://example.org", &"a".repeat(49)] {
         let mut bad = example();
         bad["name"] = json!(name);
@@ -144,6 +151,29 @@ fn rejects_unstructured_themes_forged_operations_and_storage_errors() {
         .unwrap();
     assert!(agent::create(&host, example()).is_err());
     assert_eq!(host.snapshot(), before);
+}
+
+#[test]
+fn overrides_are_optional_in_the_tool_and_survive_reopening_beside_legacy_palettes() {
+    let tool = agent::definition();
+    let schema = &tool.input_schema["properties"]["colors"];
+    assert_eq!(schema["required"], json!(ROLES));
+    let store = Arc::new(Store::memory().unwrap());
+    let config = Config::local();
+    let host = open(&store, &config);
+    agent::create(&host, example()).unwrap();
+    for role in OPTIONAL_ROLES {
+        assert_eq!(schema["properties"][role]["type"], "string");
+        let mut theme = example();
+        theme["name"] = json!(role);
+        theme["colors"][role] = json!("#324567");
+        agent::create(&host, theme).unwrap();
+    }
+    let saved = host.snapshot().plugins[ID].clone();
+    assert_eq!(saved["themes"].as_object().unwrap().len(), 4);
+    drop(host);
+    let restored = open(&store, &config);
+    assert_eq!(restored.snapshot().plugins[ID], saved);
 }
 
 #[test]

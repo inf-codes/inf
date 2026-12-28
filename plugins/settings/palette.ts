@@ -1,4 +1,4 @@
-export const roles = [
+export const baseRoles = [
   "background",
   "canvas",
   "frame",
@@ -11,8 +11,11 @@ export const roles = [
   "selection",
   "border",
 ] as const;
+export const optionalRoles = ["control", "separator", "focus"] as const;
+export const roles = [...baseRoles, ...optionalRoles] as const;
 export type Role = (typeof roles)[number];
-export type Colors = Record<Role, string>;
+export type Colors = Record<(typeof baseRoles)[number], string> &
+  Partial<Record<(typeof optionalRoles)[number], string>>;
 export type NamedTheme = { name: string; colors: Colors };
 export const hex = /^#[\da-f]{6}$/i;
 export const validName = (value: string) =>
@@ -30,13 +33,25 @@ export function validTheme(value: unknown): value is NamedTheme {
     !validName(value.name)
   )
     return false;
-  const colors = value.colors;
+  return validColors(value.colors);
+}
+
+export function validColors(colors: unknown): colors is Colors {
   return (
     record(colors) &&
-    Object.keys(colors).length === roles.length &&
-    roles.every(
-      (key) => typeof colors[key] === "string" && hex.test(colors[key]),
+    baseRoles.every((role) => Object.hasOwn(colors, role)) &&
+    Object.entries(colors).every(
+      ([key, value]) =>
+        roles.some((role) => role === key) &&
+        typeof value === "string" &&
+        hex.test(value),
     )
+  );
+}
+
+export function sameColors(a: Colors, b: Colors) {
+  return roles.every(
+    (role) => a[role]?.toLowerCase() === b[role]?.toLowerCase(),
   );
 }
 
@@ -211,7 +226,10 @@ export function palette(colors: Colors) {
     (v) =>
       contrast(v, paper) >= 4.6 && surfaces.every((bg) => contrast(bg, v) >= 3),
   );
-  const border = colors.border;
+  // Resolve overrides at display time so existing palettes and edits to their
+  // base colors stay linked. Idle strokes are decorative, focus conveys state.
+  const { border, control = border, separator = border } = colors;
+  const focus = colors.focus ? readable(colors.focus, 3) : primary;
   const effective = {
     frame,
     background,
@@ -224,6 +242,9 @@ export function palette(colors: Colors) {
     secondary,
     primary,
     border,
+    control,
+    separator,
+    focus,
   };
   const variables = {
     "--frame": frame,
@@ -239,11 +260,14 @@ export function palette(colors: Colors) {
     "--primary": primary,
     "--primary-foreground": paper,
     "--primary-hover": primaryHover,
-    "--ring": primary,
+    "--ring": focus,
     "--chart-5": secondary,
     "--border": border,
     "--sidebar-border": border,
-    "--input": readable(border, 3),
+    "--input": control,
+    "--separator": separator,
+    // Keep the thumb visible even when the fields blend into their surface.
+    "--scrollbar-thumb": readable(border, 3),
   };
   return {
     mode: dark ? ("dark" as const) : ("light" as const),
