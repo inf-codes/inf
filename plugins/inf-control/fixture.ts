@@ -1,13 +1,14 @@
 // A local protocol peer. Only explicit test scenarios are handled. Never
 // execute a prompt or use a credential, a network connection or an account.
 import { createInterface } from "node:readline";
+import copy from "./fixture.ru.json";
 
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const protocol = process.argv[2];
 const direct = protocol === "codex";
 const claude = protocol === "claude";
 const acp = protocol === "acp";
-const session = "fixture";
+let session = "fixture";
 const active = "active";
 
 async function next() {
@@ -46,6 +47,8 @@ async function begin() {
   });
   if (direct) await next();
   const open = await next();
+  if (!direct && !acp && typeof open.params?.threadId === "string")
+    session = `fixture-${open.params.threadId}`;
   if (acp) {
     write({
       id: open.id,
@@ -105,6 +108,14 @@ async function call(args: unknown, overrides: Record<string, unknown> = {}) {
   return result.success ? JSON.parse(body) : { error: body ?? "rejected" };
 }
 
+async function once(command: unknown) {
+  const first = await call(command);
+  const retry = await call(command);
+  if (!first.taskId || first.taskId !== retry.taskId)
+    throw Error("Missing or repeated delivery");
+  return first.taskId;
+}
+
 function finish(answer: string) {
   if (claude)
     write({
@@ -147,6 +158,146 @@ function finish(answer: string) {
 }
 
 async function respond() {
+  if (text === copy.introduction) return copy.initialAnswer;
+  if (text === copy.create) {
+    const renamed = await call({
+      action: "rename",
+      chat: "current",
+      title: copy.renamed,
+    });
+    const pinned = await call({ action: "pin", chat: "current" });
+    const proposal = {
+      action: "create",
+      title: copy.empty,
+      provider: "claude-code",
+      model: "extra",
+    };
+    const first = await call(proposal);
+    const retry = await call(proposal);
+    if (
+      !renamed.chat?.id ||
+      !pinned.chat?.pinned ||
+      !first.chat?.id ||
+      first.chat.id !== retry.chat?.id
+    )
+      throw Error("Chat action failed");
+    return copy.created;
+  }
+  if (text === copy.delegate) {
+    const design = await once({
+      action: "start",
+      title: copy.design,
+      project: copy.designProject,
+      message: copy.designPrompt,
+      provider: "claude-code",
+      model: "extra",
+    });
+    const writing = await once({
+      action: "start",
+      title: copy.copy,
+      project: copy.writingProject,
+      message: copy.copyPrompt,
+      provider: "pi",
+      model: "test",
+    });
+    if (design === writing) throw Error("Duplicate task ID");
+    return copy.work;
+  }
+  if (
+    [
+      copy.designPrompt,
+      copy.copyPrompt,
+      copy.clarification,
+      copy.question,
+      copy.designReport,
+      copy.copyReport,
+    ].includes(text)
+  ) {
+    const origin = wire.match(
+      /task ([0-9a-f]{32}) came from Inf chat (chat\/[^ ]+)/,
+    );
+    const task = origin?.[1];
+    const sender = origin?.[2];
+    const { items } = await call({ action: "tasks" });
+    if (
+      !sender ||
+      !task ||
+      !items.some(
+        (item: { taskId: string; chat: string }) =>
+          item.taskId === task && item.chat === sender,
+      )
+    )
+      throw Error("Missing host provenance");
+    if (text === copy.designPrompt || text === copy.clarification) {
+      if (!process.cwd().endsWith("/atlas-design"))
+        throw Error("Worker left the design checkout");
+      const followUp = text === copy.clarification;
+      if (followUp !== (open.method === "thread/resume"))
+        throw Error("Wrong worker session");
+      if (
+        (await once({
+          action: "reply",
+          message: followUp ? copy.designReport : copy.question,
+        })) !== task
+      )
+        throw Error("Answer changed tasks");
+      return followUp ? copy.designAnswer : copy.asked;
+    }
+    if (text === copy.copyPrompt) {
+      if (
+        !process.cwd().endsWith("/atlas-writing") ||
+        wire.includes(copy.clarification) ||
+        wire.includes(copy.question)
+      )
+        throw Error("Other worker received private follow-up data");
+      await Bun.sleep(350);
+      if ((await once({ action: "reply", message: copy.copyReport })) !== task)
+        throw Error("Wrong assignment");
+      return copy.copyAnswer;
+    }
+    if (!process.cwd().endsWith("/atlas") || open.method !== "thread/resume")
+      throw Error("Wrong coordinator session");
+    if (text === copy.question) {
+      if (
+        (await once({ action: "reply", task, message: copy.clarification })) !==
+        task
+      )
+        throw Error("Misdirected reply");
+      return copy.answered;
+    }
+    return items.filter(
+      (row: { incoming: boolean; status: string }) =>
+        row.incoming && row.status !== "pending",
+    ).length === 3
+      ? copy.last
+      : copy.first;
+  }
+  if (text === copy.branch) {
+    const plan = await call({
+      action: "start",
+      title: copy.branchTitle,
+      message: copy.branchMessage,
+      worktree: "new:release-links",
+      model: "extra",
+    });
+    if (plan.status !== "awaiting_confirmation")
+      throw Error("Expected worktree review");
+    return copy.branchReady;
+  }
+  if (text === copy.branchMessage) {
+    if (!process.cwd().endsWith("-inf-release-links"))
+      throw Error("Wrong working directory");
+    return copy.branchComplete;
+  }
+  if (text === copy.waiting) {
+    const task = await call({
+      action: "start",
+      title: copy.waitingTitle,
+      message: copy.waitingMessage,
+    });
+    if (!task.taskId) throw Error("Expected task");
+    return copy.waitingAnswer;
+  }
   if (text.startsWith("test:")) {
     const scenario = JSON.parse(text.slice(5));
     const marker = wire.match(/INF_CONTROL [a-f0-9]+ /)?.[0];
@@ -172,7 +323,7 @@ async function respond() {
       marker: !!marker,
     });
   }
-  if (text === "wait") {
+  if (text === "wait" || text === copy.waitingMessage) {
     await next();
     return "stopped";
   }

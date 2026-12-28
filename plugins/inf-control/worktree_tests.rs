@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn git(dir: &Path, args: &[&str]) -> String {
     let output = Command::new("git")
         .current_dir(dir)
         .env_clear()
@@ -28,11 +28,11 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn repository(name: &str) -> PathBuf {
-    let base = std::env::temp_dir()
+pub(super) fn repository(name: &str) -> PathBuf {
+    let base = Path::new("/tmp")
         .canonicalize()
         .unwrap()
-        .join(format!("inf-control-fixture-{}", random_id().unwrap()));
+        .join(format!("inf-{}", &random_id().unwrap()[..12]));
     fs::create_dir(&base).unwrap();
     let dir = base.join(name);
     fs::create_dir(&dir).unwrap();

@@ -14,7 +14,7 @@ impl Owner {
             .clone()
     }
 
-    async fn settled(&self, chat: &str, count: usize) -> Vec<Value> {
+    pub(super) async fn settled(&self, chat: &str, count: usize) -> Vec<Value> {
         let mut changes = self.0.host.subscribe();
         tokio::time::timeout(Duration::from_secs(8), async {
             loop {

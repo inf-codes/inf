@@ -10,6 +10,9 @@ mod worktrees;
 #[path = "security_tests.rs"]
 mod security;
 
+#[path = "transport_tests.rs"]
+mod transport;
+
 const BRIDGES: &[(&str, Kind)] = &[
     ("codex", Kind::Codex),
     ("claude-code", Kind::Claude),
@@ -23,15 +26,35 @@ const BRIDGES: &[(&str, Kind)] = &[
 ];
 
 fn engine(protocol: &str) -> Engine {
-    let config=Providers{
-        builtins:false,
-        providers:BRIDGES.iter().map(|(id,kind)| ProviderConfig{
-            id:(*id).into(),name:format!("Fixture {id}"), kind:*kind,
-            command:"bun".into(),
-            args:vec![concat!(env!("CARGO_MANIFEST_DIR"),"/../../../plugins/inf-control/fixture.ts").into(),protocol.into()],
-            models:serde_json::from_value(json!([{"id":"test","name":"Test","default":true},{"id":"extra","name":"Extra"}])).unwrap(),
-            ..Default::default()
-        }).collect(), ..Default::default()
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/inf-control/fixture.ts"
+    );
+    let config = Providers {
+        builtins: false,
+        providers: BRIDGES
+            .iter()
+            .map(|(id, kind)| ProviderConfig {
+                id: (*id).into(),
+                name: match *id {
+                    "codex" => "Codex",
+                    "claude-code" => "Claude Code",
+                    "pi" => "Pi",
+                    _ => id,
+                }
+                .to_string(),
+                kind: *kind,
+                command: "bun".into(),
+                args: vec![fixture.into(), protocol.into()],
+                models: serde_json::from_value(json!([
+                    {"id":"test","name":"Test","default":true},
+                    {"id":"extra","name":"Extra"}
+                ]))
+                .unwrap(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
     };
     if protocol == "bridge" {
         Engine::with_bridge(config)

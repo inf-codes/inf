@@ -115,6 +115,10 @@ pub(in crate::providers) struct Ticket {
 }
 
 impl Ticket {
+    pub(super) fn sender(&self) -> String {
+        self.task.grant.reference("chat", &self.from)
+    }
+
     pub(super) fn stage(&self, db: &Connection) -> Result<(), ActionError> {
         self.task.check(db)?;
         self.task
