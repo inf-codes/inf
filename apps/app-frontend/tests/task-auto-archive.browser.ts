@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chromium, type Page } from "playwright-core";
 import composer from "../../../plugins/chat-composer/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
+import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import copy from "../../../plugins/inf-control/fixture.ru.json";
 import control from "../../../plugins/inf-control/locales/ru.json";
 import workbench from "../../../plugins/workbench/locales/ru.json";
@@ -157,10 +158,19 @@ test("the computer archives completed workers for both pages and honors a manual
     await composerBox(pc).fill(copy.workerDraft);
     await send(phone, copy.branchContinue);
     await text(pc, copy.branchComplete).waitFor();
+    await text(phone, copy.branchSummary).waitFor();
     await button(pc, composer.restore).waitFor();
     await capture(pc, "desktop-current-worker");
     await selectChat(pc, copy.original);
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
+    // Reopening a virtualized thread can restore the old link's reading
+    // position. Navigate to the latest report before checking its text.
+    const history = pc.getByRole("region", {
+      name: renderer.messages,
+      exact: true,
+    });
+    await history.getByRole("listitem").first().waitFor();
+    await history.press("End");
     for (const page of pages) {
       await text(page, copy.branchSummary).waitFor();
       if (page === phone) await button(phone, workbench.open).tap();
