@@ -116,6 +116,7 @@ impl Runtime {
                 attachments,
                 request_id: req.request_id,
                 provider: turn.provider,
+                skills: turn.skills,
                 model: turn.model,
                 effort: turn.effort,
                 service_tier: turn.service_tier,

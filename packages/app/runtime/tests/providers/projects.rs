@@ -70,6 +70,39 @@ fn project_chat(host: &Host, label: &str) -> (String, String) {
 }
 
 #[tokio::test]
+async fn project_queries_return_only_requested_data_to_trusted_phones() {
+    let owner = bridge_server();
+    let (_tasks, first, second) = phones(&owner).await;
+    let path = tempfile::tempdir().unwrap().keep();
+    std::fs::write(path.join("example.txt"), "sample").unwrap();
+    let project = owner
+        .host
+        .dispatch(action("projects", "create", json!({"path":path})))
+        .unwrap();
+    let before = owner.host.snapshot();
+    let found = first
+        .dispatch(action(
+            "projects",
+            "search",
+            json!({"projectId":project["id"], "query":"exam"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(found, json!({"paths":["example.txt"],"truncated":false}));
+    let file = second
+        .dispatch(action(
+            "projects",
+            "file",
+            json!({"projectId":project["id"],"path":"example.txt","offset":0}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(file["data"], "c2FtcGxl");
+    assert_eq!(file["size"], 6);
+    assert_eq!(owner.host.snapshot(), before);
+}
+
+#[tokio::test]
 async fn trusted_phones_keep_paths_out_of_snapshots_and_cannot_remove_a_pending_turn() {
     let owner = bridge_server();
     let (_tasks, first, second) = phones(&owner).await;

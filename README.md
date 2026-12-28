@@ -97,6 +97,16 @@ and sends the context it needs to your provider.
 
 To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
 
+Type `@` to attach a project file or `$` to choose an installed skill.
+The [composer](plugins/chat-composer) queries the owning node with
+`projects.search` (relative paths only), `projects.file` (selected file in
+versioned chunks) and `providers.skills` (names and short descriptions).
+Each query uses the current chat ID or project ID. The existing upload path
+handles file bytes. The optional `skills` array on `providers.send` records
+each selected name and its UTF-16 start offset in the submitted text.
+The provider resolves the invocation locally. See [Chats](https://docs.inf.codes/en/chats)
+for provider limits.
+
 <details>
 <summary>Add another ACP agent</summary>
 
