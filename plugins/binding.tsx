@@ -230,6 +230,13 @@ function reader(id: string, slot?: string) {
       slot === "chat-renderer.blocks"
       ? automationSnapshot
       : shell;
+  // Formula and visualization renderers read message contexts. Binding each
+  // open block to usage updates would wake a hidden or unrelated transcript.
+  if (
+    (id === "latex" && slot === "chat-renderer.text") ||
+    (id === "inline-vis" && slot === "chat-renderer.blocks")
+  )
+    return shell;
   if (id === "latex" && slot === "chats.widgets") return groupSnapshot;
   if (id === "plugins") return shell;
   if (id === "devices") return deviceDetails;
