@@ -73,6 +73,38 @@ function rowOf(node: Node | null, root: HTMLElement) {
   return row && root.contains(row) ? Number(row.dataset.virtualRow) : -1;
 }
 
+// A single reply can span many screens. After scrolling stops, remember a
+// character near the top so rewrapping earlier lines in the *same* reply
+// doesn't move the passage being read. Never touch the user's selection.
+function readingLine(box: HTMLElement, list: HTMLElement) {
+  const { top } = box.getBoundingClientRect();
+  const { left, width } = list.getBoundingClientRect();
+  const x = left + Math.min(width / 2, 24);
+  const y = top + 12;
+  const caret = document.caretPositionFromPoint?.(x, y);
+  const range = caret
+    ? document.createRange()
+    : document.caretRangeFromPoint?.(x, y);
+  if (!range) return;
+  if (caret) {
+    range.setStart(caret.offsetNode, caret.offset);
+    range.collapse(true);
+  }
+  const node = range.startContainer;
+  if (!(node instanceof Text) || !list.contains(node)) return;
+  const line = range.getBoundingClientRect();
+  if (!line.height) return;
+  const offset = line.top - top;
+  return () => {
+    if (!node.isConnected || range.startContainer !== node) return;
+    const rect = range.getBoundingClientRect();
+    if (rect.height)
+      return (
+        box.scrollTop + rect.top - box.getBoundingClientRect().top - offset
+      );
+  };
+}
+
 function retainRows(
   root: HTMLElement,
   range: RowRange,
@@ -162,10 +194,15 @@ export function useVirtualRows({
     let previous: View | undefined;
     let inset = 0;
     let height = 0;
+    let width = 0;
     let extent = 0;
     let expected = -1;
     let target: number | undefined;
     let input = false;
+    let clipped = 0;
+    let line: ReturnType<typeof readingLine>;
+    let settle: number | undefined;
+    const scrollEnd = "onscrollend" in box;
     // Keep an explicit trip to the end aligned as estimates settle, even for
     // menus. Only opt-in feeds keep following when the key list changes.
     let atEnd = false;
@@ -174,6 +211,11 @@ export function useVirtualRows({
       const index = layout.at(top - inset);
       position.key = keys[index];
       position.offset = top - inset - layout.offset(index);
+    }
+
+    function captureLine() {
+      if (box && list && !position.following && !clipped)
+        line = readingLine(box, list);
     }
 
     function retainedRows(range: RowRange) {
@@ -211,6 +253,12 @@ export function useVirtualRows({
       if (!list || !height || !length) return;
       const relative = top - inset;
       remember(top);
+      if (follow && (scrolling || !previous || target !== undefined)) {
+        line = undefined;
+        window.clearTimeout(settle);
+        if (!position.following && (!scrollEnd || !previous))
+          settle = window.setTimeout(captureLine, 80);
+      }
 
       const range = layout.window(relative, height, previous);
       const following = !!position.following;
@@ -260,14 +308,15 @@ export function useVirtualRows({
       // before ResizeObserver delivers the new extent. That is not a gesture.
       if (
         expected < 0 ||
-        Math.abs(top - Math.min(expected, limit)) <= 1 ||
+        Math.abs(top - Math.min(expected, limit)) <= 0.5 ||
         (position.following && !input && extent !== limit)
       )
         return false;
       input = false;
+      clipped = 0;
       expected = top;
       target = undefined;
-      atEnd = top > 0 && limit - top <= 2;
+      atEnd = top > 0 && limit - top <= 0.5;
       position.following = follow && atEnd;
       return true;
     }
@@ -278,7 +327,8 @@ export function useVirtualRows({
       const limit = Math.max(0, box.scrollHeight - box.clientHeight);
       // The user can scroll after a render but before observer delivery.
       // Capture that intent against the old heights before replacing them.
-      if (entries && moved(top, limit)) remember(top);
+      const scrolled = !!entries && moved(top, limit);
+      if (scrolled) remember(top);
       input = false;
       let measuredTarget = false;
       function record(node: HTMLElement, size: number) {
@@ -301,11 +351,17 @@ export function useVirtualRows({
         for (const node of rows.current) record(node, node.offsetHeight);
       }
       inset = layoutTop(list) - layoutTop(box) - box.clientTop;
+      const previousHeight = height;
       height = Math.max(
         1,
         box.clientHeight -
           (Number.parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0),
       );
+      // When a panel folds there may be too little content below the
+      // anchor. Keep only the clipped distance for the reverse resize.
+      // New output, a different row set or a gesture uses the visible
+      // position, never that old target.
+      if (height === previousHeight && limit > extent) clipped = 0;
       extent = limit;
       const index = target ?? layout.indices.get(position.key ?? "");
       let next = top;
@@ -313,23 +369,32 @@ export function useVirtualRows({
       else if (index !== undefined) {
         const offset =
           target === undefined
-            ? (position.offset ?? 0)
+            ? (position.offset ?? 0) + clipped
             : Math.min(
                 0,
                 (layout.offset(index + 1) - layout.offset(index) - height) / 2,
               );
         next = inset + layout.offset(index) + offset;
+        if (!scrolled && target === undefined && width !== box.clientWidth)
+          next = line?.() ?? next;
       }
+      width = box.clientWidth;
+      clipped =
+        follow &&
+        target === undefined &&
+        (clipped || (previousHeight && height > previousHeight))
+          ? Math.max(0, next - extent)
+          : 0;
       expected = Math.max(0, Math.min(next, extent));
       if (Math.abs(top - expected) > 0.5) box.scrollTop = expected;
       if (measuredTarget) target = undefined;
-      sync(expected);
+      sync(expected, scrolled);
     }
 
     function onScroll() {
       if (!box || !height || !length) return;
       const top = box.scrollTop;
-      if (Math.abs(top - expected) <= 1) return;
+      if (Math.abs(top - expected) <= 0.5) return;
       const limit =
         top < expected ? box.scrollHeight - box.clientHeight : extent;
       if (moved(top, limit)) sync(top, true);
@@ -351,6 +416,7 @@ export function useVirtualRows({
       resize();
     };
     box.addEventListener("scroll", onScroll, { passive: true });
+    if (follow) box.addEventListener("scrollend", captureLine);
     box.addEventListener("wheel", onInput, { passive: true });
     box.addEventListener("touchmove", onInput, { passive: true });
     box.addEventListener("keydown", onInput);
@@ -368,6 +434,8 @@ export function useVirtualRows({
     resize();
     return () => {
       watch.disconnect();
+      window.clearTimeout(settle);
+      box.removeEventListener("scrollend", captureLine);
       document.removeEventListener("selectionchange", releaseSelection);
       observer.current = null;
       update.current = null;

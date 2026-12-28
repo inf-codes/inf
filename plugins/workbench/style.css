@@ -319,7 +319,7 @@ body {
   [data-mobile-app]
     .chat-history:has(+ * > section.ui-card > fieldset)
     .chat-viewport {
-    padding-block: 0.25rem;
+    --message-spacing: 0.25rem;
   }
 }
 @container editor-pane (height < 28rem) {
@@ -382,20 +382,45 @@ body {
   button[aria-expanded="false"]:not(:hover) {
   background-color: transparent;
 }
-/* Extend only the scrollport under the input. The rail and jump button
-   stay above it. Open widget panels keep their own space in the column. */
-.chat-history:has(+ :empty + [data-chat-composer]),
-.chat-history:has(
-  + [data-inf-end] + * + [data-inf-slot] + [data-chat-composer]
-):not(:has(+ [data-inf-end] + * > :not(template))) {
+/* The rail and jump button use the uncovered area. The scrollport always
+   extends to the bottom, including while tasks or reviews are visible. */
+.chat-history:has(~ [data-chat-composer]) {
   --message-overlap: var(--composer-height, 0px);
+  --jump-gap: 0.25rem;
   margin-bottom: calc(-1 * var(--message-overlap));
   padding-bottom: var(--message-overlap);
 }
 .chat-history .chat-viewport {
   height: calc(100% + var(--message-overlap, 0px));
-  padding-bottom: calc(1.5rem + var(--message-overlap, 0px));
+  padding-block: var(--message-spacing, 1.5rem)
+    calc(var(--message-spacing, 1.5rem) + var(--message-overlap, 0px));
   scroll-padding-bottom: var(--message-overlap, 0px);
+}
+.chat-history:has(~ [data-chat-composer]) .chat-viewport {
+  --edge: calc(100% - var(--message-overlap));
+  --fade: var(--message-spacing, 2.5rem);
+  --message-fade: linear-gradient(
+    to bottom,
+    black calc(var(--edge) - var(--fade)),
+    rgb(0 0 0 / 82%) calc(var(--edge) - var(--fade) * 0.5),
+    rgb(0 0 0 / 15%) var(--edge),
+    transparent calc(var(--edge) + 0.5rem)
+  );
+  mask-image: var(--message-fade);
+  /* A mask alone leaves invisible links and buttons clickable. */
+  clip-path: inset(0 0 max(0px, var(--message-overlap) - 0.5rem));
+}
+/* Clear the area around the jump button without cutting off an entire
+   line of text or changing the scroll extent as the control appears. */
+.chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
+  mask-image:
+    var(--message-fade),
+    radial-gradient(
+      circle at 50% calc(var(--edge) - var(--jump-gap) - 1rem),
+      transparent 1rem,
+      black 2.5rem
+    );
+  mask-composite: intersect;
 }
 @container editor-pane (height >= 32rem) and (width >= 30rem) {
   /* Center the empty state only when the logo and editor both fit. */

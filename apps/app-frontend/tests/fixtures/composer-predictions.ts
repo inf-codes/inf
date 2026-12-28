@@ -15,6 +15,7 @@ export const reply = "Make the second draft shorter.";
 
 type Feed = {
   status?: string;
+  output?: string;
   turn?: string;
   scope?: string;
   node?: string;
@@ -42,7 +43,12 @@ type Feed = {
   enabled?: boolean;
 };
 
-export async function predictions(page: Page, mobile: boolean, enabled = true) {
+export async function predictions(
+  page: Page,
+  mobile: boolean,
+  enabled = true,
+  transcript = "Two draft invitations.",
+) {
   const origin = mobile ? appOrigin : "https://tauri.localhost";
   const html = (require("../../dist-mobile/page.js") as string)
     .replace(channelMarker, "predictions")
@@ -67,7 +73,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
   });
 
   await page.addInitScript(
-    ({ mobile, enabled, reply }) => {
+    ({ mobile, enabled, reply, transcript }) => {
       if (window !== window.top) return;
       localStorage.setItem("inf.codes.language", "ru");
       localStorage.setItem("inf.codes.voice", "codex");
@@ -138,7 +144,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
           provider: agent.id,
           model: model.id,
           id: feed.turn ?? "first",
-          text: "",
+          text: feed.output ?? "",
           status: feed.status ?? "completed",
           permissions: feed.permission
             ? [{ id: "p", tool: "Test", description: "Use test tool" }]
@@ -331,7 +337,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
                   id: 2,
                   turnId: feed.turn ?? "first",
                   role: "assistant",
-                  text: "Two draft invitations.",
+                  text: transcript,
                   createdAt: now,
                 },
               ],
@@ -413,7 +419,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
         });
       }
     },
-    { mobile, enabled, reply },
+    { mobile, enabled, reply, transcript },
   );
 
   await page.goto(origin);

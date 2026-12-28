@@ -92,6 +92,37 @@ function WebLink({
   );
 }
 
+// A horizontal table can latch a trackpad gesture on the first nonzero
+// deltaX, even if almost all the movement is vertical. Leave one-axis
+// wheels, horizontal pans, touch scrolling and zoom native.
+function scrollTable(node: HTMLDivElement | null) {
+  const viewport = node?.closest<HTMLElement>('[data-slot="message-viewport"]');
+  if (!node || !viewport) return;
+  const onWheel = (event: WheelEvent) => {
+    if (
+      !event.deltaX ||
+      Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.defaultPrevented ||
+      !event.cancelable ||
+      node.scrollWidth <= node.clientWidth
+    )
+      return;
+    const unit =
+      event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? Number.parseFloat(getComputedStyle(node).lineHeight) || 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? viewport.clientHeight
+          : 1;
+    event.preventDefault();
+    viewport.scrollBy(0, event.deltaY * unit);
+  };
+  node.addEventListener("wheel", onWheel, { passive: false });
+  return () => node.removeEventListener("wheel", onWheel);
+}
+
 const components: Components = {
   code({ node, ...props }) {
     const { parts } = useContext(ResponseContext);
@@ -227,7 +258,10 @@ const components: Components = {
   },
   table({ children }) {
     return (
-      <div className="my-3 max-w-full overflow-x-auto overscroll-contain">
+      <div
+        ref={scrollTable}
+        className="my-3 max-w-full overflow-x-auto wrap-normal"
+      >
         <table className="min-w-full text-left text-[13px] [&_th]:font-medium [&_td]:px-2 [&_th]:px-2 [&_tr]:border-b [&_td]:py-1.5 [&_th]:py-1.5">
           {children}
         </table>

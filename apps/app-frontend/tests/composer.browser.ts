@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { type Browser, chromium, type Locator } from "playwright-core";
+import agents from "../../../packages/ui/src/beui/lib/agents.ru.json";
 import browserCopy from "../../../plugins/browser/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
@@ -943,6 +944,156 @@ test.each([false, true])(
     }
   },
   15000,
+);
+
+test.each(hasDesktop ? [false, true] : [true])(
+  "wide replies scroll through the floating editor without losing the reading line (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const size = { width: mobile ? 390 : 1280, height: 760 };
+      const page = await browser.newPage({
+        viewport: size,
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const table = [
+        "A paragraph before the table. ".repeat(20),
+        "",
+        `| Row | ${"LongColumnName | ".repeat(10)}`,
+        `| --- | ${"--- | ".repeat(10)}`,
+        ...Array.from(
+          { length: 60 },
+          (_, i) => `| Line${i} | ${"123 | ".repeat(10)}`,
+        ),
+        "",
+        "Last line",
+      ].join("\n");
+      const { input, feed, errors } = await predictions(
+        page,
+        mobile,
+        false,
+        table,
+      );
+      const viewport = page.locator(".chat-viewport");
+      const row = viewport.locator("tbody tr").nth(26);
+      const jump = page.getByRole("button", {
+        name: agents.messageScroller.jumpToLatest,
+      });
+      const settle = () =>
+        page.evaluate(async () => {
+          await document.fonts.ready;
+          for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+        });
+      const read = async () => {
+        await settle();
+        return row.evaluate((el) => {
+          const box = el.closest(".chat-viewport");
+          const table = el.closest("table")?.parentElement;
+          if (!box || !table) throw Error("Missing table or chat");
+          return {
+            y: el.getBoundingClientRect().top,
+            x: table.scrollLeft,
+            gap: box.scrollHeight - box.clientHeight - box.scrollTop,
+          };
+        });
+      };
+      await row.waitFor();
+      await settle();
+      await row.evaluate((el) => {
+        const box = el.closest(".chat-viewport");
+        if (!box) throw Error("Missing viewport");
+        box.scrollTop +=
+          el.getBoundingClientRect().top -
+          box.getBoundingClientRect().top -
+          100;
+      });
+      await jump.waitFor();
+      const origin = await read();
+      await row.locator("td").first().hover();
+      await page.mouse.wheel(4, 36);
+      expect(await read()).toMatchObject({ y: origin.y - 36, x: 0 });
+      await page.mouse.wheel(48, 3);
+      expect(await read()).toMatchObject({ y: origin.y - 36, x: 48 });
+      await page.mouse.wheel(0, -36);
+      expect(await read()).toMatchObject({ y: origin.y, x: 48 });
+
+      await input.fill("One\nTwo\nThree\nFour\nFive");
+      await feed({ review: true });
+      await page.locator("[data-chat-widgets] fieldset").waitFor();
+      expect((await read()).y).toBe(origin.y);
+      expect(await input.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
+      expect(
+        await viewport.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const widgets = document.querySelector("[data-chat-widgets]");
+          const composer = document.querySelector("[data-chat-composer]");
+          if (!widgets || !composer) return false;
+          const bottom = el.getBoundingClientRect().bottom;
+          return (
+            style.maskImage.includes("linear-gradient") &&
+            Math.abs(bottom - composer.getBoundingClientRect().bottom) < 1 &&
+            Math.abs(
+              bottom -
+                widgets.getBoundingClientRect().top -
+                Number.parseFloat(style.scrollPaddingBottom),
+            ) < 1
+          );
+        }),
+      ).toBe(true);
+      await feed({ review: false });
+      await input.fill("");
+      await row
+        .locator("td")
+        .first()
+        .evaluate((el) => document.getSelection()?.selectAllChildren(el));
+      await page.setViewportSize({ ...size, width: mobile ? 320 : 940 });
+      expect((await read()).y).toBe(origin.y);
+      await page.setViewportSize(size);
+      expect((await read()).y).toBe(origin.y);
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe("Line26");
+      await feed({ turn: "next", status: "running", output: "Streaming" });
+      await viewport.getByText("Streaming", { exact: true }).waitFor();
+      expect((await read()).y).toBe(origin.y);
+
+      await jump.click();
+      const remaining = async () => {
+        await settle();
+        return viewport.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+        );
+      };
+      expect(await remaining()).toBe(0);
+      await feed({ output: `Streaming\n\n${"More text. ".repeat(100)}` });
+      expect(await remaining()).toBe(0);
+      await viewport.evaluate((el) => {
+        el.scrollTop -= 80;
+      });
+      expect(await remaining()).toBe(80);
+      // Enlarging the pane can clamp the range without opting into live output.
+      const tall = { ...size, height: size.height + 200 };
+      await page.setViewportSize(tall);
+      expect(await remaining()).toBe(0);
+      expect(await jump.isVisible()).toBe(true);
+      await page.setViewportSize(size);
+      expect(await remaining()).toBe(80);
+      await page.setViewportSize(tall);
+      expect(await remaining()).toBe(0);
+      await page.mouse.wheel(0, -1);
+      expect(await remaining()).toBe(1);
+      await page.setViewportSize(size);
+      expect(await remaining()).toBe(201);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
 );
 
 test("only an owner reconnect retires pending predictions and model discovery", async () => {

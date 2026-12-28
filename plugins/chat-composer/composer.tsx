@@ -137,19 +137,32 @@ export function Composer({
     const pane = composer?.parentElement;
     if (!composer || !pane || onTarget) return;
 
-    const observer = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
+    // Both slots float over the same transcript. Publish one inset even
+    // when the review and the input change height in the same frame.
+    const widgets = pane.querySelector<HTMLElement>(
+      ":scope > [data-chat-widgets]",
+    );
+    let fieldHeight = 0;
+    let widgetHeight = 0;
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const height =
+          entry.borderBoxSize[0]?.blockSize ??
+          (entry.target as HTMLElement).offsetHeight;
+        if (entry.target === composer) fieldHeight = height;
+        else widgetHeight = height;
+      }
       // A covered chat reports a zero size. Retain the last visible inset
       // so showing the chat does not briefly move the scroll position.
-      const inset = `${height}px`;
+      const inset = `${fieldHeight + widgetHeight}px`;
       if (
-        height > 0 &&
+        fieldHeight > 0 &&
         pane.style.getPropertyValue("--composer-height") !== inset
       )
         pane.style.setProperty("--composer-height", inset);
     });
     observer.observe(composer, { box: "border-box" });
+    if (widgets) observer.observe(widgets, { box: "border-box" });
     // The pane outlives the keyed editor. Only a history with a composer
     // consumes this inset. Retain it until the next field reports its size
     // instead of laying out the whole thread once with a zero inset.
