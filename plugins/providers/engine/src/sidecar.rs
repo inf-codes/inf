@@ -11,16 +11,41 @@ use tokio::{io::AsyncReadExt, process::Command, time::timeout};
 pub(crate) fn executable() -> Option<PathBuf> {
     let binary = format!("inf-codes-provider{}", env::consts::EXE_SUFFIX);
     let sibling = env::current_exe().ok()?.parent()?.join(&binary);
-
+    // Cargo verifies the workspace worker when rebuilding the desktop. An
+    // older Tauri build may have left an unrelated copy next to the binary.
     #[cfg(debug_assertions)]
-    let sibling = if sibling.is_file() {
-        sibling
-    } else {
+    let workspace = Some(
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../bridge/dist")
-            .join(&binary)
-    };
-    sibling.is_file().then_some(sibling)
+            .join(binary),
+    );
+    #[cfg(not(debug_assertions))]
+    let workspace = None;
+    select_worker(workspace, sibling)
+}
+
+fn select_worker(workspace: Option<PathBuf>, sibling: PathBuf) -> Option<PathBuf> {
+    workspace
+        .filter(|path| path.is_file())
+        .or_else(|| sibling.is_file().then_some(sibling))
+}
+
+#[test]
+fn debug_prefers_the_workspace_worker_and_packages_only_use_the_sibling() {
+    // Two existing files stand in for the executables. Never run either one.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let workspace = root.join("src/sidecar.rs");
+    let sibling = root.join("Cargo.toml");
+    assert_eq!(
+        select_worker(Some(workspace.clone()), sibling.clone()),
+        Some(workspace)
+    );
+    assert_eq!(select_worker(None, sibling.clone()), Some(sibling.clone()));
+    assert_eq!(
+        select_worker(Some(root.into()), sibling.clone()),
+        Some(sibling)
+    );
+    assert_eq!(select_worker(None, root.into()), None);
 }
 
 pub(crate) fn command(provider: &str, home: &Path) -> Option<Command> {

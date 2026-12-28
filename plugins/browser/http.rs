@@ -6,8 +6,13 @@ use hyper::{
     header,
     rt::Executor,
 };
+use inf_codes_sync::{ActionError, Snapshot};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::time::Duration;
-use tokio::sync::{Semaphore, SemaphorePermit, watch};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt, DuplexStream},
+    sync::{Semaphore, SemaphorePermit, watch},
+};
 use url::{Host, Url};
 
 pub const HEAD_LIMIT: u32 = 48 * 1024;
@@ -16,6 +21,73 @@ pub const UPLOAD_BUDGET: usize = 3 * UPLOAD_LIMIT;
 pub const WINDOW: u32 = 192 * 1024;
 pub const STREAM_WINDOW: u32 = 128 * 1024;
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
+
+// The offer is a compare-and-swap condition, not authority. The tunnel
+// authenticates the peers. An unrelated chat update cannot stale the offer.
+#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Offer {
+    pub ticket: String,
+    pub scope: String,
+    pub revision: u64,
+    pub writer: String,
+}
+
+impl Offer {
+    pub fn current(snapshot: &Snapshot, target: &str) -> Option<Self> {
+        let plugins = &snapshot.plugins;
+        let browser = plugins.get("browser")?;
+        let entry = &plugins.get("plugins")?["browser"];
+        if plugins.get("node")?["id"] != target
+            || browser["proxyVersion"] != 1
+            || entry["status"] != "enabled"
+            || !entry["digest"].is_null()
+        {
+            return None;
+        }
+        Some(Self {
+            ticket: browser["open"].as_str()?.to_owned(),
+            scope: plugins.get("settings")?["scope"].as_str()?.to_owned(),
+            revision: entry["revision"].as_u64()?,
+            writer: entry["writer"].as_str()?.to_owned(),
+        })
+    }
+}
+
+// Only an offered tunnel has this bounded preface before HTTP/2. Keep the
+// path, query and fragment on the phone until the WebView makes a request.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Open {
+    pub owner: String,
+    pub offer: Offer,
+    pub origin: String,
+}
+
+pub const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub async fn send(io: &mut DuplexStream, value: &impl Serialize) -> Result<(), ActionError> {
+    let data = serde_json::to_vec(value).map_err(|_| ActionError::Failed)?;
+    if data.len() > 1024 {
+        return Err(ActionError::InvalidPayload);
+    }
+    io.write_u16(data.len() as u16)
+        .await
+        .map_err(|_| ActionError::Offline)?;
+    io.write_all(&data).await.map_err(|_| ActionError::Offline)
+}
+
+pub async fn receive<T: DeserializeOwned>(io: &mut DuplexStream) -> Result<T, ActionError> {
+    let size = io.read_u16().await.map_err(|_| ActionError::Offline)? as usize;
+    if size > 1024 {
+        return Err(ActionError::InvalidPayload);
+    }
+    let mut data = vec![0; size];
+    io.read_exact(&mut data)
+        .await
+        .map_err(|_| ActionError::Offline)?;
+    serde_json::from_slice(&data).map_err(|_| ActionError::InvalidPayload)
+}
 
 // Make a gateway failure a visible, non-cacheable response. In particular,
 // a failed TLS connection never falls back to plain HTTP.
@@ -94,6 +166,13 @@ pub fn local_url(input: &str) -> Option<Url> {
         && url.port() != Some(0)
         && !url.path().starts_with("//"))
     .then_some(url)
+}
+
+pub fn phone_url(input: &str) -> Option<Url> {
+    let url = local_url(input)?;
+    // Require canonical input from the trusted address bar. In particular,
+    // do not reinterpret a numeric host, userinfo, or a malformed authority.
+    (input == url.as_str() && matches!(url.host_str()?, "localhost" | "127.0.0.1")).then_some(url)
 }
 
 pub fn path(uri: &Uri) -> Option<&str> {

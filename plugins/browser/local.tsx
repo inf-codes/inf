@@ -22,32 +22,11 @@ import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useRef, useState } from "react";
 import { phoneDisplay } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
-
-export function address(value: string) {
-  const raw = value.trim();
-  return /^\d+$/.test(raw)
-    ? `http://localhost:${raw}`
-    : raw.includes("://")
-      ? raw
-      : `http://${raw}`;
-}
+import { localAddress } from "./address";
 
 function local(raw: string) {
-  try {
-    const url = new URL(raw);
-    if (
-      raw.length <= 4096 &&
-      !raw.includes("\\") &&
-      ["http:", "https:"].includes(url.protocol) &&
-      ["localhost", "127.0.0.1"].includes(url.hostname) &&
-      !url.pathname.startsWith("//") &&
-      !url.username &&
-      !url.password &&
-      url.port !== "0" &&
-      url.origin !== window.location.origin
-    )
-      return url.href;
-  } catch {}
+  const url = localAddress(raw);
+  if (url && new URL(url).origin !== window.location.origin) return url;
 }
 
 export function LocalPage({
@@ -61,7 +40,7 @@ export function LocalPage({
   node: string;
   devices: NetworkView["devices"];
   profiles: Json | undefined;
-  share?: { id: string; url: string; phone: string };
+  share?: { id: string; url: string; phone: string; direct: boolean };
 }) {
   const { t } = useTranslation("browser");
   const [src, open] = useState("");
@@ -130,7 +109,7 @@ export function LocalPage({
     frame.contentWindow?.postMessage("inf-browser", "*", [port2]);
   }
   function reviewAccess() {
-    const target = local(address(value));
+    const target = local(value);
     if (!target) return setError(t("invalidLocal"));
     setError("");
     setReview({
@@ -159,7 +138,7 @@ export function LocalPage({
         className="flex shrink-0 items-center gap-1 border-b p-1.5"
         onSubmit={(e) => {
           e.preventDefault();
-          const target = local(address(value));
+          const target = local(value);
           if (!target) return setError(t("invalidLocal"));
           navigate(target);
         }}
@@ -257,7 +236,9 @@ export function LocalPage({
             <p className="truncate text-muted-foreground">
               {new URL(share.url).origin}
             </p>
-            <p className="text-muted-foreground">{t("updatePhone")}</p>
+            <p className="text-muted-foreground">
+              {t(share.direct ? "fromPhone" : "updatePhone")}
+            </p>
           </div>
           <Button
             size="sm"
@@ -316,7 +297,7 @@ export function LocalPage({
               size="sm"
               disabled={
                 busy ||
-                local(address(value)) !== review.url ||
+                local(value) !== review.url ||
                 !phones.some((p) => p.id === review.phone) ||
                 review.replace !== (share?.id ?? null)
               }

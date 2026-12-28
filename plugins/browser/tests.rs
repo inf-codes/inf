@@ -82,7 +82,14 @@ async fn only_the_local_owner_can_approve_a_connected_phone_and_a_loopback_site(
         );
     }
     for method in [
-        "open", "input", "close", "frame", "share", "revoke", "preview",
+        "open",
+        "input",
+        "close",
+        "frame",
+        "share",
+        "revoke",
+        "preview",
+        "openLocalSite",
     ] {
         assert_eq!(
             server.host.dispatch(action(method, Value::Null)),
@@ -293,12 +300,16 @@ struct Browser {
 
 impl Browser {
     async fn open(pair: &Pair, id: &str) -> Self {
+        let preview = phone::open(&pair.primary, "mac", id).await.unwrap();
+        Self::start(preview, "/app?q=1#here").await
+    }
+
+    async fn start(preview: phone::Preview, path: &str) -> Self {
         // The simulated WebView can build its client before the owner has
         // received the tunnel request. Do not rely on another test's TLS setup.
         #[expect(deprecated, reason = "Use the same rustls provider as the relay")]
         let _ = rustls::crypto::ring::default_provider().install_default();
-        let preview = phone::open(&pair.primary, "mac", id).await.unwrap();
-        assert!(preview.url.ends_with("/app?q=1#here"));
+        assert!(preview.url.ends_with(path));
         let entry = Url::parse(&preview.uri).unwrap();
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, entry.port().unwrap()));
         let origin = entry.origin().ascii_serialization();
@@ -315,7 +326,7 @@ impl Browser {
         );
         let start = launch(&preview.key).await.unwrap();
         assert_eq!(start.status(), StatusCode::SEE_OTHER);
-        assert_eq!(start.headers()[header::LOCATION], "/app?q=1#here");
+        assert_eq!(start.headers()[header::LOCATION], path);
         assert_eq!(
             launch(&preview.key).await.unwrap().status(),
             StatusCode::FORBIDDEN
@@ -337,6 +348,278 @@ impl Browser {
             .get(format!("{}{path}", self.origin))
             .header(header::COOKIE, &self.cookie)
     }
+}
+
+async fn offer(phone: &Network) -> Offer {
+    let mut views = phone.subscribe();
+    let view = views.wait_for(|v| v.nodes["mac"].online).await.unwrap();
+    Offer::current(view.nodes["mac"].snapshot.as_ref().unwrap(), "mac").unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_phone_can_open_from_scratch_without_leaking_the_path_or_displacing_another_phone() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let path = "/orders?x=1#item";
+        let url = format!("{base}{path}");
+        let stale = offer(&pair.primary).await;
+        let open = offer(&pair.primary).await;
+        let (preview, id) = phone::open_direct(&pair.primary, "mac", &url, open)
+            .await
+            .unwrap();
+        let desktop = pair.server.host.snapshot();
+        let share = &desktop.plugins["browser"]["share"];
+        assert_eq!(share["phone"], "phone");
+        assert_eq!(share["url"], format!("{base}/"));
+        assert_eq!(share["id"], id);
+        assert!(phone::open(&pair.primary, "mac", &id).await.is_err());
+        assert!(
+            phone::open_direct(&pair.primary, "mac", &url, stale)
+                .await
+                .is_err()
+        );
+        let mut sibling = pair.sibling.subscribe();
+        let view = sibling
+            .wait_for(|v| {
+                v.nodes["mac"]
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|s| s.revision >= desktop.revision)
+            })
+            .await
+            .unwrap();
+        let other = &view.nodes["mac"].snapshot.as_ref().unwrap().plugins["browser"];
+        assert!(other["share"].is_null());
+        assert!(!other.to_string().contains(&id));
+        assert!(!other.to_string().contains(&base));
+        drop(view);
+        assert!(matches!(
+            phone::open_direct(&pair.sibling, "mac", &url, offer(&pair.sibling).await).await,
+            Err(ActionError::Busy)
+        ));
+        let browser = Browser::start(preview, path).await;
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        let reply = browser.get("/orders?x=1").send().await.unwrap();
+        let echo: Value = serde_json::from_slice(&reply.bytes().await.unwrap()).unwrap();
+        assert_eq!(echo["path"], "/orders?x=1");
+        assert_eq!(echo["secret"], false);
+        assert_eq!(
+            browser.get("/away").send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let mut stream = browser.get("/pending").send().await.unwrap();
+        assert_eq!(stream.chunk().await.unwrap().unwrap(), "first");
+        let before_revoke = offer(&pair.primary).await;
+        pair.revoke(&id).await;
+        assert!(!matches!(stream.chunk().await, Ok(Some(_))));
+        assert!(
+            phone::open_direct(&pair.primary, "mac", &url, before_revoke)
+                .await
+                .is_err()
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fresh_taps_can_replace_own_shares_and_failed_loads_but_not_revive_stale_offers() {
+    timeout(Duration::from_secs(10), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let first = pair.site(requests.clone()).await;
+        let second = pair.site(requests.clone()).await;
+        let desktop = pair.share(&format!("{first}/old"), None).await;
+        let tls = format!("{}/", first.replace("http://", "https://"));
+        let (preview, _) =
+            phone::open_direct(&pair.primary, "mac", &tls, offer(&pair.primary).await)
+                .await
+                .unwrap();
+        let failed = Browser::start(preview, "/").await;
+        assert_eq!(
+            failed.get("/").send().await.unwrap().status(),
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        assert!(phone::open(&pair.primary, "mac", &desktop).await.is_err());
+        drop(failed);
+        for (base, path) in [
+            (&first, "/a?b=%26#section"),
+            (&first, "/b"),
+            (&second, "/c"),
+        ] {
+            let url = format!("{base}{path}");
+            let (preview, _) =
+                phone::open_direct(&pair.primary, "mac", &url, offer(&pair.primary).await)
+                    .await
+                    .unwrap();
+            let page = Browser::start(preview, path).await;
+            assert_eq!(page.get("/").send().await.unwrap().status(), StatusCode::OK);
+        }
+        drop(
+            pair.server
+                .host
+                .subscribe()
+                .wait_for(|s| s.plugins["browser"]["share"].is_null())
+                .await
+                .unwrap(),
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn simultaneous_phone_actions_consume_a_single_offer_once() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let url = format!("{}/", pair.site(requests.clone()).await);
+        let first = offer(&pair.primary).await;
+        let second = offer(&pair.sibling).await;
+        assert_eq!(first, second);
+        let contenders = tokio::join!(
+            phone::open_direct(&pair.primary, "mac", &url, first),
+            phone::open_direct(&pair.sibling, "mac", &url, second),
+        );
+        let (owner, preview, grant) = match contenders {
+            (Ok((preview, id)), Err(ActionError::Forbidden)) => ("phone", preview, id),
+            (Err(ActionError::Forbidden), Ok((preview, id))) => ("other", preview, id),
+            _ => panic!("a single offer should start exactly one session"),
+        };
+        let published = pair.server.host.snapshot();
+        let active = &published.plugins["browser"]["share"];
+        assert_eq!(active["phone"], owner);
+        assert_eq!(active["id"], grant);
+        let browser = Browser::start(preview, "/").await;
+        assert_eq!(
+            browser.get("/").send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_rechecks_the_exact_origin_identity_group_and_installation_on_the_tunnel() {
+    async fn reject(pair: &Pair, change: impl FnOnce(&mut Open), expected: ActionError) {
+        let offer = offer(&pair.primary).await;
+        let mut io = pair
+            .primary
+            .open_tunnel("mac", "browser", &offer.ticket)
+            .await
+            .unwrap();
+        let mut request = Open {
+            owner: "mac".into(),
+            offer,
+            origin: "http://localhost:3000/".into(),
+        };
+        change(&mut request);
+        http::send(&mut io, &request).await.unwrap();
+        let response = http::receive::<Result<String, ActionError>>(&mut io)
+            .await
+            .unwrap();
+        assert_eq!(response, Err(expected), "{}", request.origin);
+        assert!(pair.server.host.snapshot().plugins["browser"]["share"].is_null());
+    }
+
+    timeout(Duration::from_secs(8), async {
+        let pair = Pair::new().await;
+        for origin in [
+            "http://10.0.0.1/",
+            "http://127.0.0.2/",
+            "http://127.1/",
+            "http://2130706433/",
+            "https://localhost.example/",
+            "http://user@localhost/",
+            "file:///app",
+            "http://localhost:0/",
+            "http://localhost:3000/orders",
+            "http://localhost:3000/?secret=1",
+        ] {
+            reject(
+                &pair,
+                |request| request.origin = origin.into(),
+                ActionError::InvalidPayload,
+            )
+            .await;
+        }
+        let changes: [fn(&mut Open); 5] = [
+            |r| r.owner = "other".into(),
+            |r| r.offer.scope = "f".repeat(64),
+            |r| r.offer.revision += 1,
+            |r| r.offer.writer = "other".into(),
+            |r| r.offer.ticket.clear(),
+        ];
+        for change in changes {
+            reject(&pair, change, ActionError::Forbidden).await;
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn replacements_close_the_previous_stream_and_cannot_outlive_a_group_change() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let open = |path: &str| {
+            let url = format!("{base}{path}");
+            let network = pair.primary.clone();
+            async move {
+                phone::open_direct(&network, "mac", &url, offer(&network).await)
+                    .await
+                    .unwrap()
+            }
+        };
+        let (old, first) = open("/one").await;
+        let old = Browser::start(old, "/one").await;
+        let mut stream = old.get("/pending").send().await.unwrap();
+        assert_eq!(stream.chunk().await.unwrap().unwrap(), "first");
+        let (fresh, second) = open("/two").await;
+        assert_ne!(first, second);
+        assert!(!matches!(stream.chunk().await, Ok(Some(_))));
+        assert_eq!(
+            pair.server
+                .network
+                .dispatch("mac", action("revoke", json!(first)))
+                .await,
+            Err(ActionError::Unavailable)
+        );
+        let fresh = Browser::start(fresh, "/two").await;
+        let mut stream = fresh.get("/pending").send().await.unwrap();
+        assert_eq!(stream.chunk().await.unwrap().unwrap(), "first");
+        let stale = offer(&pair.primary).await;
+        pair.server
+            .host
+            .publish("settings", json!({"scope":"f".repeat(64)}))
+            .unwrap();
+        assert!(!matches!(stream.chunk().await, Ok(Some(_))));
+        drop(
+            pair.server
+                .host
+                .subscribe()
+                .wait_for(|s| s.plugins["browser"]["share"].is_null())
+                .await
+                .unwrap(),
+        );
+        assert!(
+            phone::open_direct(&pair.primary, "mac", &format!("{base}/"), stale)
+                .await
+                .is_err()
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 2);
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -433,6 +716,12 @@ async fn localhost_keeps_its_host_headers_and_byte_ranges_without_accepting_othe
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn forgetting_a_managed_phone_invalidates_its_site_grant() {
+    for direct in [false, true] {
+        forget(direct).await;
+    }
+}
+
+async fn forget(direct: bool) {
     timeout(Duration::from_secs(8), async {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
@@ -443,7 +732,9 @@ async fn forgetting_a_managed_phone_invalidates_its_site_grant() {
         tasks.spawn(async move { router.serve(listener).await.unwrap() });
         let server = Server::in_memory(Config::local()).unwrap();
         let mut owner = Network::server(server.host.clone(), Config::local()).unwrap();
-        install_local(&mut owner, server.host.clone()).unwrap();
+        Grants::default()
+            .install_local(&mut owner, server.host.clone())
+            .unwrap();
         let endpoint = Endpoint::new(&relay, &"1".repeat(64), &"b".repeat(64)).unwrap();
         let devices = owner
             .register_phones([("mobile".to_owned(), endpoint)].into())
@@ -492,7 +783,19 @@ async fn forgetting_a_managed_phone_invalidates_its_site_grant() {
                 .await
                 .unwrap(),
         );
-        let _preview = phone::open(&phone, "desktop", grant).await.unwrap();
+        let _preview = if direct {
+            let offer = Offer::current(
+                views.borrow().nodes["desktop"].snapshot.as_ref().unwrap(),
+                "desktop",
+            )
+            .unwrap();
+            phone::open_direct(&phone, "desktop", &url, offer)
+                .await
+                .unwrap()
+                .0
+        } else {
+            phone::open(&phone, "desktop", grant).await.unwrap()
+        };
         devices.revoke("mobile", || true).unwrap();
         drop(
             server
@@ -708,9 +1011,17 @@ async fn upgraded_websockets_close_when_access_or_the_plugin_is_revoked() {
         let pair = Pair::new().await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/app?q=1#here", listener.local_addr().unwrap());
-        for disable in [false, true] {
-            let grant = pair.share(&url, None).await;
-            let browser = Browser::open(&pair, &grant).await;
+        for (direct, disable) in [(false, false), (true, false), (true, true)] {
+            let (browser, grant) = if direct {
+                let (preview, grant) =
+                    phone::open_direct(&pair.primary, "mac", &url, offer(&pair.primary).await)
+                        .await
+                        .unwrap();
+                (Browser::start(preview, "/app?q=1#here").await, grant)
+            } else {
+                let grant = pair.share(&url, None).await;
+                (Browser::open(&pair, &grant).await, grant)
+            };
             let socket = format!("ws://{}/hmr", browser.origin.trim_start_matches("http://"));
             let mut req = socket.into_client_request().unwrap();
             req.headers_mut()
@@ -742,7 +1053,19 @@ async fn upgraded_websockets_close_when_access_or_the_plugin_is_revoked() {
                     })
                     .unwrap();
             } else {
+                let revision = pair.server.host.snapshot().revision;
                 pair.revoke(&grant).await;
+                drop(
+                    pair.primary
+                        .subscribe()
+                        .wait_for(|v| {
+                            v.nodes["mac"].snapshot.as_ref().is_some_and(|s| {
+                                s.revision > revision && s.plugins["browser"]["share"].is_null()
+                            })
+                        })
+                        .await
+                        .unwrap(),
+                );
             }
             assert!(!matches!(
                 site.next().await,

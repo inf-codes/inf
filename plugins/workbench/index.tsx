@@ -213,15 +213,18 @@ function Workbench({ state }: PluginContext) {
     [],
   );
   const selected = history.items[history.cursor];
+  const [composerNode, setComposerNode] = useState<string>();
   const value = useMemo<Navigation>(
     () => ({
       ...actions,
       selected,
       destination,
+      composerNode,
+      setComposerNode,
       rightPanel: activePanel,
       chatVisible,
     }),
-    [actions, selected, destination, activePanel, chatVisible],
+    [actions, selected, destination, activePanel, chatVisible, composerNode],
   );
   const toggle = useCallback(() => {
     if (narrow) setDrawer((prev) => !prev);

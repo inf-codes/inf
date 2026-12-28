@@ -1,25 +1,25 @@
 import { useTranslation } from "@inf.codes/i18n";
 import {
-  type Dispatch,
   isObject,
   type Json,
   type Plugin,
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
-import { Button } from "@inf.codes/ui/components/button";
 import {
-  ArrowRight,
   Expand,
   Globe,
   PanelRightClose,
   Shrink,
 } from "@inf.codes/ui/components/icons";
 import { NativeSelect } from "@inf.codes/ui/components/native-select";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
+import { inDeviceGroup } from "../devices/group";
+import { groupScopes } from "../groups";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
 import { LocalPage } from "./local";
+import { Phone } from "./phone";
 
 function Toggle() {
   const { t } = useTranslation("browser");
@@ -46,6 +46,7 @@ function shareOf(value: Json | undefined) {
     return;
   return {
     id: grant.id,
+    direct: grant.direct === true,
     url: grant.url,
     phone: typeof grant.phone === "string" ? grant.phone : undefined,
   };
@@ -53,17 +54,31 @@ function shareOf(value: Json | undefined) {
 
 function Panel({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("browser");
-  const { selected, showPanel } = useWorkbench();
+  const { selected, composerNode, showPanel, rightPanel } = useWorkbench();
   const computer = useComputers();
   const sources = state.plugins.get("browser") ?? [];
-  const [choice, choose] = useState(
-    () =>
-      sources.find((s) => s.online && shareOf(s.value))?.nodeId ??
-      sources.find((s) => s.online && s.nodeId === selected?.nodeId)?.nodeId ??
-      sources.find((s) => s.online)?.nodeId ??
-      sources[0]?.nodeId,
-  );
-  const node = state.local ?? choice ?? sources[0]?.nodeId;
+  const owner = selected?.nodeId ?? composerNode;
+  const initial =
+    sources.find((s) => s.nodeId === owner)?.nodeId ??
+    sources.find((s) => s.online && shareOf(s.value))?.nodeId ??
+    sources.find((s) => s.online)?.nodeId ??
+    sources[0]?.nodeId;
+  const [choice, choose] = useState(initial);
+  const previous = useRef({ owner, visible: true });
+  useLayoutEffect(() => {
+    // Pin the visible selection through changes in presence or list order.
+    // A different chat can provide a new default when the panel reopens.
+    const visible = rightPanel === "browser";
+    if (
+      visible &&
+      (choice === undefined ||
+        (!previous.current.visible && owner !== previous.current.owner))
+    )
+      choose(initial);
+    if (visible) previous.current.owner = owner;
+    previous.current.visible = visible;
+  }, [rightPanel, owner, initial, choice]);
+  const node = state.local ?? choice ?? initial;
   const current = sources.find((s) => s.nodeId === node);
   const grant = shareOf(current?.value);
   const [width, resize] = useState(() =>
@@ -160,11 +175,7 @@ function Panel({ state, dispatch }: PluginContext) {
           onClick={() => showPanel?.()}
         />
       </div>
-      {!current?.online ? (
-        <p className="m-auto p-4 text-center text-sm text-muted-foreground">
-          {t(node ? "offline" : "unavailable")}
-        </p>
-      ) : state.local ? (
+      {state.local ? (
         <LocalPage
           node={state.local}
           dispatch={dispatch}
@@ -174,11 +185,12 @@ function Panel({ state, dispatch }: PluginContext) {
         />
       ) : (
         <Phone
-          key={JSON.stringify([node, grant?.id])}
+          key={JSON.stringify([state.phoneId, groupScopes(state)(node ?? "")])}
+          state={state}
           dispatch={dispatch}
-          node={current.nodeId}
+          node={node}
           supported={
-            isObject(current.value) && current.value.proxyVersion === 1
+            isObject(current?.value) && current.value.proxyVersion === 1
           }
           grant={grant}
         />
@@ -187,73 +199,10 @@ function Panel({ state, dispatch }: PluginContext) {
   );
 }
 
-function Phone({
-  dispatch,
-  node,
-  supported,
-  grant,
-}: {
-  dispatch: Dispatch;
-  node: string;
-  supported: boolean;
-  grant: ReturnType<typeof shareOf>;
-}) {
-  const { t } = useTranslation("browser");
-  const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  async function open() {
-    if (!grant || pending) return;
-    setPending(true);
-    setFailed(false);
-    try {
-      await dispatch(node, {
-        plugin: "browser",
-        action: "preview",
-        payload: grant.id,
-      });
-    } catch {
-      setFailed(true);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  return (
-    <div className="m-auto flex w-full max-w-sm flex-col items-center gap-3 px-6 py-4 text-center">
-      <Globe className="size-8 text-muted-foreground" />
-      {grant ? (
-        <>
-          <p className="max-w-full select-text break-all font-medium">
-            {grant.url}
-          </p>
-          <p className="text-sm text-muted-foreground">{t("separate")}</p>
-          <Button size="lg" disabled={pending} onClick={open}>
-            {t("preview")} <ArrowRight />
-          </Button>
-          {failed && (
-            <p role="alert" className="text-sm text-destructive">
-              {t("launch")}
-            </p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="font-medium">
-            {t(supported ? "empty" : "updateComputer")}
-          </p>
-          <p className="text-sm text-muted-foreground">
-            {t(supported ? "phoneHint" : "versionHint")}
-          </p>
-        </>
-      )}
-    </div>
-  );
-}
-
 export default {
   id: "browser",
   optional: true,
   slot: "workbench.right",
-  Component: Panel,
+  Component: inDeviceGroup(Panel),
   contributions: { "workbench.tools": Toggle },
 } satisfies Plugin;

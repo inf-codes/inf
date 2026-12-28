@@ -64,6 +64,14 @@ Use `bun run start` to run the desktop app directly. The first build needs an in
 connection to fetch the agent adapters and the pinned sources for the
 [standalone TinyASR filter](plugins/voice/engine/BUILD.md).
 
+Run `bun run build:providers` once to prepare the provider hosts for a manual
+build. After that, `cargo build --locked -p inf-codes-desktop` checks the
+worker against its current sources and rebuilds stale copies from the cached
+hosts offline. Debug builds prefer the workspace worker. Packaged apps use
+the worker shipped beside the executable. Run `bun run build:providers --check`
+to verify the desktop copies, chat handshakes and private text pipe without
+changing files, connecting to a provider or sending a model request.
+
 Desktop and server builds include the filter, its GPL licence and corresponding
 source archive. Desktop tasks prepare the filter automatically, including
 for local debug builds. `bun run build:tinyasr --test` verifies the sources and
@@ -171,6 +179,9 @@ The result contains `{ id, name }` rows or `{ error: "auth_required" }`.
 Codex uses its local model cache and sign-in. Claude (API) uses the Anthropic
 model list and an explicit `ANTHROPIC_API_KEY` in the node's Claude Code
 environment. A Claude Code subscription alone does not grant API access.
+The Codex text worker lists visible text models that support `none`, `minimal`
+or `low` reasoning effort for the active connection. It checks the same list
+again before sending a request. The chat model picker has a separate catalog.
 
 Require `state.text_catalog.offered(id, model) == Some(true)` when saving a new
 selection. A missing catalog after restart is distinct from a missing model.
@@ -216,16 +227,16 @@ Leave inf.codes running on your computer and keep it online.
 2. Open inf.codes on your phone, tap **Scan QR code** and point the camera at the computer screen.
 3. Check the computer name and tap **Connect** within a minute. Open **Chats** and select your conversation.
 
-**Keep the QR code private.** A paired phone can read chats and run commands as you.
+**Keep the QR code private.** A paired phone can read chats, run commands as you and access local sites.
 To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices](https://docs.inf.codes/en/mobile).
 
 ## What to try next
 
 - [Follow a test run](https://docs.inf.codes/en/terminal). Start your tests in **Terminal** below the chat.
   On your phone, select the same computer and terminal tab to see the results.
-- [Preview a local site](https://docs.inf.codes/en/browser). Open the site in **Browser** and select **Send to phone**.
-  Confirm the site and phone. On that phone, tap the globe, choose the computer and select **Open on phone**.
-  Update both apps first. The phone starts a separate session, so you may need to sign in to the site again.
+- [Preview a local site](https://docs.inf.codes/en/browser). Update both apps, then tap the globe on a
+  paired phone, select the computer running the site, enter `3000` or `localhost:3000/orders?x=1#item`
+  and tap **Go**. A separate session opens immediately. **Send to phone** still works from the computer.
 - [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
   in **Settings → Voice input**, then tap the microphone in chat.
 - [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
@@ -239,20 +250,33 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
 <details>
 <summary>How the phone preview works and how to measure it</summary>
 
-The desktop grants one paired phone access to an entire loopback origin. The
-grant lives in memory. Only the selected phone sees its ID and URL. The native
-phone shell opens a separate WebView with no workspace bridge. A one-use header
-sets a private HttpOnly cookie on a temporary loopback listener. The site sees
-neither credential. The phone uses a fresh host on Android and a non-persistent
-website data store on iOS.
+A trusted activation in the bundled mobile workspace can open a loopback site
+on the selected computer. A chat link or a bare `localhost:port` address in
+prose displays and targets the chat owner. A dedicated native request checks
+the live phone view and starts a tunnel on the existing
+authenticated link. There is no general plugin action for this operation.
+The owner derives the phone ID from that link and checks its own node ID,
+device group, Browser installation and current single-use offer before accepting
+the exact HTTP or HTTPS origin. A fresh tap can replace that phone's own grant.
+A different phone's grant is protected. The computer stores only the origin
+for a direct session. The path and query go to the site in the HTTP request,
+and the fragment stays in the WebView.
+
+The native phone shell opens a separate WebView with no workspace bridge.
+A one-use header sets a private HttpOnly cookie on a temporary loopback
+listener. The site sees neither credential. The phone uses a fresh host on
+Android and a non-persistent website data store on iOS.
 
 The endpoints multiplex HTTP and upgraded WebSockets over an HTTP/2 stream
 inside the existing authenticated, encrypted Inf Relay link. The computer
 pins the destination, maps same-origin redirects and streams responses.
-Uploads are checked before forwarding and limited to 4 MiB. Reconnects require
-the same grant on a fresh snapshot and never replay pending requests. Only
-clients with matching preview support use the new records. Pairing, ordinary
-actions and the opaque relay service work across versions.
+Uploads are checked before forwarding and limited to 4 MiB. Closing the direct
+tunnel ends that session. A new user action is required after a disconnect.
+An explicit **Send to phone** grant can reconnect with the same grant on a
+fresh snapshot. Neither flow replays pending requests. Only an updated desktop
+runtime or server advertises the offer. An older client can still use the
+desktop flow when both devices support phone previews. Updating the relay is
+unnecessary.
 
 With the pinned Bun, Cargo and Chrome installed, run from the repository root.
 The benchmark uses synthetic devices and a generated loopback site. The three
@@ -271,7 +295,8 @@ The harness runs production UI bundles in Chrome and substitutes stdio for
 the native bridge. It uses the real Rust phone proxy, relay, runtime and a
 pipelined loopback traffic shaper. It reports animation callbacks, touch to
 DOM change at the next animation frame, separate HTTP and WebSocket latencies,
-concurrent traffic and recovery. These timings do not measure display scanout.
+concurrent traffic and recovery. It tests a direct open from a new chat, a fresh
+open after a disconnect and the desktop sharing flow. These timings do not measure display scanout.
 Set `BROWSER_SHOTS` to an existing directory outside the checkout for screenshots.
 
 </details>

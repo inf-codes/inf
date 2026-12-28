@@ -241,7 +241,8 @@ type Target = {
 };
 
 function Editor({ state, dispatch }: PluginContext) {
-  const { selected, select, destination, forget } = useChatNavigation();
+  const { selected, select, destination, forget, setComposerNode } =
+    useChatNavigation();
   const service = useChatService();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [destinations, setDestinations] = useState<Record<string, Target>>({});
@@ -258,6 +259,8 @@ function Editor({ state, dispatch }: PluginContext) {
   const home = groupOf(state.local ?? nodes[0] ?? "");
   const target = destinations[home] ?? {};
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
+  // The new-chat picker can change owners before a chat ID exists.
+  useLayoutEffect(() => setComposerNode?.(nodeId), [setComposerNode, nodeId]);
   const group = groupOf(nodeId);
   const projectId = selected ? chat?.item.projectId : target.projects?.[group];
   const setDestination = useCallback(

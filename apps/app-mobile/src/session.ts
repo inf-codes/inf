@@ -1,7 +1,10 @@
-import type {
-  PageMessage,
-  Reply,
-  ShellMessage,
+import {
+  type BrowserOffer,
+  browserOffer,
+  localSiteUrl,
+  type PageMessage,
+  type Reply,
+  type ShellMessage,
 } from "@inf.codes/mobile-bridge";
 import { isObject } from "@inf.codes/plugin-sdk/catalog";
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
@@ -20,6 +23,36 @@ function sharedUrl(view: NetworkView, target: string, grant: string) {
   const share = browser.share;
   if (isObject(share) && share.id === grant && typeof share.url === "string")
     return share.url;
+}
+
+type Direct = Extract<PageMessage, { type: "openLocalSite" }>;
+interface Opening {
+  id: number;
+  attempt: number;
+  target: string;
+  phone?: string;
+  direct?: Direct;
+  wake?: () => void;
+}
+
+function sameOwner(current: BrowserOffer | undefined, expected: BrowserOffer) {
+  return (
+    current?.scope === expected.scope &&
+    current.revision === expected.revision &&
+    current.writer === expected.writer
+  );
+}
+
+function active(view: NetworkView, direct: Direct, grant: string) {
+  const { target, offer } = direct;
+  const browser = view.nodes[target]?.snapshot?.plugins.browser;
+  return (
+    sameOwner(browserOffer(view, target), offer) &&
+    isObject(browser) &&
+    isObject(browser.share) &&
+    browser.share.direct === true &&
+    browser.share.id === grant
+  );
 }
 
 export interface DeviceNotifications {
@@ -66,8 +99,11 @@ function offline(view: NetworkView): NetworkView {
 export class Client {
   notifications?: DeviceNotifications;
   showBrowser?: (preview: BrowserPreview | null) => void;
-  private browser?: { target: string; grant: string; page: BrowserPreview };
-  private opening = false;
+  private browser?: Opening & { grant: string; page: BrowserPreview };
+  private opening?: Opening;
+  private lastOpen = 0;
+  // Unlike document IDs, this counter survives WebView replacement.
+  private attempt = 0;
   private id?: number;
   private view: NetworkView = { local: null, nodes: {} };
   private receiver?: (message: ShellMessage) => void;
@@ -78,6 +114,8 @@ export class Client {
   ) {}
 
   subscribe(receive: (message: ShellMessage) => void) {
+    this.closeBrowser();
+    this.lastOpen = 0;
     this.receiver = receive;
     receive({ type: "view", view: this.view });
     this.notifications?.update(this.view);
@@ -144,12 +182,31 @@ export class Client {
   }
 
   private checkBrowser() {
+    const opening = this.opening;
+    if (opening) {
+      const current = browserOffer(this.view, opening.target);
+      if (
+        !this.view.nodes[opening.target]?.online ||
+        opening.phone !== this.view.phoneId ||
+        (opening.direct && !sameOwner(current, opening.direct.offer))
+      ) {
+        this.closeBrowser();
+      } else if (
+        opening.direct &&
+        current?.ticket !== opening.direct.offer.ticket
+      ) {
+        opening.wake?.();
+      }
+    }
     if (!this.browser) return;
-    const { target, grant, page } = this.browser;
+    const { target, grant, page, direct, phone } = this.browser;
     const node = this.view.nodes[target];
     if (
       !node ||
-      (node.online && sharedUrl(this.view, target, grant) !== page.url)
+      phone !== this.view.phoneId ||
+      (direct
+        ? !active(this.view, direct, grant)
+        : node.online && sharedUrl(this.view, target, grant) !== page.url)
     ) {
       this.closeBrowser();
     } else if (node.online === page.offline) {
@@ -159,6 +216,20 @@ export class Client {
   }
 
   closeBrowser() {
+    const opening = this.opening;
+    this.opening = undefined;
+    if (opening && this.id !== undefined) {
+      opening.wake?.();
+      try {
+        control(this.relay, {
+          op: "cancelOpen",
+          session: this.id,
+          attempt: opening.attempt,
+        });
+      } catch {
+        // The session may already be gone. Always discard any late result.
+      }
+    }
     if (!this.browser) return;
     const { key } = this.browser.page;
     this.browser = undefined;
@@ -173,26 +244,57 @@ export class Client {
       .catch(() => undefined);
   }
 
-  // Only the native shell receives credentials. The workspace gets an
-  // ordinary action result and cannot supply a URL or select a local port.
+  // Only the native shell receives the listener URL and bootstrap key.
   private async openBrowser(
+    id: number,
     target: string,
-    grant: Json | undefined,
+    shared: Json | undefined,
+    direct?: Direct,
   ): Promise<Reply> {
     const session = this.id;
-    if (
-      !this.showBrowser ||
-      session === undefined ||
-      typeof grant !== "string" ||
-      !sharedUrl(this.view, target, grant)
-    )
+    if (!this.showBrowser || session === undefined)
       return { Err: "unavailable" };
+    if (direct) {
+      const offer = browserOffer(this.view, target);
+      if (direct.id <= this.lastOpen) return { Err: "forbidden" };
+      this.lastOpen = direct.id;
+      if (!localSiteUrl(direct.url)) return { Err: "invalid_payload" };
+      if (
+        !sameOwner(offer, direct.offer) ||
+        offer?.ticket !== direct.offer.ticket
+      )
+        return { Err: "forbidden" };
+    } else if (
+      typeof shared !== "string" ||
+      !sharedUrl(this.view, target, shared)
+    ) {
+      return { Err: "unavailable" };
+    }
     if (this.opening || this.browser) return { Err: "busy" };
-    this.opening = true;
+    const attempt = ++this.attempt;
+    const opening: Opening = {
+      id,
+      attempt,
+      target,
+      phone: this.view.phoneId,
+      direct,
+    };
+    this.opening = opening;
     try {
       const result: Reply = JSON.parse(
         await this.relay.exchange(
-          JSON.stringify({ op: "openBrowser", session, target, grant }),
+          JSON.stringify(
+            direct
+              ? {
+                  op: "openLocalSite",
+                  attempt,
+                  session,
+                  target,
+                  url: direct.url,
+                  offer: direct.offer,
+                }
+              : { op: "openBrowser", attempt, session, target, grant: shared },
+          ),
         ),
       );
       if ("Err" in result) return result;
@@ -200,11 +302,33 @@ export class Client {
       if (!isObject(value) || typeof value.key !== "string")
         return { Err: "unavailable" };
       const { uri, url, key } = value;
+      const grant = direct ? value.grant : shared;
+      // The native read and the launch reply travel on separate promises.
+      // Wait for this particular session, never a later URL or replacement.
       if (
+        direct &&
+        this.opening === opening &&
+        browserOffer(this.view, target)?.ticket === direct.offer.ticket
+      ) {
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, 5000);
+          opening.wake = () => {
+            clearTimeout(timeout);
+            resolve();
+          };
+        });
+        opening.wake = undefined;
+      }
+      if (
+        this.opening !== opening ||
         session !== this.id ||
         !this.showBrowser ||
+        typeof grant !== "string" ||
+        !/^[a-f0-9]{32}$/.test(grant) ||
         typeof url !== "string" ||
-        sharedUrl(this.view, target, grant) !== url ||
+        (direct
+          ? direct.url !== url || !active(this.view, direct, grant)
+          : sharedUrl(this.view, target, grant) !== url) ||
         typeof uri !== "string" ||
         !/^http:\/\/(?:127\.0\.0\.1|p[a-f0-9]{32}\.localhost):\d{1,5}\/\.inf-preview\/start$/.test(
           uri,
@@ -214,13 +338,17 @@ export class Client {
         this.closeListener(session, key);
         return { Err: "offline" };
       }
-      this.browser = { target, grant, page: { uri, key, url, offline: false } };
+      this.browser = {
+        ...opening,
+        grant,
+        page: { uri, key, url, offline: false },
+      };
       this.showBrowser(this.browser.page);
       return { Ok: null };
     } catch {
       return { Err: "unavailable" };
     } finally {
-      this.opening = false;
+      if (this.opening === opening) this.opening = undefined;
     }
   }
 
@@ -242,21 +370,32 @@ export class Client {
     return result;
   }
 
-  async dispatch({
-    id,
-    target,
-    action,
-  }: Extract<PageMessage, { type: "dispatch" }>) {
+  async dispatch(
+    message: Extract<
+      PageMessage,
+      { type: "dispatch" | "openLocalSite" | "cancelLocalSite" }
+    >,
+  ) {
+    if (message.type === "cancelLocalSite") {
+      this.lastOpen = Math.max(this.lastOpen, message.id);
+      if (this.opening?.id === message.id || this.browser?.id === message.id)
+        this.closeBrowser();
+      return;
+    }
+    const { target, id } = message;
     const receive = this.receiver;
     let result: Reply;
-    if (action.plugin === "browser") {
+    if (message.type === "openLocalSite") {
+      result = await this.openBrowser(id, target, undefined, message);
+    } else if (message.action.plugin === "browser") {
+      const { action } = message;
       result =
         action.action === "preview"
-          ? await this.openBrowser(target, action.payload)
+          ? await this.openBrowser(id, target, action.payload)
           : { Err: "forbidden" };
     } else if (
-      action.plugin === "push-notifications" &&
-      action.action === "device"
+      message.action.plugin === "push-notifications" &&
+      message.action.action === "device"
     ) {
       const session = this.id;
       if (!this.notifications || session === undefined)
@@ -265,7 +404,7 @@ export class Client {
         try {
           const value = await this.notifications.command(
             target,
-            action.payload ?? null,
+            message.action.payload ?? null,
           );
           result =
             session === this.id ? { Ok: value } : { Err: "outcome_unknown" };
@@ -280,7 +419,7 @@ export class Client {
           };
         }
       }
-    } else result = await this.request(target, action);
+    } else result = await this.request(target, message.action);
     // A replacement document may already use the same request ID.
     if (receive === this.receiver) receive?.({ type: "response", id, result });
   }

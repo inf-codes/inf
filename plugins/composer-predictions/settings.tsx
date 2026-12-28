@@ -86,12 +86,18 @@ function Machine({
     disabled: !connected(state, nodeId, value),
   }));
   const ready = provider === "chat" || connected(state, nodeId, provider);
+  const listed = items?.some((item) => item.value === model);
+  const unavailable = !!model && !!items?.length && !listed;
+  const saveError = error === "unknown" || error === "failed";
+  const modelError = !ready
+    ? "disconnected"
+    : unavailable
+      ? "unavailable"
+      : !saveError && error;
   const valid =
     budget(Number(characters)) &&
     ready &&
-    (provider === "chat" ||
-      (modelId(model) &&
-        (!items || items.some((item) => item.value === model))));
+    (provider === "chat" || (modelId(model) && listed !== false));
   const changed =
     config.contextCharacters !== Number(characters) ||
     provider !== (config.selection?.provider ?? "chat") ||
@@ -115,12 +121,13 @@ function Machine({
         setOpen(false);
         return;
       }
+      if (!Array.isArray(result)) throw Error("Invalid model list");
       const models = readModels(result)
         .filter((item) => modelId(item.id))
         .map((item) => ({ value: item.id, label: item.name }));
       setItems(models);
       if (!models.length) {
-        setError("unavailable");
+        setError(next === "codex" ? "noModels" : "noClaudeModels");
         setOpen(false);
       }
       return models;
@@ -128,7 +135,7 @@ function Machine({
       if (current === query.current) {
         setItems([]);
         setOpen(false);
-        setError("unavailable");
+        setError("loadFailed");
       }
     } finally {
       if (current === query.current) setLoading(false);
@@ -274,6 +281,10 @@ function Machine({
                     id={`${id}-model`}
                     aria-label={t("separate")}
                     aria-busy={loading}
+                    aria-invalid={unavailable}
+                    aria-describedby={
+                      modelError ? `${id}-availability` : undefined
+                    }
                     className="h-10 min-w-0 flex-1 sm:h-8"
                     onBlur={() => {
                       reset();
@@ -297,10 +308,15 @@ function Machine({
                     }}
                   >
                     <SelectValue>
-                      <span className="truncate">{model || t("choose")}</span>
+                      <span className="truncate">
+                        {model || t(loading ? "loading" : "choose")}
+                      </span>
                     </SelectValue>
                   </SelectTrigger>
-                  <SelectContent className={windowed ? "w-80" : undefined}>
+                  <SelectContent
+                    align="end"
+                    className={windowed ? "w-80" : undefined}
+                  >
                     <MenuRows
                       items={items ?? []}
                       id="value"
@@ -352,6 +368,15 @@ function Machine({
               </div>
             </div>
           )}
+          {modelError && (
+            <p
+              role={error && !saveError ? "alert" : "status"}
+              id={`${id}-availability`}
+              className="text-sm text-destructive"
+            >
+              {t(modelError)}
+            </p>
+          )}
           <p className="ui-hint">
             {provider === "chat"
               ? t("same")
@@ -366,14 +391,6 @@ function Machine({
           {!requested && provider !== "chat" && (
             <p className="ui-hint">{t("before")}</p>
           )}
-          {!ready ||
-          (items?.length &&
-            model &&
-            !items.some((item) => item.value === model)) ? (
-            <p role="status" className="text-sm text-destructive">
-              {t("unavailable")}
-            </p>
-          ) : null}
         </div>
         <div className="space-y-2 py-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -409,7 +426,7 @@ function Machine({
           </div>
         )}
       </div>
-      {error && (
+      {saveError && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {t(error)}
         </p>

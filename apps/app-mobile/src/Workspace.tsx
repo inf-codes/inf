@@ -253,6 +253,8 @@ export function Workspace({
                 if (ready) void updates.command(message.command);
                 break;
               case "dispatch":
+              case "openLocalSite":
+              case "cancelLocalSite":
                 void client.dispatch(message);
                 break;
             }
