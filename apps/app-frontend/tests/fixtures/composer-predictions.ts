@@ -234,7 +234,9 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
                   name:
                     index === 50
                       ? "Extended model ".padEnd(96, "x")
-                      : `Model ${index + 1}`,
+                      : index === 99
+                        ? "Zulu model"
+                        : `Model ${index + 1}`,
                 }))
               : feed.scope === "b".repeat(64)
                 ? [{ id: "other", name: "Other group" }]

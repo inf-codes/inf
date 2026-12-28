@@ -870,10 +870,25 @@ test.each(hasDesktop ? [false, true] : [true])(
       await page.keyboard.press("e");
       await list.locator('[aria-posinset="51"]:focus').waitFor();
       expect(await list.evaluate((el) => el.scrollWidth)).toBe(width);
+      // Reopen inside the prefix timeout. The previous search must not turn
+      // the new query into "ez", even if the popup stayed mounted.
+      await page.keyboard.press("Escape");
+      await picker.and(page.locator(":focus")).waitFor();
+      await picker.press("Enter");
+      await list.locator('[role="option"]:focus').waitFor();
+      await page.keyboard.press("z");
+      await list.locator('[aria-posinset="100"]:focus').waitFor();
+      await page.keyboard.press("Home");
+      await list.locator('[aria-posinset="1"]:focus').waitFor();
       await page.keyboard.press("End");
       await list.locator('[aria-posinset="100"]:focus').waitFor();
       await page.keyboard.press("Enter");
       await list.waitFor({ state: "hidden" });
+      expect(await picker.innerText()).toContain("variant-100");
+      await picker.press("e");
+      expect(await picker.innerText()).toContain("variant-51");
+      await page.getByRole("spinbutton", { name: copy.limit }).focus();
+      await picker.press("z");
       expect(await picker.innerText()).toContain("variant-100");
       await page.getByRole("button", { name: copy.save }).click();
       await page
