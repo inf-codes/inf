@@ -7,7 +7,7 @@ import type {
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { readReport } from "./diagnostics";
-import { mode, readProviders, readTurn, sendAction } from "./model";
+import { mode, readChoice, readProviders, readTurn, sendAction } from "./model";
 import { setDefault, useDefault } from "./preferences";
 import {
   agentList,
@@ -26,10 +26,11 @@ export function selection(
   current: { id: string; choice: Choice } | undefined,
   override: Override | undefined,
   defaultChoice: Choice | null,
+  initialAgent?: Choice | null,
 ) {
   if (!id) return defaultChoice;
   if (override && override.turnId === current?.id) return override.choice;
-  return current?.choice ?? null;
+  return current?.choice ?? initialAgent ?? null;
 }
 
 // The local label is presentation-only. Resolve a saved ID on first display,
@@ -76,7 +77,7 @@ function useNamedChoice(
 }
 
 export function ProviderController({ state, dispatch }: PluginContext) {
-  const { session, nodeId, id, online, locked, bind, projectId } =
+  const { session, nodeId, id, online, locked, bind, projectId, initialAgent } =
     useChatComposer();
   const group = session?.group;
   const { openSettings } = useSettings();
@@ -87,7 +88,8 @@ export function ProviderController({ state, dispatch }: PluginContext) {
   const turn = readTurn(state, nodeId, id);
   const providers = readProviders(state, nodeId);
   const agents = agentList(providers);
-  const rawChoice = selection(id, turn, overrides[scope], preferred);
+  const initial = useMemo(() => readChoice(initialAgent), [initialAgent]);
+  const rawChoice = selection(id, turn, overrides[scope], preferred, initial);
   const provider = providers.find((item) => item.id === rawChoice?.provider);
   useWarmModels(load, nodeId, agents, rawChoice?.provider, online);
   const choice = useNamedChoice(

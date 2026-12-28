@@ -516,6 +516,11 @@ test("new chat defaults never leak into an existing chat or shadow a newer remot
   const manual = { turnId: current.id, choice: null };
   expect(selection(undefined, undefined, undefined, preferred)).toBe(preferred);
   expect(selection("42", undefined, undefined, preferred)).toBeNull();
+  expect(selection("42", undefined, undefined, preferred, choice)).toBe(choice);
+  expect(
+    selection("42", undefined, { choice: null }, preferred, choice),
+  ).toBeNull();
+  expect(selection("42", current, undefined, null, preferred)).toBe(choice);
   expect(selection("42", current, manual, preferred)).toBeNull();
   expect(
     selection("42", { ...current, id: "turn-2" }, manual, preferred),

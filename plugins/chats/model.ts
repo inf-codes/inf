@@ -29,6 +29,7 @@ import {
 interface Chat {
   archived?: boolean;
   pinned?: boolean;
+  initialAgent?: { provider: string; model?: string };
   projectId?: string;
   id: string;
   title: string;
@@ -71,6 +72,7 @@ export interface GroupSession {
 interface ComposerScope {
   session?: GroupSession;
   projectId?: string;
+  initialAgent?: Chat["initialAgent"];
   onProject?: (id?: string) => void;
   nodeId: string;
   id?: string;
@@ -326,6 +328,7 @@ export async function steerDraft(
 
 export interface Message {
   attachments?: Attachment[];
+  hasControl?: boolean;
   id: number;
   text: string;
   createdAt: number;
@@ -365,11 +368,19 @@ function readChats(value: Json): Chat[] {
     )
       return [];
     const count = chat.messageCount;
+    const agent = chat.initialAgent;
     return [
       {
         id: chat.id,
         ...(chat.archived === true && { archived: true }),
         ...(chat.pinned === true && { pinned: true }),
+        ...(isObject(agent) &&
+          typeof agent.provider === "string" && {
+            initialAgent: {
+              provider: agent.provider,
+              ...(typeof agent.model === "string" && { model: agent.model }),
+            },
+          }),
         ...(typeof chat.projectId === "string" &&
           chat.projectId && { projectId: chat.projectId }),
         title: chat.title,
@@ -432,6 +443,8 @@ export function readPage(value: Json): Page {
       text: raw.text,
       createdAt: raw.createdAt,
       role: raw.role ?? "user",
+      ...(raw.role === "assistant" &&
+        raw.hasControl === true && { hasControl: true }),
       ...(typeof raw.turnId === "string" && { turnId: raw.turnId }),
     });
   }

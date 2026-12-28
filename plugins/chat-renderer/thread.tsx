@@ -145,6 +145,7 @@ function refreshPage(previous: Page, incoming: Page, keepPosition: boolean) {
       old.id === entry.id &&
       old.role === entry.role &&
       old.turnId === entry.turnId &&
+      old.hasControl === entry.hasControl &&
       old.text === entry.text &&
       old.createdAt === entry.createdAt &&
       old.attachments?.length === entry.attachments?.length &&
