@@ -168,6 +168,9 @@ async function titleSettings(page: Page, mobile: boolean) {
       let remote = false;
       let disabled = "";
       let bridge = true;
+      let group = "a";
+      let hold = "";
+      let release: (() => void) | undefined;
       const agent = { enabled: true, available: true, permissionModes: [] };
       const node = (id: string, name: string, online: boolean) => ({
         online,
@@ -175,6 +178,7 @@ async function titleSettings(page: Page, mobile: boolean) {
           revision,
           plugins: {
             devices: { computer: { name, icon: "laptop" } },
+            settings: { scope: group.repeat(64), themes: {} },
             chats: [],
             providers: {
               items: [
@@ -208,7 +212,9 @@ async function titleSettings(page: Page, mobile: boolean) {
                 },
               ]),
             ) as unknown as Json,
-            [plugin]: JSON.parse(sessionStorage.getItem(id) ?? "null") ?? {
+            [plugin]: JSON.parse(
+              sessionStorage.getItem(`${group}/${id}`) ?? "null",
+            ) ?? {
               revision: 0,
               enabled: false,
               provider: null,
@@ -232,15 +238,33 @@ async function titleSettings(page: Page, mobile: boolean) {
         if (mode === "connect") remote = !remote;
         else if (mode === "home") home = !home;
         else if (mode === "bridge") bridge = !bridge;
-        else disabled = mode;
+        else if (mode === "a" || mode === "b") group = mode;
+        else if (mode.startsWith("hold-")) {
+          hold = mode.slice(5);
+          return;
+        } else if (mode === "release") {
+          release?.();
+          return;
+        } else disabled = mode;
         publish();
       });
-      function dispatch(target: string, action: Action): Json {
+      async function dispatch(target: string, action: Action): Promise<Json> {
+        const result = respond(target, action);
+        if (action.plugin === plugin && action.action === hold) {
+          hold = "";
+          sessionStorage.setItem("pending", action.action);
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        }
+        return result;
+      }
+      function respond(target: string, action: Action): Json {
         if (action.plugin !== plugin) return null;
         const payload = action.payload as Record<string, Json>;
         if (action.action === "update") {
           const saved = { ...payload, revision: Number(payload.revision) + 1 };
-          sessionStorage.setItem(target, JSON.stringify(saved));
+          sessionStorage.setItem(`${group}/${target}`, JSON.stringify(saved));
           publish();
           return saved;
         }
@@ -250,6 +274,7 @@ async function titleSettings(page: Page, mobile: boolean) {
         );
         calls.push(`${target}/${payload.provider}`);
         sessionStorage.setItem("calls", JSON.stringify(calls));
+        if (group === "b") return [{ id: "b-only", name: "Only B" }];
         if (payload.provider === "claude-code") {
           if (calls.length === 2) return { error: "auth_required" };
           return [{ id: "claude-test", name: "Claude Demo" }];
@@ -261,13 +286,13 @@ async function titleSettings(page: Page, mobile: boolean) {
       }
       if (mobile) {
         window.ReactNativeWebView = {
-          postMessage(raw) {
+          async postMessage(raw) {
             const message: PageMessage = JSON.parse(raw);
             if (message.type === "ready") {
               push = (view) => window.__infReceive?.({ type: "view", view });
               publish();
             } else if (message.type === "dispatch") {
-              const Ok = dispatch(message.target, message.action);
+              const Ok = await dispatch(message.target, message.action);
               window.__infReceive?.({
                 type: "response",
                 id: message.id,
@@ -434,6 +459,55 @@ for (const mobile of [false, true]) {
           "home/claude-code",
           "work/codex",
         ]);
+        // A second group can have an online node with the same ID and a
+        // lower settings revision. Neither late response belongs to it.
+        await page.evaluate(() =>
+          sessionStorage.setItem(
+            "b/home",
+            JSON.stringify({
+              revision: 1,
+              enabled: true,
+              provider: "codex",
+              model: "b-current",
+            }),
+          ),
+        );
+        async function switchWhilePending(action: string) {
+          await page.waitForFunction(
+            (action) => sessionStorage.getItem("pending") === action,
+            action,
+          );
+          await simulate("b");
+          await simulate("release");
+        }
+        await choose(provider, /^Codex$/);
+        await simulate("hold-models");
+        await act(model);
+        await switchWhilePending("models");
+        await model.getByText("b-current").waitFor();
+        expect(await page.getByRole("option").count()).toBe(0);
+        await choose(model, /Only B/);
+        await model.getByText("b-only").waitFor();
+        await simulate("a");
+        await model.getByText(ru.chooseModel).waitFor();
+        await simulate("hold-update");
+        await choose(model, /Small/);
+        await switchWhilePending("update");
+        await model.getByText("b-only").waitFor();
+        await act(toggle, "Space");
+        await model.waitFor({ state: "hidden" });
+        expect(
+          await page.evaluate(() =>
+            JSON.parse(sessionStorage.getItem("b/home") ?? "null"),
+          ),
+        ).toEqual({
+          revision: 3,
+          enabled: false,
+          provider: "codex",
+          model: "b-only",
+        });
+        await simulate("a");
+        await model.getByText("home-small").waitFor();
         expect(
           await page
             .getByRole("main")

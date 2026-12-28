@@ -367,6 +367,11 @@ function TitleSettings({ state, dispatch }: PluginContext) {
   // move its settings to another online machine.
   const node = nodes.includes(target) ? target : nodes[0];
   const owner = state.nodes[node];
+  // Two groups can both have an online node called "desktop". Discard its
+  // pending saves and model picker when ownership changes, even on A → B → A.
+  const group = owner?.snapshot?.plugins.settings;
+  const scope =
+    isObject(group) && typeof group.scope === "string" ? group.scope : null;
   const catalog = owner?.snapshot?.plugins.plugins;
   const entry = isObject(catalog) ? catalog[plugin] : null;
   const saved =
@@ -411,7 +416,7 @@ function TitleSettings({ state, dispatch }: PluginContext) {
       )}
       {saved ? (
         <Machine
-          key={JSON.stringify([node, owner.online])}
+          key={JSON.stringify([scope, node, owner.online])}
           node={node}
           state={state}
           dispatch={dispatch}
