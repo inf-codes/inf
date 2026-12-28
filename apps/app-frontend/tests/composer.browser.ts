@@ -8,7 +8,13 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
 
-test("the same node and chat in another group cannot inherit drafts, input events or models", async () => {
+test.each([true, false])(
+  "a phone isolates drafts, input and models across groups (owner publishes scope %s)",
+  verifyGroupSwitch,
+  20000,
+);
+
+async function verifyGroupSwitch(scopedOwner: boolean) {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "groups")
     .replace(localeMarker, "en");
@@ -27,8 +33,9 @@ test("the same node and chat in another group cannot inherit drafts, input event
         ? route.fulfill({ contentType: "text/html", body: html })
         : route.abort(),
     );
-    await page.addInitScript(() => {
+    await page.addInitScript((scopedOwner) => {
       let group = "a";
+      let conflict = false;
       const now = Date.now();
       const agent = {
         id: "codex",
@@ -43,7 +50,12 @@ test("the same node and chat in another group cannot inherit drafts, input event
         const plugins = {
           settings: { scope: group.repeat(64), themes: {} },
           chats: [
-            { id: "1", title: "Conversation", updatedAt: now, messageCount: 0 },
+            {
+              id: "1",
+              title: "Conversation",
+              updatedAt: now,
+              messageCount: 0,
+            },
           ],
           providers: { items: [agent], turns: {} },
         };
@@ -51,8 +63,24 @@ test("the same node and chat in another group cannot inherit drafts, input event
           type: "view",
           view: {
             local: null,
+            phoneId: "phone",
             nodes: {
-              mac: { online: true, snapshot: { revision: 1, plugins } },
+              mac: {
+                online: true,
+                snapshot: {
+                  revision: 1,
+                  plugins: scopedOwner ? plugins : { ...plugins, settings: {} },
+                },
+              },
+              peer: {
+                online: true,
+                snapshot: {
+                  revision: 1,
+                  plugins: {
+                    settings: { scope: (conflict ? "c" : group).repeat(64) },
+                  },
+                },
+              },
               studio: {
                 online: true,
                 snapshot: {
@@ -72,6 +100,11 @@ test("the same node and chat in another group cannot inherit drafts, input event
       }
       window.addEventListener("change-group", (event) => {
         group = (event as CustomEvent<string>).detail;
+        conflict = false;
+        publish();
+      });
+      window.addEventListener("conflicting-peer", () => {
+        conflict = true;
         publish();
       });
       window.ReactNativeWebView = {
@@ -104,7 +137,7 @@ test("the same node and chat in another group cannot inherit drafts, input event
           return reply(null);
         },
       };
-    });
+    }, scopedOwner);
     await page.goto(appOrigin);
     const change = (group: string) =>
       page.evaluate(
@@ -134,6 +167,14 @@ test("the same node and chat in another group cannot inherit drafts, input event
     await change("a");
     expect(await text.inputValue()).toBe("First new draft");
     expect(await picker.getAttribute("aria-label")).toContain("Model a");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("conflicting-peer")),
+    );
+    expect(await text.inputValue()).toBe(scopedOwner ? "First new draft" : "");
+    if (!scopedOwner)
+      expect(await picker.getAttribute("aria-label")).not.toContain("Model a");
+    await change("a");
+    expect(await text.inputValue()).toBe("First new draft");
     await page.locator(".workspace-sidebar").getByText("Conversation").tap();
     await text.fill("Original");
     await choose("a");
@@ -200,7 +241,7 @@ test("the same node and chat in another group cannot inherit drafts, input event
   } finally {
     await browser.close();
   }
-}, 20000);
+}
 
 test.each([false, true])(
   "project files and agent skills in the packaged composer (touch %s)",

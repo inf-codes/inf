@@ -134,13 +134,28 @@ export function activeChat(rows: ChatRow[], selected: Selection | null) {
     : undefined;
 }
 
-export function groupScope(view: NetworkView, nodeId?: string) {
-  const settings = nodeId && view.nodes[nodeId]?.snapshot?.plugins.settings;
-  return isObject(settings) &&
-    typeof settings.scope === "string" &&
-    /^[a-f0-9]{64}$/.test(settings.scope)
-    ? settings.scope
-    : "";
+export function draftGroups(view: NetworkView) {
+  const owners = new Map<string, string>();
+  for (const [node, source] of Object.entries(view.nodes)) {
+    const settings = source.snapshot?.plugins.settings;
+    if (
+      isObject(settings) &&
+      typeof settings.scope === "string" &&
+      /^[a-f0-9]{64}$/.test(settings.scope)
+    )
+      owners.set(node, settings.scope);
+  }
+  // An older owner may lack a scope. Only trust a unanimous group, including
+  // when the phone has no local node. Keep conflicting views out of either
+  // group's drafts and out of the legacy, unscoped model preference.
+  const groups = [...new Set(owners.values())];
+  const fallback =
+    groups.length === 1
+      ? groups[0]
+      : groups.length || view.phoneId
+        ? JSON.stringify([view.local, view.phoneId, ...groups.sort()])
+        : "";
+  return (nodeId: string) => owners.get(nodeId) ?? fallback;
 }
 
 export function draftKey(selected: Selection | null, group = "") {

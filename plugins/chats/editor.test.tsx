@@ -28,8 +28,8 @@ import {
   blankDraft,
   canSend,
   type Draft,
+  draftGroups,
   draftKey,
-  groupScope,
   joinPages,
   readPage,
   submitDraft,
@@ -56,10 +56,26 @@ test("the owning group separates equal chat IDs and new drafts", () => {
     local: "mac",
     nodes: { mac: node(a), peer: node(b), old: node("legacy") },
   };
-  expect(groupScope(view, "mac")).toBe(a);
-  expect(groupScope(view, "peer")).toBe(b);
-  expect(groupScope(view, "old")).toBe("");
-  expect(groupScope(view, "missing")).toBe("");
+  const group = draftGroups(view);
+  expect(group("mac")).toBe(a);
+  expect(group("peer")).toBe(b);
+  expect(["", a, b]).not.toContain(group("old"));
+  expect(group("missing")).toBe(group("old"));
+  const { old, peer, mac } = view.nodes;
+  expect(draftGroups({ ...view, nodes: { peer, old, mac } })("old")).toBe(
+    group("old"),
+  );
+  const phone = { local: null, phoneId: "phone" };
+  const agreed = draftGroups({
+    ...phone,
+    nodes: { old, peer, remote: node(b) },
+  });
+  expect(agreed("old")).toBe(b);
+  expect(agreed("missing")).toBe(b);
+  const legacy = { ...phone, nodes: { old } };
+  expect(draftGroups(legacy)("old")).not.toBe(
+    draftGroups({ ...legacy, phoneId: "other" })("old"),
+  );
   expect(draftKey(conversation, a)).not.toBe(draftKey(conversation, b));
   expect(draftKey(null, a)).not.toBe(draftKey(null, b));
   expect(

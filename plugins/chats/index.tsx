@@ -39,8 +39,8 @@ import {
   type Delivery,
   type Draft,
   DraftContext,
+  draftGroups,
   draftKey,
-  groupScope,
   SteerContext,
   SurfaceContext,
   steerDraft,
@@ -233,20 +233,11 @@ function Editor({ state, dispatch }: PluginContext) {
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   // An offline owner's last published group is still authoritative for its
   // draft. Resolve it once per node, not for each chat in the snapshot.
-  const groups = useMemo(
-    () =>
-      new Map(
-        Object.keys(state.nodes).map((id) => [id, groupScope(state, id)]),
-      ),
-    [state],
-  );
-  const home =
-    groups.get(state.local ?? nodes[0]) ||
-    Array.from(groups.values()).find(Boolean) ||
-    "";
+  const groupOf = useMemo(() => draftGroups(state), [state]);
+  const home = groupOf(state.local ?? nodes[0] ?? "");
   const target = destinations[home] ?? {};
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
-  const group = groups.get(nodeId) || home;
+  const group = groupOf(nodeId);
   const projectId = selected ? chat?.item.projectId : target.projectId;
   const setDestination = useCallback(
     (target: Target) => {
@@ -271,7 +262,7 @@ function Editor({ state, dispatch }: PluginContext) {
       const item = {
         nodeId: row.nodeId,
         id: row.item.id,
-        group: groups.get(row.nodeId) || home,
+        group: groupOf(row.nodeId),
       };
       const key = draftKey(item, item.group);
       current.add(key);
@@ -283,7 +274,7 @@ function Editor({ state, dispatch }: PluginContext) {
       const node = state.nodes[item.nodeId];
       if (
         !current.has(key) &&
-        item.group === (groups.get(item.nodeId) || home) &&
+        item.group === groupOf(item.nodeId) &&
         node?.online &&
         Array.isArray(node.snapshot?.plugins.chats)
       ) {
@@ -299,7 +290,7 @@ function Editor({ state, dispatch }: PluginContext) {
       for (const key of keys) delete next[key];
       return next;
     });
-  }, [state, list, forget, groups, home]);
+  }, [state, list, forget, groupOf]);
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
   const key = draftKey(selected, group);
   const creating = !selected;
