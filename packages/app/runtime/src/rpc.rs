@@ -133,6 +133,7 @@ impl Server {
             // Credentials only travel from built-in forms to the chosen host.
             // Neither argv nor a raw local JSON-RPC call is a form.
             ("secrets", "submit")
+            | ("browser", "share" | "revoke")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
             | ("devices", "pair" | "cancel" | "revoke") => Err(ActionError::Forbidden),
@@ -238,7 +239,13 @@ mod tests {
     #[tokio::test]
     async fn local_rpc_cannot_create_or_revoke_a_desktop_phone_grant() {
         let server = Server::in_memory(Config::local()).unwrap();
-        for method in ["devices.pair", "devices.cancel", "devices.revoke"] {
+        for method in [
+            "devices.pair",
+            "devices.cancel",
+            "devices.revoke",
+            "browser.share",
+            "browser.revoke",
+        ] {
             for target in [None, Some("other".to_string())] {
                 let params = Params {
                     target,

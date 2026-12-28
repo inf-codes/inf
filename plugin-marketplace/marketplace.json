@@ -166,16 +166,16 @@
       "api": 1,
       "required": false,
       "slot": "workbench.right",
-      "methods": ["open", "frame", "input", "close"],
+      "methods": ["share", "revoke", "preview"],
       "calls": [],
       "title": "Браузер",
-      "description": "Откройте localhost на компьютере и управляйте той же страницей с телефона.",
+      "description": "Откройте локальный сайт на компьютере или в отдельной сессии на одном телефоне. Обновите оба приложения. Может понадобиться повторный вход.",
       "category": "Инструменты",
       "tags": ["браузер", "localhost", "предпросмотр"],
       "locales": {
         "en": {
           "title": "Browser",
-          "description": "Open localhost on a computer and control the same page from your phone.",
+          "description": "Open a local site on your computer or in a separate session on one phone. Update both apps. You may need to sign in again.",
           "category": "Tools",
           "tags": ["browser", "localhost", "preview"]
         }

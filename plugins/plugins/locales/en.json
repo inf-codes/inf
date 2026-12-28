@@ -209,16 +209,17 @@
       ]
     },
     "browser": {
-      "overview": "The page runs in an isolated browser on your computer. Paired devices share control of one tab.",
+      "overview": "Preview a local site on your computer or open it in a separate session on one paired phone.",
       "features": [
-        "Tap, scroll, enter text and navigate history.",
-        "Switch between phone and desktop widths without reloading."
+        "The phone runs the page directly. Scrolling, animations and text input stay on the phone.",
+        "The phone has its own cookies. You may need to sign in to the site again.",
+        "HTTP and WebSocket traffic travels through your encrypted Inf Relay connection."
       ],
       "steps": [
-        "Install Chrome or Chromium on the computer and start your local site.",
-        "Select the globe in the chat header. Choose a computer in the right panel and enter a port or address.",
-        "On your phone, open Browser and select the same computer. Tap a field on the page and use the keyboard button to enter text.",
-        "Collapse the panel to leave the page open. The X closes the tab on all devices."
+        "Update inf.codes on both devices. On the computer, open Browser and enter the site's port or address.",
+        "Choose \"Send to phone\", select a connected phone and confirm access to that site.",
+        "On your phone, open Browser, choose the computer and tap \"Open on phone\".",
+        "On the computer, choose \"Revoke access\" to disconnect the phone from the site."
       ]
     },
     "terminal": {
