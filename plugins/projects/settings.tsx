@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { PluginContext } from "@inf.codes/plugin-sdk";
+import { ActionList } from "@inf.codes/ui/components/action-list";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   PencilLine,
@@ -9,7 +10,7 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { toast } from "@inf.codes/ui/components/toast";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { AddProject } from "./add-project";
 import { EditProject, type ProjectEdit } from "./edit-project";
@@ -26,7 +27,7 @@ function ProjectRow({
   const { t } = useTranslation("projects");
   const pathId = useId();
   return (
-    <li className="flex items-center gap-2 py-3">
+    <>
       <div className="min-w-0 flex-1">
         <p dir="auto" className="text-sm font-medium">
           {folder.name}
@@ -69,7 +70,7 @@ function ProjectRow({
           <Trash2 aria-hidden="true" />
         </Button>
       </div>
-    </li>
+    </>
   );
 }
 
@@ -92,6 +93,22 @@ function MachineProjects({
   const [dialog, setDialog] = useState<
     { action: "add"; existing: Set<string> } | ProjectEdit
   >();
+  const pin = dialog && dialog.action !== "add" ? dialog.folder.id : undefined;
+  const rows = useMemo(
+    () =>
+      !!folders?.length && (
+        <ActionList
+          items={folders}
+          estimate={67}
+          pin={pin}
+          className="ui-group"
+          rowClassName="flex items-center gap-2 py-3"
+        >
+          {(folder) => <ProjectRow folder={folder} edit={setDialog} />}
+        </ActionList>
+      ),
+    [folders, pin],
+  );
   const close = () => setDialog(undefined);
   const checkList = () => {
     close();
@@ -152,18 +169,14 @@ function MachineProjects({
             {t("retry")}
           </Button>
         </div>
-      ) : folders?.length ? (
-        <ul className="ui-group">
-          {folders.map((folder) => (
-            <ProjectRow key={folder.id} folder={folder} edit={setDialog} />
-          ))}
-        </ul>
       ) : (
-        <p role="status" className="ui-empty">
-          {folders
-            ? t("empty", { node: computer(nodeId).label })
-            : t("loading")}
-        </p>
+        rows || (
+          <p role="status" className="ui-empty">
+            {folders
+              ? t("empty", { node: computer(nodeId).label })
+              : t("loading")}
+          </p>
+        )
       )}
       {dialog?.action === "add" ? (
         <AddProject

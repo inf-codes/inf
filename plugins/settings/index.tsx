@@ -123,9 +123,12 @@ function Settings() {
         </div>
         <div
           key={active.key}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          data-list-viewport=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain has-[[data-virtual-row]]:[overflow-anchor:none]"
         >
-          <div className="ui-reveal mx-auto flex w-full max-w-3xl flex-col gap-5 p-4 pb-10 text-sm [overflow-wrap:anywhere] sm:p-6 md:gap-6 lg:p-10">
+          {/* Keep 8px of the bottom spacing outside the reveal. Its 6px
+              translation would otherwise change scrollHeight without a resize. */}
+          <div className="ui-reveal mx-auto mb-2 flex w-full max-w-3xl flex-col gap-5 p-4 pb-8 text-sm [overflow-wrap:anywhere] sm:p-6 sm:pb-4 md:gap-6 lg:p-10 lg:pb-8">
             <h2 className="ui-title max-md:sr-only">{active.title[lang]}</h2>
             <SettingsContent fallback={<p role="alert">{t("failed")}</p>} />
           </div>

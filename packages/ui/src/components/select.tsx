@@ -1,8 +1,10 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { cn } from "cn";
 import type * as React from "react";
+import { memo, useLayoutEffect, useRef } from "react";
 import { Check, ChevronDown, ChevronUp } from "./icons";
 import { MenuHighlights, menuPanelClass, renderMenuPanel } from "./menu-motion";
+import { MenuRows, menuWindowThreshold, useMenuTypeahead } from "./menu-rows";
 
 const Select = SelectPrimitive.Root;
 
@@ -110,7 +112,7 @@ function SelectContent({
           <SelectPrimitive.List
             render={<MenuHighlights />}
             data-slot="select-list"
-            className="max-h-[inherit] scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-contain p-2"
+            className="max-h-[inherit] scroll-py-6 overflow-x-hidden overflow-y-auto overscroll-contain p-2 has-[[data-virtual-row]]:[overflow-anchor:none]"
           >
             {children}
           </SelectPrimitive.List>
@@ -143,7 +145,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative isolate flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-lg py-1 pr-8 pl-1.5 text-(length:--text-ui) outline-hidden select-none data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "relative isolate flex min-h-8 w-full cursor-default items-center gap-1.5 rounded-lg py-1 pr-8 pl-1.5 text-(length:--text-ui) outline-hidden select-none data-highlighted:not-data-[virtual-row]:text-accent-foreground data-[virtual-row]:focus:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50 pointer-coarse:min-h-10 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -222,6 +224,88 @@ type SelectOption<Value extends string> = {
   disabled?: boolean;
 };
 
+// Keep the popup's intrinsic width stable as different labels scroll into view.
+// Measure only text, and let the usual padding, icon and popup limits apply.
+function OptionWidth({ items }: { items: readonly SelectOption<string>[] }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) return;
+    context.font = getComputedStyle(node).font;
+    let width = 0;
+    for (const { label } of items)
+      width = Math.max(width, context.measureText(label).width);
+    node.style.width = `${width}px`;
+  }, [items]);
+  return (
+    <div
+      aria-hidden="true"
+      className="flex h-0 gap-2 overflow-hidden pr-8 pl-1.5 text-(length:--text-ui)"
+    >
+      {items[0]?.icon && <span className="w-4" />}
+      <span ref={ref} />
+    </div>
+  );
+}
+
+type OptionsProps = {
+  items: readonly SelectOption<string>[];
+  selected?: string;
+  windowed: boolean;
+};
+
+// A new snapshot can contain the same project options. Avoid measuring all
+// their labels and re-registering the visible items on each unrelated update.
+const Options = memo(
+  function Options({ items, selected, windowed }: OptionsProps) {
+    return (
+      <>
+        {windowed && <OptionWidth items={items} />}
+        <MenuRows
+          enabled={windowed}
+          items={items}
+          id="value"
+          selected={selected}
+          label={(item) => (item.disabled ? undefined : item.label)}
+          estimate={32}
+        >
+          {({ value, disabled, label, icon, lang }, row) => (
+            <SelectItem
+              key={value}
+              value={value}
+              disabled={disabled}
+              label={label}
+              lang={lang}
+              {...row}
+            >
+              {icon}
+              <span className="min-w-0">{label}</span>
+            </SelectItem>
+          )}
+        </MenuRows>
+      </>
+    );
+  },
+  (a, b) =>
+    a.windowed === b.windowed &&
+    a.selected === b.selected &&
+    (a.items === b.items ||
+      (a.windowed &&
+        a.items.length === b.items.length &&
+        a.items.every((item, index) => {
+          const next = b.items[index];
+          return (
+            item.value === next.value &&
+            item.label === next.label &&
+            item.lang === next.lang &&
+            item.icon === next.icon &&
+            item.disabled === next.disabled
+          );
+        }))),
+);
+
 type SelectFieldProps<Value extends string> = Omit<
   React.ComponentProps<typeof SelectTrigger>,
   | "children"
@@ -235,6 +319,7 @@ type SelectFieldProps<Value extends string> = Omit<
   value: Value | null;
   onValueChange: (value: Value) => void;
   placeholder?: string;
+  virtualized?: boolean;
 };
 
 function SelectField<Value extends string>({
@@ -243,9 +328,13 @@ function SelectField<Value extends string>({
   onValueChange,
   placeholder,
   disabled,
+  virtualized = false,
   ...props
 }: SelectFieldProps<Value>) {
-  const selected = items.find((item) => item.value === value);
+  const selectedIndex = items.findIndex((item) => item.value === value);
+  const selected = items[selectedIndex];
+  const typeahead = useMenuTypeahead();
+  const windowed = virtualized && items.length > menuWindowThreshold;
   return (
     <Select<Value>
       items={items}
@@ -255,7 +344,27 @@ function SelectField<Value extends string>({
         if (next !== null) onValueChange(next);
       }}
     >
-      <SelectTrigger {...props}>
+      <SelectTrigger
+        {...props}
+        onKeyDownCapture={
+          windowed
+            ? (event) => {
+                props.onKeyDownCapture?.(event);
+                if (event.defaultPrevented || disabled) return;
+                const index = typeahead(
+                  event.nativeEvent,
+                  selectedIndex,
+                  items.length,
+                  (i) => (items[i].disabled ? undefined : items[i].label),
+                );
+                if (index === undefined) return;
+                event.preventDefault();
+                event.stopPropagation();
+                if (index >= 0) onValueChange(items[index].value);
+              }
+            : props.onKeyDownCapture
+        }
+      >
         <SelectValue placeholder={placeholder ?? props["aria-label"]}>
           {selected && (
             <>
@@ -272,18 +381,7 @@ function SelectField<Value extends string>({
         </SelectValue>
       </SelectTrigger>
       <SelectContent>
-        {items.map(({ value, disabled, label, icon, lang }) => (
-          <SelectItem
-            key={value}
-            value={value}
-            disabled={disabled}
-            label={label}
-            lang={lang}
-          >
-            {icon}
-            <span className="min-w-0">{label}</span>
-          </SelectItem>
-        ))}
+        <Options items={items} selected={selected?.value} windowed={windowed} />
       </SelectContent>
     </Select>
   );

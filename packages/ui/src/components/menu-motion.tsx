@@ -155,8 +155,18 @@ function RowHighlight({ reduce }: { reduce: boolean }) {
     const sync = () => {
       if (current && !host.contains(current)) show(null);
       if (!pointer) {
+        // Base UI tracks the index among mounted items. When a window slides,
+        // that index can point to a different item while focus stays put.
+        const focused = rowAt(document.activeElement);
         const selected = host.querySelector<HTMLElement>("[data-highlighted]");
-        show(rowAt(selected ?? document.activeElement));
+        if (
+          focused &&
+          (focused.closest("[data-virtual-row]") ||
+            selected?.hasAttribute("data-virtual-row"))
+        ) {
+          show(focused);
+          place(false);
+        } else show(rowAt(selected ?? document.activeElement));
       }
     };
     const observer = new MutationObserver(sync);
