@@ -64,7 +64,7 @@ export interface TodoListProps {
   defaultOpen?: boolean;
   /** Called with the new state when the list expands or collapses. */
   onOpenChange?: (open: boolean) => void;
-  /** Collapses the list once every task is completed. Default: true */
+  /** Collapses an uncontrolled list once every task is completed. Default: true */
   collapseOnComplete?: boolean;
   /** Height in px before the task list scrolls. Default: 248 */
   maxHeight?: number;
@@ -260,6 +260,7 @@ export function TodoList({
     defaultOpen,
     onOpenChange,
     decide: (wasComplete, isComplete) => {
+      if (open !== undefined) return;
       if (wasComplete && !isComplete) return true;
       if (!wasComplete && isComplete && collapseOnComplete) return false;
       return undefined;

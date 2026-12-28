@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatRow } from "../chats/model";
 import { type Selection, useWorkbench } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
+import { useDetails } from "./disclosure";
 
 type Props = PluginContext & {
   chat: ChatRow;
@@ -155,15 +156,22 @@ function useAgentLog({ chat, child, state, dispatch }: Props) {
 function ActivityLog({
   entries,
   agent,
+  turnId,
   online,
   loaded,
 }: {
   entries: SubagentEntry[];
   agent: Subagent;
+  turnId: string;
   online: boolean;
   loaded: boolean;
 }) {
   const { t, i18n } = useTranslation("chat-renderer");
+  const { open, summary } = useDetails(
+    `agent-log:${agent.id}`,
+    { turnId },
+    true,
+  );
   const labels = useAgentLabels();
   const time = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" }),
@@ -172,8 +180,11 @@ function ActivityLog({
   const running = agent.status === "running" || agent.status === "waiting";
   if (!entries.length && !loaded) return null;
   return (
-    <details open className="group/log">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:pointer-fine:min-h-7 [&::-webkit-details-marker]:hidden">
+    <details open={open} className="group/log">
+      <summary
+        {...summary}
+        className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:pointer-fine:min-h-7 [&::-webkit-details-marker]:hidden"
+      >
         {t("agents.activity")}
         <ChevronDown
           aria-hidden="true"
@@ -303,6 +314,7 @@ export function SubagentView(props: Props) {
           <ActivityLog
             entries={entries}
             agent={agent}
+            turnId={props.child.turnId}
             online={online}
             loaded={loaded}
           />

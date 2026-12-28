@@ -146,12 +146,12 @@ export function AgentActivity({
     defaultOpen,
     onOpenChange,
     decide: (previous, next) =>
-      previous === "working" && next === "complete"
+      open === undefined && previous === "working" && next === "complete"
         ? !collapseOnComplete
         : undefined,
   });
   const working = status === "working";
-  const expanded = working || currentOpen;
+  const expanded = open ?? (working || currentOpen);
   const contentType = items.length
     ? getContentType(items)
     : (initialContentType ?? "mixed");
@@ -185,6 +185,19 @@ export function AgentActivity({
   const liveLabel = activeLabel ?? getActiveLabel(contentType, t);
   const completedSummary =
     summary ?? getSummary(contentType, items, duration, t);
+  const label = working ? (
+    <span role="status">
+      {renderWorkingStatus ? (
+        renderWorkingStatus({ label: liveLabel, duration })
+      ) : (
+        <ThinkingShimmer>{liveLabel}</ThinkingShimmer>
+      )}
+    </span>
+  ) : renderCompletedStatus ? (
+    renderCompletedStatus({ summary: completedSummary, duration })
+  ) : (
+    completedSummary
+  );
   const maskImage = capped
     ? working
       ? "linear-gradient(to bottom, transparent, black 12px)"
@@ -198,32 +211,26 @@ export function AgentActivity({
       aria-busy={working}
       className={cn("w-full text-sm", className)}
     >
-      {working ? (
+      {working && open === undefined ? (
         <div
           id={triggerId}
-          role="status"
           className="flex h-7 min-w-0 items-center text-muted-foreground"
         >
-          {renderWorkingStatus ? (
-            renderWorkingStatus({ label: liveLabel, duration })
-          ) : (
-            <ThinkingShimmer>{liveLabel}</ThinkingShimmer>
-          )}
+          {label}
         </div>
       ) : (
         <button
           id={triggerId}
           type="button"
+          aria-label={
+            working && typeof summary === "string" ? summary : undefined
+          }
           aria-expanded={expanded}
           aria-controls={contentId}
           onClick={toggle}
           className="group flex h-7 min-w-0 items-center gap-1.5 rounded-full text-left font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         >
-          <span className="truncate">
-            {renderCompletedStatus
-              ? renderCompletedStatus({ summary: completedSummary, duration })
-              : completedSummary}
-          </span>
+          <span className="truncate">{label}</span>
           <motion.span
             aria-hidden="true"
             animate={{ rotate: expanded ? 180 : 0 }}

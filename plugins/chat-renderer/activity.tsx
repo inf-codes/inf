@@ -21,7 +21,16 @@ import {
   type ToolResultStatus,
 } from "@inf.codes/ui/agents/tool-result";
 import { ChevronDown, Globe2, Terminal } from "lucide-react";
-import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
+import {
+  type ComponentProps,
+  Fragment,
+  memo,
+  type ReactNode,
+  useId,
+  useMemo,
+  useState,
+} from "react";
+import { useDisclosure } from "./disclosure";
 import { GeneratedImage, ImageCard } from "./image-generation";
 import {
   type Generation,
@@ -217,6 +226,10 @@ type Entry = (
   | Marker
 ) & { position?: TurnPosition };
 
+export function toolKey(id: string) {
+  return JSON.stringify(["tool", id]);
+}
+
 export function projectActivities(
   activities: Json[] | undefined,
   calls: Turn["tools"] = [],
@@ -226,6 +239,27 @@ export function projectActivities(
   const blocks: Entry[] = [];
   const tools = new Map<string, Tool>();
   const images = new Map<string, ImageBlock>();
+  const occurrences = new Map<string, number>();
+  // A full journal can prepend rows missing from the live window. Only
+  // disambiguate repeats at the same position, never count unrelated rows.
+  function occurrence(
+    kind: string,
+    id: string,
+    position?: TurnPosition,
+    file?: string,
+  ) {
+    // A single edit can report several files under one invocation ID.
+    const key = JSON.stringify([
+      kind,
+      id,
+      position?.offset,
+      position?.order,
+      file,
+    ]);
+    const index = occurrences.get(key) ?? 0;
+    occurrences.set(key, index + 1);
+    return `${key}:${index}`;
+  }
   let steps: {
     id: string;
     title: string;
@@ -239,8 +273,7 @@ export function projectActivities(
   for (const row of activities ?? []) {
     if (!isObject(row)) continue;
     const body = text(row.text);
-    const id = text(row.id, 128);
-    const key = JSON.stringify([row.kind, id, blocks.length]);
+    const id = typeof row.id === "string" ? row.id : "";
     const position = readTurnPosition(row.position);
     switch (row.kind) {
       case "command":
@@ -252,7 +285,7 @@ export function projectActivities(
         if (!tool) {
           tool = {
             kind: "tool",
-            key: id ? JSON.stringify(["tool", id]) : key,
+            key: id ? toolKey(id) : occurrence(row.kind, id, position),
             output: "",
             position,
           };
@@ -324,6 +357,7 @@ export function projectActivities(
           codeLanguage(text(row.language, 32)) ??
           codeLanguage(file?.split(".").at(-1) ?? "") ??
           "text";
+        const key = occurrence(row.kind, id, position, file);
         blocks.push({ kind: row.kind, key, body, file, language, position });
         break;
       }
@@ -335,7 +369,7 @@ export function projectActivities(
         else {
           const block: ImageBlock = {
             kind: "imageGeneration",
-            key: value.id,
+            key: JSON.stringify(["imageGeneration", value.id]),
             value,
             position,
           };
@@ -346,7 +380,13 @@ export function projectActivities(
       }
       case "image": {
         const value = inlineRaster(row.image);
-        if (value) blocks.push({ kind: "image", key, value, position });
+        if (value)
+          blocks.push({
+            kind: "image",
+            key: occurrence(row.kind, id, position),
+            value,
+            position,
+          });
         break;
       }
     }
@@ -366,7 +406,7 @@ export function projectActivities(
     if (!tool) {
       tool = {
         kind: "tool",
-        key: JSON.stringify(["tool", command.id]),
+        key: toolKey(command.id),
         output: "",
       };
       tools.set(command.id, tool);
@@ -388,7 +428,7 @@ export function projectActivities(
     if (tool.position && !tools.has(tool.id))
       blocks.push({
         kind: "trace",
-        key: `trace-${tool.id}`,
+        key: toolKey(tool.id),
         position: tool.position,
         tool,
       });
@@ -465,7 +505,9 @@ export function groupCommands(blocks: (Entry | ReplyText)[]) {
 
 function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
   const { t } = useTranslation(namespace);
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded = false, onOpenChange: setExpanded } = useDisclosure(
+    commands.map((command) => command.key),
+  );
   const id = useId();
   const grouped = commands.length > 1;
   const running = busy && commands.some((item) => item.status === "running");
@@ -506,7 +548,7 @@ function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
             key={block.key}
             block={block}
             busy={busy}
-            onOpenChange={!grouped ? setExpanded : undefined}
+            grouped={grouped}
           />
         ))}
       </div>
@@ -514,16 +556,19 @@ function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
   );
 }
 
-function ActivityBlock({
+const ActivityBlock = memo(function ActivityBlock({
   block,
   busy,
-  onOpenChange,
+  grouped,
 }: {
   block: Exclude<Block, ImageBlock>;
   busy: boolean;
-  onOpenChange?: (value: boolean) => void;
+  grouped?: boolean;
 }) {
   const { t } = useTranslation(namespace);
+  const disclosure = useDisclosure(
+    block.kind === "tool" && !grouped ? [block.key] : block.key,
+  );
   if (block.kind === "tool") {
     const active = busy && block.status === "running";
     const reported = block.status && (block.status !== "running" || active);
@@ -534,9 +579,10 @@ function ActivityBlock({
         title={block.command ? t("command") : block.title || t("output")}
         tool={block.command?.split("\n", 1)[0] ?? null}
         status={status}
+        open={disclosure.open ?? false}
         defaultOpen={false}
         collapseOnComplete={false}
-        onOpenChange={onOpenChange}
+        onOpenChange={disclosure.onOpenChange}
         labels={reported ? undefined : { success: t("recorded") }}
         copyText={block.output || block.command}
         className={
@@ -559,6 +605,7 @@ function ActivityBlock({
   if (block.kind === "diff")
     return (
       <FileDiff
+        {...disclosure}
         file={block.file ?? t("changes")}
         language={block.language}
         lines={diffLines(block.body)}
@@ -577,6 +624,22 @@ function ActivityBlock({
       className="min-w-0"
     />
   );
+});
+
+function ActivityPlan(props: ComponentProps<typeof TodoList>) {
+  const { open, onOpenChange } = useDisclosure("plan");
+  return (
+    <TodoList
+      {...props}
+      open={open ?? props.items.some((step) => step.status !== "completed")}
+      onOpenChange={onOpenChange}
+    />
+  );
+}
+
+function ActivitySources(props: ComponentProps<typeof Citations>) {
+  const disclosure = useDisclosure("sources");
+  return <Citations {...props} {...disclosure} />;
 }
 
 export function TurnActivity({
@@ -641,7 +704,7 @@ export function TurnActivity({
   const planBlock = (
     <Fragment key="plan">
       {steps.length > 0 && (
-        <TodoList
+        <ActivityPlan
           title={t("plan")}
           labels={
             steps.some((step) => step.status === "failed")
@@ -694,6 +757,7 @@ export function TurnActivity({
                 key={block.key}
                 replyId={turnId}
                 text={block.body}
+                textStart={block.start}
                 streaming={streaming && index === rows.length - 1}
                 renderFileLink={renderFileLink}
               />
@@ -734,7 +798,7 @@ export function TurnActivity({
         }
       })}
       {sources.length > 0 && (
-        <Citations citations={sources} title={t("sources")} />
+        <ActivitySources citations={sources} title={t("sources")} />
       )}
     </div>
   );

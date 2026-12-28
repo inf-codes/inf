@@ -1,5 +1,11 @@
 import { registerTranslations, useTranslation } from "@inf.codes/i18n";
-import type { Action, Dispatch } from "@inf.codes/plugin-sdk";
+import {
+  type Action,
+  type AppState,
+  type Dispatch,
+  type NetworkView,
+  useNetworkView,
+} from "@inf.codes/plugin-sdk";
 import type { ChatService, Question, Turn } from "@inf.codes/plugin-sdk/chat";
 import {
   ApprovalCard,
@@ -10,6 +16,7 @@ import { ToolApproval } from "@inf.codes/ui/agents/tool-approval";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { type ReactNode, useEffect, useState } from "react";
+import { chatViewKey } from "./disclosure";
 import en from "./locales/interactions.en.json";
 import ru from "./locales/interactions.ru.json";
 
@@ -217,19 +224,57 @@ export function answerAction(
   };
 }
 
-type QuestionProps = Props & { requestKey: string; question: Question };
+type QuestionProps = Props & {
+  requestKey: string;
+  question: Question;
+  drafts?: Map<string, QuestionDraft>;
+};
 
-export interface QuestionDraft {
+interface QuestionDraft {
   nodeId: string;
   chatId: string;
-  turnId: string;
-  questionId: string;
   step: number;
   answers: ApprovalCardAnswers;
 }
 
+function questionKey(
+  state: NetworkView | undefined,
+  nodeId: string,
+  chatId: string,
+  turnId: string,
+  question: Question,
+) {
+  return JSON.stringify([
+    chatViewKey(state, nodeId, chatId),
+    turnId,
+    "question",
+    question.plugin?.id,
+    question.id,
+  ]);
+}
+
+// Keep unsent answers in the mounted widget only. Disabling the plugin,
+// resolving a question elsewhere or starting a new turn discards its draft.
+export function useQuestionDrafts(state: AppState, service?: ChatService) {
+  const [drafts] = useState(() => new Map<string, QuestionDraft>());
+  useEffect(() => {
+    for (const [key, { nodeId, chatId }] of drafts) {
+      const node = state.nodes[nodeId];
+      if (node && (!node.online || !node.snapshot)) continue;
+      const current = service?.turn(state, nodeId, chatId);
+      if (
+        !current?.question ||
+        (current.status !== "waiting" &&
+          !(current.question.plugin && current.status === "completed")) ||
+        questionKey(state, nodeId, chatId, current.id, current.question) !== key
+      )
+        drafts.delete(key);
+    }
+  }, [drafts, service, state]);
+  return drafts;
+}
+
 interface QuestionExtras {
-  drafts: Map<string, QuestionDraft>;
   dismiss: Action;
   dismissLabel: string;
   otherLabel: string;
@@ -241,12 +286,12 @@ interface QuestionExtras {
 function Questions({
   question,
   extras,
+  drafts,
   ...props
 }: QuestionProps & { extras?: QuestionExtras }) {
   const { t } = useTranslation(namespace);
   const { status, disabled, send } = useSubmission(props);
-  const { requestKey, nodeId, chatId, turn } = props;
-  const drafts = extras?.drafts;
+  const { requestKey, nodeId, chatId } = props;
   const [draft] = useState(() => drafts?.get(requestKey));
   const [step, setStep] = useState(draft?.step ?? 0);
   const [error, setError] = useState<string>();
@@ -260,33 +305,23 @@ function Questions({
   );
   useEffect(() => {
     if (!drafts) return;
+    drafts.delete(requestKey);
     if (
       status === "answered" ||
       status === "dismissed" ||
       status === "uncertain"
-    ) {
-      drafts.delete(requestKey);
-    } else {
-      drafts.set(requestKey, {
-        nodeId,
-        chatId,
-        turnId: turn.id,
-        questionId: question.id,
-        step,
-        answers,
-      });
-    }
-  }, [
-    drafts,
-    requestKey,
-    nodeId,
-    chatId,
-    turn.id,
-    question.id,
-    step,
-    answers,
-    status,
-  ]);
+    )
+      return;
+    if (
+      !step &&
+      !Object.values(answers).some(
+        (answer) => answer.selected.length || answer.custom !== undefined,
+      )
+    )
+      return;
+    drafts.set(requestKey, { nodeId, chatId, step, answers });
+    if (drafts.size > 32) drafts.delete(drafts.keys().next().value as string);
+  }, [drafts, requestKey, nodeId, chatId, step, answers, status]);
   const fields: ApprovalCardQuestion[] = question.questions.map((field) => ({
     id: field.id,
     title: <bdi>{field.prompt}</bdi>,
@@ -417,8 +452,9 @@ function Questions({
 export function QuestionPanel({
   extras,
   ...props
-}: Props & { extras?: QuestionExtras }) {
+}: Props & { extras?: QuestionExtras; drafts?: Map<string, QuestionDraft> }) {
   const { i18n } = useTranslation(namespace);
+  const state = useNetworkView();
   const { turn, nodeId, chatId } = props;
   const question = turn.question;
   if (
@@ -427,13 +463,7 @@ export function QuestionPanel({
     (turn.status !== "waiting" && !(extras && turn.status === "completed"))
   )
     return null;
-  const requestKey = JSON.stringify([
-    nodeId,
-    chatId,
-    turn.id,
-    "question",
-    question.id,
-  ]);
+  const requestKey = questionKey(state, nodeId, chatId, turn.id, question);
   return (
     <ChatLocale locale={i18n.language}>
       <div data-question-panel="" className="py-1">

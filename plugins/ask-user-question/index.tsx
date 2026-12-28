@@ -6,10 +6,9 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { MessageCircleQuestionMark } from "lucide-react";
-import { useEffect, useState } from "react";
 import {
-  type QuestionDraft,
   QuestionPanel,
+  useQuestionDrafts,
 } from "../chat-renderer/interactions";
 import { useChatComposer } from "../chats/model";
 import en from "./locales/en.json";
@@ -21,19 +20,7 @@ function QuestionCard({ state, dispatch }: PluginContext) {
   const { id, nodeId, online } = useChatComposer();
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
-  // Keep unfinished answers in this widget only. A response on another
-  // device, a new turn or a disabled plugin must discard the draft.
-  const [drafts] = useState(() => new Map<string, QuestionDraft>());
-  useEffect(() => {
-    for (const [key, draft] of drafts) {
-      const current = service?.turn(state, draft.nodeId, draft.chatId);
-      if (
-        current?.id !== draft.turnId ||
-        current.question?.id !== draft.questionId
-      )
-        drafts.delete(key);
-    }
-  }, [drafts, service, state]);
+  const drafts = useQuestionDrafts(state, service);
   if (!service || !id || turn?.question?.plugin?.id !== "ask-user-question")
     return null;
 
@@ -45,8 +32,8 @@ function QuestionCard({ state, dispatch }: PluginContext) {
       chatId={id}
       online={online}
       dispatch={dispatch}
+      drafts={drafts}
       extras={{
-        drafts,
         dismiss: {
           plugin: "ask-user-question",
           action: "dismiss",

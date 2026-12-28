@@ -1,4 +1,39 @@
-# Image annotations
+# Chat renderer
+
+## Message disclosures
+
+An explicit open or close survives navigation, streaming and row unmounts
+in the current window. Until the first gesture, each control follows its
+own default, including automatic changes when work finishes. Changing a
+child does not change the surrounding group.
+
+`useDisclosure` keeps up to 1,024 recently changed entries per dispatch
+in memory. The key includes the owner's device-group scope when published,
+the local device, node, chat, turn and control. Forks start with their own
+defaults. Nothing is written to browser storage or sent to the node. Closing
+the window or evicting an entry restores the component default on remount.
+
+Use the invocation ID for both a live call and its detailed result. Pass an
+array of invocation keys for a run so older or newer members can join it.
+Repeated files use the journal position and a local occurrence number.
+Identical legacy rows with no unique identity are distinguishable only by
+their order. Markdown previews use absolute UTF-16 offsets within the reply.
+
+Question widgets separately keep up to 32 unsent answers each while mounted.
+Resolving the question, changing turns or disabling the widget clears its
+draft. Secret fields and the contents of embedded frames stay outside both
+caches.
+
+Run the production browser checks from the repository root with Chrome.
+They use synthetic messages, keyboard and touch input and a mock bridge.
+
+```sh
+bun test ./plugins/chat-renderer ./plugins/inline-vis ./plugins/ask-user-question
+bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/tests/inline-vis.browser.ts ./apps/app-frontend/tests/ask-user-question.browser.ts
+```
+
+## Image annotations
 
 Open an image from the composer, a sent message or a generated image card.
 Use **Annotate** or **C**. Tap for a point or drag a rectangle in any direction.
@@ -21,7 +56,7 @@ only the source filename. Existing text and selected skills such as `$review`
 keep their positions. To free space, clear the notes and close the viewer,
 then remove unnecessary attachments before annotating again.
 
-## Implementation and verification
+### Implementation and verification
 
 The viewer measures points relative to the displayed, oriented image.
 The export draws the decoded raster and numbered marks on a separate canvas

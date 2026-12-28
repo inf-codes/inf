@@ -6,6 +6,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { useChatComposer, useChatSurface } from "../chats/model";
+import { ChatView, useChatView } from "./disclosure";
 import { SubagentView } from "./subagent-view";
 import { TurnWidgets } from "./subagents";
 import { EmptyChat, History } from "./thread";
@@ -16,39 +17,46 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
   const { nodeId } = useChatComposer();
   const { chat, selected, delivery } = useChatSurface();
   const service = useChatService();
+  const view = useChatView(
+    { state, dispatch },
+    chat?.nodeId ?? nodeId,
+    chat?.item.id,
+  );
   return (
-    <ChatLocale locale={i18n.language}>
-      {chat && selected?.subagent ? (
-        <SubagentView
-          key={JSON.stringify([
-            chat.key,
-            selected.subagent.turnId,
-            selected.subagent.id,
-          ])}
-          chat={chat}
-          child={selected.subagent}
-          state={state}
-          dispatch={dispatch}
-        />
-      ) : chat ? (
-        <History
-          key={chat.key}
-          chat={chat}
-          currentTurnId={service?.turn(state, chat.nodeId, chat.item.id)?.id}
-          dispatch={dispatch}
-          busy={delivery?.mode === "busy"}
-        />
-      ) : selected ? (
-        <div
-          role="status"
-          className="grid min-h-0 flex-1 place-content-center text-(length:--text-ui) text-muted-foreground"
-        >
-          {t(state.nodes[nodeId]?.online ? "loading" : "offlineHistory")}
-        </div>
-      ) : (
-        <EmptyChat />
-      )}
-    </ChatLocale>
+    <ChatView key={view?.key} value={view}>
+      <ChatLocale locale={i18n.language}>
+        {chat && selected?.subagent ? (
+          <SubagentView
+            key={JSON.stringify([
+              chat.key,
+              selected.subagent.turnId,
+              selected.subagent.id,
+            ])}
+            chat={chat}
+            child={selected.subagent}
+            state={state}
+            dispatch={dispatch}
+          />
+        ) : chat ? (
+          <History
+            key={chat.key}
+            chat={chat}
+            currentTurnId={service?.turn(state, chat.nodeId, chat.item.id)?.id}
+            dispatch={dispatch}
+            busy={delivery?.mode === "busy"}
+          />
+        ) : selected ? (
+          <div
+            role="status"
+            className="grid min-h-0 flex-1 place-content-center text-(length:--text-ui) text-muted-foreground"
+          >
+            {t(state.nodes[nodeId]?.online ? "loading" : "offlineHistory")}
+          </div>
+        ) : (
+          <EmptyChat />
+        )}
+      </ChatLocale>
+    </ChatView>
   );
 }
 

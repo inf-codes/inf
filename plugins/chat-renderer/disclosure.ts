@@ -1,0 +1,130 @@
+import {
+  type Dispatch,
+  isObject,
+  type NetworkView,
+  type PluginContext,
+} from "@inf.codes/plugin-sdk";
+import {
+  type ComponentProps,
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
+import { ReplyIdentity } from "./response";
+
+export interface ChatView {
+  dispatch: Dispatch;
+  key: string;
+}
+
+export const ChatView = createContext<ChatView | undefined>(undefined);
+
+export function chatViewKey(
+  state: NetworkView | undefined,
+  nodeId: string,
+  chatId: string | undefined,
+) {
+  // The owner's settings snapshot publishes an opaque device-group scope.
+  // Older owners have only the local connection and device identity.
+  const settings = state?.nodes[nodeId]?.snapshot?.plugins.settings;
+  const group =
+    isObject(settings) &&
+    typeof settings.scope === "string" &&
+    /^[a-f0-9]{64}$/.test(settings.scope)
+      ? settings.scope
+      : undefined;
+  return JSON.stringify([group, state?.local, state?.phoneId, nodeId, chatId]);
+}
+
+export function useChatView(
+  { state, dispatch }: PluginContext,
+  nodeId: string,
+  chatId: string | undefined,
+) {
+  const key = chatViewKey(state, nodeId, chatId);
+  return useMemo(
+    () => (chatId ? { dispatch, key } : undefined),
+    [dispatch, key, chatId],
+  );
+}
+
+// Only explicit gestures enter the cache. Neither the browser's persistent
+// storage nor the owning node needs to know about a disclosure.
+const choices = new WeakMap<Dispatch, Map<string, boolean>>();
+
+function remember(cache: Map<string, boolean>, key: string, open: boolean) {
+  if (key.length > 2048) return;
+  cache.delete(key);
+  cache.set(key, open);
+  if (cache.size > 1024) cache.delete(cache.keys().next().value as string);
+}
+
+type Owner = { view?: ChatView; turnId: string };
+
+export function useDisclosure(
+  part: string | string[] | undefined,
+  owner?: Owner,
+) {
+  const chat = useContext(ChatView);
+  const identity = useContext(ReplyIdentity);
+  const view = owner?.view ?? chat;
+  const replyId = owner?.turnId ?? identity;
+  const dispatch = part === undefined ? undefined : view?.dispatch;
+  const cache = dispatch && choices.get(dispatch);
+  const prefix = JSON.stringify([view?.key, replyId]);
+  // An array is a run of invocations. Its first visible member can change
+  // as the live window grows or the full journal supplies earlier calls.
+  const run = `${prefix}run:`;
+  const key = !Array.isArray(part)
+    ? prefix + (part ?? "")
+    : part.length === 1
+      ? prefix + part[0]
+      : run +
+        ((cache && part.find((id) => cache.has(run + id))) ?? part.at(-1));
+  // A standalone call can gain a detailed result or grow into a group.
+  // Toggling a child inside a group must never toggle its parent.
+  const standalone =
+    Array.isArray(part) && part.length === 1 ? run + part[0] : undefined;
+  const [local, setLocal] = useState<{
+    dispatch?: Dispatch;
+    key: string;
+    open: boolean;
+  }>();
+  const open =
+    cache?.get(key) ??
+    (local?.key === key && local.dispatch === dispatch
+      ? local.open
+      : undefined);
+
+  const onOpenChange = useCallback(
+    (open: boolean) => {
+      // Record before navigation can unmount this row. Only this component
+      // needs a React update, even if a different choice is evicted.
+      if (dispatch && replyId !== undefined) {
+        const cache = choices.get(dispatch) ?? new Map<string, boolean>();
+        if (standalone) remember(cache, standalone, open);
+        remember(cache, key, open);
+        choices.set(dispatch, cache);
+      }
+      setLocal({ dispatch, key, open });
+    },
+    [dispatch, key, replyId, standalone],
+  );
+  return { open, onOpenChange };
+}
+
+export function useDetails(part: string, owner: Owner, defaultOpen: boolean) {
+  const { open = defaultOpen, onOpenChange } = useDisclosure(part, owner);
+  // Keyboard activation also clicks the native summary. Waiting for the
+  // asynchronous toggle event can lose the gesture on immediate navigation.
+  const summary: ComponentProps<"summary"> = {
+    "aria-expanded": open,
+    onClick(event) {
+      event.preventDefault();
+      onOpenChange(!open);
+    },
+  };
+  return { open, summary };
+}

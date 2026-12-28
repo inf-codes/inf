@@ -375,6 +375,17 @@ test("questions stay above the composer and keep their own answers across device
     await change("native");
     await week.waitFor();
     expect(await dismiss.count()).toBe(0);
+    await page.setViewportSize({ width: 1100, height: 800 });
+    await note.fill("Unsent answer");
+    const sidebar = page.locator(".workspace-sidebar");
+    await sidebar.getByText("Заметки", { exact: true }).click();
+    await panel.waitFor({ state: "detached" });
+    await sidebar.getByText("Календарь", { exact: true }).click();
+    expect(await note.inputValue()).toBe("Unsent answer");
+    await change("done");
+    await panel.waitFor({ state: "detached" });
+    await change("native");
+    expect(await note.inputValue()).toBe("");
     await change("enable");
     await page.evaluate(() => {
       location.hash = "/settings/ask-user-question/questions";
