@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import { type Browser, chromium } from "playwright-core";
 
 const web = process.env.WEB_URL ?? "http://127.0.0.1:3100";
@@ -11,6 +12,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 }, 15000);
+
+test("the public site distributes both icon notices", async () => {
+  const response = await fetch(new URL("/icon-licenses.txt", web));
+  expect(response.status).toBe(200);
+  const notices = await response.text();
+  expect(notices).toContain(phosphorLicense);
+  expect(notices).toContain("Copyright (c) 2022 WorkOS");
+});
 
 test("the panorama stays centered without cropping or enlarging up to 5K", async () => {
   const page = await browser.newPage({ reducedMotion: "reduce" });
