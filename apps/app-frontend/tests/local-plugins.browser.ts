@@ -269,3 +269,359 @@ test("the desktop catalog reviews a folder, cancels and installs the example wit
     await browser.close();
   }
 }, 30_000);
+
+test("community browsing fetches only metadata, then native screenshots and an explicit, cancellable permission review", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      locale: "ru",
+      viewport: { width: 1100, height: 800 },
+    });
+    page.setDefaultTimeout(5000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const origin = "https://tauri.localhost";
+    await page.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) {
+        errors.push(url.origin);
+        return route.abort();
+      }
+      return route.fulfill({
+        path: join(
+          import.meta.dir,
+          "../dist",
+          url.pathname === "/" ? "index.html" : url.pathname,
+        ),
+      });
+    });
+    const shots = await Promise.all(
+      ["desktop", "phone"].map(async (device) =>
+        Buffer.from(
+          await Bun.file(
+            join(
+              import.meta.dir,
+              `../../web/app/assets/terminal-${device}-ru.webp`,
+            ),
+          ).bytes(),
+        ).toString("base64"),
+      ),
+    );
+    await page.addInitScript(
+      ({ shots }) => {
+        const sha256 = "d".repeat(64);
+        const source = `https://raw.githubusercontent.com/example/test-reports/${"a".repeat(40)}/dist/plugin.json`;
+        const card = {
+          id: "test-reports",
+          title: "Отчёты о тестах",
+          description:
+            "Показывает результаты последнего запуска тестов в терминале проекта.",
+          category: "Tools",
+          version: "1.2.0",
+          tags: ["reports"],
+          sha256,
+          source,
+          screenshots: [
+            {
+              path: "shots/desktop.webp",
+              alt: "Результаты тестов на компьютере",
+            },
+            { path: "shots/phone.webp", alt: "Результаты тестов на телефоне" },
+          ],
+        };
+        const { id, title, version, description, category, tags } = card;
+        const manifest = {
+          api: 1,
+          id,
+          title,
+          version,
+          methods: ["summary"],
+          calls: ["chats.list"],
+          slot: null,
+        };
+        const listing = {
+          marketplace: "inf-community",
+          source: "https://github.com/example/test-reports",
+          description,
+          category,
+          tags,
+        };
+        let publish: () => void;
+        let installed = false;
+        let ticket = 0;
+        Object.assign(window, {
+          isTauri: true,
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            async invoke(
+              command: string,
+              args: {
+                onUpdate: { onmessage(state: unknown): void };
+                id: string;
+                sha256: string;
+                index: number;
+                ticket: string;
+                install: boolean;
+                url: string;
+                action: { plugin: string; action: string };
+              },
+            ) {
+              const log = document.body.dataset;
+              if (command === "subscribe") {
+                publish = () =>
+                  args.onUpdate.onmessage({
+                    local: "desktop",
+                    nodes: {
+                      desktop: {
+                        online: true,
+                        snapshot: {
+                          revision: Number(installed),
+                          plugins: {
+                            chats: [],
+                            plugins: installed
+                              ? {
+                                  [id]: {
+                                    manifest,
+                                    listing,
+                                    status: "enabled",
+                                    required: false,
+                                    writer: "desktop",
+                                    revision: 1,
+                                    digest: "c".repeat(64),
+                                  },
+                                }
+                              : {},
+                          },
+                        },
+                      },
+                    },
+                  });
+                publish();
+              } else if (command === "community_catalog") {
+                log.events = `${log.events ?? ""}C`;
+                if (log.mode === "offline") throw "download";
+                return !log.mode || log.mode === "empty" ? [] : [card];
+              } else if (
+                command === "community_screenshot" ||
+                command === "review_community_plugin"
+              ) {
+                if (
+                  args.id !== id ||
+                  args.sha256 !== sha256 ||
+                  Object.keys(args).sort().join() !==
+                    (command === "community_screenshot"
+                      ? "id,index,sha256"
+                      : "id,sha256")
+                )
+                  log.unexpected = command;
+                if (command === "community_screenshot") {
+                  log.events += "S";
+                  if (log.mode === "broken" && args.index === 1) throw "image";
+                  return Uint8Array.from(atob(shots[args.index]), (c) =>
+                    c.charCodeAt(0),
+                  ).buffer;
+                }
+                log.events += "R";
+                if (log.mode === "tampered") throw "integrity";
+                return {
+                  manifest,
+                  ticket: String(++ticket),
+                  previous: null,
+                  package: { source, sha256 },
+                };
+              } else if (command === "finish_local_plugin") {
+                if (
+                  Object.keys(args).sort().join() !== "install,ticket" ||
+                  args.ticket !== String(ticket)
+                )
+                  log.unexpected = command;
+                log.events += args.install ? "Y" : "N";
+                if (args.install) {
+                  installed = true;
+                  publish();
+                }
+              } else if (command === "open_web_link") {
+                log.opened = args.url;
+              } else if (
+                command === "dispatch" &&
+                args.action.plugin === "plugins"
+              )
+                log.unexpected = args.action.action;
+              return null;
+            },
+          },
+        });
+      },
+      { shots },
+    );
+    const capture = async (name: string) => {
+      if (process.env.INF_PLUGIN_SCREENSHOTS)
+        await page.screenshot({
+          path: `${process.env.INF_PLUGIN_SCREENSHOTS}/${name}.png`,
+          animations: "disabled",
+        });
+    };
+    const mode = (value: string) =>
+      page.evaluate((name) => {
+        document.body.dataset.mode = name;
+      }, value);
+    const data = (key: string) =>
+      page.locator("body").getAttribute(`data-${key}`);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await page.goto(`${origin}/#/plugins`);
+    const submit = page.getByRole("link", { name: "Предложить плагин" });
+    await submit.waitFor();
+    await page.waitForFunction(() => document.body.dataset.events === "C");
+    expect(
+      await submit.evaluate((el) => el.nextElementSibling?.textContent),
+    ).toBe("Установить из папки");
+    expect(await data("events")).toBe("C");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await submit.click();
+    expect(await data("opened")).toBe(
+      "https://github.com/inf-codes/inf/issues/new?template=plugin.yml",
+    );
+    await mode("offline");
+    const refresh = button("Обновить каталог");
+    await refresh.click();
+    await page
+      .getByRole("alert")
+      .filter({ hasText: /Не удалось загрузить сторонние плагины/ })
+      .waitFor();
+    await mode("ready");
+    await button("Повторить").click();
+    const card = button("Подробнее о плагине Отчёты о тестах");
+    await card.waitFor();
+    const tools = page.getByRole("region", {
+      name: "Инструменты",
+      exact: true,
+    });
+    expect(
+      await tools
+        .getByRole("button", { name: "Подробнее о плагине Терминал" })
+        .count(),
+    ).toBe(1);
+    expect(
+      await tools
+        .getByRole("button", { name: "Подробнее о плагине Отчёты о тестах" })
+        .count(),
+    ).toBe(1);
+    expect(
+      await page
+        .getByRole("region", {
+          name: /^Tools$|сообщества|Компоненты приложения/,
+        })
+        .count(),
+    ).toBe(0);
+    const author = page.getByRole("link", { name: "example", exact: true });
+    await author.click();
+    expect(await data("opened")).toBe(
+      "https://github.com/example/test-reports",
+    );
+    expect(page.url()).toEndWith("#/plugins");
+    await tools.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await capture("catalog");
+    await button("Категория").click();
+    await page
+      .getByRole("menuitemradio", { name: "Инструменты", exact: true })
+      .click();
+    expect(await page.getByRole("main").getByRole("listitem").count()).toBe(3);
+    await button("Категория · Инструменты").waitFor();
+    await capture("category");
+    const search = page.getByRole("searchbox");
+    expect(await search.count()).toBe(1);
+    await search.fill("missing");
+    await page.getByText("Ничего не найдено").waitFor();
+    await button("Сбросить фильтры").click();
+    await search.fill("example reports");
+    expect(await page.getByRole("main").getByRole("listitem").count()).toBe(1);
+    expect(await data("events")).toBe("CCC");
+    await mode("broken");
+    await card.click();
+    await page.getByText(/Скриншот недоступен/).waitFor();
+    expect(page.url()).toEndWith("#/plugins/test-reports");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    await button("Назад").click();
+    expect(await search.inputValue()).toBe("example reports");
+    expect(await card.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await mode("ready");
+    await button("Отчёты о тестах").click();
+    const gallery = page.getByRole("region", { name: "Скриншоты" });
+    await gallery.locator("img").nth(1).waitFor();
+    await gallery
+      .locator("img")
+      .evaluateAll((images) =>
+        Promise.all(images.map((el) => (el as HTMLImageElement).decode())),
+      );
+    await capture("community");
+    expect(await data("events")).toBe("CCCSSS");
+    await gallery.getByRole("button").first().click();
+    await button("Следующий скриншот").click();
+    await page.keyboard.press("Escape");
+    await button("Следующий скриншот").waitFor({ state: "detached" });
+    expect(await page.getByRole("note").innerText()).toContain(
+      "Мы не проверяем безопасность сторонних плагинов",
+    );
+    await author.click();
+    expect(await data("opened")).toBe(
+      "https://github.com/example/test-reports",
+    );
+    await page.getByRole("link", { name: "Исходный код", exact: true }).click();
+    expect(await data("opened")).toBe(
+      `https://github.com/example/test-reports/tree/${"a".repeat(40)}`,
+    );
+    expect(page.url()).toEndWith("#/plugins/test-reports");
+    const review = button("Проверить права");
+    await mode("tampered");
+    await review.click();
+    await page.getByText(/Пакет не совпадает/).waitFor();
+    await mode("ready");
+    await review.click();
+    await page.getByText("chats.list", { exact: true }).waitFor();
+    await page.getByText("d".repeat(64)).waitFor();
+    expect(await page.getByRole("dialog").innerText()).toContain(
+      "устанавливайте плагины только от разработчиков, которым доверяете",
+    );
+    await page.waitForFunction(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      return (
+        dialog &&
+        !dialog.hasAttribute("data-starting-style") &&
+        getComputedStyle(dialog).opacity === "1"
+      );
+    });
+    await capture("review");
+    await button("Отмена").click();
+    await review.waitFor();
+    expect(await data("events")).toBe("CCCSSSRRN");
+    await page.setViewportSize({ width: 320, height: 520 });
+    await review.click();
+    await page.getByText("chats.list", { exact: true }).waitFor();
+    const approve = button("Установить");
+    expect(
+      await approve.evaluate(
+        (el) => el.getBoundingClientRect().bottom <= window.innerHeight,
+      ),
+    ).toBe(true);
+    await approve.click();
+    await page
+      .getByRole("switch", { name: "Отчёты о тестах", checked: true })
+      .waitFor();
+    await page
+      .getByRole("main")
+      .getByRole("heading", { name: "Отчёты о тестах" })
+      .waitFor();
+    await gallery.locator("img").nth(1).waitFor();
+    expect(await data("events")).toBe("CCCSSSRRNRY");
+    await button("Назад").click();
+    expect(await card.count()).toBe(1);
+    expect(await page.getByRole("main").getByRole("listitem").count()).toBe(1);
+    expect(await data("unexpected")).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 30_000);

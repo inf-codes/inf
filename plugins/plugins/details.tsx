@@ -7,16 +7,26 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import {
   AppWindow,
+  ArrowUpRight,
   Braces,
+  CodeXml,
   type IconComponent,
   Settings,
   ShieldCheck,
   Tag,
+  TriangleAlert,
 } from "@inf.codes/ui/components/icons";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { PluginMenu } from "./actions";
-import { isBuiltin, metadata, search } from "./catalog";
+import {
+  type CatalogEntry,
+  isBuiltin,
+  metadata,
+  repository,
+  search,
+} from "./catalog";
 import { type Controls, PluginAction, PluginIcon, Publisher } from "./row";
+import { BuiltinScreens, CommunityScreens } from "./screenshots";
 
 interface Guide {
   overview: string;
@@ -142,18 +152,20 @@ function Related({
   entry,
   entries,
 }: {
-  entry: Installation;
-  entries: readonly Installation[];
+  entry: CatalogEntry;
+  entries: readonly CatalogEntry[];
 }) {
   const { t, i18n } = useTranslation("plugins");
   const [expanded, setExpanded] = useState(false);
   const marketplace = entry.listing?.marketplace;
   if (!marketplace) return null;
+  const owner = repository(entry)?.owner;
   const related = search(
     entries.filter(
       (other) =>
         other.manifest.id !== entry.manifest.id &&
         other.listing?.marketplace === marketplace &&
+        repository(other)?.owner.toLowerCase() === owner?.toLowerCase() &&
         isBuiltin(other) === isBuiltin(entry),
     ),
     i18n.language,
@@ -166,7 +178,9 @@ function Related({
   return (
     <section className="mt-6">
       <div className="mb-3.5 flex items-center justify-between gap-2">
-        <h2 className="ui-heading">{t("related", { name: marketplace })}</h2>
+        <h2 className="ui-heading">
+          {t("related", { name: owner ?? marketplace })}
+        </h2>
         {related.length > 4 && (
           <Button
             variant="link"
@@ -210,17 +224,21 @@ function Related({
 export function Details({
   entry,
   entries,
+  children,
   onCategory,
   ...controls
 }: Controls & {
-  entry: Installation;
-  entries: readonly Installation[];
+  entry: CatalogEntry;
+  entries: readonly CatalogEntry[];
+  children?: ReactNode;
   onCategory: (category: string) => void;
 }) {
   const { t, i18n } = useTranslation("plugins");
   const result = { entry, ...metadata(entry, i18n.language) };
   const { title, description, category } = result;
-  const { listing, manifest } = entry;
+  const { listing, manifest, offer } = entry;
+  const repo = repository(entry);
+  const approved = "digest" in entry;
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -251,21 +269,65 @@ export function Details({
                   {category}
                 </Button>
               )}
+              {repo && (
+                <a
+                  href={repo.code}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-w-0 items-center gap-1 rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+                >
+                  <CodeXml aria-hidden="true" className="size-3.5 shrink-0" />
+                  {t("sourceCode")}
+                  {offer &&
+                    offer.version !== manifest.version &&
+                    ` ${offer.version}`}
+                  <ArrowUpRight
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  />
+                </a>
+              )}
             </div>
           </div>
-          <div className="flex min-h-8 items-center gap-3">
-            <PluginAction result={result} {...controls} />
-            <PluginMenu
-              key={`${entry.writer}:${entry.revision}`}
-              result={result}
-              {...controls}
-            />
-          </div>
+          {approved ? (
+            <div className="flex min-h-8 items-center gap-3">
+              <PluginAction result={result} {...controls} />
+              <PluginMenu
+                key={`${entry.writer}:${entry.revision}`}
+                result={result}
+                {...controls}
+              />
+            </div>
+          ) : (
+            children
+          )}
         </header>
         <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {description || t("local")}
         </p>
-        <GuideText entry={entry} />
+        {!isBuiltin(entry) && (
+          <p
+            role="note"
+            className="mb-6 flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/[0.07] p-3 text-(length:--text-ui) leading-5"
+          >
+            <TriangleAlert
+              className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400"
+              aria-hidden="true"
+            />
+            {t("community.warning")}
+          </p>
+        )}
+        {approved && children && offer && (
+          <div className="ui-card mb-6 flex flex-wrap items-center justify-between gap-3 p-4">
+            <p className="font-medium">
+              {t("community.update", { version: offer.version })}
+            </p>
+            {children}
+          </div>
+        )}
+        {isBuiltin(entry) && <BuiltinScreens id={manifest.id} />}
+        {offer && <CommunityScreens key={offer.source} offer={offer} />}
+        {approved && <GuideText entry={entry} />}
         <section className="mt-6">
           <h2 className="ui-heading mb-3">{t("information")}</h2>
           <dl className="ui-card grid grid-cols-2 gap-4 p-4 text-(length:--text-ui) [&_dt]:mb-0.5 [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-muted-foreground">
@@ -290,14 +352,19 @@ export function Details({
               <dd>{t(entry.required ? "required" : entry.status)}</dd>
             </div>
           </dl>
-          {!entry.required && (
+          {approved && !entry.required && (
             <p className="mt-3 text-xs text-muted-foreground">{t("hint")}</p>
           )}
         </section>
-        <section className="mt-6">
-          <h2 className="ui-heading mb-3">{t("capabilities")}</h2>
-          <Capabilities manifest={manifest} builtin={isBuiltin(entry)} />
-        </section>
+        {approved && (
+          <section className="mt-6">
+            <h2 className="ui-heading mb-3">{t("capabilities")}</h2>
+            <Capabilities
+              manifest={entry.manifest}
+              builtin={isBuiltin(entry)}
+            />
+          </section>
+        )}
         <Related entry={entry} entries={entries} />
       </article>
     </main>

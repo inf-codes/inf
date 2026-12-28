@@ -6,58 +6,45 @@ import {
   type PluginContext,
   useRoute,
 } from "@inf.codes/plugin-sdk";
+import { newerVersion } from "@inf.codes/plugin-sdk/community";
 import { Button } from "@inf.codes/ui/components/button";
-import {
-  Blocks,
-  CodeXml,
-  Layers,
-  Plug,
-  SearchX,
-} from "@inf.codes/ui/components/icons";
+import { Plug, SearchX } from "@inf.codes/ui/components/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import {
+  type CatalogEntry,
   changePlugin,
   metadata,
   type Result,
   search,
   sections,
 } from "./catalog";
+import { CommunityStatus, CommunityTools, useCatalog } from "./community";
 import { Details } from "./details";
 import { type Filters, initialFilters, Toolbar } from "./filters";
 import { listen } from "./launcher";
-import { FolderInstall } from "./local";
+import { LocalInstall } from "./local";
 import { type Controls, PluginCard } from "./row";
 import { PluginTabs, usePluginId } from "./tabs";
 
 function Collection({
-  group,
+  category,
   results,
+  compact,
   ...controls
 }: Controls & {
-  group: keyof ReturnType<typeof sections> | "results";
+  category: string;
   results: Result[];
+  compact: boolean;
 }) {
   const { t } = useTranslation("plugins");
   const [expanded, setExpanded] = useState(false);
-  if (!results.length) return null;
-  const preview = group !== "results" && results.length > 6;
-  const Icon =
-    group === "components"
-      ? Layers
-      : group === "development"
-        ? CodeXml
-        : Blocks;
+  const preview = compact && results.length > 6;
   return (
-    <section aria-label={t(`groups.${group}`)}>
+    <section aria-label={category}>
       <div className="mb-3 flex min-h-7 items-center justify-between gap-2">
-        <h2 className="ui-heading flex items-center gap-2 max-[380px]:text-sm max-[380px]:[&>:first-child]:hidden">
-          {group === "tools" ? (
-            <span className="inf-mark w-5" aria-hidden="true" />
-          ) : (
-            <Icon className="size-4" aria-hidden="true" />
-          )}
-          {t(`groups.${group}`)}
+        <h2 className="ui-heading min-w-0 [overflow-wrap:anywhere] max-[380px]:text-sm">
+          {category}
         </h2>
         {preview && (
           <Button
@@ -87,7 +74,7 @@ function Collection({
 }
 
 interface ResultsProps extends Controls, Partial<Filters> {
-  entries: readonly Installation[];
+  entries: readonly CatalogEntry[];
   clear: () => void;
 }
 
@@ -104,6 +91,7 @@ export function Results({
   const matches = search(entries, i18n.language, query, installedOnly, {
     category,
     sort,
+    uncategorized: t("uncategorized"),
   });
   const filtering = query.trim().length > 0 || !!category;
   if (!matches.length)
@@ -117,34 +105,20 @@ export function Results({
       </div>
     );
 
-  const groups = sections(matches);
+  const groups = sections(matches, i18n.language);
   return (
     <div className="@container mt-6 space-y-8">
       <span className="sr-only" role="status">
         {t("matches", { count: matches.length })}
       </span>
-      {filtering || installedOnly || sort !== "default" ? (
-        <Collection group="results" results={matches} {...controls} />
-      ) : (
-        <>
-          <Collection group="tools" results={groups.tools} {...controls} />
-          <Collection
-            group="extensions"
-            results={groups.extensions}
-            {...controls}
-          />
-          <Collection
-            group="development"
-            results={groups.development}
-            {...controls}
-          />
-          <Collection
-            group="components"
-            results={groups.components}
-            {...controls}
-          />
-        </>
-      )}
+      {groups.map((group) => (
+        <Collection
+          key={group.category}
+          {...group}
+          compact={!filtering && !installedOnly && sort === "default"}
+          {...controls}
+        />
+      ))}
     </div>
   );
 }
@@ -157,11 +131,14 @@ type Failure = {
 function Page({ state, dispatch }: PluginContext) {
   const { t, i18n } = useTranslation("plugins");
   const id = usePluginId();
-  const selected = state.catalog.get(id);
-  const entries = Array.from(state.catalog.values());
+  const { entries: all, community } = useCatalog(state, true);
+  const selected = all.get(id);
+  const entries = Array.from(all.values());
   const connected = Object.keys(state.nodes).length > 0;
   const [filters, setFilters] = useState(initialFilters);
   const [pending, setPending] = useState<string | null>(null);
+  const disabled =
+    pending !== null || !state.local || !state.nodes[state.local]?.online;
   const [error, setError] = useState<Failure | null>(null);
   const catalog = useRef<HTMLElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -185,8 +162,14 @@ function Page({ state, dispatch }: PluginContext) {
   }, [id]);
 
   useEffect(() => {
-    if (id && !selected) navigateTo("/plugins", true);
-  }, [id, selected]);
+    if (
+      id &&
+      !selected &&
+      community?.status !== "idle" &&
+      community?.status !== "loading"
+    )
+      navigateTo("/plugins", true);
+  }, [id, selected, community?.status]);
 
   const change: Controls["change"] = async (entry, operation) => {
     if (pending !== null) return;
@@ -234,14 +217,14 @@ function Page({ state, dispatch }: PluginContext) {
                 filters={filters}
                 update={update}
               >
-                {!selected && state.local && (
-                  <FolderInstall
-                    disabled={
-                      pending !== null || !state.nodes[state.local]?.online
-                    }
-                  />
+                {!selected && community && (
+                  <>
+                    <CommunityTools snapshot={community} />
+                    <LocalInstall disabled={disabled} />
+                  </>
                 )}
               </Toolbar>
+              {community && <CommunityStatus snapshot={community} />}
               <Results
                 entries={entries}
                 {...filters}
@@ -269,7 +252,20 @@ function Page({ state, dispatch }: PluginContext) {
             update({ ...initialFilters, category });
             navigateTo("/plugins");
           }}
-        />
+        >
+          {selected.offer &&
+            (!("digest" in selected) ||
+              newerVersion(
+                selected.offer.version,
+                selected.manifest.version,
+              )) && (
+              <LocalInstall
+                key={selected.offer.sha256}
+                offer={selected.offer}
+                disabled={disabled}
+              />
+            )}
+        </Details>
       )}
     </div>
   );

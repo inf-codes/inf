@@ -11,7 +11,14 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { official } from "../index";
-import { changePlugin, type Operation, search, sections } from "./catalog";
+import {
+  changePlugin,
+  type Operation,
+  repository,
+  search,
+  sections,
+  withCommunity,
+} from "./catalog";
 import plugin, { Results } from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -159,23 +166,145 @@ test("category and sort use localized names across sections and include disabled
   ).toEqual([]);
 });
 
-test("catalog sections never duplicate entries or promote a third-party listing by its name", () => {
-  const groups = sections(search([item, ...official], "ru", "", false));
-  expect(groups.extensions.map(({ entry }) => entry)).toEqual([item]);
-  const ids = [
-    ...groups.tools,
-    ...groups.components,
-    ...groups.development,
-  ].map(({ entry }) => entry.manifest.id);
-  expect(ids.sort()).toEqual(
-    official.map(({ manifest }) => manifest.id).sort(),
+test("sections use the filter categories, including listings that share a publisher name", () => {
+  const entries = [item, ...official];
+  for (const [locale, category] of [
+    ["ru", "Общение"],
+    ["en", "Communication"],
+  ]) {
+    const groups = sections(search(entries, locale, "", false), locale);
+    const names = groups.map((group) => group.category);
+    expect(names).toEqual(
+      [...new Set(names)].sort((a, b) => a.localeCompare(b, locale)),
+    );
+    const ids = groups.flatMap((group) =>
+      group.results.map(({ entry }) => entry.manifest.id),
+    );
+    expect(ids.sort()).toEqual(
+      entries.map(({ manifest }) => manifest.id).sort(),
+    );
+    const mixed = groups.find((group) => group.category === category);
+    expect(mixed?.results.map(({ entry }) => entry.manifest.id).sort()).toEqual(
+      ["chat-list", "counter"],
+    );
+    expect(mixed?.results).toEqual(
+      search(entries, locale, "", false, { category }),
+    );
+  }
+  expect(repository(item)).toBeUndefined();
+  expect(repository(official[0])?.code).toBe(
+    `https://github.com/inf-codes/inf/tree/main/plugins/${official[0].manifest.id}`,
   );
+});
+
+test("local packages without listings remain discoverable by category", () => {
+  const local = { ...item, listing: undefined };
+  const category = "Без категории";
+  const results = search([local, ...official], "ru", "", false, {
+    category,
+    uncategorized: category,
+  });
+  expect(sections(results, "ru")).toEqual([
+    {
+      category,
+      results: [
+        {
+          entry: local,
+          category,
+          title: item.manifest.title,
+          description: undefined,
+          tags: [],
+        },
+      ],
+    },
+  ]);
+});
+
+test("community cards share filters, never shadow an owner and keep unapproved code out of the running catalog", () => {
+  const offer = {
+    id: "counter",
+    version: "1.2.0",
+    title: "Count chats",
+    description: "Count open conversations",
+    category: "Tools",
+    tags: ["reports"],
+    source: `https://raw.githubusercontent.com/example/counter/${"1".repeat(40)}/plugin.json`,
+    sha256: "a".repeat(64),
+  };
+  const installed = new Map(
+    official.map((entry) => [entry.manifest.id, entry]),
+  );
+  const entries = withCommunity(installed, [offer, { ...offer, id: "chats" }]);
+  expect(entries.size).toBe(installed.size + 1);
+  expect(entries.get("chats")).toBe(installed.get("chats"));
+  expect(installed.has(offer.id)).toBe(false);
+  const [hit] = search(entries.values(), "en", "example reports", false, {
+    category: "Tools",
+  });
+  expect(hit.title).toBe(offer.title);
+  expect(hit.entry).not.toHaveProperty("sources");
+  expect(hit.entry).not.toHaveProperty("digest");
+  expect(search(entries.values(), "en", "example reports", true)).toBeEmpty();
+  for (const [language, category] of [
+    ["ru", "Инструменты"],
+    ["en", "Tools"],
+  ]) {
+    const results = search(entries.values(), language, "", false, { category });
+    expect(sections(results, language)).toEqual([{ category, results }]);
+    expect(results.map(({ entry }) => entry.manifest.id).sort()).toEqual([
+      "browser",
+      "counter",
+      "terminal",
+    ]);
+  }
+  expect(repository(hit.entry)).toEqual({
+    owner: "example",
+    url: "https://github.com/example/counter",
+    code: `https://github.com/example/counter/tree/${"1".repeat(40)}`,
+  });
+  const catalog = new Map([[offer.id, item]]);
+  expect(withCommunity(catalog, [offer]).get(offer.id)).toBe(item);
+  const current = {
+    ...item,
+    manifest: { ...item.manifest, version: "1.1.0" },
+    status: "disabled",
+    digest: "b".repeat(64),
+    listing: {
+      marketplace: "inf-community",
+      source: "https://github.com/example/counter",
+      description: "Counts chats",
+      category: "Tools",
+      tags: [],
+    },
+  } satisfies Installation;
+  catalog.set(offer.id, current);
+  const merged = withCommunity(catalog, [offer]);
+  expect(search(merged.values(), "en", "counter", true)).toMatchObject([
+    { entry: { ...current, offer } },
+  ]);
+  expect(current).not.toHaveProperty("offer");
   expect(
-    groups.tools.slice(0, 2).map(({ entry }) => entry.manifest.id),
-  ).toEqual(["automations", "chat-list"]);
+    withCommunity(catalog, [{ ...offer, version: "1.0.0" }]).get(offer.id),
+  ).toBe(current);
   expect(
-    groups.development.map(({ entry }) => entry.manifest.id).sort(),
-  ).toEqual(["slot-catalog", "slot-overlay"]);
+    withCommunity(catalog, [{ ...offer, version: "1.1.0" }]).get(offer.id)
+      ?.offer?.version,
+  ).toBe("1.1.0");
+  expect(repository(current)?.code).toBe(current.listing?.source);
+  expect(
+    repository({
+      ...current,
+      listing: {
+        ...current.listing,
+        source: "https://github.com.example.org/user/counter",
+      },
+    }),
+  ).toBeUndefined();
+  expect(
+    withCommunity(catalog, [
+      { ...offer, source: offer.source.replace("/example/", "/other/") },
+    ]).get(offer.id),
+  ).toBe(current);
 });
 
 test("all built-ins have a localized guide, usage steps and interface labels where applicable", () => {

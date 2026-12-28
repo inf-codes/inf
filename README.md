@@ -383,6 +383,15 @@ To try the [example plugin](examples/chat-count), open **Plugins → Catalog →
 on a computer. Select the folder, review the permissions and choose **Install**.
 Only install code you trust. Changes apply to the entire group.
 
+On desktop, **Plugins → Catalog** groups built-in and third-party plugins by
+category. Select a GitHub username to visit the author's repository or open
+**Source code** on the plugin page to inspect the listed commit. We don't
+audit third-party code. Only install plugins from developers you trust.
+
+To [submit a plugin](plugin-marketplace/README.md#submit-a-community-plugin),
+select **Submit a plugin** next to **Install from folder** or open a
+metadata-only PR. Keep the source, package and screenshots in your repository.
+
 With the local computer running, you can also use the CLI. Omit `--node mac`
 and `--target server` for a single computer without a named group.
 

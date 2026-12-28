@@ -15,6 +15,7 @@ import { ChevronDown, Plug, X } from "@inf.codes/ui/components/icons";
 import { Selection } from "@inf.codes/ui/components/selection";
 import { useLayoutEffect, useRef, useState } from "react";
 import { metadata } from "./catalog";
+import { useCatalog } from "./community";
 import { PluginIcon } from "./row";
 
 export function usePluginId() {
@@ -25,15 +26,16 @@ export function usePluginId() {
 export function PluginTabs({ state }: PluginContext) {
   const { t, i18n } = useTranslation("plugins");
   const id = usePluginId();
+  const { entries } = useCatalog(state);
   const [opened, setOpened] = useState<string[]>([]);
   const active = useRef<HTMLDivElement>(null);
   const tabs = opened.flatMap((key) => {
-    const entry = state.catalog.get(key);
+    const entry = entries.get(key);
     return entry
       ? [{ entry, title: metadata(entry, i18n.language).title }]
       : [];
   });
-  const selected = state.catalog.has(id) ? id : "";
+  const selected = entries.has(id) ? id : "";
 
   useLayoutEffect(() => {
     if (selected && !opened.includes(selected))
