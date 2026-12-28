@@ -337,6 +337,9 @@ include the owning group so a new group can reuse those IDs safely.
 For an explicit refresh, `useNetworkSource()` lets an action capture the
 latest owner at request time, even when a filtered binding skipped revisions.
 Discard its response after a newer owner snapshot or a change of identity.
+For a review or a saved reading position, use the source's `connection(nodeId)`
+token. The bridge replaces it on each change of that computer's availability,
+even when both changes arrive in one render. Other computers keep their tokens.
 
 Up to six explicit chat reading positions stay in memory per bridge. After a
 reconnect or a changed chat version, the client verifies the latest page and

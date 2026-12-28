@@ -789,6 +789,55 @@ for (const width of [1280, 390]) {
   );
 
   test.skipIf(!touch && !hasDesktop)(
+    `coalesced Computer Use reconnects at ${width}px retire inline and dialog approvals`,
+    async () =>
+      withPage(width, async (page) => {
+        const { control, use } = await openReviewedChat(page, touch);
+        const enabled = page.getByRole("button", {
+          name: ru.allow,
+          exact: true,
+          disabled: false,
+        });
+        const reconnect = async () => {
+          await page.evaluate(() => {
+            for (const detail of ["hold-review", "offline", "online"])
+              window.dispatchEvent(
+                new CustomEvent("fixture-state", { detail }),
+              );
+          });
+          await page.evaluate(
+            () =>
+              new Promise<void>((done) => requestAnimationFrame(() => done())),
+          );
+          expect(await enabled.count()).toBe(0);
+        };
+        for (const request of ["approval", "typing"]) {
+          await change(page, request);
+          if (request === "typing") await use(control(ru.inspect));
+          await enabled.focus();
+          await reconnect();
+          await waiting(page, 1);
+          await reconnect();
+          await waiting(page, 2);
+          await change(page, "release");
+          await waiting(page, 1);
+          expect(await enabled.count()).toBe(0);
+          expect(await control(ru.reject).isEnabled()).toBe(true);
+          await change(page, "release");
+          if (request === "typing") await use(control(ru.inspect));
+          await use(enabled);
+          await control(ru.reject).waitFor({ state: "detached" });
+        }
+        expect(
+          (await calls(page))
+            .filter((row) => row.action === "decide")
+            .map((row) => row.payload.proof),
+        ).toEqual(["user-reviewed-new-new", "user-reviewed-new-new-new-new"]);
+      }),
+    20000,
+  );
+
+  test.skipIf(!touch && !hasDesktop)(
     `a Computer Use reconnect at ${width}px retires open reviews and delayed proofs for the same ticket`,
     async () =>
       withPage(width, async (page) => {

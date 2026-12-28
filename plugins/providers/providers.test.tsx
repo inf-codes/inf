@@ -5,6 +5,7 @@ import {
   createStateSource,
   type Json,
   mergeState,
+  type NetworkView,
   PluginHost,
   Slot,
   settingsPages,
@@ -177,6 +178,43 @@ test("live replies follow exactly one node and turn, while controls still see st
   publish(turn, turn, false);
   expect(devices().nodes.mac.online).toBe(false);
   expect(controls().nodes.mac.online).toBe(false);
+});
+
+test("connection tokens track individual owners between React commits", () => {
+  const source = createStateSource();
+  const mac = host(local, turn);
+  const peer = host(remote, turn);
+  const publish = (nodes: NetworkView["nodes"]) =>
+    source.publish({ local: null, nodes });
+  publish({ mac, peer });
+  const owner = source.connection("mac");
+  const neighbor = source.connection("peer");
+  expect(owner).toBeDefined();
+  expect(neighbor).not.toBe(owner);
+  publish({
+    mac,
+    peer: {
+      ...peer,
+      snapshot: {
+        ...peer.snapshot,
+        plugins: { ...peer.snapshot.plugins, plugins: { enabled: [] } },
+      },
+    },
+  });
+  expect(source.connection("mac")).toBe(owner);
+  expect(source.connection("peer")).toBe(neighbor);
+  publish({ peer: { ...peer, online: false }, mac });
+  publish({ peer, mac: host(local, { ...turn, text: "Another token" }) });
+  expect(source.connection("mac")).toBe(owner);
+  expect(source.connection("peer")).not.toBe(neighbor);
+  publish({ mac: { ...mac, online: false }, peer });
+  publish({ mac, peer });
+  const reconnected = source.connection("mac");
+  expect(reconnected).not.toBe(owner);
+  publish({ peer });
+  expect(source.connection("mac")).toBeUndefined();
+  publish({ mac, peer });
+  expect(source.connection("mac")).not.toBe(reconnected);
 });
 
 test("task and chat bindings see group identity even with identical owner revisions", () => {

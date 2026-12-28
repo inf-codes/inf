@@ -145,6 +145,8 @@ function share<T>(previous: T | undefined, next: T, depth = 0): T {
 export interface StateSource {
   subscribe(listener: () => void): () => void;
   getSnapshot(): AppState;
+  /** Changes on reconnect, including when both notifications share a render. */
+  connection?(nodeId: string): { readonly generation: number } | undefined;
 }
 
 /** One source per bridge. A reconnect may replace even an equal or newer revision. */
@@ -152,12 +154,15 @@ export function createStateSource(official: readonly Installation[] = []) {
   let view: NetworkView = { local: null, nodes: {} };
   let state = mergeState(view, official);
   const listeners = new Set<() => void>();
+  const connections = new Map<string, { readonly generation: number }>();
+  let generation = 0;
   return {
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
     getSnapshot: () => state,
+    connection: (id: string) => connections.get(id),
     publish(incoming: NetworkView) {
       const next = share(view, incoming);
       if (next === view) return;
@@ -176,6 +181,15 @@ export function createStateSource(official: readonly Installation[] = []) {
             a.snapshot?.plugins.plugins === b.snapshot?.plugins.plugins
           );
         });
+      // Record each edge at the bridge, before React batches notifications.
+      // Changing a peer or a plugin must not retire another owner's data.
+      if (!sameCatalog) {
+        for (const id of ids)
+          if (!Object.hasOwn(next.nodes, id)) connections.delete(id);
+        for (const id of nodes)
+          if (view.nodes[id]?.online !== next.nodes[id].online)
+            connections.set(id, { generation: ++generation });
+      }
       view = next;
       state = sameCatalog
         ? index(next, state.catalog)

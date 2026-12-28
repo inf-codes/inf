@@ -456,6 +456,7 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
     };
   }, [load, messageCount, online]);
   return {
+    journalScope: view?.journalScope,
     position: page && record ? record.position : placeholder,
     page,
     load,
@@ -476,10 +477,8 @@ function HistoryView({
     item: { messageCount },
     online,
   } = chat;
-  const { position, page, load, tail, older, cursor } = useHistoryPages(
-    chat,
-    dispatch,
-  );
+  const { journalScope, position, page, load, tail, older, cursor } =
+    useHistoryPages(chat, dispatch);
   const viewport = useRef<HTMLElement>(null);
   const initialCount = useRef(messageCount);
   const { items, keys, lastReply, live } = useMemo(() => {
@@ -564,7 +563,9 @@ function HistoryView({
         className="gap-0"
         style={{ paddingBottom: after }}
       >
-        <LastReply value={lastReply}>
+        {/* Keep the scroll anchor, but retire old rows and exiting actions
+            immediately when the same turn ID belongs to a new connection. */}
+        <LastReply key={journalScope} value={lastReply}>
           <ol className="flex flex-col [&>[data-from=user]+[data-from=user]_[data-slot=message-bubble-content]]:rounded-se-md [&>[data-from=assistant]+[data-from=assistant]_[data-slot=message-bubble-content]]:rounded-ss-md">
             {rows.map(({ index, before }) => {
               const item = items[index];

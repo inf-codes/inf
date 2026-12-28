@@ -1383,6 +1383,8 @@ test.each([390, 1180])(
         let revision = 0;
         let saved = false;
         let offline = false;
+        let peerOffline = false;
+        let holdOwner = false;
         let replaced = false;
         let fail = false;
         let hold = false;
@@ -1394,7 +1396,7 @@ test.each([390, 1180])(
         function publish() {
           revision++;
           const node = (owner: string) => ({
-            online: owner !== "atlas" || !offline,
+            online: owner === "atlas" ? !offline : !peerOffline,
             snapshot: {
               revision,
               plugins: {
@@ -1459,6 +1461,14 @@ test.each([390, 1180])(
         window.addEventListener("hold", () => {
           hold = true;
         });
+        window.addEventListener("hold-owner", () => {
+          holdOwner = true;
+          document.body.dataset.ownerReads = "0";
+        });
+        window.addEventListener("toggle-peer", () => {
+          peerOffline = !peerOffline;
+          publish();
+        });
         window.addEventListener("switch-group", () => {
           group = group === "a" ? "b" : "a";
           publish();
@@ -1469,7 +1479,9 @@ test.each([390, 1180])(
         });
         window.addEventListener("release", () => {
           hold = false;
+          holdOwner = false;
           release?.();
+          release = undefined;
         });
         window.addEventListener("offline", () => {
           offline = true;
@@ -1477,6 +1489,7 @@ test.each([390, 1180])(
         });
         window.addEventListener("replace", () => {
           offline = false;
+          if (replaced) text = "Fresh owner response";
           replaced = true;
           publish();
         });
@@ -1545,6 +1558,12 @@ test.each([390, 1180])(
               },
             );
             const respond = () => send({ messages, hasMore: first > 1 });
+            if (holdOwner && target === "atlas") {
+              const { dataset } = document.body;
+              dataset.ownerReads = String(Number(dataset.ownerReads) + 1);
+              release = respond;
+              return;
+            }
             if ((before && hold) || (group === "b" && target === "atlas"))
               release = respond;
             else respond();
@@ -1938,6 +1957,36 @@ test.each([390, 1180])(
       const id = Number(old.text?.match(/atlas-(\d+)/)?.[1]);
       expect(id).toBeGreaterThan(10);
       expect(id).toBeLessThan(69);
+      // Changing only the other computer must not interrupt this reader.
+      const selected = await view
+        .getByText(new RegExp(`^atlas-${id}\\b`))
+        .evaluate((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const selection = getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          return selection?.toString();
+        });
+      expect(selected).toContain(`atlas-${id}`);
+      await signal("hold-owner");
+      for (let i = 0; i < 2; i++) {
+        await signal("toggle-peer");
+        await settle();
+        expect(
+          await view.evaluate(
+            (box, text) => ({
+              reads: document.body.dataset.ownerReads,
+              selected: getSelection()?.toString(),
+              visible: !!text && box.textContent?.includes(text),
+            }),
+            selected,
+          ),
+        ).toEqual({ reads: "0", selected, visible: true });
+        expect(await anchor()).toEqual(old);
+      }
+      await signal("release");
+      await page.evaluate(() => getSelection()?.removeAllRanges());
       await open();
       await choose(1);
       await view
@@ -1991,6 +2040,26 @@ test.each([390, 1180])(
         true,
       );
       await view.press("End");
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+      // Both notifications can reach the same React commit.
+      await signal("hold-owner");
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("offline"));
+        window.dispatchEvent(new Event("replace"));
+      });
+      await settle();
+      expect(await page.evaluate(() => document.body.dataset.ownerReads)).toBe(
+        "1",
+      );
+      expect(await view.getByText(/^atlas-/).count()).toBe(0);
+      expect(await view.getByText(/^Streaming/).count()).toBe(0);
+      expect(
+        await view.getByRole("button", { name: "Copy response" }).count(),
+      ).toBe(0);
+      await signal("release");
+      await view.getByText("Fresh owner response", { exact: true }).waitFor();
+      await view.getByText(/^atlas-118\b/).waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
       expect(errors).toEqual([]);

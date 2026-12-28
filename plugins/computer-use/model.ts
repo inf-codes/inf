@@ -181,7 +181,11 @@ export function useStatus(state: AppState, node: string) {
   const owner = state.nodes[node];
   const advertised = readStatus(owner?.snapshot?.plugins[plugin], node);
   const identity = ownerKey(state, node, advertised?.scope);
-  const session = useMemo(() => ({ identity }), [identity]);
+  const connection = source?.connection?.(node) ?? state.catalog;
+  const session = useMemo(
+    () => ({ identity, connection }),
+    [identity, connection],
+  );
   const active = useRef<object | undefined>(session);
   useLayoutEffect(() => {
     active.current = session;
@@ -202,6 +206,9 @@ export function useStatus(state: AppState, node: string) {
   return {
     ...current,
     identity,
+    connection,
+    connected: () =>
+      !source?.connection || source.connection(node) === connection,
     online: owner.online,
     beginRefresh() {
       // Capture at dispatch, since the binding skips text and usage updates.
@@ -268,7 +275,7 @@ export function call(
   action: string,
   payload: Record<string, Json> = {},
 ) {
-  if (!status.online) throw Error("offline");
+  if (!status.online || !status.connected()) throw Error("offline");
   return dispatch(status.node, {
     plugin,
     action,
