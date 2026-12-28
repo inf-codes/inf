@@ -202,6 +202,63 @@ async function checkContrast(page: Page, name: string) {
   expect(results.focus).toBeGreaterThanOrEqual(3);
 }
 
+test("a long custom theme library keeps distant previews and editor focus", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    const entries = Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [
+        (i + 1).toString(16).padStart(32, "0"),
+        {
+          writer: "desktop",
+          revision: 1,
+          theme: {
+            name: `Palette ${String(i + 1).padStart(3, "0")}`,
+            colors: presets.purple,
+          },
+        },
+      ]),
+    );
+    await page.addInitScript(
+      (value) => localStorage.setItem("test-library", value),
+      JSON.stringify(entries),
+    );
+    await open(page);
+    await page.goto(`${appOrigin}#/settings/settings/appearance`);
+    const buttons = page.getByRole("button", { name: /^Edit Palette / });
+    await buttons.first().waitFor();
+    expect(await buttons.count()).toBeLessThan(80);
+    await page
+      .locator("[data-list-viewport]")
+      .evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    const last = page.getByRole("button", { name: "Palette 300", exact: true });
+    await last.tap();
+    expect(await last.getAttribute("aria-pressed")).toBe("true");
+    const edit = page.getByRole("button", { name: "Edit Palette 300" });
+    await edit.press("Enter");
+    await page.getByRole("textbox", { name: "Theme name" }).waitFor();
+    await page.keyboard.press("Escape");
+    await edit.and(page.locator(":focus")).waitFor();
+    const remove = page.getByRole("button", { name: "Delete Palette 300" });
+    await remove.press("Tab");
+    await page
+      .locator("[data-list-viewport]")
+      .evaluate((el) => el.scrollTo(0, 0));
+    await page.getByRole("button", { name: "Edit Palette 001" }).waitFor();
+    await page.keyboard.press("Shift+Tab");
+    await remove.and(page.locator(":focus")).waitFor();
+    expect(await buttons.count()).toBeLessThan(80);
+  } finally {
+    await browser.close();
+  }
+}, 18000);
+
 test("a reply card saves only on demand and the editor previews, restores and syncs palettes", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
