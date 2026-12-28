@@ -101,14 +101,14 @@ fn legacy_limits_survive_upgrade_and_changes_from_both_client_versions() {
         Owner(Server::new(Config::local(), store, Engine::empty(), None, |_| Ok(())).unwrap());
     assert_eq!(
         owner.view(ID),
-        json!({"revision":12,"limit":16,"epoch":3,"autoArchive":false,"archiveRevision":0})
+        json!({"revision":12,"limit":16,"epoch":3,"autoArchive":false,"archiveRevision":0,"supportsUnlimited":true})
     );
     let stale = owner.configure_control("limit", json!(4));
     let old_toggle = owner.configure_control("autoArchive", json!(false));
     let changed = owner.set_archive(true);
     assert_eq!(
         changed,
-        json!({"revision":13,"limit":16,"epoch":3,"autoArchive":true,"archiveRevision":13})
+        json!({"revision":13,"limit":16,"epoch":3,"autoArchive":true,"archiveRevision":13,"supportsUnlimited":true})
     );
     assert_eq!(owner.set_archive(true), changed);
     assert_eq!(owner.call(ID, "configure", stale), Err(ActionError::Busy));
@@ -136,11 +136,11 @@ fn legacy_limits_survive_upgrade_and_changes_from_both_client_versions() {
         .unwrap();
     assert_eq!(
         limit,
-        json!({"revision":14,"limit":4,"epoch":4,"autoArchive":true,"archiveRevision":13})
+        json!({"revision":14,"limit":4,"epoch":4,"autoArchive":true,"archiveRevision":13,"supportsUnlimited":true})
     );
     assert_eq!(
         owner.set_archive(false),
-        json!({"revision":15,"limit":4,"epoch":4,"autoArchive":false,"archiveRevision":15})
+        json!({"revision":15,"limit":4,"epoch":4,"autoArchive":false,"archiveRevision":15,"supportsUnlimited":true})
     );
 }
 
@@ -265,6 +265,7 @@ async fn either_side_can_finish_last_and_restoring_beats_replay() {
 async fn a_busy_send_and_two_new_assignments_share_one_budget_without_duplicates() {
     let owner = Owner::with("bridge");
     let (repo, chat) = owner.archive_project();
+    owner.call(ID, "configure", owner.settings(8)).unwrap();
     owner.set_archive(true);
     let busy = owner.chat("Existing", owner.row("Coordinator")["projectId"].as_str());
     owner.send(&busy, "codex", &script(json!({"gate":"worker"})));

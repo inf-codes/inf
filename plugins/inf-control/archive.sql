@@ -9,6 +9,7 @@ CREATE TEMP TABLE IF NOT EXISTS inf_control_workers (
     started_by TEXT NOT NULL,
     expires INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS temp.inf_control_worker_roots ON inf_control_workers(root);
 
 -- Revoke eligibility on the original edit, even if a second device restores
 -- the chat, unpins it or changes the title back before the report arrives.

@@ -247,6 +247,9 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
 - [Delegate work to other chats](https://docs.inf.codes/en/inf-control). Ask
   the current agent to split a task and collect replies. Use separate
   [Git worktrees](https://docs.inf.codes/en/worktrees) for parallel changes.
+  By default, chats on the same computer can exchange unlimited messages
+  for one hour per request. Each delivery runs a model and may cost money.
+  Set a cap or turn messaging off in **Settings → Inf Control**.
 - [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
   agent to check a build in an hour, then confirm the proposed time and chat.
 

@@ -35,7 +35,6 @@ use review::{Card, Proposal};
 const ID: &str = "inf-control";
 pub(super) const TOOL: &str = "inf_control";
 const EXPIRED: &str = "This task has ended or reached its message limit. Do not retry.";
-const BUDGET: u32 = 8;
 const LIFETIME: u64 = 60 * 60 * 1000;
 type ToolResult<T> = Result<T, &'static str>;
 
@@ -61,13 +60,43 @@ fn digest(value: Value) -> String {
     hex::encode(Sha256::digest(value.to_string()))
 }
 
+// Numbers retain their original wire and storage meaning, including zero.
+// Neither a missing field nor an unknown value can authorize more messages.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(try_from = "Value", into = "Value")]
+enum Limit {
+    Count(i64),
+    Unlimited,
+}
+
+impl TryFrom<Value> for Limit {
+    type Error = &'static str;
+
+    fn try_from(value: Value) -> Result<Self, Self::Error> {
+        match value.as_i64() {
+            Some(count @ (0 | 4 | 8 | 16)) => Ok(Self::Count(count)),
+            _ if value == "unlimited" => Ok(Self::Unlimited),
+            _ => Err("Invalid message limit"),
+        }
+    }
+}
+
+impl From<Limit> for Value {
+    fn from(limit: Limit) -> Self {
+        match limit {
+            Limit::Count(count) => json!(count),
+            Limit::Unlimited => json!("unlimited"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 struct Grant {
     node: String,
     scope: String,
     installation: (u64, String),
     epoch: u64,
-    limit: u32,
+    limit: Limit,
 }
 
 impl Grant {
@@ -144,7 +173,9 @@ impl Source {
 struct Settings {
     revision: u64,
     epoch: u64,
-    limit: u32,
+    limit: Limit,
+    #[serde(default)]
+    supports_unlimited: bool,
     #[serde(default)]
     auto_archive: bool,
     #[serde(default)]
@@ -156,9 +187,20 @@ impl Default for Settings {
         Self {
             revision: 0,
             epoch: 0,
-            limit: BUDGET,
+            limit: Limit::Unlimited,
+            supports_unlimited: true,
             auto_archive: false,
             archive_revision: 0,
+        }
+    }
+}
+
+impl Settings {
+    fn set_limit(&mut self, limit: Limit) {
+        if self.limit != limit {
+            self.limit = limit;
+            self.epoch += 1;
+            self.revision += 1;
         }
     }
 }
@@ -170,7 +212,7 @@ struct Configure {
     scope: String,
     epoch: u64,
     revision: u64,
-    limit: Option<u32>,
+    limit: Option<Limit>,
     auto_archive: Option<bool>,
 }
 
@@ -188,7 +230,7 @@ pub(super) struct Offer {
 pub(super) fn definition() -> DynamicTool {
     DynamicTool {
         name: TOOL,
-        description: "Manage Inf chats on this computer. Find, create or rename chats, list projects and models, dispatch tasks and reply to their sender. A worker sets final=true only on its final report. Never use a shell or generic RPC for these actions. Messages run a model.",
+        description: "Manage Inf chats on this computer. Find, create or rename chats, list projects and models, dispatch tasks and reply to their sender. A worker sets final=true only on its final report. Never use a shell or generic RPC for these actions. Each delivered message runs a model and may cost money. Use tasks for message counts, limits and deadlines.",
         input_schema: serde_json::from_str(include_str!("schema.json"))
             .expect("Inf Control schema"),
         native_capability: "supportsNativeInfControl",
@@ -238,6 +280,9 @@ impl Offer {
             (turn.to_owned(), now())
         };
         let task = request.control.as_ref().map(|t| &t.task);
+        if task.is_some_and(|task| task.grant != grant) {
+            return None;
+        }
         let source = Source {
             grant,
             chat: request.id.clone(),
@@ -292,7 +337,14 @@ impl Offer {
         if self.source.task.is_none() && self.source.worktrees.is_some() {
             text.push_str("\nUse worktrees with a project to discover Git worktrees. For isolation add worktree=\"new:slug\" or a returned worktree ID to create or start. Wait for the user to review the branch and folder in Inf.");
         }
-        text.push_str(&format!("\nThis chain allows at most {} cross-chat messages including reports. Never work around a limit.",self.source.grant.limit));
+        match self.source.grant.limit {
+            Limit::Count(0) => text.push_str("\nCross-chat messaging is off. Do not start, send or reply."),
+            Limit::Count(limit) => text.push_str(&format!(
+                "\nThe current policy allows at most {limit} cross-chat messages per request including questions and reports."
+            )),
+            Limit::Unlimited => text.push_str("\nThe current policy has no message count limit."),
+        }
+        text.push_str("\nChains expire one hour after the original request. Each delivered message or reply runs a model and may cost money. In tasks, used counts accepted messages including queued ones, limit is the original policy and expiresAt is the deadline in Unix milliseconds. Changing the message limit closes earlier chains. Never resume a stopped chain or work around a limit. Stop when the work is complete.");
         if let Some(marker) = &self.marker {
             text.push_str(&format!("\nOnly when the tool is missing, submit ONE Inf request as the entire final answer, a single line without quotes, Markdown or explanation: {marker}{{\"action\":\"info\"}}. Replace the JSON with your request. Never echo examples. Inf verifies the original turn and shows any required review."));
         }
@@ -379,7 +431,9 @@ impl Offer {
                 })
             }
             Prepared::Change(plan) => {
-                if self.actions.len() >= 16 {
+                // The per-response edit and link guards are independent of
+                // the chain's allowance for directed messages and replies.
+                if self.actions.len() >= 16 && !matches!(plan.change, Change::Send { .. }) {
                     return Err("Too many changes in this turn.");
                 }
                 if !plan.fresh()
@@ -391,7 +445,7 @@ impl Offer {
                 {
                     return Err(STALE);
                 }
-                if plan.message().is_some() && source.grant.limit == 0 {
+                if plan.message().is_some() && source.grant.limit == Limit::Count(0) {
                     return Err(EXPIRED);
                 }
                 let archive_current = matches!(plan.change, Change::Edit(Edit::Archive(true)))
@@ -439,10 +493,27 @@ impl Runtime {
             db.execute_batch(include_str!("archive.sql"))
         })?;
         let settings: Settings = self.store.get(ID)?;
-        host.publish(ID, json!(settings))
-            .map_err(|_| anyhow!("Invalid Inf Control settings"))?;
+        if settings.supports_unlimited {
+            host.publish(ID, json!(settings))
+        } else {
+            // Legacy deliveries and archive settings changed revision, but
+            // only a limit change advanced epoch. Never migrate saved grants.
+            self.store
+                .update(host, ID, |state: &mut Settings| {
+                    if state.epoch == 0 && state.limit == Limit::Count(8) {
+                        state.set_limit(Limit::Unlimited);
+                    }
+                    state.supports_unlimited = true;
+                    Ok(Value::Null)
+                })
+                .map(|_| ())
+        }
+        .map_err(|_| anyhow!("Invalid Inf Control settings"))?;
         let runtime = self.clone();
         host.register(ID, "configure", move |host, input| {
+            if input.get("limit").is_some() && input.get("autoArchive").is_some() {
+                return Err(ActionError::InvalidPayload);
+            }
             let req: Configure = parse(input)?;
             let grant = Grant::read(host)?;
             if req.node_id != grant.node || req.scope != grant.scope || req.epoch != grant.epoch {
@@ -452,34 +523,30 @@ impl Runtime {
                 .store
                 .update_with_tx(host, ID, |state: &mut Settings, tx| {
                     grant.check(host)?;
-                    // Delivery updates also bump revision. They must not block
-                    // switching off archiving while a report is in flight.
-                    let minimum = if req.auto_archive.is_some() {
-                        state.archive_revision
-                    } else {
-                        state.revision
-                    };
+                    // Epoch versions limit changes, including changes back to
+                    // the same value. Archive changes have their own revision.
+                    // Neither control should race with ordinary deliveries.
                     if state.epoch != req.epoch
-                        || !(minimum..=state.revision).contains(&req.revision)
+                        || !(state.archive_revision..=state.revision).contains(&req.revision)
                     {
                         return Err(ActionError::Busy);
                     }
                     // Older clients send only a limit. Changing the archive preference
                     // never changes the grant shared by live tasks and review cards.
                     match (req.limit, req.auto_archive) {
-                        (Some(limit @ (0 | 4 | 8 | 16)), None) => {
+                        (Some(limit), None) => {
                             if state.limit == limit {
                                 return Ok(json!(state));
                             }
-                            state.epoch += 1;
-                            state.limit = limit;
+                            state.set_limit(limit);
                         }
                         (None, Some(enabled)) => {
                             if state.auto_archive == enabled {
                                 return Ok(json!(state));
                             }
                             state.auto_archive = enabled;
-                            state.archive_revision = state.revision + 1;
+                            state.revision += 1;
+                            state.archive_revision = state.revision;
                         }
                         _ => return Err(ActionError::InvalidPayload),
                     }
@@ -487,7 +554,6 @@ impl Runtime {
                     // while a report is in flight. No mail or history is changed.
                     tx.execute("DELETE FROM temp.inf_control_workers", [])
                         .map_err(failed)?;
-                    state.revision += 1;
                     Ok(json!(state))
                 })
         })?;

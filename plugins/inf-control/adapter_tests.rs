@@ -128,6 +128,8 @@ async fn compiled_inf_control_adapters() {
                 owner.archived(&format!("Worker {mode}")).await;
                 let rows = owner.settled(&chat, 2).await;
                 assert_eq!(rows[0]["final"], true);
+                assert_eq!(rows[0]["limit"], "unlimited");
+                assert_eq!(rows[0]["used"], 2);
                 assert_eq!(rows[0]["text"], format!("Result {mode}"));
                 assert_eq!(
                     owner.messages(&chat).last().unwrap()["text"],

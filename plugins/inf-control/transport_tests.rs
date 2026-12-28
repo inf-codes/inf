@@ -193,6 +193,95 @@ impl Pair {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_an_old_choice() {
+    for mobile in [false, true] {
+        let pair = Pair::connect().await;
+        let (writer, other) = if mobile {
+            (&pair.phone, &pair.owner.0.network)
+        } else {
+            (&pair.owner.0.network, &pair.phone)
+        };
+        pair.owner.set_archive(true);
+        let configure = |limit| Action {
+            plugin: ID.into(),
+            action: "configure".into(),
+            payload: pair.owner.settings(limit),
+        };
+        // Both clients have the same snapshot. A delivery overtakes the
+        // first choice in transit, then a limit change overtakes the second.
+        let off = configure(0);
+        let stale = configure(16);
+        let mut stale_archive = configure(0);
+        stale_archive
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("limit");
+        stale_archive.payload["autoArchive"] = json!(false);
+        let original = pair.owner.view(ID);
+        assert_eq!(original["limit"], "unlimited");
+        pair.send("exchange").await;
+        timeout(
+            Duration::from_secs(8),
+            pair.owner.0.host.subscribe().wait_for(|state| {
+                state.plugins[ID]["revision"] != original["revision"]
+                    && state.plugins["providers"]["turns"]
+                        .as_object()
+                        .unwrap()
+                        .values()
+                        .any(|turn| turn["delegated"] == true && turn["status"] == "running")
+            }),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let changed = writer.dispatch(NODE, off).await.unwrap();
+        assert_eq!(changed["limit"], 0);
+        assert_eq!(changed["epoch"], 1);
+        assert!(changed["revision"].as_u64().unwrap() > original["revision"].as_u64().unwrap() + 1);
+        assert_eq!(changed["archiveRevision"], original["archiveRevision"]);
+        assert!(other.dispatch(NODE, stale).await.is_err());
+        assert!(other.dispatch(NODE, stale_archive).await.is_err());
+        for client in [writer, other] {
+            timeout(
+                Duration::from_secs(8),
+                client.subscribe().wait_for(|view| {
+                    let state = &view.nodes[NODE].snapshot.as_ref().unwrap().plugins;
+                    state[ID]["limit"] == 0
+                        && state[ID]["epoch"] == 1
+                        && state[ID]["autoArchive"] == true
+                        && state[ID]["archiveRevision"] == original["archiveRevision"]
+                        && state["providers"]["turns"]
+                            .as_object()
+                            .unwrap()
+                            .values()
+                            .all(|turn| turn["delegated"] != true || turn["status"] != "running")
+                }),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        }
+        let rows = pair.owner.inbox(&pair.chat);
+        assert!(!rows.is_empty());
+        assert!(
+            rows.iter()
+                .all(|row| row["stopped"] == true && row["limit"] == "unlimited")
+        );
+        assert_eq!(pair.owner.view(ID)["limit"], 0);
+        assert_eq!(pair.owner.view(ID)["autoArchive"], true);
+        assert!(
+            pair.owner
+                .view("chats")
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|chat| chat["archived"] == false)
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposing_private_text() {
     let pair = Pair::connect().await;
     let first = pair.send("create").await;
@@ -234,9 +323,9 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
     let original = pair.send("delegate").await;
     let deliveries = pair.owner.settled(&pair.chat, 6).await;
     assert!(
-        deliveries
-            .iter()
-            .all(|row| row["used"] == 6 && row["limit"] == 8)
+        deliveries.iter().all(|row| row["used"] == 6
+            && row["limit"] == "unlimited"
+            && row["expiresAt"].is_u64())
     );
     assert_eq!(
         deliveries
@@ -415,22 +504,7 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
     })
     .await
     .expect("all tasks released the original owner store");
-    // On Linux a concurrent fixture child can briefly inherit the node's
-    // storage lease between fork and exec. Wait for this lock only, before
-    // starting the new owner or submitting a single additional request.
-    let storage = timeout(Duration::from_secs(2), async {
-        loop {
-            match Store::open(&home, &config) {
-                Ok(store) => break store,
-                Err(error) if error.to_string() == "Node storage in use" => {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
-                Err(error) => panic!("Failed to reopen the test owner: {error}"),
-            }
-        }
-    })
-    .await
-    .expect("test owner released its lease");
+    let storage = reopen(&home, &config).await;
     let reopened = start(&config, storage);
     assert_eq!(
         reopened.call(ID, "confirm", stale),
@@ -451,6 +525,25 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
     assert_eq!(reopened.settled(&chat, 6).await, deliveries);
     assert_eq!(reopened.view("chats").as_array().unwrap().len(), 4);
     assert_eq!(reopened.view("projects").as_array().unwrap().len(), 3);
+}
+
+// On Linux a concurrent fixture child can briefly inherit the node's
+// storage lease between fork and exec. Wait for this lock only, before
+// starting the new owner or submitting a single additional request.
+pub(super) async fn reopen(home: &std::path::Path, config: &Config) -> Store {
+    timeout(Duration::from_secs(2), async {
+        loop {
+            match Store::open(home, config) {
+                Ok(store) => break store,
+                Err(error) if error.to_string() == "Node storage in use" => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(error) => panic!("Failed to reopen the test owner: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("test owner released its lease")
 }
 
 fn publish(value: Value) {

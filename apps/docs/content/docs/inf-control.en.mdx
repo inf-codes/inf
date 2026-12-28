@@ -29,7 +29,7 @@ recipient is busy. A worker can ask a question. The coordinator uses the
 task ID to answer just that worker. The worker's report wakes the coordinator.
 Inf does not forward the entire conversation.
 
-**Every message between chats runs a model and may cost money.** When
+**Every delivered message between chats runs a model and may cost money.** When
 messaging is enabled, assignments, questions and replies go through without
 a separate click. Inf Control gives workers no additional permissions.
 If an agent replies only in its own chat, its answer stays there until it
@@ -41,16 +41,36 @@ Messages from other chats start collapsed. Select the **From chat** row on
 the left to read the message, then select the short task number to view and
 copy the full ID.
 
-Open **Chat tasks** above the composer to see the sender, recipient, message
-and status. Active work comes first. Choose **Stop chain**, check the list of
-affected chats and confirm. History stays in place. If the computer restarts,
+Open **Chat tasks** above the composer to see the sender, recipient, message,
+status and message count for the chain, including queued messages. Expand
+the task number to see its deadline. Active work comes first.
+Choose **Stop chain**, check the list of affected chats and confirm.
+History stays in place. If the computer restarts,
 Inf marks unfinished deliveries as interrupted and does not replay them.
 
-In **Settings → Inf Control**, select the computer. By default one request
-can use up to 8 messages within an hour, including questions and reports.
-Choose 4, 8 or 16 messages, or **Messaging off**. Changing the limit stops
-existing chains on that computer. Chat search and management remain available.
-You can disable the entire plugin in the [catalog](/en/plugins).
+## Change the message limit
+
+In **Settings → Inf Control → Messages between chats**, find the computer
+hosting your chat. **Unlimited** is the default. Agents can exchange any
+number of messages for one hour from the start of the request. Questions
+and replies do not extend the deadline. Each delivery may cost money.
+
+Choose 4, 8 or 16 messages for the whole chain, including assignments,
+questions and reports, or choose **Messaging off**. Confirming a change
+stops existing chains on that computer and applies the new choice to
+future requests. Chat search and management remain available. You can
+disable the entire plugin in the [catalog](/en/plugins).
+
+When you update Inf, it keeps any limit you set, including 8, and respects
+**Messaging off**. If you left the previous default of 8 unchanged, new
+requests use **Unlimited**. Existing chains get no extra messages.
+
+Update Inf on the chat's computer to choose **Unlimited** and see the exact
+deadline. Update the devices you use to manage tasks too. While Unlimited
+is selected, older clients cannot show the limit selector, **Chat tasks**
+or the stop button. Use an updated device to stop the chain. After you
+switch back to a numeric limit, older clients show only the history of
+chains with a numeric limit.
 
 ## Auto-archive worker chats
 

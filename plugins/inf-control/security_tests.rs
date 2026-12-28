@@ -1,14 +1,16 @@
 use super::*;
 
 impl Owner {
-    fn settings(&self, limit: u32) -> Value {
+    pub(super) fn settings(&self, limit: impl Serialize) -> Value {
         let config = self.view(ID);
         json!({"limit":limit, "epoch":config["epoch"],"revision":config["revision"],
                "nodeId":self.view("node")["id"], "scope":self.view("settings")["scope"]})
     }
 
     pub(super) fn inbox(&self, chat: &str) -> Vec<Value> {
-        self.call(ID, "inbox", self.address(chat)).unwrap()["items"]
+        let mut req = self.address(chat);
+        req["includeUnlimited"] = json!(true);
+        self.call(ID, "inbox", req).unwrap()["items"]
             .as_array()
             .unwrap()
             .clone()
