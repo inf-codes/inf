@@ -8,7 +8,11 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
 import { chromium, type Locator, type Page } from "playwright-core";
+import tasks from "../../../plugins/automations/locales/ru.json";
+import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import tauri from "../../app-desktop/src-tauri/tauri.conf.json";
+import { openFixture } from "./fixtures/automations";
+import copy from "./fixtures/automations.ru.json";
 
 const question =
   "Find $x_1$ and $x_2$. Check \x60[File #1] $z$\x60 and [File #2].";
@@ -19,6 +23,16 @@ const answer = [
   "Use \x60$z$\x60, pay $5 to $10. [Link $x$](https://example.test/)",
   "\\(\\unknown{x}\\) and $\\href{https://example.test}{bad}$",
 ].join("\n\n");
+
+function mockClipboard() {
+  Object.defineProperty(navigator, "clipboard", {
+    value: {
+      writeText: async (text: string) => {
+        document.body.dataset.clip = text;
+      },
+    },
+  });
+}
 
 async function open(page: Page, phone: boolean, errors: string[]) {
   page.setDefaultTimeout(5000);
@@ -52,15 +66,9 @@ async function open(page: Page, phone: boolean, errors: string[]) {
     errors.push("Unexpected resource request");
     return route.abort();
   });
+  await page.addInitScript(mockClipboard);
   await page.addInitScript(
     ({ question, answer, phone }) => {
-      Object.defineProperty(navigator, "clipboard", {
-        value: {
-          writeText: async (text: string) => {
-            document.body.dataset.clip = text;
-          },
-        },
-      });
       const now = Date.now();
       const messages = [question, answer].map((text, i) => ({
         id: i + 1,
@@ -241,8 +249,8 @@ for (const phone of [false, true]) {
       const activate = (loc: Locator) =>
         phone ? loc.tap() : loc.press("Enter");
       const editor = page.locator("[data-chat-composer] textarea");
-      const user = page.locator("[data-from=user]").first();
-      const reply = page.locator("[data-from=assistant]").first();
+      const user = page.locator("article[data-from=user]").first();
+      const reply = page.locator("article[data-from=assistant]").first();
       const quote = button(phone ? "Цитировать" : "Quote");
       await reply.locator(".katex").nth(3).waitFor();
       expect(await user.locator(".katex").count()).toBe(2);
@@ -297,6 +305,13 @@ for (const phone of [false, true]) {
             question.replace("[File #1]", label),
           );
         }
+        await page.evaluate(() => {
+          document.body.dataset.clip = "";
+        });
+        await activate(button(phone ? "Скопировать ответ" : "Copy response"));
+        expect(await page.locator("body").getAttribute("data-clip")).toBe(
+          answer,
+        );
         expect(await editor.inputValue()).toBe("Draft $w$");
       }
 
@@ -363,15 +378,96 @@ for (const phone of [false, true]) {
       const openMath = "Next $a_i + (T)";
       await stream(openMath);
       await page.getByText(openMath, { exact: true }).waitFor();
-      const live = page.locator("[data-from=assistant]").last();
+      const live = page.locator("article[data-from=assistant]").last();
       expect(await live.locator(".katex").count()).toBe(0);
       await stream(`${openMath}$`);
       const stable = await live.locator(".katex").first().elementHandle();
+      await activate(live.locator(".inf-latex-source"));
+      await quote.waitFor();
       await stream(`${openMath}$ and $b$`);
       await live.locator(".katex").nth(1).waitFor();
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe("\\(a_i + (T)\\)");
       expect(await stable.evaluate((node) => node.isConnected)).toBe(true);
       expect(await previous.evaluate((node) => node.isConnected)).toBe(true);
       expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 20_000);
+
+  test("LaTeX keeps saved Codex notices and patches across virtual rows on " +
+    (phone ? "phone" : "desktop"), async () => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: phone
+          ? { width: 320, height: 640 }
+          : { width: 1100, height: 760 },
+        hasTouch: phone,
+        isMobile: phone,
+        locale: "ru",
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(5000);
+      await page.addInitScript(mockClipboard);
+      const payload = '{"display_automation":{"automation_id":"Automation_1"}}';
+      const marker = phone
+        ? `genui ${payload}`
+        : `\ue200genui\ue202${payload}\ue201`;
+      const reply = [
+        "🧭 $t_1=120$",
+        "",
+        "\x60\x60\x60diff",
+        "-$x$",
+        "+$y$",
+        "\x60\x60\x60",
+        "",
+        `${copy.promise} \\(t_2=2\\)`,
+        marker,
+      ].join("\n");
+      await openFixture(page, phone, false, {
+        prompt: copy.greeting,
+        reply,
+        history: true,
+        providerKind: "codex",
+      });
+      const activate = (loc: Locator) =>
+        phone ? loc.tap() : loc.press("Enter");
+      const view = page.getByRole("region", { name: renderer.messages });
+      await view.locator("li[aria-posinset='20']").waitFor();
+      await view.press("Home");
+      await activate(view.getByRole("button", { name: renderer.earlier }));
+      await view.locator("li[aria-setsize='40']").first().waitFor();
+      await view.press("Home");
+      const row = view.locator("li[aria-posinset='2']");
+      const notice = row.getByText(tasks.external.title);
+      const patch = row.locator(
+        '[data-slot="file-diff"] button[aria-expanded]',
+      );
+      const source = row.getByText(marker, { exact: true });
+      await notice.waitFor();
+      await row.locator("math").nth(1).waitFor();
+      await activate(patch);
+      await activate(row.getByText(tasks.external.source));
+      await source.waitFor();
+      await view.press("End");
+      await row.waitFor({ state: "detached" });
+      await view.press("Home");
+      await notice.waitFor();
+      await source.waitFor();
+      expect(await patch.getAttribute("aria-expanded")).toBe("true");
+      expect(await row.locator(".inf-latex-source").allTextContents()).toEqual([
+        "\\(t_1=120\\)",
+        "\\(t_2=2\\)",
+      ]);
+      await activate(row.getByRole("button", { name: copy.copy, exact: true }));
+      const body = page.locator("body");
+      expect(await body.getAttribute("data-clip")).toBe(reply);
+      expect(await body.getAttribute("data-first-reads")).toBe("1");
+      expect(await body.getAttribute("data-writes")).toBeNull();
+      expect(await body.getAttribute("data-proposals")).toBeNull();
     } finally {
       await browser.close();
     }

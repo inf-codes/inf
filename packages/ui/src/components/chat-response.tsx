@@ -138,10 +138,27 @@ const components: Components = {
 const plugins = [remarkGfm];
 
 export const ChatResponse = memo(function ChatResponse(props: ResponseProps) {
-  const { text, renderFileLink, renderRelative, inline } = props;
+  const {
+    text,
+    textStart = 0,
+    footer,
+    renderFileLink,
+    renderRelative,
+    inline,
+  } = props;
+  // An unfinished inline range must stop before a provider's final line.
+  // Markdown still sees the complete fragment and decides if it is literal.
+  const end =
+    footer && footer.offset >= textStart
+      ? footer.offset - textStart
+      : undefined;
   const marked = useMemo(
-    () => inlineMarkdown(text, inline?.(text)),
-    [text, inline],
+    () =>
+      inlineMarkdown(
+        text,
+        inline?.(end === undefined ? text : text.slice(0, end)),
+      ),
+    [text, inline, end],
   );
   return (
     <div

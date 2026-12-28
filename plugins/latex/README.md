@@ -14,10 +14,12 @@ or fences. Leave unfinished, unsupported or over-budget input as text.
 
 The `chat-renderer.text` slot receives the original message before Markdown.
 The plugin returns source ranges to the shared Markdown renderer. Each
-opaque range has the original UTF-16 length, so code fences, links, artifact
-references and plugin directives keep their source offsets. User messages
-retain plain text and attachment chips. A live response caches completed
-paragraphs when a later chunk cannot change their interpretation.
+opaque range has the original UTF-16 length, so patches, links, artifact
+references and plugin directives keep their source offsets. A provider's
+final marker stays outside the ranges. The chat renderer decides when to
+show it and remembers expanded patches and notices across history windows.
+User messages retain plain text and attachment chips. A live response caches
+completed paragraphs when a later chunk cannot change their interpretation.
 
 The desktop loads KaTeX, CSS and WOFF2 fonts locally on demand. The phone
 includes the same resources in its self-contained page. Each expression has
