@@ -69,10 +69,11 @@ function mobilePage() {
     post({
       type: "appearance",
       theme: root.dataset.theme ?? "dark",
+      frame: root.dataset.customFrame,
       locale: root.lang === "ru" ? "ru" : "en",
     });
   new MutationObserver(announce).observe(root, {
-    attributeFilter: ["data-theme", "lang"],
+    attributeFilter: ["data-theme", "data-custom-frame", "lang"],
   });
   announce();
   return page;

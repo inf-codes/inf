@@ -19,6 +19,7 @@ import { Appearance } from "./appearance";
 import { General } from "./general";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
+import { ThemeBlock } from "./theme-block";
 import { UpdateIndicator } from "./updates";
 
 function SettingsButton() {
@@ -138,7 +139,11 @@ export default {
   id: "settings",
   slot: "activityBar.footer",
   Component: SettingsButton,
-  contributions: { "page.settings": Settings, "title.settings": Title },
+  contributions: {
+    "page.settings": Settings,
+    "title.settings": Title,
+    "chat-renderer.blocks": ThemeBlock,
+  },
   settings: [
     {
       id: "general",

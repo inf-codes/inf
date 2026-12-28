@@ -65,6 +65,31 @@ test("the local updater accepts only typed commands on the private page channel"
     expect(readMessage(raw(command), appOrigin, "phone")).toBeNull();
 });
 
+test("native chrome accepts an opaque frame color and rejects CSS expressions", () => {
+  const message: PageMessage = {
+    theme: "dark",
+    locale: "en",
+    type: "appearance",
+  };
+  const parse = (frame?: unknown) =>
+    readMessage(
+      JSON.stringify({ ...message, frame, channel: "instance" }),
+      appOrigin,
+      "instance",
+    );
+  expect(parse()).toEqual(message);
+  expect(parse("#aabbCC")).toEqual({ ...message, frame: "#aabbCC" });
+  for (const bad of [
+    null,
+    10,
+    "#fff",
+    "#00000000",
+    "url(https://example.org)",
+    "var(--frame)",
+  ])
+    expect(parse(bad)).toBeNull();
+});
+
 test("Android WebMessageListener sends the origin without a trailing slash", () => {
   const origin = new URL(appOrigin).origin;
   const ready = JSON.stringify({ type: "ready", channel: "instance" });

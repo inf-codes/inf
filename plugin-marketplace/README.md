@@ -186,6 +186,24 @@ The built-in chat provides the `chats.widgets` slot above the message field.
 [Ask User Question](../plugins/ask-user-question) uses it for the answer form.
 You can disable `ask-user-question` in the catalog.
 
+The required `settings` plugin handles the
+[inf-theme reply format](../plugins/settings/instructions.md). Only explicit
+user actions on cards and the create-only Codex tool can save an agent's
+suggestion. Rendering Markdown never runs a mutation. External plugins cannot
+call `settings.theme`. Their frames inherit the active color tokens without
+receiving theme names or access to the shared library.
+
+The trusted editor sends `settings.theme` to an online node in the group.
+Create takes the group scope and a named palette. Edit and delete also
+require the exact ID, revision and writer from that entry. Servers merge
+entries independently, ordering edits by revision and then writer ID. A
+deletion marker always wins for that ID, including after offline edits.
+Only the selected ID and scope are stored in the client's local preference.
+Phones receive the current snapshot directly from each connected computer,
+including on first pairing. A server keeps the replicated records when
+their original writer goes offline. Changing from a standalone installation
+to a different device group opens a separate database.
+
 The [chat count example](../examples/chat-count/app.tsx) uses the same slot
 and exposes a nested slot with `<Slot name="details" />`. The component receives
 `Slot` through `defineApp`. The [manifest for the second plugin](../examples/chat-sources/inf.codes.plugin.json)

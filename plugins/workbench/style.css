@@ -6,6 +6,16 @@
   background-color: var(--primary);
 }
 
+/* Use the opaque colors checked against custom surfaces and button labels. */
+:root[data-custom-frame] [data-slot="button"].bg-primary:hover {
+  background-color: var(--primary-hover);
+}
+:root[data-custom-frame]
+  :is(button, input, textarea, select, [role="combobox"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 html,
 body,
 #root {
