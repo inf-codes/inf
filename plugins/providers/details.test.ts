@@ -11,6 +11,61 @@ const raw = {
   events: [{ type: "steer", text: "follow up" }],
 };
 
+test("the selected child receives only bounded source excerpts from matching journal steps", async () => {
+  const agent = { id: "agent-1", kind: "subagent", status: "running" };
+  const other = { ...agent, id: "agent-2" };
+  const start = { id: 1, kind: "edit", status: "running" };
+  const step = { ...start, status: "completed" };
+  const diff = {
+    kind: "diff",
+    text: "--- /dev/null\n+++ b/maze.ts\n+const n = 1;",
+  };
+  const code = { kind: "code", language: "python", text: "print(42)" } as const;
+  const dispatch = async (): Promise<Json> => ({
+    ...raw,
+    subagents: [agent, other],
+    activities: [
+      { ...agent, step: start, at: 1 },
+      { ...other, step, blocks: [{ ...diff, text: "other child" }] },
+      {
+        ...agent,
+        step,
+        at: 2,
+        blocks: [
+          { ...diff, output: "private", path: "../private", language: "../ts" },
+          { kind: "output", text: "private" },
+          code,
+          { kind: "diff", text: "🦀".repeat(2048) },
+        ],
+      },
+      {
+        ...agent,
+        step: { ...step, id: 2, kind: "tool" },
+        blocks: [code, diff],
+      },
+      {
+        ...agent,
+        step: { ...step, id: 3, kind: "command" },
+        blocks: [code, diff],
+      },
+      { kind: "diff", text: "parent" },
+    ],
+  });
+  const log = await fetchSubagentLog(
+    dispatch,
+    "mac",
+    "chat",
+    "t",
+    agent.id,
+    false,
+  );
+  expect(log?.entries).toHaveLength(3);
+  expect(log?.entries[0]).toMatchObject({ at: 1, step, blocks: [diff] });
+  expect(log?.entries[1].blocks).toEqual([code]);
+  expect(log?.entries[2].blocks).toBeUndefined();
+  expect(JSON.stringify(log)).not.toMatch(/private|parent|other child|🦀/u);
+});
+
 test("the child journal keeps invocation order, scopes updates and only caches settled turns", async () => {
   const first = {
     id: 1,

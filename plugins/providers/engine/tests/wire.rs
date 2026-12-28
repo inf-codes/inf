@@ -481,7 +481,20 @@ async fn check(id: &str, kind: Kind, mode: &str) {
                     .iter()
                     .filter_map(|row| row.get("step"))
                     .collect::<Vec<_>>();
-                assert_eq!(steps.len(), 2, "{agents:?}");
+                assert_eq!(steps.len(), if id == "codex" { 3 } else { 2 }, "{agents:?}");
+                if id == "codex" {
+                    let edit = agents
+                        .iter()
+                        .find(|row| row["step"]["kind"] == "edit")
+                        .unwrap();
+                    assert_eq!(
+                        edit["blocks"],
+                        json!([{"kind":"diff",
+                        "text":"--- /dev/null\n+++ b/maze.ts\n@@ -0,0 +1 @@\n+const width = 24;\n"}])
+                    );
+                    assert!(!events.iter().any(|event| matches!(event,
+                        Event::Activity { activity } if activity["kind"] == "diff")));
+                }
                 assert_eq!(steps[0]["id"], steps[1]["id"]);
                 assert_eq!(steps[0]["status"], "running");
                 assert_eq!(steps[1]["status"], "completed");

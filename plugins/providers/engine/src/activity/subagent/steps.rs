@@ -1,5 +1,6 @@
 //! Child tools are observations, never commands or messages in the parent chat.
 use super::{Agent, LIMIT, brief, status, terminal, text, valid_key};
+use crate::activity::{file_changes, source_block};
 use crate::process::items;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -81,6 +82,22 @@ impl Agent {
         vec![
             json!({"kind":"subagent","id":self.last["id"],"status":self.last["status"],"step":step}),
         ]
+    }
+
+    // Only explicit diff events on a linked, active child reach its journal.
+    // Do not project child tool arguments, output, messages or reasoning.
+    pub(super) fn turn_diff(&mut self, data: &Value) -> Vec<Value> {
+        if !matches!(text(&self.last, "status"), Some("running" | "waiting")) {
+            return vec![];
+        }
+        let Some(block) = source_block(data, "diff") else {
+            return vec![];
+        };
+        self.steps.sequence += 1;
+        let mut rows =
+            self.step_event(&json!({"id":self.steps.sequence,"kind":"edit","status":"completed"}));
+        attach_changes(&mut rows[0], [block]);
+        rows
     }
 
     pub(super) fn progress(&mut self, summary: Option<&str>) -> Vec<Value> {
@@ -176,20 +193,52 @@ impl Agent {
             .or_else(|| text(item, "status"))
             .and_then(status)
             .unwrap_or(if close { "completed" } else { "running" });
-        self.tool_step(key, Some(kind), label, state)
+        let mut rows = self.tool_step(key, Some(kind), label, state);
+        if close
+            && item["type"] == "fileChange"
+            && let Some(row) = rows.first_mut()
+        {
+            attach_changes(row, file_changes(item));
+        }
+        rows
     }
 
     pub(super) fn bridge_step(&mut self, delta: &Value) -> Vec<Value> {
         let item = match text(delta, "kind") {
+            Some("turn.diff") => return self.turn_diff(delta),
             Some("item.open" | "item.close") => &delta["item"],
             Some("item.progress") => &delta["snapshot"],
             _ => return vec![],
         };
         self.item_step(
-            text(&delta["key"], "providerItemId"),
+            crate::activity::item_id(delta),
             item,
             delta["kind"] == "item.close",
             text(delta, "status"),
         )
+    }
+}
+
+// Bound the entire step, even if a single call edited many files. Keep the
+// excerpts off the step itself so neither the live summary nor the call map
+// retains the patch. No external identifiers accompany these display rows.
+fn attach_changes(row: &mut Value, changes: impl IntoIterator<Item = Value>) {
+    let mut remaining = 8192;
+    let mut blocks = Vec::new();
+    for mut change in changes {
+        let Some(body) = text(&change, "text") else {
+            continue;
+        };
+        if body.len() > remaining {
+            break;
+        }
+        remaining -= body.len();
+        if let Some(path) = text(&change, "path") {
+            change["path"] = json!(path.rsplit('/').next());
+        }
+        blocks.push(change);
+    }
+    if !blocks.is_empty() {
+        row["blocks"] = Value::Array(blocks);
     }
 }

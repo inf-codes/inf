@@ -106,6 +106,13 @@ export type SubagentEntry = {
   at?: number;
   status: Subagent["status"];
   step?: SubagentStep;
+  /** Bounded presentation excerpts from the journal, never live child summaries. */
+  blocks?: {
+    kind: "diff" | "code";
+    text: string;
+    path?: string;
+    language?: string;
+  }[];
 };
 
 export type SubagentLog = {
