@@ -399,6 +399,89 @@ async fn fresh_chats_keep_project_model_and_one_context_per_coalesced_run() {
 }
 
 #[tokio::test]
+async fn scheduled_steps_keep_template_and_user_titles_without_calling_the_text_worker() {
+    let calls = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut config = bridge_config();
+    // Both discovery and completion notify the listener. Only the explicit
+    // model picker request should ever connect.
+    config.providers.push(Fixture {
+        id: "codex".into(),
+        name: "Synthetic title provider".into(),
+        kind: Kind::Codex,
+        command: "/bin/bash".into(),
+        args: vec![
+            "-c".into(),
+            r#"IFS= read -r request
+            exec 3<>/dev/tcp/127.0.0.1/"$0" || exit 1
+            if [[ "$request" == '{"provider":"codex"}' ]]; then
+                echo '[{"id":"small","name":"Small"}]'
+            else
+                echo '{"text":"Unexpected title"}'
+            fi"#
+            .into(),
+            calls.local_addr().unwrap().port().to_string(),
+        ],
+        env: [("CODEX_HOME".into(), "/synthetic".into())].into(),
+        ..Default::default()
+    });
+    let owner = Node::with_agent(
+        Arc::new(Store::memory().unwrap()),
+        Engine::with_bridge(config).unwrap(),
+    );
+    let titles = "chat-title-generation";
+    call(&owner.host, titles, "models", json!({"provider":"codex"})).unwrap();
+    timeout(Duration::from_secs(2), calls.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let select = |revision, enabled| {
+        call(
+            &owner.host,
+            titles,
+            "update",
+            json!({
+                "revision":revision,"enabled":enabled,"provider":"codex","model":"small"
+            }),
+        )
+        .unwrap();
+    };
+    select(0, false);
+    let (source, turn) = owner.draft(None).await;
+    select(1, true);
+    let at = owner.create(&source, &turn, plan("new", &["first", "report result"]));
+    owner.tick(at);
+    let chat = owner.task()["active"]["chatId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    owner.wait(&chat, "status", "completed").await;
+    assert_eq!(
+        owner.host.snapshot().plugins["chats"][0]["title"],
+        "Review build"
+    );
+    call(
+        &owner.host,
+        "chats",
+        "rename",
+        json!({"id":chat,"title":"Chosen name"}),
+    )
+    .unwrap();
+    owner.tick(at + 1);
+    owner.wait(&chat, "status", "completed").await;
+    owner.tick(at + 2);
+    assert_eq!(owner.messages(&chat)[3]["text"], "resumed");
+    assert_eq!(
+        owner.host.snapshot().plugins["chats"][0]["title"],
+        "Chosen name"
+    );
+    assert!(
+        timeout(Duration::from_millis(150), calls.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn permission_failure_cancellation_and_contention_do_not_advance_the_pipeline() {
     for (prompt, reason) in [
         ("require approval", "permission_required"),
