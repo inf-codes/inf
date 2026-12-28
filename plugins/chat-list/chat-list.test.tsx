@@ -10,11 +10,20 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { targets } from "../chats/model";
+import { computers } from "../devices/display";
 import { projects } from "../projects/model";
 import { NavigationContext } from "../workbench/context";
 import { changeChat, requestDeletion } from "./actions";
 import { createConfirmationStore } from "./confirmation";
-import { projectChoices, projectKey, unassigned } from "./filters";
+import {
+  groupChats,
+  pinned,
+  projectChoices,
+  projectIndex,
+  projectKey,
+  shortComputer,
+  unassigned,
+} from "./filters";
 import chatList, { chats, searchChats } from "./index";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
@@ -101,19 +110,181 @@ test("a sidebar renders escaped titles and offline state and selects the right o
   expect(html.match(/aria-current="true"/g)).toHaveLength(1);
   expect(html).not.toContain('data-slot="select-trigger"');
   expect(html).toContain(i18n.t("filters", { ns: "chat-list" }));
-  expect(html).toContain('type="search"');
+  expect(html).toContain(i18n.t("allProjects", { ns: "chat-list" }));
+  expect(html).toContain(i18n.t("search", { ns: "chat-list" }));
+  expect(html).not.toContain('type="search"');
+  expect(html).not.toContain(i18n.t("pinned", { ns: "chat-list" }));
   expect(html.match(/data-slot="context-menu-trigger"/g)).toHaveLength(3);
   expect(
     html.match(/aria-keyshortcuts="Shift\+F10 ContextMenu"/g),
   ).toHaveLength(3);
   expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(3);
-  expect(html).not.toContain('data-icon="dots-three-outline"');
+  expect(html.match(/data-icon="dots-three-outline"/g)).toHaveLength(3);
   expect(html).not.toContain("dropdown-menu-trigger");
   expect(html).not.toContain("<select");
   expect(html).not.toContain('role="alertdialog"');
   expect(html).toContain(i18n.t("archiveTab", { ns: "chat-list" }));
   expect(html).not.toContain("bad type");
   expect(ctx.dispatch).not.toHaveBeenCalled();
+});
+
+test("narrow groups keep the owner ID visible for matching computer names", () => {
+  const node = (name: string) => ({
+    online: true,
+    snapshot: { revision: 1, plugins: { devices: { computer: { name } } } },
+  });
+  const computer = computers({
+    studio: node("Development laptop"),
+    lab: node("Development laptop"),
+    spare: node("Testing"),
+  });
+  expect(shortComputer(computer("studio"))).toBe("studio");
+  expect(shortComputer(computer("lab"))).toBe("lab");
+  expect(shortComputer(computer("spare"))).toBe("Testing");
+  expect(computer("lab").fullName).toBe("Development laptop · lab");
+});
+
+test("one global pin group and project groups keep independent owner and worktree IDs in activity order", () => {
+  const project = "root";
+  const copy = "copy";
+  const manual = "manual";
+  const state = mergeState({
+    local: "a",
+    nodes: Object.fromEntries(
+      ["a", "b"].map(
+        (id): [string, { online: boolean; snapshot: Snapshot }] => [
+          id,
+          {
+            online: id === "a",
+            snapshot: {
+              revision: 1,
+              plugins: {
+                projects: [
+                  { id: project, name: "Atlas" },
+                  { id: copy, name: "Original · Design", worktreeOf: project },
+                  { id: manual, name: "Atlas" },
+                  { id: "orphan", name: "Detached", worktreeOf: "removed" },
+                ],
+                chats: [
+                  {
+                    id: "archived",
+                    title: "Hidden",
+                    updatedAt: 90,
+                    archived: true,
+                    pinned: true,
+                    projectId: copy,
+                  },
+                  {
+                    id: "pin",
+                    title: "Release",
+                    updatedAt: 10,
+                    pinned: true,
+                    projectId: copy,
+                  },
+                  {
+                    id: "original",
+                    title: "Main",
+                    updatedAt: 20,
+                    projectId: project,
+                  },
+                  {
+                    id: "sibling",
+                    title: "UI",
+                    updatedAt: 60,
+                    projectId: copy,
+                  },
+                  {
+                    id: "custom",
+                    title: "Plan",
+                    updatedAt: 50,
+                    projectId: manual,
+                  },
+                  { id: "free", title: "Notes", updatedAt: 40 },
+                  {
+                    id: "unlisted",
+                    title: "Old",
+                    updatedAt: 35,
+                    projectId: "removed",
+                  },
+                  {
+                    id: "kept",
+                    title: "Independent",
+                    updatedAt: 30,
+                    projectId: "orphan",
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      ),
+    ),
+  });
+  const ctx = { state, dispatch: async () => null };
+  const list = chats(ctx);
+  const choices = projectChoices(projects(ctx), "");
+  const index = projectIndex(choices);
+  const key = (node: string, id: string) => JSON.stringify([node, id]);
+  const options = {
+    names: index.names,
+    branches: new Map([[key("a", copy), "feature/logIn\natlas-ui"]]),
+  };
+  const rows = searchChats(list, "", "", options);
+  const groups = groupChats(rows, index);
+  expect(groups.map(([id]) => id)).toEqual([
+    pinned,
+    key("a", project),
+    key("b", project),
+    key("a", manual),
+    key("b", manual),
+    unassigned,
+    key("a", "orphan"),
+    key("b", "orphan"),
+  ]);
+  expect(groups[0][1].map((row) => row.key)).toEqual([
+    key("a", "pin"),
+    key("b", "pin"),
+  ]);
+  expect(groups[1][1].map((row) => row.item.id)).toEqual([
+    "sibling",
+    "original",
+  ]);
+  expect(groups[5][1].map((row) => row.item.id)).toEqual([
+    "free",
+    "free",
+    "unlisted",
+    "unlisted",
+  ]);
+  const allKeys = groups.flatMap(([, items]) => items.map((row) => row.key));
+  expect(new Set(allKeys).size).toBe(rows.length);
+  expect(allKeys.length).toBe(rows.length);
+  expect(index.projects.get(key("a", project))?.label).not.toBe(
+    index.projects.get(key("a", manual))?.label,
+  );
+  for (const query of ["ORIGINAL", "  feature/login ", "ATLAS-UI"]) {
+    const matches = searchChats(list, query, "a", options);
+    expect(matches.map((row) => row.item.id)).toEqual(["sibling", "pin"]);
+    expect(groupChats(matches, index).map(([id]) => id)).toEqual([
+      pinned,
+      key("a", project),
+    ]);
+  }
+  expect(searchChats(list, "login", "b", options)).toHaveLength(0);
+  expect(
+    searchChats(list, "Atlas", "", { ...options, project: key("b", copy) }).map(
+      (row) => row.item.id,
+    ),
+  ).toEqual(["sibling", "pin"]);
+  expect(
+    searchChats(list, "", "", { ...options, project: key("a", project) }).map(
+      (row) => row.item.id,
+    ),
+  ).toEqual(["original"]);
+  const archived = searchChats(list, "atlas-ui", "", {
+    ...options,
+    archived: true,
+  });
+  expect(groupChats(archived, index)).toEqual([[pinned, [list[0]]]]);
 });
 
 function grouped() {
