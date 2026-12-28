@@ -240,16 +240,37 @@ async function scroll(formula: Locator, phone: boolean) {
     const session = await page.context().newCDPSession(page);
     const box = await formula.boundingBox();
     if (!box) throw new Error("Equation hidden");
-    // Finish the horizontal swipe before tapping Copy. During a fling
-    // Chromium can consume the next tap to stop the scroll.
-    await session.send("Input.synthesizeScrollGesture", {
-      x: Math.round(box.x + box.width - 15),
-      y: Math.round(box.y + box.height / 2),
-      xDistance: -150,
-      gestureSourceType: "touch",
-      preventFling: true,
+    const y = box.y + box.height / 2;
+    const x = box.x + box.width - 15;
+    // Listen before touching the equation. During a fling Chromium can
+    // consume the next tap to stop the scroll instead of activating Copy.
+    const swipe = await formula.evaluateHandle((node) => {
+      const state = { ended: false };
+      node.addEventListener(
+        "scrollend",
+        () => {
+          state.ended = true;
+        },
+        { once: true },
+      );
+      return state;
+    });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let i = 1; i <= 6; i++)
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x - i * 25, y }],
+      });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
     });
     await session.detach();
+    await page.waitForFunction((state) => state.ended, swipe);
+    await swipe.dispose();
   } else {
     await formula.getByRole("button").press("ArrowRight");
   }
