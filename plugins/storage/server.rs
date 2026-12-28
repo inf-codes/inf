@@ -53,9 +53,8 @@ struct Tables {
 // dbstat walks only these B-trees. Never join blobs to their references or
 // add page sizes to file lengths. With a live WAL, pages describe the current
 // snapshot while the files can contain several versions of the same page.
-fn tables(db: &Connection, bytes: u64) -> rusqlite::Result<Option<Tables>> {
-    let deadline = Instant::now() + Duration::from_millis(350);
-    let mut budget = 500_000;
+fn tables(db: &Connection, bytes: u64, mut budget: usize) -> rusqlite::Result<Option<Tables>> {
+    let deadline = Instant::now() + Duration::from_millis(100);
     let mut result = Tables::default();
     let mut query = db.prepare("SELECT pgsize, ncell, pagetype FROM dbstat WHERE name = ?1")?;
     for name in [
@@ -102,6 +101,53 @@ fn tables(db: &Connection, bytes: u64) -> rusqlite::Result<Option<Tables>> {
     Ok((assigned <= bytes).then_some(result))
 }
 
+// dbstat follows overflow chains. For large databases, use octet_length on
+// bare columns so SQLite can read the length from the record header without
+// loading the BLOB or decoding text. Give each category its own short turn
+// under the mutex, so one large table cannot hide the other two.
+fn payloads(store: &Store, limit: u64) -> Tables {
+    let measure = |sql: &str| {
+        let mut size = Size::default();
+        let result = store.with_connection(|db| {
+            let deadline = Instant::now() + Duration::from_millis(60);
+            let mut query = db.prepare(sql)?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                if size.count == limit || Instant::now() >= deadline {
+                    size.partial = true;
+                    break;
+                }
+                size.bytes += u64::from(row.get::<_, u32>(0)?);
+                size.count += 1;
+            }
+            Ok(())
+        });
+        size.partial |= result.is_err();
+        size
+    };
+    Tables {
+        history: measure("SELECT octet_length(text) FROM chat_messages"),
+        attachments: measure("SELECT octet_length(data) FROM chat_attachments"),
+        images: measure("SELECT octet_length(data) FROM provider_images"),
+    }
+}
+
+fn breakdown(
+    store: &Store,
+    database: &Size,
+    page_budget: usize,
+) -> (Option<Tables>, Option<Tables>) {
+    if database.partial {
+        return (None, None);
+    }
+    if database.bytes <= 64 * 1024 * 1024
+        && let Ok(Some(pages)) = store.with_connection(|db| tables(db, database.bytes, page_budget))
+    {
+        return (Some(pages), None);
+    }
+    (None, Some(payloads(store, 100_000)))
+}
+
 pub(crate) fn install(host: &mut Host, store: Arc<Store>) -> anyhow::Result<()> {
     // Host::execute runs queries on the blocking pool. Limit concurrent work
     // per node and never hold the store mutex during directory traversal.
@@ -114,14 +160,7 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>) -> anyhow::Result<()> 
         let _guard = scan.try_lock().map_err(|_| ActionError::Busy)?;
         let (path, lease) = store.node().ok_or(ActionError::Unavailable)?;
         let files = files::measure(path, lease).map_err(|_| ActionError::Unavailable)?;
-        let tables = if files.database.partial {
-            None
-        } else {
-            store
-                .with_connection(|db| tables(db, files.database.bytes))
-                .ok()
-                .flatten()
-        };
+        let (tables, payloads) = breakdown(&store, &files.database, 16_384);
         if plugins::enabled(host, "storage")? != version {
             return Err(ActionError::Unavailable);
         }
@@ -131,6 +170,7 @@ pub(crate) fn install(host: &mut Host, store: Arc<Store>) -> anyhow::Result<()> 
             "browser": files.browser,
             "allocated": files.allocated,
             "tables": tables,
+            "payloads": payloads,
         }))
     })
 }

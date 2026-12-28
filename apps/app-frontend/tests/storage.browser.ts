@@ -15,9 +15,21 @@ const size = (bytes: number, count: number) => ({
   partial: false,
 });
 const report = {
-  database: size(1_142_845_440, 3),
+  database: size(62_451_712, 3),
   tables: {
-    history: size(108_871_680, 14862),
+    history: size(8_871_936, 4186),
+    attachments: size(31_432_704, 46),
+    images: size(16_470_016, 12),
+  },
+  artifacts: size(25_824_125, 37),
+  browser: size(13_841_701, 182),
+  allocated: 102_817_792,
+};
+const large = {
+  database: size(1_142_845_440, 3),
+  tables: null,
+  payloads: {
+    history: { ...size(28_871_680, 100000), partial: true },
     attachments: size(681_431_040, 284),
     images: size(276_471_808, 92),
   },
@@ -64,7 +76,7 @@ for (const phone of [true, false]) {
           });
         });
         await page.addInitScript(
-          ({ phone, report }) => {
+          ({ phone, report, large }) => {
             let revision = 0;
             let online = true;
             const machine = (name: string, icon: string, online: boolean) => ({
@@ -101,6 +113,7 @@ for (const phone of [true, false]) {
               data.calls = String(++calls);
               data.target = target;
               if (calls === 2) return null;
+              if (calls === 3) return large;
               return target === "laptop"
                 ? report
                 : {
@@ -162,7 +175,7 @@ for (const phone of [true, false]) {
               },
             });
           },
-          { phone, report },
+          { phone, report, large },
         );
         const button = (name: string) =>
           page.getByRole("button", { name, exact: true });
@@ -181,7 +194,9 @@ for (const phone of [true, false]) {
         } else {
           await button("Хранилище").click();
         }
-        const total = page.getByText("Общий размер файлов");
+        const total = page.getByRole("heading", {
+          name: "Общий размер файлов",
+        });
         await total.waitFor();
         expect(await attr("target")).toBe("laptop");
         await signal("fixture");
@@ -207,6 +222,32 @@ for (const phone of [true, false]) {
         await button("Обновить").click();
         await total.waitFor();
         expect(await attr("calls")).toBe("3");
+        await page.getByText("Внутри базы данных").waitFor();
+        await page.getByText(/От 28,8/).waitFor();
+        await page.getByText(/^1,72/).waitFor();
+        expect(await page.getByText("Вложения", { exact: true }).count()).toBe(
+          1,
+        );
+        if (process.env.STORAGE_SCREENSHOTS) {
+          await page.mouse.move(0, 0);
+          await page.screenshot({
+            path: join(
+              process.env.STORAGE_SCREENSHOTS,
+              phone ? "large-phone.png" : "large-desktop.png",
+            ),
+          });
+          if (phone) {
+            await page
+              .getByText("Текст сообщений", { exact: true })
+              .scrollIntoViewIfNeeded();
+            await page.screenshot({
+              path: join(
+                process.env.STORAGE_SCREENSHOTS,
+                "large-phone-details.png",
+              ),
+            });
+          }
+        }
         await page.getByRole("combobox", { name: "Компьютер" }).click();
         await page.getByRole("option", { name: "Домашний сервер" }).click();
         await page.getByText(/Часть файлов/).waitFor();

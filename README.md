@@ -193,8 +193,11 @@ bun run cli --node mac plugins install chat-count
 [Storage](plugins/storage) exposes a read-only `storage.usage` query with no
 payload. The selected node measures its own group directory. Sum `database`,
 `artifacts` and `browser` file sizes once. The optional `tables` breakdown
-estimates parts of `database` from SQLite pages. A partial result is a lower
-bound. The folder action is available only in the local desktop window.
+estimates parts of `database` from SQLite pages. Above 64 MiB or when the
+page budget runs out, `payloads` reports logical byte counts for message
+text, attachments and generated images separately. Never add either
+breakdown to the file total. Partial counts are lower bounds. Only the
+local desktop window can open the data folder.
 
 </details>
 

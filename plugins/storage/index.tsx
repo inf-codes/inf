@@ -56,15 +56,49 @@ function OpenFolder() {
 
 function Breakdown({ usage, local }: { usage: Usage; local: boolean }) {
   const { t, i18n } = useTranslation("storage");
-  const { total, allocated, partial, breakdown, rows } = usage;
-  const format = (bytes: number) => formatSize(bytes, i18n.language);
+  const { total, allocated, partial, breakdown, rows, payloads } = usage;
   const number = new Intl.NumberFormat(i18n.language);
   const measure = (bytes: number, incomplete: boolean) =>
     !incomplete
-      ? format(bytes)
+      ? formatSize(bytes, i18n.language)
       : bytes
-        ? t("atLeast", { size: format(bytes) })
+        ? t("atLeast", { size: formatSize(bytes, i18n.language, true) })
         : t("unknown");
+  const details = (items: Usage["rows"], physical: boolean) =>
+    items.map(({ key, bytes, count, partial }, index) => (
+      <details key={key} className="group">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+          {physical && (
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 rounded-full ${tones[index]}`}
+            />
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="font-medium">{t(`labels.${key}`)}</span>
+            {key !== "other" && !(partial && !count) && (
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                {t(`counts.${key}`, {
+                  value: partial
+                    ? `≥ ${number.format(count)}`
+                    : number.format(count),
+                })}
+              </span>
+            )}
+          </span>
+          <span className="max-w-[45%] text-right tabular-nums">
+            {measure(bytes, partial)}
+          </span>
+          <ChevronRight
+            className="size-4 shrink-0 text-muted-foreground group-open:rotate-90"
+            aria-hidden="true"
+          />
+        </summary>
+        <p className={physical ? "ui-hint pb-4 pl-4" : "ui-hint pb-4"}>
+          {t(`details.${key}`)}
+        </p>
+      </details>
+    ));
   return (
     <div className="space-y-4">
       <section className="ui-group">
@@ -106,7 +140,7 @@ function Breakdown({ usage, local }: { usage: Usage; local: boolean }) {
             {t("partial")}
           </p>
         )}
-        {!breakdown && (
+        {!breakdown && !payloads.length && (
           <p role="status" className="ui-hint py-3">
             {t("unavailable")}
           </p>
@@ -114,35 +148,24 @@ function Breakdown({ usage, local }: { usage: Usage; local: boolean }) {
         {!total && !partial ? (
           <p className="ui-hint py-4">{t("empty")}</p>
         ) : (
-          rows.map(({ key, bytes, count, partial }, index) => (
-            <details key={key} className="group">
-              <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                <span
-                  aria-hidden="true"
-                  className={`size-2 shrink-0 rounded-full ${tones[index]}`}
-                />
-                <span className="min-w-0 flex-1">
-                  <span className="font-medium">{t(`labels.${key}`)}</span>
-                  {key !== "other" && !(partial && !count) && (
-                    <span className="mt-0.5 block text-xs text-muted-foreground">
-                      {t(`counts.${key}`, { value: number.format(count) })}
-                    </span>
-                  )}
-                </span>
-                <span className="max-w-[45%] text-right tabular-nums">
-                  {measure(bytes, partial)}
-                </span>
-                <ChevronRight
-                  className="size-4 shrink-0 text-muted-foreground group-open:rotate-90"
-                  aria-hidden="true"
-                />
-              </summary>
-              <p className="ui-hint pb-4 pl-4">{t(`details.${key}`)}</p>
-            </details>
-          ))
+          details(rows, true)
         )}
       </section>
-      <p className="ui-hint">{t("scope")}</p>
+      {payloads.length > 0 && (
+        <section className="ui-group">
+          <div className="space-y-1 py-3">
+            <h3 className="ui-heading">{t("contents")}</h3>
+            <p className="ui-hint">{t("logical")}</p>
+            {payloads.some((item) => item.partial) && (
+              <p role="status" className="ui-hint">
+                {t("limited")}
+              </p>
+            )}
+          </div>
+          {details(payloads, false)}
+        </section>
+      )}
+      <p className="ui-hint">{t(breakdown ? "scope" : "group")}</p>
       {local && <p className="ui-hint">{t("folder")}</p>}
     </div>
   );

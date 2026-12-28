@@ -15,12 +15,17 @@
   "atLeast": "At least {{size}}",
   "unknown": "Unknown",
   "unavailable": "The database breakdown is unavailable. Its files are listed together.",
+  "contents": "Inside the database",
+  "logical": "Content sizes exclude database overhead. They are already included in the file total.",
+  "limited": "Some counts are incomplete. Minimum sizes are shown where available.",
+  "group": "Only this device group on the selected computer is measured. Project folders are excluded.",
   "empty": "No stored files yet.",
   "open": "Open data folder",
   "openFailed": "Could not open the data folder.",
   "folder": "The local data folder holds the database, browser profile and chat files for this device group.",
   "scope": "Includes only this group on the selected computer. Project folders are excluded. Sizes inside the shared database are estimates based on the pages each table uses.",
   "labels": {
+    "text": "Message text",
     "history": "Chat history",
     "attachments": "Attachments",
     "images": "Generated images",
@@ -30,6 +35,7 @@
     "database": "Database and journals"
   },
   "counts": {
+    "text": "Messages · {{value}}",
     "history": "Messages · {{value}}",
     "attachments": "Stored copies · {{value}}",
     "images": "Images · {{value}}",
@@ -38,6 +44,7 @@
     "database": "Files · {{value}}"
   },
   "details": {
+    "text": "Text stored with chat messages, excluding provider records and indexes.",
     "history": "Messages, agent responses and turn history, including archived chats.",
     "attachments": "Images and documents saved with messages. Forks can store separate copies of the same attachment.",
     "images": "Images saved by providers. A shared image is counted once across chat branches.",

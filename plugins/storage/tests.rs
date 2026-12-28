@@ -87,6 +87,28 @@ fn live_wal_and_shared_images_are_counted_once_without_changing_the_database() {
     assert!(assigned[1] >= 38400 && assigned[2] >= 36000);
     assert!(assigned.iter().sum::<u64>() < before.iter().sum::<u64>());
     assert!(!report.to_string().contains("private"));
+
+    // Exhaust the page budget on a tiny WAL database, then simulate the
+    // large-file fast path without creating a multi-gigabyte fixture.
+    for (bytes, budget) in [(before.iter().sum(), 1), (2_000_000_000, usize::MAX)] {
+        let database = Size {
+            bytes,
+            ..Size::default()
+        };
+        let (pages, logical) = breakdown(&store, &database, budget);
+        assert!(pages.is_none());
+        let logical = logical.unwrap();
+        assert_eq!(logical.history.bytes, 16);
+        assert_eq!(logical.attachments.bytes, 38_400);
+        assert_eq!(logical.images.bytes, 36_000);
+        assert!(!logical.attachments.partial);
+    }
+    let limited = payloads(&store, 1);
+    assert!(limited.history.partial && limited.attachments.partial);
+    assert_eq!(limited.attachments.bytes, 19_200);
+    assert_eq!(limited.images.bytes, 36_000);
+    assert!(!limited.images.partial);
+    assert_eq!(sizes(), before);
 }
 
 #[test]

@@ -18,7 +18,8 @@ test("table estimates partition file size, distinct from disk allocation", () =>
   expect(result?.rows.find((row) => row.key === "other")?.bytes).toBe(100);
   expect(result?.rows[0].key).toBe("history");
   expect(formatSize(1250000, "ru")).toMatch(/1,25\s*МБ/i);
-  expect(formatSize(1250000, "en")).toMatch(/1.25\s*MB/);
+  expect(formatSize(1250000, "en")).toMatch(/1\.25\s*MB/);
+  expect(formatSize(28_871_680, "ru", true)).toMatch(/28,8\s*МБ/i);
 });
 
 test("incomplete reports retain known totals and never imply empty tables", () => {
@@ -38,6 +39,27 @@ test("incomplete reports retain known totals and never imply empty tables", () =
     "artifacts",
     "browser",
   ]);
+});
+
+test("logical sizes and partial counts never change file totals or physical categories", () => {
+  const payloads = {
+    ...fixture.tables,
+    history: { ...size(400), partial: true },
+  };
+  const result = readUsage({ ...fixture, tables: null, payloads });
+  expect(result?.total).toBe(1250);
+  expect(result?.partial).toBe(false);
+  expect(result?.rows.reduce((sum, row) => sum + row.bytes, 0)).toBe(1250);
+  expect(result?.payloads[0]).toMatchObject({
+    key: "text",
+    partial: true,
+    bytes: 400,
+  });
+  expect(result?.payloads[1]).toMatchObject({
+    key: "attachments",
+    partial: false,
+  });
+  expect(readUsage({ ...fixture, payloads })).toBeNull();
 });
 
 test("reject malformed remote data and estimates outside the measured database", () => {

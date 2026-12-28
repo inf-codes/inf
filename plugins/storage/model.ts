@@ -3,6 +3,7 @@ import { isObject, type Json } from "@inf.codes/plugin-sdk";
 type Size = { bytes: number; count: number; partial: boolean };
 type Category =
   | "history"
+  | "text"
   | "attachments"
   | "images"
   | "artifacts"
@@ -17,6 +18,7 @@ export type Usage = {
   partial: boolean;
   breakdown: boolean;
   rows: Row[];
+  payloads: Row[];
 };
 
 function natural(value: Json): value is number {
@@ -34,7 +36,14 @@ function size(value: Json): value is Size {
 
 export function readUsage(value: Json): Usage | null {
   if (!isObject(value)) return null;
-  const { database, artifacts, browser, allocated, tables } = value;
+  const {
+    database,
+    artifacts,
+    browser,
+    allocated,
+    tables,
+    payloads = null,
+  } = value;
   if (
     !size(database) ||
     !size(artifacts) ||
@@ -46,10 +55,12 @@ export function readUsage(value: Json): Usage | null {
   const total = database.bytes + artifacts.bytes + browser.bytes;
   if (!natural(total)) return null;
   const rows: Row[] = [];
+  const contents: Row[] = [];
+  const categories = ["history", "attachments", "images"] as const;
   if (tables !== null) {
-    if (!isObject(tables) || database.partial) return null;
+    if (!isObject(tables) || database.partial || payloads !== null) return null;
     let other = database.bytes;
-    for (const key of ["history", "attachments", "images"] as const) {
+    for (const key of categories) {
       const table = tables[key];
       if (!size(table) || table.partial || table.bytes > other) return null;
       rows.push({ ...table, key });
@@ -58,6 +69,14 @@ export function readUsage(value: Json): Usage | null {
     rows.push({ key: "other", bytes: other, count: 0, partial: false });
   } else {
     rows.push({ ...database, key: "database" });
+    if (payloads !== null) {
+      if (!isObject(payloads)) return null;
+      for (const key of categories) {
+        const content = payloads[key];
+        if (!size(content)) return null;
+        contents.push({ ...content, key: key === "history" ? "text" : key });
+      }
+    }
   }
   rows.push({ ...artifacts, key: "artifacts" }, { ...browser, key: "browser" });
   return {
@@ -66,10 +85,15 @@ export function readUsage(value: Json): Usage | null {
     partial: rows.some((row) => row.partial),
     breakdown: tables !== null,
     rows: rows.sort((a, b) => b.bytes - a.bytes),
+    payloads: contents.sort((a, b) => b.bytes - a.bytes),
   };
 }
 
-export function formatSize(bytes: number, language: string) {
+export function formatSize(
+  bytes: number,
+  language: string,
+  lowerBound = false,
+) {
   const units = [
     "byte",
     "kilobyte",
@@ -83,9 +107,11 @@ export function formatSize(bytes: number, language: string) {
     bytes /= 1000;
     unit++;
   }
+  const digits = bytes < 10 ? 2 : 1;
+  const scale = 10 ** digits;
   return new Intl.NumberFormat(language, {
     style: "unit",
     unit: units[unit],
-    maximumFractionDigits: bytes < 10 ? 2 : 1,
-  }).format(bytes);
+    maximumFractionDigits: digits,
+  }).format(lowerBound ? Math.floor(bytes * scale) / scale : bytes);
 }
