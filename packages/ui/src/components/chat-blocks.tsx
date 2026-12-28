@@ -27,7 +27,7 @@ export interface ResponseProps {
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
   /** An exact, standalone footer from the originating provider. */
-  footer?: { provider: string; name: string; line: string };
+  footer?: { provider: string; name: string; line: string; offset: number };
   /** Optional patch renderer with the opening fence's absolute position. */
   Patch?: ComponentType<ChatPatch>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
@@ -136,7 +136,11 @@ export function Paragraph({
     text.endsWith(footer.line, end)
   ) {
     const offset = end - footer.line.length;
-    if (offset >= cursor && (offset === 0 || text[offset - 1] === "\n")) {
+    if (
+      offset >= cursor &&
+      textStart + offset === footer.offset &&
+      (offset === 0 || text[offset - 1] === "\n")
+    ) {
       const before = text.slice(cursor, offset).trim();
       if (before) parts.push(renderText(before, cursor));
       parts.push(

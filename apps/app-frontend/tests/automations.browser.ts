@@ -151,6 +151,7 @@ for (const mobile of [false, true]) {
         ).toBeNull();
         await button(copy.back).click();
         await page.getByText(ru.external.title).waitFor();
+        await page.getByText(marker, { exact: true }).waitFor();
         await page.evaluate(() =>
           window.dispatchEvent(new Event("test-disable")),
         );

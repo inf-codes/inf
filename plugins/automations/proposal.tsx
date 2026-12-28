@@ -7,6 +7,7 @@ import {
   PencilLine,
 } from "@inf.codes/ui/components/icons";
 import { useContext, useEffect, useState } from "react";
+import { useDetails } from "../chat-renderer/disclosure";
 import { ReplyIdentity, useReplyBlock } from "../chat-renderer/response";
 import { SavedReply, useChatComposer } from "../chats/model";
 import { Editor } from "./editor";
@@ -170,8 +171,15 @@ function Card({
   );
 }
 
-function ExternalNotice({ source }: { source: string }) {
+function ExternalNotice({
+  source,
+  offset,
+}: {
+  source: string;
+  offset: number;
+}) {
   const { t } = useTranslation(plugin);
+  const { open, summary } = useDetails(`automation-source:${offset}`, {});
   return (
     <aside className="ui-card my-2 grid w-full max-w-lg min-w-0 gap-2 p-3.5 text-sm sm:p-4">
       <div className="flex items-start gap-2.5">
@@ -184,8 +192,11 @@ function ExternalNotice({ source }: { source: string }) {
         </div>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-x-3">
-        <details className="min-w-0 open:w-full">
-          <summary className="cursor-pointer rounded-sm py-2.5 text-muted-foreground focus-visible:outline-ring">
+        <details open={open} className="min-w-0 open:w-full">
+          <summary
+            {...summary}
+            className="cursor-pointer rounded-sm py-2.5 text-muted-foreground focus-visible:outline-ring"
+          >
             {t("external.source")}
           </summary>
           <code className="block select-text whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">
@@ -256,7 +267,7 @@ export function ProposalBlock(context: PluginContext) {
     };
   }, [key, nodeId, id, turn, version, online, dispatch, body]);
   if (turn && block?.kind === "directive" && block.provider === "codex") {
-    return <ExternalNotice source={block.body} />;
+    return <ExternalNotice source={block.body} offset={block.offset} />;
   }
   if (
     version !== undefined &&

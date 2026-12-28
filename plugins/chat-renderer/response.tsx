@@ -31,7 +31,7 @@ function ReplyBlock(block: ChatBlock) {
 
 // Only the provider's final display hint is eligible. Never pass an ID,
 // command or arbitrary JSON from a response to an action handler.
-function codexFooter(text: string) {
+export function codexFooter(text: string) {
   if (!text.includes("display_automation")) return;
   const end = text.trimEnd();
   const line = end.slice(end.lastIndexOf("\n") + 1);
@@ -45,7 +45,12 @@ function codexFooter(text: string) {
       payload,
     )
   ) {
-    return { provider: "codex", name: "automations", line };
+    return {
+      provider: "codex",
+      name: "automations",
+      line,
+      offset: end.length - line.length,
+    };
   }
 }
 
@@ -58,24 +63,11 @@ function ReplyPatch({ offset, ...props }: ChatPatch) {
 
 export function AssistantResponse({
   replyId,
-  provider,
   ...props
-}: Omit<ResponseProps, "Block" | "Patch" | "footer"> & {
-  replyId?: string | number;
-  provider?: string;
-}) {
+}: Omit<ResponseProps, "Block" | "Patch"> & { replyId?: string | number }) {
   return (
     <ReplyIdentity value={replyId}>
-      <ChatResponse
-        {...props}
-        Block={ReplyBlock}
-        Patch={ReplyPatch}
-        footer={
-          provider === "codex" && !props.streaming
-            ? codexFooter(props.text)
-            : undefined
-        }
-      />
+      <ChatResponse {...props} Block={ReplyBlock} Patch={ReplyPatch} />
     </ReplyIdentity>
   );
 }
