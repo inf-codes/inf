@@ -32,6 +32,7 @@ import chatsData from "@iconify-icons/ph/chats-duotone";
 import checkCircleData from "@iconify-icons/ph/check-circle-duotone";
 import checkFatData from "@iconify-icons/ph/check-fat-duotone";
 import circleData from "@iconify-icons/ph/circle-duotone";
+import circleHalfData from "@iconify-icons/ph/circle-half-duotone";
 import clipboardTextData from "@iconify-icons/ph/clipboard-text-duotone";
 import clockCounterClockwiseData from "@iconify-icons/ph/clock-counter-clockwise-duotone";
 import cloudData from "@iconify-icons/ph/cloud-duotone";
@@ -77,6 +78,7 @@ import mapPinAreaData from "@iconify-icons/ph/map-pin-area-duotone";
 import microphoneData from "@iconify-icons/ph/microphone-duotone";
 import microphoneSlashData from "@iconify-icons/ph/microphone-slash-duotone";
 import monitorData from "@iconify-icons/ph/monitor-duotone";
+import moonData from "@iconify-icons/ph/moon-duotone";
 import packageData from "@iconify-icons/ph/package-duotone";
 import paletteData from "@iconify-icons/ph/palette-duotone";
 import paperPlaneRightData from "@iconify-icons/ph/paper-plane-right-duotone";
@@ -105,6 +107,7 @@ import squaresFourData from "@iconify-icons/ph/squares-four-duotone";
 import stackData from "@iconify-icons/ph/stack-duotone";
 import stopCircleData from "@iconify-icons/ph/stop-circle-duotone";
 import stopData from "@iconify-icons/ph/stop-duotone";
+import sunData from "@iconify-icons/ph/sun-duotone";
 import tagData from "@iconify-icons/ph/tag-duotone";
 import terminalWindowData from "@iconify-icons/ph/terminal-window-duotone";
 import thumbsDownData from "@iconify-icons/ph/thumbs-down-duotone";
@@ -231,6 +234,10 @@ export const ChevronRight = /* @__PURE__ */ duotone(
 );
 export const ChevronUp = /* @__PURE__ */ duotone("caret-up", caretUpData);
 export const Circle = /* @__PURE__ */ duotone("circle", circleData);
+export const CircleHalf = /* @__PURE__ */ duotone(
+  "circle-half",
+  circleHalfData,
+);
 export const CircleAlert = /* @__PURE__ */ duotone(
   "warning-circle",
   warningCircleData,
@@ -350,6 +357,7 @@ export const MicOff = /* @__PURE__ */ duotone(
   microphoneSlashData,
 );
 export const Monitor = /* @__PURE__ */ duotone("monitor", monitorData);
+export const Moon = /* @__PURE__ */ duotone("moon", moonData);
 export const MonitorSmartphone = /* @__PURE__ */ duotone(
   "devices",
   devicesData,
@@ -423,6 +431,7 @@ export const Smartphone = /* @__PURE__ */ duotone(
 );
 export const Sparkles = /* @__PURE__ */ duotone("sparkle", sparkleData);
 export const Stop = /* @__PURE__ */ duotone("stop", stopData);
+export const Sun = /* @__PURE__ */ duotone("sun", sunData);
 export const SquareTerminal = /* @__PURE__ */ duotone(
   "terminal-window",
   terminalWindowData,

@@ -1,31 +1,33 @@
 "use client";
 
-import { type CSSProperties, Fragment, useEffect, useState } from "react";
-import type { HighlighterCore } from "shiki/core";
+import {
+  createContext,
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { cn } from "../../../lib/utils";
+import {
+  type CodeTheme,
+  type Grammar,
+  highlight,
+  prepareHighlighter,
+} from "./highlight";
 
-export type AgentCodeLanguage =
-  | "bash"
-  | "diff"
-  | "json"
-  | "javascript"
-  | "python"
-  | "rust"
-  | "css"
-  | "html"
-  | "sql"
-  | "text"
-  | "tsx"
-  | "typescript";
+export { codeLanguage } from "./highlight";
+export type { CodeTheme };
+export type AgentCodeLanguage = Grammar | "text";
+export const CodeThemeContext = createContext<CodeTheme>(
+  "github-dark-high-contrast",
+);
 
-export interface AgentCodeToken {
-  content: string;
-  offset: number;
-  light?: string;
-  dark?: string;
-}
-
-export type AgentCodeTokenLines = AgentCodeToken[][];
+type Highlight = ReturnType<typeof highlight>;
+export type AgentCodeTokenLines = Highlight["tokens"];
+export type AgentCodeToken = AgentCodeTokenLines[number][number];
 
 export interface AgentCodeProps {
   code: string;
@@ -39,132 +41,109 @@ export interface AgentCodeLineProps {
   className?: string;
 }
 
-const LIGHT_THEME = "github-light-high-contrast";
-const DARK_THEME = "github-dark-high-contrast";
-let agentCodeHighlighter: Promise<HighlighterCore> | null = null;
+const CODE_LIMIT = 48_000;
+const LINE_LIMIT = 1200;
 
-// Streamed code changes on every chunk, and each version is a new key, so the
-// cache keeps only the most recently used entries.
-const TOKEN_CACHE_LIMIT = 50;
-const tokenCache = new Map<string, AgentCodeTokenLines>();
-
-function readTokens(key: string) {
-  const lines = tokenCache.get(key);
-  if (lines) {
-    tokenCache.delete(key);
-    tokenCache.set(key, lines);
-  }
-  return lines;
+// Bound both tokenization and the number of grid rows created by CodeBlock.
+export function codeLines(code: string) {
+  if (code.length > CODE_LIMIT) return;
+  const lines = code.split("\n", LINE_LIMIT + 1);
+  if (lines.length > LINE_LIMIT) return;
+  let offset = 0;
+  return lines.map((content) => {
+    const line = { content, offset };
+    offset += content.length + 1;
+    return line;
+  });
 }
 
-function storeTokens(key: string, lines: AgentCodeTokenLines) {
-  tokenCache.delete(key);
-  tokenCache.set(key, lines);
-  while (tokenCache.size > TOKEN_CACHE_LIMIT) {
-    const oldest = tokenCache.keys().next().value;
-    if (oldest === undefined) break;
-    tokenCache.delete(oldest);
-  }
-}
+const cache = new Map<string, Highlight>();
 
-function getAgentCodeHighlighter() {
-  if (!agentCodeHighlighter) {
-    agentCodeHighlighter = Promise.all([
-      import("shiki/core"),
-      import("shiki/engine/javascript"),
-    ]).then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }]) =>
-      createHighlighterCore({
-        // The WebViews forbid dynamic WebAssembly execution. Load only the
-        // grammars a chat can display, and only on the first code block.
-        engine: createJavaScriptRegexEngine({ forgiving: true }),
-        themes: [
-          import("shiki/themes/github-light-high-contrast.mjs"),
-          import("shiki/themes/github-dark-high-contrast.mjs"),
-        ],
-        langs: [
-          import("shiki/langs/bash.mjs"),
-          import("shiki/langs/diff.mjs"),
-          import("shiki/langs/json.mjs"),
-          import("shiki/langs/tsx.mjs"),
-          import("shiki/langs/typescript.mjs"),
-          import("shiki/langs/javascript.mjs"),
-          import("shiki/langs/python.mjs"),
-          import("shiki/langs/rust.mjs"),
-          import("shiki/langs/css.mjs"),
-          import("shiki/langs/html.mjs"),
-          import("shiki/langs/sql.mjs"),
-        ],
-      }),
-    );
-    // A failed load is not kept, so the next block tries again.
-    agentCodeHighlighter.catch(() => {
-      agentCodeHighlighter = null;
-    });
-  }
-  return agentCodeHighlighter;
-}
-
-function tokenCacheKey(code: string, language: AgentCodeLanguage) {
-  return `${language}\u0000${code}`;
-}
-
-export function useAgentCodeTokens(code: string, language: AgentCodeLanguage) {
-  const key = tokenCacheKey(code, language);
-  const cached = tokenCache.get(key);
+export function useAgentCodeTokens(
+  code: string,
+  language: AgentCodeLanguage,
+  streaming = false,
+) {
+  const theme = useContext(CodeThemeContext);
+  const enabled =
+    language !== "text" && code.length > 0 && code.length <= CODE_LIMIT;
+  // Only short, settled blocks go in the LRU. Never retain each streamed prefix.
+  const key =
+    enabled && !streaming && code.length <= 8192
+      ? `${theme}\0${language}\0${code}`
+      : undefined;
   const [result, setResult] = useState<{
-    key: string;
     code: string;
     language: AgentCodeLanguage;
-    lines: AgentCodeTokenLines;
-  } | null>(cached ? { key, code, language, lines: cached } : null);
+    theme: CodeTheme;
+    value: Highlight;
+  }>();
+  const last = useRef({ theme, language, at: -Infinity });
 
   useEffect(() => {
-    if (language === "text" || code.length > 48_000) return;
-    const current = readTokens(key);
-    if (current) {
-      setResult({ key, code, language, lines: current });
-      return;
+    if (!enabled) return;
+    if (key) {
+      const current = cache.get(key);
+      if (current) {
+        cache.delete(key);
+        cache.set(key, current);
+        setResult({ code, language, theme, value: current });
+        return;
+      }
     }
 
     let cancelled = false;
-    getAgentCodeHighlighter()
-      .then((highlighter) => {
-        if (cancelled) return;
-        const lines = highlighter
-          .codeToTokensWithThemes(code, {
-            lang: language,
-            themes: {
-              light: LIGHT_THEME,
-              dark: DARK_THEME,
-            },
-          })
-          .map((line) =>
-            line.map((token) => ({
-              content: token.content,
-              offset: token.offset,
-              light: token.variants.light?.color,
-              dark: token.variants.dark?.color,
-            })),
-          );
-        storeTokens(key, lines);
-        setResult({ key, code, language, lines });
-      })
-      .catch(() => {
-        // Highlighting is decoration: the code still renders as plain text.
-      });
+    function run() {
+      if (language === "text") return;
+      prepareHighlighter(language, theme)
+        .then((highlighter) => {
+          if (cancelled) return;
+          const value =
+            (key ? cache.get(key) : undefined) ??
+            highlight(highlighter, code, language, theme);
+          if (key) {
+            cache.set(key, value);
+            const first = cache.keys().next().value;
+            if (cache.size > 50 && first) cache.delete(first);
+          }
+          last.current = { theme, language, at: performance.now() };
+          setResult({ code, language, theme, value });
+        })
+        .catch(() => {
+          // A failed import or grammar must never hide the source text.
+        });
+    }
+    // Text renders immediately. Only repeated tokenization waits for the next tick.
+    const delay =
+      streaming &&
+      last.current.theme === theme &&
+      last.current.language === language
+        ? last.current.at + 100 - performance.now()
+        : 0;
+    const timer = delay > 0 ? setTimeout(run, delay) : undefined;
+    if (!timer) run();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
-  }, [code, key, language]);
+  }, [code, enabled, key, language, streaming, theme]);
 
-  if (result?.key === key) return result.lines;
-  if (result?.language === language && code.startsWith(result.code)) {
-    return result.lines;
+  if (!enabled) return;
+  if (
+    result?.language === language &&
+    result.theme === theme &&
+    code.startsWith(result.code)
+  ) {
+    return result.value;
   }
-  return null;
+  return key ? cache.get(key) : undefined;
 }
 
-export function AgentCodeLine({ code, tokens, className }: AgentCodeLineProps) {
+export const AgentCodeLine = memo(function AgentCodeLine({
+  code,
+  tokens,
+  className,
+}: AgentCodeLineProps) {
   // While code streams, the tokens can lag a few characters behind the line.
   // Keep the coloured part and show the new characters plain after it: the
   // text is always current, and nothing already coloured flashes back to plain.
@@ -177,14 +156,7 @@ export function AgentCodeLine({ code, tokens, className }: AgentCodeLineProps) {
         ? usable.map((token) => (
             <span
               key={`${token.offset}-${token.content}`}
-              style={
-                {
-                  "--agent-code-light": token.light ?? "currentColor",
-                  "--agent-code-dark":
-                    token.dark ?? token.light ?? "currentColor",
-                } as CSSProperties
-              }
-              className="grayscale text-[var(--agent-code-light)] dark:text-[var(--agent-code-dark)]"
+              style={{ color: token.color }}
             >
               {token.content}
             </span>
@@ -193,35 +165,39 @@ export function AgentCodeLine({ code, tokens, className }: AgentCodeLineProps) {
       {rest}
     </span>
   );
-}
+});
 
 export function AgentCode({
   code,
   language = "bash",
   className,
 }: AgentCodeProps) {
-  const tokens = useAgentCodeTokens(code, language);
-  let offset = 0;
-  const lines = code.split("\n").map((content) => {
-    const line = { content, offset };
-    offset += content.length + 1;
-    return line;
-  });
+  const lines = useMemo(
+    () => language !== "text" && codeLines(code),
+    [code, language],
+  );
+  const highlighted = useAgentCodeTokens(code, lines ? language : "text");
 
   return (
     <pre
+      style={highlighted?.style}
       className={cn(
         "m-0 overflow-x-auto whitespace-pre font-mono text-xs leading-5 text-foreground/85",
         className,
       )}
     >
       <code>
-        {lines.map((line, index) => (
-          <Fragment key={line.offset}>
-            <AgentCodeLine code={line.content} tokens={tokens?.[index]} />
-            {index < lines.length - 1 ? "\n" : null}
-          </Fragment>
-        ))}
+        {lines && highlighted
+          ? lines.map((line, index) => (
+              <Fragment key={line.offset}>
+                <AgentCodeLine
+                  code={line.content}
+                  tokens={highlighted.tokens[index]}
+                />
+                {index < lines.length - 1 ? "\n" : null}
+              </Fragment>
+            ))
+          : code}
       </code>
     </pre>
   );

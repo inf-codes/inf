@@ -2,6 +2,8 @@ import { type ResourceLanguage, registerTranslations } from "@inf.codes/i18n";
 import marketplace from "@inf.codes/marketplace/marketplace.json";
 import type { Installation, Plugin } from "@inf.codes/plugin-sdk";
 
+export { CodeSchemeProvider } from "./settings/code-scheme";
+
 export const official: Installation[] = marketplace.plugins.map(
   ({
     source,

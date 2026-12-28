@@ -19,6 +19,7 @@ import { Tooltip } from "../motion/tooltip";
 import {
   type AgentCodeLanguage,
   AgentCodeLine,
+  codeLines,
   useAgentCodeTokens,
 } from "./agent-code";
 import { IconSwap } from "./icon-swap";
@@ -83,14 +84,9 @@ export function CodeBlock({
   const viewportRef = useRef<HTMLDivElement>(null);
   const { copied, copy: handleCopy } = useCopy({ text: code, onCopy });
   const streaming = status === "streaming";
-  const tokens = useAgentCodeTokens(code, language);
+  const lines = useMemo(() => codeLines(code), [code]);
+  const syntax = useAgentCodeTokens(code, lines ? language : "text", streaming);
   const highlighted = useMemo(() => new Set(highlightLines), [highlightLines]);
-  let offset = 0;
-  const lines = code.split("\n").map((content) => {
-    const line = { content, offset };
-    offset += content.length + 1;
-    return line;
-  });
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -129,7 +125,7 @@ export function CodeBlock({
             {filename}
           </span>
         ) : null}
-        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground/55">
+        <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {language}
         </span>
         <span
@@ -176,45 +172,64 @@ export function CodeBlock({
         role={streaming ? "log" : undefined}
         aria-live={streaming ? "polite" : undefined}
         className="scrollbar-hide overflow-auto overscroll-contain border-t border-foreground/[0.06] py-2"
-        style={{ maxHeight }}
+        style={{ maxHeight, ...syntax?.style }}
       >
-        <pre className="m-0 min-w-max font-mono text-xs leading-5 text-foreground/85">
+        <pre
+          className={cn(
+            "m-0 font-mono text-xs leading-5",
+            !wrap && "min-w-max",
+          )}
+        >
           <code>
-            {lines.map((line, index) => {
-              const lineNumber = index + 1;
-              return (
-                <span
-                  key={line.offset}
-                  className={cn(
-                    "grid min-h-5",
-                    showLineNumbers
-                      ? "grid-cols-[2.75rem_minmax(0,1fr)]"
-                      : "grid-cols-1",
-                    // Tint plus a 2px edge, like changed lines in File Diff:
-                    // a tint alone melts into the panel.
-                    highlighted.has(lineNumber) &&
-                      "bg-foreground/10 shadow-[inset_2px_0_0_var(--foreground)]",
-                  )}
-                >
-                  {showLineNumbers ? (
-                    <span className="select-none pr-3 text-right tabular-nums text-muted-foreground/35">
-                      {lineNumber}
-                    </span>
-                  ) : null}
-                  <AgentCodeLine
-                    code={line.content}
-                    tokens={tokens?.[index]}
+            {lines ? (
+              lines.map((line, index) => {
+                const lineNumber = index + 1;
+                return (
+                  <span
+                    key={line.offset}
                     className={cn(
-                      "pr-4",
-                      showLineNumbers ? "pl-1" : "pl-4",
-                      wrap
-                        ? "whitespace-pre-wrap break-words"
-                        : "whitespace-pre",
+                      "grid min-h-5",
+                      showLineNumbers
+                        ? "grid-cols-[2.75rem_minmax(0,1fr)]"
+                        : "grid-cols-1",
+                      // Tint plus a 2px edge, like changed lines in File Diff:
+                      // a tint alone melts into the panel.
+                      highlighted.has(lineNumber) &&
+                        "bg-current/10 shadow-[inset_2px_0_0_currentColor]",
                     )}
-                  />
-                </span>
-              );
-            })}
+                  >
+                    {showLineNumbers ? (
+                      <span
+                        aria-hidden="true"
+                        className="select-none pr-3 text-right tabular-nums opacity-70"
+                      >
+                        {lineNumber}
+                      </span>
+                    ) : null}
+                    <AgentCodeLine
+                      code={line.content}
+                      tokens={syntax?.tokens[index]}
+                      className={cn(
+                        "pr-4",
+                        showLineNumbers ? "pl-1" : "pl-4",
+                        wrap
+                          ? "whitespace-pre-wrap break-words"
+                          : "whitespace-pre",
+                      )}
+                    />
+                  </span>
+                );
+              })
+            ) : (
+              <span
+                className={cn(
+                  "block px-4",
+                  wrap && "whitespace-pre-wrap break-words",
+                )}
+              >
+                {code}
+              </span>
+            )}
           </code>
         </pre>
       </div>
