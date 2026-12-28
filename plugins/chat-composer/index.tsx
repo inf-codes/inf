@@ -72,6 +72,7 @@ function DraftComposer({
 }: Pick<PluginContext, "dispatch"> & { agentPanel?: ReactNode }) {
   const draft = useContext(DraftContext);
   const { nodeId, online, projectId, id } = useChatComposer();
+  const { delivery: display } = useChatSurface();
   if (!draft) throw Error("Missing chat draft");
   const { delivery, selected, ...props } = draft;
   return (
@@ -83,7 +84,7 @@ function DraftComposer({
       nodeId={nodeId}
       online={online}
       selector={delivery?.selector}
-      mode={delivery?.mode}
+      mode={delivery?.mode ?? display?.mode}
       commands={delivery?.commands}
       agentPanel={agentPanel}
       {...props}

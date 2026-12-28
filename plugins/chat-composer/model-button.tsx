@@ -173,6 +173,9 @@ export const ModelButton = memo(function ModelButton({
       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
     </Button>
   );
+  // Switching between running chats only needs the model label. Avoid
+  // mounting a portal, focus manager and anchor for a disabled button.
+  if (disabled) return trigger;
   const title = t("pickerTitle", { node: computer(nodeId).label });
   const content = (
     <Picker
