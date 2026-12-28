@@ -23,7 +23,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   call,
   plugin,
@@ -84,6 +84,8 @@ function Pairing({ code }: { code?: string }) {
   );
 }
 
+type ReviewResult = ReturnType<typeof readReview> | null;
+
 function Review({
   status,
   session,
@@ -95,11 +97,13 @@ function Review({
   session: Session;
   dispatch: Dispatch;
   retry: number;
-  onResult: (value: ReturnType<typeof readReview> | null) => void;
+  onResult: (value: ReviewResult) => void;
 }) {
   const { scope, node, online } = status;
   const { id, chatId, ticket } = session;
   useEffect(() => {
+    // A reconnect can reuse the ticket. An old review cannot authorize it.
+    onResult(undefined);
     if (!online) return;
     let live = true;
     const payload: Record<string, Json> = {
@@ -181,7 +185,21 @@ export function Access({
   provider: string;
 }) {
   const { t, i18n } = useTranslation(plugin);
-  const [review, setReview] = useState<ReturnType<typeof readReview> | null>();
+  const { connection } = status;
+  const [checked, saveReview] = useState<{
+    connection: object;
+    value: ReviewResult;
+  }>();
+  const setReview = useCallback(
+    (value: ReviewResult) => {
+      saveReview(value === undefined ? undefined : { connection, value });
+    },
+    [connection],
+  );
+  const review =
+    status.online && checked?.connection === connection
+      ? checked.value
+      : undefined;
   const [retry, setRetry] = useState(0);
   const { run, busy, error } = useAction(dispatch, status);
   const { id, chatId, ticket } = session;

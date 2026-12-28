@@ -51,7 +51,7 @@ import {
   pluginId as notifications,
 } from "../push-notifications/model";
 import {
-  useWorkbench,
+  useChatNavigation,
   type Navigation as WorkbenchNavigation,
 } from "../workbench/context";
 import { ChatActions } from "./actions";
@@ -614,7 +614,7 @@ export function Sidebar({
 }
 
 function ChatList({ state, dispatch }: PluginContext) {
-  const { selected, select, newChat } = useWorkbench();
+  const { selected, select, newChat } = useChatNavigation();
   const service = useChatService();
   // Use the same group as the transcript, including a consensus from peers
   // on phones and legacy computers without a local scope.

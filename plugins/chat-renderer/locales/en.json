@@ -4,6 +4,7 @@
   "user": "You",
   "assistant": "Assistant",
   "earlier": "Show earlier messages",
+  "loadGap": "Load more ({{count}} remaining)",
   "loading": "Loading…",
   "readError": "Couldn’t load messages.",
   "retry": "Try again",

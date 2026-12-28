@@ -326,6 +326,33 @@ bun run cli --node mac plugins install chat-count
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
 [Inline visualizations](plugins/inline-vis) · [LaTeX](plugins/latex) · [Providers](plugins/providers)
 
+Desktop and mobile publish immutable network snapshots to one store per bridge.
+The host reuses unchanged JSON branches and indexes the latest revisions by
+node. Contributions receive the full snapshot by default. Trusted built-ins
+can subscribe to a narrower view in [the UI bindings](plugins/binding.tsx).
+Only the visible reply needs each text or thinking delta. Keep status,
+permissions and other controls live when adding a binding, and scope chat
+subscriptions by both node and chat ID. Drafts and local model selections also
+include the owning group so a new group can reuse those IDs safely.
+For an explicit refresh, `useNetworkSource()` lets an action capture the
+latest owner at request time, even when a filtered binding skipped revisions.
+Discard its response after a newer owner snapshot or a change of identity.
+For a review or a saved reading position, use the source's `connection(nodeId)`
+token. The bridge replaces it on each change of that computer's availability,
+even when both changes arrive in one render. Other computers keep their tokens.
+
+Up to six explicit chat reading positions stay in memory per bridge. After a
+reconnect or a changed chat version, the client verifies the latest page and
+reads around the saved row directly. A gap between those pages has a separate
+load button. Reading positions and message text never go to local storage.
+
+The [iPhone configuration](apps/app-mobile/app.json) opts into
+[ProMotion](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays).
+WebView callbacks and the native compositor can run at different rates.
+When profiling production builds, measure the visible document's
+`requestAnimationFrame` intervals separately from display refresh. Run React
+render counters separately from frame timing.
+
 [Storage](plugins/storage) exposes a read-only `storage.usage` query with no
 payload. The selected node measures its own group directory. Sum `database`,
 `artifacts` and `browser` file sizes once. The optional `tables` breakdown

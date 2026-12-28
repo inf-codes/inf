@@ -5,26 +5,32 @@ import {
   type NetworkView,
   type Plugin,
   PluginHost,
+  type StateSource,
 } from "@inf.codes/plugin-sdk";
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 
 interface Props {
   plugins: readonly Plugin[];
-  view: NetworkView;
+  view: NetworkView | StateSource;
   dispatch: Dispatch;
   extension?: Plugin["Component"];
   official?: readonly Installation[];
 }
 
 export function App({ plugins, view, dispatch, extension, official }: Props) {
-  const state = useMemo(() => mergeState(view, official), [view, official]);
+  const state = useMemo<StateSource>(() => {
+    if ("getSnapshot" in view) return view;
+    const snapshot = mergeState(view, official);
+    return { subscribe: () => () => {}, getSnapshot: () => snapshot };
+  }, [view, official]);
+  const read = () => state.getSnapshot().catalog;
+  const catalog = useSyncExternalStore(state.subscribe, read, read);
   const active = useMemo(() => {
     const list = plugins.filter(
-      ({ id, optional }) =>
-        !optional || state.catalog.get(id)?.status === "enabled",
+      ({ id, optional }) => !optional || catalog.get(id)?.status === "enabled",
     );
     if (extension) {
-      for (const { manifest, status, digest } of state.catalog.values()) {
+      for (const { manifest, status, digest } of catalog.values()) {
         if (
           status === "enabled" &&
           digest &&
@@ -48,6 +54,6 @@ export function App({ plugins, view, dispatch, extension, official }: Props) {
       }
     }
     return list;
-  }, [plugins, state.catalog, extension]);
+  }, [plugins, catalog, extension]);
   return <PluginHost plugins={active} state={state} dispatch={dispatch} />;
 }

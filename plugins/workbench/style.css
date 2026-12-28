@@ -240,8 +240,104 @@ body {
   max-width: none;
   border-left: none;
 }
+/* Use the final width immediately. Fade only the sidebar content so the
+   grip can still overlap the editor outside the sidebar's stacking context. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar:not([hidden]) > section,
+  .workspace-panels > [data-right-panel].contents > aside {
+    animation: workspace-panel-in 140ms var(--ease-ui);
+  }
+}
+@keyframes workspace-panel-in {
+  from {
+    opacity: 0.65;
+  }
+}
 .workspace-editor {
   container: editor-pane / size;
+}
+/* The keyboard and terminal both reduce the editor's available height.
+   Keep the disclosure and toolbar reachable while the two regions scroll
+   independently, and give the draft its full height again on collapse. */
+@container editor-pane (height < 36rem) {
+  [data-chat-composer] [data-agent-panel] > ul {
+    max-height: clamp(3.25rem, 50cqh - 7rem, 9rem);
+  }
+  [data-chat-composer]:has([data-agent-panel] > ul:not([hidden])) {
+    --prompt-max-height: 5.25rem;
+  }
+  /* The textarea paints scrolled text through its padding. Reserve the same
+     inset as a transparent border to show only complete lines at rest. */
+  :where([data-mobile-app])
+    :has(> section.ui-card > fieldset)
+    + [data-chat-composer]
+    [data-prompt-body]
+    textarea,
+  [data-chat-composer]:has([data-agent-panel] > ul:not([hidden]))
+    [data-prompt-body]
+    textarea {
+    border-block: 0.375rem solid transparent;
+    padding-block: 0;
+  }
+}
+@container editor-pane (height < 28rem) {
+  [data-chat-composer]:has([data-agent-panel] > ul:not([hidden])) {
+    --prompt-max-height: 3.75rem;
+  }
+}
+@container editor-pane (height < 20rem) {
+  [data-chat-composer]:has([data-agent-panel] > ul:not([hidden])) {
+    --prompt-max-height: 2.25rem;
+  }
+}
+/* A pending review takes a row between the history and the agent panel.
+   Keep the last message above it, including when a collapse gives space
+   back to a multiline draft. Preserve the controls' full touch targets. */
+@container editor-pane (height < 36rem) {
+  [data-mobile-app]
+    .chat-history:has(+ * > section.ui-card > fieldset)
+    .chat-viewport {
+    padding-block: 0.25rem;
+  }
+}
+@container editor-pane (height < 28rem) {
+  :where([data-mobile-app] :has(> section.ui-card > fieldset))
+    + [data-chat-composer] {
+    --prompt-max-height: 5.25rem;
+    padding-block: 0.25rem;
+  }
+}
+@container editor-pane (height < 22rem) {
+  :where([data-mobile-app] :has(> section.ui-card > fieldset))
+    + [data-chat-composer] {
+    --prompt-max-height: 3.75rem;
+    padding-block: 0.125rem;
+    & [data-agent-panel] > ul {
+      max-height: 2.75rem;
+      & > li {
+        padding-block: 0.125rem;
+      }
+    }
+    & :has(> [data-agent-panel]) {
+      margin-bottom: 0.25rem;
+    }
+    & form {
+      padding-block: 0.25rem;
+    }
+    & [data-prompt-toolbar] {
+      margin-top: 0;
+    }
+  }
+}
+/* The full review includes the target and action above the buttons. */
+@media (height > 610px) {
+  [data-mobile-app]
+    :has(> section.ui-card > fieldset)
+    + [data-chat-composer]
+    [data-agent-panel]
+    > ul {
+    max-height: clamp(3.25rem, 100cqh - 33.5rem, 12.875rem);
+  }
 }
 [data-agent-panel] [data-context-meter] {
   position: relative;

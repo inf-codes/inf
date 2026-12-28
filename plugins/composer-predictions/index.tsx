@@ -19,7 +19,7 @@ import { EmptyHintTarget } from "../chat-composer/empty-hint";
 import { previewActivity } from "../chat-renderer/preview-activity";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { pluginId as limits, readSettings } from "../concurrency-limit/limits";
-import { useWorkbench } from "../workbench/context";
+import { useChatVisible } from "../workbench/context";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
@@ -294,8 +294,8 @@ function Current({
   nodeId: string;
   config: Configuration;
 }) {
-  const { delivery, chat } = useChatSurface();
-  const { chatVisible, selected } = useWorkbench();
+  const { delivery, chat, selected } = useChatSurface();
+  const chatVisible = useChatVisible();
   const service = useChatService();
   if (
     !chatVisible ||

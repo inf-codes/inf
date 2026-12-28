@@ -1,4 +1,5 @@
 import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
+import { publishedScope } from "../groups";
 import { readProviders, ready } from "../providers/model";
 
 export const plugin = "composer-predictions";
@@ -19,12 +20,7 @@ export type Configuration = {
 
 export function scopeOf(state: AppState, nodeId: string) {
   // A peer's group is not consent to use the chat owner's provider.
-  const settings = state.nodes[nodeId]?.snapshot?.plugins.settings;
-  return isObject(settings) &&
-    typeof settings.scope === "string" &&
-    /^[a-f0-9]{64}$/.test(settings.scope)
-    ? settings.scope
-    : undefined;
+  return publishedScope(state.nodes[nodeId]?.snapshot?.plugins.settings);
 }
 
 export function supported(id: unknown): id is Provider {

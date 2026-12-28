@@ -2,13 +2,26 @@ import { expect, mock, test } from "bun:test";
 import { i18n, registerTranslations } from "@inf.codes/i18n";
 import {
   type Action,
+  createStateSource,
   type Json,
   mergeState,
+  type NetworkView,
   PluginHost,
   Slot,
   settingsPages,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
+import {
+  accessSettingsSnapshot,
+  accessSnapshot,
+  activeSnapshot,
+  automationSnapshot,
+  controlSnapshot,
+  deviceSnapshot,
+  groupSnapshot,
+  replySnapshot,
+  summarySnapshot,
+} from "../binding";
 import { Submit } from "../chat-composer/controls";
 import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
@@ -36,6 +49,7 @@ import {
   sendAction,
   turnAction,
 } from "./model";
+import { agentList } from "./presentation";
 import { ProviderSettings } from "./settings";
 
 registerTranslations("chat-renderer", { en: rendererEn, ru: rendererRu });
@@ -101,6 +115,279 @@ function fixture(value: Json = turn, online = true) {
     },
   });
 }
+
+test("live replies follow exactly one node and turn, while controls still see status changes", () => {
+  const source = createStateSource();
+  const publish = (mac: Json, server: Json = turn, online = true) =>
+    source.publish({
+      local: "mac",
+      nodes: {
+        mac: host(local, mac, online),
+        server: host(remote, server),
+      },
+    });
+  publish(turn);
+  const controls = controlSnapshot(source);
+  const devices = deviceSnapshot(source);
+  const open = replySnapshot(source, "mac", "42");
+  const saved = replySnapshot(source, "mac", "42", "old");
+  const first = controls();
+  for (const read of [devices, open, saved]) expect(read()).toBe(first);
+
+  const streamed = { ...turn, text: "partial", textStart: 2, thinking: "step" };
+  publish(turn, streamed);
+  expect(open()).toBe(first);
+  expect(controls()).toBe(first);
+  publish(streamed);
+  expect(readTurn(open(), "mac", "42")?.text).toBe("partial");
+  for (const read of [controls, devices, saved]) expect(read()).toBe(first);
+  const resumed = replySnapshot(source, "mac", "42");
+  expect(resumed()).toBe(source.getSnapshot());
+
+  expect(readTurn(open(), "mac", "42")?.responseFormat).toBeUndefined();
+  expect(agentList(readProviders(open(), "mac"))[0].responseFormat).toBe(
+    "codex",
+  );
+  expect(agentList(readProviders(open(), "server"))[0].responseFormat).toBe(
+    "standard",
+  );
+  for (const providerKind of ["codex", "acp"] as const) {
+    publish({ ...streamed, providerKind });
+    expect(controls()).toBe(source.getSnapshot());
+    expect(readTurn(open(), "mac", "42")?.responseFormat).toBe(
+      providerKind === "codex" ? "codex" : "standard",
+    );
+  }
+  const changes: Record<string, Json>[] = [
+    { status: "running" },
+    { tools: [] },
+    { permissions: [] },
+    { question: { id: "q" } },
+    { context: { used: 2, limit: 20 } },
+    { usage: { input: 20, output: 1 } },
+  ];
+  for (const change of changes) {
+    publish({ ...streamed, ...change });
+    expect(controls()).toBe(source.getSnapshot());
+    expect(open()).toBe(source.getSnapshot());
+    expect(saved()).toBe(first);
+    expect(devices()).toBe(first);
+  }
+  publish({ ...turn, id: "old" });
+  expect(saved()).toBe(source.getSnapshot());
+  publish(turn, turn, false);
+  expect(devices().nodes.mac.online).toBe(false);
+  expect(controls().nodes.mac.online).toBe(false);
+});
+
+test("connection tokens track individual owners between React commits", () => {
+  const source = createStateSource();
+  const mac = host(local, turn);
+  const peer = host(remote, turn);
+  const publish = (nodes: NetworkView["nodes"]) =>
+    source.publish({ local: null, nodes });
+  publish({ mac, peer });
+  const owner = source.connection("mac");
+  const neighbor = source.connection("peer");
+  expect(owner).toBeDefined();
+  expect(neighbor).not.toBe(owner);
+  publish({
+    mac,
+    peer: {
+      ...peer,
+      snapshot: {
+        ...peer.snapshot,
+        plugins: { ...peer.snapshot.plugins, plugins: { enabled: [] } },
+      },
+    },
+  });
+  expect(source.connection("mac")).toBe(owner);
+  expect(source.connection("peer")).toBe(neighbor);
+  publish({ peer: { ...peer, online: false }, mac });
+  publish({ peer, mac: host(local, { ...turn, text: "Another token" }) });
+  expect(source.connection("mac")).toBe(owner);
+  expect(source.connection("peer")).not.toBe(neighbor);
+  publish({ mac: { ...mac, online: false }, peer });
+  publish({ mac, peer });
+  const reconnected = source.connection("mac");
+  expect(reconnected).not.toBe(owner);
+  publish({ peer });
+  expect(source.connection("mac")).toBeUndefined();
+  publish({ mac, peer });
+  expect(source.connection("mac")).not.toBe(reconnected);
+});
+
+test("task and chat bindings see group identity even with identical owner revisions", () => {
+  for (const owner of [true, false]) {
+    const source = createStateSource();
+    const publish = (group: string, value: Json, version = 1) => {
+      const settings = { scope: group.repeat(64) };
+      source.publish({
+        local: null,
+        phoneId: "phone",
+        nodes: {
+          mac: {
+            online: true,
+            snapshot: {
+              revision: 1,
+              plugins: {
+                settings: owner ? settings : null,
+                providers: { items: [local], turns: { "42": value } },
+                automations: { revision: version },
+              },
+            },
+          },
+          peer: {
+            online: true,
+            snapshot: { revision: 1, plugins: { settings } },
+          },
+        },
+      });
+    };
+    const controls = controlSnapshot(source);
+    const tasks = automationSnapshot(source);
+    const groups = groupSnapshot(source);
+    const active = activeSnapshot(source, "mac", "42");
+    const summary = summarySnapshot(source);
+    const widget = accessSnapshot(source, "mac");
+    const settings = accessSettingsSnapshot(source);
+    const readers = [tasks, groups, active, summary, widget, settings];
+    publish("a", turn);
+    const first = source.getSnapshot();
+    for (const read of readers) expect(read()).toBe(first);
+    expect(controls()).toBe(first);
+    const data = { ...turn, text: "Next", usage: { input: 20, output: 1 } };
+    publish("a", data);
+    for (const read of readers) expect(read()).toBe(first);
+    expect(controls()).toBe(source.getSnapshot());
+    publish("b", data);
+    for (const read of [controls, ...readers])
+      expect(read()).toBe(source.getSnapshot());
+    const next = groups();
+    const completed = { ...turn, status: "completed" };
+    for (const value of [completed, { ...completed, model: "another" }]) {
+      publish("b", value);
+      expect(tasks()).toBe(source.getSnapshot());
+      expect(settings()).toBe(source.getSnapshot());
+      expect(widget()).toBe(next);
+      expect(groups()).toBe(next);
+    }
+    publish("b", { ...completed, model: "another" }, 2);
+    expect(tasks()).toBe(source.getSnapshot());
+    expect(groups()).toBe(next);
+  }
+});
+
+test("the Computer Use card observes its own session while settings observe every computer", () => {
+  const source = createStateSource();
+  const widget = accessSnapshot(source, "mac");
+  const settings = accessSettingsSnapshot(source);
+  const machine = (id: string, ticket: string, name = "Model") => ({
+    online: true,
+    snapshot: {
+      revision: 1,
+      plugins: {
+        "computer-use": { owner: id, session: { ticket } },
+        providers: { items: [{ id: "codex", name }] },
+      },
+    },
+  });
+  const publish = (ticket: string, other: string, name?: string) =>
+    source.publish({
+      local: null,
+      nodes: { mac: machine("mac", ticket, name), lab: machine("lab", other) },
+    });
+  publish("one", "one");
+  const initial = widget();
+  expect(settings()).toBe(initial);
+  publish("one", "two");
+  expect(settings()).toBe(source.getSnapshot());
+  expect(widget()).toBe(initial);
+  publish("two", "two");
+  expect(widget()).toBe(source.getSnapshot());
+  expect(settings()).toBe(source.getSnapshot());
+  publish("two", "two", "Renamed");
+  expect(widget()).toBe(source.getSnapshot());
+  expect(settings()).toBe(source.getSnapshot());
+});
+
+test("background usage and command output do not rebind the active composer", () => {
+  const source = createStateSource();
+  const publish = (mac: Json, server: Json = turn) =>
+    source.publish({
+      local: "mac",
+      nodes: { mac: host(local, mac), server: host(remote, server) },
+    });
+  const active = activeSnapshot(source, "mac", "42");
+  const delivery = activeSnapshot(source, "mac", "42", true);
+  const summary = summarySnapshot(source);
+  const reply = replySnapshot(source, "mac", "42");
+  publish(turn);
+  const first = source.getSnapshot();
+  for (const read of [active, delivery, summary, reply])
+    expect(read()).toBe(first);
+  const meters = { ...turn, usage: { input: 55, output: 22 } };
+  publish(turn, meters);
+  const next = source.getSnapshot();
+  for (const read of [active, delivery, summary, reply])
+    expect(read()).toBe(first);
+  expect(readProviders(next, "mac")).toBe(readProviders(first, "mac"));
+  expect(readTurn(next, "mac", "42")).toBe(readTurn(first, "mac", "42"));
+  expect(readTurn(next, "server", "42")).not.toBe(
+    readTurn(first, "server", "42"),
+  );
+  publish(meters, meters);
+  for (const read of [active, delivery, summary]) expect(read()).toBe(first);
+  expect(readTurn(reply(), "mac", "42")?.usage).toEqual(meters.usage);
+
+  const changed = { ...meters, runningCommands: [{ id: "c", output: "next" }] };
+  publish(changed, meters);
+  expect(active()).toBe(source.getSnapshot());
+  expect(delivery()).toBe(first);
+  expect(summary()).toBe(first);
+  publish(changed, { ...meters, question: { id: "q" } });
+  expect(summary()).toBe(source.getSnapshot());
+  expect(delivery()).toBe(first);
+
+  const deliveryChanges: Record<string, Json>[] = [
+    { permissionMode: "full" },
+    { status: "running" },
+    { provider: "new" },
+    { model: "next" },
+    { sessionOptions: { thinking: true } },
+    { id: "different" },
+  ];
+  for (const field of deliveryChanges) {
+    publish({ ...turn, ...field });
+    expect(delivery()).toBe(source.getSnapshot());
+  }
+
+  const legacy = { ...turn, status: "failed" };
+  const { usage: _, ...unstarted } = legacy;
+  publish(unstarted);
+  expect(readTurn(summary(), "mac", "42")?.lastRunProvider).toBeUndefined();
+  publish(legacy);
+  expect(readTurn(summary(), "mac", "42")?.lastRunProvider).toBe(
+    choice.provider,
+  );
+});
+
+test("device subscriptions follow phone identities and pairing availability without a node revision", () => {
+  const source = createStateSource();
+  const devices = deviceSnapshot(source);
+  const view = { local: "mac", nodes: { mac: host(local, turn) } };
+  source.publish(view);
+  expect(devices().devices).toBeUndefined();
+  source.publish({
+    ...view,
+    devices: { p: { kind: "phone", connectedAt: 123 } },
+  });
+  expect(devices().devices?.p.connectedAt).toBe(123);
+  source.publish({ ...view, canPairPhone: true });
+  expect(devices().canPairPhone).toBe(true);
+  source.publish({ ...view, phoneId: "self" });
+  expect(devices().phoneId).toBe("self");
+});
 
 test("the last launch is independent of queued choices and tolerates legacy snapshots", () => {
   const last = (fields: Record<string, Json>) =>
@@ -213,6 +500,12 @@ test("model search matches display name and ID, filters flags and unsupported ch
   expect(list[0].efforts).toEqual(["low"]);
   expect(list[0].serviceTiers).toEqual(["fast"]);
   expect(searchModels(list, "  2 example  ")).toEqual([list[0]]);
+  const provider = plugin.chat.agents(fixture(), "mac")[0];
+  expect(searchModels(list, "   ")).toBe(list);
+  expect(searchModels(list, provider.name.toUpperCase(), provider)).toBe(list);
+  expect(searchModels(list, `${provider.id} example 2`, provider)).toEqual([
+    list[0],
+  ]);
   expect(searchModels(list, "nope")).toEqual([]);
   expect(() => readModels({})).toThrow();
 });

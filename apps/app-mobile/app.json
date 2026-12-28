@@ -12,6 +12,7 @@
       "bundleIdentifier": "codes.inf.mobile",
       "supportsTablet": true,
       "infoPlist": {
+        "CADisableMinimumFrameDurationOnPhone": true,
         "NSMicrophoneUsageDescription": "Record your voice when you tap the microphone and transcribe it on the selected computer.",
         "NSPhotoLibraryUsageDescription": "Attach images you choose to your messages."
       }

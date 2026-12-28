@@ -78,6 +78,76 @@ test("only transient catalog errors retry, with one shared bounded backoff", asy
   }
 });
 
+test("a late model catalog cannot cross groups with the same node and project", async () => {
+  const pending = Promise.withResolvers<Json>();
+  let calls = 0;
+  const dispatch = mock(async (_node: string, _action: Action) =>
+    ++calls === 1 ? pending.promise : [{ id: "second" }],
+  );
+  const client = catalog(dispatch);
+  const a = client.loader({
+    session: { group: "a", live: true },
+    projectId: "p",
+  });
+  const b = client.loader({
+    session: { group: "b", live: true },
+    projectId: "p",
+  });
+  const first = a("mac", "codex", false);
+  expect((await b("mac", "codex", false))[0].id).toBe("second");
+  pending.resolve([{ id: "first" }]);
+  expect((await first)[0].id).toBe("first");
+  expect(a.peek?.("mac", "codex")?.[0].id).toBe("first");
+  expect(b.peek?.("mac", "codex")?.[0].id).toBe("second");
+  expect(dispatch).toHaveBeenLastCalledWith("mac", {
+    plugin: "providers",
+    action: "models",
+    payload: { id: "codex", projectId: "p" },
+  });
+});
+
+test("a deferred metadata retry cannot send the previous group's chat ID", async () => {
+  const session = { group: "a", live: true };
+  const dispatch = mock(async () => {
+    if (session.live) throw "busy";
+    return models;
+  });
+  const client = new ModelCatalog(dispatch, async () => {
+    session.live = false;
+  });
+  const stale = client.loader({ session, chatId: "previous" });
+  const first = stale("mac", "codex", false);
+  await expect(first).rejects.toBe("offline");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+  const current = client.loader({ session: { group: "a", live: true } });
+  expect((await current("mac", "codex", false))[0].id).toBe("example");
+});
+
+test("returning to a group never follows a retired refresh or caches its late result", async () => {
+  const pending = Promise.withResolvers<Json>();
+  const session = { group: "a", live: true };
+  const replies: (Json | Promise<Json>)[] = [
+    models,
+    pending.promise,
+    [{ id: "other" }],
+    [{ id: "fresh" }],
+  ];
+  const client = catalog(mock(async () => replies.shift() ?? []));
+  const first = client.loader({ session });
+  await first("mac", "codex", false);
+  const retired = first("mac", "codex", true);
+  session.live = false;
+  const other = client.loader({ session: { group: "b", live: true } });
+  expect((await other("mac", "codex", false))[0].id).toBe("other");
+  const current = client.loader({ session: { group: "a", live: true } });
+  const fresh = current("mac", "codex", false);
+  pending.resolve([{ id: "retired" }]);
+  await expect(retired).rejects.toBe("offline");
+  expect((await fresh)[0].id).toBe("fresh");
+  expect(current.peek?.("mac", "codex")?.[0].id).toBe("fresh");
+  expect(other.peek?.("mac", "codex")?.[0].id).toBe("other");
+});
+
 test("invalid replies are never cached and late failures cannot evict newer results", async () => {
   let rejectOld: (error: Error) => void = () => {};
   const old = new Promise<Json>((_, reject) => {

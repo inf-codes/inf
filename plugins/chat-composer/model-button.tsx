@@ -22,6 +22,7 @@ import {
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
 import {
+  memo,
   useCallback,
   useLayoutEffect,
   useRef,
@@ -85,7 +86,7 @@ export function ModelIndicators({
   );
 }
 
-export function ModelButton({
+export const ModelButton = memo(function ModelButton({
   selector,
   showRequest,
   mode,
@@ -172,6 +173,9 @@ export function ModelButton({
       <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
     </Button>
   );
+  // Switching between running chats only needs the model label. Avoid
+  // mounting a portal, focus manager and anchor for a disabled button.
+  if (disabled) return trigger;
   const title = t("pickerTitle", { node: computer(nodeId).label });
   const content = (
     <Picker
@@ -243,4 +247,4 @@ export function ModelButton({
       </PopoverContent>
     </Popover>
   );
-}
+});

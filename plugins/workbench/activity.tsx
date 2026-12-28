@@ -5,6 +5,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
+import { memo } from "react";
 
 export interface ActivityProps {
   label: string;
@@ -15,7 +16,7 @@ export interface ActivityProps {
   compact?: boolean;
 }
 
-export function ActivityButton({
+export const ActivityButton = memo(function ActivityButton({
   label,
   icon: Icon,
   onClick,
@@ -63,4 +64,4 @@ export function ActivityButton({
       </TooltipContent>
     </Tooltip>
   );
-}
+});

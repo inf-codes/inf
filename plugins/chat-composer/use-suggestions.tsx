@@ -2,7 +2,14 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { PromptSuggestions } from "@inf.codes/ui/agents/prompt-input";
 import { FileText, Sparkles } from "@inf.codes/ui/components/icons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { fileScopeMismatch } from "../chats/attachments";
 import type { ChatSurface, Draft } from "../chats/model";
 import { skillScope } from "../chats/skills";
@@ -92,10 +99,13 @@ export function useSuggestions({
     [request, draft, caret],
   );
   const current = useRef(revision);
+  const reset = useEffectEvent(() => {
+    if (reading) setReading(false);
+    if (error) setError(undefined);
+  });
   useLayoutEffect(() => {
     current.current = revision;
-    setReading(false);
-    setError(undefined);
+    reset();
     return () => {
       active.current?.abort();
       active.current = null;

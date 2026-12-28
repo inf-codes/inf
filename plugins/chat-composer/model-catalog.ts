@@ -39,6 +39,16 @@ export function useCatalog(nodeId: string, load: ModelLoader, ids: string[]) {
       if (!live) return;
       const remaining = --pending;
       setResult((previous) => {
+        // A warm menu already rendered these rows synchronously. A cache
+        // hit needs no second commit, but a refresh must clear its spinner.
+        if (
+          !refresh &&
+          !entry.error &&
+          previous?.scope !== scope &&
+          scope.cached.size === scope.requested.length &&
+          scope.cached.get(id)?.models === entry.models
+        )
+          return previous;
         const last =
           previous?.scope === scope ? previous.entries : scope.cached;
         const models = entry.models ?? last.get(id)?.models;
@@ -73,6 +83,11 @@ export function useCatalog(nodeId: string, load: ModelLoader, ids: string[]) {
     entries,
     loading:
       refreshing || (current ? current.pending > 0 : entries.size < ids.length),
-    refresh: () => reload((v) => v + 1),
+    refresh() {
+      // When all loads hit the cache there is no asynchronous result yet.
+      // Start the pending state in the same event as the refresh request.
+      if (!current) setResult({ scope, entries, pending: 0, version });
+      reload((v) => v + 1);
+    },
   };
 }

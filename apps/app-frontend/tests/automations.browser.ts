@@ -780,11 +780,12 @@ for (const mobile of [false, true]) {
           await dialog.getByRole("radio", { name: ru.kind.cron }).click();
           await dialog.getByRole("radio", { name: ru.new }).click();
           await button(ru.add).click();
-          await dialog.locator("textarea").last().fill(copy.second);
+          const steps = dialog.locator("textarea");
+          await steps.nth(1).and(page.locator(":focus")).waitFor();
+          await steps.nth(1).fill(copy.second);
           await button(ru.up.replace("{{number}}", "2")).press("Enter");
-          expect(await dialog.locator("textarea").first().inputValue()).toBe(
-            copy.second,
-          );
+          await steps.first().and(page.locator(":focus")).waitFor();
+          expect(await steps.first().inputValue()).toBe(copy.second);
           await button(ru.down.replace("{{number}}", "1")).click();
           await page.getByText(/09:00/).last().waitFor();
           await capture(page, `${device}-editor`);
@@ -1139,3 +1140,95 @@ for (const mobile of [false, true]) {
     30000,
   );
 }
+
+test.each(desktop ? [false, true] : [true])(
+  "the automation source picker renders a window of completed chats (touch %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 320, height: 568 }
+          : { width: 1152, height: 760 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      page.setDefaultTimeout(4500);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await openFixture(page, mobile, true, undefined, 2000);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await button(ru.title).click();
+      await button(ru.create).click();
+      const dialog = page.getByRole("dialog", { name: ru.newTask });
+      const field = (name: string) =>
+        dialog.getByRole("combobox", { name, exact: true });
+      const target = field(ru.computer);
+      await target.click();
+      await page.getByRole("option", { name: "macbook", exact: true }).click();
+      const source = field(ru.source);
+      if (mobile) await source.tap();
+      else await source.press("Enter");
+      const rows = page.locator(
+        '[data-slot="select-item"][aria-setsize="2000"]',
+      );
+      await rows.first().waitFor();
+      expect(await rows.count()).toBeLessThan(50);
+      await page.locator('[data-slot="select-content"]:focus-within').waitFor();
+      await page.keyboard.press("End");
+      const last = page.getByRole("option", {
+        name: "Source 2000",
+        exact: true,
+      });
+      await last.and(page.locator(":focus")).waitFor();
+      expect(await last.getAttribute("aria-posinset")).toBe("2000");
+      if (mobile) await last.tap();
+      else await page.keyboard.press("Enter");
+      await source.getByText("Source 2000", { exact: true }).waitFor();
+      await source.click();
+      await page.locator('[data-slot="select-content"]:focus-within').waitFor();
+      await page.keyboard.press("Home");
+      await page.keyboard.press("Escape");
+      expect(await source.textContent()).toContain("Source 2000");
+      await source.and(page.locator(":focus")).waitFor();
+      // Keep a prefix during an update, then clear it on blur and on reopen.
+      await source.press("a");
+      await source.getByText("Atlas", { exact: true }).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("test-agent")));
+      await source.press("q");
+      await source.getByText("Aqua", { exact: true }).waitFor();
+      await target.focus();
+      await source.press("q");
+      await source.getByText("Quartz", { exact: true }).waitFor();
+      const focus = (name: string) =>
+        page
+          .getByRole("option", { name, exact: true })
+          .and(page.locator(":focus"))
+          .waitFor();
+      for (const [letter, name] of [
+        ["a", "Atlas"],
+        ["q", "Quartz"],
+      ]) {
+        await source.press("Enter");
+        await page
+          .locator('[data-slot="select-content"]:focus-within')
+          .waitFor();
+        await page.keyboard.press(letter);
+        await focus(name);
+        await page.keyboard.press("Escape");
+        await source.and(page.locator(":focus")).waitFor();
+      }
+      await source.click();
+      await rows.first().waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("test-scope")));
+      await dialog.waitFor({ state: "hidden" });
+      expect(await rows.count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);

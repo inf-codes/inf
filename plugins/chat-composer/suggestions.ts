@@ -18,7 +18,8 @@ export function triggerAt(
   if (caret === null || caret < 1 || caret > text.length) return;
   const token =
     /(?:^|[\s\uFFFC])(@[^\s@\uFFFC]*|\$(?:[\p{L}_][\p{L}\p{N}_.:-]*)?)$/u.exec(
-      text.slice(0, caret),
+      // Include the boundary just before the longest accepted token.
+      text.slice(Math.max(0, caret - 258), caret),
     )?.[1];
   if (!token || token.length > 257) return;
   if (token === "$" && /[\d.,]/.test(text[caret] ?? "")) return;

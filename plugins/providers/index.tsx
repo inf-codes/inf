@@ -5,7 +5,7 @@ import { fetchDetails, fetchSubagentLog } from "./details";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { readProviders, readTurn } from "./model";
-import { agentInfo } from "./presentation";
+import { agentList } from "./presentation";
 import { ProviderSettings } from "./settings";
 
 export default {
@@ -13,7 +13,7 @@ export default {
   slot: "chats.runtime",
   Component: ProviderController,
   chat: {
-    agents: (state, nodeId) => readProviders(state, nodeId).map(agentInfo),
+    agents: (state, nodeId) => agentList(readProviders(state, nodeId)),
     turn: readTurn,
     details: fetchDetails,
     subagentLog: fetchSubagentLog,

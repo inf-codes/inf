@@ -18,7 +18,7 @@ import { Label } from "@inf.codes/ui/components/label";
 import { Segmented } from "@inf.codes/ui/components/segmented";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { useId, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import { chats } from "../chats/model";
 import { projects } from "../projects/model";
 import {
@@ -180,23 +180,32 @@ export function Editor({
   const footerHint = useId();
   const online = state.nodes[nodeId]?.online === true;
   const preview = usePreview(dispatch, nodeId, online, data);
-  const candidates = chats(context).filter(({ item }) => !item.archived);
-  function available(owner: string) {
-    return candidates.flatMap(({ nodeId, item }) => {
-      if (nodeId !== owner) return [];
-      const turn = service?.turn(state, owner, item.id);
-      return turn?.status === "completed"
-        ? [
-            {
-              value: item.id,
-              label: item.title,
-              origin: { source: item.id, turnId: turn.id, agent: turn.choice },
-            },
-          ]
-        : [];
-    });
-  }
-  const choices = available(nodeId);
+  const candidates = useMemo(
+    () => chats({ state, dispatch }).filter(({ item }) => !item.archived),
+    [state, dispatch],
+  );
+  const available = useCallback(
+    (owner: string) =>
+      candidates.flatMap(({ nodeId, item }) => {
+        if (nodeId !== owner) return [];
+        const turn = service?.turn(state, owner, item.id);
+        return turn?.status === "completed"
+          ? [
+              {
+                value: item.id,
+                label: item.title,
+                origin: {
+                  source: item.id,
+                  turnId: turn.id,
+                  agent: turn.choice,
+                },
+              },
+            ]
+          : [];
+      }),
+    [candidates, service, state],
+  );
+  const choices = useMemo(() => available(nodeId), [available, nodeId]);
   // Keep the user's choice stable if another device changes the chat,
   // switches providers or leaves a different single chat in the list.
   const [choice, setChoice] = useState<Origin | undefined>(() =>
@@ -217,9 +226,13 @@ export function Editor({
         value === choice?.source && origin.turnId === choice.turnId,
     )?.origin;
   const agent = task?.agent ?? origin?.agent;
-  const project = projects(context).find(
-    (row) => row.nodeId === nodeId && row.item.id === chat?.projectId,
-  )?.item;
+  const project = useMemo(
+    () =>
+      projects({ state, dispatch }).find(
+        (row) => row.nodeId === nodeId && row.item.id === chat?.projectId,
+      )?.item,
+    [state, dispatch, nodeId, chat?.projectId],
+  );
   const locked = saving || error === "unknown";
   const update = (values: Partial<Plan>) => {
     setData((current) => ({ ...current, ...values }));
@@ -332,6 +345,7 @@ export function Editor({
                     </span>
                   ) : (
                     <SelectField
+                      virtualized
                       aria-labelledby={chatLabel}
                       placeholder={t("choose")}
                       items={choices}
