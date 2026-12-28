@@ -182,7 +182,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const busy = active(current);
   const visible = saved || turnId !== lastReply;
   const { ref, details, preview } = useTurnDetails(
-    view?.readJournal ?? dispatch,
+    view ? view.readJournal : dispatch,
     nodeId,
     id,
     visible ? turnId : undefined,

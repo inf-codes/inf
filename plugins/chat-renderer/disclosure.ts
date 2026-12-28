@@ -1,6 +1,7 @@
 import {
   type Dispatch,
   isObject,
+  type Json,
   type NetworkView,
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
@@ -12,11 +13,11 @@ import {
   useMemo,
   useState,
 } from "react";
-import { journalReader } from "./details";
+import { useJournalReader } from "./details";
 
 export interface ChatView {
   dispatch: Dispatch;
-  readJournal: Dispatch;
+  readJournal: Dispatch | undefined;
   key: string;
 }
 
@@ -26,20 +27,36 @@ export const ReplyIdentity = createContext<
   string | number | ChildStep | undefined
 >(undefined);
 
+function settingsScope(settings: Json | undefined) {
+  return isObject(settings) &&
+    typeof settings.scope === "string" &&
+    /^[a-f0-9]{64}$/.test(settings.scope)
+    ? settings.scope
+    : undefined;
+}
+
+function deviceGroup(state: NetworkView | undefined, nodeId: string) {
+  if (!state) return;
+  const owner = settingsScope(state.nodes[nodeId]?.snapshot?.plugins.settings);
+  if (owner) return owner;
+  // An older owner may lack the shared scope. Only use a peer's hint when
+  // every snapshot that publishes a scope agrees on the device group.
+  let group: string | undefined;
+  for (const node of Object.values(state.nodes)) {
+    const hint = settingsScope(node.snapshot?.plugins.settings);
+    if (!hint) continue;
+    if (group && group !== hint) return;
+    group = hint;
+  }
+  return group;
+}
+
 export function chatIdentity(
   state: NetworkView | undefined,
   nodeId: string,
   chatId: string | undefined,
 ) {
-  // The owner's settings snapshot publishes an opaque device-group scope.
-  // Older owners have only the local connection and device identity.
-  const settings = state?.nodes[nodeId]?.snapshot?.plugins.settings;
-  const group =
-    isObject(settings) &&
-    typeof settings.scope === "string" &&
-    /^[a-f0-9]{64}$/.test(settings.scope)
-      ? settings.scope
-      : undefined;
+  const group = deviceGroup(state, nodeId);
   const device = [group, state?.local, state?.phoneId];
   return {
     scope: JSON.stringify(device),
@@ -53,10 +70,11 @@ export function useChatView(
   chatId: string | undefined,
 ) {
   const { scope, key } = chatIdentity(state, nodeId, chatId);
-  return useMemo(() => {
-    const readJournal = journalReader(dispatch, scope);
-    return chatId ? { dispatch, key, readJournal } : undefined;
-  }, [dispatch, key, scope, chatId]);
+  const readJournal = useJournalReader(dispatch, scope);
+  return useMemo(
+    () => (chatId ? { dispatch, key, readJournal } : undefined),
+    [dispatch, key, readJournal, chatId],
+  );
 }
 
 // Only explicit gestures enter the cache. Neither the browser's persistent

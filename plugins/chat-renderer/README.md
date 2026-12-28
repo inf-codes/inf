@@ -22,8 +22,11 @@ Markdown previews and fenced patches use absolute UTF-16 offsets within the
 reply.
 
 The timeline, composer and subagent view share a journal reader for the
-active device group. Changing groups retires the reader, including queued
-requests and late replies, even if the bridge and local IDs are reused.
+active device group. Only committed views attach a reader. A hidden or
+interrupted render cannot retire it. Changing groups retires queued reads
+and late replies, even if the bridge and local IDs are reused. For older
+owners without a scope, use a group scope only if the peers that publish
+one agree. With no such hint the connection and device IDs are the fallback.
 
 Question widgets separately keep up to 32 unsent answers each while mounted.
 Resolving the question, changing turns or disabling the widget clears its

@@ -20,6 +20,7 @@ import {
 import { fetchDetails, parseDetails } from "../providers/details";
 import { readTurnValue } from "../providers/model";
 import { journalReader } from "./details";
+import { chatIdentity, useChatView } from "./disclosure";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { AgentPanel, TurnWidgets, useTurnAgents } from "./subagents";
@@ -120,12 +121,68 @@ function render(current: Turn | undefined, savedText?: string) {
   return html;
 }
 
+test("legacy owners use a shared group hint only when publishing peers agree", () => {
+  const node = (scope?: string) => ({
+    online: true,
+    snapshot: { revision: 1, plugins: { settings: scope ? { scope } : null } },
+  });
+  const key = (owner?: string, first?: string, second?: string) =>
+    chatIdentity(
+      {
+        local: null,
+        nodes: { mac: node(owner), one: node(first), two: node(second) },
+      },
+      "mac",
+      "chat",
+    ).key;
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  expect(key(undefined, a, a)).toBe(key(a));
+  expect(key(undefined, a, b)).toBe(key());
+  expect(key(a, b, b)).toBe(key(a));
+  expect(key(undefined, "invalid", b)).toBe(key(b));
+  expect(key(a)).not.toBe(key(b));
+});
+
+test("rendering a different group without committing it leaves the visible journal usable", async () => {
+  const dispatch = mock(async () => ({
+    provider: "codex",
+    id: "next",
+    text: "Fresh reply",
+    status: "completed",
+  }));
+  const visible = journalReader(dispatch, "visible");
+  function Background({ scope }: { scope?: string }) {
+    const state = mergeState({
+      local: null,
+      nodes: {
+        mac: {
+          online: true,
+          snapshot: {
+            revision: 1,
+            plugins: scope ? { settings: { scope } } : {},
+          },
+        },
+      },
+    });
+    useChatView({ state, dispatch }, "mac", "chat");
+    return null;
+  }
+  // Like a suspended render or a hidden Activity, server rendering never
+  // connects layout effects. The in-flight visible view keeps its reader.
+  renderToStaticMarkup(<Background scope={"b".repeat(64)} />);
+  renderToStaticMarkup(<Background />);
+  const next = await fetchDetails(visible.read, "mac", "chat", "next");
+  expect(next?.text).toBe("Fresh reply");
+  expect(dispatch).toHaveBeenCalledTimes(1);
+});
+
 test("replacing a device group retires both queued reads and late replies on the same bridge", async () => {
   const late = Promise.withResolvers<Json>();
   const dispatch = mock(() => late.promise);
   const first = journalReader(dispatch, "a");
   const pending = ["0", "1", "2", "3"].map((id) =>
-    fetchDetails(first, "mac", "chat", id),
+    fetchDetails(first.read, "mac", "chat", id),
   );
   await Promise.resolve();
   expect(dispatch).toHaveBeenCalledTimes(3);

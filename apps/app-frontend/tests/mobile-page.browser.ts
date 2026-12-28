@@ -710,7 +710,7 @@ test("manual disclosures survive the live window, history insertion and chat swi
         };
       }
       function publish() {
-        const node = (title: string, fork: boolean) => {
+        const node = (title: string, primary: boolean) => {
           const chat = {
             id: "same",
             title,
@@ -721,7 +721,7 @@ test("manual disclosures survive the live window, history insertion and chat swi
             phase < 2
               ? turn()
               : { id: "turn", provider: "codex", status: "completed" };
-          const chats = fork
+          const chats = primary
             ? [chat, { ...chat, id: "fork", title: "Fork" }]
             : [chat];
           const turns = { same: current, fork: { ...current, forkOf: "turn" } };
@@ -732,7 +732,10 @@ test("manual disclosures survive the live window, history insertion and chat swi
               plugins: {
                 chats,
                 providers: { items: [], turns },
-                settings: { scope: group.repeat(64), themes: {} },
+                // Older owners do not publish their own device-group scope.
+                settings: primary
+                  ? { scope: group.repeat(64), themes: {} }
+                  : null,
               },
             },
           };
@@ -962,6 +965,20 @@ test("manual disclosures survive the live window, history insertion and chat swi
     await agents.press("Enter");
     await group.press("Space");
     await select("Other");
+    await result.press("Space");
+    await page.evaluate(() => {
+      location.hash = "/plugins";
+    });
+    await history.waitFor({ state: "hidden" });
+    await signal("switch-group");
+    await page.evaluate(() => {
+      location.hash = "/";
+    });
+    await history.waitFor();
+    expect(await expanded(button(/Separate group result/))).toBe("false");
+    expect(await result.count()).toBe(0);
+    await signal("switch-group");
+    expect(await expanded(result)).toBe("true");
     await select("Original");
     expect(await expanded(group)).toBe("false");
     await page.setViewportSize({ width: 320, height: 680 });

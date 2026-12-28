@@ -26,17 +26,19 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
     <ChatView key={view?.key} value={view}>
       <ChatLocale locale={i18n.language}>
         {chat && selected?.subagent ? (
-          <SubagentView
-            key={JSON.stringify([
-              chat.key,
-              selected.subagent.turnId,
-              selected.subagent.id,
-            ])}
-            chat={chat}
-            child={selected.subagent}
-            state={state}
-            dispatch={view?.readJournal ?? dispatch}
-          />
+          view?.readJournal && (
+            <SubagentView
+              key={JSON.stringify([
+                chat.key,
+                selected.subagent.turnId,
+                selected.subagent.id,
+              ])}
+              chat={chat}
+              child={selected.subagent}
+              state={state}
+              dispatch={view.readJournal}
+            />
+          )
         ) : chat ? (
           <History
             key={chat.key}
