@@ -235,7 +235,10 @@ function Toolbar({ state, dispatch }: PluginContext) {
   );
 }
 
-type Target = { nodeId?: string; projectId?: string };
+type Target = {
+  nodeId?: string;
+  projects?: Record<string, string | undefined>;
+};
 
 function Editor({ state, dispatch }: PluginContext) {
   const { selected, select, destination, forget } = useChatNavigation();
@@ -256,12 +259,23 @@ function Editor({ state, dispatch }: PluginContext) {
   const target = destinations[home] ?? {};
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
   const group = groupOf(nodeId);
-  const projectId = selected ? chat?.item.projectId : target.projectId;
+  const projectId = selected ? chat?.item.projectId : target.projects?.[group];
   const setDestination = useCallback(
-    (target: Target) => {
-      setDestinations((all) => ({ ...all, [home]: target }));
+    ({ nodeId, projectId }: NonNullable<typeof destination>) => {
+      // The selected computer can change groups even if the default owner
+      // and the set of published scopes stay the same.
+      const owner = nodeId ? groupOf(nodeId) : home;
+      setDestinations((all) => {
+        const previous = all[home];
+        const projects =
+          previous?.nodeId === nodeId ? previous?.projects : undefined;
+        return {
+          ...all,
+          [home]: { nodeId, projects: { ...projects, [owner]: projectId } },
+        };
+      });
     },
-    [home],
+    [home, groupOf],
   );
   const setTarget = useCallback(
     (nodeId: string) => {

@@ -28,6 +28,7 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
   await page.addInitScript((scopedOwner) => {
     let group = "a";
     let peer = "";
+    let order = "";
     const writes: string[] = [];
     const projects = [{ id: "shared", name: "Shared project" }];
     const created: {
@@ -62,8 +63,8 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
         ],
         providers: { items: [agent], turns: {} },
       };
-      window.__infReceive?.({
-        type: "view",
+      const packet = {
+        type: "view" as const,
         view: {
           local: null,
           phoneId: "phone",
@@ -99,10 +100,17 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
             },
           },
         },
-      });
+      };
+      const { view } = packet;
+      const nodes = order
+        ? Object.fromEntries(Object.entries(view.nodes).reverse())
+        : view.nodes;
+      window.__infReceive?.({ ...packet, view: { ...view, nodes } });
     }
     window.addEventListener("change-group", (event) => {
-      [group, peer = ""] = (event as CustomEvent<string>).detail.split(":");
+      [group, peer = "", order = ""] = (
+        event as CustomEvent<string>
+      ).detail.split(":");
       publish();
     });
     window.addEventListener("created", () => {
@@ -357,6 +365,90 @@ test.each([true, false])(
           (await page.locator("body").getAttribute("data-writes")) ?? "null",
         ),
       ).toEqual(["a.mac.upload", "a.studio.send"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
+
+test.each(["create", "upload"])(
+  "a new chat follows the selected owner's group during a pending %s",
+  async (pending) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const { page, errors, composer, text, rich, change, choose } =
+        await groupFixture(browser, false);
+      const signal = (event: string) =>
+        page.evaluate((name) => window.dispatchEvent(new Event(name)), event);
+      await text.waitFor();
+      await change("a:c");
+      const computer = composer.getByRole("combobox", { name: /^Computer/ });
+      await computer.tap();
+      await page.getByRole("option", { name: "studio", exact: true }).tap();
+      const project = composer.getByRole("button", {
+        name: /^Choose a project/,
+      });
+      await project.tap();
+      await page.getByRole("menuitemradio", { name: /Shared project/ }).tap();
+      await choose("studio");
+      await text.fill("Draft for A");
+      await composer.locator("input[multiple]").setInputFiles({
+        name: "studio.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("test"),
+      });
+      await rich.waitFor();
+      const original = async () => {
+        expect(await computer.getAttribute("aria-label")).toContain("studio");
+        expect(await project.getAttribute("aria-label")).toContain(
+          "Shared project",
+        );
+        expect(await rich.innerText()).toContain("Draft for A");
+        expect(
+          await composer
+            .getByRole("button", { name: "Remove studio.txt" })
+            .count(),
+        ).toBe(1);
+      };
+
+      // A reordered snapshot is the same network. Swapping the two scopes
+      // changes the chosen owner's group without changing the legacy fallback.
+      await change("a:c:reverse");
+      await original();
+      const other = await change("c:a");
+      expect(other.text).toBe("");
+      expect(other.rendered).not.toContain("studio.txt");
+      expect(await computer.getAttribute("aria-label")).toContain("studio");
+      expect(await project.getAttribute("aria-label")).toContain("No project");
+      await text.fill("Draft for C");
+      await change("a:c");
+      await original();
+      await composer.locator('button[type="submit"]').tap();
+      await page.locator("body[data-create]").waitFor({ state: "attached" });
+      if (pending === "upload") {
+        await signal("created");
+        await signal("release");
+        await page.locator("body[data-upload]").waitFor({ state: "attached" });
+      }
+      const changed = await change("c:a");
+      expect(changed.rendered).not.toContain("studio.txt");
+      expect(changed.rendered).not.toContain("Draft for A");
+      await signal("release");
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      expect(await text.inputValue()).toBe(
+        pending === "create" ? "Draft for C" : "",
+      );
+      expect(
+        JSON.parse(
+          (await page.locator("body").getAttribute("data-writes")) ?? "null",
+        ),
+      ).toEqual(
+        pending === "create"
+          ? ["a.studio.create"]
+          : ["a.studio.create", "a.studio.upload"],
+      );
       expect(errors).toEqual([]);
     } finally {
       await browser.close();
