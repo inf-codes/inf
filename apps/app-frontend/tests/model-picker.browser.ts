@@ -40,6 +40,19 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
         efforts: ["low", "high"],
         serviceTiers: ["default", "fast"],
       };
+      const models = [
+        model,
+        ...Array.from({ length: 240 }, (_, index) => ({
+          ...model,
+          id: `test-${index}`,
+          name: `Test ${index}`,
+          default: false,
+        })),
+      ];
+      let delayRefresh = false;
+      window.addEventListener("delay-refresh", () => {
+        delayRefresh = true;
+      });
       window.ReactNativeWebView = {
         postMessage(raw) {
           const message: PageMessage = JSON.parse(raw);
@@ -54,11 +67,18 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
               view: { local: null, nodes: { mac } },
             });
           } else if (message.type === "dispatch") {
-            window.__infReceive?.({
-              type: "response",
-              id: message.id,
-              result: { Ok: message.action.action === "models" ? [model] : [] },
-            });
+            const reply = () =>
+              window.__infReceive?.({
+                type: "response",
+                id: message.id,
+                result: {
+                  Ok: message.action.action === "models" ? models : [],
+                },
+              });
+            if (message.action.action === "models" && delayRefresh) {
+              delayRefresh = false;
+              window.addEventListener("models-ready", reply, { once: true });
+            } else reply();
           }
         },
       };
@@ -110,6 +130,30 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     await check();
     await bar("right", 104, 480);
     await check();
+    const refresh = picker.getByRole("button", {
+      name: "Обновить список моделей",
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("delay-refresh")));
+    await refresh.tap();
+    expect(await refresh.isDisabled()).toBe(true);
+    expect(await picker.getByText("Example Model").isVisible()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("models-ready")));
+    await picker
+      .locator('button[title="Обновить список моделей"]:enabled')
+      .waitFor();
+    const search = picker.getByRole("searchbox");
+    const active = () =>
+      page.evaluate(() => (document.activeElement as HTMLElement)?.title);
+    await search.press("ArrowDown");
+    expect(await active()).toBe("Example Model");
+    await page.keyboard.press("End");
+    expect(await active()).toBe("Test 239");
+    await page.keyboard.press("ArrowDown");
+    expect(await active()).toBe("Example Model");
+    await page.keyboard.press("ArrowUp");
+    expect(await active()).toBe("Test 239");
+    await page.keyboard.press("Home");
+    expect(await active()).toBe("Example Model");
     await picker.getByText("Example Model").tap();
     await picker.waitFor({ state: "hidden" });
     expect(await button.getAttribute("aria-label")).toContain("Example Model");
@@ -130,6 +174,24 @@ test("the model picker stays in the chat when the vertical bar moves", async () 
     expect(await sheet.evaluate((el) => el.getBoundingClientRect().width)).toBe(
       480,
     );
+    const filter = sheet.getByRole("searchbox");
+    await filter.fill("codex 238");
+    await filter.press("Home");
+    expect(await filter.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await filter.evaluate((el) =>
+      (el as HTMLInputElement).setSelectionRange(3, 3),
+    );
+    await filter.press("ArrowLeft");
+    expect(
+      await filter.evaluate((el) => (el as HTMLInputElement).selectionStart),
+    ).toBe(2);
+    await filter.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    expect(await sheet.isVisible()).toBe(true);
+    await filter.press("Enter");
+    await sheet.waitFor({ state: "hidden" });
+    expect(await button.getAttribute("aria-label")).toContain("Test 238");
   } finally {
     await browser.close();
   }

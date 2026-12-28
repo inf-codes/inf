@@ -27,7 +27,7 @@ import {
   RotateCcw,
   Search,
 } from "lucide-react";
-import { type KeyboardEvent, type Ref, useRef, useState } from "react";
+import { type KeyboardEvent, type Ref, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { useCatalog } from "./model-catalog";
 import { modelNamespace } from "./model-i18n";
@@ -56,7 +56,7 @@ export function Picker({
 }: Props) {
   const { t } = useTranslation(modelNamespace);
   const computer = useComputers();
-  const agents = providers.filter(ready);
+  const agents = useMemo(() => providers.filter(ready), [providers]);
   const [browsing, browse] = useState(fixed ?? choice?.provider);
   const agent =
     agents.find((item) => item.id === browsing) ??
@@ -65,7 +65,10 @@ export function Picker({
   const [pending, setPending] = useState<Choice>();
   const list = useRef<HTMLDivElement>(null);
   const searching = !!query.trim();
-  const shown = searching && !fixed ? agents : agent ? [agent] : [];
+  const shown = useMemo(
+    () => (searching && !fixed ? agents : agent ? [agent] : []),
+    [searching, fixed, agents, agent],
+  );
   const { entries, loading, refresh } = useCatalog(
     nodeId,
     load,
@@ -87,14 +90,20 @@ export function Picker({
   const missing = !!previous?.model && !!models && !selected;
   const checkedChoice = fixed ? (pending ?? choice) : choice;
   const draft = agent && modelChoice(agent, selected, previous, fallback);
-  const groups = shown.map((provider) => {
-    const result = entries?.get(provider.id);
-    return {
-      provider,
-      error: result?.error,
-      items: result?.models ? searchModels(result.models, query, provider) : [],
-    };
-  });
+  const groups = useMemo(
+    () =>
+      shown.map((provider) => {
+        const result = entries?.get(provider.id);
+        return {
+          provider,
+          error: result?.error,
+          items: result?.models
+            ? searchModels(result.models, query, provider)
+            : [],
+        };
+      }),
+    [shown, entries, query],
+  );
 
   function select(provider: AgentInfo, model?: Model) {
     const saved = provider.id === agent?.id ? previous : choice;
@@ -125,13 +134,21 @@ export function Picker({
     )
       return;
     const searchingInput = event.target instanceof HTMLInputElement;
+    const accept = searchingInput && searching && event.key === "Enter";
+    if (
+      !accept &&
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      (searchingInput || (event.key !== "Home" && event.key !== "End"))
+    )
+      return;
     const rows = Array.from(
       list.current?.querySelectorAll<HTMLButtonElement>(
         "[data-menu-option]:not(:disabled)",
       ) ?? [],
     );
     if (!rows.length) return;
-    if (searchingInput && searching && event.key === "Enter") {
+    if (accept) {
       event.preventDefault();
       rows[0].click();
       return;
@@ -144,12 +161,9 @@ export function Picker({
           ? position < 1
             ? rows.length - 1
             : position - 1
-          : !searchingInput && event.key === "Home"
+          : event.key === "Home"
             ? 0
-            : !searchingInput && event.key === "End"
-              ? rows.length - 1
-              : undefined;
-    if (next === undefined) return;
+            : rows.length - 1;
     event.preventDefault();
     rows[next % rows.length].focus({ preventScroll: true });
     rows[next % rows.length].scrollIntoView({ block: "nearest" });

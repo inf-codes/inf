@@ -349,6 +349,12 @@ test("model search matches display name and ID, filters flags and unsupported ch
   expect(list[0].efforts).toEqual(["low"]);
   expect(list[0].serviceTiers).toEqual(["fast"]);
   expect(searchModels(list, "  2 example  ")).toEqual([list[0]]);
+  const provider = plugin.chat.agents(fixture(), "mac")[0];
+  expect(searchModels(list, "   ")).toBe(list);
+  expect(searchModels(list, provider.name.toUpperCase(), provider)).toBe(list);
+  expect(searchModels(list, `${provider.id} example 2`, provider)).toEqual([
+    list[0],
+  ]);
   expect(searchModels(list, "nope")).toEqual([]);
   expect(() => readModels({})).toThrow();
 });
