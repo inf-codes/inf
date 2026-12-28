@@ -139,6 +139,20 @@ pub(super) fn delete_chat(tx: &rusqlite::Transaction<'_>, chat: &str) -> Result<
 }
 
 fn purge(db: &Connection, chat: &str) -> rusqlite::Result<()> {
+    // A user removing a participant revokes every outstanding wakeup in
+    // that chain. Keep spent IDs and counts, never a hidden transcript.
+    if db.table_exists(None, "inf_control_mail")? {
+        db.execute(
+            "INSERT OR IGNORE INTO inf_control_stopped(root)
+             SELECT root FROM inf_control_mail WHERE source=?1 OR destination=?1",
+            [chat],
+        )?;
+        db.execute(
+            "UPDATE inf_control_mail SET data='{}', status='removed'
+             WHERE source=?1 OR destination=?1",
+            [chat],
+        )?;
+    }
     // Older turns retain their IDs in a branch. Their bytes belong to every
     // transcript with the original prompt, including surviving descendants.
     db.execute(
@@ -338,6 +352,9 @@ pub(super) fn begin(
             if let Some(ticket) = &request.automation {
                 ticket.bind(tx, host, &turn.id)?;
             }
+            if let Some(ticket) = &request.control {
+                ticket.bind(tx, host, &turn.id)?;
+            }
             tx.execute(
                 "INSERT INTO provider_turns(request_id,turn_id,chat_id,provider,prompt_id,state,active)
                  VALUES (?1,?2,?3,?4,?5,?6,1)",
@@ -375,6 +392,12 @@ pub(super) fn finish(
     let state = serde_json::to_string(turn).map_err(|_| ActionError::Failed)?;
     let history = serde_json::to_string(&turn.history).map_err(|_| ActionError::Failed)?;
     let settle = |db: &Connection| {
+        if turn.delegated {
+            db.execute(
+                "UPDATE inf_control_mail SET status=?2 WHERE turn_id=?1 AND status='admitted'",
+                params![turn.id, json!(turn.status).as_str()],
+            )?;
+        }
         let n = db.execute(
             "UPDATE provider_turns SET state=?2,history=?3,active=0 WHERE turn_id=?1 AND active=1",
             params![turn.id, state, history],
@@ -385,6 +408,7 @@ pub(super) fn finish(
         Ok(())
     };
     if (answer.trim().is_empty()
+        && !turn.control.as_ref().is_some_and(|offer| offer.has_card())
         && (!turn.history.has_image() || turn.error.as_deref() == Some("storage_failed")))
         || matches!(turn.status, TurnStatus::Interrupted)
     {
@@ -398,7 +422,14 @@ pub(super) fn finish(
         chat,
         answer,
         Author::Assistant(&turn.id),
-        |tx, _| settle(tx).map_err(|_| ActionError::Failed),
+        |tx, id| {
+            if turn.status == TurnStatus::Completed
+                && let Some(offer) = &turn.control
+            {
+                offer.save(tx, host, id)?;
+            }
+            settle(tx).map_err(|_| ActionError::Failed)
+        },
     )?;
     Ok(())
 }

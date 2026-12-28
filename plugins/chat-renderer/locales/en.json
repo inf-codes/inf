@@ -3,6 +3,8 @@
   "messages": "Messages",
   "user": "You",
   "assistant": "Assistant",
+  "agentMessage": "Agent from {{title}}",
+  "taskId": "Task {{id}}",
   "earlier": "Show earlier messages",
   "loadGap": "Load more ({{count}} remaining)",
   "loading": "Loading…",

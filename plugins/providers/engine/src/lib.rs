@@ -89,7 +89,7 @@ pub struct Turn {
     pub context: Option<AgentContext>,
     /// Trusted guidance that must reflect the current turn even when Codex
     /// resumes an older session with its original instructions and tools.
-    pub turn_instructions: Option<&'static str>,
+    pub turn_instructions: Option<String>,
     pub permission_mode: Option<PermissionMode>,
     pub prompt_mode: Option<String>,
     pub session_options: Option<Value>,
@@ -105,6 +105,22 @@ pub struct AgentContext {
     pub turn_id: String,
     pub node: String,
     pub(crate) rpc_file: Option<std::path::PathBuf>,
+    pub(crate) cli: bool,
+}
+
+impl AgentContext {
+    /// An agent-to-agent message carries host instructions, without any of
+    /// the interactive caller's CLI bindings or filesystem grants.
+    pub fn delegated(node: &str, turn_id: &str, instructions: String) -> Self {
+        Self {
+            instructions,
+            thread_storage: None,
+            turn_id: turn_id.into(),
+            node: node.into(),
+            rpc_file: None,
+            cli: false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -154,6 +170,8 @@ pub enum Event {
         input: u64,
         output: u64,
     },
+    /// Display partial text without interpreting it as a final-answer command.
+    IncompleteOutput,
     Done,
     Cancelled,
     Failed {

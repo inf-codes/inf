@@ -95,6 +95,7 @@ const tools = new Set([
   "computer-use",
   "concurrency-limit",
   "devices",
+  "inf-control",
   "inline-vis",
   "latex",
   "memory",
@@ -105,6 +106,7 @@ const tools = new Set([
   "storage",
   "terminal",
   "voice",
+  "worktrees",
 ]);
 
 export function sections(results: Result[]) {

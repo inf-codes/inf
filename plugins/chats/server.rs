@@ -29,21 +29,34 @@ pub(crate) fn prompt_fits(text: &str, from_question: bool) -> bool {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Agent {
+    pub provider: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Chat {
-    id: String,
-    title: String,
+pub(crate) struct Chat {
+    pub id: String,
+    pub title: String,
     // Saving even an unchanged title is an explicit user choice.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     manually_named: bool,
-    updated_at: i64,
+    pub updated_at: i64,
     #[serde(default)]
-    message_count: i64,
+    pub message_count: i64,
     #[serde(default)]
-    archived: bool,
+    pub archived: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    project_id: Option<String>,
+    pub project_id: Option<String>,
+    // An empty chat has no provider journal yet. This initial selection
+    // contains no grant and yields to the first real provider turn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_agent: Option<Agent>,
 }
 
 #[derive(Serialize)]
@@ -55,8 +68,21 @@ struct Message {
     role: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     turn_id: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    has_control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<attachments::Metadata>,
+}
+
+// Never expose a proposal, a proof or provider metadata in chat history.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Origin {
+    task_id: String,
+    sender_id: String,
+    title: String,
 }
 
 pub(crate) enum Author<'a> {
@@ -83,6 +109,13 @@ struct Create {
 struct Archive {
     id: String,
     archived: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pin {
+    id: String,
+    pinned: bool,
 }
 
 #[derive(Deserialize)]
@@ -114,7 +147,7 @@ fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)
 }
 
-fn title(raw: &str) -> Result<String, ActionError> {
+pub(crate) fn title(raw: &str) -> Result<String, ActionError> {
     let title = raw.trim();
     if title.is_empty() || title.chars().count() > 240 {
         return Err(ActionError::InvalidPayload);
@@ -175,16 +208,93 @@ pub(crate) fn uses_project(db: &Connection, id: &str) -> Result<bool, ActionErro
     .map_err(|_| ActionError::Failed)
 }
 
-fn archive(store: &Store, host: &Host, input: Archive) -> Outcome {
+pub(crate) fn new_chat(
+    raw_title: &str,
+    project_id: Option<String>,
+    initial_agent: Option<Agent>,
+) -> Result<Chat, ActionError> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
+    Ok(Chat {
+        id: hex::encode(bytes),
+        title: title(raw_title)?,
+        manually_named: initial_agent.is_some(),
+        updated_at: timestamp()?,
+        message_count: 0,
+        archived: false,
+        pinned: false,
+        project_id,
+        initial_agent,
+    })
+}
+
+pub(crate) fn named_chat(title: &str, project: Option<String>) -> Result<Chat, ActionError> {
+    let mut chat = new_chat(title, project, None)?;
+    chat.manually_named = true;
+    Ok(chat)
+}
+
+// Trusted callers can bind a receipt to the same commit as the header.
+// The ordinary create and edit handlers never accept a guard from the wire.
+pub(crate) fn create(
+    store: &Store,
+    host: &Host,
+    mut chat: Chat,
+    guard: impl FnOnce(&Transaction<'_>) -> Result<(), ActionError>,
+) -> Outcome {
+    if let Some(id) = chat.project_id.as_deref() {
+        crate::projects::resolve(store, id)?;
+    }
+    store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+        if chats.iter().any(|row| row.id == chat.id) {
+            return Err(ActionError::Busy);
+        }
+        if let Some(id) = chat.project_id.as_deref() {
+            crate::projects::require_listed(tx, id)?;
+        }
+        guard(tx)?;
+        chat.updated_at = timestamp()?;
+        chats.insert(0, chat);
+        Ok(json!(chats[0]))
+    })
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Edit {
+    Rename(String),
+    Archive(bool),
+    Pin(bool),
+}
+
+pub(crate) fn edit(
+    store: &Store,
+    host: &Host,
+    id: &str,
+    edit: Edit,
+    guard: impl FnOnce(&Transaction<'_>, &Chat) -> Result<(), ActionError>,
+) -> Outcome {
     store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
         let chat = chats
             .iter_mut()
-            .find(|chat| chat.id == input.id)
+            .find(|row| row.id == id)
             .ok_or(ActionError::Unavailable)?;
-        if crate::providers::busy(tx, &input.id)? {
-            return Err(ActionError::Busy);
+        guard(tx, chat)?;
+        match edit {
+            Edit::Rename(name) => {
+                let chat = touch(chats, id)?;
+                chat.title = title(&name)?;
+                chat.manually_named = true;
+                return Ok(json!(chat));
+            }
+            Edit::Archive(archived) => {
+                if crate::providers::busy(tx, id)? {
+                    return Err(ActionError::Busy);
+                }
+                chat.archived = archived;
+            }
+            Edit::Pin(pinned) => chat.pinned = pinned,
         }
-        chat.archived = input.archived;
         Ok(json!(chat))
     })
 }
@@ -252,7 +362,9 @@ pub(crate) fn fork(
             updated_at: timestamp()?,
             message_count: parent.message_count,
             archived: false,
+            pinned: false,
             project_id: parent.project_id.clone(),
+            initial_agent: None,
         };
         tx.execute(
             "INSERT INTO chat_messages(chat_id,id,text,created_at,role,turn_id)
@@ -363,7 +475,9 @@ pub(crate) fn append(
                 updated_at: timestamp()?,
                 message_count: 0,
                 archived: false,
+                pinned: false,
                 project_id: ticket.project.clone(),
+                initial_agent: None,
             });
         }
         let chat = touch(chats, id)?;
@@ -379,6 +493,9 @@ pub(crate) fn append(
         if chat.archived {
             return Err(ActionError::Forbidden);
         }
+        if role == "user" && turn_id.is_some() {
+            chat.initial_agent = None;
+        }
         chat.message_count = chat
             .message_count
             .checked_add(1)
@@ -389,6 +506,8 @@ pub(crate) fn append(
             created_at: chat.updated_at,
             role: role.to_owned(),
             turn_id,
+            has_control: false,
+            origin: None,
             attachments: Vec::new(),
         };
         tx.execute(
@@ -432,7 +551,10 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
     let (mut messages, has_more) = store
         .with_connection(|db| {
             let mut query = db.prepare(
-                "SELECT id, text, created_at, role, turn_id FROM chat_messages
+                "SELECT id, text, created_at, role, turn_id,
+                        role='assistant' AND inf_control IS NOT NULL,
+                        CASE WHEN role='user' THEN inf_control END
+                 FROM chat_messages
                  WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3",
             )?;
             let rows = query.query_map(params![page.id, before, limit as i64 + 1], |row| {
@@ -449,6 +571,10 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
                     created_at: row.get(2)?,
                     role,
                     turn_id: row.get(4)?,
+                    has_control: row.get(5)?,
+                    origin: row
+                        .get::<_, Option<String>>(6)?
+                        .and_then(|raw| serde_json::from_str(&raw).ok()),
                     attachments,
                 })
             })?;
@@ -486,6 +612,7 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
                 created_at INTEGER NOT NULL,
                 role TEXT NOT NULL DEFAULT 'user',
                 turn_id TEXT,
+                inf_control TEXT,
                 PRIMARY KEY (chat_id, id)
              ) WITHOUT ROWID;",
         )?;
@@ -496,6 +623,9 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
         }
         if !db.column_exists(None, "chat_messages", "turn_id")? {
             db.execute_batch("ALTER TABLE chat_messages ADD COLUMN turn_id TEXT")?;
+        }
+        if !db.column_exists(None, "chat_messages", "inf_control")? {
+            db.execute_batch("ALTER TABLE chat_messages ADD COLUMN inf_control TEXT")?;
         }
         db.execute_batch(
             "CREATE INDEX IF NOT EXISTS chats_by_turn ON chat_messages(turn_id,id,chat_id)
@@ -521,44 +651,46 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
     let create_store = store.clone();
     host.register("chats", "create", move |host, payload| {
         let input: Create = parse(payload)?;
-        let title = title(&input.title)?;
-        if let Some(id) = input.project_id.as_deref() {
-            crate::projects::resolve(&create_store, id)?;
-        }
-        let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
-        create_store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
-            if let Some(id) = input.project_id.as_deref() {
-                crate::projects::require_listed(tx, id)?;
-            }
-            let chat = Chat {
-                id: hex::encode(bytes),
-                title,
-                manually_named: false,
-                updated_at: timestamp()?,
-                message_count: 0,
-                archived: false,
-                project_id: input.project_id,
-            };
-            chats.insert(0, chat);
-            Ok(json!(chats[0]))
-        })
+        let chat = new_chat(&input.title, input.project_id, None)?;
+        create(&create_store, host, chat, |_| Ok(()))
     })?;
 
     let archive_store = store.clone();
     host.register("chats", "archive", move |host, payload| {
-        archive(&archive_store, host, parse(payload)?)
+        let input: Archive = parse(payload)?;
+        edit(
+            &archive_store,
+            host,
+            &input.id,
+            Edit::Archive(input.archived),
+            |_, _| Ok(()),
+        )
+    })?;
+    let pin_store = store.clone();
+    host.register("chats", "pin", move |host, payload| {
+        if !payload.is_object() {
+            return Err(ActionError::InvalidPayload);
+        }
+        let input: Pin = parse(payload)?;
+        edit(
+            &pin_store,
+            host,
+            &input.id,
+            Edit::Pin(input.pinned),
+            |_, _| Ok(()),
+        )?;
+        Ok(json!({"id":input.id,"pinned":input.pinned}))
     })?;
     let rename_store = store.clone();
     host.register("chats", "rename", move |host, payload| {
         let input: Rename = parse(payload)?;
-        let title = title(&input.title)?;
-        rename_store.update(host, "chats", |chats: &mut Vec<Chat>| {
-            let chat = touch(chats, &input.id)?;
-            chat.title = title;
-            chat.manually_named = true;
-            Ok(json!(chat))
-        })
+        edit(
+            &rename_store,
+            host,
+            &input.id,
+            Edit::Rename(input.title),
+            |_, _| Ok(()),
+        )
     })?;
 
     let send_store = store.clone();
@@ -580,6 +712,66 @@ mod tests {
         let mut host = Host::default();
         install(&mut host, store.clone()).unwrap();
         host
+    }
+
+    #[test]
+    fn named_empty_chats_keep_their_choice_and_rollback_stale_guards() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = setup(&store);
+        let agent = Agent {
+            provider: "local".into(),
+            model: Some("example".into()),
+        };
+        let chat = new_chat("  Notes  ", None, Some(agent.clone())).unwrap();
+        let id = chat.id.clone();
+        assert_eq!(
+            create(&store, &host, chat.clone(), |_| Err(ActionError::Forbidden)),
+            Err(ActionError::Forbidden)
+        );
+        assert_eq!(host.snapshot().plugins["chats"], json!([]));
+        create(&store, &host, chat, |_| Ok(())).unwrap();
+        let host = setup(&store);
+        let row = &host.snapshot().plugins["chats"][0];
+        assert_eq!(row["title"], "Notes");
+        assert_eq!(row["manuallyNamed"], true);
+        assert_eq!(row["initialAgent"], json!(agent));
+        assert_eq!(
+            edit(&store, &host, &id, Edit::Pin(true), |_, _| Err(
+                ActionError::Busy
+            )),
+            Err(ActionError::Busy)
+        );
+        assert_eq!(setup(&store).snapshot().plugins["chats"][0], *row);
+        append(
+            &store,
+            &host,
+            &id,
+            "First".into(),
+            Author::Prompt {
+                turn: "chosen",
+                automation: None,
+                attachments: &[],
+                retry_of: None,
+                from_question: false,
+            },
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        assert!(
+            host.snapshot().plugins["chats"][0]
+                .get("initialAgent")
+                .is_none()
+        );
+        for field in ["initialAgent", "hasControl", "manuallyNamed"] {
+            assert_eq!(
+                host.dispatch(Action {
+                    plugin: "chats".into(),
+                    action: "create".into(),
+                    payload: json!({"title":"Other", (field):true}),
+                }),
+                Err(ActionError::InvalidPayload)
+            );
+        }
     }
 
     #[test]

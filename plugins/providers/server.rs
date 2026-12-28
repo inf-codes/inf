@@ -16,6 +16,8 @@ mod environment;
 mod history;
 #[path = "images.rs"]
 mod images;
+#[path = "../inf-control/server.rs"]
+mod inf_control;
 #[path = "interactions.rs"]
 mod interactions;
 #[path = "journal.rs"]
@@ -95,6 +97,8 @@ struct Request {
     from_question: bool,
     #[serde(skip)]
     automation: Option<crate::automations::Ticket>,
+    #[serde(skip)]
+    control: Option<inf_control::Ticket>,
 }
 
 #[derive(Deserialize)]
@@ -156,6 +160,10 @@ struct Turn {
     automated: bool,
     #[serde(skip)]
     offer: crate::automations::agent::Offer,
+    #[serde(skip)]
+    control: Option<Box<inf_control::Offer>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    delegated: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     automation_proposal: Option<(u64, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -233,6 +241,7 @@ impl Request {
             || !chats::prompt_fits(&self.text, self.from_question)
             || !valid(&self.request_id, 128)
             || self.request_id.starts_with("automation:") != self.automation.is_some()
+            || self.request_id.starts_with("inf-control:") != self.control.is_some()
             || !valid(&self.id, 128)
             || !valid(&self.provider, 64)
             || self.model.as_ref().is_some_and(|s| !valid(s, 256))
@@ -253,6 +262,8 @@ impl Request {
             id: random_id()?,
             automated: self.automation.is_some(),
             offer: Default::default(),
+            control: None,
+            delegated: self.control.is_some(),
             automation_proposal: None,
             skills: self.skills.clone(),
             provider: self.provider.clone(),
@@ -644,7 +655,11 @@ impl Runtime {
             .and_then(|previous| previous.last_run_provider.clone());
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
-        let title = state.plan_title(host, &request, &turn.id);
+        let title = request
+            .control
+            .is_none()
+            .then(|| state.plan_title(host, &request, &turn.id))
+            .flatten();
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
         let chat = request.id.clone();
         state.turns.insert(chat.clone(), turn);
@@ -676,7 +691,7 @@ impl Runtime {
             session_id,
             title,
         } = job;
-        let chat = request.id;
+        let chat = request.id.clone();
         if state.publish(host).is_err() {
             self.finish(
                 state,
@@ -702,8 +717,27 @@ impl Runtime {
             );
             return;
         }
+        if let Some(ticket) = &request.control
+            && (!ticket.authorized(&self.store, host, &state.turns[&chat].id)
+                || ticket.check_checkout(host).is_err())
+        {
+            self.finish(
+                state,
+                host,
+                &chat,
+                TurnStatus::Cancelled,
+                None,
+                String::new(),
+            );
+            return;
+        }
         let automated = request.automation.is_some();
-        let offer = (!automated)
+        let interactive = !automated && request.control.is_none();
+        let control =
+            inf_control::Offer::start(&self.store, host, &request, &state.turns[&chat].id);
+        let guidance = control.as_ref().map(|offer| offer.instructions());
+        state.turns.get_mut(&chat).expect("live turn").control = control;
+        let offer = interactive
             .then(|| {
                 state
                     .turns
@@ -713,16 +747,20 @@ impl Runtime {
                     .instructions(host, &request.text)
             })
             .flatten();
-        let themes = (!automated)
+        let themes = interactive
             .then(|| crate::settings::agent::instructions(host))
             .flatten();
         let mut dynamic_tools = state
             .available(&request.provider)
             .map(|provider| {
-                if automated {
-                    return Vec::new();
+                let mut tools = Vec::new();
+                if guidance.is_some() && (provider.kind == Kind::Codex || provider.bridge) {
+                    tools.push(inf_control::definition());
                 }
-                let mut tools = ask_user_question::tools(host, provider.kind);
+                if !interactive {
+                    return tools;
+                }
+                tools.extend(ask_user_question::tools(host, provider.kind));
                 tools.extend(self.computer_use.bind(
                     host,
                     &chat,
@@ -739,20 +777,29 @@ impl Runtime {
                 tools
             })
             .unwrap_or_default();
-        let secrets = (!automated)
+        let secrets = interactive
             .then(|| crate::secrets::agent::instructions(host))
             .flatten();
         if secrets.is_some() {
             dynamic_tools.push(crate::secrets::agent::definition());
         }
-        let memory = crate::memory::instructions(host, &self.store, project.as_deref());
-        let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
+        let memory = request
+            .control
+            .is_none()
+            .then(|| crate::memory::instructions(host, &self.store, project.as_deref()))
+            .flatten();
+        let (previews, thread_storage) = if request.control.is_none() {
+            crate::inline_vis::instructions(host, &self.store, &chat)
+        } else {
+            (None, None)
+        };
         let scheduled = "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.";
         let unavailable = "Scheduling is disabled in this chat. Ignore earlier scheduling instructions and tools. Do not schedule work, offer a card or use an external scheduler.";
         let instructions = secrets
             .into_iter()
             .chain(themes)
             .chain(offer.map(str::to_owned))
+            .chain(guidance.clone())
             .chain(automated.then(|| scheduled.to_owned()))
             .chain(previews)
             .chain(memory)
@@ -764,24 +811,36 @@ impl Runtime {
                 let view = host.subscribe();
                 let snapshot = view.borrow();
                 let node = snapshot.plugins.get("node")?["id"].as_str()?;
+                if request.control.is_some() {
+                    return Some(inf_codes_providers::AgentContext::delegated(
+                        node,
+                        &state.turns[&chat].id,
+                        instructions,
+                    ));
+                }
                 let mut context = engine.agent_context(node, &state.turns[&chat].id, instructions);
                 context.thread_storage = thread_storage;
                 Some(context)
             });
+        let turn_instructions = if session_id.is_some() {
+            let scheduling = if automated {
+                scheduled
+            } else {
+                offer.unwrap_or(unavailable)
+            };
+            Some(match guidance {
+                Some(text) => format!("{scheduling}\n\n{text}"),
+                None => scheduling.to_owned(),
+            })
+        } else if !automated && offer.is_none() {
+            Some(unavailable.to_owned())
+        } else {
+            None
+        };
         let run = engine.start(inf_codes_providers::Turn {
             dynamic_tools,
-            turn_instructions: if session_id.is_some() {
-                Some(if automated {
-                    scheduled
-                } else {
-                    offer.unwrap_or(unavailable)
-                })
-            } else if !automated && offer.is_none() {
-                Some(unavailable)
-            } else {
-                None
-            },
-            require_completion: automated,
+            turn_instructions,
+            require_completion: automated || request.control.is_some(),
             provider: request.provider,
             context,
             prompt: request.text,
@@ -929,6 +988,7 @@ pub(crate) fn install(
     runtime.register_environment(host)?;
     runtime.register_titles(host)?;
     runtime.register_actions(host)?;
+    runtime.register_inf_control(host)?;
     runtime.register_user_questions(host)?;
     runtime.register_composer_predictions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {

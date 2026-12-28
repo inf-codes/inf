@@ -34,6 +34,7 @@
     "chats.renderer": "Chat history",
     "chat-renderer.timeline": "Current agent response",
     "chat-renderer.response": "Saved agent response",
+    "chat-renderer.control": "Verified Inf actions from a saved response",
     "title.plugins": "Plugin catalog header",
     "page.plugins": "Plugin catalog content",
     "title.settings": "Settings header",

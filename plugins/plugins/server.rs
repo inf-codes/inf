@@ -121,6 +121,8 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "push-notifications" => method == "send",
             "ask-user-question"
             | "automations"
+            | "inf-control"
+            | "worktrees"
             | "chat-title-generation"
             | "composer-predictions" => false,
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),
@@ -238,6 +240,11 @@ pub struct Plugins {
 }
 
 impl Plugins {
+    #[cfg(all(test, unix))]
+    pub(crate) fn storage_lease(&self) -> std::sync::Weak<Store> {
+        Arc::downgrade(&self.store)
+    }
+
     pub fn new(store: Arc<Store>, writer: &str) -> Self {
         Self {
             store,

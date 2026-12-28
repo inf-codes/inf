@@ -6,7 +6,7 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 
-export type Project = { id: string; name: string };
+export type Project = { id: string; name: string; worktreeOf?: string };
 
 export function readProject(value: Json): Project | undefined {
   if (
@@ -17,7 +17,13 @@ export function readProject(value: Json): Project | undefined {
     !value.name.trim()
   )
     return;
-  return { id: value.id, name: value.name };
+  return {
+    id: value.id,
+    name: value.name,
+    ...(typeof value.worktreeOf === "string" && value.worktreeOf
+      ? { worktreeOf: value.worktreeOf }
+      : {}),
+  };
 }
 
 export function projects(context: PluginContext) {
@@ -29,7 +35,7 @@ export function projects(context: PluginContext) {
 }
 
 // Paths stay in the open picker or settings page on this device.
-// Only the name and ID belong in the public snapshot.
+// The public snapshot contains names and local project IDs only.
 export interface ProjectFolder extends Project {
   path: string;
 }

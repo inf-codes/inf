@@ -481,6 +481,7 @@ function Editor({ state, dispatch }: PluginContext) {
       id: selected?.id,
       online,
       projectId,
+      initialAgent: chat?.item.initialAgent,
       onProject: editable
         ? (id) => setDestination({ nodeId, projectId: id })
         : undefined,
@@ -495,6 +496,7 @@ function Editor({ state, dispatch }: PluginContext) {
       selected?.id,
       online,
       projectId,
+      chat?.item.initialAgent,
       editable,
       readOnly,
       insert,

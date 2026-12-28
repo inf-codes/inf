@@ -115,6 +115,7 @@ impl Client {
         // parent app's tokens, pairing configuration or arbitrary overrides.
         if let Some(turn) = turn
             && let Some(context) = &turn.context
+            && context.cli
             && let Some(chat) = &turn.thread_id
         {
             cmd.env(

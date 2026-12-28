@@ -48,6 +48,60 @@
       }
     },
     {
+      "id": "inf-control",
+      "source": "builtin:inf-control",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.widgets",
+      "methods": ["review", "confirm", "decline", "inbox", "stop", "configure"],
+      "calls": [
+        "chats.list",
+        "chats.create",
+        "chats.rename",
+        "chats.pin",
+        "chats.archive",
+        "providers.models",
+        "providers.send",
+        "worktrees.list",
+        "worktrees.preview"
+      ],
+      "title": "Управление Inf",
+      "description": "Попросите агента найти, создать или переименовать чат. Поручайте задачи другим агентам и получайте ответы. Каждое сообщение между чатами запускает модель и может стоить денег.",
+      "category": "Чаты",
+      "tags": ["чаты", "задачи", "агенты", "оркестратор", "worktree"],
+      "locales": {
+        "en": {
+          "title": "Inf Control",
+          "description": "Ask your agent to find, create or rename a chat. Delegate tasks to other agents and get replies. Each message between chats runs a model and may cost money.",
+          "category": "Chats",
+          "tags": ["chats", "tasks", "agents", "orchestrator", "worktree"]
+        }
+      }
+    },
+    {
+      "id": "worktrees",
+      "source": "builtin:worktrees",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-composer.project",
+      "methods": ["status", "list", "preview", "confirm", "result"],
+      "calls": ["projects.list", "projects.create", "chats.create"],
+      "title": "Рабочие копии Git",
+      "description": "Выберите рабочую копию Git или создайте новую ветку для отдельного чата. В списке чатов видны текущая ветка и папка.",
+      "category": "Чаты",
+      "tags": ["Git", "worktree", "ветки", "папки", "проекты"],
+      "locales": {
+        "en": {
+          "title": "Worktrees",
+          "description": "Choose a Git worktree or create a branch for a separate chat. See the current branch and folder in the chat list.",
+          "category": "Chats",
+          "tags": ["Git", "worktree", "branches", "folders", "projects"]
+        }
+      }
+    },
+    {
       "id": "automations",
       "source": "builtin:automations",
       "version": "1.0.0",
@@ -579,7 +633,13 @@
       "required": false,
       "slot": "primarySidebar",
       "methods": [],
-      "calls": ["chats.list", "chats.archive", "chats.delete"],
+      "calls": [
+        "chats.list",
+        "chats.pin",
+        "chats.archive",
+        "chats.delete",
+        "worktrees.status"
+      ],
       "title": "Боковая панель чатов",
       "description": "Чаты со всех машин, фильтры по устройству и проекту, поиск, архив и удаление.",
       "category": "Общение",
@@ -659,6 +719,7 @@
         "upload",
         "attachment",
         "send",
+        "pin",
         "archive",
         "delete"
       ],

@@ -103,6 +103,15 @@ impl Client {
         let call = text(params, "callId").unwrap_or_default();
         if !active
             || !params["namespace"].is_null()
+            || (name == "inf_control"
+                && [
+                    "parentRef",
+                    "parentThreadId",
+                    "parentToolUseId",
+                    "parent_tool_use_id",
+                ]
+                .iter()
+                .any(|field| !params[field].is_null()))
             || self.listing
             || !(request.is_i64()
                 || request.is_u64()

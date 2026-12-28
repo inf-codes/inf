@@ -245,6 +245,7 @@ impl Runtime {
                 attachments: vec![],
                 skills: vec![],
                 automation: None,
+                control: None,
                 permission_mode: None,
                 retry_of: None,
             };

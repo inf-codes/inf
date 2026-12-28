@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import {
+  isObject,
   type Plugin,
   type PluginContext,
   PluginSlot,
@@ -12,6 +13,7 @@ import {
   ChevronDown,
   Folder,
   MessagesSquare,
+  Pin,
   Trash2,
   WifiOff,
 } from "@inf.codes/ui/components/icons";
@@ -54,6 +56,7 @@ import {
   useChatNavigation,
   type Navigation as WorkbenchNavigation,
 } from "../workbench/context";
+import { Branches, useBranch } from "../worktrees/badges";
 import { ChatActions } from "./actions";
 import { confirmation, useDeleteConfirmation } from "./confirmation";
 import {
@@ -76,11 +79,24 @@ type Navigation = Pick<
   turnFor?: (row: ChatRow) => Turn | undefined;
   agents?: ReadonlyMap<string, ReadonlyMap<string, AgentInfo>>;
   unread?: ReadonlySet<string>;
+  pinOwners?: ReadonlySet<string>;
 };
 
 type GroupNavigation = Navigation & { agentFolds: Map<string, string> };
 
 const AgentIcon = createContext<ReactNode>(undefined);
+type ProjectCaption = { name: string; source?: string };
+
+function supportsPin(node: PluginContext["state"]["nodes"][string]) {
+  const catalog = node.snapshot?.plugins.plugins;
+  const entry = isObject(catalog) ? catalog.chats : null;
+  const manifest = isObject(entry) ? entry.manifest : null;
+  return (
+    isObject(manifest) &&
+    Array.isArray(manifest.methods) &&
+    manifest.methods.includes("pin")
+  );
+}
 
 function LastAgent({ label }: { label: string }) {
   const icon = useContext(AgentIcon);
@@ -104,7 +120,8 @@ function LastAgent({ label }: { label: string }) {
 
 const ChatButton = memo(function ChatButton({
   row,
-  project,
+  canPin,
+  project: caption,
   select,
   active,
   unread,
@@ -119,7 +136,8 @@ const ChatButton = memo(function ChatButton({
   time,
 }: {
   row: ChatRow;
-  project?: string;
+  canPin: boolean;
+  project?: ProjectCaption;
   select: Navigation["select"];
   active: boolean;
   unread?: boolean;
@@ -135,9 +153,21 @@ const ChatButton = memo(function ChatButton({
 }) {
   const { t } = useTranslation("chat-list");
   const { nodeId, item, online } = row;
+  const tree = useBranch(
+    nodeId,
+    item.projectId,
+    caption?.source ?? caption?.name,
+  );
+  const project = (tree.known && caption?.source) || caption?.name;
   return (
-    <ChatActions row={row} lastAgent={lastAgent}>
+    <ChatActions
+      row={row}
+      canPin={canPin}
+      lastAgent={lastAgent}
+      worktree={tree.full}
+    >
       <Button
+        ref={tree.button}
         type="button"
         aria-keyshortcuts="Shift+F10 ContextMenu"
         variant="ghost"
@@ -155,6 +185,12 @@ const ChatButton = memo(function ChatButton({
               <StatusDot active className="text-primary" />
               <span className="sr-only">{t("unread")}</span>
             </>
+          )}
+          {item.pinned && (
+            <Pin
+              className="size-3.5 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
           )}
           <span dir="auto" className="truncate" title={item.title}>
             {item.title}
@@ -185,7 +221,7 @@ const ChatButton = memo(function ChatButton({
               <>
                 <span
                   className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
-                  title={project}
+                  title={caption?.name}
                 >
                   {project}
                 </span>
@@ -212,6 +248,7 @@ const ChatButton = memo(function ChatButton({
             {time.format(item.updatedAt)}
           </time>
         </span>
+        {tree.line}
       </Button>
     </ChatActions>
   );
@@ -230,15 +267,16 @@ function Group({
   turnFor,
   agents,
   unread,
+  pinOwners,
   agentFolds,
 }: GroupNavigation & {
-  group: "today" | "earlier";
+  group: "pinned" | "today" | "earlier";
   start: number;
   window: ReturnType<typeof useVirtualRows>;
   collapsed: boolean;
   toggle: () => void;
   rows: ChatRow[];
-  names: ReadonlyMap<string, string>;
+  names: ReadonlyMap<string, ProjectCaption>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
   const { t: renderer } = useTranslation("chat-renderer");
@@ -336,6 +374,7 @@ function Group({
               <AgentIcon value={agent?.icon}>
                 <ChatButton
                   row={row}
+                  canPin={pinOwners?.has(nodeId) ?? false}
                   project={project}
                   select={select}
                   active={current && !selected.subagent}
@@ -376,6 +415,7 @@ function Group({
 
 function ChatGroups({
   position,
+  pinned,
   today,
   earlier,
   names,
@@ -383,25 +423,33 @@ function ChatGroups({
   ...navigation
 }: GroupNavigation & {
   position?: ReadingPosition;
+  pinned: ChatRow[];
   today: ChatRow[];
   earlier: ChatRow[];
-  names: ReadonlyMap<string, string>;
+  names: ReadonlyMap<string, ProjectCaption>;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
-  const [folded, setFolded] = useState({ today: false, earlier: false });
-  const { keys, boundary } = useMemo(() => {
+  const [folded, setFolded] = useState({
+    pinned: false,
+    today: false,
+    earlier: false,
+  });
+  const { keys, sections } = useMemo(() => {
     const keys: string[] = [];
-    if (today.length) {
-      keys.push("today");
-      if (!folded.today) for (const row of today) keys.push(row.key);
-    }
-    const boundary = keys.length;
-    if (earlier.length) {
-      keys.push("earlier");
-      if (!folded.earlier) for (const row of earlier) keys.push(row.key);
-    }
-    return { keys, boundary };
-  }, [today, earlier, folded]);
+    const groups = { pinned, today, earlier };
+    const sections = (["pinned", "today", "earlier"] as const).map((group) => {
+      const start = keys.length;
+      const rows = groups[group];
+      if (rows.length) {
+        // The first heading stays at the top when the first pin appears.
+        // Scrolled views keep their existing node/chat anchor.
+        keys.push(start ? group : "top");
+        if (!folded[group]) for (const row of rows) keys.push(row.key);
+      }
+      return { group, rows, start };
+    });
+    return { keys, sections };
+  }, [pinned, today, earlier, folded]);
   const latest = useRef(select);
   useLayoutEffect(() => {
     latest.current = select;
@@ -418,28 +466,20 @@ function ChatGroups({
       className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 [overflow-anchor:none]"
     >
       <div ref={window.root}>
-        <Group
-          group="today"
-          rows={today}
-          names={names}
-          {...navigation}
-          select={choose}
-          start={0}
-          window={window}
-          collapsed={folded.today}
-          toggle={() => setFolded({ ...folded, today: !folded.today })}
-        />
-        <Group
-          group="earlier"
-          rows={earlier}
-          names={names}
-          {...navigation}
-          select={choose}
-          start={boundary}
-          window={window}
-          collapsed={folded.earlier}
-          toggle={() => setFolded({ ...folded, earlier: !folded.earlier })}
-        />
+        {sections.map(({ group, rows, start }) => (
+          <Group
+            key={group}
+            group={group}
+            rows={rows}
+            names={names}
+            {...navigation}
+            select={choose}
+            start={start}
+            window={window}
+            collapsed={folded[group]}
+            toggle={() => setFolded({ ...folded, [group]: !folded[group] })}
+          />
+        ))}
       </div>
     </div>
   );
@@ -487,24 +527,44 @@ export function Sidebar({
     () => new Map(available.map(({ key, item }) => [key, item.name])),
     [available],
   );
+  // Keep the full, distinct names in filters and while the owner is offline.
+  // A verified branch row can share its original project's short caption.
+  const captions = useMemo(
+    () =>
+      new Map(
+        available.map(({ key, item, nodeId }) => [
+          key,
+          {
+            name: item.name,
+            source: item.worktreeOf
+              ? names.get(JSON.stringify([nodeId, item.worktreeOf]))
+              : undefined,
+          },
+        ]),
+      ),
+    [available, names],
+  );
   const chosen = available.find(({ key }) => key === project);
   const projectFilter =
     chosen?.key ?? (project === unassigned ? unassigned : "");
   const midnight = new Date().setHours(0, 0, 0, 0);
   const searchNames = query.trim() || projectFilter ? names : undefined;
   const searchDevice = query.trim() ? computer : undefined;
-  const { today, earlier } = useMemo(() => {
+  const { pinned, today, earlier } = useMemo(() => {
     const filtered = searchChats(list, query, target, {
       archived,
       project: projectFilter,
       names: searchNames,
       computerName: searchDevice && ((id) => searchDevice(id).label),
     });
+    const pinned: ChatRow[] = [];
     const today: ChatRow[] = [];
     const earlier: ChatRow[] = [];
-    for (const row of filtered)
-      (row.item.updatedAt >= midnight ? today : earlier).push(row);
-    return { today, earlier };
+    for (const row of filtered) {
+      if (row.item.pinned) pinned.push(row);
+      else (row.item.updatedAt >= midnight ? today : earlier).push(row);
+    }
+    return { pinned, today, earlier };
   }, [
     list,
     query,
@@ -559,7 +619,7 @@ export function Sidebar({
           else navigation.select(null);
         }}
       />
-      {!today.length && !earlier.length ? (
+      {!pinned.length && !today.length && !earlier.length ? (
         <div className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
           <div className="ui-empty mx-1 text-(length:--text-ui)">
             <MessagesSquare aria-hidden="true" className="size-5" />
@@ -602,9 +662,10 @@ export function Sidebar({
                 ? positions.archive
                 : positions.main
           }
+          pinned={pinned}
           today={today}
           earlier={earlier}
-          names={names}
+          names={captions}
           {...navigation}
         />
       )}
@@ -669,6 +730,7 @@ function ChatList({ state, dispatch }: PluginContext) {
         prior.item.title === row.item.title &&
         prior.item.projectId === row.item.projectId &&
         prior.item.archived === row.item.archived &&
+        prior.item.pinned === row.item.pinned &&
         prior.item.updatedAt === row.item.updatedAt &&
         prior.item.messageCount === row.item.messageCount
       )
@@ -686,20 +748,23 @@ function ChatList({ state, dispatch }: PluginContext) {
   );
   const nodes = Object.keys(state.nodes).sort();
   return (
-    <Sidebar
-      key={scope}
-      scope={scope}
-      list={list}
-      nodes={nodes}
-      projects={projectRows}
-      selected={selected}
-      select={select}
-      newChat={newChat}
-      dispatch={dispatch}
-      agents={agents}
-      unread={unread}
-      turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
-    />
+    <Branches context={{ state, dispatch }}>
+      <Sidebar
+        key={scope}
+        scope={scope}
+        list={list}
+        nodes={nodes}
+        pinOwners={new Set(nodes.filter((id) => supportsPin(state.nodes[id])))}
+        projects={projectRows}
+        selected={selected}
+        select={select}
+        newChat={newChat}
+        dispatch={dispatch}
+        agents={agents}
+        unread={unread}
+        turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
+      />
+    </Branches>
   );
 }
 

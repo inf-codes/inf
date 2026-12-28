@@ -40,6 +40,7 @@ impl Runtime {
             retry_of: None,
             from_question: false,
             automation: Some(ticket),
+            control: None,
         };
         self.start_locked(host, request, state)
     }

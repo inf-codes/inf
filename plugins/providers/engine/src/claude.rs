@@ -126,9 +126,17 @@ struct Stream {
     partial_text: bool,
     partial_thinking: bool,
     any_text: bool,
+    truncated: bool,
 }
 
 impl Stream {
+    fn note_stop(&mut self, message: &Value) {
+        self.truncated |= matches!(
+            text(message, "stop_reason"),
+            Some("max_tokens" | "max_turn_requests" | "model_context_window_exceeded")
+        );
+    }
+
     async fn item(&mut self, client: &Client, block: &Value) -> Result<()> {
         if let Some(rows) = self.subagents.claude_block(block) {
             return crate::activity::publish_rows(client, rows).await;
@@ -254,10 +262,14 @@ impl Stream {
                     Some("content_block_start") => {
                         self.item(client, &event["content_block"]).await?
                     }
+                    Some("message_delta") => self.note_stop(&event["delta"]),
                     _ => {}
                 }
             }
             Some("assistant" | "user") => {
+                if message["type"] == "assistant" {
+                    self.note_stop(&message["message"]);
+                }
                 for block in items(&message["message"]["content"]) {
                     if message["type"] == "assistant" {
                         self.delta(client, block, false).await?;
@@ -283,6 +295,10 @@ impl Stream {
                         .await?;
                 }
                 self.session.as_ref().context("missing Claude session ID")?;
+                self.note_stop(&message);
+                if self.truncated {
+                    client.emit(Event::IncompleteOutput).await?;
+                }
                 return Ok(true);
             }
             _ => {}

@@ -183,6 +183,7 @@ impl Engine {
             "\"$INF_CODES_CLI\""
         };
         crate::AgentContext {
+            cli: true,
             thread_storage: None,
             instructions: format!(
                 "Run inf.codes CLI commands with {cli} followed by the command. The CLI targets this chat automatically.\n\n{instructions}"

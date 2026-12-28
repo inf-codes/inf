@@ -145,8 +145,16 @@ impl Runtime {
     fn drain(self: &Arc<Self>, host: &Host, state: &mut State) {
         while let Some(first) = state.queue.jobs.front() {
             let turn = &state.turns[&first.request.id];
-            if let Some(ticket) = &first.request.automation
-                && !ticket.authorized(&self.store, host, &turn.id)
+            if first
+                .request
+                .automation
+                .as_ref()
+                .is_some_and(|ticket| !ticket.authorized(&self.store, host, &turn.id))
+                || first
+                    .request
+                    .control
+                    .as_ref()
+                    .is_some_and(|ticket| !ticket.authorized(&self.store, host, &turn.id))
             {
                 let job = state.queue.jobs.pop_front().expect("pending job");
                 self.finish(

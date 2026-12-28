@@ -65,6 +65,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                 id.as_str(),
                 "ask-user-question"
                     | "automations"
+                    | "inf-control"
                     | "browser"
                     | "chat-list"
                     | "chat-title-generation"
@@ -81,6 +82,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "slot-overlay"
                     | "storage"
                     | "terminal"
+                    | "worktrees"
             )
         );
     }
@@ -353,6 +355,17 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.rename",
         "projects.delete",
         "automations.list",
+        "inf-control.review",
+        "inf-control.confirm",
+        "inf-control.decline",
+        "inf-control.stop",
+        "inf-control.inbox",
+        "inf-control.configure",
+        "worktrees.status",
+        "worktrees.list",
+        "worktrees.preview",
+        "worktrees.confirm",
+        "worktrees.result",
         "automations.history",
         "automations.preview",
         "automations.proposal",
@@ -387,6 +400,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "terminal.rename",
         "terminal.close",
         "chats.archive",
+        "chats.pin",
         "chats.delete",
         "chats.upload",
         "chats.attachment",

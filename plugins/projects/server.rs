@@ -11,6 +11,11 @@ use std::{
 
 #[path = "files.rs"]
 mod files;
+#[path = "worktrees.rs"]
+mod git;
+pub(crate) use git::Checkout;
+#[path = "../worktrees/server.rs"]
+pub(crate) mod worktrees;
 
 #[cfg(test)]
 #[path = "tests.rs"]
@@ -20,6 +25,12 @@ mod tests;
 struct Project {
     id: String,
     name: String,
+    #[serde(
+        default,
+        rename = "worktreeOf",
+        skip_serializing_if = "Option::is_none"
+    )]
+    worktree_of: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -146,7 +157,7 @@ fn check_list_size(db: &Connection) -> Result<(), ActionError> {
     Ok(())
 }
 
-fn create(store: &Store, host: &Host, input: Create) -> Outcome {
+fn create(store: &Store, host: &Host, input: Create, origin: Option<&str>) -> Outcome {
     let canonical = directory(&input.path).ok_or(ActionError::InvalidPayload)?;
     let path = canonical.to_str().ok_or(ActionError::InvalidPayload)?;
     store.update_with_tx(host, "projects", |projects: &mut Vec<Project>, tx| {
@@ -164,23 +175,48 @@ fn create(store: &Store, host: &Host, input: Create) -> Outcome {
             )
             .optional()
             .map_err(|_| ActionError::Failed)?;
+        let mut requested = input.name;
+        let mut worktree_of = None;
         let id = match existing {
-            Some((id, name, true)) => return Ok(json!(Project { id, name })),
-            Some((id, _, false)) => {
+            Some((id, name, true)) => return Ok(json!({"id":id,"name":name})),
+            Some((id, saved, false)) => {
+                if origin.is_some() {
+                    requested = Some(saved);
+                }
                 // Keep chat bindings, but give the re-added folder a fresh
                 // rowid so list and snapshot are both newest-first.
                 forget_unlisted(tx, &id)?;
                 id
             }
             None => {
+                if let Some(parent) = origin {
+                    let source = projects
+                        .iter()
+                        .find(|row| row.id == parent)
+                        .ok_or(ActionError::Unavailable)?;
+                    let root = source
+                        .worktree_of
+                        .as_ref()
+                        .and_then(|id| projects.iter().find(|row| row.id == *id))
+                        .unwrap_or(source);
+                    worktree_of = Some(root.id.clone());
+                    let suffix = requested.as_deref().ok_or(ActionError::InvalidPayload)?;
+                    let skip = suffix.chars().count().saturating_sub(48);
+                    let suffix = suffix.chars().skip(skip).collect::<String>();
+                    let stem = root
+                        .name
+                        .chars()
+                        .take(117 - suffix.chars().count())
+                        .collect::<String>();
+                    requested = Some(format!("{stem} · {suffix}"));
+                }
                 let mut bytes = [0; 16];
                 getrandom::fill(&mut bytes).map_err(|_| ActionError::Failed)?;
                 hex::encode(bytes)
             }
         };
         let name = project_name(
-            input
-                .name
+            requested
                 .as_deref()
                 .or_else(|| canonical.file_name().and_then(|value| value.to_str()))
                 .unwrap_or_default(),
@@ -196,6 +232,7 @@ fn create(store: &Store, host: &Host, input: Create) -> Outcome {
             Project {
                 id,
                 name: name.into(),
+                worktree_of,
             },
         );
         Ok(json!(projects[0]))
@@ -222,6 +259,8 @@ fn rename(store: &Store, host: &Host, input: Rename) -> Outcome {
             check_list_size(tx)?;
             project.name = name.into();
         }
+        // An explicitly saved label always wins over a generated caption.
+        project.worktree_of = None;
         Ok(json!(project))
     })
 }
@@ -266,9 +305,10 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
     let public: Vec<Project> = store.get("projects")?;
     host.publish("projects", json!(public))
         .map_err(|_| anyhow!("Invalid project data"))?;
+    worktrees::install(host, store.clone())?;
     let owner = store.clone();
     host.register("projects", "create", move |host, payload| {
-        create(&owner, host, parse(payload)?)
+        create(&owner, host, parse(payload)?, None)
     })?;
     let owner = store.clone();
     host.register("projects", "rename", move |host, payload| {

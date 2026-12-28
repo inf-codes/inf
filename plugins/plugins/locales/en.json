@@ -109,6 +109,32 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "worktrees": {
+      "overview": "Start a separate chat on a Git branch. Worktrees also works when Inf Control is off.",
+      "features": [
+        "The chat list shows the current branch and working folder. Long press a row to see their full names.",
+        "The new chat uses the selected folder. The original conversation, draft and local changes stay in place.",
+        "Turning this plugin off hides Git details and invalidates outstanding reviews. Existing chats and folders are preserved."
+      ],
+      "steps": [
+        "Choose a project at the root of a Git repository and select the branch icon beside the project picker.",
+        "Name your chat. Choose an existing worktree or enter a name for a new branch.",
+        "Check the computer, folder, branch and commit. Confirm the empty chat and open it on this device."
+      ]
+    },
+    "inf-control": {
+      "overview": "Manage chats in your own words. One agent can assign tasks to other chats on the same computer and receive their reports in your original chat.",
+      "features": [
+        "Find, create, rename, pin and archive chats. Open a chat from the reply on this device only.",
+        "Each message between agents runs a model and may cost money. All tasks from one request share a limit for one hour.",
+        "Select or create a Git worktree to work on a separate branch. Inf shows the folder, branch and base commit first."
+      ],
+      "steps": [
+        "Try asking \"Rename this chat to Release plan and pin it\".",
+        "For teamwork, ask \"Create two chats to review the copy and tests. Collect their reports here\".",
+        "Open Chat tasks above the composer to check messages or stop a chain. Change the limit or turn off messaging in plugin settings."
+      ]
+    },
     "automations": {
       "overview": "Ask an agent to follow up later or schedule a task with the calendar button in the chat header. The agent can only propose a task. You confirm each proposal.",
       "features": [
@@ -493,6 +519,8 @@
     }
   },
   "slots": {
+    "worktrees": "Next to the project picker and in the chat list",
+    "inf-control": "Tasks above the composer and actions in agent replies",
     "computer-use": "Computer access and approvals in chat",
     "automations": "Automations page, chat calendar and cards in agent replies",
     "push-notifications": "Bell in the chat header",
