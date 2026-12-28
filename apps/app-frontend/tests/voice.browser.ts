@@ -22,6 +22,7 @@ async function open(page: Page, syntheticStream = false) {
   );
   await page.addInitScript((syntheticStream) => {
     let revision = 0;
+    let modelQueries = 0;
     let fail = false;
     let uncertain = false;
     const calls: Json[] = [];
@@ -43,6 +44,24 @@ async function open(page: Page, syntheticStream = false) {
         name: "Whisper Large v3 Turbo",
         bytes: 886381760,
         licence: "MIT",
+      },
+      {
+        id: "tinyasr-en-ru-uk",
+        name: "Telegram TinyASR (EN/RU/UK)",
+        bytes: 39215792,
+        licence: "GPL-3.0",
+      },
+      {
+        id: "tinyasr-en-es-it-pt",
+        name: "Telegram TinyASR (EN/ES/IT/PT)",
+        bytes: 38016698,
+        licence: "GPL-3.0",
+      },
+      {
+        id: "tinyasr-fr-de",
+        name: "Telegram TinyASR (FR/DE)",
+        bytes: 38089450,
+        licence: "GPL-3.0",
       },
     ].map((model) => ({ ...model, received: 0, status: "available" }));
     const machine = (online: boolean) => ({
@@ -71,9 +90,16 @@ async function open(page: Page, syntheticStream = false) {
         },
       });
     }
+    window.addEventListener("fixture-view", publish);
     window.addEventListener("fixture-installed", () => {
       for (const model of models) {
         if (model.status === "downloading") model.status = "ready";
+      }
+      publish();
+    });
+    window.addEventListener("fixture-download-error", () => {
+      for (const model of models) {
+        if (model.status === "downloading") model.status = "failed";
       }
       publish();
     });
@@ -153,7 +179,10 @@ async function open(page: Page, syntheticStream = false) {
           return reply(null);
         }
         if (target !== "mac") throw Error("Unexpected voice target");
-        if (action.action === "models") return reply({ models });
+        if (action.action === "models") {
+          document.body.dataset.modelQueries = String(++modelQueries);
+          return reply({ models });
+        }
         calls.push({ action: action.action, payload: action.payload ?? null });
         document.body.dataset.calls = JSON.stringify(calls);
         if (action.action === "transcribe" && document.body.dataset.hold)
@@ -578,6 +607,134 @@ test("local dictation configures the chat computer, handles downloads and edits 
       action: "transcribe",
       payload: { audio: "dGVzdA==", mimeType: "audio/webm" },
     });
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
+test("TinyASR packs share a row, preserve Whisper and send the selected pack to the computer", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 640 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    const event = (name: string) =>
+      page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+    const button = (name: RegExp) => page.getByRole("button", { name });
+    const pack = page.getByRole("combobox", {
+      name: "Языковой пакет Telegram TinyASR",
+    });
+    const language = page.getByRole("combobox", {
+      name: "Язык диктовки в TinyASR",
+    });
+    const calls = () =>
+      page.evaluate(() => JSON.parse(document.body.dataset.calls ?? "[]"));
+    const settings = () =>
+      page.evaluate(() => {
+        location.hash = "/settings/voice/dictation";
+      });
+    const installed = async (target: RegExp) => {
+      await button(target).tap();
+      await page.getByRole("progressbar").waitFor();
+      await event("fixture-installed");
+    };
+    const fits = () =>
+      page.getByRole("main").evaluate((el) => el.scrollWidth <= el.clientWidth);
+    await open(page);
+    await settings();
+    await page.getByRole("tab", { name: "Локально" }).tap();
+    await pack.waitFor();
+    expect(
+      await page.getByText("Telegram TinyASR", { exact: true }).count(),
+    ).toBe(1);
+    expect(await pack.textContent()).toContain(
+      "Русский, английский, украинский",
+    );
+    expect(await calls()).toEqual([]);
+    await pack.press("Space");
+    const focused = page.locator(":focus");
+    await page.getByRole("option", { selected: true }).and(focused).waitFor();
+    await page.keyboard.press("End");
+    await page
+      .getByRole("option", { name: /^Французский/ })
+      .and(focused)
+      .waitFor();
+    await page.keyboard.press("Enter");
+    await pack.and(focused).waitFor();
+    await button(/^Скачать Telegram TinyASR \(Французский/).press("Enter");
+    await page.getByText("50%").waitFor();
+    expect(await pack.isDisabled()).toBe(true);
+    await button(/^Отменить загрузку Telegram TinyASR/).tap();
+    await pack.tap();
+    await page.getByRole("option", { name: /^Русский, английский/ }).tap();
+    await button(/^Скачать Telegram TinyASR \(Русский/).tap();
+    await page.getByRole("progressbar").waitFor();
+    await event("fixture-download-error");
+    await page.getByText(/Загрузка не удалась/).waitFor();
+    await installed(/^Повторить загрузку Telegram TinyASR/);
+    await button(/^Выбрана Telegram TinyASR/).waitFor();
+    expect(await language.textContent()).toContain("Авто");
+    const queries = () =>
+      page.locator("body").getAttribute("data-model-queries");
+    const before = await queries();
+    expect(before).not.toBeNull();
+    // Unrelated view revisions must not trigger native model and binary checks.
+    await event("fixture-view");
+    await event("fixture-view");
+    await language.tap();
+    expect(await queries()).toBe(before);
+    await page.getByRole("option", { name: "Українська" }).tap();
+    expect(await fits()).toBe(true);
+    await installed(/^Скачать Whisper Tiny$/);
+    await button(/^Выбрать Whisper Tiny$/).tap();
+    const whisper = page.getByRole("combobox", {
+      name: "Язык диктовки в Whisper",
+    });
+    await whisper.tap();
+    await page.getByRole("option", { name: "Русский", exact: true }).tap();
+    await button(/^Выбрать Telegram TinyASR/).tap();
+    expect(await language.textContent()).toContain("Українська");
+    await button(/^Выбрать Whisper Tiny$/).tap();
+    expect(await whisper.textContent()).toContain("Русский");
+    await button(/^Выбрать Telegram TinyASR/).tap();
+    expect(await language.textContent()).toContain("Українська");
+    await page.evaluate(() => {
+      location.hash = "/";
+    });
+    await button(/^Начать голосовой ввод на mac$/).tap();
+    await button(/^Остановить и распознать на mac$/).tap();
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("transcribeLocal"),
+    );
+    expect(await calls()).toEqual([
+      { action: "installModel", payload: { model: "tinyasr-fr-de" } },
+      { action: "cancelDownload", payload: { model: "tinyasr-fr-de" } },
+      { action: "installModel", payload: { model: "tinyasr-en-ru-uk" } },
+      { action: "installModel", payload: { model: "tinyasr-en-ru-uk" } },
+      { action: "installModel", payload: { model: "whisper-tiny" } },
+      {
+        action: "transcribeLocal",
+        payload: {
+          model: "tinyasr-en-ru-uk",
+          language: "uk",
+          audio: "dGVzdA==",
+          mimeType: "audio/webm",
+        },
+      },
+    ]);
+    await settings();
+    await button(/^Удалить Telegram TinyASR/).tap();
+    await button(/^В Корзину$/).tap();
+    await button(/^Выбрана Whisper Tiny$/).waitFor();
+    expect(await whisper.textContent()).toContain("Русский");
+    expect(await fits()).toBe(true);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

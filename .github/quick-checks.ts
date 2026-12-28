@@ -9,6 +9,7 @@ export function checksFor(files: string[]) {
   }
 
   const ci = changed(".github/quick-checks*.ts", ".github/workflows/ci.yml");
+  const tinyasr = changed("plugins/voice/engine/**");
   // Shared code also has consumers outside the declared workspace graph:
   // the CLI bundles plugins, Expo imports their models and tests use examples.
   const shared =
@@ -91,7 +92,7 @@ export function checksFor(files: string[]) {
     ci ||
     crates.length > 0 ||
     changed("**/*.rs", "**/Cargo.toml", "apps/app-desktop/src-tauri/**");
-  return { ci, shared, workspaces, tests, rust, crates };
+  return { ci, shared, workspaces, tests, rust, crates, tinyasr };
 }
 
 if (import.meta.main) {
@@ -99,6 +100,10 @@ if (import.meta.main) {
   console.log(checks);
 
   if (checks.ci) await $`bun test ./.github/quick-checks.test.ts`;
+  if (checks.tinyasr) {
+    await $`rustfmt --edition 2024 --check plugins/voice/engine/main.rs`;
+    await $`bun run build:tinyasr --test`;
+  }
   if (checks.shared || checks.workspaces.length) {
     await $`bun install --frozen-lockfile`;
     const filters = checks.workspaces.map((name) => `--filter=${name}`);

@@ -7,12 +7,13 @@ import {
   ChevronRight,
   GitFork,
 } from "@inf.codes/ui/components/icons";
-import { type ReactNode, useContext, useId, useState } from "react";
+import { type ReactNode, useContext, useId } from "react";
 import { useChatComposer } from "../chats/model";
 import { NavigationContext } from "../workbench/context";
 import { AgentMark, useAgentLabels } from "./agent-status";
 import { useTurnDetails } from "./details";
-import { QuestionPanel } from "./interactions";
+import { type ChatView, useChatView, useDisclosure } from "./disclosure";
+import { QuestionPanel, useQuestionDrafts } from "./interactions";
 import { RunningCommands } from "./running-commands";
 
 function useOpenAgent(turnId: string) {
@@ -64,17 +65,22 @@ export function AgentPanel({
   agents,
   online,
   turnId,
+  view,
   children,
 }: {
   agents: Subagent[];
   online: boolean;
   turnId: string;
+  view?: ChatView;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("chat-renderer");
   const open = useOpenAgent(turnId);
   const labels = useAgentLabels();
-  const [expanded, setExpanded] = useState(false);
+  const { open: expanded, onOpenChange: setExpanded } = useDisclosure(
+    "agents",
+    { view, turnId },
+  );
   const listId = useId();
   if (!agents.length) return null;
   const running = agents.filter((agent) => agent.status === "running").length;
@@ -194,10 +200,11 @@ export function AgentPanel({
 
 export function useTurnAgents({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
+  const view = useChatView({ state, dispatch }, nodeId, id);
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
   const { details } = useTurnDetails(
-    dispatch,
+    view ? view.readJournal : dispatch,
     nodeId,
     id,
     !active(turn) ? turn?.id : undefined,
@@ -206,12 +213,14 @@ export function useTurnAgents({ state, dispatch }: PluginContext) {
   );
   const agents = details?.subagents ?? turn?.subagents;
   if (!turn || !agents?.length) return;
-  return { agents, turnId: turn.id, online };
+  return { agents, turnId: turn.id, online, view };
 }
 
 export function TurnWidgets({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
+  const view = useChatView({ state, dispatch }, nodeId, id);
   const service = useChatService();
+  const drafts = useQuestionDrafts(state, service);
   const turn = service?.turn(state, nodeId, id);
   if (!turn) return null;
   const commands = active(turn) ? turn.runningCommands : undefined;
@@ -222,12 +231,15 @@ export function TurnWidgets({ state, dispatch }: PluginContext) {
         <RunningCommands
           key={`commands-${key}`}
           commands={commands}
+          turnId={turn.id}
+          view={view}
           online={online}
         />
       ) : null}
       {service && id && turn.question && !turn.question.plugin && (
         <QuestionPanel
           action={service.action}
+          drafts={drafts}
           turn={turn}
           nodeId={nodeId}
           chatId={id}

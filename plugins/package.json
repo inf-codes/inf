@@ -10,6 +10,7 @@
   },
   "scripts": {
     "build:providers": "bun providers/bridge/build.ts",
+    "build:tinyasr": "bun voice/engine/build.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

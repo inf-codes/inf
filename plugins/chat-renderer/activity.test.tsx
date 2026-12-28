@@ -174,6 +174,9 @@ test("one row per invocation, preserving repeated commands and separating runs a
   const extra = { id: "five", name: "pwd", status: "completed" };
   expect(unmatchedTools([...tools, extra], commands)).toEqual([extra]);
   expect(
+    unmatchedTools([{ ...extra, status: "running" }, ...tools, extra], []),
+  ).toEqual([extra, ...tools]);
+  expect(
     unmatchedTools([extra], [{ kind: "status", id: "five", text: "working" }]),
   ).toEqual([extra]);
   expect(groupCommands(projectActivities(commands).blocks)).toHaveLength(1);
@@ -189,6 +192,40 @@ test("one row per invocation, preserving repeated commands and separating runs a
   ]);
   expect(render(commands).match(/aria-expanded="false"/g)).toHaveLength(5);
   expect(render(commands.slice(0, 1))).not.toContain('hidden=""');
+});
+
+test("activity keys survive prepended history, repeated files and clipped tool output", () => {
+  const position = { offset: 7, order: 4 };
+  const diff = {
+    kind: "diff",
+    id: "edit",
+    path: "same.ts",
+    text: "+line",
+    position,
+  };
+  const prefix = "a".repeat(128);
+  const call = { kind: "command", id: `${prefix}1`, text: "pwd" };
+  const again = { ...call, id: `${prefix}2` };
+  const legacy = { kind: "result", text: "line" };
+  const activities = [diff, diff, call, again, legacy, legacy];
+  const keys = (rows: Json[]) =>
+    projectActivities(rows).blocks.map((row) => row.key);
+  const live = keys(activities);
+  expect(new Set(live).size).toBe(activities.length);
+  expect(
+    keys([
+      { ...diff, position: { ...position, order: 2 } },
+      { ...diff, path: "other.ts" },
+      { ...call, id: "earlier" },
+      ...activities,
+      { kind: "output", id: call.id, text: "line" },
+    ]).slice(3),
+  ).toEqual(live);
+  expect(keys([{ kind: "output", id: call.id, text: "new output" }])).toEqual([
+    live[2],
+  ]);
+  const trace = { id: call.id, name: "Shell", status: "running", position };
+  expect(projectActivities([], [trace]).blocks[0].key).toBe(live[2]);
 });
 
 test("unified diffs preserve headers and supplied hunk counters without inventing line numbers", () => {

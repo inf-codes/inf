@@ -7,7 +7,7 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
-import { chromium } from "playwright-core";
+import { chromium, type Locator } from "playwright-core";
 
 test("packaged app documents include the icon license after minification", async () => {
   const mobile: string = require("../dist-mobile/page.js");
@@ -578,6 +578,425 @@ test("chat rows keep the last launched agent and open actions without navigating
   }
 }, 20000);
 
+test("manual disclosures survive the live window, history insertion and chat switches without crossing owners or forks", async () => {
+  const html = (require("../dist-mobile/page.js") as string)
+    .replace(channelMarker, "disclosures")
+    .replace(localeMarker, "en");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 900 },
+      reducedMotion: "reduce",
+      hasTouch: true,
+    });
+    page.setDefaultTimeout(4000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) =>
+      route.request().url() === appOrigin
+        ? route.fulfill({ contentType: "text/html", body: html })
+        : route.abort(),
+    );
+    await page.addInitScript(() => {
+      const now = Date.now();
+      let phase = 0;
+      let group = "a";
+      let delayJournal = false;
+      let clipped = false;
+      let revision = 0;
+      const position = (order: number) => ({ offset: 0, order });
+      const command = (order: number) => ({
+        kind: "command",
+        id: String(order),
+        text: "bun test",
+        position: position(order),
+        status: "completed",
+      });
+      const diff = (order: number) => ({
+        kind: "diff",
+        path: "same.ts",
+        position: position(order),
+        text: "@@ -1 +1 @@\n-a\n+b",
+      });
+      function turn(full = false): Record<string, Json> {
+        const status = full ? "completed" : "running";
+        if (clipped)
+          return {
+            id: "turn",
+            provider: "codex",
+            status,
+            tools: [],
+            activities: [
+              {
+                kind: "result",
+                id: "later",
+                title: "Later call",
+                text: "Visible",
+              },
+            ],
+          };
+        return {
+          id: "turn",
+          provider: "codex",
+          status,
+          thinking: "Reviewing",
+          subagents: full
+            ? [{ id: "agent-1", name: `Inspector ${group}`, status }]
+            : [],
+          tools: (phase ? [10, 11, 14] : [10, 14]).map((order) => ({
+            id: String(order),
+            name: "Read",
+            status,
+            position: position(order),
+          })),
+          runningCommands: full
+            ? []
+            : [
+                {
+                  ...command(12),
+                  text: "bun run build",
+                  startedAt: now - 9000,
+                },
+              ],
+          activities: [
+            ...(full ? [command(1)] : []),
+            command(2),
+            command(3),
+            ...(phase ? [command(4)] : []),
+            {
+              kind: "output",
+              id: "3",
+              text: phase ? "New output" : "Initial output",
+            },
+            ...(full ? [diff(5)] : []),
+            diff(6),
+            {
+              kind: "result",
+              id: "read",
+              title: group === "a" ? "Result" : "Separate group result",
+              text: "Contents",
+              position: position(7),
+            },
+            {
+              kind: "plan",
+              steps: [{ text: "Review", status }],
+              position: position(8),
+            },
+            { ...command(12), text: "bun run build", status },
+            ...(phase ? [{ ...command(13), text: "bun run lint" }] : []),
+            ...(full
+              ? [
+                  {
+                    kind: "result",
+                    id: "14",
+                    title: "Read details",
+                    text: "Done",
+                    position: position(14),
+                  },
+                ]
+              : []),
+            {
+              kind: "citation",
+              url: "https://example.test/guide",
+              title: "Guide",
+            },
+            {
+              kind: "subagent",
+              id: "agent-1",
+              status,
+              step: { id: 1, kind: "read", label: `log-${group}.ts`, status },
+            },
+          ],
+        };
+      }
+      function publish() {
+        const node = (title: string, primary: boolean) => {
+          const chat = {
+            id: "same",
+            title,
+            updatedAt: now,
+            messageCount: phase < 2 ? 3 : 4,
+          };
+          const current =
+            phase < 2
+              ? turn()
+              : { id: "turn", provider: "codex", status: "completed" };
+          const chats = primary
+            ? [chat, { ...chat, id: "fork", title: "Fork" }]
+            : [chat];
+          const turns = { same: current, fork: { ...current, forkOf: "turn" } };
+          return {
+            online: true,
+            snapshot: {
+              revision: ++revision,
+              plugins: {
+                chats,
+                providers: { items: [], turns },
+                // Older owners do not publish their own device-group scope.
+                settings: primary
+                  ? { scope: group.repeat(64), themes: {} }
+                  : null,
+              },
+            },
+          };
+        };
+        window.__infReceive?.({
+          type: "view",
+          view: {
+            local: null,
+            nodes: {
+              desk: node("Original", true),
+              laptop: node("Other", false),
+            },
+          },
+        });
+      }
+      window.addEventListener("advance", () => {
+        phase++;
+        publish();
+      });
+      window.addEventListener("switch-group", () => {
+        group = group === "a" ? "b" : "a";
+        publish();
+      });
+      window.addEventListener("delay-journal", () => {
+        delayJournal = true;
+      });
+      window.addEventListener("clip", () => {
+        clipped = !clipped;
+        publish();
+      });
+      window.ReactNativeWebView = {
+        postMessage(raw) {
+          const message: PageMessage = JSON.parse(raw);
+          if (message.type === "ready") return publish();
+          if (message.type !== "dispatch") return;
+          const { id, action, target } = message;
+          const payload = action.payload as {
+            before?: number;
+            turnId?: string;
+          };
+          let Ok: Json = null;
+          if (action.action === "messages") {
+            const earlier = !!payload.before;
+            const start = earlier ? 1 : 3;
+            const turnId = earlier ? "older" : "turn";
+            const messages = [
+              {
+                id: start,
+                turnId,
+                role: "user",
+                createdAt: now,
+                text: "Prompt",
+              },
+            ];
+            if (earlier || phase >= 2)
+              messages.push({
+                id: start + 1,
+                turnId,
+                role: "assistant",
+                createdAt: now,
+                text: earlier ? "Earlier" : "Saved",
+              });
+            Ok = { messages, hasMore: !earlier };
+          } else if (action.action === "details") {
+            Ok = { ...turn(true), id: payload.turnId ?? "" };
+          }
+          const reply = () =>
+            window.__infReceive?.({ type: "response", id, result: { Ok } });
+          if (action.action === "details" && delayJournal) {
+            delayJournal = false;
+            document.body.dataset.pending = group;
+            window.addEventListener("release-journal", reply, { once: true });
+            return;
+          }
+          if (target === "laptop" && action.action === "messages" && !phase)
+            window.addEventListener("release", reply, { once: true });
+          else reply();
+        },
+      };
+    });
+    await page.goto(appOrigin);
+    const select = (name: string) =>
+      page
+        .locator(".workspace-sidebar")
+        .getByText(name, { exact: true })
+        .click();
+    const signal = (name: string) =>
+      page.evaluate((event) => window.dispatchEvent(new Event(event)), name);
+    const history = page.locator(".chat-history");
+    const replies = history.locator(
+      '[data-slot="message"][data-from="assistant"]',
+    );
+    const last = replies.last();
+    const button = (name: RegExp) => last.getByRole("button", { name });
+    const expanded = (row: Locator) => row.getAttribute("aria-expanded");
+    const reasoning = button(/Reasoning/);
+    const traces = button(/Tool calls/).first();
+    const singleTrace = button(/Tool calls/).nth(1);
+    const group = button(/Ran \d+ commands/).first();
+    const running = page
+      .locator("details")
+      .filter({ hasText: "Long-running commands" });
+    const build = button(/bun run build/);
+    const commands = button(/bun test/);
+    const files = button(/same\.ts/);
+    const plan = button(/Plan/);
+    const result = button(/Result/);
+    const sources = button(/source/i);
+    const storage = () =>
+      page.evaluate(() => JSON.stringify([localStorage, sessionStorage]));
+    await select("Original");
+    expect(await expanded(reasoning)).toBe("true");
+    const initialStorage = await storage();
+    await reasoning.press("Enter");
+    await traces.press("Space");
+    await singleTrace.press("Space");
+    await singleTrace.press("Space");
+    await build.tap();
+    await running.locator("summary").press("Enter");
+    expect(await running.getAttribute("open")).not.toBeNull();
+    await group.tap();
+    await commands.nth(1).tap();
+    const originalDiff = await expanded(files);
+    await files.tap();
+    await result.press("Space");
+    await plan.press("Enter");
+    await plan.press("Enter");
+    await sources.tap();
+    await last.getByText("Initial output").waitFor();
+    expect(await storage()).toBe(initialStorage);
+    await signal("clip");
+    await button(/Later call/).waitFor();
+    await group.waitFor({ state: "detached" });
+    await signal("clip");
+    await last.getByText("Initial output").waitFor();
+    expect(await expanded(reasoning)).toBe("false");
+    await select("Other");
+    expect(await running.getAttribute("open")).toBeNull();
+    expect(await expanded(group)).toBe("false");
+    expect(await expanded(reasoning)).toBe("true");
+    await select("Original");
+    await signal("release");
+    expect(await running.getAttribute("open")).not.toBeNull();
+    expect(await expanded(reasoning)).toBe("false");
+    expect(await expanded(traces)).toBe("false");
+    await reasoning.press("Space");
+    await signal("advance");
+    await last.getByText("New output").waitFor();
+    expect(await expanded(traces)).toBe("false");
+    expect(await expanded(button(/Running 2 commands/))).toBe("true");
+    expect(await expanded(build)).toBe("true");
+    expect(await expanded(commands.nth(2))).toBe("false");
+    await signal("advance");
+    await last.getByText("Saved", { exact: true }).waitFor();
+    await button(/Ran 4 commands/).waitFor();
+    const verify = async () => {
+      expect(await expanded(button(/Read details/))).toBe("true");
+      expect(await expanded(button(/Ran 2 commands/))).toBe("true");
+      expect(await expanded(build)).toBe("true");
+      expect(await expanded(group)).toBe("true");
+      expect(
+        await commands.evaluateAll((rows) =>
+          rows.map((row) => row.getAttribute("aria-expanded")),
+        ),
+      ).toEqual(["false", "false", "true", "false"]);
+      expect(await expanded(files.first())).toBe(originalDiff);
+      expect(await expanded(files.nth(1))).not.toBe(originalDiff);
+      expect(await expanded(result)).toBe("true");
+      expect(await expanded(reasoning)).toBe("true");
+      expect(await expanded(plan)).toBe("true");
+      expect(await expanded(sources)).toBe("true");
+    };
+    await verify();
+    await history
+      .getByRole("button", { name: "Show earlier messages" })
+      .click();
+    await history
+      .getByText("Earlier", { exact: true })
+      .scrollIntoViewIfNeeded();
+    expect(
+      await expanded(
+        replies.first().getByRole("button", { name: /Ran 4 commands/ }),
+      ),
+    ).toBe("false");
+    await last.scrollIntoViewIfNeeded();
+    await verify();
+    await select("Fork");
+    expect(await expanded(group)).toBe("false");
+    expect(await expanded(reasoning)).toBe("false");
+    expect(await expanded(plan)).toBe("false");
+    await select("Original");
+    await verify();
+    const strip = page.locator("[data-chat-composer] [data-agent-panel]");
+    const agents = strip.getByRole("button", { name: /Subagents/ });
+    await agents.press("Enter");
+    await strip.getByText("Inspector a").waitFor();
+    await signal("switch-group");
+    expect(await expanded(button(/Separate group result/))).toBe("false");
+    expect(await result.count()).toBe(0);
+    expect(await expanded(group)).toBe("false");
+    expect(await expanded(agents)).toBe("false");
+    await agents.press("Enter");
+    await strip.getByText("Inspector b").click();
+    const main = page.locator("main");
+    await main.getByText(/log-b\.ts/).waitFor();
+    await signal("switch-group");
+    await main.getByText(/log-a\.ts/).waitFor();
+    expect(await main.getByText(/log-b\.ts/).count()).toBe(0);
+    await page.getByRole("button", { name: /Back to chat/ }).click();
+    await verify();
+
+    // Both the composer and timeline must ignore a late archive even if the
+    // bridge, node, chat, turn, agent and step IDs have all stayed the same.
+    await signal("delay-journal");
+    await signal("switch-group");
+    await page.locator('body[data-pending="b"]').waitFor();
+    expect(await strip.count()).toBe(0);
+    await signal("switch-group");
+    await strip.getByText("Inspector a").waitFor();
+    await signal("release-journal");
+    await verify();
+    expect(await strip.getByText("Inspector b").count()).toBe(0);
+    await strip.getByText("Inspector a").click();
+    await main.getByText(/log-a\.ts/).waitFor();
+    expect(await main.getByText(/log-b\.ts/).count()).toBe(0);
+    await page.getByRole("button", { name: /Back to chat/ }).click();
+    await agents.press("Enter");
+    await group.press("Space");
+    await select("Other");
+    await result.press("Space");
+    await page.evaluate(() => {
+      location.hash = "/plugins";
+    });
+    await history.waitFor({ state: "hidden" });
+    await signal("switch-group");
+    await page.evaluate(() => {
+      location.hash = "/";
+    });
+    await history.waitFor();
+    expect(await expanded(button(/Separate group result/))).toBe("false");
+    expect(await result.count()).toBe(0);
+    await signal("switch-group");
+    expect(await expanded(result)).toBe("true");
+    await select("Original");
+    expect(await expanded(group)).toBe("false");
+    await page.setViewportSize({ width: 320, height: 680 });
+    await group.tap();
+    await verify();
+    await commands.nth(2).tap();
+    await group.tap();
+    await group.tap();
+    expect(await expanded(commands.nth(2))).toBe("false");
+    expect(
+      await history.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    ).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);
+
 test("nested subagents fold in place and show only the selected journal without losing a draft", async () => {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "agents")
@@ -727,6 +1146,9 @@ test("nested subagents fold in place and show only the selected journal without 
     await main.locator("ol time").nth(2).waitFor();
     expect(await main.getByText(/view\.ts/).count()).toBe(1);
     expect(await main.getByText(/sibling-file/).count()).toBe(0);
+    const journal = main.locator("details").filter({ hasText: "Activity" });
+    await journal.locator("summary").press("Space");
+    expect(await journal.getAttribute("open")).toBeNull();
     await main.getByText("Respond in the main chat").click();
     expect(await input.inputValue()).toBe("Keep me");
 
@@ -770,6 +1192,11 @@ test("nested subagents fold in place and show only the selected journal without 
     await agents.press("Enter");
     await strip.getByText("Inspector", { exact: true }).waitFor();
     expect(await meter.getAttribute("aria-expanded")).toBe("false");
+    await strip.getByText("Inspector", { exact: true }).click();
+    await journal.waitFor();
+    expect(await journal.getAttribute("open")).toBeNull();
+    await page.getByRole("button", { name: /Back to chat/ }).click();
+    expect(await agents.getAttribute("aria-expanded")).toBe("true");
     await agents.press("Enter");
 
     await page.getByRole("button", { name: "Show sidebar" }).click();
@@ -778,6 +1205,8 @@ test("nested subagents fold in place and show only the selected journal without 
     await drawer.getByText("Reviewer").click();
     await main.getByText("Looks good").waitFor();
     await drawer.waitFor({ state: "hidden" });
+    await journal.locator("summary").waitFor();
+    expect(await journal.getAttribute("open")).not.toBeNull();
     expect(await main.getByText(/view\.ts/).count()).toBe(0);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
