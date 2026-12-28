@@ -140,6 +140,48 @@ test("the child journal keeps invocation order, scopes updates and only caches s
   ).toBeUndefined();
 });
 
+test("reused child and turn ids cannot share source blocks across chats, nodes or steps", async () => {
+  const child = { kind: "subagent", id: "agent-1", status: "running" };
+  const step = { id: 1, kind: "edit", status: "completed" };
+  const dispatch = async (node: string, action: Action): Promise<Json> => {
+    if (!isObject(action.payload)) return null;
+    const text = `+${node}/${action.payload.id}`;
+    return {
+      ...raw,
+      subagents: [child],
+      activities: [
+        { ...child, step, blocks: Array(17).fill({ kind: "diff", text }) },
+        {
+          ...child,
+          step: { ...step, kind: "tool" },
+          blocks: [{ kind: "code", text: "private" }],
+        },
+        { ...child, step: { ...step, id: 2, label: "old.ts" } },
+      ],
+    };
+  };
+  for (const [node, chat] of [
+    ["a", "one"],
+    ["a", "two"],
+    ["b", "one"],
+    ["a", "one"],
+  ]) {
+    const log = await fetchSubagentLog(
+      dispatch,
+      node,
+      chat,
+      "t",
+      child.id,
+      false,
+    );
+    expect(log?.entries[0].blocks).toEqual(
+      Array(16).fill({ kind: "diff", text: `+${node}/${chat}` }),
+    );
+    expect(log?.entries[1].step?.label).toBe("old.ts");
+    expect(log?.entries[1].blocks).toBeUndefined();
+  }
+});
+
 test("only a matching settled turn is cached, never a live request", async () => {
   for (const status of ["running", "waiting", "cancelling"])
     expect(parseDetails({ ...raw, status }, "t")).toBeUndefined();

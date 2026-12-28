@@ -299,6 +299,14 @@ mod tests {
         for field in ["blocks", "maze", "private"] {
             assert!(!snapshot.to_string().contains(field));
         }
+        let code = json!({"kind":"subagent","id":"two","status":"running",
+            "step":{"id":1,"kind":"tool","status":"completed"},
+            "blocks":[{"kind":"code","language":"py","text":"print(42)","raw":"private"},
+                {"kind":"diff","text":"private"}]});
+        assert_eq!(
+            turn.merge_subagent(code).unwrap()["blocks"],
+            json!([{"kind":"code","language":"py","text":"print(42)"}])
+        );
         event["step"]["kind"] = json!("command");
         assert!(
             turn.merge_subagent(event.clone())
