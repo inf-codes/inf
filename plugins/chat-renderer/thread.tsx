@@ -17,6 +17,7 @@ import {
 import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -34,6 +35,7 @@ import {
   SavedReply,
 } from "../chats/model";
 import { AnnotatedText, HistoryFiles } from "./attachments";
+import { ChatView } from "./disclosure";
 import { AssistantResponse } from "./response";
 
 export function EmptyChat() {
@@ -197,13 +199,16 @@ const MessageRow = memo(
 );
 
 function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
+  // A bridge can reconnect to a different device group with the same IDs.
+  // Scope cached pages and reading positions like the journal and disclosures.
+  const key = useContext(ChatView)?.key ?? chat.key;
   const {
     nodeId,
     item: { id, messageCount },
     online,
   } = chat;
   const [saved] = useState(() => {
-    const bookmark = bookmarks.get(dispatch)?.get(chat.key);
+    const bookmark = bookmarks.get(dispatch)?.get(key);
     if (
       online &&
       bookmark &&
@@ -225,7 +230,7 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
   useLayoutEffect(() => {
     const cache = bookmarks.get(dispatch) ?? new Map<string, Bookmark>();
     bookmarks.set(dispatch, cache);
-    cache.delete(chat.key);
+    cache.delete(key);
     return () => {
       const current = latest.current;
       if (
@@ -239,9 +244,9 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
         const oldest = cache.keys().next();
         if (!oldest.done) cache.delete(oldest.value);
       }
-      cache.set(chat.key, { page: current, position: { ...position } });
+      cache.set(key, { page: current, position: { ...position } });
     };
-  }, [chat.key, dispatch, position]);
+  }, [key, dispatch, position]);
   type Status = "loading" | "ready" | "error";
   const [tail, setTail] = useState<Status>("loading");
   const [older, setOlder] = useState<Status>("ready");

@@ -881,9 +881,13 @@ test("manual disclosures survive the live window, history insertion and chat swi
     expect(await running.getAttribute("open")).not.toBeNull();
     expect(await expanded(reasoning)).toBe("false");
     expect(await expanded(traces)).toBe("false");
-    await reasoning.press("Space");
+    await page.setViewportSize({ width: 390, height: 625 });
     await signal("advance");
     await last.getByText("New output").waitFor();
+    expect(await expanded(reasoning)).toBe("false");
+    await page.setViewportSize({ width: 1100, height: 900 });
+    expect(await expanded(reasoning)).toBe("false");
+    await reasoning.press("Space");
     expect(await expanded(traces)).toBe("false");
     expect(await expanded(button(/Running 2 commands/))).toBe("true");
     expect(await expanded(build)).toBe("true");
@@ -1260,6 +1264,7 @@ test.each([390, 1180])(
         let hold = false;
         let release: (() => void) | undefined;
         let text = "Streaming";
+        let group = "a";
         const length = (node: string) =>
           119 + Number(saved && node === "atlas");
         function publish() {
@@ -1269,6 +1274,7 @@ test.each([390, 1180])(
             snapshot: {
               revision,
               plugins: {
+                settings: owner === "luna" ? { scope: group.repeat(64) } : null,
                 chats: Array.from({ length: 300 }, (_, i) => ({
                   id: String(i),
                   title: i ? `Chat ${i}` : "Shared title",
@@ -1327,6 +1333,10 @@ test.each([390, 1180])(
         window.addEventListener("hold", () => {
           hold = true;
         });
+        window.addEventListener("switch-group", () => {
+          group = group === "a" ? "b" : "a";
+          publish();
+        });
         window.addEventListener("save", () => {
           saved = true;
           publish();
@@ -1340,6 +1350,24 @@ test.each([390, 1180])(
             const { id, target, action } = message;
             const send = (Ok: Json) =>
               window.__infReceive?.({ type: "response", id, result: { Ok } });
+            if (
+              action.action === "details" &&
+              (action.payload as { turnId?: string }).turnId === "59"
+            )
+              return send({
+                id: "59",
+                provider: "codex",
+                status: "completed",
+                tools: [],
+                activities: [
+                  {
+                    kind: "result",
+                    id: "read",
+                    title: "Archived result",
+                    text: "Archived output",
+                  },
+                ],
+              });
             if (action.action !== "messages") return send(null);
             const { before } = action.payload as { before?: number };
             const last = before ? before - 1 : length(target);
@@ -1361,7 +1389,8 @@ test.each([390, 1180])(
               },
             );
             const respond = () => send({ messages, hasMore: first > 1 });
-            if (before && hold) release = respond;
+            if ((before && hold) || (group === "b" && target === "atlas"))
+              release = respond;
             else respond();
           },
         };
@@ -1466,10 +1495,19 @@ test.each([390, 1180])(
       await preview.filter({ hasText: "Streaming more" }).waitFor();
       if (compact) await view.tap();
       else await page.mouse.move(0, 0);
+      const archived = view.getByRole("button", { name: /Archived result/ });
+      await archived.press("Enter");
+      await view.getByText("Archived output").waitFor();
+      await view.focus();
       const first = view.getByText(/^atlas-100\b/);
       await view.evaluate((box) => {
         box.scrollTop = 0;
       });
+      await settle();
+      await archived.waitFor({ state: "detached" });
+      await view.press("End");
+      await view.getByText("Archived output").waitFor();
+      await view.press("Home");
       await settle();
       const y = (await first.boundingBox())?.y;
       expect(y).toBeGreaterThan(0);
@@ -1555,8 +1593,25 @@ test.each([390, 1180])(
         .waitFor();
       expect(await anchor()).toEqual(luna);
 
+      // The legacy owner inherits a device-group hint from its peer. When
+      // the bridge changes groups, don't show saved pages during a slow read.
+      await signal("switch-group");
+      await settle();
       await open();
       await choose(0);
+      await view.locator("[data-live-reply]").waitFor();
+      expect(await view.locator("li[aria-posinset]").count()).toBe(1);
+      await signal("release");
+      await view.locator("li[aria-setsize='21']").first().waitFor();
+      const savedReply = view.getByText(/^atlas-118\b/);
+      await savedReply.scrollIntoViewIfNeeded();
+      expect(await archived.getAttribute("aria-expanded")).toBe("false");
+      await signal("switch-group");
+      await view.locator("li[aria-setsize='101']").first().waitFor();
+      expect(await anchor()).toEqual(atlas);
+      await view.press("End");
+      await savedReply.scrollIntoViewIfNeeded();
+      await view.getByText("Archived output").waitFor();
       await signal("hold");
       await previous.click();
       await view.getByText("Loading…").waitFor();
