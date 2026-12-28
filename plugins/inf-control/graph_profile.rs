@@ -38,6 +38,7 @@ fn seed(db: &Connection, grant: &Grant, root: u32, worker: u32, count: u32) {
 // also reveals any reads of the raw ticket column from the journal table.
 fn stats(db: &Connection, sql: &str) -> (i32, i32, usize) {
     let cached = db.prepare_cached(sql).unwrap();
+    assert!(cached.readonly());
     let runs = cached.reset_status(StatementStatus::Run);
     let steps = cached.reset_status(StatementStatus::VmStep);
     let table: i64 = db

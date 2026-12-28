@@ -96,7 +96,23 @@ async fn graph_groups_real_deliveries_without_transcripts_or_new_turns() {
     owner
         .call("chats", "archive", json!({"id":other,"archived":true}))
         .unwrap();
-    let before = owner.0.host.snapshot();
+    // The journal commits first. Delegated turns then wake Inf Control and
+    // publish the provider state. Wait for those exact terminal events.
+    for participant in [&chat, &worker, &other] {
+        let turn_id = owner.view("providers")["turns"][participant]["id"].clone();
+        owner
+            .wait(participant, |turn| {
+                turn["id"] == turn_id && turn["status"] == "completed"
+            })
+            .await;
+    }
+    let ready = owner.0.host.snapshot();
+    let store = owner.0.plugins.storage_lease().upgrade().unwrap();
+    let writes = || store.with_connection(|db| Ok(db.total_changes())).unwrap();
+    let conversations = || [&chat, &worker, &other].map(|id| owner.messages(id));
+    let before = conversations();
+    let deliveries = owner.inbox(&chat);
+    let changes = writes();
     let graph = read(
         &owner,
         json!({"kind":"overview","chainPage":0,"taskId":sibling}),
@@ -148,8 +164,11 @@ async fn graph_groups_real_deliveries_without_transcripts_or_new_turns() {
     }
     let all = read(&owner, json!({"kind":"messages","taskId":id}));
     assert_eq!(all["items"].as_array().unwrap().len(), 5);
-    assert_eq!(owner.0.host.snapshot().revision, before.revision);
-    assert_eq!(owner.0.host.snapshot().plugins, before.plugins);
+    assert_eq!(writes(), changes);
+    assert_eq!(owner.0.host.snapshot().revision, ready.revision);
+    assert_eq!(owner.0.host.snapshot().plugins, ready.plugins);
+    assert_eq!(conversations(), before);
+    assert_eq!(owner.inbox(&chat), deliveries);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
@@ -298,6 +317,11 @@ fn graph_pages_active_chains_workers_and_long_exchanges_by_stable_ids() {
             Ok(())
         })
         .unwrap();
+    // No dispatchers run against this preloaded journal, so both SQLite
+    // write counts and the entire host snapshot must stay unchanged.
+    let writes = || store.with_connection(|db| Ok(db.total_changes())).unwrap();
+    let before = owner.0.host.snapshot();
+    let changes = writes();
     let first = read(&owner, overview());
     assert_eq!(first["items"].as_array().unwrap().len(), 24);
     assert_eq!(first["more"], true);
@@ -346,6 +370,9 @@ fn graph_pages_active_chains_workers_and_long_exchanges_by_stable_ids() {
     let page = read(&owner, query.clone());
     assert_eq!(page["items"][11]["seq"], boundary - 1);
     assert_eq!(page["newer"], true);
+    assert_eq!(writes(), changes);
+    assert_eq!(owner.0.host.snapshot().revision, before.revision);
+    assert_eq!(owner.0.host.snapshot().plugins, before.plugins);
     store
         .with_connection(|db| {
             insert(db, &grant, 0, 20, 20, true, "completed");
