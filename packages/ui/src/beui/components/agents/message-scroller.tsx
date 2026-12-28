@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "../../../components/icons";
+import { forwardChatWheel } from "../../../lib/chat-wheel";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -650,6 +651,12 @@ export function MessageScroller({
     </section>
   );
 
+  // The jump control can reappear under a stationary pointer after a
+  // single wheel tick. The rest of the gesture still belongs to the chat.
+  const scrollOverJump = useCallback((element: HTMLDivElement | null) => {
+    const viewport = viewportRef.current;
+    if (element && viewport) return forwardChatWheel(element, viewport);
+  }, []);
   const jumpToLatest = () => {
     if (history) return history.scrollTo(history.items.length - 1);
     setFollowing(true);
@@ -697,6 +704,7 @@ export function MessageScroller({
         {showJump ? (
           <motion.div
             key="jump"
+            ref={scrollOverJump}
             initial={
               reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.95 }
             }

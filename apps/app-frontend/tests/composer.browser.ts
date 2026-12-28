@@ -1057,6 +1057,11 @@ test.each(hasDesktop ? [false, true] : [true])(
       await page.mouse.move(right, y);
       await page.mouse.wheel(0, -48);
       expect((await read()).y).toBe(origin.y);
+      await jump.hover();
+      await page.mouse.wheel(0, -18);
+      expect((await read()).y).toBe(origin.y + 18);
+      await page.mouse.wheel(0, 18);
+      expect((await read()).y).toBe(origin.y);
 
       await input.fill("One\nTwo\nThree\nFour\nFive");
       await feed({ review: true });

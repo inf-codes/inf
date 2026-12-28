@@ -11,6 +11,7 @@ import remarkGfm from "remark-gfm";
 import { codeLanguage } from "../beui/components/agents/agent-code";
 import { CodeBlock } from "../beui/components/agents/code-block";
 import { FileDiff } from "../beui/components/agents/file-diff";
+import { forwardChatWheel } from "../lib/chat-wheel";
 import { inlineMarkdown } from "../lib/inline-markdown";
 import {
   Fence,
@@ -98,29 +99,11 @@ function WebLink({
 function scrollTable(node: HTMLDivElement | null) {
   const viewport = node?.closest<HTMLElement>('[data-slot="message-viewport"]');
   if (!node || !viewport) return;
-  const onWheel = (event: WheelEvent) => {
-    if (
-      !event.deltaX ||
-      Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      event.defaultPrevented ||
-      !event.cancelable ||
-      node.scrollWidth <= node.clientWidth
-    )
-      return;
-    const unit =
-      event.deltaMode === WheelEvent.DOM_DELTA_LINE
-        ? Number.parseFloat(getComputedStyle(node).lineHeight) || 16
-        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-          ? viewport.clientHeight
-          : 1;
-    event.preventDefault();
-    viewport.scrollBy(0, event.deltaY * unit);
-  };
-  node.addEventListener("wheel", onWheel, { passive: false });
-  return () => node.removeEventListener("wheel", onWheel);
+  return forwardChatWheel(
+    node,
+    viewport,
+    (event) => !!event.deltaX && node.scrollWidth > node.clientWidth,
+  );
 }
 
 const components: Components = {
