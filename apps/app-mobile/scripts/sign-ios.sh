@@ -12,6 +12,11 @@ verify_version() {
   test "$(plutil -extract CFBundleIdentifier raw "$1/Info.plist")" = "$bundle"
   test "$(plutil -extract CFBundleShortVersionString raw "$1/Info.plist")" = "$INF_RELEASE_VERSION"
   test "$(plutil -extract CFBundleVersion raw "$1/Info.plist")" = "$INF_IOS_BUILD_NUMBER"
+  local sdk
+  sdk=$(plutil -extract DTSDKName raw "$1/Info.plist")
+  [[ "$sdk" =~ ^iphoneos[0-9]+([.][0-9]+)*$ ]]
+  test "$(printf '%s\n' 27.2 "${sdk#iphoneos}" | sort -V | head -1)" = 27.2
+  strings "$1/infcodes" | grep -Fx 'verticalBarEdge'
   xcrun lipo "$1/infcodes" -verify_arch arm64
   test -s "$1/main.jsbundle"
 }

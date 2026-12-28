@@ -1,0 +1,17 @@
+name: Rust compiler cache
+description: Reuse compiler outputs through the WebDAV endpoint provided by Avrea
+runs:
+  using: composite
+  steps:
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      with:
+        version: v0.18.0
+    - name: Start the compiler cache
+      shell: bash
+      run: |
+        set -euo pipefail
+        # Cargo incremental output cannot be shared between fresh runners.
+        echo "CARGO_INCREMENTAL=0" >> "$GITHUB_ENV"
+        echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+        sccache --start-server
+        sccache --show-stats

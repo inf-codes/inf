@@ -1,8 +1,10 @@
 self-hosted-runner:
   labels:
     - inf-relay
+    - avrea-macos-26-8-vcpu
     - avrea-macos-27-8-vcpu
-    - avrea-macos-latest-8-vcpu
+    - avrea-macos-27-16-vcpu
     - avrea-ubuntu-24.04-2-vcpu
-    - avrea-ubuntu-latest-2-vcpu
-    - avrea-windows-latest-2-vcpu
+    - avrea-ubuntu-24.04-8-vcpu
+    - avrea-ubuntu-24.04-16-vcpu
+    - avrea-windows-2025-8-vcpu

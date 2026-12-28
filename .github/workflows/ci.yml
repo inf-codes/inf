@@ -38,7 +38,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       (github.repository == 'inf-codes/inf' && github.event_name == 'push' &&
        !github.event.deleted && github.ref_type == 'tag')
-    runs-on: avrea-ubuntu-latest-2-vcpu
+    runs-on: avrea-ubuntu-24.04-16-vcpu
     timeout-minutes: 15
     outputs:
       version: ${{ steps.tag.outputs.version }}
@@ -63,45 +63,49 @@ jobs:
         run: bun apps/app-desktop/release.ts version >> "$GITHUB_OUTPUT"
       - run: bun run check
       - run: bun test
-      - run: bun run build:cli
-      - run: bun run build:frontend
+      - run: bun run turbo run build --filter=cli --filter=app-frontend --filter=web --filter=docs
       - run: bun test ./apps/app-frontend/tests/browser-local.browser.ts ./apps/app-frontend/tests/updates.browser.ts ./apps/app-frontend/tests/devices.browser.ts ./apps/app-frontend/tests/local-plugins.browser.ts
-      - run: bun run --cwd apps/app-frontend build:mobile
+      - run: bun run turbo run build:mobile --filter=app-frontend
       - run: bun test ./apps/app-frontend/tests/push-notifications.browser.ts
       - name: Exercise the packaged WebView composer and terminal in headless Chrome
-        run: bun run --cwd apps/app-frontend test:mobile
-      - run: bun run build:web
-      - run: bun run build:docs
+        run: bun run --cwd apps/app-frontend test:mobile --parallel=4
 
   rust:
     name: Rustfmt, Clippy and workspace tests
     if: *full
-    # Keep the shared gate off the Apple silicon queue. The desktop and
-    # iOS jobs below still build and exercise the actual arm64 packages.
-    runs-on: macos-26-intel
+    runs-on: avrea-macos-27-16-vcpu
     timeout-minutes: 30
+    outputs:
+      ios_runner: ${{ steps.sdk.outputs.runner }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - *checkout
+      - name: Select the iOS build runner by the available SDK
+        id: sdk
+        run: |
+          if bash apps/app-mobile/scripts/select-xcode.sh --probe; then
+            echo 'runner=avrea-macos-27-16-vcpu' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Using GitHub's Xcode 27 image for compilation until Avrea has iOS SDK 27.2"
+            echo 'runner=xcode-27' >> "$GITHUB_OUTPUT"
+          fi
       - *bun
+      - &rust-cache
+        uses: ./.github/actions/rust-cache
       - run: bun install --frozen-lockfile --ignore-scripts --filter @inf.codes/plugins
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
       - run: rustfmt --edition 2024 --check plugins/voice/engine/main.rs
       - run: bun run build:tinyasr --test
-      - &rust-cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
   quick:
     name: Quick checks
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: avrea-ubuntu-24.04-8-vcpu
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,17 +115,25 @@ jobs:
           persist-credentials: false
       - *node
       - *bun
-      - name: Check changed components
+      - name: Select changed components
+        id: plan
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --name-only -z --no-renames "$BASE" HEAD > "$RUNNER_TEMP/changed"
+          bun .github/quick-checks.ts --plan < "$RUNNER_TEMP/changed" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/rust-cache
+        if: steps.plan.outputs.compile == 'true'
+      - name: Check changed components
+        env:
           CARGO_PROFILE_TEST_DEBUG: "0"
         shell: bash
-        run: git diff --name-only -z --no-renames "$BASE" HEAD | bun .github/quick-checks.ts
+        run: bun .github/quick-checks.ts < "$RUNNER_TEMP/changed"
 
   desktop:
     name: Desktop for ${{ matrix.os }}
     needs: [web, rust]
-    if: >-
+    if: &build-desktop >-
       needs.web.outputs.version != '' ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
        (inputs.target == 'desktop' || inputs.target == 'all'))
@@ -129,21 +141,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macOS
-            runner: avrea-macos-latest-8-vcpu
-            bundle: dmg
-            file: "dmg/*.dmg"
           - os: Windows
-            runner: avrea-windows-latest-2-vcpu
+            runner: avrea-windows-2025-8-vcpu
             bundle: nsis
             file: "nsis/*.exe"
           - os: Linux
-            runner: avrea-ubuntu-24.04-2-vcpu
+            runner: avrea-ubuntu-24.04-8-vcpu
             bundle: deb
             file: "deb/*.deb"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    steps:
+    steps: &desktop-steps
       - *checkout
       - *node
       - *bun
@@ -258,12 +266,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Notarization can run while the Windows and Linux packages finish.
+  desktop-macos:
+    name: Desktop for macOS
+    needs: [web, rust]
+    if: *build-desktop
+    runs-on: avrea-macos-26-8-vcpu
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        include:
+          - bundle: dmg
+            file: "dmg/*.dmg"
+    steps: *desktop-steps
+
   macos:
     name: Sign and notarize the macOS app and DMG
-    needs: [web, desktop]
+    needs: [web, desktop-macos]
     if: needs.web.outputs.version != ''
     environment: macos-release
-    runs-on: avrea-macos-latest-8-vcpu
+    runs-on: avrea-macos-26-8-vcpu
     timeout-minutes: 95
     env:
       NOTARY_PROFILE: inf-codes-release
@@ -355,45 +377,36 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes --title "inf.codes $VERSION" release/*
 
-  ios-sdk:
-    name: Check the Avrea image for the iPhone Duo SDK
-    needs: web
-    if: &build-ios >-
+  ios:
+    name: iPhone and iOS Simulator
+    needs: [web, rust]
+    if: >-
       needs.web.outputs.version != '' ||
       (github.event_name == 'workflow_dispatch' &&
        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
        (inputs.target == 'ios' || inputs.target == 'mobile' || inputs.target == 'all'))
-    runs-on: avrea-macos-27-8-vcpu
-    timeout-minutes: 5
-    outputs:
-      available: ${{ steps.sdk.outputs.available }}
-    steps:
-      - *checkout
-      - id: sdk
-        run: |
-          if bash apps/app-mobile/scripts/select-xcode.sh --probe; then
-            echo 'available=true' >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::Using the GitHub Xcode 27 image for iOS SDK 27.2 or newer"
-            echo 'available=false' >> "$GITHUB_OUTPUT"
-          fi
-
-  ios:
-    name: iPhone and iOS Simulator
-    needs: [web, rust, ios-sdk]
-    if: *build-ios
-    runs-on: &ios-runner ${{ needs.ios-sdk.outputs.available == 'true' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
+    runs-on: ${{ needs.rust.outputs.ios_runner }}
     timeout-minutes: 55
     steps:
       - *checkout
       - *node
       - *bun
-      - &xcode
-        name: Select the newest stable Xcode available on the runner
+      - name: Select the newest stable Xcode available on the runner
         run: |
           set -euo pipefail
           bash apps/app-mobile/scripts/select-xcode.sh
           echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
+          if [[ "${{ needs.rust.outputs.ios_runner }}" == xcode-27 ]]; then
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          fi
+      - name: Cache CocoaPods downloads and public specs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: pods-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/app-mobile/**/*.podspec') }}
+          restore-keys: pods-${{ runner.arch }}-
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - *rust-cache
       - run: bun install --frozen-lockfile
@@ -455,16 +468,17 @@ jobs:
 
   testflight:
     name: Sign, validate and upload the iOS app to TestFlight
-    needs: [web, ios, ios-sdk]
+    needs: [web, ios]
     if: needs.web.outputs.version != ''
-    runs-on: *ios-runner
+    runs-on: avrea-macos-27-8-vcpu
     timeout-minutes: 60
     # The existing tag-only Apple environment also holds the app-specific password.
     environment: macos-release
     concurrency: testflight-upload
     steps:
       - *checkout
-      - *xcode
+      - name: Select Xcode for export without rebuilding the app
+        run: bash apps/app-mobile/scripts/select-xcode.sh --export
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-signing-input
@@ -503,8 +517,10 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
        (inputs.target == 'android' || inputs.target == 'mobile' || inputs.target == 'all'))
-    runs-on: avrea-ubuntu-24.04-2-vcpu
+    runs-on: avrea-ubuntu-24.04-16-vcpu
     timeout-minutes: 55
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.caching=true"
     steps:
       - *checkout
       - *node
@@ -658,7 +674,7 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       (inputs.target == 'services' || inputs.target == 'all')
-    runs-on: avrea-ubuntu-latest-2-vcpu
+    runs-on: avrea-ubuntu-24.04-8-vcpu
     timeout-minutes: 20
     steps:
       - *checkout

@@ -8,7 +8,12 @@ export function checksFor(files: string[]) {
     });
   }
 
-  const ci = changed(".github/quick-checks*.ts", ".github/workflows/ci.yml");
+  const ci = changed(
+    ".github/quick-checks*.ts",
+    ".github/workflows/ci.yml",
+    ".github/actions/rust-cache/**",
+    ".github/workflows.test.ts",
+  );
   const tinyasr = changed("plugins/voice/engine/**");
   // Shared code also has consumers outside the declared workspace graph:
   // the CLI bundles plugins, Expo imports their models and tests use examples.
@@ -97,9 +102,14 @@ export function checksFor(files: string[]) {
 
 if (import.meta.main) {
   const checks = checksFor((await Bun.stdin.text()).split("\0"));
+  if (Bun.argv.includes("--plan")) {
+    console.log(`compile=${checks.crates.length > 0}`);
+    process.exit(0);
+  }
   console.log(checks);
 
-  if (checks.ci) await $`bun test ./.github/quick-checks.test.ts`;
+  if (checks.ci)
+    await $`bun test ./.github/quick-checks.test.ts ./.github/workflows.test.ts`;
   if (checks.tinyasr) {
     await $`rustfmt --edition 2024 --check plugins/voice/engine/main.rs`;
     await $`bun run build:tinyasr --test`;
