@@ -63,7 +63,12 @@ const components: Components = {
     );
   },
   pre({ node, children }) {
-    const { streaming } = useContext(ResponseContext);
+    const {
+      streaming,
+      textStart = 0,
+      Patch = FileDiff,
+    } = useContext(ResponseContext);
+    const offset = node?.position?.start.offset;
     const code = node?.children[0];
     if (code?.type !== "element" || code.tagName !== "code")
       return <pre>{children}</pre>;
@@ -78,7 +83,8 @@ const components: Components = {
     return (
       <Fence node={node} body={raw}>
         {language === "diff" || hint === "patch" ? (
-          <FileDiff
+          <Patch
+            offset={offset === undefined ? undefined : textStart + offset}
             patch={raw}
             status={streaming ? "streaming" : "complete"}
             className="my-3 min-w-0 max-w-full"

@@ -2,10 +2,27 @@ import { isObject, type Json } from "@inf.codes/plugin-sdk";
 import { useSyncExternalStore } from "react";
 
 type Mode = "off" | "codex" | "local";
-export type Language = "auto" | "ru" | "en";
+export type Language =
+  "auto" | "ru" | "en" | "uk" | "es" | "it" | "pt" | "fr" | "de";
 interface Preference {
   model?: string;
   language: Language;
+  tinyAsr?: Record<string, Language>;
+}
+
+const packs = new Map<string, Language[]>([
+  ["tinyasr-en-ru-uk", ["ru", "en", "uk"]],
+  ["tinyasr-en-es-it-pt", ["en", "es", "it", "pt"]],
+  ["tinyasr-fr-de", ["fr", "de"]],
+]);
+
+export function languagesFor(model: string): readonly Language[] {
+  return model.startsWith("whisper-") ? ["ru", "en"] : (packs.get(model) ?? []);
+}
+
+export function selectedLanguage(model: string, preference: Preference) {
+  if (model.startsWith("whisper-")) return preference.language;
+  return preference.tinyAsr?.[model] ?? "auto";
 }
 
 const key = "inf.codes.voice";
@@ -48,6 +65,16 @@ export function createVoiceStore(browser?: {
           model: parsed.model,
           language: lang === "ru" || lang === "en" ? lang : "auto",
         };
+        if (isObject(parsed.tinyAsr)) {
+          for (const [id, languages] of packs) {
+            const code = parsed.tinyAsr[id];
+            const valid = languages.find((language) => language === code);
+            if (valid) {
+              choice.tinyAsr ??= {};
+              choice.tinyAsr[id] = valid;
+            }
+          }
+        }
       }
     } catch {
       // A damaged preference never changes the transcription service.
@@ -70,8 +97,16 @@ export function createVoiceStore(browser?: {
       save(key, value);
     },
     preference,
-    choose(node: string, model: string, language = preference(node).language) {
-      const next = { model, language };
+    choose(node: string, model: string, language?: Language) {
+      const next = { ...preference(node), model };
+      if (
+        language &&
+        (language === "auto" || languagesFor(model).includes(language))
+      ) {
+        if (model.startsWith("whisper-")) next.language = language;
+        if (packs.has(model))
+          next.tinyAsr = { ...next.tinyAsr, [model]: language };
+      }
       preferences.set(node, next);
       save(modelKey(node), JSON.stringify(next));
     },

@@ -6,12 +6,17 @@ import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { RotateCw } from "@inf.codes/ui/components/icons";
 import { useContext, useState } from "react";
 import { useVisibleDownload } from "../chat-renderer/attachments";
-import { ReplyIdentity } from "../chat-renderer/response";
+import { ChatView, ReplyIdentity } from "../chat-renderer/disclosure";
 import { encodeChunk } from "../chats/attachments";
 import { useChatComposer } from "../chats/model";
 import { embedAssets, mediaType, relativePath } from "./assets";
 import { decode, maxAssets, previewReader, type Target } from "./preview";
-import { Expanded, HtmlPreview, MarkdownPreview } from "./views";
+import {
+  Expanded,
+  HtmlPreview,
+  MarkdownPreview,
+  usePreviewDisclosure,
+} from "./views";
 
 type Location = {
   dispatch: Dispatch;
@@ -23,7 +28,6 @@ type Location = {
 type Preview = { text: string; html?: string; sha256: string };
 type Budget = { bytes: number; count: number };
 const recent = new WeakMap<Dispatch, Map<string, Preview>>();
-const expanded = new Set<string>();
 
 function LocalImage({
   location,
@@ -122,7 +126,7 @@ function FileContent({
   const { t } = useTranslation("inline-vis");
   const { dispatch, nodeId, id, target, online } = location;
   const { file, height } = target;
-  const [open, setOpen] = useState(() => expanded.has(identity));
+  const { open, onOpenChange } = usePreviewDisclosure("markdown");
   const [cached] = useState(() => recent.get(dispatch)?.get(identity));
   const { ref, content, failed, retry } = useVisibleDownload<
     HTMLDivElement,
@@ -190,13 +194,7 @@ function FileContent({
           limit={height}
           refresh={reload}
           expanded={open}
-          onExpand={(next) => {
-            setOpen(next);
-            if (next) expanded.add(identity);
-            else expanded.delete(identity);
-            if (expanded.size > 200)
-              expanded.delete(expanded.keys().next().value as string);
-          }}
+          onExpand={onOpenChange}
         >
           <Document key={data.sha256} location={location} text={data.text} />
         </MarkdownPreview>
@@ -237,11 +235,11 @@ export function FileBlock({
 }) {
   const { nodeId, id, online } = useChatComposer();
   const replyId = useContext(ReplyIdentity);
+  const view = useContext(ChatView);
   const [revision, update] = useState(0);
   if (!id) return null;
   const identity = JSON.stringify([
-    nodeId,
-    id,
+    view?.key ?? [nodeId, id],
     replyId,
     target.source,
     target.file,

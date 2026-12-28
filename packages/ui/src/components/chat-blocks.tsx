@@ -5,10 +5,15 @@ import {
   useContext,
 } from "react";
 import type { ExtraProps } from "react-markdown";
+import type { FileDiffProps } from "../beui/components/agents/file-diff";
+
+export type ChatPatch = FileDiffProps & { offset?: number };
 
 export type ChatBlock = {
   name: string;
   body: string;
+  /** Absolute UTF-16 offset in the complete reply, including clipped text. */
+  offset: number;
   fallback: ReactNode;
 } & (
   | { kind: "fence"; status: "streaming" | "closed" | "unclosed" }
@@ -17,8 +22,12 @@ export type ChatBlock = {
 
 export interface ResponseProps {
   text: string;
+  /** Start of this Markdown fragment in the complete reply. */
+  textStart?: number;
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
+  /** Optional patch renderer with the opening fence's absolute position. */
+  Patch?: ComponentType<ChatPatch>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
   renderFileLink?: (path: string, label: ReactNode) => ReactNode;
   /** Resolve local links within a document preview, without direct navigation. */
@@ -38,7 +47,7 @@ export function Fence({
   body,
   children,
 }: ExtraProps & { body: string; children: ReactNode }) {
-  const { text, streaming, Block } = useContext(ResponseContext);
+  const { text, textStart = 0, streaming, Block } = useContext(ResponseContext);
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
   if (!Block || start === undefined || end === undefined) return children;
@@ -55,6 +64,7 @@ export function Fence({
   return (
     <Block
       kind="fence"
+      offset={textStart + start}
       name={name}
       body={body}
       status={closed ? "closed" : streaming ? "streaming" : "unclosed"}
@@ -73,7 +83,7 @@ export function Paragraph({
   children?: ReactNode;
   renderText: (text: string, key: number) => ReactNode;
 }) {
-  const { text, Block } = useContext(ResponseContext);
+  const { text, textStart = 0, Block } = useContext(ResponseContext);
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
   if (!Block || start === undefined || end === undefined)
@@ -103,6 +113,7 @@ export function Paragraph({
         <Block
           key={offset}
           kind="directive"
+          offset={textStart + offset}
           name={match[1]}
           body={match[2]}
           fallback={<p>{match[0]}</p>}
