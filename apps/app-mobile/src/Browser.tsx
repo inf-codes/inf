@@ -55,12 +55,7 @@ export const Browser = memo(function Browser({
   function navigate(command: Command) {
     void page.current?.navigate(command).catch(close);
   }
-  function button(
-    label: string,
-    icon: string,
-    onPress: () => void,
-    disabled = false,
-  ) {
+  function button(label: string, onPress: () => void, disabled = false) {
     return (
       <Pressable
         accessibilityRole="button"
@@ -73,7 +68,14 @@ export const Browser = memo(function Browser({
           { opacity: disabled ? 0.3 : pressed ? 0.6 : 1 },
         ]}
       >
-        <Text style={{ color, fontSize: 24 }}>{icon}</Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.75}
+          style={{ color, fontSize: 15, fontWeight: "500" }}
+        >
+          {label}
+        </Text>
       </Pressable>
     );
   }
@@ -85,34 +87,27 @@ export const Browser = memo(function Browser({
     >
       <SafeAreaProvider style={{ backgroundColor }}>
         <SafeAreaView style={styles.full}>
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.75}
+            style={[styles.origin, { color }]}
+          >
+            {preview.url.split("/").slice(0, 3).join("/")}
+          </Text>
           <View style={styles.toolbar}>
-            {button(
-              copy.browserBack,
-              "‹",
-              () => navigate("back"),
-              !history?.back,
-            )}
+            {button(copy.browserBack, () => navigate("back"), !history?.back)}
             {button(
               copy.browserForward,
-              "›",
               () => navigate("forward"),
               !history?.forward,
             )}
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.75}
-              style={[styles.origin, { color }]}
-            >
-              {preview.url.split("/")[2]}
-            </Text>
             {button(
               copy.browserReload,
-              "↻",
               () => navigate("reload"),
               preview.offline,
             )}
-            {button(copy.browserClose, "×", close)}
+            {button(copy.browserClose, close)}
           </View>
           {!history && <ActivityIndicator />}
           {(preview.offline || history?.failed) && (
@@ -141,10 +136,16 @@ const styles = StyleSheet.create({
   full: { flex: 1 },
   toolbar: { flexDirection: "row", alignItems: "center", paddingHorizontal: 4 },
   button: {
+    flex: 1,
     minWidth: 44,
     minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
-  origin: { flex: 1, textAlign: "center", fontSize: 15, fontWeight: "500" },
+  origin: {
+    textAlign: "center",
+    fontSize: 14,
+    paddingHorizontal: 8,
+    paddingTop: 6,
+  },
 });

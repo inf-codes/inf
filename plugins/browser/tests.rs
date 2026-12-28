@@ -340,6 +340,42 @@ impl Browser {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_https_connection_never_retries_the_site_as_plaintext() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let url = format!("{base}/app?q=1#here");
+        let tls = url.replacen("http://", "https://", 1);
+        let id = pair.share(&tls, None).await;
+        let browser = Browser::open(&pair, &id).await;
+        let failed = browser
+            .client
+            .post(format!("{}/submit", browser.origin))
+            .header(header::COOKIE, &browser.cookie)
+            .body("test")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(failed.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(failed.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(failed.bytes().await.unwrap(), "502 Bad Gateway");
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+        // The same server only accepts a request after explicit re-approval.
+        let next = pair.share(&url, Some(&id)).await;
+        let fresh = Browser::open(&pair, &next).await;
+        assert_eq!(
+            fresh.get("/").send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn localhost_keeps_its_host_headers_and_byte_ranges_without_accepting_other_origins() {
     timeout(Duration::from_secs(8), async {
         let mut pair = Pair::new().await;

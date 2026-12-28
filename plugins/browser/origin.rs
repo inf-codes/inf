@@ -76,9 +76,7 @@ pub async fn serve(url: Url, io: DuplexStream) {
 }
 
 fn error(status: StatusCode) -> Response<Body> {
-    let mut response = Response::new(Body::from(status.as_str().to_owned()));
-    *response.status_mut() = status;
-    response
+    http::error(status).map(Body::from)
 }
 
 fn destination(origin: &Url, path: &str) -> Option<Url> {

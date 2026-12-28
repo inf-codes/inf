@@ -1,7 +1,7 @@
 //! HTTP boundaries shared by the phone's isolated listener and the owner.
 use http_body_util::BodyExt;
 use hyper::{
-    HeaderMap, StatusCode, Uri,
+    HeaderMap, Response, StatusCode, Uri,
     body::{Body, Bytes, Incoming},
     header,
     rt::Executor,
@@ -16,6 +16,22 @@ pub const UPLOAD_BUDGET: usize = 3 * UPLOAD_LIMIT;
 pub const WINDOW: u32 = 192 * 1024;
 pub const STREAM_WINDOW: u32 = 128 * 1024;
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
+
+// Make a gateway failure a visible, non-cacheable response. In particular,
+// a failed TLS connection never falls back to plain HTTP.
+pub fn error(status: StatusCode) -> Response<Bytes> {
+    let mut response = Response::new(Bytes::from(status.to_string()));
+    *response.status_mut() = status;
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("text/plain; charset=utf-8"),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    response
+}
 
 // Validate the full upload before a mutation can reach the site. Leave
 // room for reads and control traffic even if every HTTP stream uploads.

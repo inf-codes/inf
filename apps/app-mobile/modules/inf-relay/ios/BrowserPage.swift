@@ -7,6 +7,7 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
   var onHistory: (([String: Bool]) -> Void)?
   private let page: WKWebView
   private var port: Int?
+  private var gatewayError = false
   private var observations: [NSKeyValueObservation] = []
   private var lastHistory: [String: Bool]?
 
@@ -76,6 +77,10 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
   func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
                decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
     let allowed = response.isForMainFrame && response.canShowMIMEType && allows(response.response.url)
+    if allowed {
+      let status = (response.response as? HTTPURLResponse)?.statusCode ?? 0
+      gatewayError = (502...504).contains(status)
+    }
     decisionHandler(allowed ? .allow : .cancel)
   }
 
@@ -86,7 +91,7 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    history(failed: false)
+    history(failed: gatewayError)
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,

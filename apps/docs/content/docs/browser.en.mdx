@@ -54,5 +54,10 @@ Use relative links and same-origin APIs. For live updates, build the WebSocket
 address from the page's current host. The phone has its own temporary origin.
 Hard-coded localhost URLs, external resources, cross-origin redirects, frames,
 workers and some sign-in flows can be blocked. Site scripts are delivered
-unchanged. Each upload is limited to 4 MiB. HTTPS requires a certificate
-trusted by the computer's runtime.
+unchanged. Each upload is limited to 4 MiB.
+
+If you see **502 Bad Gateway**, check that the site is running and that you
+shared the correct scheme and port. For HTTPS the computer must trust the
+site's certificate. A failed TLS connection never switches to HTTP. After
+fixing the site, reload the page. A different scheme or port requires a
+new approval on the computer.

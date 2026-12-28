@@ -227,15 +227,11 @@ async fn accept(listener: TcpListener, access: Arc<Access>) {
 }
 
 fn error(status: StatusCode) -> Response<Body> {
-    let body = Full::new(Bytes::from(status.as_str().to_owned()))
-        .map_err(|never| match never {})
-        .boxed_unsync();
-    let mut response = Response::new(body);
-    *response.status_mut() = status;
-    response
-        .headers_mut()
-        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    response
+    http::error(status).map(|body| {
+        Full::new(body)
+            .map_err(|never| match never {})
+            .boxed_unsync()
+    })
 }
 
 impl Access {

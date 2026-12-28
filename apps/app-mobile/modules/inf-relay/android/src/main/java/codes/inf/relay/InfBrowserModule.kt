@@ -84,6 +84,13 @@ class BrowserView(context: Context, appContext: AppContext) : ExpoView(context, 
           history()
         }
       }
+
+      override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+        if (request.isForMainFrame && response.statusCode in 502..504) {
+          failed = true
+          history()
+        }
+      }
     }
     addView(page, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
   }
