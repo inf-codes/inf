@@ -12,12 +12,12 @@ import {
 import { useComputers } from "../devices/display";
 import { ProviderIcon } from "../providers/icons";
 import { type Provider, readProviders, ready } from "../providers/model";
-import { useWorkbench } from "../workbench/context";
+import { useChatNavigation } from "../workbench/context";
 import { type Report, reportsFor } from "./reports";
 import { Limits } from "./usage";
 
 function useServer(state: AppState, target?: string) {
-  const { selected, destination } = useWorkbench();
+  const { selected, destination } = useChatNavigation();
   const nodes = Object.keys(state.nodes).sort();
   const preferred =
     target ?? selected?.nodeId ?? destination?.nodeId ?? state.local;

@@ -6,8 +6,14 @@ import {
   navigateTo,
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { useWorkbench } from "../workbench/context";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+} from "react";
+import { useChatNavigation, useChatVisible } from "../workbench/context";
 import {
   canOpen,
   Inbox,
@@ -37,7 +43,8 @@ function Source({
   open,
 }: SourceProps) {
   const { t } = useTranslation(pluginId);
-  const { selected, chatVisible } = useWorkbench();
+  const { selected } = useChatNavigation();
+  const chatVisible = useChatVisible();
   const local = channel();
   const enabled = config[`${local}Enabled`];
   const inbox = useRef(new Inbox());
@@ -161,8 +168,15 @@ function Source({
 }
 
 export function Delivery({ state, dispatch }: PluginContext) {
-  const { select, showPanel } = useWorkbench();
-  const [destination, open] = useState<Destination>();
+  const { select, showPanel } = useChatNavigation();
+  const pending = useRef<Destination | undefined>(undefined);
+  const consume = useRef<(() => void) | null>(null);
+  // A destination is never drawn. Coalesce taps in the same delivery task
+  // and resolve them against the last committed view without another render.
+  const open = useCallback((next: Destination) => {
+    pending.current = next;
+    queueMicrotask(() => consume.current?.());
+  }, []);
   const sources = state.plugins.get(pluginId);
   const local = channel();
   const windowState = state.local
@@ -174,31 +188,40 @@ export function Delivery({ state, dispatch }: PluginContext) {
   useEffect(() => {
     if (local === "mobile") return listenMobile(open);
     if (local === "desktop" && listening) return listenDesktop();
-  }, [local, listening]);
+  }, [local, listening, open]);
 
-  useEffect(() => {
-    if (!destination) return;
-    const { nodeId, chatId } = destination;
-    const node = state.nodes[nodeId];
-    if (!node?.online || !node.snapshot) return;
-    open(undefined);
-    if (
-      (chatId !== null && !canOpen(node.snapshot.plugins.chats, chatId)) ||
-      !settings(node.snapshot.plugins[pluginId])
-    )
-      return;
-    if (local === "desktop" && state.local) {
-      void dispatch(state.local, { plugin: "window", action: "focus" }).catch(
-        () => undefined,
-      );
-    } else if (local === "web") {
-      window.focus();
-    }
-    if (chatId === null) return;
-    navigateTo("/");
-    showPanel?.();
-    select({ nodeId, id: chatId });
-  }, [destination, state, dispatch, select, showPanel, local]);
+  useLayoutEffect(() => {
+    const reveal = () => {
+      const destination = pending.current;
+      if (!destination) return;
+      const { nodeId, chatId } = destination;
+      const node = state.nodes[nodeId];
+      if (!node?.online || !node.snapshot) return;
+      pending.current = undefined;
+      if (
+        (chatId !== null && !canOpen(node.snapshot.plugins.chats, chatId)) ||
+        !settings(node.snapshot.plugins[pluginId])
+      )
+        return;
+      if (local === "desktop" && state.local) {
+        void dispatch(state.local, { plugin: "window", action: "focus" }).catch(
+          () => undefined,
+        );
+      } else if (local === "web") {
+        window.focus();
+      }
+      if (chatId === null) return;
+      navigateTo("/");
+      showPanel?.();
+      select({ nodeId, id: chatId });
+    };
+    consume.current = reveal;
+    // An offline owner's tap remains pending until its snapshot returns.
+    reveal();
+    return () => {
+      consume.current = null;
+    };
+  }, [state, dispatch, select, showPanel, local]);
 
   return (
     sources?.map(({ nodeId, value, online }) => {

@@ -25,7 +25,7 @@ export const NavigationContext = createContext<Navigation | null>(null);
 // visibility independent so a wide panel doesn't wake the editor or replies.
 type ChatNavigation = Pick<
   Navigation,
-  "selected" | "select" | "newChat" | "destination" | "forget"
+  "selected" | "select" | "newChat" | "destination" | "forget" | "showPanel"
 >;
 const ChatContext = createContext<ChatNavigation | null>(null);
 const VisibleContext = createContext<boolean | undefined>(undefined);
@@ -37,10 +37,18 @@ export function NavigationProvider({
   value: Navigation;
   children: ReactNode;
 }) {
-  const { selected, select, newChat, destination, forget, chatVisible } = value;
+  const {
+    selected,
+    select,
+    newChat,
+    destination,
+    forget,
+    showPanel,
+    chatVisible,
+  } = value;
   const chat = useMemo(
-    () => ({ selected, select, newChat, destination, forget }),
-    [selected, select, newChat, destination, forget],
+    () => ({ selected, select, newChat, destination, forget, showPanel }),
+    [selected, select, newChat, destination, forget, showPanel],
   );
   return (
     <NavigationContext value={value}>

@@ -47,6 +47,7 @@ async function open(page: Page, mobile: boolean) {
     let display: (view: NetworkView) => void;
     let tap: (data: unknown) => void;
     let revision = 0;
+    const offline = new Set<string>();
     let enabled = false;
     let focused = true;
     const calls: Json[] = [];
@@ -57,7 +58,7 @@ async function open(page: Page, mobile: boolean) {
     const render = () => {
       revision++;
       const machine = (id: string) => ({
-        online: true,
+        online: !offline.has(id),
         snapshot: {
           revision,
           plugins: {
@@ -147,6 +148,8 @@ async function open(page: Page, mobile: boolean) {
       }
       if (typeof detail.focus === "boolean") focused = detail.focus;
       if (owners.includes(detail.node)) {
+        if (detail.online === false) offline.add(detail.node);
+        if (detail.online === true) offline.delete(detail.node);
         events[detail.node] = detail.id
           ? [
               {
@@ -307,7 +310,21 @@ test("phone opts in explicitly, tests only itself and opens the correct chat on 
     await page.getByRole("switch", { name: "В браузеры" }).click();
     await button("Отключить").click();
     await button("Разрешить").waitFor();
+    const chat = () => page.getByRole("heading", { name: "office chat" });
+    await fixture(page, { node: "office", online: false });
     await fixture(page, { tap: "office" });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(page.url()).toEndWith(route);
+    await fixture(page, { tap: "desk" });
+    const local = page.getByRole("heading", { name: "desk chat" });
+    await local.waitFor();
+    await fixture(page, { node: "office", online: true });
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    expect(await local.isVisible()).toBe(true);
+    await fixture(page, { node: "office", online: false });
+    await fixture(page, { tap: "office" });
+    await fixture(page, { node: "office", online: true });
+    await chat().waitFor();
     await button("Уведомления чата").click();
     await page.getByRole("menuitemradio", { name: "Без уведомлений" }).click();
     await page.getByTitle("Уведомления чата · Без уведомлений").waitFor();

@@ -11,7 +11,7 @@ import { Switch } from "@inf.codes/ui/components/switch";
 import { Globe, Monitor, Smartphone } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
-import { useWorkbench } from "../workbench/context";
+import { useChatNavigation } from "../workbench/context";
 import {
   levels,
   messageError,
@@ -270,7 +270,7 @@ export function NotificationSettings({ state, dispatch }: PluginContext) {
   const { t } = useTranslation(pluginId);
   const id = useId();
   const computer = useComputers();
-  const { selected } = useWorkbench();
+  const { selected } = useChatNavigation();
   const [choice, choose] = useState(selected?.nodeId ?? state.local);
   const sources = (state.plugins.get(pluginId) ?? []).flatMap(
     ({ nodeId, online, value }) => {
