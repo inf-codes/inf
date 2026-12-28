@@ -42,6 +42,7 @@ import {
   useState,
 } from "react";
 import { AgentMark } from "../chat-renderer/agent-status";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import { type ChatRow, chats } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
@@ -75,8 +76,9 @@ type Navigation = Pick<
   turnFor?: (row: ChatRow) => Turn | undefined;
   agents?: ReadonlyMap<string, ReadonlyMap<string, AgentInfo>>;
   unread?: ReadonlySet<string>;
-  dispatch?: PluginContext["dispatch"];
 };
+
+type GroupNavigation = Navigation & { agentFolds: Map<string, string> };
 
 const AgentIcon = createContext<ReactNode>(undefined);
 
@@ -228,8 +230,8 @@ function Group({
   turnFor,
   agents,
   unread,
-  dispatch,
-}: Navigation & {
+  agentFolds,
+}: GroupNavigation & {
   group: "today" | "earlier";
   start: number;
   window: ReturnType<typeof useVirtualRows>;
@@ -352,7 +354,7 @@ function Group({
               {!!turn?.subagents?.length && (
                 <SubagentRows
                   key={turn.id}
-                  dispatch={dispatch}
+                  folds={agentFolds}
                   row={row}
                   turnId={turn.id}
                   agents={turn.subagents}
@@ -379,7 +381,7 @@ function ChatGroups({
   names,
   select,
   ...navigation
-}: Navigation & {
+}: GroupNavigation & {
   position?: ReadingPosition;
   today: ChatRow[];
   earlier: ChatRow[];
@@ -443,14 +445,17 @@ function ChatGroups({
   );
 }
 
-// A mobile drawer unmounts between visits. Search results start at the top
-// and must never overwrite the unfiltered list or archive position.
+interface ListPosition {
+  main: ReadingPosition;
+  archive: ReadingPosition;
+  agentFolds: Map<string, string>;
+}
+
+// The drawer unmounts between visits, and a bridge can serve several groups.
+// Only committed visits update the cache. Never retain menus or draft titles.
 const listPositions = new WeakMap<
   PluginContext["dispatch"],
-  {
-    main: ReadingPosition;
-    archive: ReadingPosition;
-  }
+  Map<string, ListPosition>
 >();
 
 export function Sidebar({
@@ -458,8 +463,16 @@ export function Sidebar({
   nodes,
   projects: allProjects = [],
   newChat,
+  dispatch,
+  scope = "",
   ...navigation
-}: Navigation & { list: ChatRow[]; nodes: string[]; projects?: ProjectRow[] }) {
+}: Navigation & {
+  list: ChatRow[];
+  nodes: string[];
+  projects?: ProjectRow[];
+  dispatch?: PluginContext["dispatch"];
+  scope?: string;
+}) {
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
   const [filters, setFilters] = useState(emptyFilters);
@@ -502,18 +515,27 @@ export function Sidebar({
     searchNames,
     searchDevice,
   ]);
-  const dispatch = navigation.dispatch;
-  const positions = useMemo(
+  const positions = useMemo<ListPosition>(
     () =>
-      (dispatch && listPositions.get(dispatch)) ?? {
+      (dispatch && listPositions.get(dispatch)?.get(scope)) ?? {
         main: {},
         archive: {},
+        agentFolds: new Map(),
       },
-    [dispatch],
+    [dispatch, scope],
   );
   useLayoutEffect(() => {
-    if (dispatch) listPositions.set(dispatch, positions);
-  }, [dispatch, positions]);
+    if (!dispatch) return;
+    const groups =
+      listPositions.get(dispatch) ?? new Map<string, ListPosition>();
+    groups.delete(scope);
+    groups.set(scope, positions);
+    if (groups.size > 6) {
+      const oldest = groups.keys().next();
+      if (!oldest.done) groups.delete(oldest.value);
+    }
+    listPositions.set(dispatch, groups);
+  }, [dispatch, scope, positions]);
   const hasFilters = !!(query.trim() || target || projectFilter);
 
   return (
@@ -572,6 +594,7 @@ export function Sidebar({
       ) : (
         <ChatGroups
           key={JSON.stringify([archived, query, target, projectFilter])}
+          agentFolds={positions.agentFolds}
           position={
             hasFilters
               ? undefined
@@ -593,6 +616,9 @@ export function Sidebar({
 function ChatList({ state, dispatch }: PluginContext) {
   const { selected, select, newChat } = useWorkbench();
   const service = useChatService();
+  // Use the same group as the transcript, including a consensus from peers
+  // on phones and legacy computers without a local scope.
+  const { scope } = chatIdentity(state, state.local ?? "", undefined);
   const agents = useMemo(
     () =>
       new Map(
@@ -618,12 +644,13 @@ function ChatList({ state, dispatch }: PluginContext) {
   // only equal rows from this dispatcher, never a call bound to another owner.
   const previous = useRef<{
     dispatch: PluginContext["dispatch"];
+    scope: string;
     list: ChatRow[];
   }>(null);
   const list = useMemo(() => {
     const next = chats({ state, dispatch });
     const old = previous.current;
-    if (!old || old.dispatch !== dispatch) return next;
+    if (!old || old.dispatch !== dispatch || old.scope !== scope) return next;
     let changed = next.length !== old.list.length;
     let byKey: Map<string, ChatRow> | undefined;
     for (let index = 0; index < next.length; index++) {
@@ -649,10 +676,10 @@ function ChatList({ state, dispatch }: PluginContext) {
       else changed = true;
     }
     return changed ? next : old.list;
-  }, [state, dispatch]);
+  }, [state, dispatch, scope]);
   useLayoutEffect(() => {
-    previous.current = { dispatch, list };
-  }, [dispatch, list]);
+    previous.current = { dispatch, scope, list };
+  }, [dispatch, scope, list]);
   const projectRows = useMemo(
     () => projects({ state, dispatch }),
     [state, dispatch],
@@ -660,6 +687,8 @@ function ChatList({ state, dispatch }: PluginContext) {
   const nodes = Object.keys(state.nodes).sort();
   return (
     <Sidebar
+      key={scope}
+      scope={scope}
       list={list}
       nodes={nodes}
       projects={projectRows}

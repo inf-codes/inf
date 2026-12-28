@@ -1,5 +1,4 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { Subagent } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChevronDown, GitFork } from "@inf.codes/ui/components/icons";
@@ -11,24 +10,20 @@ import type { Navigation } from "../workbench/context";
 
 const byId = new Intl.Collator("en", { numeric: true });
 
-// The mobile drawer unmounts on close. Remember only explicit folds, scoped
-// to this connection, computer and chat. A new turn starts expanded.
-const folded = new WeakMap<Dispatch, Map<string, string>>();
-
 function Branches({
   row,
   turnId,
   agents,
   selectedId,
   select,
-  dispatch,
+  folds,
 }: {
   row: ChatRow;
   turnId: string;
   agents: Subagent[];
   selectedId?: string;
   select: Navigation["select"];
-  dispatch?: Dispatch;
+  folds: Map<string, string>;
 }) {
   const { t } = useTranslation("chat-renderer");
   const { t: list } = useTranslation("chat-list");
@@ -36,14 +31,17 @@ function Branches({
   const { nodeId, item, online } = row;
   const listId = useId();
   const [collapsed, setCollapsed] = useState(
-    () => !!dispatch && folded.get(dispatch)?.get(row.key) === turnId,
+    () => folds.get(row.key) === turnId,
   );
   function toggle() {
-    if (dispatch) {
-      const branches = folded.get(dispatch) ?? new Map<string, string>();
-      if (collapsed) branches.delete(row.key);
-      else branches.set(row.key, turnId);
-      folded.set(dispatch, branches);
+    // Keep only explicit folds from this group. A new turn starts expanded.
+    folds.delete(row.key);
+    if (!collapsed) {
+      folds.set(row.key, turnId);
+      if (folds.size > 256) {
+        const oldest = folds.keys().next();
+        if (!oldest.done) folds.delete(oldest.value);
+      }
     }
     setCollapsed(!collapsed);
   }
@@ -155,7 +153,7 @@ export const SubagentRows = memo(
     previous.turnId === next.turnId &&
     previous.selectedId === next.selectedId &&
     previous.select === next.select &&
-    previous.dispatch === next.dispatch &&
+    previous.folds === next.folds &&
     previous.agents.length === next.agents.length &&
     previous.agents.every((agent, index) => {
       const other = next.agents[index];

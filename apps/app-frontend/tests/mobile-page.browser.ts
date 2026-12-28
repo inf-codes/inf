@@ -1278,8 +1278,9 @@ test.each([390, 1180])(
               revision,
               plugins: {
                 settings: owner === "luna" ? { scope: group.repeat(64) } : null,
-                chats: Array.from({ length: 300 }, (_, i) => ({
+                chats: Array.from({ length: 360 }, (_, i) => ({
                   id: String(i),
+                  archived: i >= 300,
                   title: i ? `Chat ${i}` : "Shared title",
                   updatedAt: now - i * 3600000,
                   messageCount: length(owner),
@@ -1351,6 +1352,11 @@ test.each([390, 1180])(
             if (message.type === "ready") return publish();
             if (message.type !== "dispatch") return;
             const { id, target, action } = message;
+            if (
+              action.plugin === "chats" &&
+              ["rename", "archive", "delete"].includes(action.action)
+            )
+              document.body.dataset.mutation = `${group}:${action.action}`;
             const send = (Ok: Json) =>
               window.__infReceive?.({ type: "response", id, result: { Ok } });
             if (
@@ -1447,13 +1453,83 @@ test.each([390, 1180])(
       await sidebar.getByText("Chat 299", { exact: true }).first().waitFor();
       expect(await chats.count()).toBe(2);
       await search.fill("");
-      await choose(0);
       const view = page.getByRole("region", { name: "Messages" });
+      const archive = sidebar.getByRole("button", {
+        name: "Archive",
+        exact: true,
+      });
+      const rename = page.getByRole("menuitem", { name: "Rename" });
+      const renameInput = page
+        .getByRole("dialog", { name: "Rename chat" })
+        .getByRole("textbox");
+      const legacyRow = list
+        .locator("li[data-virtual-row]")
+        .filter({ has: page.getByRole("button", { name: / on atlas$/ }) })
+        .nth(5)
+        .locator("button[aria-keyshortcuts]");
+      async function scrollList(fraction: number) {
+        await list.evaluate((box, fraction) => {
+          box.scrollTop = box.scrollHeight * fraction;
+        }, fraction);
+        await settle();
+      }
+      async function switchGroup(archived: boolean, submit = false) {
+        await signal("switch-group");
+        await settle();
+        if (submit) await page.keyboard.press("Enter");
+        expect(await rename.count()).toBe(0);
+        expect(await renameInput.count()).toBe(0);
+        if (archived) await archive.click();
+        await settle();
+      }
+      // Both groups share the bridge and all chat IDs. Atlas has no scope
+      // of its own. Switching groups must dispose of open row actions.
+      const branches = sidebar.getByRole("button", { name: /subagents for/ });
+      await branches.click();
+      for (const archived of [false, true]) {
+        if (archived) await archive.click();
+        await scrollList(1 / 3);
+        await legacyRow.focus();
+        const first = await anchor(list);
+        await legacyRow.press("Shift+F10");
+        await rename.waitFor();
+        await switchGroup(archived);
+        expect(await list.evaluate((box) => box.scrollTop)).toBe(0);
+        if (!archived)
+          expect(await branches.getAttribute("aria-expanded")).toBe("true");
+        await scrollList(0.6);
+        const second = await anchor(list);
+        await switchGroup(archived);
+        expect(await anchor(list)).toEqual(first);
+        await legacyRow.press("Shift+F10");
+        await rename.click();
+        await renameInput.fill("Private draft");
+        await signal("token");
+        await settle();
+        expect(await renameInput.inputValue()).toBe("Private draft");
+        await switchGroup(archived, true);
+        expect(await anchor(list)).toEqual(second);
+        expect(
+          await page.evaluate(() => document.body.dataset.mutation),
+        ).toBeUndefined();
+        if (!archived) await scrollList(0);
+        await switchGroup(archived);
+        expect(await anchor(list)).toEqual(first);
+      }
+      await archive.click();
+      await scrollList(0);
+      expect(await branches.getAttribute("aria-expanded")).toBe("false");
+      await branches.click();
+      await choose(0);
       const previous = view.getByRole("button", {
         name: "Show earlier messages",
       });
-      const signal = (name: string) =>
-        page.evaluate((name) => window.dispatchEvent(new Event(name)), name);
+      async function signal(name: string) {
+        await page.evaluate(
+          (name) => window.dispatchEvent(new Event(name)),
+          name,
+        );
+      }
       async function settle() {
         await page.evaluate(
           () =>
@@ -1466,14 +1542,14 @@ test.each([390, 1180])(
             }),
         );
       }
-      async function anchor() {
+      async function anchor(container = view) {
         await settle();
-        return view.evaluate((box) => {
+        return container.evaluate((box) => {
           const y = box.getBoundingClientRect().top;
           const row = Array.from(
             box.querySelectorAll("li[aria-posinset]"),
           ).find((row) => row.getBoundingClientRect().bottom > y);
-          if (!row) throw Error("No visible message");
+          if (!row) throw Error("No visible row");
           return {
             text: row.textContent,
             offset: Math.round(row.getBoundingClientRect().top - y),
@@ -1511,9 +1587,10 @@ test.each([390, 1180])(
       else await liveTick.hover();
       const preview = page.locator("[data-slot=preview-rail-title]");
       await preview.waitFor();
-      expect(await preview.textContent()).toContain("Streaming");
+      const initialPreview = await preview.textContent();
+      expect(initialPreview).toContain("Streaming");
       await signal("token");
-      await preview.filter({ hasText: "Streaming more" }).waitFor();
+      await preview.filter({ hasText: `${initialPreview} more` }).waitFor();
       if (compact) await view.tap();
       else await page.mouse.move(0, 0);
       await streamWhileCovered();
