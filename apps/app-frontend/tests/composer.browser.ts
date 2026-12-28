@@ -9,6 +9,7 @@ import type { Json } from "@inf.codes/plugin-sdk";
 import { type Browser, chromium, type Locator } from "playwright-core";
 import agents from "../../../packages/ui/src/beui/lib/agents.ru.json";
 import browserCopy from "../../../plugins/browser/locales/ru.json";
+import editorCopy from "../../../plugins/chat-composer/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
 import access from "../../../plugins/computer-use/locales/ru.json";
@@ -1011,13 +1012,51 @@ test.each(hasDesktop ? [false, true] : [true])(
       });
       await jump.waitFor();
       const origin = await read();
-      await row.locator("td").first().hover();
+      const cell = row.locator("td").first();
+      // Modified wheel gestures belong to the browser or operating system.
+      expect(
+        await cell.evaluate((el) =>
+          [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }].every(
+            (modifier) =>
+              el.dispatchEvent(
+                new WheelEvent("wheel", {
+                  ...modifier,
+                  bubbles: true,
+                  cancelable: true,
+                  deltaX: 4,
+                  deltaY: 36,
+                }),
+              ),
+          ),
+        ),
+      ).toBe(true);
+      await cell.hover();
       await page.mouse.wheel(4, 36);
       expect(await read()).toMatchObject({ y: origin.y - 36, x: 0 });
       await page.mouse.wheel(48, 3);
       expect(await read()).toMatchObject({ y: origin.y - 36, x: 48 });
       await page.mouse.wheel(0, -36);
       expect(await read()).toMatchObject({ y: origin.y, x: 48 });
+
+      // The mask excludes hidden actions, but the uncovered margins on
+      // either side of the floating editor still belong to the viewport.
+      const { left, right, y } = await viewport.evaluate((el) => {
+        const field = document.querySelector("[data-chat-field] form");
+        if (!field) throw Error("Missing composer form");
+        const box = el.getBoundingClientRect();
+        const form = field.getBoundingClientRect();
+        return {
+          left: (box.left + form.left) / 2,
+          right: (box.right + form.right) / 2,
+          y: (form.top + form.bottom) / 2,
+        };
+      });
+      await page.mouse.move(left, y);
+      await page.mouse.wheel(0, 48);
+      expect((await read()).y).toBe(origin.y - 48);
+      await page.mouse.move(right, y);
+      await page.mouse.wheel(0, -48);
+      expect((await read()).y).toBe(origin.y);
 
       await input.fill("One\nTwo\nThree\nFour\nFive");
       await feed({ review: true });
@@ -1038,7 +1077,7 @@ test.each(hasDesktop ? [false, true] : [true])(
             Math.abs(bottom - composer.getBoundingClientRect().bottom) < 1 &&
             Math.abs(
               bottom -
-                widgets.getBoundingClientRect().top -
+                composer.getBoundingClientRect().top -
                 Number.parseFloat(style.scrollPaddingBottom),
             ) < 1
           );
@@ -1095,6 +1134,138 @@ test.each(hasDesktop ? [false, true] : [true])(
   },
   20000,
 );
+
+test("the permission shield, token details and destination stay usable in a narrow chat", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    const { composer, input, feed, errors } = await predictions(
+      page,
+      true,
+      false,
+    );
+    await feed({
+      permissionModes: ["accept-edits", "auto", "full"],
+      context: { used: 123456, limit: 400000 },
+    });
+    const form = composer.locator("form");
+    const shield = form.locator("[data-permission]");
+    const meter = form.locator("[data-prompt-controls] [data-context-meter]");
+    const ring = meter.getByRole("button");
+    const destination = composer.locator("[data-chat-destination]");
+    await ring.waitFor();
+    expect(await ring.innerText()).toBe("");
+    const label = await ring.getAttribute("aria-label");
+    expect(label).toContain("31%");
+    expect(label?.replaceAll(/\s/g, "")).toContain("123456из400000");
+    expect(await shield.getAttribute("aria-label")).toContain(
+      editorCopy.access["accept-edits"].title,
+    );
+    await shield.tap();
+    await page.getByRole("menuitemradio", { name: /Полный доступ/ }).tap();
+    expect(await shield.getAttribute("aria-description")).toBe(
+      editorCopy.access.full.detail,
+    );
+    expect(await shield.innerText()).toContain(editorCopy.access.full.short);
+    await input.fill("One\nTwo\nThree\nFour\nFive");
+    await feed({ context: { used: 399999, limit: 400000 }, review: true });
+    await page.setViewportSize({ width: 320, height: 390 });
+    await page.locator("[data-chat-widgets] fieldset").waitFor();
+    await page.waitForFunction(() => {
+      const field = document.querySelector<HTMLTextAreaElement>(
+        "[data-chat-field] textarea",
+      );
+      return (
+        field &&
+        field === document.activeElement &&
+        field.selectionStart === field.value.length &&
+        field.scrollHeight - field.clientHeight - field.scrollTop <= 4
+      );
+    });
+    expect(await ring.getAttribute("aria-description")).toBe(
+      agents.contextMeter.danger,
+    );
+    expect(await ring.innerText()).toBe("!");
+    await ring.tap();
+    const free = meter.getByText(agents.contextMeter.free, { exact: true });
+    await free.waitFor();
+    expect(
+      await free.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(x + width / 2, y + height / 2),
+        );
+      }),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await feed({ context: { used: 123456 } });
+    await meter.getByRole("button", { name: /Токены контекста/ }).tap();
+    await page
+      .getByRole("dialog")
+      .getByText(/123.456/)
+      .waitFor();
+    await page.keyboard.press("Escape");
+    expect(await ring.getAttribute("aria-label")).not.toContain("%");
+    expect(
+      await destination.getByText("Atlas", { exact: true }).isVisible(),
+    ).toBe(true);
+    expect(
+      await composer.evaluate((el) => {
+        const form = el.querySelector("form");
+        const footer = el.querySelector("[data-chat-destination]");
+        if (!form || !footer) return false;
+        const buttons = Array.from(
+          form.querySelectorAll("[data-prompt-toolbar] button"),
+        );
+        return (
+          buttons[1]?.hasAttribute("data-permission") &&
+          footer.getBoundingClientRect().top >=
+            form.getBoundingClientRect().bottom &&
+          footer.getBoundingClientRect().bottom <= innerHeight &&
+          buttons.every((button) => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return button.contains(
+              document.elementFromPoint(x + width / 2, y + height / 2),
+            );
+          })
+        );
+      }),
+    ).toBe(true);
+    expect(await input.inputValue()).toBe("One\nTwo\nThree\nFour\nFive");
+    // A missing cancellation result must not push the stop button or
+    // its explanation past the edge of a narrow keyboard viewport.
+    await feed({ turn: "new", status: "running", output: "Streaming" });
+    const stop = form.getByRole("button", { name: editorCopy.stop });
+    await stop.tap();
+    const notice = composer.getByText(editorCopy.uncertain, { exact: true });
+    await notice.waitFor();
+    expect(await stop.isDisabled()).toBe(true);
+    expect(
+      await notice.evaluate((el) => {
+        const area = el.closest("[data-chat-widgets]")?.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        return (
+          area &&
+          rect.top >= area.top &&
+          rect.bottom <= area.bottom &&
+          el.scrollWidth <= el.clientWidth
+        );
+      }),
+    ).toBe(true);
+    expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    expect(await input.inputValue()).toBe("One\nTwo\nThree\nFour\nFive");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
 
 test("only an owner reconnect retires pending predictions and model discovery", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

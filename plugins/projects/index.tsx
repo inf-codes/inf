@@ -133,17 +133,14 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
       type="button"
       size="sm"
       variant="ghost"
-      className="h-10 min-w-0 max-w-[24%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[36rem]/editor:w-8 @max-[36rem]/editor:px-1"
+      className="h-7 min-w-0 max-w-[50%] shrink gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground pointer-coarse:h-10"
       title={tooltip}
       aria-label={tooltip}
     >
       <Folder aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className="truncate @max-[36rem]/editor:hidden">{label}</span>
+      <span className="truncate">{label}</span>
       {editable && (
-        <ChevronDown
-          className="size-3 shrink-0 @max-[36rem]/editor:hidden"
-          aria-hidden="true"
-        />
+        <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
       )}
     </Button>
   );

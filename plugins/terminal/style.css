@@ -15,6 +15,22 @@
   max-height: min(72%, max(140px, 100% - 132px));
   min-height: min(140px, 70%);
 }
+/* With the keyboard open, keep a terminal row and both toolbars while
+   leaving room for the draft, a decision and the end of the reply. */
+@media (height < 32rem) {
+  .workspace-editor:has(.chat-history ~ [data-chat-composer])
+    ~ .terminal-panel[data-open="true"][data-maximized="false"] {
+    min-height: min(5.5rem, 50%);
+    max-height: min(72%, max(5.5rem, 100% - 12.5rem));
+    & .terminal-toolbar,
+    & .terminal-keys {
+      padding-block: 0;
+    }
+    & .terminal-screen {
+      margin-block: 0;
+    }
+  }
+}
 .workspace-editor:has(~ .terminal-panel[data-maximized="true"]) {
   display: none;
 }

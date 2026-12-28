@@ -278,13 +278,14 @@ test("questions stay above the composer and keep their own answers across device
     const fits = () =>
       panel.evaluate((card) => {
         const box = card.parentElement;
-        const editor = document.querySelector("[data-chat-composer]");
+        const editor = box?.nextElementSibling;
         if (!box || !editor) return false;
         return (
+          box.matches("[data-chat-widgets]") &&
+          editor.matches("[data-chat-field]") &&
           box.scrollWidth <= box.clientWidth + 1 &&
           box.getBoundingClientRect().bottom <=
-            editor.getBoundingClientRect().top + 1 &&
-          !!box.nextElementSibling?.matches("[data-chat-composer]")
+            editor.getBoundingClientRect().top + 1
         );
       });
     await openChat(page);

@@ -21,7 +21,6 @@ import {
 import { SelectField } from "@inf.codes/ui/components/select";
 import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import {
-  type ReactNode,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -95,7 +94,6 @@ interface ComposerProps {
   dispatch?: Dispatch;
   chatId?: string;
   projectId?: string;
-  agentPanel?: ReactNode;
   selector?: Delivery["selector"];
   commands?: Delivery["commands"];
   mode?: Delivery["mode"];
@@ -114,7 +112,6 @@ export function Composer({
   dispatch,
   chatId,
   projectId,
-  agentPanel,
   selector,
   commands,
   mode = "send",
@@ -132,43 +129,6 @@ export function Composer({
   const computer = useComputers();
 
   const wrapper = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const composer = wrapper.current;
-    const pane = composer?.parentElement;
-    if (!composer || !pane || onTarget) return;
-
-    // Both slots float over the same transcript. Publish one inset even
-    // when the review and the input change height in the same frame.
-    const widgets = pane.querySelector<HTMLElement>(
-      ":scope > [data-chat-widgets]",
-    );
-    let fieldHeight = 0;
-    let widgetHeight = 0;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const height =
-          entry.borderBoxSize[0]?.blockSize ??
-          (entry.target as HTMLElement).offsetHeight;
-        if (entry.target === composer) fieldHeight = height;
-        else widgetHeight = height;
-      }
-      // A covered chat reports a zero size. Retain the last visible inset
-      // so showing the chat does not briefly move the scroll position.
-      const inset = `${fieldHeight + widgetHeight}px`;
-      if (
-        fieldHeight > 0 &&
-        pane.style.getPropertyValue("--composer-height") !== inset
-      )
-        pane.style.setProperty("--composer-height", inset);
-    });
-    observer.observe(composer, { box: "border-box" });
-    if (widgets) observer.observe(widgets, { box: "border-box" });
-    // The pane outlives the keyed editor. Only a history with a composer
-    // consumes this inset. Retain it until the next field reports its size
-    // instead of laying out the whole thread once with a zero inset.
-    return () => observer.disconnect();
-  }, [onTarget]);
-
   const input = useRef<HTMLInputElement>(null);
   const attachments = useAttachments(wrapper, nodeId, draft, update, recording);
   const pending = useRef(0);
@@ -278,12 +238,12 @@ export function Composer({
     return (
       <span
         aria-hidden="true"
-        className="relative inline-flex size-4 shrink-0 items-center justify-center"
+        className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
       >
         <Icon className="size-3.5" />
         <StatusDot
           active={available}
-          className={`absolute -right-0.5 bottom-0 ring-2 ring-card ${available ? "bg-card text-foreground" : "bg-background text-muted-foreground"}`}
+          className={`absolute -right-0.5 bottom-0 ring-1 ring-background ${available ? "bg-card text-foreground" : "bg-background text-muted-foreground"}`}
         />
       </span>
     );
@@ -341,211 +301,206 @@ export function Composer({
   return (
     <div
       ref={wrapper}
-      data-chat-composer=""
-      data-new-chat={onTarget ? "" : undefined}
-      className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-(--chat-gutter) pb-3 pt-2 text-(length:--text-ui) sm:pb-5"
+      data-chat-field=""
+      className="@container/editor relative mx-auto w-full max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2"
     >
-      <div className="@container/editor mx-auto max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2">
-        {(unknown || status === "failed" || status === "uploadFailed") && (
-          <div
-            role="alert"
-            className="mb-2 flex flex-wrap items-center gap-2 text-(length:--text-ui)"
-          >
-            {t(status)}
-            {unknown && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!online}
-                onClick={() => update({ ...draft, status: "idle" })}
-              >
-                {t("checked")}
-              </Button>
-            )}
-          </div>
-        )}
+      {(unknown || status === "failed" || status === "uploadFailed") && (
+        <div
+          role="alert"
+          className="mb-2 flex flex-wrap items-center gap-2 text-(length:--text-ui)"
+        >
+          {t(status)}
+          {unknown && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!online}
+              onClick={() => update({ ...draft, status: "idle" })}
+            >
+              {t("checked")}
+            </Button>
+          )}
+        </div>
+      )}
 
-        {fileError && (
-          <p role="alert" className="mb-2 text-xs text-destructive">
-            {t("fileError")}
-          </p>
-        )}
-        {picker.mismatch && (
-          <p role="alert" className="mb-2 text-xs text-destructive">
-            {t(picker.mismatch)}
-          </p>
-        )}
-        {attachments.input}
-        <input
-          ref={input}
-          type="file"
-          className="hidden"
-          tabIndex={-1}
-          aria-label={t("attach")}
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0];
-            event.currentTarget.value = "";
-            if (file && !sending && !unknown) void addFile(file);
-          }}
-        />
-        {agentPanel && (
-          <div className="pointer-events-auto mb-2">{agentPanel}</div>
-        )}
-        <PromptInput
-          {...hint.props}
-          recording={recording}
-          editorRef={attachments.editor}
-          attachments={attachments.props}
-          value={text}
-          onValueChange={change}
-          onSubmit={() => {
-            if (allowed) onSend();
-          }}
-          minRows={1}
-          maxRows={6}
-          readOnly={sending || unknown}
-          aria-invalid={length > 4096}
-          aria-label={t("message")}
-          placeholder={t(onTarget ? "firstMessage" : "message")}
-          labels={{ send: t(sending ? "sending" : "send") }}
-          submitDisabled={!allowed}
-          loading={mode === "busy"}
-          className="pointer-events-auto border-input bg-card shadow-sm supports-backdrop-filter:bg-card/70 supports-backdrop-filter:backdrop-blur-lg focus-within:border-foreground/45 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
-          suggestions={picker.suggestions}
-          onCaretChange={picker.onCaretChange}
-          commands={sending || unknown ? undefined : availableCommands}
-          actions={[
-            {
-              value: "attach",
-              icon: <Paperclip aria-hidden="true" />,
-              label: t("addFiles"),
-              description: t("filesHint"),
-              disabled: !attachments.available,
-            },
-            {
-              value: "insert",
-              icon: <FileText aria-hidden="true" />,
-              label: t("attach"),
-              description: t("attachHint"),
-              disabled: sending || unknown,
-            },
-            {
-              value: "commands",
-              opensCommands: true,
-              icon: <Slash aria-hidden="true" />,
-              label: t("commands"),
-              disabled: sending || unknown,
-            },
-          ]}
-          onAction={(action) => {
-            if (action === "attach") attachments.open();
-            if (action === "insert") input.current?.click();
-          }}
-          leadingAction={
-            <>
-              {!sending && (
+      {fileError && (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {t("fileError")}
+        </p>
+      )}
+      {picker.mismatch && (
+        <p role="alert" className="mb-2 text-xs text-destructive">
+          {t(picker.mismatch)}
+        </p>
+      )}
+      {attachments.input}
+      <input
+        ref={input}
+        type="file"
+        className="hidden"
+        tabIndex={-1}
+        aria-label={t("attach")}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file && !sending && !unknown) void addFile(file);
+        }}
+      />
+      <PromptInput
+        {...hint.props}
+        recording={recording}
+        editorRef={attachments.editor}
+        attachments={attachments.props}
+        value={text}
+        onValueChange={change}
+        onSubmit={() => {
+          if (allowed) onSend();
+        }}
+        minRows={1}
+        maxRows={6}
+        readOnly={sending || unknown}
+        aria-invalid={length > 4096}
+        aria-label={t("message")}
+        placeholder={t(onTarget ? "firstMessage" : "promptHint")}
+        labels={{ send: t(sending ? "sending" : "send") }}
+        submitDisabled={!allowed}
+        loading={mode === "busy"}
+        className="pointer-events-auto rounded-[14px] border-input bg-card p-1.5 shadow-sm supports-backdrop-filter:bg-card/90 supports-backdrop-filter:backdrop-blur-lg focus-within:border-foreground/25 sm:rounded-[14px] sm:p-1.5"
+        suggestions={picker.suggestions}
+        onCaretChange={picker.onCaretChange}
+        commands={sending || unknown ? undefined : availableCommands}
+        actions={[
+          {
+            value: "attach",
+            icon: <Paperclip aria-hidden="true" />,
+            label: t("addFiles"),
+            description: t("filesHint"),
+            disabled: !attachments.available,
+          },
+          {
+            value: "insert",
+            icon: <FileText aria-hidden="true" />,
+            label: t("attach"),
+            description: t("attachHint"),
+            disabled: sending || unknown,
+          },
+          {
+            value: "commands",
+            opensCommands: true,
+            icon: <Slash aria-hidden="true" />,
+            label: t("commands"),
+            disabled: sending || unknown,
+          },
+        ]}
+        onAction={(action) => {
+          if (action === "attach") attachments.open();
+          if (action === "insert") input.current?.click();
+        }}
+        leadingAction={
+          <>
+            {selector && (
+              <PermissionMenu
+                selector={selector}
+                disabled={
+                  mode !== "send" || sending || unknown || !online || recording
+                }
+              />
+            )}
+            {!sending && (
+              <div className="min-w-0 flex items-center overflow-x-auto empty:hidden">
                 <ComposerActions
                   onInsert={(prompt) => {
                     change(text ? `${text}\n${prompt}` : prompt);
                     focus();
                   }}
                 />
-              )}
-              {onTarget ? (
-                <SelectField
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`${t("computer")} · ${statusLabel}`}
-                  title={statusLabel}
-                  className="h-10 max-w-[18%] shrink-0 gap-1 px-1.5 font-normal text-muted-foreground sm:h-8 @max-[33rem]/editor:w-10 @max-[33rem]/editor:[&_[data-slot=select-value]]:justify-center @max-[33rem]/editor:[&_[data-slot=select-label]]:sr-only @max-[33rem]/editor:[&_[data-slot=select-icon]]:hidden"
-                  disabled={
-                    recording ||
-                    sending ||
-                    attachments.reading ||
-                    !nodes.length ||
-                    unknown
-                  }
-                  value={nodeId}
-                  items={[
-                    ...(!nodes.includes(nodeId)
-                      ? [
-                          {
-                            value: nodeId,
-                            label: computer(nodeId).label || t("computer"),
-                            icon: machineIcon(nodeId, false),
-                            disabled: true,
-                          },
-                        ]
-                      : []),
-                    ...nodes.map((node) => ({
-                      value: node,
-                      label: computer(node).label,
-                      icon: machineIcon(node, true),
-                    })),
-                  ]}
-                  onValueChange={onTarget}
-                />
-              ) : (
-                <span
-                  role="status"
-                  title={statusLabel}
-                  className="inline-flex max-w-[18%] min-w-0 shrink-0 items-center gap-1.5 px-1.5 text-muted-foreground"
-                >
-                  {machineIcon(nodeId, online)}
-                  <span className="sr-only">{statusLabel}</span>
-                  <span
-                    aria-hidden="true"
-                    className="truncate @max-[33rem]/editor:hidden"
-                  >
-                    {computer(nodeId).label}
-                  </span>
-                </span>
-              )}
-              <PluginSlot name="project" />
-              {selector && (
-                <ModelButton
-                  selector={selector}
-                  showRequest={showModels}
-                  mode={mode}
-                />
-              )}
-              <EmptyHintTarget value={hint.target}>
-                <PluginSlot name="actions" />
-              </EmptyHintTarget>
-            </>
-          }
-          trailingAction={
-            <>
-              {selector && (
-                <PermissionMenu
-                  selector={selector}
-                  disabled={
-                    mode !== "send" ||
-                    sending ||
-                    unknown ||
-                    !online ||
-                    recording
-                  }
-                />
-              )}
-              {!agentPanel && <PluginSlot name="context" />}
-              <PluginSlot name="voice" />
-              <PluginSlot name="steer" />
-            </>
-          }
-          submitAction={
-            mode === "busy" ? <PluginSlot name="submit" /> : undefined
-          }
-        />
-        {length > 3600 && (
+              </div>
+            )}
+            <EmptyHintTarget value={hint.target}>
+              <PluginSlot name="actions" />
+            </EmptyHintTarget>
+          </>
+        }
+        trailingAction={
+          <>
+            {selector && (
+              <ModelButton
+                selector={selector}
+                showRequest={showModels}
+                mode={mode}
+              />
+            )}
+            <PluginSlot name="context" />
+            <PluginSlot name="voice" />
+            <PluginSlot name="steer" />
+          </>
+        }
+        submitAction={
+          mode === "busy" ? <PluginSlot name="submit" /> : undefined
+        }
+      />
+      <div
+        data-chat-destination=""
+        inert={recording}
+        className="pointer-events-auto flex min-w-0 items-center gap-0.5 px-1.5 text-[0.6875rem] text-muted-foreground"
+      >
+        {onTarget ? (
+          <SelectField
+            variant="ghost"
+            size="sm"
+            aria-label={`${t("computer")} · ${statusLabel}`}
+            title={statusLabel}
+            className="h-7 max-w-[45%] gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground [&_[data-slot=select-icon]]:size-3"
+            disabled={
+              recording ||
+              sending ||
+              attachments.reading ||
+              !nodes.length ||
+              unknown
+            }
+            value={nodeId}
+            items={[
+              ...(!nodes.includes(nodeId)
+                ? [
+                    {
+                      value: nodeId,
+                      label: computer(nodeId).label || t("computer"),
+                      icon: machineIcon(nodeId, false),
+                      disabled: true,
+                    },
+                  ]
+                : []),
+              ...nodes.map((node) => ({
+                value: node,
+                label: computer(node).label,
+                icon: machineIcon(node, true),
+              })),
+            ]}
+            onValueChange={onTarget}
+          />
+        ) : (
           <span
             role="status"
-            className={`mt-1 ml-auto block w-fit rounded-full bg-card px-2 text-xs tabular-nums ${length > 4096 ? "text-destructive" : "text-muted-foreground"}`}
+            title={statusLabel}
+            className="inline-flex max-w-[45%] min-w-0 items-center gap-1 px-1.5"
           >
-            {length} / 4096
+            {machineIcon(nodeId, online)}
+            <span className="sr-only">{statusLabel}</span>
+            <span aria-hidden="true" className="truncate">
+              {computer(nodeId).label}
+            </span>
           </span>
         )}
+        <PluginSlot name="project" />
       </div>
+      {length > 3600 && (
+        <span
+          role="status"
+          className={`mt-1 ml-auto block w-fit rounded-full bg-card px-2 text-xs tabular-nums ${length > 4096 ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {length} / 4096
+        </span>
+      )}
     </div>
   );
 }

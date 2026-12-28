@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
 import {
-  ChevronDown,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -49,29 +48,32 @@ export const PermissionMenu = memo(function PermissionMenu({
         render={
           <Button
             type="button"
-            size="sm"
+            size="icon"
             variant="ghost"
             data-permission={mode}
             aria-label={`${title} · ${label}`}
-            title={label}
-            className="h-10 shrink-0 gap-1 px-1.5 text-(length:--text-ui) font-normal text-muted-foreground data-[permission=full]:bg-foreground/10 data-[permission=full]:font-medium data-[permission=full]:text-foreground sm:h-8"
+            aria-description={t(`access.${mode}.detail`)}
+            title={`${title} · ${label}\n${t(`access.${mode}.detail`)}`}
+            className="h-8 w-auto min-w-8 gap-1 rounded-full px-1.5 text-xs text-muted-foreground disabled:pointer-events-auto disabled:opacity-100 data-[permission=auto]:text-warning data-[permission=full]:bg-destructive/10 data-[permission=full]:text-destructive pointer-coarse:h-10 @max-[21rem]/editor:gap-0.5 @max-[21rem]/editor:px-1"
           >
-            <Icon
-              aria-hidden="true"
-              className="size-3.5 @min-[44rem]/editor:hidden"
-            />
-            <span className="hidden @min-[44rem]/editor:inline">{label}</span>
-            <ChevronDown
-              className="hidden size-3 @min-[44rem]/editor:inline"
-              aria-hidden="true"
-            />
+            <Icon aria-hidden="true" className="size-4 [--icon-fill:0]" />
+            {mode !== "accept-edits" && (
+              <>
+                <span className="hidden @min-[26rem]/editor:inline">
+                  {label}
+                </span>
+                <span className="text-[11px] @min-[26rem]/editor:hidden">
+                  {t(`access.${mode}.short`)}
+                </span>
+              </>
+            )}
           </Button>
         }
       />
       <DropdownMenuContent
         side="top"
         sideOffset={8}
-        align="end"
+        align="start"
         className="w-[min(19rem,calc(100vw-1rem))] max-h-[min(72dvh,var(--available-height))] overscroll-contain p-1.5"
       >
         <DropdownMenuGroup>

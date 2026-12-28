@@ -16,6 +16,8 @@ export const reply = "Make the second draft shorter.";
 type Feed = {
   status?: string;
   output?: string;
+  permissionModes?: string[];
+  context?: { used: number; limit?: number };
   turn?: string;
   scope?: string;
   node?: string;
@@ -145,6 +147,7 @@ export async function predictions(
           model: model.id,
           id: feed.turn ?? "first",
           text: feed.output ?? "",
+          ...(feed.context && { context: feed.context }),
           status: feed.status ?? "completed",
           permissions: feed.permission
             ? [{ id: "p", tool: "Test", description: "Use test tool" }]
@@ -171,7 +174,15 @@ export async function predictions(
           browser: { proxyVersion: 1 },
           chats: [chat, { ...chat, id: "another", title: "Agenda" }],
           projects: [{ id: "atlas", name: "Atlas" }],
-          providers: { items: [agent, claude], turns: { source: turn } },
+          providers: {
+            items: [
+              feed.permissionModes
+                ? { ...agent, permissionModes: feed.permissionModes }
+                : agent,
+              claude,
+            ],
+            turns: { source: turn },
+          },
           settings,
           secrets: feed.secret ? { source: "request" } : null,
           "computer-use": feed.review

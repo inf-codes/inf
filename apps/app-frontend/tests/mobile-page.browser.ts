@@ -433,8 +433,39 @@ test.each(["messages", "details"])(
         0,
       );
       const box = await panel.boundingBox();
-      const composer = await page.locator("[data-chat-composer]").boundingBox();
+      const composer = await page
+        .locator("[data-chat-composer] form")
+        .boundingBox();
       expect(box && composer && box.y + box.height <= composer.y).toBe(true);
+      const stack = page.locator("[data-chat-widgets]");
+      const bounds = await stack.boundingBox();
+      expect(
+        box &&
+          bounds &&
+          box.y >= bounds.y &&
+          box.y + box.height <= bounds.y + bounds.height,
+      ).toBe(true);
+      const size = page.viewportSize();
+      if (!size) throw Error("Missing viewport");
+      await page.setViewportSize({ width: 360, height: 390 });
+      await stack.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const disclosure = panel.locator("summary");
+      await disclosure.scrollIntoViewIfNeeded();
+      expect(
+        await disclosure.evaluate((node) => {
+          const { x, y, width, height } = node.getBoundingClientRect();
+          return node.contains(
+            document.elementFromPoint(x + width / 2, y + height / 2),
+          );
+        }),
+      ).toBe(true);
+      await disclosure.click();
+      expect(await panel.getAttribute("open")).toBeNull();
+      await disclosure.press("Enter");
+      await panel.getByText("Проверено 12 файлов", { exact: true }).waitFor();
+      await page.setViewportSize(size);
       expect(
         await panel.evaluate((node) => node.scrollWidth <= node.clientWidth),
       ).toBe(true);
@@ -1247,7 +1278,8 @@ test("nested subagents fold in place and show only the selected journal without 
     await toggle.click();
     const strip = page.locator("[data-chat-composer] [data-agent-panel]");
     const agents = strip.getByRole("button", { name: /Subagents/ });
-    const meter = strip.getByRole("button", { name: /Context window: 9%/ });
+    const controls = main.locator("[data-prompt-controls]");
+    const meter = controls.getByRole("button", { name: /Context window: 9%/ });
     await meter.waitFor();
     for (const width of [1100, 669, 320]) {
       await page.setViewportSize({ width, height: 660 });
@@ -1278,18 +1310,35 @@ test("nested subagents fold in place and show only the selected journal without 
         );
       expect(edges).toEqual([edges[0], edges[0], edges[0]]);
       // Read both boxes in the same frame during the composer's entrance.
-      const [left, right] = await strip
-        .locator("button:visible")
-        .evaluateAll((buttons) =>
-          buttons.map((el) => el.getBoundingClientRect().toJSON()),
+      const { left, ring, right, hit } = await meter.evaluate((el) => {
+        const group = el.closest("[data-prompt-controls]");
+        const buttons = Array.from(
+          group?.querySelectorAll<Element>("button") ?? [],
         );
-      expect(left.right).toBeLessThanOrEqual(right.left);
-      expect(left.top).toBe(right.top);
-      expect(left.bottom).toBe(right.bottom);
+        const index = buttons.indexOf(el);
+        const ring = el.getBoundingClientRect();
+        return {
+          left: buttons[index - 1].getBoundingClientRect().toJSON(),
+          ring: ring.toJSON(),
+          right: buttons[index + 1].getBoundingClientRect().toJSON(),
+          hit: el.contains(
+            document.elementFromPoint(
+              ring.x + ring.width / 2,
+              ring.y + ring.height / 2,
+            ),
+          ),
+        };
+      });
+      expect(left.right).toBeLessThanOrEqual(ring.left);
+      expect(ring.right).toBeLessThanOrEqual(right.left);
+      expect(left.top + left.bottom).toBe(ring.top + ring.bottom);
+      expect(ring.top + ring.bottom).toBe(right.top + right.bottom);
       expect(right.right).toBeLessThanOrEqual(width);
+      expect(hit).toBe(true);
+      expect(await meter.innerText()).toBe("");
     }
     await meter.press("Enter");
-    await strip.getByText("Free", { exact: true }).waitFor();
+    await controls.getByText("Free", { exact: true }).waitFor();
     expect(await agents.getAttribute("aria-expanded")).toBe("false");
     await page.keyboard.press("Escape");
     await agents.press("Enter");

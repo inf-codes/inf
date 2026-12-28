@@ -548,20 +548,17 @@ function Editor({ state, dispatch }: PluginContext) {
             onSend: () => void send(),
           }}
         >
-          <PluginSlot name="renderer" />
-          {!selected?.subagent && (
-            <>
-              <div
-                data-chat-widgets=""
-                className="relative mx-auto max-h-[35%] w-[calc(100%-2*var(--chat-gutter))] max-w-3xl shrink-0 space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-question-panel]]:max-h-[60%] has-[[data-question-panel]]:shrink has-[[data-secret-panel]]:max-h-[75%] has-[[data-secret-panel]]:shrink has-[[data-secret-panel]]:scroll-pb-16"
-              >
-                <PluginSlot name="widgets" />
-              </div>
+          <div
+            data-chat-pane=""
+            className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+          >
+            <PluginSlot name="renderer" />
+            {!selected?.subagent && (
               <SteerContext value={steer}>
                 <PluginSlot name="composer" />
               </SteerContext>
-            </>
-          )}
+            )}
+          </div>
         </DraftContext>
       </SurfaceContext>
     </ComposerContext>
