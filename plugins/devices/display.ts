@@ -17,7 +17,7 @@ import {
   Smartphone,
   SquareTerminal,
   Tablet,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import { useMemo } from "react";
 
 export const icons = {

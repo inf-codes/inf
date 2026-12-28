@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/message-scroller
 
-import { ArrowDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentPropsWithRef,
@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ArrowDown } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";

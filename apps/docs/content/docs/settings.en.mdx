@@ -110,13 +110,21 @@ This setting applies to this device. You can choose any [agent for chat replies]
   sends the recording to OpenAI for transcription.
 - **Off** hides the microphone.
 
+For **Telegram TinyASR**, choose a language pack before downloading.
+The English, Russian and Ukrainian pack is 39 MB including speech and
+language detection. **Auto** detects one language per recording. For a
+short command, set the language explicitly. You can switch languages in
+the same pack without downloading it again. If TinyASR is unavailable,
+update inf.codes on the computer hosting the chat.
+
 In Local mode, the computer downloads the model once from Hugging Face.
 If you dictate on a phone, the recording goes to that computer. The app
 never sends it to OpenAI, even if transcription fails. Removing a model
 with the trash icon affects every device using it on that computer.
 
 1. Select the microphone in chat and allow microphone access.
-2. Dictate your message. To cancel, select the trash icon or press **Esc**.
+2. Start speaking when the recording timer appears. Select the trash icon
+   or press **Esc** to cancel during setup or recording.
 3. Select the square stop button to transcribe the recording. If you reach
    the limit, recording stops automatically and the app asks you to confirm
    transcription.

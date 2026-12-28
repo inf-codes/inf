@@ -99,6 +99,21 @@ test("settings keep local choices, keyboard focus and compact controls across la
     ]) {
       await main.getByRole("button", { name: label, exact: true }).tap();
       expect(await page.locator("html").getAttribute("data-theme")).toBe(theme);
+      const icon = await settings.locator("svg[data-icon]").evaluate((svg) => {
+        const [back, front] = Array.from(svg.children, (path) =>
+          getComputedStyle(path),
+        );
+        return {
+          color: getComputedStyle(svg).color,
+          fill: back.fill,
+          opacity: Number(back.opacity),
+          foreground: front.fill,
+        };
+      });
+      expect(icon.fill).toBe(icon.color);
+      expect(icon.foreground).toBe(icon.color);
+      expect(icon.opacity).toBeGreaterThan(0);
+      expect(icon.opacity).toBeLessThan(1);
       expect(
         await main.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);

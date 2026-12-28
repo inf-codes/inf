@@ -5,10 +5,18 @@ import {
   type PluginContext,
   PluginSlot,
   Slot,
+  useBuiltinPages,
   useRoute,
   useSettings,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  ArrowLeft,
+  ArrowRight,
+  House,
+  PanelLeft,
+  X,
+} from "@inf.codes/ui/components/icons";
 import {
   Sheet,
   SheetClose,
@@ -18,8 +26,8 @@ import {
 } from "@inf.codes/ui/components/sheet";
 import { Toaster } from "@inf.codes/ui/components/toast";
 import { TooltipProvider } from "@inf.codes/ui/components/tooltip";
-import { ChevronLeft, ChevronRight, House, PanelLeft, X } from "lucide-react";
 import {
+  Activity,
   useEffect,
   useMemo,
   useReducer,
@@ -52,6 +60,20 @@ function subscribeViewport(notify: () => void) {
   };
 }
 
+function BuiltinPage({ id, active }: { id: string; active: boolean }) {
+  const [visited, setVisited] = useState(false);
+  useEffect(() => {
+    if (active) setVisited(true);
+  }, [active]);
+  // Keep the user's place without mounting every optional page on startup.
+  if (!active && !visited) return null;
+  return (
+    <Activity mode={active ? "visible" : "hidden"}>
+      <Slot name={`page.${id}`} builtin={id} />
+    </Activity>
+  );
+}
+
 function Workbench({ state }: PluginContext) {
   const { t } = useTranslation("workbench");
   const [history, go] = useReducer(navigate, initialHistory);
@@ -59,12 +81,21 @@ function Workbench({ state }: PluginContext) {
   const { active: settings } = useSettings();
   const route = useRoute();
   const pluginDetail = route.startsWith("/plugins/");
+  const pages = useBuiltinPages().filter(
+    (id) => id !== "plugins" && id !== "settings",
+  );
+  const standalone = pages.find((id) => route === `/${id}`);
   const page = settings
     ? "settings"
     : route === "/plugins" || pluginDetail
       ? "plugins"
-      : null;
+      : standalone;
   const back = pluginDetail ? "/plugins" : "/";
+  useEffect(() => {
+    if (!page && state.catalog.get(route.slice(1))?.status === "disabled") {
+      navigateTo("/", true);
+    }
+  }, [page, route, state.catalog]);
   useEffect(() => {
     if (page) setDrawer(false);
     const leavePage = (event: KeyboardEvent) => {
@@ -188,7 +219,7 @@ function Workbench({ state }: PluginContext) {
                   onClick={() => navigateTo(back)}
                   className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
                 >
-                  <ChevronLeft aria-hidden="true" />
+                  <ArrowLeft aria-hidden="true" />
                   {t("back")}
                 </Button>
               )}
@@ -199,14 +230,14 @@ function Workbench({ state }: PluginContext) {
                     label={t("back")}
                     onClick={() => go(-1)}
                     disabled={history.cursor === 0}
-                    icon={ChevronLeft}
+                    icon={ArrowLeft}
                   />
                   <ActivityButton
                     compact
                     label={t("forward")}
                     onClick={() => go(1)}
                     disabled={history.cursor === history.items.length - 1}
-                    icon={ChevronRight}
+                    icon={ArrowRight}
                   />
                 </>
               )}
@@ -223,7 +254,10 @@ function Workbench({ state }: PluginContext) {
               className="flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 md:px-3"
               data-tauri-drag-region=""
             >
-              <Slot name={page ? `title.${page}` : "editor.toolbar"} />
+              <Slot
+                name={page ? `title.${page}` : "editor.toolbar"}
+                builtin={standalone}
+              />
               {!page && <PluginSlot name="tools" />}
             </div>
           </header>
@@ -313,7 +347,10 @@ function Workbench({ state }: PluginContext) {
                   <PluginSlot name="right" builtin={rightPanel ?? lastPanel} />
                 </div>
               )}
-              {page && <Slot name={`page.${page}`} />}
+              {page && !standalone && <Slot name={`page.${page}`} />}
+              {pages.map((id) => (
+                <BuiltinPage key={id} id={id} active={standalone === id} />
+              ))}
             </div>
           </div>
           <Slot name="overlay" />

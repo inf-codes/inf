@@ -7,9 +7,15 @@ import {
 } from "../src/beui/components/agents/agent-code";
 import { CodeBlock } from "../src/beui/components/agents/code-block";
 import {
+  FileDiff,
+  parseDiff,
+  sourceLanguage,
+} from "../src/beui/components/agents/file-diff";
+import {
   highlight,
   prepareHighlighter,
 } from "../src/beui/components/agents/highlight";
+import { ChatResponse } from "../src/components/chat-response";
 
 test("Markdown hints and source extensions only resolve local grammars", () => {
   expect(codeLanguage("JSX")).toBe("tsx");
@@ -92,5 +98,128 @@ test("long or line-dense snippets stay readable without creating thousands of ro
     const html = renderToStaticMarkup(<CodeBlock code={code} />);
     expect(html).toContain(code);
     expect(html).not.toContain("grid-cols-");
+  }
+});
+
+test("unified patches keep file hints, hunk counters and marker-like source separate", () => {
+  const patch = [
+    "diff --git a/maze test.ts b/maze test.ts",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/maze test.ts\t2026-01-01",
+    "@@ -0,0 +1,2 @@",
+    "+const count = 2;",
+    "+++ count;",
+    '--- "a/check maze.PY"',
+    "+++ /dev/null",
+    "@@ -5,2 +0,0 @@",
+    "-def solve():",
+    "--- count",
+    "\\ No newline at end of file",
+    "diff --git a/old file.ts b/new file.rs",
+    "@@ -7 +8 @@ some context",
+    " fn main() {}",
+  ].join("\r\n");
+  const { sections, additions, deletions } = parseDiff(patch);
+  expect(sections.map((part) => part.file)).toEqual([
+    "maze test.ts",
+    "check maze.PY",
+    "new file.rs",
+  ]);
+  expect(sections.map((part) => sourceLanguage(part.file))).toEqual([
+    "typescript",
+    "python",
+    "rust",
+  ]);
+  expect([additions, deletions]).toEqual([2, 2]);
+  expect(sections[0].lines.at(-1)).toMatchObject({
+    type: "added",
+    content: "++ count;",
+    newLine: 2,
+  });
+  expect(sections[1].lines.at(-2)).toMatchObject({
+    type: "removed",
+    content: "-- count",
+    oldLine: 6,
+  });
+  expect(sections[1].lines.at(-1)?.metadata).toBe(true);
+  expect(sections[2].lines.at(-1)).toMatchObject({
+    content: "fn main() {}",
+    oldLine: 7,
+    newLine: 8,
+  });
+});
+
+test("diff metadata is a basename hint only and cannot request arbitrary grammars or resources", () => {
+  for (const header of [
+    "+++ b/src/maze.ts",
+    '+++ "b/src/maze.ts"',
+    "--- a/maze.ts\n+++ /dev/null",
+    "diff --git a/maze.ts b/maze.ts",
+  ])
+    expect(parseDiff(header).sections[0].file).toBe("maze.ts");
+  for (const path of [
+    "b/../other.ts",
+    "/absolute.ts",
+    "https://example.test/x.ts",
+    "b/suspicious.ts?file=x",
+    "b/x\u202ets",
+    "b/a\\b.ts",
+    "a".repeat(257),
+  ]) {
+    const body = `+++ ${path}\n+<img src=x>`;
+    expect(parseDiff(body).sections[0].file).toBeUndefined();
+    const html = renderToStaticMarkup(<FileDiff patch={body} open />);
+    expect(html).toContain("&lt;img src=x&gt;");
+    expect(html).not.toContain("<img");
+  }
+  for (const file of ["notes.txt", "README", "file.constructor"])
+    expect(sourceLanguage(file)).toBeUndefined();
+});
+
+test("both diff fences start closed and ordinary Markdown code remains expanded", () => {
+  const text = [
+    "~~~diff\n+++ b/maze.ts\n+hidden\n~~~",
+    "~~~patch\n-old\n+new\n~~~",
+    "~~~ts\nconst visible = 1;\n~~~",
+  ].join("\n\n");
+  for (const streaming of [false, true]) {
+    const html = renderToStaticMarkup(
+      <ChatResponse text={text} streaming={streaming} />,
+    );
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(2);
+    expect(html).toContain("maze.ts");
+    expect(html).toContain("const visible = 1;");
+    expect(html).not.toContain("file-diff-viewport");
+    expect(html).not.toContain("+hidden");
+  }
+});
+
+test("oversized patches retain their summary and raw text without per-line elements", () => {
+  const lines = Array.from({ length: 1201 }, (_, index) => ({
+    id: String(index),
+    content: "x",
+    type: "added" as const,
+  }));
+  const structured = renderToStaticMarkup(<FileDiff lines={lines} open />);
+  expect(structured).toContain("+1201");
+  expect(structured).toContain("+x\n+x");
+  expect(structured).not.toContain("data-change=");
+  for (const [body, count] of [
+    [`+${"x".repeat(48_001)}`, 1],
+    ["+x\n".repeat(1201), 1201],
+  ] as const) {
+    const patch = `--- a/test.ts\n+++ b/test.ts\n-old\n${body}`;
+    expect(parseDiff(patch)).toMatchObject({
+      additions: count,
+      deletions: 1,
+      sections: [],
+      plain: patch,
+    });
+    const html = renderToStaticMarkup(<FileDiff patch={patch} open />);
+    expect(html).toContain(patch);
+    expect(html).toContain(`+${count}`);
+    expect(html).toContain("−1");
+    expect(html).not.toContain("data-change=");
   }
 });

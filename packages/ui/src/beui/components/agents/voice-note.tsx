@@ -1,15 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/voice-note
 
-import {
-  ArrowUp,
-  AudioLines,
-  Check,
-  LoaderCircle,
-  Mic,
-  Square,
-  Trash2,
-} from "lucide-react";
 import {
   AnimatePresence,
   type AnimationPlaybackControls,
@@ -29,6 +21,16 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  ArrowUp,
+  AudioLines,
+  Check,
+  LoaderCircle,
+  Mic,
+  Stop,
+  Trash2,
+} from "../../../components/icons";
+import { StatusDot } from "../../../components/status-dot";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -54,11 +56,12 @@ export interface VoiceNoteProps
   phase?:
     | "idle"
     | "requesting"
+    | "preparing"
     | "recording"
     | "ready"
     | "stopping"
     | "transcribing";
-  /** Monotonic start time, measured after microphone access is granted. */
+  /** Monotonic start time, measured when audio input is ready. */
   startedAt?: number;
   /** Description of the current non-recording stage. */
   statusLabel?: string;
@@ -217,9 +220,8 @@ export function VoiceNote({
     else onDiscard?.();
   }
 
-  // Permission dialogs can remain open for a long time. Start the waveform
-  // and clock only after the recorder itself is running.
-  useEffect(() => {
+  // Reset before the first paint, even on a quick restart after a long note.
+  useLayoutEffect(() => {
     if (!recording) return;
     clockStart.current = startedAt ?? performance.now();
     setElapsed(0);
@@ -299,14 +301,16 @@ export function VoiceNote({
             className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-foreground"
           >
             <motion.span
-              className="size-1.5 rounded-full bg-foreground"
+              className="inline-flex"
               animate={reduce ? undefined : { opacity: [1, 0.35, 1] }}
               transition={{
                 duration: 1.2,
                 ease: "easeInOut",
                 repeat: Number.POSITIVE_INFINITY,
               }}
-            />
+            >
+              <StatusDot active />
+            </motion.span>
             {clock(elapsed)}
           </span>
 
@@ -366,7 +370,7 @@ export function VoiceNote({
             {mode === "ready" ? (
               <AudioLines className="size-4" />
             ) : phase ? (
-              <Square className="size-3.5 fill-current" />
+              <Stop className="size-3.5 [--icon-fill:0.72]" />
             ) : (
               <ArrowUp className="size-4" />
             )}

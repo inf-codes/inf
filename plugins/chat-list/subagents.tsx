@@ -2,8 +2,8 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
+import { ChevronDown, GitFork } from "@inf.codes/ui/components/icons";
 import { cn } from "@inf.codes/ui/lib/utils";
-import { ChevronDown, GitFork } from "lucide-react";
 import { useId, useState } from "react";
 import { AgentMark, useAgentLabels } from "../chat-renderer/agent-status";
 import type { ChatRow } from "../chats/model";
@@ -63,7 +63,7 @@ export function SubagentRows({
         className="absolute top-6.5 right-1.5 flex h-6 w-14 items-center justify-end gap-1 rounded-md px-1 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:bottom-0 pointer-coarse:before:h-11"
         onClick={toggle}
       >
-        <GitFork className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+        <GitFork className="size-3.5" aria-hidden="true" />
         {agents.length}
         <ChevronDown
           aria-hidden="true"

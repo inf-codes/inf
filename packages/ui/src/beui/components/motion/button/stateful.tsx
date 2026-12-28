@@ -1,6 +1,5 @@
 "use client";
 
-import { Check, Loader2, X } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -15,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Check, LoaderCircle, X } from "../../../../components/icons";
 import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
 import { useHydratedReducedMotion } from "../../../lib/hooks/use-hydrated";
 import { useMessages } from "../../../lib/i18n";
@@ -249,7 +249,7 @@ export const StatefulButton = forwardRef<
         <AnimatePresence initial={false}>
           {state === "loading" ? (
             <IconSlot keyId="loading-icon">
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <LoaderCircle className="h-4 w-4 animate-spin" />
             </IconSlot>
           ) : null}
           {state === "success" ? (

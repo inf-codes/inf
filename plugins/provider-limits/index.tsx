@@ -1,8 +1,8 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { AppState, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { LoaderCircle, RotateCw } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { LoaderCircle, RotateCw } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,

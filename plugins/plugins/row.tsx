@@ -1,13 +1,13 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Installation, navigateTo } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Switch } from "@inf.codes/ui/components/switch";
 import {
   AppWindow,
   BellRing,
   Blocks,
   Bot,
   Brain,
+  CalendarClock,
   ChartNoAxesCombined,
   ChartPie,
   Download,
@@ -32,11 +32,13 @@ import {
   Server,
   Settings,
   SquareTerminal,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Switch } from "@inf.codes/ui/components/switch";
 import { actions, isBuiltin, type Operation, type Result } from "./catalog";
 
 const icons = new Map([
   ["ask-user-question", MessageCircleQuestionMark],
+  ["automations", CalendarClock],
   ["browser", Globe],
   ["chat-composer", Send],
   ["chat-list", PanelLeft],
@@ -73,7 +75,7 @@ export function PluginIcon({
   const Icon = isBuiltin(entry)
     ? (icons.get(entry.manifest.id) ?? Blocks)
     : Package;
-  return <Icon className={className} strokeWidth={1.6} aria-hidden="true" />;
+  return <Icon className={className} aria-hidden="true" />;
 }
 
 export function Publisher({

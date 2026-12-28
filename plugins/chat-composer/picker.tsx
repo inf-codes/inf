@@ -12,11 +12,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
-import { Input } from "@inf.codes/ui/components/input";
-import {
-  MenuHighlights,
-  MenuOption,
-} from "@inf.codes/ui/components/menu-motion";
 import {
   Bot,
   Check,
@@ -26,7 +21,12 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import {
+  MenuHighlights,
+  MenuOption,
+} from "@inf.codes/ui/components/menu-motion";
 import { type KeyboardEvent, type Ref, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { useCatalog } from "./model-catalog";
