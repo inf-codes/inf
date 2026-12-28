@@ -281,6 +281,11 @@ export function Timeline({ state, dispatch }: PluginContext) {
               trailingActions={footer}
             >
               <TurnActivity
+                provider={
+                  saved && turn?.status === "completed"
+                    ? turn.choice.provider
+                    : undefined
+                }
                 activities={content?.activities}
                 agents={turn?.subagents ?? preview?.subagents}
                 turnId={turnId}

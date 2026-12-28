@@ -291,7 +291,7 @@ export function initialPlan(): Plan {
   };
 }
 
-export function save(
+export async function save(
   dispatch: Dispatch,
   nodeId: string,
   data: Plan,
@@ -307,10 +307,22 @@ export function save(
     );
   }
   const { source, turnId } = owner.origin;
-  return invoke(dispatch, nodeId, "create", {
+  const receipt = await invoke(dispatch, nodeId, "create", {
     source,
     turnId,
     plan: data,
     ...(owner.requestId ? { requestId: owner.requestId } : { proposal: true }),
   });
+  if (
+    !isObject(receipt) ||
+    typeof receipt.id !== "string" ||
+    !receipt.id ||
+    typeof receipt.version !== "number" ||
+    !Number.isSafeInteger(receipt.version) ||
+    receipt.version < 1 ||
+    !(receipt.nextAt === null || timestamp(receipt.nextAt))
+  ) {
+    throw "outcome_unknown";
+  }
+  return receipt;
 }

@@ -24,7 +24,18 @@ export const plan: Plan = {
   steps: [copy.step],
 };
 
-export async function openFixture(page: Page, mobile: boolean, group = false) {
+export async function openFixture(
+  page: Page,
+  mobile: boolean,
+  group = false,
+  conversation?: {
+    prompt: string;
+    reply: string;
+    proposal?: Plan;
+    provider?: string;
+    unknown?: boolean;
+  },
+) {
   const origin = mobile ? appOrigin : desktopOrigin;
   const html = (require("../../dist-mobile/page.js") as string)
     .replace(channelMarker, "automations")
@@ -46,7 +57,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
   const entry = official.find((p) => p.manifest.id === "automations");
   await page.clock.setFixedTime(day);
   await page.addInitScript(
-    ({ mobile, plan, entry, day, copy, group }) => {
+    ({ mobile, plan, entry, day, copy, group, conversation }) => {
       localStorage.setItem("inf.codes.language", "ru");
       let enabled = localStorage.getItem("test-enabled") !== "no";
       let confirmed = false;
@@ -57,7 +68,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       let frame = 0;
       let streamed = "";
       let publishTo: (view: NetworkView) => void = () => {};
-      const agent = { provider: "codex", model: "gpt-5.4" };
+      const agent = {
+        provider: conversation?.provider ?? "codex",
+        model: conversation ? "gpt-6.3-astra" : "gpt-5.4",
+      };
       const turn = { id: "turn", status: "completed", text: "", ...agent };
       const chat = {
         id: "source",
@@ -92,6 +106,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       });
       window.addEventListener("test-enable", () => {
         enabled = true;
+        publish();
+      });
+      window.addEventListener("test-disable", () => {
+        enabled = false;
         publish();
       });
       if (group) {
@@ -232,10 +250,6 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           remote[0].version++;
           publish();
         });
-        window.addEventListener("test-disable", () => {
-          enabled = false;
-          publish();
-        });
         window.addEventListener("test-empty", () => {
           local.length = 0;
           remote.length = 0;
@@ -339,7 +353,9 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 id: 1,
                 role: "user",
                 turnId,
-                text: source ? copy.prompt : copy.step,
+                text: source
+                  ? (conversation?.prompt ?? copy.prompt)
+                  : copy.step,
                 createdAt: day - 1000,
               },
               {
@@ -347,7 +363,9 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 role: "assistant",
                 turnId,
                 text: source
-                  ? `${copy.reply}\n\n${raw}`
+                  ? conversation && !conversation.proposal
+                    ? conversation.reply
+                    : `${conversation?.reply ?? copy.reply}\n\n${raw}`
                   : target === "linux"
                     ? copy.otherResult
                     : copy.resultText,
@@ -374,6 +392,8 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         }
         if (target === "linux" && !remoteOnline) throw Error("offline action");
         if (action.action === "proposal") {
+          if (conversation && !conversation.proposal)
+            throw Error("unexpected proposal lookup");
           if (data.source !== "source" || data.turnId !== "turn")
             throw Error("wrong proposal");
           return { agent, body: JSON.stringify(plan), confirmed };
@@ -428,6 +448,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         if (action.action === "create") {
           if (data.source !== chat.id || data.turnId !== "turn")
             throw Error("wrong source");
+          if (conversation?.unknown) return true;
           if (data.proposal) confirmed = true;
           rows.unshift({
             id: `task-${writes.length}`,
@@ -440,10 +461,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
             notice: null,
             active: null,
             recent: [],
-            nextAt:
-              (data.plan as Plan).schedule.kind === "cron"
-                ? day + 21 * 3_600_000
-                : Date.now() + 3_600_000,
+            nextAt: nextAt((data.plan as Plan).schedule),
           });
         } else {
           const row = rows.find((row) => row.id === data.id);
@@ -455,7 +473,17 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           row.version++;
         }
         publish(false, target);
+        if (action.action === "create") {
+          const { id, version, nextAt } = rows[0];
+          return { id, version, nextAt };
+        }
         return true;
+      }
+      function nextAt(schedule: Plan["schedule"]) {
+        if (schedule.kind === "delay")
+          return Date.now() + schedule.minutes * 60_000;
+        if (schedule.kind === "once") return Date.parse(`${schedule.at}+03:00`);
+        return day + 21 * 3_600_000;
       }
       window.addEventListener("test-runs", () => {
         local.unshift({
@@ -530,7 +558,15 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         });
       }
     },
-    { mobile, plan, entry, day, copy, group },
+    {
+      mobile,
+      plan: conversation?.proposal ?? plan,
+      entry,
+      day,
+      copy,
+      group,
+      conversation,
+    },
   );
   await page.goto(origin);
   if (group) return;

@@ -78,6 +78,198 @@ async function checkContrast(page: Page, device: string) {
 
 for (const mobile of [false, true]) {
   const device = mobile ? "phone" : "desktop";
+  const payload = JSON.stringify({
+    display_automation: { automation_id: "Automation_SyntheticExample" },
+  });
+  const marker = mobile
+    ? `genui ${payload}`
+    : `\ue200genui\ue202${payload}\ue201`;
+  const greeting = {
+    ...plan,
+    title: copy.greetingTitle,
+    schedule: { kind: "delay" as const, minutes: 2 },
+    steps: [copy.greetingStep],
+  };
+  const pageOptions = {
+    locale: "ru-RU",
+    timezoneId: "Europe/Moscow",
+    viewport: mobile
+      ? { width: 390, height: 844 }
+      : { width: 1240, height: 840 },
+    isMobile: mobile,
+    hasTouch: mobile,
+    reducedMotion: "reduce" as const,
+  };
+  test.skipIf(!mobile && !desktop)(
+    `packaged ${device} keeps an external Codex footer inert and copyable`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      const page = await browser.newPage(pageOptions);
+      page.setDefaultTimeout(4000);
+      const reply = `${copy.promise}\n\n${marker}`;
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (text: string) => {
+              document.body.dataset.copied = text;
+            },
+          },
+        });
+      });
+      try {
+        await openFixture(page, mobile, false, {
+          prompt: copy.greeting,
+          reply,
+        });
+        await page.getByText(ru.external.title).waitFor();
+        await page.getByText(copy.promise, { exact: true }).waitFor();
+        expect(await button(ru.confirm).count()).toBe(0);
+        expect(await page.getByText(marker).isVisible()).toBe(false);
+        await capture(page, `${device}-external`);
+        await button(copy.copy).click();
+        expect(await page.locator("body").getAttribute("data-copied")).toBe(
+          reply,
+        );
+        if (mobile) await page.setViewportSize({ width: 320, height: 568 });
+        const summary = page.getByText(ru.external.source);
+        if (mobile) await summary.tap();
+        else await summary.press("Enter");
+        await page.getByText(marker, { exact: true }).waitFor();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await capture(page, `${device}-source`);
+        if (mobile) await button(ru.external.open).tap();
+        else await button(ru.external.open).press("Enter");
+        await page.getByText(ru.empty).waitFor();
+        expect(
+          await page.locator("body").getAttribute("data-writes"),
+        ).toBeNull();
+        await button(copy.back).click();
+        await page.getByText(ru.external.title).waitFor();
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("test-disable")),
+        );
+        await button(ru.external.open).waitFor({ state: "hidden" });
+        await page.getByText(marker, { exact: true }).waitFor();
+        expect(await button(ru.title).count()).toBe(0);
+      } finally {
+        await browser.close();
+      }
+    },
+    18000,
+  );
+  test.skipIf(!mobile && !desktop)(
+    `packaged ${device} leaves quoted, foreign and malformed automation text alone`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      try {
+        for (const [provider, reply] of [
+          ["claude-code", marker],
+          ["codex", `> ${marker}`],
+          ["codex", `> ${copy.reply}\n${marker}`],
+          ["codex", `    ${marker}`],
+          ["codex", `\`\`\`text\n${marker}\n\`\`\``],
+          ["codex", `\`${marker}\``],
+          ["codex", `${copy.reply} ${marker}`],
+          ["codex", `${marker}\n\n${copy.reply}`],
+          ["codex", `genui ${payload.slice(0, -1)},"action":"create"}`],
+        ]) {
+          const page = await browser.newPage(pageOptions);
+          page.setDefaultTimeout(3500);
+          await openFixture(page, mobile, false, {
+            prompt: marker,
+            reply,
+            provider,
+          });
+          for (const role of ["assistant", "user"]) {
+            const message = page.locator(`article[data-from="${role}"]`);
+            await message.waitFor();
+            expect(await message.textContent()).toContain(
+              "Automation_SyntheticExample",
+            );
+          }
+          await page.getByRole("button", { name: copy.copy }).waitFor();
+          expect(await page.getByText(ru.external.title).count()).toBe(0);
+          expect(
+            await page.getByRole("button", { name: ru.confirm }).count(),
+          ).toBe(0);
+          expect(
+            await page.locator("body").getAttribute("data-writes"),
+          ).toBeNull();
+          await page.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    },
+    25000,
+  );
+  test.skipIf(!mobile && !desktop)(
+    `packaged ${device} only confirms the exact two-minute proposal after an owner receipt`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      try {
+        for (const unknown of [false, true]) {
+          const page = await browser.newPage(pageOptions);
+          page.setDefaultTimeout(4000);
+          await openFixture(page, mobile, false, {
+            prompt: copy.greeting,
+            reply: copy.review,
+            proposal: greeting,
+            unknown,
+          });
+          const button = (name: string) =>
+            page.getByRole("button", { name, exact: true });
+          await page.getByText(/12:02/).waitFor();
+          await page.getByText(copy.greetingStep).waitFor();
+          expect(
+            await page.locator("body").getAttribute("data-writes"),
+          ).toBeNull();
+          if (!unknown) await capture(page, `${device}-greeting`);
+          if (mobile) await button(ru.confirm).tap();
+          else await button(ru.confirm).press("Enter");
+          if (unknown) {
+            await page.getByText(ru.error.unknown).waitFor();
+            expect(await button(ru.confirm).isDisabled()).toBe(true);
+            expect(await page.getByText(ru.confirmed).count()).toBe(0);
+          } else {
+            await page.getByText(ru.confirmed).waitFor();
+            await capture(page, `${device}-greeting-saved`);
+            await button(ru.manage).click();
+            await page
+              .getByRole("button", { name: new RegExp(copy.greetingTitle) })
+              .waitFor();
+            await capture(page, `${device}-greeting-list`);
+          }
+          expect(
+            await page.evaluate(() =>
+              JSON.parse(document.body.dataset.writes ?? "[]"),
+            ),
+          ).toEqual([
+            {
+              plugin: "automations",
+              action: "create",
+              payload: {
+                source: "source",
+                turnId: "turn",
+                proposal: true,
+                plan: { ...greeting, timezone: "Europe/Moscow" },
+              },
+            },
+          ]);
+          await page.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    },
+    18000,
+  );
   test.skipIf(!mobile && !desktop)(
     `packaged ${device} keeps an editor across navigation without refreshing hidden rows while streaming`,
     async () => {

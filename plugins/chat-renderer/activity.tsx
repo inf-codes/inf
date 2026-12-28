@@ -574,6 +574,7 @@ function ActivityBlock({
 
 export function TurnActivity({
   activities,
+  provider,
   agents,
   turnId,
   answer = "",
@@ -587,6 +588,7 @@ export function TurnActivity({
   showSources = false,
 }: {
   activities: Json[] | undefined;
+  provider?: string;
   agents?: Subagent[];
   turnId?: string;
   answer?: string;
@@ -686,6 +688,7 @@ export function TurnActivity({
               <AssistantResponse
                 key={block.key}
                 replyId={turnId}
+                provider={index === rows.length - 1 ? provider : undefined}
                 text={block.body}
                 streaming={streaming && index === rows.length - 1}
                 renderFileLink={renderFileLink}
