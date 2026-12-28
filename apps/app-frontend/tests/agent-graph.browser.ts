@@ -3,6 +3,8 @@ import { isObject, type NetworkView } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 import composer from "../../../plugins/chat-composer/locales/en.json";
 import composerRu from "../../../plugins/chat-composer/locales/ru.json";
+import list from "../../../plugins/chat-list/locales/ru.json";
+import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import copy from "../../../plugins/inf-control/fixture.ru.json";
 import owners from "../../../plugins/inf-control/graph.fixture.ru.json";
 import english from "../../../plugins/inf-control/locales/en.json";
@@ -284,6 +286,214 @@ test("Agent Graph follows a real exchange between two workers and the coordinato
   }
 }, 90000);
 
+const connection = (page: Page, title: string) =>
+  diagram(page)
+    .locator(".graph-branch")
+    .filter({ hasText: title })
+    .locator(".graph-edge");
+
+async function releaseViews(page: Page, device: string, draft: string) {
+  const shot = (view: string) => capture(page, `release-${view}-${device}`);
+  const active = node(page, copy.waitingTitle).filter({
+    hasText: labels.active,
+  });
+  const done = node(page, copy.copy).filter({ hasText: labels.ready });
+  const popup = page.getByRole("dialog");
+  const back = popup.getByRole("button", { name: control.back, exact: true });
+  const rows = popup.getByRole("listitem");
+  const report = popup.getByText(copy.copyReport, { exact: true });
+  const link = connection(page, copy.design);
+
+  await composerBox(page).fill(draft);
+  await launcher(page).click();
+  await active.waitFor();
+  await done.waitFor();
+  await node(page, copy.renamed).filter({ hasText: labels.received }).waitFor();
+  await fits(page);
+  await shot("graph");
+
+  await active.click();
+  await rows
+    .filter({ hasText: copy.waitingMessage })
+    .filter({ hasText: labels.active })
+    .waitFor();
+  expect(await rows.count()).toBe(1);
+  expect(await popup.innerText()).not.toContain(labels.final);
+  await shot("active");
+  await back.click();
+
+  await done.click();
+  await report.waitFor();
+  expect(await rows.last().innerText()).toContain(
+    `${labels.final} · ${labels.ready}`,
+  );
+  expect(await popup.innerText()).not.toContain(labels.archived);
+  await shot("report");
+  await back.click();
+
+  await link.click();
+  await rows.filter({ hasText: copy.designReport }).waitFor();
+  expect(await rows.count()).toBe(4);
+  expect(await rows.nth(1).innerText()).toContain(labels.reply);
+  expect(await rows.nth(1).innerText()).not.toContain(labels.final);
+  expect(await rows.nth(2).innerText()).toContain(labels.followUp);
+  expect(await rows.last().innerText()).toContain(labels.final);
+  await fits(page);
+  await shot("exchange");
+  await back.click();
+  await popup.waitFor({ state: "hidden" });
+  expect(await link.evaluate((el) => el === document.activeElement)).toBe(true);
+  await button(page, workbench.back).click();
+  await tasks(page).filter({ hasText: copy.waitingTitle }).waitFor();
+  await text(page, copy.last).waitFor();
+  const incoming = button(page, `${renderer.fromChat} ${copy.design}`).last();
+  await incoming.waitFor();
+  expect(await incoming.getAttribute("aria-expanded")).toBe("false");
+  expect(await composerBox(page).inputValue()).toBe(draft);
+  await shot("chat");
+  await incoming.click();
+  await text(page, copy.designReport).waitFor();
+  expect(await incoming.getAttribute("aria-expanded")).toBe("true");
+  await shot("incoming");
+  await incoming.click();
+}
+
+async function unlimitedHistory(page: Page) {
+  await text(page, copy.waitingAnswer).waitFor();
+  await launcher(page).click();
+  await node(page, copy.exchangeTitle)
+    .filter({ hasText: labels.active })
+    .waitFor();
+  await connection(page, copy.exchangeTitle).click();
+  const popup = page.getByRole("dialog");
+  const rows = popup.getByRole("listitem");
+  const older = popup.getByRole("button", { name: control.older });
+  const expected = Array.from({ length: 12 }, (_, i) => [
+    `${copy.askSection} ${i + 1}`,
+    `${copy.checkedSection} ${i + 1}`,
+  ])
+    .flat()
+    .concat(copy.waitingMessage);
+  const seen: string[] = [];
+  for (const end of [25, 13, 1]) {
+    await rows
+      .last()
+      .getByText(expected[end - 1], { exact: true })
+      .waitFor();
+    expect(await rows.count()).toBe(Math.min(12, end));
+    seen.unshift(...(await rows.locator("p[dir=auto]").allTextContents()));
+    expect(await popup.innerText()).not.toContain(labels.final);
+    if (end > 1) await older.click();
+  }
+  expect(seen).toEqual(expected);
+  expect(await older.isDisabled()).toBe(true);
+  expect(await rows.first().innerText()).toContain(labels.assignment);
+  await button(page, labels.latest).click();
+  await rows
+    .last()
+    .filter({ hasText: copy.waitingMessage })
+    .filter({ hasText: labels.active })
+    .waitFor();
+  await fits(page);
+}
+
+test("a pinned coordinator keeps drafts, stops a mixed chain and follows a new unlimited exchange", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  const host = pair();
+  const pc = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    viewport: { width: 1376, height: 900 },
+  });
+  const phone = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  const errors: string[] = [];
+  for (const page of [pc, phone]) {
+    page.setDefaultTimeout(9000);
+    page.on("pageerror", (error) => errors.push(error.message));
+  }
+  await pc.addInitScript(() =>
+    localStorage.setItem("inf.codes.theme", "light"),
+  );
+  try {
+    await Promise.all([
+      host.attach(pc, "desktop"),
+      host.attach(phone, "phone"),
+    ]);
+    for (const page of [pc, phone]) {
+      await selectChat(page, copy.original);
+      await text(page, copy.initialAnswer).waitFor();
+    }
+    await send(phone, copy.create);
+    await text(phone, copy.created).waitFor();
+    await pc.getByText(list.pinned).first().waitFor();
+    await send(phone, owners.release);
+    for (const page of [pc, phone]) await text(page, copy.last).waitFor();
+    await releaseViews(pc, "desktop", copy.draft);
+    await releaseViews(phone, "phone", owners.draft);
+    await button(phone, workbench.open).tap();
+    await phone.getByText(list.pinned).first().waitFor();
+    await capture(phone, "release-list-phone");
+    await phone
+      .getByRole("region", { name: list.chats, exact: true })
+      .getByText(copy.renamed, { exact: true })
+      .tap();
+
+    await launcher(pc).click();
+    await node(pc, copy.waitingTitle)
+      .filter({ hasText: labels.active })
+      .waitFor();
+    await tasks(phone).tap();
+    const dialog = phone.getByRole("dialog");
+    await dialog.getByText(copy.waitingMessage, { exact: true }).waitFor();
+    await dialog
+      .getByRole("button", { name: control.stop, exact: true })
+      .first()
+      .tap();
+    await capture(phone, "release-stop-phone");
+    await button(phone, control.confirmStop).tap();
+    await dialog.waitFor({ state: "hidden" });
+    await tasks(phone).filter({ hasText: control.history }).waitFor();
+    await pc
+      .locator(".graph-page")
+      .getByText(new RegExp(control.closed))
+      .waitFor();
+    await node(pc, copy.waitingTitle)
+      .filter({ hasText: control.status.cancelled })
+      .waitFor();
+    await node(pc, copy.copy).click();
+    await pc
+      .getByRole("dialog")
+      .getByRole("listitem")
+      .filter({ hasText: labels.final })
+      .waitFor();
+    expect(await composerBox(phone).inputValue()).toBe(owners.draft);
+    expect(host.stats.sends).toBe(2);
+    await pc.keyboard.press("Escape");
+    await button(pc, workbench.back).click();
+    expect(await composerBox(pc).inputValue()).toBe(copy.draft);
+    await send(phone, copy.exchange);
+    await Promise.all([unlimitedHistory(pc), unlimitedHistory(phone)]);
+    expect(host.stats.sends).toBe(3);
+    expect(errors).toEqual([]);
+  } catch (error) {
+    for (const [index, page] of [pc, phone].entries()) {
+      await capture(page, `release-debug-${index}`);
+      console.log((await page.locator("body").innerText()).slice(-450));
+    }
+    throw error;
+  } finally {
+    await host.close();
+    await browser.close();
+  }
+}, 90000);
+
 test("a numeric policy and live auto-archive keep the report visible through a manual restore", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   const host = pair();
@@ -371,6 +581,20 @@ test("a numeric policy and live auto-archive keep the report visible through a m
       );
     }
     await button(phone, labels.open).tap();
+    await text(phone, composerRu.archived).waitFor();
+    await text(phone, copy.designAnswer).waitFor();
+    await capture(phone, "graph-archived-chat-phone");
+    await launcher(phone).tap();
+    await node(phone, copy.design).filter({ hasText: labels.archived }).tap();
+    const archived = phone.getByRole("dialog");
+    await archived
+      .getByRole("heading", { name: copy.design, exact: true })
+      .waitFor();
+    await archived
+      .getByRole("listitem")
+      .filter({ hasText: labels.final })
+      .waitFor();
+    await button(phone, labels.open).tap();
     await button(phone, composerRu.restore).tap();
     await composerBox(phone).waitFor();
     const popup = pc.getByRole("dialog");
@@ -407,7 +631,37 @@ test("a numeric policy and live auto-archive keep the report visible through a m
   }
 }, 90000);
 
-test("a delayed owner response cannot replace a different computer or a new selection", async () => {
+function publishPhone(phone: Page, view: NetworkView) {
+  return phone.evaluate(
+    (raw) => window.__infReceive?.({ type: "view", view: JSON.parse(raw) }),
+    JSON.stringify(view),
+  );
+}
+
+function emptyContext(
+  original: NetworkView,
+  node: string,
+  change: "group" | "installation",
+) {
+  const next = structuredClone(original);
+  const plugins = next.nodes[node].snapshot?.plugins;
+  const policy = plugins?.["inf-control"];
+  const installation =
+    isObject(plugins?.plugins) && plugins.plugins["inf-control"];
+  if (
+    !isObject(plugins?.settings) ||
+    !isObject(policy) ||
+    !isObject(installation) ||
+    typeof installation.revision !== "number"
+  )
+    throw Error("Missing Inf Control installation");
+  if (change === "group") plugins.settings.scope = "a".repeat(64);
+  else installation.revision++;
+  policy.revision = 0;
+  return next;
+}
+
+test("delayed owner replies cannot cross computers, groups, installations or selections", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   const host = pair("graph");
   const phone = await browser.newPage({
@@ -458,6 +712,34 @@ test("a delayed owner response cannot replace a different computer or a new sele
       .waitFor();
     expect(await dialog.innerText()).not.toContain(old);
     await dialog.getByRole("button", { name: english.back }).tap();
+    const original = host.latest.get("phone");
+    if (!original) throw Error("Missing phone view");
+    for (const change of ["group", "installation"] as const) {
+      gate = Promise.withResolvers<void>();
+      held = Promise.withResolvers<string>();
+      block = true;
+      await tree.locator(".graph-node").first().tap();
+      await text(phone, graph.loadingMessages).waitFor();
+      const current = await held.promise;
+      const reads = host.stats.graph.phone;
+      await publishPhone(phone, emptyContext(original, current, change));
+      await text(phone, graph.empty).waitFor();
+      await dialog.waitFor({ state: "hidden" });
+      expect(await tree.count()).toBe(0);
+      expect(host.stats.graph.phone).toBe(reads);
+      // Test both orderings, including a return to the exact IDs before
+      // releasing the old reply on the same connection.
+      if (change === "group") gate.resolve();
+      await publishPhone(phone, original);
+      await tree.waitFor();
+      if (change === "installation") gate.resolve();
+      await tree.locator(".graph-branch .graph-node").nth(3).tap();
+      await dialog
+        .getByText(`${next} · ${owners.message} 132`, { exact: true })
+        .waitFor();
+      expect(await dialog.getByRole("listitem").count()).toBe(1);
+      await dialog.getByRole("button", { name: english.back }).tap();
+    }
     gate = Promise.withResolvers<void>();
     held = Promise.withResolvers<string>();
     block = true;
@@ -529,17 +811,12 @@ async function olderOwner(phone: Page, original: NetworkView) {
   if (!isObject(manifest) || !Array.isArray(manifest.methods))
     throw Error("No owner manifest");
   manifest.methods = manifest.methods.filter((method) => method !== "graph");
-  const publish = (view: NetworkView) =>
-    phone.evaluate(
-      (raw) => window.__infReceive?.({ type: "view", view: JSON.parse(raw) }),
-      JSON.stringify(view),
-    );
-  await publish(legacy);
+  await publishPhone(phone, legacy);
   await text(phone, labels.update).waitFor();
   expect(await diagram(phone).count()).toBe(0);
   await fits(phone);
   await capture(phone, "graph-older-owner");
-  await publish(original);
+  await publishPhone(phone, original);
   await diagram(phone).waitFor();
 }
 

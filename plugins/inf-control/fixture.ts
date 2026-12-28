@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import copy from "./fixture.ru.json";
+import graph from "./graph.fixture.ru.json";
 
 const lines = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const protocol = process.argv[2];
@@ -271,7 +272,7 @@ async function respond() {
       throw Error("Chat action failed");
     return copy.created;
   }
-  if (text === copy.delegate) {
+  if (text === copy.delegate || text === graph.release) {
     const design = await once({
       action: "start",
       title: copy.design,
@@ -289,6 +290,14 @@ async function respond() {
       model: "test",
     });
     if (design === writing) throw Error("Duplicate task ID");
+    if (text === graph.release) {
+      await once({
+        action: "start",
+        title: copy.waitingTitle,
+        message: copy.waitingMessage,
+      });
+      return graph.assigned;
+    }
     return copy.work;
   }
   if (
