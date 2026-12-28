@@ -3,12 +3,12 @@ import {
   isObject,
   type Plugin,
   type PluginContext,
-  PluginSlot,
+  Slot,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { ArchiveRestore } from "@inf.codes/ui/components/icons";
-import { type ReactNode, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AgentPanel, useTurnAgents } from "../chat-renderer/subagents";
 import type { ChatRow } from "../chats/model";
 import {
@@ -18,7 +18,7 @@ import {
 } from "../chats/model";
 import { Composer } from "./composer";
 import { ChatContextMeter } from "./context-meter";
-import { Steer, Submit } from "./controls";
+import { NoticeTarget, Steer, Submit } from "./controls";
 
 function ArchivedChat({ chat }: { chat: ChatRow }) {
   const { t } = useTranslation("chat-composer");
@@ -70,10 +70,7 @@ function ArchivedChat({ chat }: { chat: ChatRow }) {
   );
 }
 
-function DraftComposer({
-  dispatch,
-  agentPanel,
-}: Pick<PluginContext, "dispatch"> & { agentPanel?: ReactNode }) {
+function DraftComposer({ dispatch }: Pick<PluginContext, "dispatch">) {
   const draft = useDraftSurface();
   const { nodeId, online, projectId, id } = useChatComposer();
   const { delivery: display } = useChatSurface();
@@ -89,39 +86,71 @@ function DraftComposer({
       selector={delivery?.selector}
       mode={delivery?.mode ?? display?.mode}
       commands={delivery?.commands}
-      agentPanel={agentPanel}
       {...props}
     />
   );
 }
 
+// Keep the panel stack mounted across draft changes. One border box
+// covers the visible extent even when its contents scroll independently.
+function measureComposer(composer: HTMLDivElement | null) {
+  const pane = composer?.parentElement;
+  if (!composer || !pane) return;
+  const observer = new ResizeObserver(([entry]) => {
+    if (!entry) return;
+    const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
+    // Covered chats report zero. Retain the last inset until visible again.
+    const inset = `${height}px`;
+    if (
+      height > 0 &&
+      pane.style.getPropertyValue("--composer-height") !== inset
+    )
+      pane.style.setProperty("--composer-height", inset);
+  });
+  observer.observe(composer, { box: "border-box" });
+  return () => {
+    observer.disconnect();
+    pane.style.removeProperty("--composer-height");
+  };
+}
+
 function ChatComposer(context: PluginContext) {
   const { i18n } = useTranslation("chat-composer");
-  const { chat } = useChatSurface();
+  const { chat, selected } = useChatSurface();
   const agents = useTurnAgents(context);
+  const [widgets, setWidgets] = useState<HTMLDivElement | null>(null);
+  const panels = (
+    <div
+      ref={setWidgets}
+      data-chat-widgets=""
+      className="pointer-events-auto relative mx-auto w-full max-w-3xl space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-secret-panel]]:scroll-pb-16"
+    >
+      <Slot name="chats.widgets" />
+      {agents && <AgentPanel key={agents.turnId} {...agents} />}
+    </div>
+  );
   if (chat?.item.archived)
     return (
       <>
-        {agents && (
-          <div className="mx-auto max-h-[35%] w-[calc(100%-2*var(--chat-gutter))] max-w-3xl overflow-auto">
-            <AgentPanel key={agents.turnId} {...agents} />
-          </div>
-        )}
+        <div className="max-h-[35%] overflow-auto px-(--chat-gutter)">
+          {panels}
+        </div>
         <ArchivedChat key={chat.key} chat={chat} />
       </>
     );
   return (
     <ChatLocale locale={i18n.language}>
-      <DraftComposer
-        dispatch={context.dispatch}
-        agentPanel={
-          agents && (
-            <AgentPanel key={agents.turnId} {...agents}>
-              <PluginSlot name="context" />
-            </AgentPanel>
-          )
-        }
-      />
+      <div
+        ref={selected ? measureComposer : undefined}
+        data-chat-composer=""
+        data-new-chat={selected ? undefined : ""}
+        className="pointer-events-none relative shrink-0 bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-(--chat-gutter) pb-1 text-(length:--text-ui) sm:pb-2"
+      >
+        {panels}
+        <NoticeTarget value={widgets}>
+          <DraftComposer dispatch={context.dispatch} />
+        </NoticeTarget>
+      </div>
     </ChatLocale>
   );
 }

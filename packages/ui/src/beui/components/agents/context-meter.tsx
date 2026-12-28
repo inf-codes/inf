@@ -75,6 +75,8 @@ export interface ContextMeterProps
   compacting?: boolean;
   /** Formats a token count for display. Default: compact notation, e.g. 42.1k */
   formatTokens?: (tokens: number) => string;
+  /** Show just the ring until the token breakdown opens. */
+  ringOnly?: boolean;
   /** Which way the pill grows into the panel. Default: "top" */
   side?: "top" | "bottom";
   /** The pill's edge the panel stays lined up with as it grows. Default: "start" */
@@ -268,6 +270,7 @@ export function ContextMeter({
   onCompact,
   compacting = false,
   formatTokens = defaultFormat,
+  ringOnly = false,
   side = "top",
   align = "start",
   labels,
@@ -277,7 +280,6 @@ export function ContextMeter({
   const t = useMessages("contextMeter", contextMeterMessages, labels);
   const reduce = useReducedMotion() ?? false;
   const baseId = useId();
-  const surfaceId = `${baseId}-surface`;
   const panelId = `${baseId}-panel`;
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -285,6 +287,9 @@ export function ContextMeter({
   const [open, setOpenState] = useState(false);
   // Opened or closed from the keyboard: skip the morph and move focus.
   const [instant, setInstant] = useState(false);
+  // A zero-duration shared layout animation still spends a frame at
+  // the old position, outside a narrow pane. Skip projection entirely.
+  const surfaceId = reduce || instant ? undefined : `${baseId}-surface`;
   // Set when the panel closes holding focus: the pill is unmounted while
   // open, so focus can only go back once it has mounted again.
   const restoreFocus = useRef(false);
@@ -375,6 +380,28 @@ export function ContextMeter({
       <span className="w-[4ch] text-right tabular-nums">{percent}%</span>
     </>
   );
+  const triggerContent = ringOnly ? (
+    <span
+      aria-hidden="true"
+      className="relative grid place-items-center text-muted-foreground"
+    >
+      <Ring progress={progress} level={level} />
+      {level !== "normal" && (
+        <span className="absolute text-[10px] font-bold text-foreground">
+          !
+        </span>
+      )}
+    </span>
+  ) : (
+    pillContent
+  );
+  const triggerSize = cn(ROW, ringOnly && "size-8 justify-center p-0");
+  const triggerLabel = t("trigger", {
+    percent,
+    used: usedText,
+    limit: limitText,
+  });
+  const warning = level === "normal" ? undefined : t(level);
   // Points the way the panel folds back: down toward a pill below it, up otherwise.
   const chevron = (
     <ChevronDown
@@ -397,9 +424,12 @@ export function ContextMeter({
       <div
         aria-hidden
         inert
-        className={cn(ROW, "invisible rounded-full border border-transparent")}
+        className={cn(
+          triggerSize,
+          "invisible rounded-full border border-transparent",
+        )}
       >
-        {pillContent}
+        {triggerContent}
       </div>
 
       <AnimatePresence initial={false} mode="popLayout">
@@ -411,27 +441,30 @@ export function ContextMeter({
             type="button"
             aria-expanded={false}
             aria-controls={panelId}
-            aria-label={t("trigger", {
-              percent,
-              used: usedText,
-              limit: limitText,
-            })}
+            aria-label={triggerLabel}
+            aria-description={warning}
+            title={
+              ringOnly
+                ? [triggerLabel, warning].filter(Boolean).join("\n")
+                : undefined
+            }
             // `detail` is 0 for a click the keyboard made (Enter, Space): no morph.
             onClick={(event) => setOpen(true, event.detail === 0)}
             // The pill is what the panel folds back into, so its transition is the close.
             transition={fold}
             style={{ borderRadius: PILL_RADIUS }}
             className={cn(
-              ROW,
-              anchor,
+              triggerSize,
+              ringOnly ? "absolute" : anchor,
               "z-10 border border-border bg-background text-foreground outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring",
+              ringOnly && "border-transparent bg-transparent",
             )}
           >
             <motion.span
               layout="position"
               className="flex items-center gap-1.5"
             >
-              {pillContent}
+              {triggerContent}
             </motion.span>
           </motion.button>
         ) : (

@@ -193,6 +193,7 @@ export function StreamingResponse({
       <AnimatePresence initial={false}>
         {shouldShowActions ? (
           <motion.div
+            data-slot="response-actions"
             initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}

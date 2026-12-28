@@ -7,12 +7,15 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { type Browser, chromium, type Locator } from "playwright-core";
+import agents from "../../../packages/ui/src/beui/lib/agents.ru.json";
 import browserCopy from "../../../plugins/browser/locales/ru.json";
+import editorCopy from "../../../plugins/chat-composer/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
 import access from "../../../plugins/computer-use/locales/ru.json";
 import math from "../../../plugins/latex/locales/ru.json";
 import voice from "../../../plugins/voice/locales/ru.json";
+import workbench from "../../../plugins/workbench/locales/ru.json";
 import {
   hasDesktop,
   predictions,
@@ -944,6 +947,458 @@ test.each([false, true])(
   },
   15000,
 );
+
+test.each(hasDesktop ? [false, true] : [true])(
+  "wide replies scroll through the floating editor without losing the reading line (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const size = { width: mobile ? 390 : 1280, height: 760 };
+      const page = await browser.newPage({
+        viewport: size,
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const table = [
+        "A paragraph before the table. ".repeat(20),
+        "",
+        `| Row | ${"LongColumnName | ".repeat(10)}`,
+        `| --- | ${"--- | ".repeat(10)}`,
+        ...Array.from(
+          { length: 60 },
+          (_, i) => `| Line${i} | ${"123 | ".repeat(10)}`,
+        ),
+        "",
+        "Last line",
+      ].join("\n");
+      const { input, feed, errors } = await predictions(
+        page,
+        mobile,
+        false,
+        table,
+      );
+      const viewport = page.locator(".chat-viewport");
+      const row = viewport.locator("tbody tr").nth(26);
+      const jump = page.getByRole("button", {
+        name: agents.messageScroller.jumpToLatest,
+      });
+      const settle = () =>
+        page.evaluate(async () => {
+          await document.fonts.ready;
+          for (let i = 0; i < 5; i++) await new Promise(requestAnimationFrame);
+        });
+      const read = async () => {
+        await settle();
+        return row.evaluate((el) => {
+          const box = el.closest(".chat-viewport");
+          const table = el.closest("table")?.parentElement;
+          if (!box || !table) throw Error("Missing table or chat");
+          return {
+            y: el.getBoundingClientRect().top,
+            x: table.scrollLeft,
+            gap: box.scrollHeight - box.clientHeight - box.scrollTop,
+          };
+        });
+      };
+      await row.waitFor();
+      await settle();
+      await row.evaluate((el) => {
+        const box = el.closest(".chat-viewport");
+        if (!box) throw Error("Missing viewport");
+        box.scrollTop +=
+          el.getBoundingClientRect().top -
+          box.getBoundingClientRect().top -
+          100;
+      });
+      await jump.waitFor();
+      const origin = await read();
+      const cell = row.locator("td").first();
+      // Modified wheel gestures belong to the browser or operating system.
+      expect(
+        await cell.evaluate((el) =>
+          [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }].every(
+            (modifier) =>
+              el.dispatchEvent(
+                new WheelEvent("wheel", {
+                  ...modifier,
+                  bubbles: true,
+                  cancelable: true,
+                  deltaX: 4,
+                  deltaY: 36,
+                }),
+              ),
+          ),
+        ),
+      ).toBe(true);
+      const lineWheel = (deltaY: number) =>
+        cell.evaluate((el, dy) => {
+          const wrap = el.closest("table")?.parentElement;
+          if (!wrap) throw Error("Missing table scroller");
+          el.dispatchEvent(
+            new WheelEvent("wheel", {
+              bubbles: true,
+              cancelable: true,
+              deltaMode: WheelEvent.DOM_DELTA_LINE,
+              deltaX: 0.25,
+              deltaY: dy,
+            }),
+          );
+          return Number.parseFloat(getComputedStyle(wrap).lineHeight);
+        }, deltaY);
+      const height = await lineWheel(2);
+      expect((await read()).y).toBe(origin.y - 2 * height);
+      await lineWheel(-2);
+      expect((await read()).y).toBe(origin.y);
+      await cell.hover();
+      await page.mouse.wheel(4, 36);
+      expect(await read()).toMatchObject({ y: origin.y - 36, x: 0 });
+      await page.mouse.wheel(48, 3);
+      expect(await read()).toMatchObject({ y: origin.y - 36, x: 48 });
+      await page.mouse.wheel(0, -36);
+      expect(await read()).toMatchObject({ y: origin.y, x: 48 });
+
+      // The mask excludes hidden actions, but the uncovered margins on
+      // either side of the floating editor still belong to the viewport.
+      const { left, right, y } = await viewport.evaluate((el) => {
+        const field = document.querySelector("[data-chat-field] form");
+        if (!field) throw Error("Missing composer form");
+        const box = el.getBoundingClientRect();
+        const form = field.getBoundingClientRect();
+        return {
+          left: (box.left + form.left) / 2,
+          right: (box.right + form.right) / 2,
+          y: (form.top + form.bottom) / 2,
+        };
+      });
+      await page.mouse.move(left, y);
+      await page.mouse.wheel(0, 48);
+      expect((await read()).y).toBe(origin.y - 48);
+      await page.mouse.move(right, y);
+      await page.mouse.wheel(0, -48);
+      expect((await read()).y).toBe(origin.y);
+      await jump.hover();
+      await page.mouse.wheel(0, -18);
+      expect((await read()).y).toBe(origin.y + 18);
+      await page.mouse.wheel(0, 18);
+      expect((await read()).y).toBe(origin.y);
+
+      await input.fill("One\nTwo\nThree\nFour\nFive");
+      await feed({ review: true });
+      await page.locator("[data-chat-widgets] fieldset").waitFor();
+      expect((await read()).y).toBe(origin.y);
+      expect(await input.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
+      expect(
+        await viewport.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const widgets = document.querySelector("[data-chat-widgets]");
+          const composer = document.querySelector("[data-chat-composer]");
+          if (!widgets || !composer) return false;
+          const bottom = el.getBoundingClientRect().bottom;
+          return (
+            style.maskImage.includes("linear-gradient") &&
+            Math.abs(bottom - composer.getBoundingClientRect().bottom) < 1 &&
+            Math.abs(
+              bottom -
+                composer.getBoundingClientRect().top -
+                Number.parseFloat(style.scrollPaddingBottom),
+            ) < 1
+          );
+        }),
+      ).toBe(true);
+      await feed({ review: false });
+      await input.fill("");
+      await row
+        .locator("td")
+        .first()
+        .evaluate((el) => document.getSelection()?.selectAllChildren(el));
+      await page.setViewportSize({ ...size, width: mobile ? 320 : 940 });
+      expect((await read()).y).toBe(origin.y);
+      await page.setViewportSize(size);
+      expect((await read()).y).toBe(origin.y);
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe("Line26");
+      await feed({
+        turn: "next",
+        savedTurn: "first",
+        status: "running",
+        output: "Streaming",
+      });
+      await viewport.getByText("Streaming", { exact: true }).waitFor();
+      expect((await read()).y).toBe(origin.y);
+
+      // On return the saved offset inside the table is larger than the
+      // initial estimated height of all rows, including the live response.
+      const select = async (name: string) => {
+        if (mobile)
+          await page
+            .getByRole("button", { name: workbench.open, exact: true })
+            .tap();
+        await page
+          .getByText(name, { exact: true })
+          .filter({ visible: true })
+          .first()
+          .click();
+      };
+      await select("Agenda");
+      await viewport.getByText("Streaming", { exact: true }).waitFor({
+        state: "hidden",
+      });
+      await select("Invitations");
+      await viewport.getByText("Streaming", { exact: true }).waitFor();
+      expect((await read()).y).toBe(origin.y);
+
+      await input.focus();
+      if (mobile) await jump.tap();
+      else await jump.click();
+      const remaining = async () => {
+        await settle();
+        return viewport.evaluate(
+          (el) => el.scrollHeight - el.clientHeight - el.scrollTop,
+        );
+      };
+      expect(await remaining()).toBe(0);
+      expect(await input.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
+      await feed({ output: `Streaming\n\n${"More text. ".repeat(100)}` });
+      expect(await remaining()).toBe(0);
+      await viewport.evaluate((el) => {
+        el.scrollTop -= 80;
+      });
+      expect(await remaining()).toBe(80);
+      // Enlarging the pane can clamp the range without opting into live output.
+      const tall = { ...size, height: size.height + 200 };
+      await page.setViewportSize(tall);
+      expect(await remaining()).toBe(0);
+      expect(await jump.isVisible()).toBe(true);
+      await page.setViewportSize(size);
+      expect(await remaining()).toBe(80);
+      await page.setViewportSize(tall);
+      expect(await remaining()).toBe(0);
+      await page.mouse.wheel(0, -1);
+      expect(await remaining()).toBe(1);
+      await page.setViewportSize(size);
+      expect(await remaining()).toBe(201);
+      await jump.press("Enter");
+      expect(await remaining()).toBe(0);
+      expect(
+        await viewport.evaluate((el) => document.activeElement === el),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
+
+test("the faded part of a table scrolls without activating hidden links", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const table = [
+      "| Reference |",
+      "| --- |",
+      ...Array.from(
+        { length: 60 },
+        (_, i) => `| [Line ${i}](https://example.invalid/${i}) |`,
+      ),
+    ].join("\n");
+    const { composer, errors } = await predictions(page, true, false, table);
+    const viewport = page.locator(".chat-viewport");
+    const links = viewport.locator("tbody a");
+    const link = links.nth(26);
+    const edge = await composer.evaluate(
+      (el) => el.getBoundingClientRect().top,
+    );
+    await link.evaluate((el, y) => {
+      const box = el.closest(".chat-viewport");
+      if (!box) throw Error("Missing viewport");
+      const rect = el.getBoundingClientRect();
+      box.scrollTop += rect.top + rect.height / 2 - y;
+    }, edge - 12);
+    await page
+      .getByRole("button", { name: agents.messageScroller.jumpToLatest })
+      .waitFor();
+    const atLink = () =>
+      link.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        return {
+          x,
+          y,
+          scrolls: hit === el.closest(".chat-viewport"),
+          clickable: el.contains(hit),
+          focused: el === document.activeElement,
+        };
+      });
+    const hidden = await atLink();
+    expect(Math.abs(hidden.y - (edge - 12))).toBeLessThanOrEqual(0.5);
+    expect(hidden.scrolls).toBe(true);
+    expect(hidden.clickable).toBe(false);
+    await page.mouse.move(hidden.x, hidden.y);
+    for (const delta of [48, -48]) {
+      const top = await viewport.evaluate((el) => el.scrollTop);
+      await page.mouse.wheel(0, delta);
+      await page.waitForFunction(
+        (y) => document.querySelector(".chat-viewport")?.scrollTop === y,
+        top + delta,
+      );
+    }
+    await links.nth(25).focus();
+    await page.keyboard.press("Tab");
+    const focused = await atLink();
+    expect(focused.focused).toBe(true);
+    expect(focused.clickable).toBe(true);
+    expect(focused.y).toBeLessThan(edge - 40);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+});
+
+test("the permission shield, token details and destination stay usable in a narrow chat", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    const { composer, input, feed, errors } = await predictions(
+      page,
+      true,
+      false,
+    );
+    await feed({
+      permissionModes: ["accept-edits", "auto", "full"],
+      context: { used: 123456, limit: 400000 },
+    });
+    const form = composer.locator("form");
+    const shield = form.locator("[data-permission]");
+    const meter = form.locator("[data-prompt-controls] [data-context-meter]");
+    const ring = meter.getByRole("button");
+    const destination = composer.locator("[data-chat-destination]");
+    await ring.waitFor();
+    expect(await ring.innerText()).toBe("");
+    const label = await ring.getAttribute("aria-label");
+    expect(label).toContain("31%");
+    expect(label?.replaceAll(/\s/g, "")).toContain("123456из400000");
+    expect(await shield.getAttribute("aria-label")).toContain(
+      editorCopy.access["accept-edits"].title,
+    );
+    await shield.tap();
+    await page.getByRole("menuitemradio", { name: /Полный доступ/ }).tap();
+    expect(await shield.getAttribute("aria-description")).toBe(
+      editorCopy.access.full.detail,
+    );
+    expect(await shield.innerText()).toContain(editorCopy.access.full.short);
+    await input.fill("One\nTwo\nThree\nFour\nFive");
+    await feed({ context: { used: 399999, limit: 400000 }, review: true });
+    await page.setViewportSize({ width: 320, height: 390 });
+    await page.locator("[data-chat-widgets] fieldset").waitFor();
+    await page.waitForFunction(() => {
+      const field = document.querySelector<HTMLTextAreaElement>(
+        "[data-chat-field] textarea",
+      );
+      return (
+        field &&
+        field === document.activeElement &&
+        field.selectionStart === field.value.length &&
+        field.scrollHeight - field.clientHeight - field.scrollTop <= 4
+      );
+    });
+    expect(await ring.getAttribute("aria-description")).toBe(
+      agents.contextMeter.danger,
+    );
+    expect(await ring.innerText()).toBe("!");
+    await ring.tap();
+    const free = meter.getByText(agents.contextMeter.free, { exact: true });
+    await free.waitFor();
+    expect(
+      await free.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return el.contains(
+          document.elementFromPoint(x + width / 2, y + height / 2),
+        );
+      }),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await feed({ context: { used: 123456 } });
+    await meter.getByRole("button", { name: /Токены контекста/ }).tap();
+    await page
+      .getByRole("dialog")
+      .getByText(/123.456/)
+      .waitFor();
+    await page.keyboard.press("Escape");
+    expect(await ring.getAttribute("aria-label")).not.toContain("%");
+    expect(
+      await destination.getByText("Atlas", { exact: true }).isVisible(),
+    ).toBe(true);
+    expect(
+      await composer.evaluate((el) => {
+        const form = el.querySelector("form");
+        const footer = el.querySelector("[data-chat-destination]");
+        if (!form || !footer) return false;
+        const buttons = Array.from(
+          form.querySelectorAll("[data-prompt-toolbar] button"),
+        );
+        return (
+          buttons[1]?.hasAttribute("data-permission") &&
+          footer.getBoundingClientRect().top >=
+            form.getBoundingClientRect().bottom &&
+          footer.getBoundingClientRect().bottom <= innerHeight &&
+          buttons.every((button) => {
+            const { x, y, width, height } = button.getBoundingClientRect();
+            return button.contains(
+              document.elementFromPoint(x + width / 2, y + height / 2),
+            );
+          })
+        );
+      }),
+    ).toBe(true);
+    expect(await input.inputValue()).toBe("One\nTwo\nThree\nFour\nFive");
+    // A missing cancellation result must not push the stop button or
+    // its explanation past the edge of a narrow keyboard viewport.
+    await feed({ turn: "new", status: "running", output: "Streaming" });
+    const stop = form.getByRole("button", { name: editorCopy.stop });
+    await stop.tap();
+    const notice = composer.getByText(editorCopy.uncertain, { exact: true });
+    await notice.waitFor();
+    expect(await stop.isDisabled()).toBe(true);
+    expect(
+      await notice.evaluate((el) => {
+        const area = el.closest("[data-chat-widgets]")?.getBoundingClientRect();
+        const rect = el.getBoundingClientRect();
+        return (
+          area &&
+          rect.top >= area.top &&
+          rect.bottom <= area.bottom &&
+          el.scrollWidth <= el.clientWidth
+        );
+      }),
+    ).toBe(true);
+    expect(await form.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    expect(await input.inputValue()).toBe("One\nTwo\nThree\nFour\nFive");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
 
 test("only an owner reconnect retires pending predictions and model discovery", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

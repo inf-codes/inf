@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "../../../components/icons";
+import { forwardChatWheel } from "../../../lib/chat-wheel";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -598,6 +599,7 @@ export function MessageScroller({
   const viewport = (
     <section
       ref={setViewportRef}
+      data-slot="message-viewport"
       aria-label={label ?? t("label")}
       {...restViewportProps}
       onScroll={(event) => {
@@ -653,6 +655,12 @@ export function MessageScroller({
     </section>
   );
 
+  // The jump control can reappear under a stationary pointer after a
+  // single wheel tick. The rest of the gesture still belongs to the chat.
+  const scrollOverJump = useCallback((element: HTMLDivElement | null) => {
+    const viewport = viewportRef.current;
+    if (element && viewport) return forwardChatWheel(element, viewport);
+  }, []);
   const jumpToLatest = () => {
     if (history) return history.scrollTo(history.items.length - 1);
     setFollowing(true);
@@ -664,6 +672,7 @@ export function MessageScroller({
   return (
     <div
       data-slot="message-scroller"
+      data-jump-visible={showJump || undefined}
       className={cn("relative min-h-0", hasRail && "overflow-clip", className)}
       {...props}
     >
@@ -689,9 +698,7 @@ export function MessageScroller({
             railClassName,
           )}
         >
-          {/* Keep the scroll extent under the floating composer, but stop
-              painting messages at its top edge, including the gaps between cards. */}
-          <div className="h-full overflow-clip">{viewport}</div>
+          {viewport}
         </PreviewRail>
       ) : (
         viewport
@@ -701,6 +708,7 @@ export function MessageScroller({
         {showJump ? (
           <motion.div
             key="jump"
+            ref={scrollOverJump}
             initial={
               reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.95 }
             }
@@ -710,12 +718,21 @@ export function MessageScroller({
                 ? { opacity: 0, transition: JUMP_OUT }
                 : { opacity: 0, y: 8, scale: 0.95, transition: JUMP_OUT }
             }
-            className="pointer-events-none absolute inset-x-0 bottom-[calc(0.75rem+var(--message-overlap,0px))] flex justify-center"
+            className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--jump-gap,0.75rem)+var(--message-overlap,0px))] flex justify-center"
           >
             <Tooltip content={t("jumpToLatest")} side="top">
               <button
                 type="button"
-                onClick={jumpToLatest}
+                // Preserve the draft caret on a pointer click. When activated
+                // from the keyboard, return focus before the button exits.
+                onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
+                onClick={(event) => {
+                  if (event.detail === 0)
+                    viewportRef.current?.focus({ preventScroll: true });
+                  jumpToLatest();
+                }}
                 aria-label={t("jumpToLatest")}
                 // Card fill and the strong border: it floats over messages
                 // that share the background, and must read as a control.

@@ -16,7 +16,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowUp, ChevronDown, Plus, Stop } from "../../../components/icons";
+import { ArrowUp, ChevronDown, Stop } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useRowCursor } from "../../lib/hooks/use-row-cursor";
@@ -45,6 +45,17 @@ import {
 
 /** One identity for the default, so the filtered list stays stable. */
 const NO_COMMANDS: PromptCommand[] = [];
+
+// WebKit can leave the end caret outside a capped textarea after a paste
+// or a keyboard resize. Keep native scrolling for selections and edits
+// elsewhere in the draft.
+function revealEnd(field: HTMLTextAreaElement) {
+  if (
+    field === document.activeElement &&
+    field.selectionStart === field.value.length
+  )
+    field.scrollTop = field.scrollHeight;
+}
 
 // The slash list rises in and drops away faster; rows fade in and out as the
 // filter changes, and the rest slide into place.
@@ -274,6 +285,14 @@ export function PromptInput({
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
   const [composing, setComposing] = useState(false);
+  const inline = !!attachments?.tokens.length;
+  useLayoutEffect(() => {
+    const field = textareaRef.current;
+    if (inline || composing || !field) return;
+    const observer = new ResizeObserver(() => revealEnd(field));
+    observer.observe(field);
+    return () => observer.disconnect();
+  }, [inline, composing]);
   function selection(start: number, end = start) {
     setCaret(start);
     if (!composing) onCaretChange?.(start === end && start >= 0 ? start : null);
@@ -646,7 +665,7 @@ export function PromptInput({
               aria-hidden="true"
               className="pointer-events-none invisible overflow-hidden whitespace-pre-wrap px-2 py-1.5 text-(length:--text-message) leading-6 [overflow-wrap:break-word]"
               style={{
-                minHeight: `min(28dvh, ${minRows * 1.5 + 0.75}rem)`,
+                minHeight: `min(28dvh, var(--prompt-max-height, 100dvh), ${minRows * 1.5 + 0.75}rem)`,
                 maxHeight: `min(28dvh, var(--prompt-max-height, 100dvh), ${maxRows * 1.5 + 0.75}rem)`,
               }}
             >
@@ -669,6 +688,11 @@ export function PromptInput({
               }
               onChange={(event) => {
                 setDismissedAt(-1);
+                if (
+                  !composing &&
+                  event.target.value.length > currentValue.length + 1
+                )
+                  revealEnd(event.target);
                 setValue(event.target.value);
                 selection(
                   event.target.selectionStart,
@@ -875,9 +899,9 @@ export function PromptInput({
                   </Button>
                 </Tooltip>
               )}
-              {/* While the agent works, a thin arc circles the stop button. */}
+              {/* Custom submit actions own their busy indicator. */}
               <AnimatePresence>
-                {loading ? (
+                {loading && !submitAction ? (
                   <motion.svg
                     key="working"
                     aria-hidden="true"
@@ -946,7 +970,7 @@ function AddButton({
         variant="ghost"
         size="icon"
         {...props}
-        className="size-8 rounded-full data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
+        className="size-8 shrink-0 rounded-full data-[state=open]:bg-foreground/[0.06] data-[state=open]:text-foreground"
       >
         <motion.span
           aria-hidden="true"
@@ -954,7 +978,17 @@ function AddButton({
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
           className="flex"
         >
-          <Plus className="size-4" />
+          <svg
+            aria-hidden="true"
+            className="size-4"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeWidth="1.5"
+          >
+            <path d="M3 8h10M8 3v10" />
+          </svg>
         </motion.span>
       </Button>
     </DropdownMenuTrigger>
