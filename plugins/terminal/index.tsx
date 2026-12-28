@@ -13,18 +13,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { Input } from "@inf.codes/ui/components/input";
-import { toast } from "@inf.codes/ui/components/toast";
 import {
   ChevronDown,
   ChevronUp,
+  Expand,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
   Plus,
   RotateCw,
+  Shrink,
   SquareTerminal,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
@@ -282,7 +282,7 @@ function Panel({
               title={t(maximized ? "restore" : "maximize")}
               onClick={() => maximize(!maximized)}
             >
-              {maximized ? <Minimize2 /> : <Maximize2 />}
+              {maximized ? <Shrink /> : <Expand />}
             </Button>
             <Button
               type="button"

@@ -54,7 +54,7 @@ export interface InputProps
   error?: string | boolean;
   /** Reserve one message line so validation does not shift nearby content. */
   reserveErrorLine?: boolean;
-  /** Shows a green check in place of `rightIcon`. */
+  /** Shows the success check in place of `rightIcon`. */
   success?: boolean;
   /** Icon inside the field, before the text. */
   leftIcon?: ReactNode;
@@ -196,6 +196,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 
         {success ? (
           <motion.svg
+            aria-hidden="true"
             viewBox="0 0 24 24"
             fill="none"
             className={cn(
@@ -203,6 +204,13 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
               classNames?.successIcon,
             )}
           >
+            <circle
+              cx="12"
+              cy="12"
+              r="11"
+              fill="currentColor"
+              fillOpacity="0.34"
+            />
             <motion.path
               d="M5 12.5l4.5 4.5L19 7.5"
               stroke="currentColor"

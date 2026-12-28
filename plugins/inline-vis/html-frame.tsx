@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
 import { externalUrl } from "@inf.codes/ui/components/chat-response";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, X } from "@inf.codes/ui/components/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useAppearance } from "../settings/theme";
 import { frameTheme } from "./theme";

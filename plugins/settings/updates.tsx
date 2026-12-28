@@ -3,11 +3,11 @@ import type { AndroidUpdate } from "@inf.codes/mobile-bridge";
 import { androidUpdates } from "@inf.codes/mobile-bridge/page";
 import { useSettings } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { CircleArrowUp } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { Switch } from "@inf.codes/ui/components/switch";
 import { toast } from "@inf.codes/ui/components/toast";
 import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
-import { CircleArrowUp } from "lucide-react";
 import { useEffect, useId, useRef, useSyncExternalStore } from "react";
 import { ActivityButton } from "../workbench/activity";
 

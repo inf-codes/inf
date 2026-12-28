@@ -1,9 +1,15 @@
 "use client";
+
 // beui.dev/components/agents/code-block
 
-import { Check, Copy, FileCode2, LoaderCircle } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
+import {
+  Check,
+  Copy,
+  FileCode2,
+  LoaderCircle,
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { SPRING_PRESS } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -112,7 +118,7 @@ export function CodeBlock({
       <div className="flex h-10 items-center gap-2.5 px-3">
         <FileCode2
           aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground/70"
+          className="size-3.5 shrink-0 text-muted-foreground/85"
         />
         {filename ? (
           <span className="min-w-0 truncate font-mono text-xs text-foreground/80">

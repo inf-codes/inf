@@ -7,22 +7,23 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { toast } from "@inf.codes/ui/components/toast";
 import {
   ArrowLeft,
   ArrowRight,
+  Expand,
   Globe,
-  KeyboardIcon,
+  Keyboard as KeyboardIcon,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
   Monitor,
   PanelRightClose,
   RotateCw,
+  Shrink,
   Smartphone,
   X,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { NativeSelect } from "@inf.codes/ui/components/native-select";
+import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
@@ -146,14 +147,14 @@ function Panel({ state, dispatch }: PluginContext) {
           aria-hidden="true"
         />
         <span className="font-medium">{t("title")}</span>
-        <select
+        <NativeSelect
           aria-label={t("machine")}
           value={node ?? ""}
           onChange={(e) => {
             setShared(false);
             choose(e.target.value);
           }}
-          className="ml-auto h-9 min-w-0 max-w-[55%] truncate rounded-lg bg-transparent px-1 text-muted-foreground md:h-7"
+          className="ml-auto min-w-0 max-w-[55%] text-muted-foreground [&_select]:h-9 [&_select]:truncate [&_select]:border-0 [&_select]:bg-transparent [&_select]:pr-6 [&_select]:pl-1 md:[&_select]:h-7 [&_svg]:right-1"
         >
           {node && !current && (
             <option value={node}>{computer(node).label}</option>
@@ -169,7 +170,7 @@ function Panel({ state, dispatch }: PluginContext) {
               {s.online ? "" : ` · ${t("offline")}`}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         {local && shared && (
           <ActivityButton
             compact
@@ -181,7 +182,7 @@ function Panel({ state, dispatch }: PluginContext) {
         <div className="hidden md:block">
           <ActivityButton
             compact
-            icon={expanded ? Minimize2 : Maximize2}
+            icon={expanded ? Shrink : Expand}
             label={t(expanded ? "restore" : "expand")}
             onClick={() => expand(!expanded)}
           />
@@ -531,10 +532,7 @@ function Page({
           )
         ) : (
           <div className="max-w-80 space-y-3 px-5 text-center">
-            <Globe
-              className="mx-auto size-8 text-muted-foreground"
-              strokeWidth={1.4}
-            />
+            <Globe className="mx-auto size-8 text-muted-foreground" />
             <p className="font-medium">{t("empty")}</p>
             <p className="text-sm text-muted-foreground">{t("hint")}</p>
           </div>

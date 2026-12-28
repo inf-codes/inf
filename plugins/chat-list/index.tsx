@@ -7,15 +7,6 @@ import {
 } from "@inf.codes/plugin-sdk";
 import type { AgentInfo, Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
-import { Label } from "@inf.codes/ui/components/label";
-import { Selection } from "@inf.codes/ui/components/selection";
-import { Switch } from "@inf.codes/ui/components/switch";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@inf.codes/ui/components/tooltip";
-import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Bot,
   ChevronDown,
@@ -23,7 +14,17 @@ import {
   MessagesSquare,
   Trash2,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
+import { Selection } from "@inf.codes/ui/components/selection";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
+import { Switch } from "@inf.codes/ui/components/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inf.codes/ui/components/tooltip";
+import { cn } from "@inf.codes/ui/lib/utils";
 import { useId, useMemo, useState } from "react";
 import { AgentMark } from "../chat-renderer/agent-status";
 import { type ChatRow, chats } from "../chats/model";
@@ -128,7 +129,6 @@ function Group({
           {rows.length}
         </span>
         <ChevronDown
-          strokeWidth={1.6}
           aria-hidden="true"
           className={cn(
             "size-3.5 motion-safe:transition-transform ease-ui",
@@ -181,9 +181,10 @@ function Group({
                   {active && <Selection group="current-chat" />}
                   <span className="flex min-w-0 items-center gap-1.5 leading-5">
                     {unread?.has(key) && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                      <>
+                        <StatusDot active className="text-primary" />
                         <span className="sr-only">{t("unread")}</span>
-                      </span>
+                      </>
                     )}
                     <span dir="auto" className="truncate" title={item.title}>
                       {item.title}
@@ -208,11 +209,7 @@ function Group({
                       !!turn?.subagents?.length && "mr-14",
                     )}
                   >
-                    <Device
-                      className="size-3"
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
+                    <Device className="size-3" aria-hidden="true" />
                     <span className="@container/device flex min-w-0 flex-1 items-center gap-1.5">
                       {project && (
                         <>

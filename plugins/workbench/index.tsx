@@ -11,6 +11,13 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  ArrowLeft,
+  ArrowRight,
+  House,
+  PanelLeft,
+  X,
+} from "@inf.codes/ui/components/icons";
+import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -19,7 +26,6 @@ import {
 } from "@inf.codes/ui/components/sheet";
 import { Toaster } from "@inf.codes/ui/components/toast";
 import { TooltipProvider } from "@inf.codes/ui/components/tooltip";
-import { ChevronLeft, ChevronRight, House, PanelLeft, X } from "lucide-react";
 import {
   Activity,
   useEffect,
@@ -213,7 +219,7 @@ function Workbench({ state }: PluginContext) {
                   onClick={() => navigateTo(back)}
                   className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
                 >
-                  <ChevronLeft aria-hidden="true" />
+                  <ArrowLeft aria-hidden="true" />
                   {t("back")}
                 </Button>
               )}
@@ -224,14 +230,14 @@ function Workbench({ state }: PluginContext) {
                     label={t("back")}
                     onClick={() => go(-1)}
                     disabled={history.cursor === 0}
-                    icon={ChevronLeft}
+                    icon={ArrowLeft}
                   />
                   <ActivityButton
                     compact
                     label={t("forward")}
                     onClick={() => go(1)}
                     disabled={history.cursor === history.items.length - 1}
-                    icon={ChevronRight}
+                    icon={ArrowRight}
                   />
                 </>
               )}

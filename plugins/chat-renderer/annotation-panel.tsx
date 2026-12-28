@@ -1,7 +1,13 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  CornerDownLeft,
+  Pencil,
+  Trash2,
+  Undo,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { CornerDownLeft, Pencil, Trash2, Undo2, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { Annotations } from "./use-annotations";
 
@@ -53,7 +59,7 @@ export function AnnotationPanel({
             aria-label={t("annotations.undo")}
             onClick={state.revert}
           >
-            <Undo2 />
+            <Undo />
           </Button>
         )}
         {!!notes.length && !editor && (

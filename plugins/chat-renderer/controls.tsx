@@ -3,7 +3,11 @@ import { type Dispatch, isObject, useChatService } from "@inf.codes/plugin-sdk";
 import { type AgentInfo, active, type Turn } from "@inf.codes/plugin-sdk/chat";
 import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
-import { GitFork, LoaderCircle, RotateCcw } from "lucide-react";
+import {
+  GitFork,
+  LoaderCircle,
+  RotateCcw,
+} from "@inf.codes/ui/components/icons";
 import { useContext, useLayoutEffect, useRef } from "react";
 import { useControl } from "../chats/control";
 import { useChatComposer } from "../chats/model";
