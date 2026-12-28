@@ -403,6 +403,47 @@ async fn actor_cannot_make_subtasks_or_reset_budget_even_with_duplicate_calls() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn truncated_fallback_cannot_dispatch_even_when_the_json_is_complete() {
+    for (protocol, provider, reason) in [
+        ("claude", "claude-code", "max_tokens"),
+        ("acp", "acp-omp", "max_turn_requests"),
+        ("acp", "acp-omp", "max_tokens"),
+        ("bridge", "acp-fx", "max_tokens"),
+    ] {
+        let owner = Owner::with(protocol);
+        let chat = owner.chat("Origin", None);
+        let turn = owner
+            .scenario(
+                &chat,
+                provider,
+                json!({
+                    "fallback":{"action":"start", "title":"Unexpected", "message":"workspace"},
+                    "stopReason":reason
+                }),
+            )
+            .await;
+        assert!(owner.inbox(&chat).is_empty());
+        assert_eq!(owner.view("chats").as_array().unwrap().len(), 1);
+        assert_eq!(owner.review(&chat, &turn)["problem"], "incomplete");
+        assert!(
+            !owner.messages(&chat).last().unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .contains("INF_CONTROL")
+        );
+        owner
+            .scenario(&chat, provider, json!({"stopReason":reason}))
+            .await;
+        assert!(
+            owner.messages(&chat).last().unwrap()["text"]
+                .as_str()
+                .unwrap()
+                .contains("replies")
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn authenticated_fallback_dispatch_and_reply_wake_existing_direct_sessions() {
     for (protocol, provider) in [
         ("codex", "codex"),

@@ -144,11 +144,15 @@ async function once(command: unknown) {
 }
 
 function finish(answer: string) {
+  const stopReason = text.startsWith("test:")
+    ? JSON.parse(text.slice(5)).stopReason
+    : undefined;
   if (claude)
     write({
       type: "result",
       subtype: "success",
       session_id: session,
+      stop_reason: stopReason,
       result: answer,
     });
   else if (acp) {
@@ -162,7 +166,7 @@ function finish(answer: string) {
         },
       },
     });
-    write({ id: start.id, result: { stopReason: "end_turn" } });
+    write({ id: start.id, result: { stopReason: stopReason ?? "end_turn" } });
   } else if (direct) {
     write({
       method: "item/agentMessage/delta",
@@ -180,7 +184,7 @@ function finish(answer: string) {
   } else
     delta(
       { kind: "item.textDelta", channel: "agentMessage", text: answer },
-      { kind: "turn.boundary", status: "completed" },
+      { kind: "turn.boundary", status: "completed", stopReason },
     );
 }
 

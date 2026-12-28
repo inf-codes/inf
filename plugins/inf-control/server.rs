@@ -290,6 +290,15 @@ impl Offer {
         self.card.present()
     }
 
+    pub(super) fn incomplete(&mut self, answer: &mut String) {
+        if let Some(marker) = self.marker.take()
+            && answer.starts_with(&marker)
+        {
+            answer.clear();
+            self.card.problem = Some("incomplete".into());
+        }
+    }
+
     pub(super) fn save(
         &self,
         tx: &Transaction<'_>,

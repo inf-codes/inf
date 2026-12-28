@@ -60,6 +60,7 @@
   "history": "History",
   "budget": "All tasks from a request share a limit of {{limit}} messages",
   "active": "{{count}} active",
+  "incomplete": "The model stopped early. Inf did not run the request in its answer.",
   "showActive": "Show active tasks ({{count}})",
   "from": "From {{title}}",
   "to": "To {{title}}",

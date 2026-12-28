@@ -207,8 +207,8 @@ export function review(data: Json, address: Address, turnId: string) {
     proposals: data.proposals,
     links: data.links,
     problem:
-      data.problem === "ambiguous"
-        ? "ambiguous"
+      data.problem === "ambiguous" || data.problem === "incomplete"
+        ? data.problem
         : data.problem
           ? "stale"
           : undefined,

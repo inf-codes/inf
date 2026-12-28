@@ -295,6 +295,12 @@ impl Active {
             }
             "turn.boundary" => {
                 ensure!(d["status"] == "completed", "provider turn failed");
+                if matches!(
+                    text(d, "stopReason"),
+                    Some("max_tokens" | "max_turn_requests" | "model_context_window_exceeded")
+                ) {
+                    client.emit(Event::IncompleteOutput).await?;
+                }
                 return Ok(true);
             }
             "provider.error" if d["willRetry"] != true && d["settlesTurn"] != false => {

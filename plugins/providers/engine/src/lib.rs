@@ -170,6 +170,8 @@ pub enum Event {
         input: u64,
         output: u64,
     },
+    /// Display partial text without interpreting it as a final-answer command.
+    IncompleteOutput,
     Done,
     Cancelled,
     Failed {

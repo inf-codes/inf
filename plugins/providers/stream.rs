@@ -202,6 +202,11 @@ impl Runtime {
                     }
                 }
                 Event::Done => terminal = Some((TurnStatus::Completed, None)),
+                Event::IncompleteOutput => {
+                    if let Some(offer) = turn.control.as_mut() {
+                        offer.incomplete(&mut answer);
+                    }
+                }
                 Event::Failed { message } => terminal = Some((TurnStatus::Failed, Some(message))),
                 Event::Cancelled => terminal = Some((TurnStatus::Cancelled, None)),
                 _ if turn.status == TurnStatus::Cancelling => continue,
