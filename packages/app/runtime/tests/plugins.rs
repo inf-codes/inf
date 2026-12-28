@@ -378,6 +378,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "browser.share",
         "browser.revoke",
         "browser.preview",
+        "browser.openLocalSite",
         "terminal.open",
         "terminal.write",
         "terminal.read",

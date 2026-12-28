@@ -11,10 +11,10 @@
   "unavailable": "No computers with the browser plugin",
   "address": "Localhost address",
   "go": "Go",
-  "empty": "Open localhost on your computer",
+  "empty": "Local site",
   "failed": "Could not change access. Check the phone connection and try again.",
   "uncertain": "Response lost. Check the current access before trying again.",
-  "launch": "Could not open this site. Check access on the computer and update inf.codes on both devices.",
+  "launch": "Could not open this site. Check your connection and update inf.codes on both devices.",
   "back": "Go back",
   "forward": "Go forward",
   "reload": "Reload page",
@@ -41,7 +41,12 @@
   "revoke": "Revoke access",
   "separate": "This site opens in a separate session on your phone. You may need to sign in again.",
   "preview": "Open on phone",
-  "phoneHint": "On this computer, open Browser, enter the address and choose \"Send to phone\".",
+  "phoneHint": "Enter the address or port of a site on the selected computer.",
   "updateComputer": "Update inf.codes on the computer",
-  "versionHint": "This version cannot share a local site. Other features are still available."
+  "versionHint": "This version cannot share a local site. Other features are still available.",
+  "versionPhone": "You can still use \"Send to phone\" on this computer.",
+  "linkComputer": "From {{computer}}",
+  "fromPhone": "Opened from phone",
+  "busy": "Access is in use. Close the other session or revoke access on the computer.",
+  "changed": "Access changed. Check the computer and address, then open the site again."
 }

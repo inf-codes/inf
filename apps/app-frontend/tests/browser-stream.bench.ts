@@ -27,10 +27,15 @@ const child = Bun.spawn(
 );
 const pending = new Map<number, (result: Reply) => void>();
 let sequence = 0;
-function send(op: string, action?: Action, grant?: string) {
+function send(
+  op: string,
+  action?: Action,
+  grant?: string,
+  site?: { url: string; offer: Json },
+) {
   const id = ++sequence;
   const response = new Promise<Reply>((resolve) => pending.set(id, resolve));
-  child.stdin.write(`${JSON.stringify({ id, op, action, grant })}\n`);
+  child.stdin.write(`${JSON.stringify({ id, op, action, grant, ...site })}\n`);
   void child.stdin.flush();
   return response;
 }
@@ -78,7 +83,7 @@ const client = new Client(
   {
     control: () => JSON.stringify({ Ok: 1 }),
     async exchange(raw) {
-      const { op, action, target, grant } = JSON.parse(raw);
+      const { op, action, target, grant, url, offer } = JSON.parse(raw);
       if (op === "next") {
         if (!views.length)
           await new Promise<void>((resolve) => {
@@ -88,7 +93,14 @@ const client = new Client(
       }
       if (op !== "closeBrowser" && target !== "mac")
         throw Error("Unexpected peer");
-      return JSON.stringify(await send(op, action, grant));
+      return JSON.stringify(
+        await send(
+          op,
+          action,
+          grant,
+          op === "openLocalSite" ? { url, offer } : undefined,
+        ),
+      );
     },
   },
   () => errors.push("driver disconnected"),
@@ -158,7 +170,7 @@ const fixture = Bun.serve({
       cookie.includes("__inf_preview")
     )
       errors.push("credential crossed the tunnel");
-    if (pathname === "/") {
+    if (pathname === "/" || pathname === "/orders") {
       starts++;
       return new Response(
         Bun.file(join(import.meta.dir, "browser-stream.html")),
@@ -271,7 +283,17 @@ const watch = (page: Page) => {
   page.on("pageerror", (e) => errors.push(e.message));
 };
 const capture = async (page: Page, name: string) => {
-  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
+  if (!shots) return;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+  await page.screenshot({
+    path: join(shots, `${name}.png`),
+    animations: "disabled",
+  });
 };
 
 async function owner() {
@@ -339,6 +361,16 @@ async function owner() {
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   await button("Открыть браузер").click();
+  await page.getByText("Открыто с телефона", { exact: true }).waitFor();
+  await capture(page, "desktop-direct");
+  return { page, button };
+}
+
+async function sendFromComputer({
+  page,
+  button,
+}: Awaited<ReturnType<typeof owner>>) {
+  await button("Отозвать доступ").waitFor({ state: "hidden" });
   await page.getByLabel("Адрес localhost").fill(fixture.url.href);
   await button("Открыть").click();
   await page
@@ -358,6 +390,8 @@ async function workspace() {
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 1,
     locale: "ru",
   });
   watch(page);
@@ -380,7 +414,12 @@ async function workspace() {
           void page.evaluate(scriptFor(event)).catch(() => {});
       });
     }
-    if (message?.type === "dispatch") void client.dispatch(message);
+    if (
+      message?.type === "dispatch" ||
+      message?.type === "openLocalSite" ||
+      message?.type === "cancelLocalSite"
+    )
+      void client.dispatch(message);
   });
   await page.addInitScript(() => {
     window.ReactNativeWebView = {
@@ -589,7 +628,81 @@ const surface = async () => {
 
 try {
   const app = await workspace();
-  const revoke = await owner();
+  // The new-chat screen has no desktop share or prior local tab. A single
+  // phone tap must produce a working isolated WebView, including its hash.
+  const address = app.getByLabel("Адрес localhost");
+  const go = app.getByRole("button", { name: "Открыть", exact: true });
+  await app.locator("[data-browser] button[type=submit]:enabled").waitFor();
+  await address.fill(`localhost:${fixture.port}/orders?x=1#item`);
+  await capture(app, "phone-address");
+  if (shots) {
+    await app.setViewportSize({ width: 320, height: 568 });
+    await capture(app, "phone-320");
+    const original = await address.inputValue();
+    await app.setViewportSize({ width: 320, height: 232 });
+    await address.fill("https://example.test");
+    await address.press("Enter");
+    const alert = app.locator("[data-browser]").getByRole("alert");
+    await alert.waitFor();
+    await capture(app, "phone-invalid-320");
+    await address.fill(original);
+    await app.evaluate(() =>
+      window.__infReceive?.({
+        type: "bar",
+        placement: {
+          edge: "right",
+          inset: 62,
+          offset: 6,
+          width: 50,
+          top: 52,
+          bottom: 10,
+        },
+      }),
+    );
+    await app.setViewportSize({ width: 562, height: 730 });
+    await capture(app, "phone-side");
+    await app.setViewportSize({ width: 562, height: 232 });
+    await capture(app, "phone-keyboard");
+    await address.fill("https://example.test");
+    await address.press("Enter");
+    await alert.waitFor();
+    await capture(app, "phone-invalid");
+    await address.fill(original);
+    await rpc("reset");
+    await app.getByText("Нет связи с компьютером", { exact: true }).waitFor();
+    await capture(app, "phone-offline");
+    await app
+      .getByText("Нет связи с компьютером", { exact: true })
+      .waitFor({ state: "hidden" });
+    await app.evaluate(() =>
+      window.__infReceive?.({ type: "bar", placement: { edge: "none" } }),
+    );
+    await app.setViewportSize({ width: 390, height: 844 });
+  }
+  const direct = await surface();
+  const directMs = await open(direct, go);
+  assert.equal(
+    await direct.evaluate(
+      () => location.pathname + location.search + location.hash,
+    ),
+    "/orders?x=1#item",
+  );
+  assert.equal(starts, 1);
+  await capture(direct, "phone-direct");
+  const computer = await owner();
+  await probe(direct, 1);
+  await rpc("reset");
+  await until(() => !preview && sockets === 0);
+  await direct.close();
+  await address.fill(String(fixture.port));
+  const again = await surface();
+  await open(again, go);
+  assert.equal(starts, 2);
+  client.closeBrowser();
+  await until(() => !preview && sockets === 0);
+  await again.close();
+  await address.fill("");
+  const revoke = await sendFromComputer(computer);
   const button = app.getByRole("button", {
     name: "Открыть на телефоне",
     exact: true,
@@ -802,7 +915,8 @@ try {
   assert.equal(submitted, 1);
   await revoke();
   await until(() => !preview && sockets === 0);
-  await app.getByText("Откройте localhost на компьютере").waitFor();
+  await go.waitFor();
+  assert.equal(await button.count(), 0);
   assert.equal(
     await page.evaluate(() =>
       fetch("/api").then(
@@ -817,6 +931,7 @@ try {
       rtt,
       rate,
       cycles,
+      directMs,
       firstMs,
       nextMs,
       repeatMs,

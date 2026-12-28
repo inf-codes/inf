@@ -1,4 +1,11 @@
-import { memo, type ReactNode, useContext, useMemo } from "react";
+import {
+  Children,
+  createContext,
+  memo,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { codeLanguage } from "../beui/components/agents/agent-code";
@@ -24,16 +31,63 @@ export function externalUrl(input: string) {
   }
 }
 
-function WebLink({ href, children }: { href: string; children: ReactNode }) {
+// Scoped to the current transcript by the trusted chat renderer.
+export const ChatSite = createContext<{
+  computer: string;
+  bareSites(
+    text: string,
+  ): Iterable<{ start: number; end: number; url: string }>;
+  open(event: MouseEvent, href: string): void;
+} | null>(null);
+
+function WebLink({
+  href,
+  original = href,
+  children,
+  bare,
+}: {
+  href: string;
+  original?: string;
+  children: ReactNode;
+  bare?: boolean;
+}) {
+  const site = useContext(ChatSite);
+  const local =
+    site &&
+    /^https?:\/\/(localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$)/i.test(original);
   return (
     <a
       href={href}
+      onClick={
+        local
+          ? (event) => {
+              event.preventDefault();
+              site.open(event.nativeEvent, original);
+            }
+          : undefined
+      }
       target="_blank"
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
-      className="font-medium underline underline-offset-4"
+      className={
+        local ? "font-medium" : "font-medium underline underline-offset-4"
+      }
     >
-      {children}
+      {local ? (
+        <>
+          <span className="underline underline-offset-4">{children}</span>
+          {!bare &&
+            children !== href &&
+            children !== href.replace(/\/$/, "") && (
+              <bdi className="text-muted-foreground"> ({href})</bdi>
+            )}{" "}
+          <bdi className="inline-block max-w-full text-[0.875em] text-muted-foreground">
+            {site.computer}
+          </bdi>
+        </>
+      ) : (
+        children
+      )}
     </a>
   );
 }
@@ -53,7 +107,12 @@ const components: Components = {
     const { renderFileLink, renderRelative } = useContext(ResponseContext);
     if (!href) return children;
     const url = externalUrl(href);
-    if (url) return <WebLink href={url}>{children}</WebLink>;
+    if (url)
+      return (
+        <WebLink href={url} original={href}>
+          {children}
+        </WebLink>
+      );
     return (
       renderRelative?.(href, children, false) ??
       renderFileLink?.(href, children) ??
@@ -61,7 +120,43 @@ const components: Components = {
     );
   },
   p({ node, children }) {
-    const { renderFileLink, inline } = useContext(ResponseContext);
+    const { renderFileLink, inline, text } = useContext(ResponseContext);
+    const site = useContext(ChatSite);
+    // Inspect only the Markdown parser's literal text. Leave code spans,
+    // escapes, existing links and nested components completely intact.
+    if (
+      site &&
+      node?.children.some(
+        (part) =>
+          part.type === "text" &&
+          /(?:localhost|127\.0\.0\.1):\d/i.test(part.value),
+      )
+    ) {
+      children = Children.map(children, (child, index) => {
+        const part = node?.children[index];
+        const from = part?.position?.start.offset;
+        if (
+          typeof child !== "string" ||
+          part?.type !== "text" ||
+          from === undefined ||
+          !text.startsWith(child, from)
+        )
+          return child;
+        const result: ReactNode[] = [];
+        let cursor = 0;
+        for (const { start, end, url } of site.bareSites(child)) {
+          if (!start && from && !/\s/.test(text[from - 1])) continue;
+          result.push(
+            child.slice(cursor, start),
+            <WebLink bare key={start} href={url}>
+              {child.slice(start, end)}
+            </WebLink>,
+          );
+          cursor = end;
+        }
+        return cursor ? [...result, child.slice(cursor)] : child;
+      });
+    }
     return (
       <Paragraph
         node={node}
@@ -122,8 +217,13 @@ const components: Components = {
   img({ alt, src }) {
     const { renderRelative } = useContext(ResponseContext);
     if (!src || typeof src !== "string") return <>{alt}</>;
-    if (!externalUrl(src)) return renderRelative?.(src, alt, true) ?? alt;
-    return <WebLink href={src}>{alt || src}</WebLink>;
+    const url = externalUrl(src);
+    if (!url) return renderRelative?.(src, alt, true) ?? alt;
+    return (
+      <WebLink href={url} original={src}>
+        {alt || url}
+      </WebLink>
+    );
   },
   table({ children }) {
     return (
@@ -171,15 +271,18 @@ export const ChatResponse = memo(function ChatResponse(props: ResponseProps) {
         <Markdown
           components={components}
           remarkPlugins={marked ? [...plugins, marked.syntax] : plugins}
+          // Keep the written authority for the mobile action check. WebLink
+          // still renders the canonical external URL in the anchor.
           urlTransform={(url, key) =>
             (renderRelative && !/^[\\/#]|:/.test(url)) ||
             (key === "href" &&
               renderFileLink &&
               /^(?:\/(?!\/)|~\/|[a-z]:[/\\]|file:\/\/\/|sandbox:\/mnt\/data\/)/i.test(
                 url,
-              ))
+              )) ||
+            externalUrl(url)
               ? url
-              : externalUrl(url)
+              : ""
           }
         >
           {marked?.text ?? text}

@@ -35,6 +35,7 @@ function setup() {
   const pending: {
     op: string;
     session: number;
+    attempt?: number;
     reply: (result: unknown) => void;
   }[] = [];
   let session = 0;
@@ -48,11 +49,12 @@ function setup() {
       });
     },
     exchange(raw) {
-      const { op, session } = JSON.parse(raw);
+      const { op, session, attempt } = JSON.parse(raw);
       return new Promise((resolve) =>
         pending.push({
           op,
           session,
+          attempt,
           reply: (result) => resolve(JSON.stringify(result)),
         }),
       );
@@ -280,5 +282,201 @@ test("background closes a live preview and foreground needs a fresh grant snapsh
   await Promise.resolve();
   expect(shown.at(-1)).toEqual({ ...next, offline: false });
   expect(JSON.stringify(events)).not.toContain(next.key);
+  client.stop();
+});
+
+const offer = {
+  ticket: `open:${"1".repeat(32)}`,
+  scope: "f".repeat(64),
+  revision: 3,
+  writer: "mac",
+};
+const direct: Extract<PageMessage, { type: "openLocalSite" }> = {
+  type: "openLocalSite",
+  id: 7,
+  target: "mac",
+  offer,
+  url: `${url}orders?x=1#item`,
+};
+const opened = { ...page, grant, url: direct.url };
+function snapshot(active = false) {
+  return {
+    ...sample,
+    nodes: {
+      mac: {
+        online: true,
+        snapshot: {
+          revision: active ? 2 : 1,
+          plugins: {
+            node: { id: "mac" },
+            settings: { scope: offer.scope },
+            plugins: {
+              browser: {
+                status: "enabled",
+                digest: null,
+                revision: offer.revision,
+                writer: "mac",
+              },
+            },
+            browser: {
+              proxyVersion: 1,
+              open: active ? `open:${"2".repeat(32)}` : offer.ticket,
+              share: active ? { id: grant, direct: true } : null,
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+async function startDirect() {
+  const state = setup();
+  const shown: (BrowserPreview | null)[] = [];
+  state.client.showBrowser = (value) => shown.push(value);
+  state.client.start("private");
+  state.pending[0].reply({ Ok: snapshot() });
+  await Promise.resolve();
+  return { ...state, shown };
+}
+
+test("a single direct action waits for its own grant in either delivery order and never resumes in the background", async () => {
+  for (const viewFirst of [true, false]) {
+    const { client, pending, events, shown } = await startDirect();
+    const first = client.dispatch(direct);
+    expect(pending[2]).toMatchObject({ op: "openLocalSite", attempt: 1 });
+    await client.dispatch(direct);
+    await client.dispatch({ ...direct, id: 8 });
+    expect(pending).toHaveLength(3);
+    const publish = () => pending[1].reply({ Ok: snapshot(true) });
+    const complete = () => pending[2].reply({ Ok: opened });
+    (viewFirst ? publish : complete)();
+    await Promise.resolve();
+    expect(shown).toEqual([]);
+    (viewFirst ? complete : publish)();
+    await first;
+    expect(shown).toEqual([{ ...page, url: direct.url, offline: false }]);
+    expect(events.at(-1)).toMatchObject({ id: 7, result: { Ok: null } });
+    expect(JSON.stringify(events)).not.toContain(page.key);
+    expect(JSON.stringify(events)).not.toContain(page.uri);
+    expect(JSON.stringify(events)).not.toContain(direct.url);
+    pending[3].reply({ Ok: idle });
+    await Promise.resolve();
+    expect(shown.at(-1)).toBeNull();
+    expect(pending[4].op).toBe("closeBrowser");
+    pending[5].reply({ Ok: snapshot(true) });
+    await Promise.resolve();
+    expect(shown).toHaveLength(2);
+    expect(pending.filter((p) => p.op === "openLocalSite")).toHaveLength(1);
+    client.stop();
+  }
+});
+
+test("a stale, revoked or replaced owner never opens a late native page", async () => {
+  for (const change of [
+    "phone",
+    "node",
+    "scope",
+    "revision",
+    "disabled",
+    "digest",
+    "replaced",
+    "revoked",
+    "cancel",
+    "url",
+    "stop",
+  ]) {
+    const { client, pending, shown, controls } = await startDirect();
+    const first = client.dispatch(direct);
+    const fresh = snapshot(true);
+    const data = fresh.nodes.mac.snapshot.plugins;
+    const plugin = data.plugins.browser;
+    switch (change) {
+      case "phone":
+        fresh.phoneId = "other";
+        break;
+      case "node":
+        data.node.id = "other";
+        break;
+      case "scope":
+        data.settings.scope = "e".repeat(64);
+        break;
+      case "revision":
+        plugin.revision++;
+        break;
+      case "disabled":
+        plugin.status = "disabled";
+        break;
+      case "digest":
+        Object.assign(plugin, { digest: "changed" });
+        break;
+      case "replaced":
+        data.browser.share = { id: "f".repeat(32), direct: true };
+        break;
+      case "revoked":
+        data.browser.share = null;
+        break;
+      case "cancel":
+        await client.dispatch({ type: "cancelLocalSite", id: direct.id });
+        break;
+      case "stop":
+        client.stop();
+        break;
+    }
+    pending[1].reply({ Ok: fresh });
+    await Promise.resolve();
+    pending[2].reply({ Ok: change === "url" ? { ...opened, url } : opened });
+    await first;
+    expect(shown).toEqual([]);
+    expect(pending.at(-1)?.op).toBe("closeBrowser");
+    if (
+      [
+        "cancel",
+        "scope",
+        "stop",
+        "revision",
+        "disabled",
+        "digest",
+        "node",
+        "phone",
+      ].includes(change)
+    )
+      expect(controls).toContain("cancelOpen");
+    client.stop();
+  }
+});
+
+test("old offers, reordered requests and generic dispatch cannot open a site or replay an uncertain outcome", async () => {
+  const { client, pending, shown, events } = await startDirect();
+  await client.dispatch({ ...direct, id: 1, target: "other" });
+  await client.dispatch({ ...direct, id: 2, url: "http://example.test/" });
+  await client.dispatch({
+    ...direct,
+    id: 3,
+    offer: { ...offer, writer: "other" },
+  });
+  await client.dispatch({
+    ...direct,
+    id: 4,
+    offer: { ...offer, ticket: `open:${"f".repeat(32)}` },
+  });
+  await client.dispatch({
+    ...command,
+    action: { plugin: "browser", action: "openLocalSite", payload: direct.url },
+  });
+  await client.dispatch({ type: "cancelLocalSite", id: 6 });
+  await client.dispatch({ ...direct, id: 6 });
+  expect(pending).toHaveLength(2);
+  const sent = client.dispatch(direct);
+  pending[2].reply({ Err: "outcome_unknown" });
+  await sent;
+  expect(events.at(-1)).toMatchObject({ result: { Err: "outcome_unknown" } });
+  await client.dispatch(direct);
+  expect(pending).toHaveLength(3);
+  const later = client.dispatch({ ...direct, id: 8 });
+  expect(pending[3]).toMatchObject({ op: "openLocalSite", attempt: 2 });
+  pending[3].reply({ Err: "busy" });
+  await later;
+  expect(shown).toEqual([]);
   client.stop();
 });

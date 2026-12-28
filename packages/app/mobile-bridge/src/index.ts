@@ -25,11 +25,84 @@ export type BarPlacement =
 
 export type Theme = "light" | "dark" | "oled";
 
+export interface BrowserOffer {
+  ticket: string;
+  scope: string;
+  revision: number;
+  writer: string;
+}
+
+function offerOf(value: unknown): BrowserOffer | undefined {
+  if (!record(value) || Object.keys(value).length !== 4) return;
+  const { ticket, scope, revision, writer } = value;
+  if (
+    typeof ticket === "string" &&
+    /^open:[0-9a-f]{32}$/.test(ticket) &&
+    typeof scope === "string" &&
+    /^[0-9a-f]{64}$/.test(scope) &&
+    typeof revision === "number" &&
+    Number.isSafeInteger(revision) &&
+    revision >= 0 &&
+    typeof writer === "string" &&
+    writer.length <= 32
+  )
+    return { ticket, scope, revision, writer };
+}
+
+export function browserOffer(view: NetworkView, target: string) {
+  const node = view.nodes[target];
+  if (view.local !== null || !view.phoneId || !node?.online || !node.snapshot)
+    return;
+  const { browser, settings, plugins, node: identity } = node.snapshot.plugins;
+  const entry = record(plugins) && plugins.browser;
+  if (
+    !record(identity) ||
+    identity.id !== target ||
+    !record(browser) ||
+    browser.proxyVersion !== 1 ||
+    !record(settings) ||
+    !record(entry) ||
+    entry.status !== "enabled" ||
+    entry.digest !== null
+  )
+    return;
+  return offerOf({
+    ticket: browser.open,
+    scope: settings.scope,
+    revision: entry.revision,
+    writer: entry.writer,
+  });
+}
+
+// Keep this independent of the platform URL polyfill. The native relay
+// parses the URL again and the computer independently checks the origin.
+export function localSiteUrl(value: unknown): value is string {
+  if (
+    typeof value !== "string" ||
+    value.length > 4096 ||
+    /[\p{Cc}\\\s]/u.test(value)
+  )
+    return false;
+  const match =
+    /^https?:\/\/(?:localhost|127\.0\.0\.1)(?::([1-9]\d{0,4}))?\/(?!\/)/.exec(
+      value,
+    );
+  return !!match && (!match[1] || Number(match[1]) <= 65535);
+}
+
 export type PageMessage =
   | { type: "ready" }
   | { type: "update"; command: AndroidCommand }
   | { type: "settings" }
   | { type: "appearance"; theme: Theme; frame?: string; locale: "en" | "ru" }
+  | {
+      type: "openLocalSite";
+      id: number;
+      target: string;
+      url: string;
+      offer: BrowserOffer;
+    }
+  | { type: "cancelLocalSite"; id: number }
   | { type: "dispatch"; id: number; target: string; action: Action };
 
 export type Reply = { Ok: Json } | { Err: string };
@@ -101,7 +174,22 @@ export function readMessage(
   }
   if (!record(value) || value.channel !== channel) return null;
   const { type, id, target, action, theme, locale } = value;
+  const request = typeof id === "number" && Number.isSafeInteger(id) && id > 0;
+  const owner =
+    typeof target === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(target);
   switch (type) {
+    case "openLocalSite": {
+      const offer = offerOf(value.offer);
+      return request &&
+        owner &&
+        offer &&
+        Object.keys(value).length === 6 &&
+        localSiteUrl(value.url)
+        ? { type, id, target, url: value.url, offer }
+        : null;
+    }
+    case "cancelLocalSite":
+      return request && Object.keys(value).length === 3 ? { type, id } : null;
     case "update": {
       if (Object.keys(value).length !== 3) return null;
       const command = readUpdate(value.command);
@@ -124,11 +212,8 @@ export function readMessage(
     }
     case "dispatch":
       if (
-        typeof id !== "number" ||
-        !Number.isSafeInteger(id) ||
-        id < 1 ||
-        typeof target !== "string" ||
-        !/^[a-z][a-z0-9-]{0,31}$/.test(target) ||
+        !request ||
+        !owner ||
         !record(action) ||
         typeof action.plugin !== "string" ||
         typeof action.action !== "string" ||

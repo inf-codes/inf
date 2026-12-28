@@ -13,6 +13,8 @@ export interface Navigation {
   select(value: Selection | null): void;
   newChat?(nodeId?: string, projectId?: string): void;
   destination?: { nodeId?: string; projectId?: string };
+  composerNode?: string;
+  setComposerNode?(node: string): void;
   forget?(items: Selection[]): void;
   rightPanel?: string;
   showPanel?(id?: string): void;
@@ -25,7 +27,13 @@ export const NavigationContext = createContext<Navigation | null>(null);
 // visibility independent so a wide panel doesn't wake the editor or replies.
 type ChatNavigation = Pick<
   Navigation,
-  "selected" | "select" | "newChat" | "destination" | "forget" | "showPanel"
+  | "selected"
+  | "select"
+  | "newChat"
+  | "destination"
+  | "forget"
+  | "showPanel"
+  | "setComposerNode"
 >;
 const ChatContext = createContext<ChatNavigation | null>(null);
 const VisibleContext = createContext<boolean | undefined>(undefined);
@@ -44,11 +52,28 @@ export function NavigationProvider({
     destination,
     forget,
     showPanel,
+    setComposerNode,
     chatVisible,
   } = value;
   const chat = useMemo(
-    () => ({ selected, select, newChat, destination, forget, showPanel }),
-    [selected, select, newChat, destination, forget, showPanel],
+    () => ({
+      selected,
+      select,
+      newChat,
+      destination,
+      forget,
+      showPanel,
+      setComposerNode,
+    }),
+    [
+      selected,
+      select,
+      newChat,
+      destination,
+      forget,
+      showPanel,
+      setComposerNode,
+    ],
   );
   return (
     <NavigationContext value={value}>
