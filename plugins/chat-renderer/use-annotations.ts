@@ -10,6 +10,7 @@ import {
   type Region,
   remainingBytes,
 } from "./annotations";
+import { previewActivity } from "./preview-activity";
 
 type Editor = { index: number; note: Note };
 
@@ -20,6 +21,7 @@ export function useAnnotations(
 ) {
   const { t } = useTranslation("provider-activity");
   const surface = useContext(SurfaceContext);
+  useLayoutEffect(previewActivity.enter, []);
   const scope = useContext(ComposerContext);
   const [notes, setNotes] = useState<Note[]>([]);
   const [undo, setUndo] = useState<Note[][]>([]);

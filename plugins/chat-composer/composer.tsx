@@ -36,6 +36,7 @@ import {
 import { editDraft } from "../chats/skills";
 import { useComputers } from "../devices/display";
 import { useAttachments } from "./attachments";
+import { EmptyHintTarget, useEmptyHint } from "./empty-hint";
 import { ModelButton } from "./model-button";
 import { PermissionMenu } from "./permission-menu";
 import { useSuggestions } from "./use-suggestions";
@@ -150,6 +151,7 @@ export function Composer({
   const attachments = useAttachments(wrapper, nodeId, draft, update, recording);
   const pending = useRef(0);
   const [fileError, setFileError] = useState(false);
+  const [inserting, setInserting] = useState(false);
   const [showModels, setShowModels] = useState(0);
   const remoteCommands = useCommands(commands, draft.text);
   const localCommands: PromptCommand[] = [
@@ -224,6 +226,19 @@ export function Composer({
     enabled: online && attachments.available && !attachments.reading,
   });
   const blocked = picker.reading || attachments.reading || !!picker.mismatch;
+  const hint = useEmptyHint(
+    !!chatId &&
+      online &&
+      !blocked &&
+      !recording &&
+      mode === "send" &&
+      !attachments.over &&
+      !inserting &&
+      !picker.suggestions,
+    draft,
+    update,
+    attachments.select,
+  );
   useLayoutEffect(() => {
     setAnnotationsBlocked?.(blocked);
     return () => setAnnotationsBlocked?.(false);
@@ -262,6 +277,7 @@ export function Composer({
 
   useLayoutEffect(() => {
     setFileError(false);
+    setInserting(false);
     return () => {
       pending.current++;
     };
@@ -275,6 +291,7 @@ export function Composer({
 
   async function addFile(file: File) {
     const current = ++pending.current;
+    setInserting(true);
     try {
       if (file.size > 4096 * 4) throw Error();
       const content = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -287,6 +304,8 @@ export function Composer({
       focus();
     } catch {
       if (current === pending.current) setFileError(true);
+    } finally {
+      if (current === pending.current) setInserting(false);
     }
   }
 
@@ -344,6 +363,7 @@ export function Composer({
           <div className="pointer-events-auto mb-2">{agentPanel}</div>
         )}
         <PromptInput
+          {...hint.props}
           recording={recording}
           editorRef={attachments.editor}
           attachments={attachments.props}
@@ -460,7 +480,9 @@ export function Composer({
                   mode={mode}
                 />
               )}
-              <PluginSlot name="actions" />
+              <EmptyHintTarget value={hint.target}>
+                <PluginSlot name="actions" />
+              </EmptyHintTarget>
             </>
           }
           trailingAction={
