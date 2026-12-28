@@ -2,6 +2,14 @@ import { useTranslation } from "@inf.codes/i18n";
 import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { ContextMeter } from "@inf.codes/ui/agents/context-meter";
+import { Button } from "@inf.codes/ui/components/button";
+import { Gauge } from "@inf.codes/ui/components/icons";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
 import { useChatComposer, useChatSurface } from "../chats/model";
 
 export function ContextUsage({
@@ -10,19 +18,15 @@ export function ContextUsage({
   value: NonNullable<Turn["context"]>;
 }) {
   const { t, i18n } = useTranslation("chat-composer");
-  const tokens =
-    !value.limit &&
-    t("tokens", {
-      used: new Intl.NumberFormat(i18n.language).format(value.used),
-    });
+  const { format } = new Intl.NumberFormat(i18n.language);
+  const tokens = t("tokens", { used: format(value.used) });
   return (
-    <div
-      data-context-meter=""
-      className="flex items-center @max-[38rem]/editor:absolute @max-[38rem]/editor:right-0 @max-[38rem]/editor:-top-10"
-    >
+    <div data-context-meter="" className="flex shrink-0 items-center">
       {value.limit ? (
         <ContextMeter
-          className="max-w-full grayscale in-data-agent-panel:self-stretch"
+          ringOnly
+          formatTokens={format}
+          className="@max-[27rem]/editor:static"
           align="end"
           side="top"
           labels={{ warning: t("nearLimit") }}
@@ -30,20 +34,27 @@ export function ContextUsage({
           segments={[{ key: "used", label: t("context"), tokens: value.used }]}
         />
       ) : (
-        <span className="text-xs text-muted-foreground tabular-nums @max-[38rem]/editor:rounded-full @max-[38rem]/editor:bg-card @max-[38rem]/editor:px-2 in-data-agent-panel:px-3">
-          <span className="@max-[28rem]/editor:in-data-agent-panel:sr-only">
-            {tokens}
-          </span>
-          <span
-            aria-hidden="true"
-            className="hidden @max-[28rem]/editor:in-data-agent-panel:inline"
-            title={tokens || undefined}
-          >
-            {new Intl.NumberFormat(i18n.language, {
-              notation: "compact",
-            }).format(value.used)}
-          </span>
-        </span>
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                aria-label={tokens}
+                title={tokens}
+                size="icon"
+                variant="ghost"
+                className="rounded-full text-muted-foreground"
+              >
+                <Gauge className="size-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <PopoverContent side="top" align="end" className="w-fit p-3">
+            <PopoverTitle className="text-xs tabular-nums">
+              {tokens}
+            </PopoverTitle>
+          </PopoverContent>
+        </Popover>
       )}
     </div>
   );

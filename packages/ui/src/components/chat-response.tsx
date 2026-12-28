@@ -11,6 +11,7 @@ import remarkGfm from "remark-gfm";
 import { codeLanguage } from "../beui/components/agents/agent-code";
 import { CodeBlock } from "../beui/components/agents/code-block";
 import { FileDiff } from "../beui/components/agents/file-diff";
+import { forwardChatWheel } from "../lib/chat-wheel";
 import { inlineMarkdown } from "../lib/inline-markdown";
 import {
   Fence,
@@ -89,6 +90,19 @@ function WebLink({
         children
       )}
     </a>
+  );
+}
+
+// A horizontal table can latch a trackpad gesture on the first nonzero
+// deltaX, even if almost all the movement is vertical. Leave one-axis
+// wheels, horizontal pans, touch scrolling and zoom native.
+function scrollTable(node: HTMLDivElement | null) {
+  const viewport = node?.closest<HTMLElement>('[data-slot="message-viewport"]');
+  if (!node || !viewport) return;
+  return forwardChatWheel(
+    node,
+    viewport,
+    (event) => !!event.deltaX && node.scrollWidth > node.clientWidth,
   );
 }
 
@@ -227,7 +241,10 @@ const components: Components = {
   },
   table({ children }) {
     return (
-      <div className="my-3 max-w-full overflow-x-auto overscroll-contain">
+      <div
+        ref={scrollTable}
+        className="my-3 max-w-full overflow-x-auto wrap-normal"
+      >
         <table className="min-w-full text-left text-[13px] [&_th]:font-medium [&_td]:px-2 [&_th]:px-2 [&_tr]:border-b [&_td]:py-1.5 [&_th]:py-1.5">
           {children}
         </table>

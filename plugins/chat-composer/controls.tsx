@@ -8,9 +8,17 @@ import { active, type Turn } from "@inf.codes/plugin-sdk/chat";
 import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
 import { LoaderCircle, Send, Stop } from "@inf.codes/ui/components/icons";
-import { useContext } from "react";
+import { createContext, useContext } from "react";
+import { createPortal } from "react-dom";
 import { useControl } from "../chats/control";
 import { SteerContext, useChatComposer } from "../chats/model";
+
+// Keep a failed or uncertain stop visible without squeezing the toolbar.
+export const NoticeTarget = createContext<HTMLDivElement | null>(null);
+
+function showNotice(notice: HTMLParagraphElement | null) {
+  notice?.scrollIntoView({ block: "nearest" });
+}
 
 function StopAction({
   dispatch,
@@ -23,6 +31,7 @@ function StopAction({
 }) {
   const { t } = useTranslation("chat-composer");
   const { disabled, send, status } = useControl(dispatch);
+  const notices = useContext(NoticeTarget);
   const service = useChatService();
   if (!service) return null;
   const stopping =
@@ -34,7 +43,7 @@ function StopAction({
     <>
       <Button
         type="button"
-        className="size-8 rounded-full"
+        className="size-8 rounded-full bg-foreground/5 text-foreground hover:bg-foreground/10"
         size="icon"
         aria-label={label}
         title={label}
@@ -47,15 +56,22 @@ function StopAction({
           {stopping ? (
             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
           ) : (
-            <Stop className="size-3.5 [--icon-fill:0.72]" aria-hidden="true" />
+            <Stop className="size-4 [--icon-fill:1]" aria-hidden="true" />
           )}
         </IconSwap>
       </Button>
-      {(status === "uncertain" || status === "failed") && (
-        <p role="alert" className="basis-full text-xs">
-          {t(status === "uncertain" ? "uncertain" : "stopFailed")}
-        </p>
-      )}
+      {notices &&
+        (status === "uncertain" || status === "failed") &&
+        createPortal(
+          <p
+            ref={showNotice}
+            role="alert"
+            className="rounded-lg bg-card px-2 py-1 text-xs"
+          >
+            {t(status === "uncertain" ? "uncertain" : "stopFailed")}
+          </p>,
+          notices,
+        )}
     </>
   );
 }

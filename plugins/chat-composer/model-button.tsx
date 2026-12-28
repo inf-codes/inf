@@ -57,7 +57,7 @@ export function ModelIndicators({
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center gap-1 @max-[29rem]/editor:hidden"
+      className="inline-flex shrink-0 items-center gap-1 @max-[26rem]/editor:hidden @min-[34rem]/editor:hidden"
     >
       {(bars !== undefined || !effort) && (
         <span
@@ -143,13 +143,10 @@ export const ModelButton = memo(function ModelButton({
         ? t("picker", { model: label })
         : t("choose");
 
-  const accessibleName = [
-    description,
-    extra,
-    choice?.promptMode === "plan" && t("plan"),
-  ]
+  const details = [extra, choice?.promptMode === "plan" && t("plan")]
     .filter(Boolean)
     .join(" · ");
+  const accessibleName = [description, details].filter(Boolean).join(" · ");
   const toggle = (value: boolean) => open(value ? scope : undefined);
   const trigger = (
     <Button
@@ -157,20 +154,33 @@ export const ModelButton = memo(function ModelButton({
       disabled={disabled}
       variant="ghost"
       size="sm"
+      data-chat-model=""
       title={accessibleName}
       aria-label={accessibleName}
-      className="h-10 min-w-10 max-w-[min(100%,20rem)] shrink justify-start gap-1 px-1.5 text-(length:--text-ui) font-normal text-muted-foreground sm:h-8 @max-[22rem]/editor:w-10 @max-[22rem]/editor:px-1"
+      className="h-8 min-w-9 max-w-[22rem] shrink gap-1 px-1.5 text-(length:--text-ui) font-medium text-muted-foreground disabled:opacity-100 pointer-coarse:h-10 @max-[26rem]/editor:gap-0.5 @max-[26rem]/editor:px-0"
     >
       {mode === "blocked" ? (
         <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
-      ) : provider?.icon ? (
-        provider.icon
       ) : (
-        <Bot className="size-4 shrink-0" aria-hidden="true" />
+        <span className="shrink-0 @max-[21rem]/editor:hidden">
+          {provider?.icon ?? <Bot className="size-4" aria-hidden="true" />}
+        </span>
       )}
-      <span className="truncate @max-[22rem]/editor:hidden">{label}</span>
+      <span className="truncate text-foreground/90">{label}</span>
+      {details && (
+        <span className="hidden truncate @min-[34rem]/editor:inline">
+          {details}
+        </span>
+      )}
       <ModelIndicators effort={choice?.effort} tier={choice?.serviceTier} />
-      <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+      <ChevronDown
+        className={
+          disabled
+            ? "size-3 shrink-0 @max-[26rem]/editor:hidden"
+            : "size-3 shrink-0"
+        }
+        aria-hidden="true"
+      />
     </Button>
   );
   // Switching between running chats only needs the model label. Avoid

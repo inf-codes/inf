@@ -5,6 +5,7 @@
   "noComputer": "No computer connected",
   "firstMessage": "Start a new chat…",
   "message": "Write a message…",
+  "promptHint": "Ask anything, @ or /",
   "projectFiles": "Project files",
   "skills": "Agent skills",
   "lookingUp": "Searching…",
@@ -71,10 +72,12 @@
     },
     "auto": {
       "title": "Approve for me",
+      "short": "Auto",
       "detail": "Let the provider review requests automatically. It may still ask about high-risk actions."
     },
     "full": {
       "title": "Full Access",
+      "short": "Full",
       "detail": "For this request, the agent can run commands and modify files anywhere on this computer without asking."
     }
   }
