@@ -506,6 +506,28 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
     tasks.spawn(phone.clone().run());
     wait(&mut rx, "mac", "chats", "enabled").await;
     wait(&mut rx, "linux", "chats", "enabled").await;
+    // The phone has no local computer. Each owner supplies its own scope
+    // alongside the opt-in flag, including before the first theme change.
+    {
+        let view = rx.borrow();
+        assert!(view.local.is_none());
+        for (id, owner) in [("mac", &mac), ("linux", &linux)] {
+            let plugins = &view.nodes[id].snapshot.as_ref().unwrap().plugins;
+            let scope = plugins["settings"]["scope"].as_str().unwrap();
+            assert_eq!(scope.len(), 64);
+            assert!(
+                scope
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            );
+            assert_eq!(scope, owner.host.snapshot().plugins["settings"]["scope"]);
+            assert_eq!(
+                plugins["plugins"]["composer-predictions"]["status"],
+                "enabled"
+            );
+            assert_eq!(plugins["composer-predictions"]["enabled"], false);
+        }
+    }
     // Both clients use the same group switch. A phone cannot run a method
     // on a disabled owner, even when it toggled a different server.
     phone

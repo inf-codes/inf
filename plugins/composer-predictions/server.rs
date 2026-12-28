@@ -162,6 +162,7 @@ impl Source {
                 && turn.question.is_none()
                 && turn.permissions.is_empty()
                 && turn.queue.is_none()
+                && turn.automation_proposal.is_none()
         }) else {
             return Ok(None);
         };
@@ -182,22 +183,31 @@ impl Source {
         }
         let selection = match settings.selection {
             Some(choice) => choice,
-            None => Selection {
-                provider: turn.provider.clone(),
-                model: turn.model.clone().ok_or(ActionError::Unavailable)?,
-            },
+            None => {
+                // A provider id can be reassigned to a different backend.
+                let provider = state.available(&turn.provider)?;
+                if turn.provider_kind.is_some_and(|kind| kind != provider.kind) {
+                    return Err(ActionError::Unavailable);
+                }
+                Selection {
+                    provider: turn.provider.clone(),
+                    model: turn.model.clone().ok_or(ActionError::Unavailable)?,
+                }
+            }
         };
         let connection = worker::connection(state, &selection, false)?;
-        let field = |key: &str, name: &str| {
-            data.get(key)
-                .and_then(|data| data[name].as_str())
-                .map(str::to_owned)
-                .ok_or(ActionError::Unavailable)
-        };
         Ok(Some(Self {
             installation,
-            node: field("node", "id")?,
-            scope: field("settings", "scope")?,
+            node: data
+                .get("node")
+                .and_then(|data| data["id"].as_str())
+                .ok_or(ActionError::Unavailable)?
+                .to_owned(),
+            scope: data
+                .get("settings")
+                .and_then(owner_scope)
+                .ok_or(ActionError::Unavailable)?
+                .to_owned(),
             chat: chat.to_owned(),
             turn: turn.id.clone(),
             message: row["messageCount"]
@@ -274,13 +284,22 @@ struct Predictions {
     interests: Mutex<Interests>,
 }
 
+fn owner_scope(settings: &Value) -> Option<&str> {
+    settings["scope"].as_str().filter(|scope| {
+        scope.len() == 64
+            && scope
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    })
+}
+
 fn check_scope(host: &Host, scope: &str) -> Result<(), ActionError> {
     if host
         .subscribe()
         .borrow()
         .plugins
         .get("settings")
-        .and_then(|v| v["scope"].as_str())
+        .and_then(owner_scope)
         != Some(scope)
     {
         return Err(ActionError::Unavailable);

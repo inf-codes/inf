@@ -19,6 +19,8 @@ static EXCLUDE: LazyLock<RegexSet> = LazyLock::new(|| {
         r"(?i)\b(?:hf_|npm_|pypi-|ya29\.|AIza|ASIA[A-Z0-9]{16}|[spr]k_(?:test|live)_|whsec_|inf[_-]codes[_-])",
         r"\beyJ[\w-]*\.[\w-]+\.[\w-]+|\b\d{6,12}:[a-zA-Z0-9_-]{30,}",
         r"(?i)\b[a-f0-9]{32,}\b|\[redacted\]",
+        // A provider display card can identify an external automation.
+        r#""display_automation"\s*:"#,
         r"[\p{Cf}\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\ufffc]",
         r"(?i)\b(?:[a-z][a-z0-9+.-]*://)\S*[@?#]",
         r"\b[\w.-]+:[^\s/@]+@[\w.-]+",

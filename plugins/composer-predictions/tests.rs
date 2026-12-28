@@ -268,7 +268,11 @@ mod owner {
     use inf_codes_providers::{Config as ProviderConfig, Engine, Kind, ProviderConfig as Provider};
     use inf_codes_sync::Network;
     use std::time::Duration;
-    use tokio::time::timeout;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::{TcpListener, TcpStream},
+        time::timeout,
+    };
 
     #[tokio::test]
     async fn optional_skill_uses_the_installed_skill_catalog_without_launching_an_agent() {
@@ -303,12 +307,19 @@ mod owner {
     // The test executable recognizes only the text protocol. It receives
     // synthetic stdin and has no access to the user's provider configuration.
     const WORKER: &str = r#"
-[ "$#" = 2 ] && [ "$1" = --plain-text ] && [ "$2" = codex ] || exit 1
+[ "$#" = 3 ] && [ "$2" = --plain-text ] && [ "$3" = codex ] || exit 1
 IFS= read -r input || :
 case "$input" in
-  '{"provider":"codex"}') printf '[{"id":"demo","name":"Demo"}]'; exit ;;
-  *not-for-prediction*) exit 2 ;;
+  '{"provider":"codex"}') printf '[{"id":"demo","name":"Demo"},{"id":"other","name":"Other"}]'; exit ;;
 esac
+if [ "$1" != 0 ]; then
+  exec 3<>/dev/tcp/127.0.0.1/"$1" || exit 2
+  printf '%s\n' "$input" >&3
+  IFS= read -r result <&3 || exit 3
+  printf '%s\n' "$result"
+  exit
+fi
+case "$input" in *not-for-prediction*) exit 2 ;; esac
 case "$input" in *'"profile":"context"'*) ;; *) exit 3 ;; esac
 case "$input" in *'"maxChars":240'*) ;; *) exit 4 ;; esac
 case "$input" in
@@ -321,6 +332,80 @@ case "$input" in
 esac
 "#;
 
+    // Count actual text requests, independently of RPC calls and generations.
+    // A held reply also lets us observe the worker closing its socket on cancel.
+    struct Probe {
+        listener: TcpListener,
+        calls: usize,
+    }
+
+    impl Probe {
+        async fn new() -> Self {
+            Self {
+                listener: TcpListener::bind("127.0.0.1:0").await.unwrap(),
+                calls: 0,
+            }
+        }
+
+        fn open(&self, store: Arc<Store>) -> Node {
+            Node::with_port(store, self.listener.local_addr().unwrap().port())
+        }
+
+        async fn request(&mut self, model: &str, answer: &str) -> TcpStream {
+            timeout(Duration::from_secs(5), async {
+                let (mut socket, _) = self.listener.accept().await.unwrap();
+                self.calls += 1;
+                let mut line = String::new();
+                BufReader::new(&mut socket)
+                    .read_line(&mut line)
+                    .await
+                    .unwrap();
+                let history = format!(
+                    "{}\n{}",
+                    json!(["user", "Give two examples."]),
+                    json!(["assistant", answer]),
+                );
+                assert_eq!(
+                    serde_json::from_str::<Value>(&line).unwrap(),
+                    json!({
+                        "profile":"context","provider":"codex","model":model,
+                        "maxChars":240,"instructions":context::INSTRUCTIONS,"text":history
+                    })
+                );
+                socket
+            })
+            .await
+            .expect("missing prediction request")
+        }
+
+        async fn count(&self, expected: usize) {
+            assert_eq!(self.calls, expected);
+            assert!(
+                timeout(Duration::from_millis(120), self.listener.accept())
+                    .await
+                    .is_err()
+            );
+        }
+    }
+
+    async fn respond(mut socket: TcpStream, answer: &str) {
+        let line = format!("{}\n", json!({"text":answer}));
+        socket.write_all(line.as_bytes()).await.unwrap();
+    }
+
+    async fn cancelled(mut socket: TcpStream) {
+        let mut byte = [0];
+        assert_eq!(
+            timeout(Duration::from_secs(3), socket.read(&mut byte))
+                .await
+                .unwrap()
+                .unwrap(),
+            0,
+        );
+    }
+
+    const ANSWER: &str = "Here are two alternatives.";
+
     struct Node {
         host: Arc<Host>,
         runtime: Arc<Runtime>,
@@ -329,6 +414,10 @@ esac
 
     impl Node {
         fn open(store: Arc<Store>) -> Self {
+            Self::with_port(store, 0)
+        }
+
+        fn with_port(store: Arc<Store>, port: u16) -> Self {
             let config = Config::local();
             let mut host = node::identity(&config.id).unwrap();
             chats::install(&mut host, store.clone()).unwrap();
@@ -340,8 +429,13 @@ esac
                     id: "codex".into(),
                     kind: Kind::Codex,
                     name: "Synthetic".into(),
-                    command: "/bin/sh".into(),
-                    args: vec!["-c".into(), WORKER.into(), "fixture".into()],
+                    command: "/bin/bash".into(),
+                    args: vec![
+                        "-c".into(),
+                        WORKER.into(),
+                        "fixture".into(),
+                        port.to_string(),
+                    ],
                     env: [("CODEX_HOME".into(), "/synthetic".into())].into(),
                     ..Default::default()
                 }],
@@ -433,7 +527,7 @@ esac
                 &self.store,
                 &self.host,
                 &chat,
-                "Here are two alternatives.".into(),
+                ANSWER.into(),
                 chats::Author::Assistant(&turn.id),
                 |_, _| Ok(()),
             )
@@ -486,9 +580,11 @@ esac
 
     #[tokio::test]
     async fn two_clients_share_one_receipt_and_dismissal_survives_restart() {
-        let node = Node::new();
+        let mut probe = Probe::new().await;
+        let node = probe.open(Arc::new(Store::memory().unwrap()));
         let chat = node.chat("demo");
         assert_eq!(node.ensure(&chat)["status"], "idle");
+        probe.count(0).await;
         let config = node.config(true);
         node.call("configure", config.clone()).unwrap();
         assert_eq!(
@@ -496,10 +592,20 @@ esac
             Err(ActionError::Unavailable)
         );
         assert_eq!(node.show(&chat)["status"], "idle");
-        let first = node.ensure(&chat);
-        let second = node.ensure(&chat);
+        let first = node.call("ensure", node.request(&chat, "desktop")).unwrap();
+        let request = probe.request("demo", ANSWER).await;
+        let second = node.call("ensure", node.request(&chat, "phone")).unwrap();
         assert_eq!(first, second);
         assert_eq!(first["status"], "generating");
+        node.call(
+            "cancel",
+            json!({
+                "id":chat, "scope":node.config(true)["scope"], "requestId":"desktop",
+            }),
+        )
+        .unwrap();
+        assert_eq!(node.show(&chat), second);
+        respond(request, "Make the second draft shorter.").await;
         let ready = node.settled(&chat).await;
         assert_eq!(ready["status"], "ready");
         assert_eq!(ready["suggestion"], "Make the second draft shorter.");
@@ -519,8 +625,18 @@ esac
         );
         let store = node.store.clone();
         drop(node);
-        let node = Node::open(store);
+        let node = probe.open(store);
         assert_eq!(node.ensure(&chat), ready);
+        node.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE chat_messages SET text=text WHERE chat_id=?1",
+                    [&chat],
+                )
+            })
+            .unwrap();
+        assert_eq!(node.ensure(&chat), ready);
+        probe.count(1).await;
         let original = json!({"id":chat,"generation":ready["generation"]});
         let next = node.call("regenerate", original.clone()).unwrap();
         assert_ne!(next["generation"], ready["generation"]);
@@ -528,7 +644,13 @@ esac
             node.call("dismiss", original),
             Err(ActionError::Unavailable)
         );
+        let request = probe.request("demo", ANSWER).await;
+        respond(request, "Give the second draft a warmer tone.").await;
         let current = node.settled(&chat).await;
+        assert_eq!(
+            current["suggestion"],
+            "Give the second draft a warmer tone."
+        );
         let dismissed = node
             .call(
                 "dismiss",
@@ -538,8 +660,9 @@ esac
         assert_eq!(dismissed["status"], "dismissed");
         let store = node.store.clone();
         drop(node);
-        let node = Node::open(store);
+        let node = probe.open(store);
         assert_eq!(node.ensure(&chat), dismissed);
+        probe.count(2).await;
         call(&node.host, "chats", "delete", json!({"id":chat})).unwrap();
         assert_eq!(
             node.store
@@ -551,6 +674,170 @@ esac
                 .unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn changing_models_and_rapidly_reenabling_do_not_replay_cancelled_calls() {
+        let mut probe = Probe::new().await;
+        let node = probe.open(Arc::new(Store::memory().unwrap()));
+        let chat = node.chat("chat-model");
+        node.call("models", json!({"provider":"codex"})).unwrap();
+        let select = |name, enabled| {
+            let mut config = node.config(enabled);
+            config["selection"] = json!({"provider":"codex", "model":name});
+            node.call("configure", config).unwrap();
+        };
+        select("demo", true);
+        let old = node.request(&chat, "first");
+        node.call("ensure", old.clone()).unwrap();
+        let first = probe.request("demo", ANSWER).await;
+        select("other", true);
+        cancelled(first).await;
+        assert_eq!(node.call("ensure", old), Err(ActionError::Unavailable));
+        let active = node.ensure(&chat);
+        let second = probe.request("other", ANSWER).await;
+        assert_eq!(node.ensure(&chat), active);
+        select("other", false);
+        assert_eq!(node.ensure(&chat)["status"], "idle");
+        select("other", true);
+        cancelled(second).await;
+        let stopped = node.ensure(&chat);
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(stopped["generation"], active["generation"]);
+        let store = node.store.clone();
+        drop(node);
+        let node = probe.open(store);
+        assert_eq!(node.ensure(&chat), stopped);
+        probe.count(2).await;
+        node.call(
+            "regenerate",
+            json!({"id":chat, "generation":active["generation"]}),
+        )
+        .unwrap();
+        let third = probe.request("other", ANSWER).await;
+        call(&node.host, "plugins", "disable", json!({"id":ID})).unwrap();
+        call(&node.host, "plugins", "enable", json!({"id":ID})).unwrap();
+        cancelled(third).await;
+        assert_eq!(node.ensure(&chat)["status"], "cancelled");
+        probe.count(3).await;
+    }
+
+    #[tokio::test]
+    async fn late_results_cannot_survive_an_edited_or_rolled_back_last_answer() {
+        let mut probe = Probe::new().await;
+        let node = probe.open(Arc::new(Store::memory().unwrap()));
+        let chat = node.chat("demo");
+        node.call("configure", node.config(true)).unwrap();
+        let old = node.ensure(&chat);
+        let first = probe.request("demo", ANSWER).await;
+        let revised = "Here are two other drafts.";
+        assert_eq!(revised.len(), ANSWER.len());
+        node.store
+            .with_connection(|db| {
+                db.execute(
+                    "UPDATE chat_messages SET text=?1 WHERE chat_id=?2 AND id=2",
+                    params![revised, chat],
+                )
+            })
+            .unwrap();
+        assert_eq!(node.show(&chat)["status"], "idle");
+        respond(first, "Discard this old answer.").await;
+        // Wait for the worker to finish its compare-and-set, without sleeping.
+        let available = || node.runtime.text_slots.clone().acquire_many_owned(2);
+        drop(
+            timeout(Duration::from_secs(3), available())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+        assert_eq!(node.show(&chat)["status"], "idle");
+        let fresh = node.ensure(&chat);
+        assert_ne!(old["generation"], fresh["generation"]);
+        let second = probe.request("demo", revised).await;
+        node.store
+            .with_connection(|db| {
+                db.execute(
+                    "DELETE FROM chat_messages WHERE chat_id=?1 AND id=2",
+                    [&chat],
+                )
+            })
+            .unwrap();
+        respond(second, "Discard this rolled back answer.").await;
+        drop(
+            timeout(Duration::from_secs(3), available())
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+        assert_eq!(node.ensure(&chat)["status"], "idle");
+        assert_eq!(
+            node.call(
+                "regenerate",
+                json!({"id":chat,"generation":fresh["generation"]})
+            ),
+            Err(ActionError::Unavailable)
+        );
+        probe.count(2).await;
+    }
+
+    #[tokio::test]
+    async fn unknown_owner_changed_backend_and_confirmation_cards_do_not_reach_a_worker() {
+        let probe = Probe::new().await;
+        let node = probe.open(Arc::new(Store::memory().unwrap()));
+        let chat = node.chat("demo");
+        let groups = node.host.snapshot().plugins["settings"].clone();
+        node.call("configure", node.config(true)).unwrap();
+        for invalid in [
+            Value::Null,
+            json!(""),
+            json!("A".repeat(64)),
+            json!("a".repeat(63)),
+        ] {
+            node.host
+                .publish("settings", json!({"scope":invalid}))
+                .unwrap();
+            assert!(node.call("configure", node.config(true)).is_err());
+            assert!(node.call("ensure", node.request(&chat, "unknown")).is_err());
+            assert!(node.call("show", json!({"id":chat})).is_err());
+        }
+        node.host.publish("settings", groups).unwrap();
+        {
+            let mut state = node.runtime.state.lock().unwrap();
+            state.turns.get_mut(&chat).unwrap().provider_kind = Some(Kind::Claude);
+            state.publish(&node.host).unwrap();
+        }
+        assert_eq!(
+            node.call("ensure", node.request(&chat, "mismatch")),
+            Err(ActionError::Unavailable)
+        );
+        {
+            let mut state = node.runtime.state.lock().unwrap();
+            let turn = state.turns.get_mut(&chat).unwrap();
+            turn.provider_kind = Some(Kind::Codex);
+            turn.automation_proposal = Some((1, "proposal".into()));
+            state.publish(&node.host).unwrap();
+        }
+        assert_eq!(node.ensure(&chat)["status"], "idle");
+        let external = node.chat("demo");
+        let data = json!({"display_automation":{"automation_id":"Automation_Synthetic"}});
+        for marker in [
+            format!("genui {data}"),
+            format!("\u{e200}genui\u{e202}{data}\u{e201}"),
+            "Bearer synthetic-example".to_owned(),
+        ] {
+            assert!(!context::usable(&marker));
+            node.store
+                .with_connection(|db| {
+                    db.execute(
+                        "UPDATE chat_messages SET text=?1 WHERE chat_id=?2 AND id=2",
+                        params![format!("{ANSWER}\n{marker}"), external],
+                    )
+                })
+                .unwrap();
+            node.ensure(&external);
+            assert_eq!(node.settled(&external).await["status"], "abstained");
+        }
+        probe.count(0).await;
     }
 
     #[tokio::test]
