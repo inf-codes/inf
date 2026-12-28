@@ -25,13 +25,15 @@ impl Subagents {
                 && self.child_turns.len() < LIMIT
                 && let Some(index) = self.calls.get(parent)
             {
-                self.child_turns.insert(id.to_owned(), *index);
+                self.child_turns.entry(id.to_owned()).or_insert(*index);
             }
             return Some(vec![]);
         }
         let index = *self.child_turns.get(id)?;
-        if let Some(parent) = text(&delta["key"], "parentRef")
-            && self.calls.get(parent) != Some(&index)
+        if [text(delta, "parentRef"), text(&delta["key"], "parentRef")]
+            .into_iter()
+            .flatten()
+            .any(|parent| self.calls.get(parent) != Some(&index))
         {
             return Some(vec![]);
         }
@@ -47,12 +49,19 @@ impl Subagents {
         Some(self.agents[index].bridge_step(delta))
     }
 
-    pub(crate) fn codex_child(&mut self, params: &Value, close: bool) -> Vec<Value> {
+    pub(crate) fn codex_child(&mut self, params: &Value, method: &str) -> Vec<Value> {
         let Some(&index) = text(params, "threadId").and_then(|id| self.children.get(id)) else {
             return vec![];
         };
+        let agent = &mut self.agents[index];
         let item = &params["item"];
-        self.agents[index].item_step(text(item, "id"), item, close, None)
+        match method {
+            "turn/diff/updated" => agent.turn_diff(params),
+            "item/started" | "item/completed" => {
+                agent.item_step(text(item, "id"), item, method == "item/completed", None)
+            }
+            _ => vec![],
+        }
     }
 
     pub(super) fn codex_delegation(

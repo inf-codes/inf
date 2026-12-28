@@ -6,8 +6,6 @@ import {
   type NetworkView,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { toast } from "@inf.codes/ui/components/toast";
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,7 +15,10 @@ import {
   RotateCw,
   Smartphone,
   X,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { NativeSelect } from "@inf.codes/ui/components/native-select";
+import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useRef, useState } from "react";
 import { phoneDisplay } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
@@ -282,11 +283,11 @@ export function LocalPage({
             {review.replace && <p className="text-xs">{t("replace")}</p>}
           </div>
           {phones.length ? (
-            <select
+            <NativeSelect
               aria-label={t("phone")}
               value={review.phone}
               onChange={(e) => setReview({ ...review, phone: e.target.value })}
-              className="h-9 w-full truncate rounded-lg border bg-background px-2"
+              className="w-full [&_select]:h-9 [&_select]:truncate"
             >
               {!phones.some((p) => p.id === review.phone) && (
                 <option disabled value={review.phone}>
@@ -298,7 +299,7 @@ export function LocalPage({
                   {p.fullName}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           ) : (
             <p className="text-muted-foreground">{t("connectPhone")}</p>
           )}
@@ -370,10 +371,7 @@ export function LocalPage({
         />
       ) : (
         <div className="m-auto max-w-80 space-y-3 px-5 text-center">
-          <Globe
-            className="mx-auto size-8 text-muted-foreground"
-            strokeWidth={1.4}
-          />
+          <Globe className="mx-auto size-8 text-muted-foreground" />
           <p className="font-medium">{t("empty")}</p>
           <p className="text-sm text-muted-foreground">{t("localHint")}</p>
         </div>

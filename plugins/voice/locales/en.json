@@ -12,6 +12,7 @@
   "dismiss": "Dismiss voice input error",
   "recording": "Recording time",
   "requesting": "Waiting for microphone…",
+  "preparing": "Preparing microphone…",
   "stopping": "Finishing recording…",
   "transcribing": "Transcribing…",
   "transcribe": "Transcribe recording on {{node}}",

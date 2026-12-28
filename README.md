@@ -73,6 +73,15 @@ connection to fetch the agent adapters.
 Before committing, run `bun run check` and `bun run test`. Build the website and help center
 separately with `bun run build:web` and `bun run build:docs`.
 
+Import interface icons by name from `@inf.codes/ui/components/icons`. Both layers
+inherit `currentColor` so selection, status and disabled colors come from the control.
+Keep the accessible name on the button, or label a standalone status icon directly.
+To add an icon, import its individual `@iconify-icons/ph/<name>-duotone` module in
+`packages/ui/src/components/icons.tsx` and follow the existing pure `duotone` exports.
+Run `bun test ./packages/ui` to check the SVG layers. Keep brand marks separate.
+The app documents include the [Phosphor MIT notice](packages/ui/src/lib/icon-license.ts).
+The website serves the Phosphor and Radix notices at `/icon-licenses.txt`.
+
 See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
 and [release workflow](.github/workflows/ci.yml).
 
@@ -181,6 +190,8 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
   in a chat to choose which events to receive.
 - [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
   interactive previews on or off for all your devices.
+- [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
+  agent to check a build in an hour, then confirm the proposed time and chat.
 
 <details>
 <summary>How the phone preview works and how to measure it</summary>
@@ -268,6 +279,7 @@ bun run cli --node mac plugins install chat-count
 ```
 
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
+[Automations](plugins/automations) ·
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
 [Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
 

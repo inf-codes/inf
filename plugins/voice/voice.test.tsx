@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, jest, mock, test } from "bun:test";
 import { i18n, registerTranslations } from "@inf.codes/i18n";
 import {
   type Action,
@@ -70,7 +70,7 @@ test("voice has its own page, leaves General alone and requests nothing by defau
   expect(settings).toContain(i18n.t("off", { ns: "voice" }));
   expect(settings).toContain(i18n.t("local", { ns: "voice" }));
   expect(settings).toContain("Codex");
-  expect(html).not.toContain("lucide-mic");
+  expect(html).not.toMatch(/data-icon="microphone(-slash)?"/);
   expect(dispatch).not.toHaveBeenCalled();
   expect(scope.insert).not.toHaveBeenCalled();
   expect(scope.voiceBusy).not.toHaveBeenCalled();
@@ -166,6 +166,8 @@ function capture(
     mime?: string;
     permission?: Promise<void>;
     denied?: string;
+    deferredStart?: boolean;
+    finalChunk?: number[];
     stopError?: boolean;
     response?: Promise<Json>;
     context?: typeof AudioContext;
@@ -173,7 +175,13 @@ function capture(
   } = {},
 ) {
   const states: CaptureState[] = [];
-  const track = { stop: mock(() => {}), onended: null as null | (() => void) };
+  const track = {
+    readyState: "live",
+    enabled: true,
+    muted: false,
+    stop: mock(() => {}),
+    onended: null as null | (() => void),
+  };
   const stream = { getTracks: () => [track] } as unknown as MediaStream;
   const request = mock(async () => {
     await options.permission;
@@ -195,6 +203,7 @@ function capture(
     }
     state = "inactive";
     mimeType: string;
+    onstart: (() => void) | null = null;
     onerror: (() => void) | null = null;
     onstop: (() => void) | null = null;
     ondataavailable: ((event: { data: Blob }) => void) | null = null;
@@ -204,15 +213,24 @@ function capture(
     }
     start() {
       this.state = "recording";
+      if (!options.deferredStart) this.onstart?.();
     }
     stop() {
       if (options.stopError) throw Error("device lost");
       this.state = "inactive";
+      if (options.finalChunk) this.chunk(options.finalChunk);
       queueMicrotask(() => this.onstop?.());
     }
-    chunk(bytes: number) {
+    chunk(bytes: number | number[]) {
       this.ondataavailable?.({
-        data: new Blob([new Uint8Array(bytes)], { type: this.mimeType }),
+        data: new Blob(
+          [
+            typeof bytes === "number"
+              ? new Uint8Array(bytes)
+              : Uint8Array.from(bytes),
+          ],
+          { type: this.mimeType },
+        ),
       });
     }
   }
@@ -250,6 +268,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 function fakeAudio(
   options: {
     suspend?: boolean;
+    resumeAfter?: Promise<void>;
     failConnect?: boolean;
     failRead?: boolean;
   } = {},
@@ -260,22 +279,30 @@ function fakeAudio(
   });
   const close = mock(async () => {});
   const resume = mock(async () => {
+    if (options.resumeAfter) {
+      await options.resumeAfter;
+      state = "running";
+      return;
+    }
     throw new DOMException("Audio blocked");
   });
   const disconnectSource = mock(() => {});
   const disconnectAnalyser = mock(() => {});
   let amplitude = 0;
+  let state = options.suspend ? "suspended" : "running";
   const analyser = {
     fftSize: 64,
     disconnect: disconnectAnalyser,
-    getByteTimeDomainData: mock((data: Uint8Array) => {
+    getFloatTimeDomainData: mock((data: Float32Array) => {
       if (options.failRead) throw new DOMException("Device disconnected");
       for (let i = 0; i < data.length; i++)
-        data[i] = 128 + (i % 2 ? amplitude : -amplitude);
+        data[i] = i % 2 ? amplitude : -amplitude;
     }),
   };
   class Context {
-    state = options.suspend ? "suspended" : "running";
+    get state() {
+      return state;
+    }
     constructor() {
       created();
     }
@@ -303,6 +330,149 @@ function fakeAudio(
   };
 }
 
+test("two seconds of silent input stay buffered before a quiet first syllable starts the clock", async () => {
+  const meter = fakeAudio();
+  const input = capture({ context: meter.context, finalChunk: [8, 9] });
+  jest.useFakeTimers();
+  try {
+    const start = performance.now();
+    await input.session.start();
+    expect(input.recorder().state).toBe("recording");
+    for (let i = 0; i < 8; i++) {
+      input.recorder().chunk([i]);
+      jest.advanceTimersByTime(250);
+    }
+    expect(input.states.map((state) => state.phase)).toEqual([
+      "requesting",
+      "preparing",
+    ]);
+    meter.setAmplitude(0.000001);
+    jest.advanceTimersByTime(20);
+    expect(input.states.at(-1)).toEqual({
+      phase: "recording",
+      startedAt: start + 2020,
+    });
+    const reads = meter.analyser.getFloatTimeDomainData.mock.calls.length;
+    jest.advanceTimersByTime(2000);
+    expect(meter.analyser.getFloatTimeDomainData).toHaveBeenCalledTimes(reads);
+    expect(input.states).toHaveLength(3);
+    expect(input.dispatch).not.toHaveBeenCalled();
+    input.session.stop();
+    expect(input.track.stop).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+  await flush();
+  expect(input.dispatch.mock.calls[0][1].payload).toEqual({
+    audio: "AAECAwQFBgcICQ==",
+    mimeType: "audio/webm",
+  });
+});
+
+test("a late encoder start cannot announce readiness before the first input or forget a brief early signal", async () => {
+  const meter = fakeAudio();
+  const input = capture({ context: meter.context, deferredStart: true });
+  meter.setAmplitude(0.00001);
+  jest.useFakeTimers();
+  try {
+    await input.session.start();
+    meter.setAmplitude(0);
+    jest.advanceTimersByTime(2000);
+    expect(input.states.at(-1)?.phase).toBe("preparing");
+    input.recorder().onstart?.();
+    expect(input.states.at(-1)?.phase).toBe("recording");
+    for (let i = 0; i < 256; i++) input.recorder().chunk(2);
+    expect(input.states).toHaveLength(3);
+    expect(input.dispatch).not.toHaveBeenCalled();
+  } finally {
+    input.session.cancel();
+    jest.useRealTimers();
+  }
+});
+
+test("resume starts during the gesture without delaying capture after permission", async () => {
+  const permission = deferred<void>();
+  const resume = deferred<void>();
+  const meter = fakeAudio({ suspend: true, resumeAfter: resume.result });
+  const input = capture({
+    context: meter.context,
+    permission: permission.result,
+  });
+  const started = input.session.start();
+  expect(input.request).toHaveBeenCalledTimes(1);
+  expect(meter.resume).toHaveBeenCalledTimes(1);
+  expect(meter.connect).not.toHaveBeenCalled();
+  permission.resolve();
+  await started;
+  expect(input.recorder().state).toBe("recording");
+  input.recorder().chunk([1, 2]);
+  expect(input.states.at(-1)?.phase).toBe("preparing");
+  meter.setAmplitude(0.1);
+  resume.resolve();
+  await flush();
+  input.recorder().chunk([3]);
+  expect(input.states.at(-1)?.phase).toBe("recording");
+  input.session.stop();
+  await flush();
+  expect(input.dispatch.mock.calls[0][1].payload).toEqual({
+    audio: "AQID",
+    mimeType: "audio/webm",
+  });
+});
+
+test("digital silence has a bounded fallback only on a live track delivering encoded data", async () => {
+  jest.useFakeTimers();
+  try {
+    for (const kind of ["quiet", "muted", "stalled", "headerOnly"]) {
+      const meter = fakeAudio();
+      const input = capture({ context: meter.context });
+      input.track.muted = kind === "muted";
+      await input.session.start();
+      for (let i = 0; i < 20; i++) {
+        const empty = kind === "stalled" || (kind === "headerOnly" && i > 0);
+        input.recorder().chunk(empty ? 0 : 4);
+        jest.advanceTimersByTime(250);
+      }
+      if (kind === "quiet") {
+        expect(input.states.at(-1)?.phase).toBe("recording");
+        input.session.cancel();
+      } else {
+        expect(input.states.at(-1)).toEqual({
+          phase: "error",
+          error: "interrupted",
+        });
+      }
+      expect(input.dispatch).not.toHaveBeenCalled();
+      expect(input.track.stop).toHaveBeenCalledTimes(1);
+      expect(meter.close).toHaveBeenCalledTimes(1);
+    }
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("a quick stop releases delayed permission and flushes even a single short final chunk", async () => {
+  const permission = deferred<void>();
+  const pending = capture({ permission: permission.result });
+  const started = pending.session.start();
+  pending.session.stop();
+  permission.resolve();
+  await started;
+  expect(pending.track.stop).toHaveBeenCalledTimes(1);
+  expect(pending.dispatch).not.toHaveBeenCalled();
+  const input = capture({ finalChunk: [1, 2, 3] });
+  await input.session.start();
+  input.session.stop();
+  input.session.stop();
+  await flush();
+  expect(input.dispatch).toHaveBeenCalledTimes(1);
+  expect(input.dispatch.mock.calls[0][1].payload).toEqual({
+    audio: "AQID",
+    mimeType: "audio/webm",
+  });
+  expect(input.track.stop).toHaveBeenCalledTimes(1);
+});
+
 test("the waveform samples only the permitted recording stream and releases the graph on stop", async () => {
   const meter = fakeAudio();
   const permission = deferred<void>();
@@ -311,7 +481,8 @@ test("the waveform samples only the permitted recording stream and releases the 
     permission: permission.result,
   });
   const started = input.session.start();
-  expect(meter.created).not.toHaveBeenCalled();
+  expect(meter.created).toHaveBeenCalledTimes(1);
+  expect(meter.connect).not.toHaveBeenCalled();
   expect(input.session.level()).toBe(0);
   permission.resolve();
   await started;
@@ -319,24 +490,23 @@ test("the waveform samples only the permitted recording stream and releases the 
   expect(meter.connect).toHaveBeenCalledWith(meter.analyser);
   expect(meter.connect).toHaveBeenCalledTimes(1);
   expect(input.session.level()).toBe(0);
-  meter.setAmplitude(8);
+  meter.setAmplitude(0.00001);
+  input.recorder().chunk(5);
   const quiet = input.session.level();
-  meter.setAmplitude(72);
+  meter.setAmplitude(0.6);
   expect(quiet).toBeGreaterThan(0);
   expect(input.session.level()).toBeGreaterThan(quiet);
   expect(input.dispatch).not.toHaveBeenCalled();
-  input.recorder().chunk(5);
   input.session.stop();
   expect(input.session.level()).toBe(0);
   await flush();
   expect(meter.close).toHaveBeenCalledTimes(1);
   expect(meter.disconnectAnalyser).toHaveBeenCalledTimes(1);
   expect(meter.disconnectSource).toHaveBeenCalledTimes(1);
-  expect(meter.analyser.getByteTimeDomainData).toHaveBeenCalledTimes(3);
   expect(input.dispatch).toHaveBeenCalledTimes(1);
 });
 
-test("denied and late permissions never open Web Audio and cancellation disconnects an active meter", async () => {
+test("denied and late permissions never attach a source and release the context opened by the gesture", async () => {
   const meter = fakeAudio();
   const denied = capture({ context: meter.context, denied: "NotAllowedError" });
   await denied.session.start();
@@ -349,7 +519,8 @@ test("denied and late permissions never open Web Audio and cancellation disconne
   late.session.cancel();
   permission.resolve();
   await started;
-  expect(meter.created).not.toHaveBeenCalled();
+  expect(meter.connect).not.toHaveBeenCalled();
+  expect(meter.close).toHaveBeenCalledTimes(2);
   for (const action of ["cancel", "interrupt", "limit"]) {
     const input = capture({ context: meter.context });
     await input.session.start();
@@ -362,7 +533,7 @@ test("denied and late permissions never open Web Audio and cancellation disconne
     expect(input.dispatch).not.toHaveBeenCalled();
     input.session.cancel();
   }
-  expect(meter.close).toHaveBeenCalledTimes(3);
+  expect(meter.close).toHaveBeenCalledTimes(5);
   expect(meter.disconnectSource).toHaveBeenCalledTimes(3);
   expect(meter.disconnectAnalyser).toHaveBeenCalledTimes(3);
 });
@@ -377,8 +548,11 @@ test("an unavailable, suspended or failing visualizer is silent and never preven
     const input = capture({ context: meter?.context });
     await input.session.start();
     expect(input.session.level()).toBe(0);
-    expect(input.states.at(-1)?.phase).toBe("recording");
+    expect(input.states.at(-1)?.phase).toBe("preparing");
     input.recorder().chunk(3);
+    expect(input.states.at(-1)?.phase).toBe("preparing");
+    input.recorder().chunk(2);
+    expect(input.states.at(-1)?.phase).toBe("recording");
     expect(input.dispatch).not.toHaveBeenCalled();
     input.session.stop();
     await flush();
@@ -394,9 +568,12 @@ test("a restricted webview cannot interrupt capture by blocking access to AudioC
     },
   });
   await input.session.start();
-  expect(input.states.at(-1)?.phase).toBe("recording");
+  expect(input.states.at(-1)?.phase).toBe("preparing");
   expect(input.session.level()).toBe(0);
   input.recorder().chunk(5);
+  expect(input.states.at(-1)?.phase).toBe("preparing");
+  input.recorder().chunk(2);
+  expect(input.states.at(-1)?.phase).toBe("recording");
   input.session.stop();
   await flush();
   expect(input.dispatch).toHaveBeenCalledTimes(1);
@@ -431,6 +608,7 @@ test("explicit stop releases the microphone and transcribes exactly once on the 
     expect(insert).toHaveBeenCalledWith("test transcript");
     expect(states.map((state) => state.phase)).toEqual([
       "requesting",
+      "preparing",
       "recording",
       "stopping",
       "transcribing",

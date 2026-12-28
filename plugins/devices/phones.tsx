@@ -25,7 +25,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
-import { QrCode } from "lucide-react";
+import { QrCode } from "@inf.codes/ui/components/icons";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { phoneDisplay } from "./display";
 import { EditDevice } from "./edit-device";
@@ -333,7 +334,7 @@ export function Phones({
                       <span>{connectedAt === null ? `${id} ·` : id}</span>
                     )}
                     {connectedAt !== null && (
-                      <span className="size-1.5 shrink-0 rounded-full bg-[var(--online)]" />
+                      <StatusDot active className="text-[var(--online)]" />
                     )}
                     {connectedAt === null
                       ? t("offline")

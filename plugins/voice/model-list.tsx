@@ -12,8 +12,14 @@ import {
   AlertDialogTrigger,
 } from "@inf.codes/ui/components/alert-dialog";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  Check,
+  Download,
+  RotateCw,
+  Trash2,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { Check, Download, RotateCw, Trash2, X } from "lucide-react";
 import { useContext, useEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { NavigationContext } from "../workbench/context";

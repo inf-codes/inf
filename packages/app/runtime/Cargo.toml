@@ -8,6 +8,8 @@ publish = false
 anyhow.workspace = true
 base64.workspace = true
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+chrono-tz = "0.10.4"
 dunce = "1.0.5"
 futures-util.workspace = true
 getrandom = "0.4.4"

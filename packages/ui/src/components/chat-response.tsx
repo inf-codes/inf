@@ -3,6 +3,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { codeLanguage } from "../beui/components/agents/agent-code";
 import { CodeBlock } from "../beui/components/agents/code-block";
+import { FileDiff } from "../beui/components/agents/file-diff";
 import {
   Fence,
   Paragraph,
@@ -76,14 +77,23 @@ const components: Components = {
     const language = codeLanguage(hint ?? "") ?? "text";
     return (
       <Fence node={node} body={raw}>
-        <CodeBlock
-          code={raw}
-          language={language}
-          filename={language === "text" ? hint?.slice(0, 40) : undefined}
-          status={streaming ? "streaming" : "complete"}
-          className="my-3 min-w-0 max-w-full"
-          maxHeight={440}
-        />
+        {language === "diff" || hint === "patch" ? (
+          <FileDiff
+            patch={raw}
+            status={streaming ? "streaming" : "complete"}
+            className="my-3 min-w-0 max-w-full"
+            maxHeight={440}
+          />
+        ) : (
+          <CodeBlock
+            code={raw}
+            language={language}
+            filename={language === "text" ? hint?.slice(0, 40) : undefined}
+            status={streaming ? "streaming" : "complete"}
+            className="my-3 min-w-0 max-w-full"
+            maxHeight={440}
+          />
+        )}
       </Fence>
     );
   },

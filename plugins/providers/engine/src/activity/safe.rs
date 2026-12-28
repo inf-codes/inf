@@ -68,6 +68,11 @@ pub(crate) fn redact(input: &str, limit: usize) -> String {
                 .chars()
                 .filter(|c| !c.is_control() || matches!(c, '\n' | '\t')),
         );
+        // A partial UTF-8 character can leave a few bytes unused. Do not
+        // splice the next line's diff marker onto the truncated line.
+        if safe.len() > remaining {
+            break;
+        }
     }
     result
 }

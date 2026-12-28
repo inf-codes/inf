@@ -11,6 +11,61 @@ const raw = {
   events: [{ type: "steer", text: "follow up" }],
 };
 
+test("the selected child receives only bounded source excerpts from matching journal steps", async () => {
+  const agent = { id: "agent-1", kind: "subagent", status: "running" };
+  const other = { ...agent, id: "agent-2" };
+  const start = { id: 1, kind: "edit", status: "running" };
+  const step = { ...start, status: "completed" };
+  const diff = {
+    kind: "diff",
+    text: "--- /dev/null\n+++ b/maze.ts\n+const n = 1;",
+  };
+  const code = { kind: "code", language: "python", text: "print(42)" } as const;
+  const dispatch = async (): Promise<Json> => ({
+    ...raw,
+    subagents: [agent, other],
+    activities: [
+      { ...agent, step: start, at: 1 },
+      { ...other, step, blocks: [{ ...diff, text: "other child" }] },
+      {
+        ...agent,
+        step,
+        at: 2,
+        blocks: [
+          { ...diff, output: "private", path: "../private", language: "../ts" },
+          { kind: "output", text: "private" },
+          code,
+          { kind: "diff", text: "🦀".repeat(2048) },
+        ],
+      },
+      {
+        ...agent,
+        step: { ...step, id: 2, kind: "tool" },
+        blocks: [code, diff],
+      },
+      {
+        ...agent,
+        step: { ...step, id: 3, kind: "command" },
+        blocks: [code, diff],
+      },
+      { kind: "diff", text: "parent" },
+    ],
+  });
+  const log = await fetchSubagentLog(
+    dispatch,
+    "mac",
+    "chat",
+    "t",
+    agent.id,
+    false,
+  );
+  expect(log?.entries).toHaveLength(3);
+  expect(log?.entries[0]).toMatchObject({ at: 1, step, blocks: [diff] });
+  expect(log?.entries[1].blocks).toEqual([code]);
+  expect(log?.entries[2].blocks).toBeUndefined();
+  expect(JSON.stringify(log)).not.toMatch(/private|parent|other child|🦀/u);
+});
+
 test("the child journal keeps invocation order, scopes updates and only caches settled turns", async () => {
   const first = {
     id: 1,
@@ -83,6 +138,48 @@ test("the child journal keeps invocation order, scopes updates and only caches s
   expect(
     await fetchSubagentLog(dispatch, "mac", "chat", "t", "missing", false),
   ).toBeUndefined();
+});
+
+test("reused child and turn ids cannot share source blocks across chats, nodes or steps", async () => {
+  const child = { kind: "subagent", id: "agent-1", status: "running" };
+  const step = { id: 1, kind: "edit", status: "completed" };
+  const dispatch = async (node: string, action: Action): Promise<Json> => {
+    if (!isObject(action.payload)) return null;
+    const text = `+${node}/${action.payload.id}`;
+    return {
+      ...raw,
+      subagents: [child],
+      activities: [
+        { ...child, step, blocks: Array(17).fill({ kind: "diff", text }) },
+        {
+          ...child,
+          step: { ...step, kind: "tool" },
+          blocks: [{ kind: "code", text: "private" }],
+        },
+        { ...child, step: { ...step, id: 2, label: "old.ts" } },
+      ],
+    };
+  };
+  for (const [node, chat] of [
+    ["a", "one"],
+    ["a", "two"],
+    ["b", "one"],
+    ["a", "one"],
+  ]) {
+    const log = await fetchSubagentLog(
+      dispatch,
+      node,
+      chat,
+      "t",
+      child.id,
+      false,
+    );
+    expect(log?.entries[0].blocks).toEqual(
+      Array(16).fill({ kind: "diff", text: `+${node}/${chat}` }),
+    );
+    expect(log?.entries[1].step?.label).toBe("old.ts");
+    expect(log?.entries[1].blocks).toBeUndefined();
+  }
 });
 
 test("only a matching settled turn is cached, never a live request", async () => {

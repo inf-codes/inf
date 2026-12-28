@@ -11,8 +11,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
+import { ChevronDown, Plug, X } from "@inf.codes/ui/components/icons";
 import { Selection } from "@inf.codes/ui/components/selection";
-import { ChevronDown, Plug, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { metadata } from "./catalog";
 import { PluginIcon } from "./row";

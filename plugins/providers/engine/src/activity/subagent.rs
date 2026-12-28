@@ -174,6 +174,10 @@ impl Subagents {
         let key = &delta["key"];
         let call = text(key, "providerItemId");
         let close = match text(delta, "kind")? {
+            "turn.diff" => {
+                let index = *self.calls.get(text(key, "parentRef")?)?;
+                return Some(self.agents[index].turn_diff(delta));
+            }
             "item.open" | "item.progress" => false,
             "item.close" => true,
             "item.outputDelta" | "command.outputSnapshot"

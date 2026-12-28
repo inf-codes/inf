@@ -9,11 +9,12 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowRight,
+  Expand,
   Globe,
-  Maximize2,
-  Minimize2,
   PanelRightClose,
-} from "lucide-react";
+  Shrink,
+} from "@inf.codes/ui/components/icons";
+import { NativeSelect } from "@inf.codes/ui/components/native-select";
 import { useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
@@ -127,11 +128,11 @@ function Panel({ state, dispatch }: PluginContext) {
             {computer(state.local).label}
           </span>
         ) : (
-          <select
+          <NativeSelect
             aria-label={t("machine")}
             value={node ?? ""}
             onChange={(e) => choose(e.target.value)}
-            className="ml-auto h-9 min-w-0 max-w-[55%] truncate rounded-lg bg-transparent px-1 text-muted-foreground md:h-7"
+            className="ml-auto min-w-0 max-w-[55%] text-muted-foreground [&_select]:h-9 [&_select]:truncate [&_select]:border-0 [&_select]:bg-transparent [&_select]:pr-6 [&_select]:pl-1 md:[&_select]:h-7 [&_svg]:right-1"
           >
             {node && !current && (
               <option value={node}>{computer(node).label}</option>
@@ -142,12 +143,12 @@ function Panel({ state, dispatch }: PluginContext) {
                 {s.online ? "" : ` · ${t("offline")}`}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         )}
         <div className="hidden md:block">
           <ActivityButton
             compact
-            icon={expanded ? Minimize2 : Maximize2}
+            icon={expanded ? Shrink : Expand}
             label={t(expanded ? "restore" : "expand")}
             onClick={() => expand(!expanded)}
           />
@@ -219,7 +220,7 @@ function Phone({
 
   return (
     <div className="m-auto flex w-full max-w-sm flex-col items-center gap-3 px-6 py-4 text-center">
-      <Globe className="size-8 text-muted-foreground" strokeWidth={1.4} />
+      <Globe className="size-8 text-muted-foreground" />
       {grant ? (
         <>
           <p className="max-w-full select-text break-all font-medium">

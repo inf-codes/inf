@@ -60,6 +60,7 @@ pub(crate) enum Author<'a> {
     User(&'a [String]),
     Prompt {
         turn: &'a str,
+        automation: Option<&'a crate::automations::Ticket>,
         attachments: &'a [String],
         retry_of: Option<&'a str>,
         from_question: bool,
@@ -288,6 +289,10 @@ pub(crate) fn append(
             ..
         }
     );
+    let automation = match &author {
+        Author::Prompt { automation, .. } => *automation,
+        _ => None,
+    };
     let (role, turn_id, ids, retry_of) = match author {
         Author::User(ids) => ("user", None, ids, None),
         Author::Prompt {
@@ -308,7 +313,31 @@ pub(crate) fn append(
     }
     let mut files = Vec::new();
     let receipt = store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+        if let Some(ticket) = automation
+            && let Some(name) = &ticket.create
+        {
+            if chats.iter().any(|chat| chat.id == id) {
+                return Err(ActionError::Busy);
+            }
+            chats.push(Chat {
+                id: id.into(),
+                title: title(name)?,
+                updated_at: timestamp()?,
+                message_count: 0,
+                archived: false,
+                project_id: ticket.project.clone(),
+            });
+        }
         let chat = touch(chats, id)?;
+        if let Some(previous) = automation.and_then(|ticket| ticket.previous.as_ref()) {
+            let matches: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM chat_messages WHERE chat_id=?1 AND id=?2 AND turn_id=?3)",
+                params![id, chat.message_count, previous], |r| r.get(0),
+            ).map_err(|_| ActionError::Failed)?;
+            if !matches {
+                return Err(ActionError::Busy);
+            }
+        }
         if chat.archived {
             return Err(ActionError::Forbidden);
         }
