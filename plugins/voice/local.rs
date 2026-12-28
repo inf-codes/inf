@@ -1,4 +1,4 @@
-use super::{audio, catalog, download};
+use super::{audio, catalog, download, tinyasr};
 use std::{path::Path, sync::Once, time::SystemTime};
 use transcribe_cpp::{
     Backend, CancelToken, Model, ModelOptions, RunOptions, SessionOptions, TimestampKind,
@@ -30,12 +30,22 @@ pub fn transcribe(
     static QUIET: Once = Once::new();
     QUIET.call_once(transcribe_cpp::disable_logging);
     let meta = path.symlink_metadata().map_err(|_| "model_missing")?;
-    if !meta.is_file() || meta.len() != model.bytes {
+    if meta.is_symlink() {
         return Err("model_invalid");
     }
     let pcm = audio::decode(bytes).map_err(|_| "invalid_audio")?;
     if pcm.len() < audio::RATE / 5 || !audible(&pcm) {
         return Err("invalid_audio");
+    }
+    if let Some(files) = model.files() {
+        *cache = None;
+        return tinyasr::transcribe(path, files, &pcm, language, cancel);
+    }
+    let catalog::Weights::Gguf(file) = model.weights else {
+        return Err("model_invalid");
+    };
+    if !meta.is_file() || meta.len() != file.bytes {
+        return Err("model_invalid");
     }
     let modified = meta.modified().map_err(|_| "model_invalid")?;
     if cache
@@ -43,7 +53,7 @@ pub fn transcribe(
         .is_none_or(|entry| !entry.matches(model.id) || entry.modified != modified)
     {
         *cache = None;
-        download::verify(path, model).map_err(|_| "model_invalid")?;
+        download::verify(path, file.bytes, file.digest).map_err(|_| "model_invalid")?;
         if cancel.is_cancelled() {
             return Err("timeout");
         }

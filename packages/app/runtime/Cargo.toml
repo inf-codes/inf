@@ -11,6 +11,7 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 chrono = { version = "0.4.46", default-features = false, features = ["std"] }
 chrono-tz = "0.10.4"
 dunce = "1.0.5"
+flate2 = "1.1.11"
 futures-util.workspace = true
 getrandom = "0.4.4"
 hex.workspace = true
@@ -31,7 +32,7 @@ sha2 = "0.11.3"
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mkv", "ogg"] }
 symphonia-adapter-libopus = "0.3.0"
 tempfile = "3.27.0"
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
 tokio-tungstenite.workspace = true
 transcribe-cpp = "0.6.0"
 url.workspace = true
