@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import { CodeBlock } from "@inf.codes/ui/agents/code-block";
 import { useReplyBlock } from "../chat-renderer/response";
 import { FileBlock } from "./file-block";
 import { parseDirective } from "./preview";
@@ -26,7 +27,12 @@ function InlineVis({ dispatch }: PluginContext) {
       </p>
     );
   if (block.status !== "closed" || !block.body.trim()) return block.fallback;
-  return <HtmlPreview html={block.body} source={block.fallback} />;
+  return (
+    <HtmlPreview
+      html={block.body}
+      source={<CodeBlock code={block.body} language="html" maxHeight={440} />}
+    />
+  );
 }
 
 export default {

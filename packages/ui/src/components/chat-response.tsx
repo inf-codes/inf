@@ -1,7 +1,7 @@
 import { memo, type ReactNode, useContext } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentCodeLanguage } from "../beui/components/agents/agent-code";
+import { codeLanguage } from "../beui/components/agents/agent-code";
 import { CodeBlock } from "../beui/components/agents/code-block";
 import {
   Fence,
@@ -9,28 +9,6 @@ import {
   ResponseContext,
   type ResponseProps,
 } from "./chat-blocks";
-
-const aliases = new Map<string, AgentCodeLanguage>([
-  ["ts", "typescript"],
-  ["typescript", "typescript"],
-  ["tsx", "tsx"],
-  ["js", "javascript"],
-  ["javascript", "javascript"],
-  ["jsx", "tsx"],
-  ["rs", "rust"],
-  ["rust", "rust"],
-  ["py", "python"],
-  ["python", "python"],
-  ["css", "css"],
-  ["html", "html"],
-  ["sql", "sql"],
-  ["sh", "bash"],
-  ["shell", "bash"],
-  ["zsh", "bash"],
-  ["bash", "bash"],
-  ["json", "json"],
-  ["diff", "diff"],
-]);
 
 // Markdown is provided by an agent. Never fetch embeds, open app routes or
 // turn CLI output into a command. HTML stays escaped by react-markdown.
@@ -95,7 +73,7 @@ const components: Components = {
     const hint = /language-([\w.+#-]+)/i
       .exec(String(code.properties.className))?.[1]
       ?.toLowerCase();
-    const language = aliases.get(hint ?? "") ?? "text";
+    const language = codeLanguage(hint ?? "") ?? "text";
     return (
       <Fence node={node} body={raw}>
         <CodeBlock

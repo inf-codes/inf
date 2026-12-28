@@ -3,7 +3,9 @@
   "general": "General",
   "close": "Close",
   "failed": "This plugin page could not be opened.",
-  "hint": "Your theme selection and language are saved on this device.",
+  "hint": "Your theme, code colors and language are saved on this device.",
+  "codeScheme": "Syntax highlighting",
+  "codeAuto": "Match app theme",
   "language": "Interface language",
   "updates": {
     "title": "App updates",

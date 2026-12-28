@@ -2,7 +2,11 @@ import "@inf.codes/ui/globals.css";
 import "@inf.codes/plugins/style.css";
 import type { ResourceLanguage } from "@inf.codes/i18n";
 import type { Plugin } from "@inf.codes/plugin-sdk";
-import { official, registerBuiltins } from "@inf.codes/plugins";
+import {
+  CodeSchemeProvider,
+  official,
+  registerBuiltins,
+} from "@inf.codes/plugins";
 import { syncThemes } from "@inf.codes/plugins/theme";
 import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
@@ -38,13 +42,15 @@ void connect((view) => {
   syncThemes(view);
   app.render(
     <StrictMode>
-      <App
-        plugins={plugins}
-        official={official}
-        view={view}
-        dispatch={dispatch}
-        extension={Extension}
-      />
+      <CodeSchemeProvider>
+        <App
+          plugins={plugins}
+          official={official}
+          view={view}
+          dispatch={dispatch}
+          extension={Extension}
+        />
+      </CodeSchemeProvider>
     </StrictMode>,
   );
 }).catch((error) =>
