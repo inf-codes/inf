@@ -6,8 +6,7 @@ import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { RotateCw } from "lucide-react";
 import { useContext, useState } from "react";
 import { useVisibleDownload } from "../chat-renderer/attachments";
-import { ChatView } from "../chat-renderer/disclosure";
-import { ReplyIdentity } from "../chat-renderer/response";
+import { ChatView, ReplyIdentity } from "../chat-renderer/disclosure";
 import { encodeChunk } from "../chats/attachments";
 import { useChatComposer } from "../chats/model";
 import { embedAssets, mediaType, relativePath } from "./assets";
@@ -127,7 +126,7 @@ function FileContent({
   const { t } = useTranslation("inline-vis");
   const { dispatch, nodeId, id, target, online } = location;
   const { file, height } = target;
-  const { open = false, onOpenChange } = usePreviewDisclosure("markdown");
+  const { open, onOpenChange } = usePreviewDisclosure("markdown");
   const [cached] = useState(() => recent.get(dispatch)?.get(identity));
   const { ref, content, failed, retry } = useVisibleDownload<
     HTMLDivElement,

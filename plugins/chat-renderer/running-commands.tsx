@@ -27,7 +27,7 @@ export function RunningCommands({
   view?: ChatView;
 }) {
   const { t } = useTranslation("chat-renderer");
-  const { open, summary } = useDetails("running", { view, turnId }, false);
+  const { open, summary } = useDetails("running", { view, turnId });
   const [now, setNow] = useState(Date.now);
   // Only this widget ticks. A silent command needs no polling, and changing
   // chats or receiving another output delta never resets its start time.

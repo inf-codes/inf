@@ -5,6 +5,9 @@ import {
   useContext,
 } from "react";
 import type { ExtraProps } from "react-markdown";
+import type { FileDiffProps } from "../beui/components/agents/file-diff";
+
+export type ChatPatch = FileDiffProps & { offset?: number };
 
 export type ChatBlock = {
   name: string;
@@ -23,6 +26,8 @@ export interface ResponseProps {
   textStart?: number;
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
+  /** Optional patch renderer with the opening fence's absolute position. */
+  Patch?: ComponentType<ChatPatch>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
   renderFileLink?: (path: string, label: ReactNode) => ReactNode;
   /** Resolve local links within a document preview, without direct navigation. */

@@ -125,8 +125,7 @@ export function HtmlPreview({
   refresh?: () => void;
 }) {
   const { t } = useTranslation("inline-vis");
-  const { open: shown = false, onOpenChange: show } =
-    usePreviewDisclosure("html");
+  const { open: shown, onOpenChange: show } = usePreviewDisclosure("html");
   const label = t(shown ? "hideSource" : "showSource");
   const name = title ?? t("preview");
   return (

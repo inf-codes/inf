@@ -73,7 +73,7 @@ export function AgentPanel({
   const { t } = useTranslation("chat-renderer");
   const open = useOpenAgent(turnId);
   const labels = useAgentLabels();
-  const { open: expanded = false, onOpenChange: setExpanded } = useDisclosure(
+  const { open: expanded, onOpenChange: setExpanded } = useDisclosure(
     "agents",
     { view, turnId },
   );

@@ -442,9 +442,16 @@ export function unmatchedTools(
   activities: Json[] | undefined,
 ) {
   if (!tools.length) return tools;
-  const detailed = new Set<string>();
+  // Repeated lifecycle events replace the status at the original position.
+  const remaining = new Map(tools.map((tool) => [tool.id, tool]));
   for (const row of activities ?? []) {
-    if (!isObject(row) || typeof row.id !== "string" || !row.id) continue;
+    if (
+      !isObject(row) ||
+      typeof row.id !== "string" ||
+      !row.id ||
+      !remaining.has(row.id)
+    )
+      continue;
     if (
       (row.kind === "command" ||
         row.kind === "output" ||
@@ -453,11 +460,13 @@ export function unmatchedTools(
         row.kind === "diff") &&
       text(row.text)
     )
-      detailed.add(row.id);
-    if (row.kind === "image" && inlineRaster(row.image)) detailed.add(row.id);
-    if (row.kind === "imageGeneration" && generation(row)) detailed.add(row.id);
+      remaining.delete(row.id);
+    if (row.kind === "image" && inlineRaster(row.image))
+      remaining.delete(row.id);
+    if (row.kind === "imageGeneration" && generation(row))
+      remaining.delete(row.id);
   }
-  return tools.filter((tool) => !detailed.has(tool.id));
+  return [...remaining.values()];
 }
 
 interface CommandRun {
@@ -493,7 +502,7 @@ export function groupCommands(blocks: (Entry | ReplyText)[]) {
 
 function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
   const { t } = useTranslation(namespace);
-  const { open: expanded = false, onOpenChange: setExpanded } = useDisclosure(
+  const { open: expanded, onOpenChange: setExpanded } = useDisclosure(
     commands.map((command) => command.key),
   );
   const id = useId();
@@ -567,10 +576,9 @@ const ActivityBlock = memo(function ActivityBlock({
         title={block.command ? t("command") : block.title || t("output")}
         tool={block.command?.split("\n", 1)[0] ?? null}
         status={status}
-        open={disclosure.open ?? false}
+        {...disclosure}
         defaultOpen={false}
         collapseOnComplete={false}
-        onOpenChange={disclosure.onOpenChange}
         labels={reported ? undefined : { success: t("recorded") }}
         copyText={block.output || block.command}
         className={
@@ -615,14 +623,10 @@ const ActivityBlock = memo(function ActivityBlock({
 });
 
 function ActivityPlan(props: ComponentProps<typeof TodoList>) {
-  const { open, onOpenChange } = useDisclosure("plan");
-  return (
-    <TodoList
-      {...props}
-      open={open ?? props.items.some((step) => step.status !== "completed")}
-      onOpenChange={onOpenChange}
-    />
-  );
+  const disclosure = useDisclosure("plan", {
+    defaultOpen: props.items.some((step) => step.status !== "completed"),
+  });
+  return <TodoList {...props} {...disclosure} />;
 }
 
 function ActivitySources(props: ComponentProps<typeof Citations>) {

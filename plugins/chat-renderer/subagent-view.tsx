@@ -14,7 +14,7 @@ import type { ChatRow } from "../chats/model";
 import { type Selection, useWorkbench } from "../workbench/context";
 import { TurnActivity } from "./activity";
 import { AgentMark, useAgentLabels } from "./agent-status";
-import { useDetails } from "./disclosure";
+import { ReplyIdentity, useDetails } from "./disclosure";
 
 type Props = PluginContext & {
   chat: ChatRow;
@@ -175,11 +175,10 @@ function ActivityLog({
   loaded: boolean;
 }) {
   const { t, i18n } = useTranslation("chat-renderer");
-  const { open, summary } = useDetails(
-    `agent-log:${agent.id}`,
-    { turnId },
-    true,
-  );
+  const { open, summary } = useDetails(`agent-log:${agent.id}`, {
+    turnId,
+    defaultOpen: true,
+  });
   const labels = useAgentLabels();
   const time = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { timeStyle: "medium" }),
@@ -256,10 +255,12 @@ function ActivityLog({
                 )}
               </div>
               {blocks?.length ? (
-                <TurnActivity
-                  activities={blocks.map((block) => ({ ...block, status }))}
-                  busy={pending && running}
-                />
+                <ReplyIdentity value={step && [turnId, agent.id, step.id]}>
+                  <TurnActivity
+                    activities={blocks.map((block) => ({ ...block, status }))}
+                    busy={pending && running}
+                  />
+                </ReplyIdentity>
               ) : null}
             </li>
           );

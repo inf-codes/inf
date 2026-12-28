@@ -174,6 +174,9 @@ test("one row per invocation, preserving repeated commands and separating runs a
   const extra = { id: "five", name: "pwd", status: "completed" };
   expect(unmatchedTools([...tools, extra], commands)).toEqual([extra]);
   expect(
+    unmatchedTools([{ ...extra, status: "running" }, ...tools, extra], []),
+  ).toEqual([extra, ...tools]);
+  expect(
     unmatchedTools([extra], [{ kind: "status", id: "five", text: "working" }]),
   ).toEqual([extra]);
   expect(groupCommands(projectActivities(commands).blocks)).toHaveLength(1);

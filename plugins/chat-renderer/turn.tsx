@@ -34,10 +34,9 @@ import {
 } from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
-import { useDisclosure } from "./disclosure";
+import { ReplyIdentity, useDisclosure } from "./disclosure";
 import { generation } from "./images";
 import { Permissions } from "./interactions";
-import { ReplyIdentity } from "./response";
 import { AgentPanel } from "./subagents";
 
 function ReplyContent({
@@ -59,7 +58,7 @@ function ReplyResponse(props: ComponentProps<typeof StreamingResponse>) {
   return (
     <StreamingResponse
       {...props}
-      sourcesOpen={sources.open ?? false}
+      sourcesOpen={sources.open}
       onSourcesOpenChange={sources.onOpenChange}
     />
   );
@@ -79,6 +78,7 @@ function Reasoning({
     thinking || !tools.length
       ? "reasoning"
       : tools.map((tool) => toolKey(tool.id)),
+    { defaultOpen: working },
   );
   const items = useMemo<AgentActivityItem[]>(
     () => [
@@ -124,8 +124,7 @@ function Reasoning({
   return (
     <AgentActivity
       items={items}
-      open={disclosure.open ?? working}
-      onOpenChange={disclosure.onOpenChange}
+      {...disclosure}
       status={working ? "working" : "complete"}
       summary={summary}
       maxHeight={220}

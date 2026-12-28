@@ -15,9 +15,11 @@ the window or evicting an entry restores the component default on remount.
 
 Use the invocation ID for both a live call and its detailed result. Pass an
 array of invocation keys for a run so older or newer members can join it.
-Repeated files use the journal position and a local occurrence number.
-Identical legacy rows with no unique identity are distinguishable only by
-their order. Markdown previews use absolute UTF-16 offsets within the reply.
+Repeated files use the journal position, file name and a local occurrence
+number. Child patches also include the subagent and step IDs. Identical
+legacy rows with no unique identity are distinguishable only by their order.
+Markdown previews and fenced patches use absolute UTF-16 offsets within the
+reply.
 
 Question widgets separately keep up to 32 unsent answers each while mounted.
 Resolving the question, changing turns or disabling the widget clears its
@@ -29,7 +31,9 @@ They use synthetic messages, keyboard and touch input and a mock bridge.
 
 ```sh
 bun test ./plugins/chat-renderer ./plugins/inline-vis ./plugins/ask-user-question
+bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/code-scheme.browser.ts
 bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/tests/inline-vis.browser.ts ./apps/app-frontend/tests/ask-user-question.browser.ts
 ```
 
