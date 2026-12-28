@@ -266,6 +266,8 @@ export function palette(colors: Colors) {
     "--sidebar-border": border,
     "--input": control,
     "--separator": separator,
+    // Keep the thumb visible even when the fields blend into their surface.
+    "--scrollbar-thumb": readable(border, 3),
   };
   return {
     mode: dark ? ("dark" as const) : ("light" as const),

@@ -262,6 +262,9 @@ test("extreme and mixed palettes keep text, focus, selection and button states l
       ])
         expect(contrast(surface, label)).toBeGreaterThanOrEqual(4.5);
       expect(contrast(surface, v["--ring"])).toBeGreaterThanOrEqual(3);
+      expect(contrast(surface, v["--scrollbar-thumb"])).toBeGreaterThanOrEqual(
+        3,
+      );
     }
     for (const fill of [v["--primary"], v["--primary-hover"]])
       expect(contrast(fill, v["--primary-foreground"])).toBeGreaterThanOrEqual(
