@@ -19,6 +19,7 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
   const { nodeId } = useChatComposer();
   const { chat, selected, delivery } = useChatSurface();
   const service = useChatService();
+  const control = state.catalog.get("inf-control");
   const view = useChatView(
     { state, dispatch },
     chat?.nodeId ?? nodeId,
@@ -47,6 +48,11 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
             <History
               key={chat.key}
               chat={chat}
+              deliveryScope={JSON.stringify([
+                view?.journalScope,
+                control?.revision,
+                control?.writer,
+              ])}
               currentTurnId={
                 service?.turn(state, chat.nodeId, chat.item.id)?.id
               }

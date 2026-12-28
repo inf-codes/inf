@@ -201,7 +201,11 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   navigation?: "rail";
   /** Use logical rows instead of walking the DOM of a windowed transcript. */
   history?: {
-    items: readonly { id: string; from: "user" | "assistant"; text?: string }[];
+    items: readonly {
+      id: string;
+      from: "user" | "assistant" | "incoming";
+      text?: string;
+    }[];
     active: number;
     following: boolean;
     overflow: boolean;

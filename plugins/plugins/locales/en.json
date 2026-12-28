@@ -126,7 +126,7 @@
       "overview": "Manage chats in your own words. One agent can assign tasks to other chats on the same computer and receive their reports in your original chat.",
       "features": [
         "Find, create, rename, pin and archive chats. Open a chat from the reply on this device only.",
-        "Each message between agents runs a model and may cost money. All tasks from one request share a limit for one hour.",
+        "Each delivered message runs a model and may cost money. By default, agents can exchange unlimited messages for one hour per request.",
         "Select or create a Git worktree to work on a separate branch. Inf shows the folder, branch and base commit first."
       ],
       "steps": [

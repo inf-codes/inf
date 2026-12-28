@@ -23,6 +23,7 @@ const target: Owner = {
   revision: 1,
   online: true,
   limit: 8,
+  supportsUnlimited: true,
 };
 const chain = {
   taskId: "a".repeat(32),

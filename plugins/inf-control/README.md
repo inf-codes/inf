@@ -43,8 +43,21 @@ by the user's sending policy.
   receiving provider keeps its own session and ordinary safety controls.
 - The owner persists each delivery before admission, waits for a busy chat,
   and checks its project, agent, checkout and conversation position again.
-  Delivery is bounded across the entire chain. Startup marks unfinished
-  entries interrupted. There is no replay of an uncertain provider call.
+  Startup marks unfinished entries interrupted. There is no replay of an
+  uncertain provider call.
+- Only a worker replying to its assigned task can set `final: true`. The
+  host binds that report to its sending turn. A follow-up supersedes it.
+  If the coordinator requests more work but the request is rejected, the
+  worker stays open for manual review.
+  Delivery status alone cannot close a task. When auto-archive is enabled,
+  `start` enrolls the new chat in a connection-local table. After the queue
+  drains, the owner checks both turns and the latest delivery in the normal
+  archive transaction. Manual changes, restoring a chat, disabling the
+  preference or restarting the owner revoke eligibility.
+- `configure` accepts either `limit` or `autoArchive` with the existing
+  node, scope, epoch and revision. Only a limit change increments the grant
+  epoch. `archiveRevision` records the last preference change so unrelated
+  delivery updates cannot invalidate either choice.
 - Worktrees can start an empty chat independently. An agent selecting or
   creating a checkout must first obtain a user decision in Inf. Only the
   owner can resolve the selected repository, create a sibling checkout and
@@ -54,6 +67,30 @@ by the user's sending policy.
 - The built-in UI reads authenticated proposals and stop previews.
   These methods are unavailable to third-party plugins and the agent RPC
   interface. Disabling a plugin invalidates its outstanding decisions.
+
+## Message limits
+
+The owner advertises `supportsUnlimited: true` and accepts `limit` values
+`0` (off), `4`, `8`, `16` and `"unlimited"` (default). The last option removes
+the count check. All tasks, questions and replies from a request share its
+one-hour deadline. Each delivery runs a model and may cost money. The
+64 active deliveries per owner, provider concurrency and per-chat queue
+still apply. A reply never starts a new chain.
+
+Only a change of limit advances `epoch` and invalidates earlier grants.
+Delivery updates advance `revision` without invalidating a pending limit
+choice. On upgrade, the old default is identifiable by `epoch: 0` and
+`limit: 8`, even after deliveries or archive preference changes. A switch
+back to 8 has a positive epoch. Migration leaves existing tickets and
+grants untouched.
+
+New clients offer only numeric choices on old owners. An older client
+cannot display a node's Unlimited policy or stop its unlimited chains.
+After a switch to a numeric policy, legacy inbox requests receive only
+numeric history. New clients send `includeUnlimited: true` to a supporting
+owner to read both kinds. The `tasks` tool and inbox return up to 12 items
+per page, with `used`, the original `limit`, and `expiresAt` in Unix milliseconds.
+Use `nextOffset` to fetch older messages.
 
 ## Agent Graph
 
@@ -100,5 +137,6 @@ existing directory outside the checkout to save the Russian screenshots.
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
 bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
+bun test ./apps/app-frontend/tests/task-auto-archive.browser.ts
 bun test ./apps/app-frontend/tests/agent-graph.browser.ts
 ```

@@ -26,13 +26,11 @@ async fn compiled_inf_control_adapters() {
                 args: vec![adapter.into(), id.into(), home.to_str().unwrap().into()],
                 ..Default::default()
             }],
-            ..Default::default()
         })
         .unwrap();
         let owner = Owner(Server::in_memory_with_providers(Config::local(), engine).unwrap());
-        let chat = owner.chat("Original", None);
-        for title in ["Renamed", "Resumed"] {
-            let response = owner
+        let send = |chat: &str, title: &str| {
+            owner
                 .call(
                     "providers",
                     "send",
@@ -41,8 +39,14 @@ async fn compiled_inf_control_adapters() {
                         "text":title,
                     }),
                 )
-                .unwrap();
-            let turn = response["turnId"].as_str().unwrap();
+                .unwrap()["turnId"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let chat = owner.chat("Original", None);
+        for title in ["Renamed", "Resumed"] {
+            let turn = send(&chat, title);
             let mut updates = owner.0.host.subscribe();
             let completed = tokio::time::timeout(
                 Duration::from_secs(14),
@@ -73,28 +77,66 @@ async fn compiled_inf_control_adapters() {
                 break;
             }
         }
-        if id == "codex" && !failures.contains(&id) {
-            let chat = owner.chat("Existing", None);
+        if failures.contains(&id) {
+            continue;
+        }
+        let chat = if id == "codex" {
+            let existing = owner.chat("Existing", None);
             owner.call("plugins", "disable", json!({"id":ID})).unwrap();
-            let first = owner.send(&chat, id, "Before update");
+            let first = owner.send(&existing, id, "Before update");
             owner
-                .wait(&chat, |t| t["id"] == first && t["status"] == "completed")
+                .wait(&existing, |t| {
+                    t["id"] == first && t["status"] == "completed"
+                })
                 .await;
             owner.call("plugins", "enable", json!({"id":ID})).unwrap();
-            let resumed = owner.send(&chat, id, "Old catalog");
-            owner
-                .wait(&chat, |t| t["id"] == resumed && t["status"] == "completed")
-                .await;
-            let card = owner.review(&chat, &resumed);
-            let proposal = &card["proposals"][0];
-            assert_eq!(proposal["title"], "Existing");
-            assert_eq!(proposal["newTitle"], "Old catalog");
-            let mut action = owner.address(&chat);
-            action["turnId"] = json!(resumed);
-            action["proof"] = proposal["proof"].clone();
-            let receipt = owner.call(ID, "confirm", action).unwrap();
-            assert_eq!(receipt["chat"]["title"], "Old catalog");
-            eprintln!("codex resumed with an old tool catalog and a live fallback");
+            existing
+        } else {
+            chat
+        };
+        let resumed = send(&chat, "Old catalog");
+        owner
+            .wait(&chat, |t| {
+                t["id"] == resumed && matches!(t["status"].as_str(), Some("completed" | "failed"))
+            })
+            .await;
+        if owner.view("providers")["turns"][&chat]["status"] != "completed" {
+            let trace = fs::read_to_string(home.join("trace")).unwrap_or_default();
+            eprintln!("{id} fallback failed: {}", trace.trim());
+            failures.push(id);
+            continue;
+        }
+        let card = owner.review(&chat, &resumed);
+        let proposal = &card["proposals"][0];
+        assert_eq!(
+            proposal["title"],
+            if id == "codex" { "Existing" } else { "Resumed" }
+        );
+        assert_eq!(proposal["newTitle"], "Old catalog");
+        let mut action = owner.address(&chat);
+        action["turnId"] = json!(resumed);
+        action["proof"] = proposal["proof"].clone();
+        let receipt = owner.call(ID, "confirm", action).unwrap();
+        assert_eq!(receipt["chat"]["title"], "Old catalog");
+        eprintln!("{id} resumed with an old tool catalog and a live fallback");
+
+        if id == "codex" {
+            owner.set_archive(true);
+            for mode in ["tool", "fallback"] {
+                let chat = owner.chat("Coordinator", None);
+                owner.send(&chat, id, &format!("Assign {mode}"));
+                owner.archived(&format!("Worker {mode}")).await;
+                let rows = owner.settled(&chat, 2).await;
+                assert_eq!(rows[0]["final"], true);
+                assert_eq!(rows[0]["limit"], "unlimited");
+                assert_eq!(rows[0]["used"], 2);
+                assert_eq!(rows[0]["text"], format!("Result {mode}"));
+                assert_eq!(
+                    owner.messages(&chat).last().unwrap()["text"],
+                    "Report received"
+                );
+                eprintln!("codex archived the worker after a final {mode} report");
+            }
         }
     }
     assert!(failures.is_empty(), "adapter failures: {failures:?}");

@@ -124,11 +124,13 @@ function Row({
   close: () => void;
   stop: () => void;
 }) {
-  const { t } = useTranslation(plugin);
+  const { t, i18n } = useTranslation(plugin);
   const current = header(context.state, channel.address.nodeId, row.targetId);
   const Arrow = row.incoming ? ArrowDown : ArrowUp;
   const active = row.status === "pending" || row.status === "admitted";
   const status = row.stopped && active ? "stopped" : row.status;
+  const deadline =
+    row.expiresAt === undefined ? undefined : new Date(row.expiresAt);
   const stopButton = !row.stopped && (
     <Button size="sm" className="min-h-10" variant="ghost" onClick={stop}>
       <CircleStop aria-hidden="true" />
@@ -156,9 +158,24 @@ function Row({
         <summary className="cursor-pointer text-xs leading-5 text-muted-foreground">
           {t("task", { id: row.taskId.slice(0, 8) })} · {row.provider}
           {row.model ? ` · ${row.model}` : ""} ·{" "}
-          {t("count", { used: row.used, limit: row.limit })}
+          {row.limit === "unlimited"
+            ? t("countUnlimited", { used: row.used })
+            : t("count", { used: row.used, limit: row.limit })}
         </summary>
         <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs [&>dt]:text-muted-foreground">
+          {deadline && (
+            <>
+              <dt>{t("deadline")}</dt>
+              <dd>
+                <time dateTime={deadline.toISOString()}>
+                  {deadline.toLocaleString(i18n.language, {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                  })}
+                </time>
+              </dd>
+            </>
+          )}
           <dt>{t("chat")}</dt>
           <dd>
             <code>{row.targetId}</code>
@@ -275,7 +292,12 @@ function Messages({
                 <DialogTitle>{t("tasks")}</DialogTitle>
                 <DialogDescription className="pe-5 [overflow-wrap:anywhere]">
                   <bdi>{computer.fullName}</bdi> ·{" "}
-                  {t("budget", { limit: target.limit })}
+                  {target.limit === "unlimited"
+                    ? t("budgetUnlimited")
+                    : target.limit === 0
+                      ? t("off")
+                      : t("budget", { limit: target.limit })}
+                  {target.limit !== 0 && ` ${t("cost")}`}
                 </DialogDescription>
                 {offset > 0 && active > 0 && (
                   <Button

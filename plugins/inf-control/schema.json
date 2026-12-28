@@ -55,6 +55,10 @@
       "type": "string",
       "description": "Task ID for reply. Omit only on a turn delivered by that task."
     },
+    "final": {
+      "type": "boolean",
+      "description": "Only for a worker's reply to its assigned task. Set true on the final report when the work is complete. Omit for questions, blockers, progress and coordinator follow-ups."
+    },
     "worktree": {
       "type": "string",
       "description": "For create or start with a Git project. Use a returned worktree ID or new:slug for an isolated branch. Inf shows an exact review first."
@@ -71,7 +75,7 @@
     "offset": {
       "type": "integer",
       "minimum": 0,
-      "description": "Use nextOffset from the previous page."
+      "description": "Use nextOffset from the previous page. For tasks, each item includes used (messages in the chain), limit (a number or unlimited) and expiresAt (Unix milliseconds)."
     }
   }
 }

@@ -3,11 +3,18 @@
 //! not copies of assistant messages, transcript history or permission grants.
 use super::{
     ActionError, Agent, Arc, Change, Chat, Connection, EXPIRED, Grant, Host, ID, Index, LIFETIME,
-    OptionalExtension, Outcome, Plan, Request, Runtime, STALE, Settings, Source, Store, Target,
-    ToolResult, Value, contract::page, failed, json, now, params, random_id,
+    Limit, OptionalExtension, Outcome, Plan, Request, Runtime, STALE, Settings, Source, Store,
+    Target, ToolResult, Value, failed, json, now, params, random_id,
 };
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    time::Duration,
+};
+
+#[path = "archive.rs"]
+mod archive;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Endpoint {
@@ -80,7 +87,7 @@ pub(super) struct Task {
     pub id: String,
     pub root: String,
     pub began: u64,
-    grant: Grant,
+    pub(super) grant: Grant,
     pub owner: Endpoint,
     worker: Endpoint,
     // Private approval details never appear in tool results or messages.
@@ -131,22 +138,33 @@ pub(super) fn check_capacity(
     // Changing the policy or reinstalling the plugin closes the old chain.
     // A retry of its user prompt may propose a different command, but must
     // never acquire a second allowance from the new policy.
-    let (count, original): (u32, Option<String>) = db
+    let original = db
         .query_row(
-            "SELECT count(*), (SELECT json_extract(data,'$.task.grant')
-                FROM inf_control_mail WHERE root=?1 ORDER BY seq LIMIT 1)
-             FROM inf_control_mail WHERE root=?1",
+            "SELECT json_extract(data,'$.task.grant')
+             FROM inf_control_mail WHERE root=?1 ORDER BY seq LIMIT 1",
             [root],
-            |r| Ok((r.get(0)?, r.get(1)?)),
+            |r| r.get::<_, Option<String>>(0),
         )
+        .optional()
         .map_err(failed)?;
-    if count >= grant.limit
-        || (count > 0
-            && original
-                .as_deref()
-                .and_then(|row| serde_json::from_str::<Grant>(row).ok())
-                .as_ref()
-                != Some(grant))
+    if let Some(row) = original
+        && row
+            .as_deref()
+            .and_then(|row| serde_json::from_str::<Grant>(row).ok())
+            .as_ref()
+            != Some(grant)
+    {
+        return Err(ActionError::Forbidden);
+    }
+    if let Limit::Count(limit) = grant.limit
+        && db
+            .query_row(
+                "SELECT count(*) FROM inf_control_mail WHERE root=?1",
+                [root],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(failed)?
+            >= limit
     {
         return Err(ActionError::Forbidden);
     }
@@ -170,6 +188,10 @@ pub(in crate::providers) struct Ticket {
     from: String,
     to: String,
     text: String,
+    // The host binds a final report to the worker turn that sent it. A
+    // follow-up can overtake a report that is still in the owner's queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) final_for: Option<String>,
 }
 
 impl Ticket {
@@ -301,6 +323,15 @@ pub(super) struct Address {
     task_id: Option<String>,
     offset: Option<usize>,
     proof: Option<String>,
+    #[serde(default)]
+    include_unlimited: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Projection {
+    Tool,
+    Inbox,
+    LegacyInbox,
 }
 
 impl Address {
@@ -409,6 +440,14 @@ impl Runtime {
             from: sender.id.clone(),
             to: plan.chat.id.clone(),
             text: text.into(),
+            final_for: matches!(
+                plan.change,
+                Change::Send {
+                    final_report: true,
+                    ..
+                }
+            )
+            .then(|| source.turn.clone()),
         })
     }
 
@@ -484,7 +523,12 @@ impl Runtime {
                     _=tokio::time::sleep(Duration::from_millis(remaining))=>{},
                 }
             }
-            runtime.wake_control(&host);
+            runtime.archive_workers(&host, &ticket.task);
+            // finish already publishes the journal status for admitted turns.
+            // A second revision would invalidate a fresh settings snapshot.
+            if admitted.is_none() {
+                runtime.wake_control(&host);
+            }
         });
     }
 
@@ -551,27 +595,36 @@ impl Runtime {
         only: Option<&str>,
         root: Option<&str>,
         offset: Option<usize>,
-        full: bool,
+        projection: Projection,
     ) -> Outcome {
+        let full = projection != Projection::Tool;
         let offset = offset.unwrap_or_default().min(i32::MAX as usize);
         // Only the trusted inbox prioritizes live deliveries. They are bounded
-        // globally by check_capacity. Keep model pages in chronological order
-        // and never send a model the private bodies or UI counters.
-        let (rows, active_count) = self
+        // globally by check_capacity. Keep model pages newest first and
+        // never send a model the private bodies or UI-only identifiers.
+        let (rows, active_count, counts, total) = self
             .store
             .with_connection(|db| {
-                let mut statement = db.prepare(
-                    "SELECT m.data,m.status,m.turn_id,s.root IS NOT NULL,
-                        (SELECT count(*) FROM inf_control_mail other WHERE other.root=m.root)
-                     FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
-                     WHERE (m.source=?1 OR m.destination=?1) AND (?2 IS NULL OR m.task=?2)
-                       AND m.status<>'removed' AND (?3 IS NULL OR m.root=?3)
-                       AND json_extract(m.data,'$.task.grant.node')=?4
-                       AND json_extract(m.data,'$.task.grant.scope')=?5
-                       AND (?6 IS NULL OR (m.status IN ('pending','admitted'))=?6)
-                     ORDER BY m.seq DESC LIMIT ?7 OFFSET ?8",
-                )?;
-                let mut read = |active: Option<bool>, start: usize, limit: usize| {
+                let include_unlimited = projection != Projection::LegacyInbox;
+                let visible = "(?2 IS NULL OR m.task=?2)
+                    AND m.status<>'removed' AND (?3 IS NULL OR m.root=?3)
+                    AND json_extract(m.data,'$.task.grant.node')=?4
+                    AND json_extract(m.data,'$.task.grant.scope')=?5
+                    AND (?6 OR json_type(m.data,'$.task.grant.limit')='integer')";
+                // A sender cannot be its own recipient. Merge two ordered
+                // index scans, then load the private data only for this page.
+                let history = |filter: &str| format!(
+                    "SELECT m.seq FROM inf_control_mail m WHERE m.source=?1 AND {visible} {filter}
+                     UNION ALL
+                     SELECT m.seq FROM inf_control_mail m WHERE m.destination=?1 AND {visible} {filter}"
+                );
+                let read = |ids: String, start: usize, limit: usize| {
+                    let mut statement = db.prepare(&format!(
+                        "SELECT m.data,m.status,m.turn_id,s.root IS NOT NULL
+                         FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
+                         WHERE m.seq IN ({ids} ORDER BY seq DESC LIMIT ?7 OFFSET ?8)
+                         ORDER BY m.seq DESC"
+                    ))?;
                     statement
                         .query_map(
                             params![
@@ -580,9 +633,9 @@ impl Runtime {
                                 root,
                                 grant.node,
                                 grant.scope,
-                                active,
+                                include_unlimited,
                                 limit as i64,
-                                start as i64
+                                start as i64,
                             ],
                             |r| {
                                 let raw = r.get::<_, String>(0)?;
@@ -602,36 +655,68 @@ impl Runtime {
                                     r.get::<_, String>(1)?,
                                     r.get::<_, Option<String>>(2)?,
                                     stopped,
-                                    r.get::<_, u32>(4)?,
                                 ))
                             },
                         )?
                         .collect::<rusqlite::Result<Vec<_>>>()
                 };
-                if !full {
-                    return Ok((read(None, offset, 13)?, 0));
+                let (page, active_count) = if full {
+                    let active = format!(
+                        "SELECT m.seq FROM inf_control_mail m INDEXED BY inf_control_active_roots
+                         WHERE m.status IN ('pending','admitted') AND (m.source=?1 OR m.destination=?1)
+                         AND {visible}"
+                    );
+                    let pending = read(active, 0, MAX_ACTIVE)?;
+                    let active_count = pending.iter().filter(|row| !row.3).count();
+                    let start = offset.saturating_sub(pending.len());
+                    let mut page: Vec<_> = pending.into_iter().skip(offset).take(13).collect();
+                    if page.len() < 13 {
+                        let done = history("AND m.status NOT IN ('pending','admitted')");
+                        page.extend(read(done, start, 13 - page.len())?);
+                    }
+                    (page, active_count)
+                } else {
+                    (read(history(""), offset, 13)?, 0)
+                };
+                // Count once per visible chain, even for long exchanges.
+                let mut counts = BTreeMap::new();
+                for (ticket, ..) in page.iter().take(12) {
+                    if let Entry::Vacant(entry) = counts.entry(ticket.task.root.clone()) {
+                        entry.insert(db.query_row(
+                            "SELECT count(*) FROM inf_control_mail WHERE root=?1",
+                            [&ticket.task.root],
+                            |r| r.get::<_, i64>(0),
+                        )?);
+                    }
                 }
-                let pending = read(Some(true), 0, MAX_ACTIVE)?;
-                let active_count = pending.iter().filter(|row| !row.3).count();
-                let start = offset.saturating_sub(pending.len());
-                let mut page: Vec<_> = pending.into_iter().skip(offset).take(13).collect();
-                if page.len() < 13 {
-                    page.extend(read(Some(false), start, 13 - page.len())?);
-                }
-                Ok((page, active_count))
+                // A page can include multiple chains. Only count deliveries
+                // visible to this participant, independently of chain usage.
+                let total = if offset == 0 && page.len() <= 12 {
+                    page.len() as i64
+                } else {
+                    db.query_row(
+                        &format!("SELECT count(*) FROM ({})", history("")),
+                        params![chat, only, root, grant.node, grant.scope, include_unlimited],
+                        |r| r.get::<_, i64>(0),
+                    )?
+                };
+                Ok((page, active_count, counts, total))
             })
             .map_err(failed)?;
         let more = rows.len() > 12;
         let mut items = Vec::new();
-        for (ticket, status, turn, stopped, count) in rows.into_iter().take(12) {
+        for (ticket, status, turn, stopped) in rows.into_iter().take(12) {
             let task = &ticket.task;
             let other = task.other(chat)?;
             let mut row = json!({
                 "taskId":task.id, "messageId":ticket.id, "incoming":ticket.to==chat,
                 "chat":grant.reference("chat",&other.id), "title":other.title, "provider":other.agent.provider,
                 "model":other.agent.model, "status":status, "stopped":stopped,
-                "used":count,"limit":task.grant.limit,
+                "used": counts[&task.root], "limit": task.grant.limit, "expiresAt": task.began + LIFETIME,
             });
+            if ticket.final_for.is_some() {
+                row["final"] = json!(true);
+            }
             if full {
                 row["targetId"] = json!(other.id);
                 row["text"] = json!(ticket.text);
@@ -639,8 +724,10 @@ impl Runtime {
             }
             items.push(row);
         }
-        let mut result = page("tasks", items, None);
-        result["nextOffset"] = json!(more.then_some(offset + 12));
+        let mut result = json!({
+            "kind": "tasks", "items": items, "total": total,
+            "nextOffset": more.then_some(offset + 12)
+        });
         if full {
             result["nodeId"] = json!(grant.node);
             result["scope"] = json!(grant.scope);
@@ -661,7 +748,7 @@ impl Runtime {
             source.task.as_deref().filter(|_| !source.coordinator),
             source.task.as_ref().map(|_| source.root.as_str()),
             offset,
-            false,
+            Projection::Tool,
         )
         .map_err(|_| EXPIRED)
     }
@@ -677,7 +764,14 @@ impl Runtime {
             req.task_id.as_deref(),
             None,
             req.offset,
-            true,
+            // A legacy client rejects an entire page containing a string
+            // limit. Preserve access to current finite tasks and their stop
+            // controls after a switch back from unlimited.
+            if req.include_unlimited || grant.limit == Limit::Unlimited {
+                Projection::Inbox
+            } else {
+                Projection::LegacyInbox
+            },
         )?;
         if let Some(id) = req.task_id.as_deref() {
             let task = self.task(&grant, &req.chat_id, id)?;
@@ -736,17 +830,29 @@ fn stop_preview(host: &Host, db: &Connection, task: &Task) -> Outcome {
                 row.get::<_, String>(3)?,
             ))
         })
-        .map_err(failed)?
-        .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(failed)?;
-    let mut targets = std::collections::BTreeMap::new();
-    for (_, from, to, _) in &rows {
+    let mut targets = BTreeMap::new();
+    let mut history = Sha256::new();
+    for row in rows {
+        let row = row.map_err(failed)?;
+        history.update(json!(row).to_string());
+        let (_, from, to, _) = row;
         for id in [from, to] {
-            let chat = index.chat(id).map_err(|_| ActionError::Unavailable)?;
-            targets.insert(id, json!({"id":id, "title":chat.title}));
+            if let Entry::Vacant(entry) = targets.entry(id) {
+                let chat = index
+                    .chat(entry.key())
+                    .map_err(|_| ActionError::Unavailable)?;
+                entry.insert(json!({"id":chat.id, "title":chat.title}));
+            }
         }
     }
-    let proof = super::digest(json!([task.grant, task.id, host.phone_id(), rows, targets]));
+    let proof = super::digest(json!([
+        task.grant,
+        task.id,
+        host.phone_id(),
+        hex::encode(history.finalize()),
+        targets
+    ]));
     Ok(json!({"proof":proof, "targets":targets.into_values().collect::<Vec<_>>()}))
 }
 

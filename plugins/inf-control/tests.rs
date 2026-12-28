@@ -13,11 +13,17 @@ mod worktrees;
 #[path = "security_tests.rs"]
 mod security;
 
+#[path = "limit_tests.rs"]
+mod limits;
+
 #[path = "transport_tests.rs"]
 mod transport;
 
 #[path = "adapter_tests.rs"]
 mod adapters;
+
+#[path = "archive_tests.rs"]
+mod archive;
 
 const BRIDGES: &[(&str, Kind)] = &[
     ("codex", Kind::Codex),
@@ -149,8 +155,24 @@ impl Owner {
 
     async fn scenario(&self, chat: &str, provider: &str, scenario: Value) -> String {
         let turn = self.send(chat, provider, &format!("test:{scenario}"));
-        self.wait(chat, |t| t["id"] == turn && t["status"] == "completed")
-            .await;
+        // A fast worker can wake the coordinator before the subscriber sees
+        // the original completion. Verify that exact turn in the journal.
+        self.wait(chat, |t| {
+            (t["id"] == turn && t["status"] == "completed") || t["delegated"] == true
+        })
+        .await;
+        let storage = self.0.plugins.storage_lease().upgrade().unwrap();
+        let status: String = storage
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT json_extract(state,'$.status') FROM provider_turns
+                     WHERE chat_id=?1 AND turn_id=?2 AND active=0",
+                    params![chat, turn],
+                    |row| row.get(0),
+                )
+            })
+            .unwrap();
+        assert_eq!(status, "completed");
         turn
     }
 
@@ -159,9 +181,11 @@ impl Owner {
             .scenario(chat, provider, json!({"commands":commands}))
             .await;
         let messages = self.messages(chat);
-        let last = messages.last().unwrap();
-        assert_eq!(last["turnId"], turn);
-        serde_json::from_str(last["text"].as_str().unwrap()).unwrap()
+        let response = messages
+            .iter()
+            .find(|row| row["turnId"] == turn && row["role"] == "assistant")
+            .expect("assistant response to the original command");
+        serde_json::from_str(response["text"].as_str().unwrap()).unwrap()
     }
 }
 

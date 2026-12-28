@@ -279,7 +279,7 @@ test("reusing project and chat IDs in another group clears local paths, filters 
     await changeGroup();
     await dialog.waitFor({ state: "detached" });
 
-    await button("Chat filters").click();
+    await button("All projects, Chat filters").click();
     const filter = page.getByRole("combobox", { name: "Filter by project" });
     await filter.press("Enter");
     const list = page.getByRole("listbox");
@@ -293,14 +293,13 @@ test("reusing project and chat IDs in another group clears local paths, filters 
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox", { name: "Search chats" });
+    await button("Search chats").click();
     await search.fill("Private project query");
     await changeGroup();
-    await page.waitForFunction(
-      () =>
-        document.querySelector<HTMLInputElement>('input[type="search"]')
-          ?.value === "",
-    );
-    await button("Chat filters").click();
+    await search.waitFor({ state: "detached" });
+    await button("Search chats").click();
+    expect(await search.inputValue()).toBe("");
+    await button("All projects, Chat filters").click();
     expect(await filter.innerText()).toBe("All projects");
     await page.keyboard.press("Escape");
 
@@ -574,7 +573,7 @@ test("chat filters bind projects to their device and stay accessible in the arch
     const list = page.getByRole("region", { name: "Chats", exact: true });
     const header = list.locator("header");
     const search = header.getByRole("searchbox");
-    const filters = button("Chat filters");
+    const filters = header.getByRole("button", { name: /, Chat filters$/ });
     const archive = button("Archive");
     const popup = page.getByRole("dialog", { name: "Chat filters" });
     const device = popup.getByRole("combobox", { name: "Filter by device" });
@@ -620,6 +619,7 @@ test("chat filters bind projects to their device and stay accessible in the arch
     await filters.and(page.locator(":focus")).waitFor();
     await local.waitFor();
     expect(await remote.count()).toBe(0);
+    await button("Search chats").tap();
     await search.fill("missing");
     await list.getByText("No chats match your search.").waitFor();
     await header.getByRole("button", { name: "Clear filters" }).tap();

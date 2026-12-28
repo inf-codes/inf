@@ -2,7 +2,18 @@ import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
 import { publishedScope } from "../groups";
 
 export const plugin = "inf-control";
-export const limits = [0, 4, 8, 16];
+const numericLimits = [0, 4, 8, 16] as const;
+const allLimits = [...numericLimits, "unlimited"] as const;
+type Limit = (typeof allLimits)[number];
+
+export function limits(supportsUnlimited: boolean): readonly Limit[] {
+  return supportsUnlimited ? allLimits : numericLimits;
+}
+
+function isLimit(value: unknown, supportsUnlimited: boolean): value is Limit {
+  return limits(supportsUnlimited).some((item) => item === value);
+}
+
 export const changes = [
   "create",
   "start",
@@ -35,7 +46,9 @@ export type Owner = {
   online: boolean;
   revision: number;
   epoch: number;
-  limit: number;
+  limit: Limit;
+  supportsUnlimited: boolean;
+  autoArchive?: boolean;
 };
 
 function number(value: unknown): value is number {
@@ -86,8 +99,11 @@ export function owner(
     !isObject(settings) ||
     !number(settings.epoch) ||
     !number(settings.revision) ||
-    !number(settings.limit) ||
-    !limits.includes(settings.limit)
+    !(
+      settings.supportsUnlimited === undefined ||
+      typeof settings.supportsUnlimited === "boolean"
+    ) ||
+    !isLimit(settings.limit, settings.supportsUnlimited === true)
   )
     return;
   return {
@@ -98,6 +114,12 @@ export function owner(
     epoch: settings.epoch,
     revision: settings.revision,
     limit: settings.limit,
+    supportsUnlimited: settings.supportsUnlimited === true,
+    // Older owners support the limit, but cannot apply archive preferences.
+    autoArchive:
+      typeof settings.autoArchive === "boolean"
+        ? settings.autoArchive
+        : undefined,
     key: JSON.stringify([
       scope,
       nodeId,
@@ -107,6 +129,8 @@ export function owner(
       entry.revision,
       entry.writer,
       settings.epoch,
+      settings.limit,
+      settings.supportsUnlimited === true,
     ]),
   };
 }
@@ -265,7 +289,8 @@ export type Delivery = {
   provider: string;
   model: string | null;
   used: number;
-  limit: number;
+  limit: Limit;
+  expiresAt?: number;
   incoming: boolean;
   stopped: boolean;
 };
@@ -282,10 +307,14 @@ function delivery(data: Json): data is Delivery {
     string(data.provider) &&
     (data.model === null || string(data.model)) &&
     number(data.used) &&
-    number(data.limit) &&
-    limits.includes(data.limit) &&
+    isLimit(data.limit, true) &&
     data.used > 0 &&
-    data.used <= data.limit &&
+    (data.limit === "unlimited" || data.used <= data.limit) &&
+    (data.expiresAt === undefined
+      ? data.limit !== "unlimited"
+      : number(data.expiresAt) &&
+        data.expiresAt > 0 &&
+        Number.isFinite(new Date(data.expiresAt).getTime())) &&
     typeof data.incoming === "boolean" &&
     typeof data.stopped === "boolean"
   );

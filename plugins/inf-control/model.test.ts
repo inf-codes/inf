@@ -4,6 +4,7 @@ import {
   failure,
   header,
   inbox,
+  limits,
   owner,
   plugin,
   review,
@@ -16,6 +17,24 @@ const worker = { id: "worker", title: "Worker" };
 const proof = "f".repeat(64);
 const taskId = "e".repeat(32);
 const turn = "turn";
+
+test("archive availability is per owner and does not invalidate task or policy state", () => {
+  const { state, config } = fixture();
+  const get = () => owner(state, address.nodeId, 1);
+  const key = get()?.key;
+  expect(get()?.autoArchive).toBeUndefined();
+  for (const value of [false, true, false, "true", 1, null]) {
+    Object.assign(config, { autoArchive: value });
+    config.revision++;
+    expect(get()?.autoArchive).toBe(
+      typeof value === "boolean" ? value : undefined,
+    );
+    expect(get()?.limit).toBe(8);
+    expect(get()?.supportsUnlimited).toBe(false);
+    expect(get()?.key).toBe(key);
+    expect(owner(state, "other")).toBeUndefined();
+  }
+});
 
 function fixture() {
   const installation = {
@@ -89,6 +108,37 @@ test("a control channel follows its owner, client, policy, installation and conn
   expect(get()).toBeUndefined();
 });
 
+test("only an owner advertising support can offer Unlimited", () => {
+  const { state, config } = fixture();
+  const current = () => owner(state, address.nodeId);
+  const legacy = current();
+  expect(legacy?.limit).toBe(8);
+  expect(legacy?.supportsUnlimited).toBe(false);
+  expect(limits(false)).toEqual([0, 4, 8, 16]);
+  Object.assign(config, { limit: "unlimited" });
+  expect(current()).toBeUndefined();
+  for (const supportsUnlimited of [false, null, 1, "true"]) {
+    Object.assign(config, { supportsUnlimited });
+    expect(current()).toBeUndefined();
+  }
+  Object.assign(config, {
+    supportsUnlimited: true,
+    limit: 8,
+    autoArchive: true,
+  });
+  expect(current()?.key).not.toBe(legacy?.key);
+  expect(limits(true)).toEqual([0, 4, 8, 16, "unlimited"]);
+  for (const limit of limits(true)) {
+    Object.assign(config, { limit });
+    expect(current()?.limit).toBe(limit);
+    expect(current()?.autoArchive).toBe(true);
+  }
+  for (const limit of ["0", "16", "Unlimited", null, undefined, -1, 17]) {
+    Object.assign(config, { limit });
+    expect(current()).toBeUndefined();
+  }
+});
+
 const plan = {
   ...worker,
   action: "start" as const,
@@ -114,7 +164,7 @@ const delivery = {
   taskId,
   targetId: worker.id,
   title: worker.title,
-  status: "admitted",
+  status: "admitted" as const,
   text: "Check the form",
   provider: "codex",
   model: "test",
@@ -131,6 +181,33 @@ const listing = {
   nextOffset: null,
 };
 const stop = { ...listing, stop: { proof, targets: [origin, worker] } };
+
+test("an unlimited history page keeps the real count, deadline and stop proof", () => {
+  const row = {
+    ...delivery,
+    used: 123,
+    limit: "unlimited" as const,
+    expiresAt: 1234567890000,
+  };
+  const page = { ...stop, items: [row] };
+  expect(inbox(page, address).items).toEqual([row]);
+  expect(stopPreview(page, address, taskId).proof).toBe(proof);
+  for (const patch of [
+    { used: 0 },
+    { used: 1.5 },
+    { used: Number.MAX_SAFE_INTEGER + 1 },
+    { limit: 16 },
+    { limit: null },
+    { limit: "Unlimited" },
+    { expiresAt: null },
+    { expiresAt: 0 },
+    { expiresAt: Number.MAX_SAFE_INTEGER },
+  ]) {
+    expect(() =>
+      inbox({ ...page, items: [{ ...row, ...patch }] }, address),
+    ).toThrow();
+  }
+});
 
 test("fallback lookups show reusable addresses, keeping repeated deliveries distinct", () => {
   const second = {
