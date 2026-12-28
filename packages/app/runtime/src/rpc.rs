@@ -309,6 +309,7 @@ mod tests {
             "inf-control.decline",
             "inf-control.stop",
             "inf-control.inbox",
+            "inf-control.graph",
             "inf-control.configure",
             "worktrees.status",
             "worktrees.list",

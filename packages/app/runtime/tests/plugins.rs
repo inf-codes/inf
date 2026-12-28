@@ -360,6 +360,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "inf-control.decline",
         "inf-control.stop",
         "inf-control.inbox",
+        "inf-control.graph",
         "inf-control.configure",
         "worktrees.status",
         "worktrees.list",

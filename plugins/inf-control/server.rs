@@ -21,6 +21,8 @@ use std::{
 
 #[path = "contract.rs"]
 mod contract;
+#[path = "graph.rs"]
+mod graph;
 #[path = "mail.rs"]
 mod mail;
 #[path = "review.rs"]
@@ -463,6 +465,10 @@ impl Runtime {
         let runtime = self.clone();
         host.register_query(ID, "inbox", move |host, input| {
             runtime.inbox(host, parse(input)?)
+        })?;
+        let runtime = self.clone();
+        host.register_query(ID, "graph", move |host, input| {
+            runtime.graph(host, parse(input)?)
         })?;
         let runtime = self.clone();
         host.register(ID, "stop", move |host, input| {
