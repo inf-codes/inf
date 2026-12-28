@@ -209,7 +209,7 @@ test("the sidebar owns one icon trigger with a stable hit area, tooltip and keyb
     await popup.waitFor({ state: "hidden" });
     await limits.click();
     await popup.waitFor();
-    await page.getByRole("searchbox").click();
+    await page.getByRole("button", { name: "Search chats" }).click();
     await popup.waitFor({ state: "hidden" });
     expect(await limits.getAttribute("aria-expanded")).toBe("false");
     await limits.click();

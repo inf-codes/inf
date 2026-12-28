@@ -715,6 +715,45 @@ mod tests {
     }
 
     #[test]
+    fn existing_pins_survive_an_owner_restart_in_and_out_of_the_archive() {
+        let home = tempfile::Builder::new()
+            .prefix("inf-chat-list-")
+            .tempdir()
+            .unwrap()
+            .keep();
+        let open = || Arc::new(Store::open(&home, &inf_codes_sync::Config::local()).unwrap());
+        // A saved pin from before project grouping, without a message counter.
+        open()
+            .with_connection(|db| {
+                db.execute(
+                    "INSERT INTO state(plugin, value) VALUES ('chats', ?1)",
+                    [json!([{
+                        "id": "legacy", "title": "Notes", "updatedAt": 17, "pinned": true
+                    }])
+                    .to_string()],
+                )
+            })
+            .unwrap();
+        for archived in [true, false] {
+            let host = setup(&open());
+            let row = &host.snapshot().plugins["chats"][0];
+            assert_eq!(row["pinned"], true);
+            assert_eq!(row["archived"], !archived);
+            host.dispatch(Action {
+                plugin: "chats".into(),
+                action: "archive".into(),
+                payload: json!({"id": "legacy", "archived": archived}),
+            })
+            .unwrap();
+        }
+        let snapshot = setup(&open()).snapshot();
+        let saved = &snapshot.plugins["chats"][0];
+        assert_eq!(saved["pinned"], true);
+        assert_eq!(saved["archived"], false);
+        assert_eq!(saved["updatedAt"], 17);
+    }
+
+    #[test]
     fn named_empty_chats_keep_their_choice_and_rollback_stale_guards() {
         let store = Arc::new(Store::memory().unwrap());
         let host = setup(&store);

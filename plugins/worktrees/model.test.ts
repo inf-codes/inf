@@ -204,6 +204,81 @@ test("visible projects share one status request, and late responses cannot overw
   expect(calls).toHaveLength(2);
 });
 
+test("a search keeps filtered rows subscribed, batches cold copies and rejects stale owners", async () => {
+  const { source, target, data, connection } = fixture();
+  const batches: string[][] = [];
+  const replies: ReturnType<typeof Promise.withResolvers<Json>>[] = [];
+  const reader = new BranchReader(
+    channel(
+      source,
+      async (_, action) => {
+        const request = action.payload as { projects: string[] };
+        batches.push(request.projects);
+        const reply = Promise.withResolvers<Json>();
+        replies.push(reply);
+        return reply.promise;
+      },
+      target,
+    ),
+  );
+  const frame = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const answer = (branch: string) => ({
+    address: target.address,
+    rows: { base: { name: "atlas", branch } },
+  });
+  const hide = reader.watch("base", () => {});
+  await frame();
+  replies[0].resolve(answer("main"));
+  await frame();
+
+  const seen: unknown[] = [];
+  const stop = reader.watch(
+    "base",
+    (value, loaded) => {
+      if (loaded) seen.push(value);
+    },
+    true,
+  );
+  hide();
+  const pending = new Set<string>();
+  const copies = Array.from({ length: 64 }, (_, i) => {
+    const id = `copy-${i}`;
+    pending.add(id);
+    return reader.watch(id, (_, loaded) => {
+      if (loaded) pending.delete(id);
+    });
+  });
+  await frame();
+  expect(batches.map((batch) => batch.length)).toEqual([1, 64, 1]);
+  expect(new Set(batches.slice(1).flat()).size).toBe(65);
+  replies[1].resolve(answer("design"));
+  replies[2].resolve(answer("design"));
+  await frame();
+  expect(pending.size).toBe(0);
+  expect(seen).toEqual([
+    { name: "atlas", branch: "main" },
+    { name: "atlas", branch: "design" },
+  ]);
+  for (const end of copies) end();
+  // Repeatedly rendering and filtering out the same match is read-free.
+  for (let i = 0; i < 3; i++) {
+    reader.watch("base", () => {})();
+    await frame();
+  }
+  expect(batches).toHaveLength(3);
+  reader.refresh();
+  await frame();
+  connection.generation++;
+  data.settings.scope = "b".repeat(64);
+  replies[3].resolve(answer("private"));
+  await frame();
+  expect(seen.at(-1)).toBeUndefined();
+  stop();
+  reader.refresh();
+  await frame();
+  expect(batches).toHaveLength(4);
+});
+
 test("previews must match the selected repository, folder, branch and base commit", () => {
   const row = {
     id: `tree/${"a".repeat(64)}`,
