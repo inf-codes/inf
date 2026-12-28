@@ -21,7 +21,8 @@ import {
 } from "@inf.codes/ui/components/dropdown-menu";
 import { toast } from "@inf.codes/ui/components/toast";
 import { Bell, BellOff, Settings2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { groupScopes } from "../groups";
 import { useChatNavigation } from "../workbench/context";
 import { Delivery } from "./delivery";
 import en from "./locales/en.json";
@@ -188,6 +189,7 @@ function Menu({
 
 function ChatNotifications({ state, dispatch }: PluginContext) {
   const { selected } = useChatNavigation();
+  const groupOf = useMemo(() => groupScopes(state), [state]);
   if (!selected || selected.subagent) return null;
   const { nodeId, id } = selected;
   const node = state.nodes[nodeId];
@@ -203,7 +205,7 @@ function ChatNotifications({ state, dispatch }: PluginContext) {
   const level = value.levels[id];
   return (
     <Menu
-      key={JSON.stringify([nodeId, id])}
+      key={JSON.stringify([groupOf(nodeId), nodeId, id])}
       nodeId={nodeId}
       chatId={id}
       dispatch={dispatch}

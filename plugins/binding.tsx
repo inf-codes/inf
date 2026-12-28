@@ -203,7 +203,12 @@ const editor = watch("chats", "settings");
 const terminal = watch("terminal", "projects");
 const projects = watch("projects");
 const browser = watch("browser");
-const notifications = watch("push-notifications", "chats", "window");
+const notifications = watch(
+  "push-notifications",
+  "chats",
+  "window",
+  "settings",
+);
 const voice = watch("voice");
 const secrets = watch("secrets");
 
