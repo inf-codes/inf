@@ -107,6 +107,8 @@ private turn ID. Chat titles and archive flags come from the same owner's
 existing headers. Opening a node or edge requests up to 12 explicit task
 messages by journal position. The client follows Inf Control revisions
 while visible and discards replies from earlier selections or connections.
+Each view allows one read at a time. Revisions during that read trigger a
+single follow-up, so ongoing deliveries cannot postpone the first result.
 Only a worker reply with a host-bound `final_for` becomes a final report.
 The response carries the flag without the private turn ID. Neither delivery
 status nor a later manual restore changes this flag.
@@ -147,5 +149,5 @@ bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
 bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
 bun test ./apps/app-frontend/tests/task-auto-archive.browser.ts
-bun test ./apps/app-frontend/tests/agent-graph.browser.ts
+bun test ./apps/app-frontend/tests/agent-graph*.browser.ts
 ```

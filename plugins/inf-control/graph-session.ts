@@ -8,6 +8,7 @@ import {
 import {
   useEffectEvent,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -92,19 +93,40 @@ export function useGraphRead<T>(
         setResult({ owner: target.key, key, failed: true });
     }
   });
-  const delay = useEffectEvent(() => (matched?.value ? 60 : 0));
+  // A delivery can arrive faster than the round trip. A new revision marks
+  // the current read dirty without cancelling it or postponing its timer.
+  const invalidate = useRef<(revision: number) => void>(undefined);
   useLayoutEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
-    const timer = window.setTimeout(
-      () => void read(controller.signal),
-      delay(),
-    );
+    let revision: number | undefined;
+    let timer: number | undefined;
+    let reading = false;
+    function schedule(delay: number) {
+      if (reading || timer !== undefined || controller.signal.aborted) return;
+      timer = window.setTimeout(async () => {
+        timer = undefined;
+        const started = revision;
+        reading = true;
+        await read(controller.signal);
+        reading = false;
+        if (revision !== started) schedule(100);
+      }, delay);
+    }
+    invalidate.current = (next) => {
+      revision = next;
+      schedule(100);
+    };
+    schedule(0);
     return () => {
       controller.abort();
       window.clearTimeout(timer);
+      invalidate.current = undefined;
     };
-  }, [enabled, key, channel, target.revision, retry]);
+  }, [enabled, key, channel, retry]);
+  useLayoutEffect(() => {
+    invalidate.current?.(target.revision);
+  }, [target.revision]);
   return {
     ...matched,
     previous: result?.owner === target.key ? result.value : undefined,

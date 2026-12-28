@@ -180,6 +180,66 @@ function ChainPicker({
 
 type Location = { chainPage: number; taskId?: string; workerPage?: number };
 
+function WorkerPages({
+  page,
+  pages,
+  pending,
+  go,
+}: {
+  page: number;
+  pages: number;
+  pending: boolean;
+  go: (page: number) => void;
+}) {
+  const { t } = useTranslation(plugin);
+  const previous = useRef<HTMLButtonElement>(null);
+  const next = useRef<HTMLButtonElement>(null);
+  const first = page === 0;
+  const last = page + 1 === pages;
+  // At the end of the range the reverse direction is the next useful action.
+  useLayoutEffect(() => {
+    if (first && document.activeElement === previous.current)
+      next.current?.focus({ preventScroll: true });
+    if (last && document.activeElement === next.current)
+      previous.current?.focus({ preventScroll: true });
+  }, [first, last]);
+  return (
+    <div className="flex items-center gap-2">
+      <Button
+        ref={previous}
+        size="icon"
+        variant="outline"
+        className="size-10 aria-disabled:opacity-50"
+        tabIndex={first ? -1 : 0}
+        aria-disabled={pending || first}
+        aria-label={t("graph.previousWorkers")}
+        onClick={() => {
+          if (!pending && !first) go(page - 1);
+        }}
+      >
+        <ArrowLeft aria-hidden="true" />
+      </Button>
+      <span role="status" aria-busy={pending}>
+        {t("graph.page", { page: page + 1, pages })}
+      </span>
+      <Button
+        ref={next}
+        size="icon"
+        variant="outline"
+        className="size-10 aria-disabled:opacity-50"
+        tabIndex={last ? -1 : 0}
+        aria-disabled={pending || last}
+        aria-label={t("graph.nextWorkers")}
+        onClick={() => {
+          if (!pending && !last) go(page + 1);
+        }}
+      >
+        <ArrowRight aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}
+
 function Computer({
   context,
   target,
@@ -218,7 +278,12 @@ function Computer({
   );
   // Keep the keyboard focus on the same picker while the next page loads.
   const menu = value ?? previous;
-  const selected = value?.selected;
+  const paging =
+    !value &&
+    location.workerPage !== undefined &&
+    previous?.chainPage === location.chainPage &&
+    previous.selected?.chain.taskId === location.taskId;
+  const selected = value?.selected ?? (paging ? previous.selected : undefined);
   const graph = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!graph.current) return;
@@ -257,7 +322,12 @@ function Computer({
         </Center>
       ) : selected ? (
         <>
-          <div className="graph-canvas" ref={graph}>
+          <div
+            className="graph-canvas"
+            ref={graph}
+            aria-busy={paging}
+            inert={paging}
+          >
             <GraphDiagram
               key={selected.chain.taskId}
               target={target}
@@ -269,44 +339,18 @@ function Computer({
           </div>
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 px-4 py-3 text-center text-xs text-muted-foreground">
             {selected.pages > 1 && (
-              <div className="flex items-center gap-2">
-                <Button
-                  size="icon"
-                  variant="outline"
-                  className="size-10"
-                  disabled={!selected.page}
-                  aria-label={t("graph.previousWorkers")}
-                  onClick={() =>
-                    locate({
-                      ...location,
-                      taskId: selected.chain.taskId,
-                      workerPage: selected.page - 1,
-                    })
-                  }
-                >
-                  <ArrowLeft aria-hidden="true" />
-                </Button>
-                {t("graph.page", {
-                  page: selected.page + 1,
-                  pages: selected.pages,
-                })}
-                <Button
-                  size="icon"
-                  variant="outline"
-                  className="size-10"
-                  disabled={selected.page + 1 >= selected.pages}
-                  aria-label={t("graph.nextWorkers")}
-                  onClick={() =>
-                    locate({
-                      ...location,
-                      taskId: selected.chain.taskId,
-                      workerPage: selected.page + 1,
-                    })
-                  }
-                >
-                  <ArrowRight aria-hidden="true" />
-                </Button>
-              </div>
+              <WorkerPages
+                page={selected.page}
+                pages={selected.pages}
+                pending={paging}
+                go={(workerPage) =>
+                  locate({
+                    ...location,
+                    taskId: selected.chain.taskId,
+                    workerPage,
+                  })
+                }
+              />
             )}
             <p>
               {selected.chain.closed && `${t("closed")}. `}

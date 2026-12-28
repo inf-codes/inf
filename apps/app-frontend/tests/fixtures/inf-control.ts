@@ -67,7 +67,7 @@ type Adapter = {
 const root = join(import.meta.dir, "../../../..");
 const desktop = "https://tauri.localhost";
 
-export function pair(fixture: "default" | "graph" = "default") {
+export function pair(fixture: "default" | "graph" | "graph-live" = "default") {
   const child = Bun.spawn(
     [
       "cargo",
@@ -77,9 +77,11 @@ export function pair(fixture: "default" | "graph" = "default") {
       "-p",
       "inf-codes-runtime",
       "--lib",
-      fixture === "graph"
-        ? "inf_control::tests::transport::graph_fixture::owners"
-        : "inf_control::tests::transport::browser_fixture",
+      fixture === "graph-live"
+        ? "inf_control::tests::transport::graph_fixture::stream"
+        : fixture === "graph"
+          ? "inf_control::tests::transport::graph_fixture::owners"
+          : "inf_control::tests::transport::browser_fixture",
       "--",
       "--ignored",
       "--nocapture",

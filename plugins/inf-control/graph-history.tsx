@@ -76,7 +76,9 @@ export function GraphHistory({
   const last = rows.at(-1);
   const multiple =
     worker === null
-      ? diagram.edges.length > 1 || diagram.edges[0].tasks > 1
+      ? diagram.pages > 1 ||
+        diagram.edges.length > 1 ||
+        diagram.edges[0].tasks > 1
       : (edge?.tasks ?? 0) > 1;
   return (
     <Dialog

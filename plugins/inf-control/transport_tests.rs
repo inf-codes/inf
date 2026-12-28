@@ -562,7 +562,7 @@ async fn browser_fixture() {
     let (link, changes) = watch::channel(Link::Online);
     let mut pair = Pair::with_link(Some(changes)).await;
     serve_fixture(
-        &pair.owner.0.network,
+        &pair.owner,
         &pair.phone,
         &mut pair.jobs,
         Some((link, &pair.home)),
@@ -571,7 +571,7 @@ async fn browser_fixture() {
 }
 
 async fn serve_fixture(
-    desktop: &Arc<Network>,
+    desktop_owner: &Owner,
     phone: &Arc<Network>,
     jobs: &mut JoinSet<()>,
     controls: Option<(watch::Sender<Link>, &std::path::Path)>,
@@ -583,6 +583,7 @@ async fn serve_fixture(
         target: String,
         action: Action,
     }
+    let desktop = &desktop_owner.0.network;
     for (device, client) in [(DESKTOP, desktop), (PHONE, phone)] {
         let mut updates = client.subscribe();
         jobs.spawn(async move {
@@ -600,6 +601,17 @@ async fn serve_fixture(
             break;
         }
         let req: Request = serde_json::from_str(&line).unwrap();
+        if controls.is_none()
+            && req.device == DESKTOP
+            && req.target == NODE
+            && req.action.plugin == "test-graph"
+            && req.action.action == "advance"
+        {
+            let step = req.action.payload.as_u64().unwrap();
+            graph_fixture::advance(desktop_owner, step);
+            publish(json!({"id": req.id, "result":{"Ok":step}}));
+            continue;
+        }
         if req.device == DESKTOP && req.action.plugin == "test-link" {
             let (link, _) = controls.as_ref().unwrap();
             let mode = match req.action.action.as_str() {
