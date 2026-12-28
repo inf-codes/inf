@@ -95,7 +95,7 @@ test("the computer archives completed workers for both pages and honors a manual
       await page
         .getByRole("combobox")
         .filter({
-          hasText: control.limit.replace("{{limit}}", "8"),
+          hasText: control.unlimited,
         })
         .waitFor();
       await capture(page, page === pc ? "desktop-settings" : "phone-settings");

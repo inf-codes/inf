@@ -35,7 +35,7 @@ export function useChannel(
   session?: GroupSession,
 ): Channel {
   const source = useNetworkSource();
-  const { nodeId, scope, key } = target;
+  const { nodeId, scope, key, supportsUnlimited } = target;
   return useMemo(() => {
     const address = { nodeId, scope, chatId };
     function live() {
@@ -60,6 +60,8 @@ export function useChannel(
       },
       async invoke(action, fields) {
         if (!live()) throw Error("stale");
+        if (action === "inbox" && supportsUnlimited)
+          fields = { ...fields, includeUnlimited: true };
         const response = await dispatch(nodeId, {
           plugin,
           action,
@@ -71,7 +73,16 @@ export function useChannel(
         return response;
       },
     };
-  }, [source, session, dispatch, nodeId, scope, key, chatId]);
+  }, [
+    source,
+    session,
+    dispatch,
+    nodeId,
+    scope,
+    key,
+    chatId,
+    supportsUnlimited,
+  ]);
 }
 
 export function useChatOwner(context: PluginContext) {
