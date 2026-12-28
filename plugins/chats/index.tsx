@@ -13,9 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import {
+  CornerLeftUp,
+  MessagesSquare,
+  PencilLine,
+  Plus,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { CornerLeftUp, MessagesSquare, PencilLine, Plus } from "lucide-react";
 import {
   useCallback,
   useId,

@@ -7,8 +7,6 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { Input } from "@inf.codes/ui/components/input";
-import { Label } from "@inf.codes/ui/components/label";
 import {
   Check,
   ChevronRight,
@@ -17,7 +15,9 @@ import {
   Plus,
   RotateCcw,
   Trash2,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { Label } from "@inf.codes/ui/components/label";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   changeTheme,

@@ -18,14 +18,14 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@inf.codes/ui/components/context-menu";
-import { Label } from "@inf.codes/ui/components/label";
 import {
   Archive,
   ArchiveRestore,
   LoaderCircle,
   PencilLine,
   Trash2,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Rename } from "../chats";
 import type { ChatRow } from "../chats/model";

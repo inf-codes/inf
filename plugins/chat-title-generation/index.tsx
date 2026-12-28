@@ -7,6 +7,11 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  LoaderCircle,
+  RotateCw,
+  Sparkles,
+} from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import {
   Select,
@@ -17,7 +22,6 @@ import {
   SelectValue,
 } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { LoaderCircle, RotateCw, TextCursorInput } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ProviderIcon } from "../providers/icons";
@@ -278,7 +282,7 @@ function Machine({
           className="flex min-h-8 cursor-pointer items-center justify-between gap-4 leading-5"
         >
           <span className="flex min-w-0 items-center gap-2.5">
-            <TextCursorInput
+            <Sparkles
               className="size-4 shrink-0 text-muted-foreground"
               aria-hidden="true"
             />

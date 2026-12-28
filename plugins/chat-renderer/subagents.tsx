@@ -2,7 +2,11 @@ import { useTranslation } from "@inf.codes/i18n";
 import { type PluginContext, useChatService } from "@inf.codes/plugin-sdk";
 import { active, type Subagent } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
-import { ChevronDown, ChevronRight, GitFork } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  GitFork,
+} from "@inf.codes/ui/components/icons";
 import { type ReactNode, useContext, useId, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { NavigationContext } from "../workbench/context";
