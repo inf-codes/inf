@@ -3,7 +3,10 @@
   "productName": "inf.codes",
   "identifier": "codes.inf.desktop",
   "build": {
-    "additionalWatchFolders": ["../../../plugins/providers/bridge"],
+    "additionalWatchFolders": [
+      "../../../plugins/providers/bridge",
+      "../../../plugins/inf-control"
+    ],
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../../app-frontend/dist"
   },
