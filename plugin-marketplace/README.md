@@ -199,6 +199,10 @@ require the exact ID, revision and writer from that entry. Servers merge
 entries independently, ordering edits by revision and then writer ID. A
 deletion marker always wins for that ID, including after offline edits.
 Only the selected ID and scope are stored in the client's local preference.
+Phones receive the current snapshot directly from each connected computer,
+including on first pairing. A server keeps the replicated records when
+their original writer goes offline. Changing from a standalone installation
+to a different device group opens a separate database.
 
 The [chat count example](../examples/chat-count/app.tsx) uses the same slot
 and exposes a nested slot with `<Slot name="details" />`. The component receives

@@ -72,7 +72,6 @@
   --card-foreground: var(--foreground);
   --popover-foreground: var(--foreground);
   --primary: var(--foreground);
-  --primary-hover: color-mix(in oklab, var(--primary) 80%, transparent);
   --primary-foreground: var(--background);
   --secondary: var(--muted);
   --secondary-foreground: var(--foreground);
@@ -90,11 +89,4 @@
   --chart-3: color-mix(in srgb, var(--foreground) 50%, var(--chart-5));
   --chart-4: color-mix(in srgb, var(--foreground) 25%, var(--chart-5));
   accent-color: var(--primary);
-}
-
-/* Translucent focus rings can disappear against a tinted surface. */
-:root[data-custom-frame]
-  :is(button, input, textarea, select, [role="combobox"]):focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
 }

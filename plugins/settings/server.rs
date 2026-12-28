@@ -211,9 +211,6 @@ pub(crate) struct Themes(Arc<Store>);
 impl Themes {
     pub(crate) async fn replicate(&self, network: &Network, host: &Host) {
         let mut changes = network.subscribe();
-        if changes.borrow().nodes.len() == 1 {
-            return;
-        }
         let mut previous = BTreeMap::new();
         loop {
             let view = changes.borrow_and_update().clone();

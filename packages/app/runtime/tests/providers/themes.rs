@@ -114,11 +114,8 @@ async fn codex_creates_once_then_phone_edits_and_an_offline_delete_wins_on_recon
     let mut rx = phone.subscribe();
     let mut owner = first.network.subscribe();
     let link = tasks.spawn(first.network.clone().run());
-    tasks.spawn(second.network.clone().run());
-    tasks.spawn(phone.clone().run());
-    for node in [first.clone(), second.clone()] {
-        tasks.spawn(async move { node.replicate().await });
-    }
+    let node = first.clone();
+    tasks.spawn(async move { node.replicate().await });
     let host = &first.host;
     host.dispatch(action("plugins", "disable", json!({"id":"secrets"})))
         .unwrap();
@@ -135,6 +132,25 @@ async fn codex_creates_once_then_phone_edits_and_an_offline_delete_wins_on_recon
         json!("Create an inf.codes theme with warm paper and terracotta colors.");
     host.dispatch(request).unwrap();
     wait(host, &chat, "completed").await;
+
+    // The second server starts after creation. Its phone must see the
+    // persisted copy even if the original writer has since gone offline.
+    let created = host.snapshot().plugins["settings"]["themes"].clone();
+    assert_eq!(created.as_object().unwrap().len(), 1);
+    let mut peer = second.network.subscribe();
+    let node = second.clone();
+    tasks.spawn(async move { node.replicate().await });
+    tasks.spawn(second.network.clone().run());
+    library(&mut peer, "b", |v| v == &created).await;
+    link.abort();
+    timeout(
+        Duration::from_secs(6),
+        peer.wait_for(|v| !v.nodes["a"].online),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    tasks.spawn(phone.clone().run());
     let themes = library(&mut rx, "b", |themes| {
         themes.as_object().unwrap().len() == 1
     })
@@ -160,10 +176,10 @@ async fn codex_creates_once_then_phone_edits_and_an_offline_delete_wins_on_recon
         phone.dispatch("b", update).await,
         Err(ActionError::Unavailable)
     );
+    let link = tasks.spawn(first.network.clone().run());
     library(&mut owner, "a", |v| v[id]["theme"] == theme).await;
 
     link.abort();
-    let mut peer = second.network.subscribe();
     timeout(
         Duration::from_secs(6),
         peer.wait_for(|v| !v.nodes["a"].online),

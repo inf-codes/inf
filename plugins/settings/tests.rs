@@ -20,6 +20,78 @@ fn example() -> Value {
     .unwrap()
 }
 
+#[tokio::test]
+async fn a_phone_paired_after_creation_receives_the_standalone_library_and_can_edit_it() {
+    use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
+    use inf_codes_relay::Relay;
+    use inf_codes_sync::Endpoint;
+    use std::time::Duration;
+    use tokio::{net::TcpListener, task::JoinSet, time::timeout};
+    use url::Url;
+
+    let mut tasks = JoinSet::new();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+    let rooms = json!([{"left": "1".repeat(64), "right": "2".repeat(64)}]);
+    let router = Relay::new(&rooms.to_string()).unwrap();
+    tasks.spawn(async move { router.serve(listener).await.unwrap() });
+
+    let store = Arc::new(Store::memory().unwrap());
+    let host = Arc::new(open(&store, &Config::local()));
+    let mut network = Network::server(host.clone(), Config::local()).unwrap();
+    let phones = network.register_phones(BTreeMap::new()).unwrap();
+    let desktop = Arc::new(network);
+    tasks.spawn(desktop.clone().run());
+    let owner = host.clone();
+    tasks.spawn(async move { Themes(store).replicate(&desktop, &owner).await });
+    agent::create(&host, example()).unwrap();
+    let saved = host.snapshot().plugins[ID].clone();
+    let id = saved["themes"].as_object().unwrap().keys().next().unwrap();
+
+    // Managed phones join through a separate grant, without becoming servers
+    // in the desktop's node list or sharing its local storage group ID.
+    let endpoint = Endpoint::new(&relay, &"1".repeat(64), &"3".repeat(64)).unwrap();
+    phones.invite("mobile", endpoint, || true).unwrap();
+    let invite = json!({
+        "id": "mobile", "kind": "phone", "group": "b".repeat(32), "relay": relay,
+        "peers": [{"id": "desktop", "kind": "server", "token": "2".repeat(64), "key": "3".repeat(64)}]
+    });
+    let fragment = BASE64_URL_SAFE_NO_PAD.encode(invite.to_string());
+    let url = Url::parse(&format!("inf.codes://pair#{fragment}")).unwrap();
+    let phone = Arc::new(Network::mobile(&url).unwrap());
+    let mut views = phone.subscribe();
+    tasks.spawn(phone.clone().run());
+    timeout(
+        Duration::from_secs(8),
+        views.wait_for(|view| {
+            view.nodes["desktop"]
+                .snapshot
+                .as_ref()
+                .is_some_and(|snapshot| snapshot.plugins[ID] == saved)
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut theme = example();
+    theme["name"] = json!("Copper");
+    phone
+        .dispatch(
+            "desktop",
+            Action {
+                plugin: ID.into(),
+                action: "theme".into(),
+                payload: json!({
+                    "operation": "edit", "scope": saved["scope"], "id": id,
+                    "revision": 1, "writer": "desktop", "theme": theme
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(host.snapshot().plugins[ID]["themes"][id]["theme"], theme);
+}
+
 #[test]
 fn rejects_unstructured_themes_forged_operations_and_storage_errors() {
     let store = Arc::new(Store::memory().unwrap());
