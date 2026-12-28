@@ -5,7 +5,9 @@ const local = { "features.in_app_local_automation": false };
 const scheduler = { id: "fixture-9", runtimeName: "Automations" };
 const notes = { id: "notes", runtimeName: "notes" };
 const tools = {
-  "automations.create": { _meta: { connector_id: scheduler.id } },
+  "automations.create": {
+    _meta: { connector_id: scheduler.id, connector_name: "automations" },
+  },
   automations_update: { _meta: { connectorId: scheduler.id } },
   automations_help: {},
   notes_create: { _meta: { connector_id: notes.id } },
@@ -132,6 +134,30 @@ test("never enumerate other servers or enable disabled apps", async () => {
   await policy.verify?.("old");
   expect(calls[2]).toEqual(["app/installed", { forceRefresh: true }]);
   expect(calls.some(([name]) => name.includes("mcpServerStatus"))).toBe(false);
+});
+
+test("unlabelled namespaces on older Apps clients keep unrelated create and update methods", async () => {
+  const { request, calls } = transport(
+    { config: {} },
+    { apps: [{ id: scheduler.id, runtimeName: null }, notes] },
+    { apps: [scheduler] },
+  );
+  const policy = await codexToolPolicy(request, "installed", "project");
+  expect(policy.config["apps.notes.tools"]).toBeUndefined();
+  const methods = policy.config["apps.fixture-9.tools"] as Record<
+    string,
+    unknown
+  >;
+  expect(methods["automations.create"]).toEqual({ enabled: false });
+  expect(methods.automations_update).toEqual({ enabled: false });
+  expect(methods.create).toBeUndefined();
+  expect(methods._update).toBeUndefined();
+  await expect(policy.verify?.("same")).rejects.toThrow(problem);
+  expect(calls.map(([method]) => method)).toEqual([
+    "config/read",
+    "app/installed",
+    "app/installed",
+  ]);
 });
 
 test("reject ambiguous identifiers, partial pages, cycles and catalog failures without leaking details", async () => {

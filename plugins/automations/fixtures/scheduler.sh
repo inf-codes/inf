@@ -12,7 +12,7 @@ case "$status" in *mcpServerStatus/list*'"serverName":"codex_apps"'*) ;; *) exit
 echo '{"id":4,"result":{"nextCursor":"page2","data":[{"name":"unrelated","tools":{"automations_create":{}}}]}}'
 read -r page || exit 4
 case "$page" in *'"cursor":"page2"'*) ;; *) exit 5 ;; esac
-echo '{"id":5,"result":{"data":[{"name":"codex_apps","tools":{"automations_create":{"_meta":{"connector_id":"fixture"}},"automations_update":{"_meta":{"connectorId":"fixture"}},"automations_help":{},"notes_create":{}}}]}}'
+echo '{"id":5,"result":{"data":[{"name":"codex_apps","tools":{"automations_create":{"_meta":{"connector_id":"fixture","connector_name":"automations"}},"automations_update":{"_meta":{"connectorId":"fixture"}},"automations_help":{},"notes_create":{}}}]}}'
 read -r open || exit 8
 for field in '"features.in_app_local_automation":false' '"apps.fixture.tools":{' '"automations_create":{"enabled":false}' '"automations_update":{"enabled":false}'; do
   case "$open" in *"$field"*) ;; *) exit 9 ;; esac

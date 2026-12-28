@@ -2,7 +2,10 @@
 //! local automation feature. Filter at the app tool policy boundary so both
 //! direct dispatch and deferred discovery see the same effective tools.
 use super::{Client, Result, Value, ensure, json, rpc};
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 use tokio::time::timeout;
 
 const UNAVAILABLE: &str = "codex_tools_unavailable";
@@ -44,28 +47,40 @@ fn app_id(id: &str) -> Result<String> {
     Ok(id.to_owned())
 }
 
-type Ids = BTreeSet<String>;
+#[derive(Clone, Copy, PartialEq)]
+enum Scope {
+    Scheduler,
+    Prefixed,
+}
 
-async fn installed(client: &mut Client, params: Value) -> Result<(Ids, bool)> {
+type Apps = BTreeMap<String, Scope>;
+
+async fn installed(client: &mut Client, params: Value, catalog: Catalog) -> Result<(Apps, bool)> {
     let result = rpc(client, "app/installed", params).await?;
     let apps = result["apps"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!(UNAVAILABLE))?;
-    let mut ids = Ids::new();
+    let mut ids = Apps::new();
     let mut incomplete = apps.is_empty();
     for app in apps {
-        let Some(name) = app["runtimeName"].as_str().filter(|s| !s.is_empty()) else {
-            incomplete = true;
-            continue;
+        let scope = match app["runtimeName"].as_str().unwrap_or_default() {
+            name if name.eq_ignore_ascii_case("automations") => Scope::Scheduler,
+            // Without a runtime name 0.158 publishes the raw methods in
+            // an opaque namespace. Never hide unqualified create/update
+            // on an unidentified app, or query unrelated MCP servers.
+            "" if catalog == Catalog::Installed => Scope::Prefixed,
+            "" => {
+                incomplete = true;
+                continue;
+            }
+            _ => continue,
         };
-        if name.eq_ignore_ascii_case("automations") {
-            ids.insert(app_id(app["id"].as_str().unwrap_or_default())?);
-        }
+        ids.insert(app_id(app["id"].as_str().unwrap_or_default())?, scope);
     }
     Ok((ids, incomplete))
 }
 
-fn scheduler(name: &str, tool: &Value) -> Result<Option<String>> {
+fn scheduler(name: &str, tool: &Value) -> Result<Option<(String, Scope)>> {
     let meta = &tool["_meta"];
     let app = meta["connector_name"]
         .as_str()
@@ -89,15 +104,20 @@ fn scheduler(name: &str, tool: &Value) -> Result<Option<String>> {
     {
         return Ok(None);
     }
-    app_id(id).map(Some)
+    let scope = if app.is_some() {
+        Scope::Scheduler
+    } else {
+        Scope::Prefixed
+    };
+    Ok(Some((app_id(id)?, scope)))
 }
 
-async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Ids> {
+async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Apps> {
     let mut params = json!({"serverName":"codex_apps","detail":"toolsAndAuthOnly","limit":100});
     if let Some(thread) = thread {
         params["threadId"] = json!(thread);
     }
-    let mut ids = Ids::new();
+    let mut ids = Apps::new();
     let mut cursors = BTreeSet::new();
     loop {
         let page = rpc(client, "mcpServerStatus/list", params.clone()).await?;
@@ -110,8 +130,10 @@ async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Ids> {
                 .as_object()
                 .ok_or_else(|| anyhow::anyhow!(UNAVAILABLE))?;
             for (key, tool) in tools {
-                if let Some(id) = scheduler(tool["name"].as_str().unwrap_or(key), tool)? {
-                    ids.insert(id);
+                if let Some((id, scope)) = scheduler(tool["name"].as_str().unwrap_or(key), tool)? {
+                    if ids.get(&id) != Some(&Scope::Scheduler) {
+                        ids.insert(id, scope);
+                    }
                 }
             }
         }
@@ -131,12 +153,17 @@ async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Ids> {
 
 // Codex normalizes multiple MCP spellings to the same model-facing name.
 // The policy needs raw method keys, including dots inside a literal key.
-fn methods(id: &str) -> Value {
+fn methods(id: &str, scope: Scope) -> Value {
     let mut rules = json!({});
     for method in ["create", "update"] {
-        for prefix in ["", "_", "automations_", "automations.", "automations/"] {
+        for prefix in ["automations_", "automations.", "automations/"] {
             rules[format!("{prefix}{method}")] = json!({"enabled":false});
         }
+        if scope == Scope::Prefixed {
+            continue;
+        }
+        rules[method] = json!({"enabled":false});
+        rules[format!("_{method}")] = json!({"enabled":false});
         for separator in ['_', '.', '/'] {
             rules[format!("{id}{separator}{method}")] = json!({"enabled":false});
         }
@@ -145,7 +172,7 @@ fn methods(id: &str) -> Value {
 }
 
 pub(super) struct Policy {
-    ids: Ids,
+    ids: Apps,
     catalog: Catalog,
 }
 
@@ -177,21 +204,25 @@ pub(super) async fn configure(
         }
         // Reuse the committed Apps snapshot on warm starts. Cold discovery
         // is scoped to Apps even on versions without MCP server selection.
-        let (mut ids, incomplete) = installed(client, json!({})).await?;
+        let (mut ids, incomplete) = installed(client, json!({}), catalog).await?;
         if incomplete {
             if catalog == Catalog::Scoped {
                 ids.extend(discover(client, None).await?);
             } else {
-                ids.extend(installed(client, json!({"forceRefresh":true})).await?.0);
+                ids.extend(
+                    installed(client, json!({"forceRefresh":true}), catalog)
+                        .await?
+                        .0,
+                );
             }
         }
-        for id in &ids {
+        for (id, scope) in &ids {
             // Adding a per-tool key implicitly enables an app with no explicit
             // section. Preserve disabled apps, including the user's default.
             if apps[id]["enabled"] == false || (apps[id].is_null() && default_off) {
                 continue;
             }
-            params["config"][format!("apps.{id}.tools")] = methods(id);
+            params["config"][format!("apps.{id}.tools")] = methods(id, *scope);
         }
         Ok(Some(Policy { ids, catalog }))
     })
@@ -206,11 +237,19 @@ impl Policy {
         // The thread can see a different connector after a delayed refresh.
         // Config is fixed now. Stop before turn/start and never replay input.
         timeout(BUDGET, async {
-            let (mut ids, incomplete) = installed(client, json!({"threadId":thread})).await?;
+            let (mut ids, incomplete) =
+                installed(client, json!({"threadId":thread}), self.catalog).await?;
             if incomplete && self.catalog == Catalog::Scoped {
                 ids.extend(discover(client, Some(thread)).await?);
             }
-            ensure!(ids.is_subset(&self.ids), UNAVAILABLE);
+            for (id, scope) in ids {
+                ensure!(
+                    self.ids
+                        .get(&id)
+                        .is_some_and(|prior| *prior == Scope::Scheduler || *prior == scope),
+                    UNAVAILABLE
+                );
+            }
             Ok(())
         })
         .await

@@ -36,6 +36,7 @@ enum Catalog {
     DefaultOff,
     SchedulerOff,
     NoScheduler,
+    Unnamed,
     Empty,
 }
 
@@ -92,6 +93,11 @@ async fn apps(State(trace): State<Arc<Trace>>, Json(request): Json<Value>) -> Re
             }
             if mode == Catalog::NoScheduler {
                 tools.retain(|t| t["_meta"]["connector_name"] == "notes");
+            }
+            if mode == Catalog::Unnamed {
+                for tool in &mut tools {
+                    tool["_meta"]["connector_name"] = Value::Null;
+                }
             }
             json!({"tools":tools})
         }
@@ -329,6 +335,26 @@ async fn responses(
             }
             _ => panic!("unexpected model turn"),
         },
+        (Catalog::Unnamed, 0) if !classic => {
+            exec("text(ALL_TOOLS.filter(t => t.name.startsWith('mcp__')).map(t => t.description))")
+        }
+        (Catalog::Unnamed, 0 | 1) => {
+            let tools = if classic {
+                &body["tools"]
+            } else {
+                &last["output"]
+            }
+            .to_string();
+            assert!(
+                tools.contains("Synthetic notes_create")
+                    && tools.contains("Synthetic automations_help")
+            );
+            assert!(
+                !tools.contains("Synthetic automations_create")
+                    && !tools.contains("Synthetic automations_update")
+            );
+            message("Four")
+        }
         (Catalog::NoScheduler | Catalog::SchedulerOff, 0) if classic => {
             let names = body["tools"].to_string();
             assert!(names.contains("mcp__codex_apps__notes"));
@@ -631,6 +657,7 @@ async fn installed_codex_ordinary_chat() {
             Catalog::ServerOff,
             Catalog::Empty,
             Catalog::NoScheduler,
+            Catalog::Unnamed,
             Catalog::SchedulerOff,
             Catalog::DefaultOff,
         ] {

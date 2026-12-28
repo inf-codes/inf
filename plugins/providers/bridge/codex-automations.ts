@@ -14,6 +14,8 @@ type Settings = {
   };
 };
 type Catalog = "legacy" | "installed" | "scoped";
+type Scope = "scheduler" | "prefixed";
+type Apps = Map<string, Scope>;
 type Tool = {
   name?: string;
   _meta?: {
@@ -59,16 +61,22 @@ function appId(id: string | undefined) {
 async function installed(
   rpc: ReturnType<typeof bounded>,
   params: Record<string, unknown>,
-  ids: Set<string>,
+  ids: Apps,
+  catalog: Catalog,
 ) {
   const { apps } = (await rpc("app/installed", params)) as {
     apps: { id: string; runtimeName: string | null }[];
   };
   let incomplete = !apps.length;
   for (const app of apps) {
-    if (!app.runtimeName) incomplete = true;
-    if (app.runtimeName?.toLowerCase() === "automations")
-      ids.add(appId(app.id));
+    if (app.runtimeName?.toLowerCase() === "automations") {
+      ids.set(appId(app.id), "scheduler");
+    } else if (!app.runtimeName) {
+      // Old clients expose raw methods under an opaque namespace. Leave
+      // unqualified create/update on unidentified apps alone.
+      if (catalog === "installed") ids.set(appId(app.id), "prefixed");
+      else incomplete = true;
+    }
   }
   return incomplete;
 }
@@ -85,12 +93,12 @@ function scheduler(name: string, meta: Tool["_meta"]) {
     !(app && (!prefix || prefix === "_" || (base != null && base === id)))
   )
     return;
-  return appId(id);
+  return { id: appId(id), named: !!app };
 }
 
 async function discover(
   rpc: ReturnType<typeof bounded>,
-  ids: Set<string>,
+  ids: Apps,
   threadId?: string,
 ) {
   const cursors = new Set<string>();
@@ -107,8 +115,9 @@ async function discover(
       if (row.name !== "codex_apps") continue;
       if (row.toolsError != null) unavailable();
       for (const [key, tool] of Object.entries(row.tools)) {
-        const id = scheduler(tool.name ?? key, tool._meta);
-        if (id) ids.add(id);
+        const match = scheduler(tool.name ?? key, tool._meta);
+        if (match && ids.get(match.id) !== "scheduler")
+          ids.set(match.id, match.named ? "scheduler" : "prefixed");
       }
     }
     if (page.nextCursor == null) return;
@@ -127,19 +136,13 @@ async function discover(
 
 // Codex normalizes multiple MCP spellings to the same model-facing name.
 // The policy needs raw method keys, including dots inside a literal key.
-function methods(id: string) {
+function methods(id: string, scope: Scope) {
   const rules: Record<string, { enabled: false }> = {};
+  const prefixes = ["automations_", "automations.", "automations/"];
+  if (scope === "scheduler")
+    prefixes.push("", "_", `${id}_`, `${id}.`, `${id}/`);
   for (const method of ["create", "update"]) {
-    for (const prefix of [
-      "",
-      "_",
-      "automations_",
-      "automations.",
-      "automations/",
-      `${id}_`,
-      `${id}.`,
-      `${id}/`,
-    ]) {
+    for (const prefix of prefixes) {
       rules[prefix + method] = { enabled: false };
     }
   }
@@ -173,19 +176,19 @@ export async function codexToolPolicy(
         ))
     )
       return { config };
-    const ids = new Set<string>();
-    if (await installed(rpc, {}, ids)) {
+    const ids: Apps = new Map();
+    if (await installed(rpc, {}, ids, catalog)) {
       if (catalog === "scoped") await discover(rpc, ids);
-      else await installed(rpc, { forceRefresh: true }, ids);
+      else await installed(rpc, { forceRefresh: true }, ids, catalog);
     }
-    for (const id of ids) {
+    for (const [id, scope] of ids) {
       // An implicit app section must never override a disabled default.
       if (
         apps?.[id]?.enabled === false ||
         (!Object.hasOwn(apps ?? {}, id) && defaultOff)
       )
         continue;
-      config[`apps.${id}.tools`] = methods(id);
+      config[`apps.${id}.tools`] = methods(id, scope);
     }
     return {
       config,
@@ -193,15 +196,18 @@ export async function codexToolPolicy(
         // A late connector cannot be filtered retroactively in an open
         // connection. Reject before the first turn and never replay input.
         try {
-          const current = new Set<string>();
+          const current: Apps = new Map();
           const check = bounded(request);
           if (
-            (await installed(check, { threadId }, current)) &&
+            (await installed(check, { threadId }, current, catalog)) &&
             catalog === "scoped"
           ) {
             await discover(check, current, threadId);
           }
-          for (const id of current) if (!ids.has(id)) unavailable();
+          for (const [id, scope] of current) {
+            const prior = ids.get(id);
+            if (prior !== "scheduler" && prior !== scope) unavailable();
+          }
         } catch {
           unavailable();
         }
