@@ -140,14 +140,18 @@ export function Composer({
       const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
       // A covered chat reports a zero size. Retain the last visible inset
       // so showing the chat does not briefly move the scroll position.
-      if (height > 0)
-        pane.style.setProperty("--composer-height", `${height}px`);
+      const inset = `${height}px`;
+      if (
+        height > 0 &&
+        pane.style.getPropertyValue("--composer-height") !== inset
+      )
+        pane.style.setProperty("--composer-height", inset);
     });
     observer.observe(composer, { box: "border-box" });
-    return () => {
-      observer.disconnect();
-      pane.style.removeProperty("--composer-height");
-    };
+    // The pane outlives the keyed editor. Only a history with a composer
+    // consumes this inset. Retain it until the next field reports its size
+    // instead of laying out the whole thread once with a zero inset.
+    return () => observer.disconnect();
   }, [onTarget]);
 
   const input = useRef<HTMLInputElement>(null);

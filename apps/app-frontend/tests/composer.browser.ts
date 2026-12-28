@@ -238,6 +238,26 @@ async function verifyGroupSwitch(scopedOwner: boolean) {
     expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
     const sidebar = page.locator(".workspace-sidebar");
     const remote = sidebar.getByText("Other node");
+    // The field remounts on navigation, but the history inset must not
+    // collapse between two edits. Observe even changes within one frame.
+    await composer.evaluate((node) => {
+      const pane = node.parentElement;
+      if (!pane?.style.getPropertyValue("--composer-height"))
+        throw Error("Missing composer inset");
+      const observer = new MutationObserver((records) => {
+        if (
+          records.some(
+            (record) => !record.oldValue?.includes("--composer-height"),
+          )
+        )
+          pane.dataset.lostInset = "true";
+      });
+      observer.observe(pane, {
+        attributes: true,
+        attributeFilter: ["style"],
+        attributeOldValue: true,
+      });
+    });
     await remote.tap();
     expect(await text.inputValue()).toBe("");
     await choose("studio");
@@ -246,6 +266,7 @@ async function verifyGroupSwitch(scopedOwner: boolean) {
     expect(await rich.innerText()).toContain("Original");
     await remote.tap();
     expect(await text.inputValue()).toBe("Remote message");
+    expect(await page.locator("[data-lost-inset]").count()).toBe(0);
     await text.evaluate((field: HTMLTextAreaElement) => {
       field.setSelectionRange(field.value.length, field.value.length);
     });
