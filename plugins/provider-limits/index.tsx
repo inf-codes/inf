@@ -1,13 +1,8 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { AppState, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@inf.codes/ui/components/popover";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { ChartPie, ChevronUp, LoaderCircle, RotateCw } from "lucide-react";
+import { LoaderCircle, RotateCw } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,
@@ -178,45 +173,10 @@ function Panel({ state, dispatch }: PluginContext) {
   );
 }
 
-function ProviderLimits(props: PluginContext) {
-  const { t } = useTranslation("provider-limits");
-  return (
-    <div className="shrink-0 border-t px-2">
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              className="group/limits h-11 w-full justify-start gap-2.5 px-3 text-muted-foreground md:h-(--footer-height)"
-            />
-          }
-        >
-          <ChartPie aria-hidden="true" />
-          {t("short")}
-          <ChevronUp
-            className="ml-auto size-3.5 motion-safe:transition-transform group-data-popup-open/limits:rotate-180"
-            aria-hidden="true"
-          />
-        </PopoverTrigger>
-        <PopoverContent
-          aria-label={t("title")}
-          side="top"
-          align="start"
-          sideOffset={8}
-          className="w-[min(21rem,calc(100vw-1rem),var(--available-width))] max-h-[min(76dvh,var(--available-height))] gap-0 overflow-hidden p-0"
-        >
-          <Panel {...props} />
-        </PopoverContent>
-      </Popover>
-    </div>
-  );
-}
-
 export default {
   id: "provider-limits",
   slot: "chat-list.footer",
   optional: true,
-  Component: ProviderLimits,
+  Component: Panel,
   contributions: { "chats.runtime": Preload },
 } satisfies Plugin;

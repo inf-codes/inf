@@ -8,7 +8,7 @@ import {
   useEffect,
   useMemo,
 } from "react";
-import type { SettingsPage } from "./catalog";
+import type { Installation, SettingsPage } from "./catalog";
 import type { ChatService } from "./chat";
 import { navigateTo, settingsRoute, useRoute } from "./navigation";
 import type { NetworkView, PluginContext } from "./state";
@@ -161,48 +161,64 @@ class Boundary extends Component<
   }
 }
 
-/** Publish a slot under the rendering plugin's ID, including on settings pages. */
+export interface BuiltinAction {
+  entry: Installation;
+  /** The owning slot decides where and when to mount the plugin's content. */
+  content: ReactNode;
+}
+
 type SlotProps = {
   name: string;
   fallback?: ReactNode;
   /** Select one shipped contribution by ID, never a sandboxed package. */
   builtin?: string;
+  /** Present enabled built-ins as a group of host-rendered actions. */
+  builtinActions?: ComponentType<{ actions: readonly BuiltinAction[] }>;
 };
 
-export function PluginSlot({ name, fallback, builtin }: SlotProps) {
+/** Publish a slot under the rendering plugin's ID, including on settings pages. */
+export function PluginSlot({ name, ...props }: SlotProps) {
   const owner = useContext(Owner);
-  if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name)) return fallback ?? null;
-  return (
-    <Slot name={`${owner}.${name}`} fallback={fallback} builtin={builtin} />
-  );
+  if (!owner || !/^[a-z][a-z0-9-]{0,63}$/.test(name))
+    return props.fallback ?? null;
+  return <Slot name={`${owner}.${name}`} {...props} />;
 }
 
-export function Slot({ name, fallback, builtin }: SlotProps) {
+export function Slot({
+  name,
+  fallback,
+  builtin,
+  builtinActions: Actions,
+}: SlotProps) {
   const registry = useContext(RegistryContext);
   const parents = useContext(Parents);
   if (!registry || parents.includes(name) || parents.length >= 12) return null;
 
-  const entries = registry.slots.get(name);
+  const entries = registry.slots.get(name) ?? [];
+  const shipped = (id: string) => {
+    const entry = registry.context.state.catalog.get(id);
+    if (entry?.digest === null && entry.status === "enabled") return entry;
+  };
   const plugins =
     builtin === undefined
       ? entries
-      : entries?.filter(({ id }) => {
-          const entry = registry.context.state.catalog.get(id);
-          return (
-            id === builtin &&
-            entry?.digest === null &&
-            entry.status === "enabled"
-          );
-        });
-  const content = plugins?.length ? (
+      : entries.filter(({ id }) => id === builtin && shipped(id));
+  const render = ({ id, Component }: Plugin) => (
+    <Boundary key={id} fallback={plugins.length === 1 ? fallback : null}>
+      <Owner value={id}>
+        <Component {...registry.context} id={id} />
+      </Owner>
+    </Boundary>
+  );
+  const actions =
+    Actions &&
+    plugins.flatMap((plugin) => {
+      const entry = shipped(plugin.id);
+      return entry ? [{ entry, content: render(plugin) }] : [];
+    });
+  const content = (actions ?? plugins).length ? (
     <Parents value={[...parents, name]}>
-      {plugins.map(({ id, Component }) => (
-        <Boundary key={id} fallback={plugins.length === 1 ? fallback : null}>
-          <Owner value={id}>
-            <Component {...registry.context} id={id} />
-          </Owner>
-        </Boundary>
-      ))}
+      {Actions && actions ? <Actions actions={actions} /> : plugins.map(render)}
     </Parents>
   ) : (
     fallback
@@ -216,8 +232,11 @@ export function Slot({ name, fallback, builtin }: SlotProps) {
         <template
           hidden
           data-inf-slot={name}
-          data-contributors={plugins?.map(({ id }) => id).join(" ")}
-          data-builtin={builtin}
+          data-contributors={(actions
+            ? actions.map(({ entry }) => entry.manifest.id)
+            : plugins.map(({ id }) => id)
+          ).join(" ")}
+          data-builtin={Actions ? "" : builtin}
         />
       )}
       {content}

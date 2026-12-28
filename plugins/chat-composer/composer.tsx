@@ -99,6 +99,7 @@ interface ComposerProps {
   recording?: boolean;
   draft: Draft;
   update: ChatSurface["update"];
+  setAnnotationsBlocked?: ChatSurface["setAnnotationsBlocked"];
   nodeId: string;
   nodes: string[];
   online: boolean;
@@ -117,6 +118,7 @@ export function Composer({
   recording = false,
   draft,
   update,
+  setAnnotationsBlocked,
   nodeId,
   nodes,
   online,
@@ -221,13 +223,14 @@ export function Composer({
     model: selector?.choice?.model,
     enabled: online && attachments.available && !attachments.reading,
   });
+  const blocked = picker.reading || attachments.reading || !!picker.mismatch;
+  useLayoutEffect(() => {
+    setAnnotationsBlocked?.(blocked);
+    return () => setAnnotationsBlocked?.(false);
+  }, [blocked, setAnnotationsBlocked]);
+
   const allowed =
-    !picker.reading &&
-    !picker.mismatch &&
-    !recording &&
-    !attachments.reading &&
-    mode === "send" &&
-    canSend(draft, online);
+    !blocked && !recording && mode === "send" && canSend(draft, online);
   const statusLabel = nodeId
     ? t(online ? "connected" : "disconnected", { node: computer(nodeId).label })
     : t("noComputer");
