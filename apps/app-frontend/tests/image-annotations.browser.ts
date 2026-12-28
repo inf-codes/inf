@@ -382,16 +382,20 @@ test("draw, edit, undo, recover and explicitly send the annotated pixels and edi
           one.some((v, i) => v !== two[i]),
         ];
       }, uploads[1].data),
-    ).toEqual([
-      1000,
-      600,
-      [48, 48, 48],
-      [49, 56, 78],
-      [49, 56, 78],
-      true,
-      true,
-      true,
-    ]);
+    ).toBeOneOf(
+      // Canvas backends round green to 55 or 56 when blending the 16%
+      // fill over #303030. Require the same color in both rectangles.
+      [55, 56].map((green) => [
+        1000,
+        600,
+        [48, 48, 48],
+        [49, green, 78],
+        [49, green, 78],
+        true,
+        true,
+        true,
+      ]),
+    );
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
