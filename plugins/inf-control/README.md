@@ -15,13 +15,13 @@ references. An exact title must be unique. A model can see headers, available
 models, project names and task status. It cannot request a transcript, proof,
 path, arbitrary host method or permission change through this tool.
 
-| Transport | Entry point |
-| --- | --- |
-| Codex app-server, direct or bridged | Dynamic tool tied to the live thread and turn |
-| Claude Code bridge | SDK MCP channel |
-| Pi bridge | Provider extension channel |
-| opencode, omp, Grok Build, Hermes Agent, Antigravity and fx ACP bridges | MCP server advertised to the client |
-| Direct Claude, direct ACP, clients missing a tool or using an older catalog | Single-request fallback in the current turn |
+| Transport                                                                   | Entry point                                   |
+| --------------------------------------------------------------------------- | --------------------------------------------- |
+| Codex app-server, direct or bridged                                         | Dynamic tool tied to the live thread and turn |
+| Claude Code bridge                                                          | SDK MCP channel                               |
+| Pi bridge                                                                   | Provider extension channel                    |
+| opencode, omp, Grok Build, Hermes Agent, Antigravity and fx ACP bridges     | MCP server advertised to the client           |
+| Direct Claude, direct ACP, clients missing a tool or using an older catalog | Single-request fallback in the current turn   |
 
 The client must actually expose the advertised tool to its model. A bridge
 cannot force a client to support MCP. The fallback uses a fresh turn marker

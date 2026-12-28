@@ -70,6 +70,7 @@ export function owner(
   const catalog = data?.plugins;
   const entry = isObject(catalog) ? catalog[plugin] : undefined;
   if (
+    state.catalog.get(plugin)?.status !== "enabled" ||
     !scope ||
     !isObject(data?.node) ||
     data.node.id !== nodeId ||
@@ -144,6 +145,7 @@ function proposal(data: Json): data is Proposal {
     !oneOf(changes, data.action) ||
     !(data.proof === null || digest(data.proof)) ||
     !number(data.expiresAt) ||
+    !data.expiresAt ||
     typeof data.uncertain !== "boolean" ||
     typeof data.declined !== "boolean" ||
     ((data.uncertain || data.declined) && data.proof !== null)
@@ -179,7 +181,8 @@ function proposal(data: Json): data is Proposal {
       string(worktree.source) &&
       string(worktree.path) &&
       string(worktree.branch) &&
-      string(worktree.base))
+      string(worktree.base) &&
+      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(worktree.base))
   );
 }
 
@@ -197,8 +200,10 @@ export function review(data: Json, address: Address, turnId: string) {
     !matching(data, address) ||
     data.turnId !== turnId ||
     !Array.isArray(data.links) ||
+    data.links.length > 20 ||
     !data.links.every(target) ||
     !Array.isArray(data.proposals) ||
+    data.proposals.length > 4 ||
     !data.proposals.every(proposal)
   )
     throw Error("invalid_review");
@@ -239,6 +244,7 @@ function delivery(data: Json): data is Delivery {
     isObject(data) &&
     digest(data.messageId) &&
     string(data.taskId) &&
+    /^[a-f0-9]{32}$/.test(data.taskId) &&
     string(data.targetId) &&
     string(data.title) &&
     oneOf(statuses, data.status) &&
@@ -247,6 +253,9 @@ function delivery(data: Json): data is Delivery {
     (data.model === null || string(data.model)) &&
     number(data.used) &&
     number(data.limit) &&
+    limits.includes(data.limit) &&
+    data.used > 0 &&
+    data.used <= data.limit &&
     typeof data.incoming === "boolean" &&
     typeof data.stopped === "boolean"
   );
@@ -257,6 +266,7 @@ export function inbox(data: Json, address: Address) {
     !matching(data, address) ||
     data.kind !== "tasks" ||
     !number(data.activeCount) ||
+    data.activeCount > 64 ||
     !Array.isArray(data.items) ||
     data.items.length > 12 ||
     !data.items.every(delivery) ||
@@ -278,6 +288,9 @@ export function stopPreview(data: Json, address: Address, taskId: string) {
     !value.targets.every(target) ||
     !value.targets.some((row) => row.id === address.chatId)
   )
+    throw Error("invalid_target");
+  const targets = new Set(value.targets.map((row) => row.id));
+  if (items.some((item) => !targets.has(item.targetId)))
     throw Error("invalid_target");
   return { proof: value.proof, targets: value.targets };
 }
