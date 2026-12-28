@@ -7,12 +7,12 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { useContext, useMemo, useSyncExternalStore } from "react";
 import { ComposerContext, SavedReply } from "./chats/model";
-import { NavigationContext } from "./workbench/context";
+import { useChatVisible } from "./workbench/context";
 
 type Same = (a: AppState, b: AppState) => boolean;
 
-// Keep only the last accepted snapshot. A new selector (including a change of
-// chat or visibility) always reads the latest state before rendering.
+// Keep only the last accepted snapshot. A new selector or a subscription
+// restored on reveal reads the latest state before rendering.
 function snapshot(read: () => AppState, same: Same) {
   let seen: AppState;
   let accepted: AppState;
@@ -151,7 +151,6 @@ export function replySnapshot(
   node?: string,
   chat?: string,
   turn?: string,
-  visible = true,
 ) {
   const providers = (state: AppState) =>
     node && state.nodes[node]?.snapshot?.plugins.providers;
@@ -162,7 +161,6 @@ export function replySnapshot(
       : undefined;
   };
   return snapshot(source.getSnapshot, (a, b) => {
-    if (!visible) return true;
     const left = providers(a);
     const right = providers(b);
     return (
@@ -178,20 +176,30 @@ export function replySnapshot(
 function LiveReply({ source, Component, dispatch, id }: BindingProps) {
   const scope = useContext(ComposerContext);
   const saved = useContext(SavedReply);
-  const visible = useContext(NavigationContext)?.chatVisible !== false;
+  const visible = useChatVisible();
   const node = scope?.nodeId;
   const chat = scope?.id;
   const turn = saved?.turnId;
   const read = useMemo(
-    () => replySnapshot(source, node, chat, turn, visible),
-    [source, node, chat, turn, visible],
+    () => replySnapshot(source, node, chat, turn),
+    [source, node, chat, turn],
   );
+  const getSnapshot = useMemo(() => {
+    if (visible) return read;
+    const paused = read();
+    return () => paused;
+  }, [read, visible]);
   const state = useSyncExternalStore(
     visible ? source.subscribe : detached,
-    read,
-    read,
+    getSnapshot,
+    getSnapshot,
   );
-  return <Component id={id} state={state} dispatch={dispatch} />;
+  // Changing visibility detaches or restores the subscription. It doesn't
+  // require formatting an unchanged response again.
+  return useMemo(
+    () => <Component id={id} state={state} dispatch={dispatch} />,
+    [Component, id, state, dispatch],
+  );
 }
 
 function detached() {

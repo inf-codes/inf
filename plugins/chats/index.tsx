@@ -26,7 +26,7 @@ import {
   useState,
 } from "react";
 import { ActivityButton } from "../workbench/activity";
-import { useWorkbench } from "../workbench/context";
+import { useChatNavigation } from "../workbench/context";
 import { Mascot } from "./mascot";
 import {
   activeChat,
@@ -149,7 +149,7 @@ export function Rename({ chat, close }: { chat: ChatRow; close: () => void }) {
 
 function Toolbar(context: PluginContext) {
   const { t } = useTranslation("chats");
-  const { selected, select } = useWorkbench();
+  const { selected, select } = useChatNavigation();
   const [editing, setEditing] = useState<string>();
   const chat = activeChat(chats(context), selected);
   const service = useChatService();
@@ -218,7 +218,7 @@ function Toolbar(context: PluginContext) {
 type Target = { nodeId?: string; projectId?: string };
 
 function Editor({ state, dispatch }: PluginContext) {
-  const { selected, select, destination, forget } = useWorkbench();
+  const { selected, select, destination, forget } = useChatNavigation();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [destinations, setDestinations] = useState<Record<string, Target>>({});
   const seenDestination = useRef(destination);

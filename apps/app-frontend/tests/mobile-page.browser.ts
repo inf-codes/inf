@@ -184,6 +184,7 @@ test.each(["messages", "details"])(
         const check = { id: "b", text: "bun test", position: b };
         let startedAt = now;
         let output = "Подготовка";
+        let streamed = "";
         let revision = 0;
         function publish() {
           const chats = [
@@ -197,7 +198,7 @@ test.each(["messages", "details"])(
           const live = {
             ...turn,
             status: "running",
-            text: phase ? liveText : first,
+            text: phase ? liveText : first + streamed,
             activities: phase
               ? [activities[0], { ...check, kind: "command" }, activities[2]]
               : activities.slice(0, 1),
@@ -217,7 +218,11 @@ test.each(["messages", "details"])(
                   online: true,
                   snapshot: {
                     revision: ++revision,
-                    plugins: { chats, providers: { items: [], turns } },
+                    plugins: {
+                      chats,
+                      browser: {},
+                      providers: { items: [], turns },
+                    },
                   },
                 },
               },
@@ -232,6 +237,10 @@ test.each(["messages", "details"])(
         });
         window.addEventListener("output", () => {
           output = "Подготовка\nПроверено 12 файлов\n";
+          publish();
+        });
+        window.addEventListener("fragment", () => {
+          streamed += " шаг";
           publish();
         });
         window.ReactNativeWebView = {
@@ -319,6 +328,29 @@ test.each(["messages", "details"])(
       };
       await open();
       await page.locator('header [data-mascot="coding"]').waitFor();
+      const input = main.locator("[data-chat-composer] textarea");
+      await input.fill("Keep my draft");
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const compact = slow === "messages";
+      if (compact) await page.setViewportSize({ width: 390, height: 760 });
+      await button("Открыть браузер").click();
+      if (!compact) await button("Развернуть браузер").click();
+      await main.waitFor({ state: "hidden" });
+      for (let i = 0; i < 3; i++) {
+        await advance("fragment");
+        await page.evaluate(() => new Promise(requestAnimationFrame));
+      }
+      expect(await main.textContent()).not.toContain("шаг");
+      await button(
+        compact ? "Скрыть браузер" : "Вернуть браузер в панель",
+      ).click();
+      await main.getByText("шаг шаг шаг", { exact: true }).waitFor();
+      await advance("fragment");
+      await main.getByText("шаг шаг шаг шаг", { exact: true }).waitFor();
+      expect(await input.inputValue()).toBe("Keep my draft");
+      if (compact) await page.setViewportSize({ width: 1100, height: 760 });
+      else await button("Скрыть браузер").click();
       const first = main.getByRole("button", { name: /pwd/ });
       await first.click();
       await advance();

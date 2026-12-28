@@ -119,9 +119,8 @@ test("live replies follow exactly one node and turn, while controls still see st
   const devices = deviceSnapshot(source);
   const open = replySnapshot(source, "mac", "42");
   const saved = replySnapshot(source, "mac", "42", "old");
-  const hidden = replySnapshot(source, "mac", "42", undefined, false);
   const first = controls();
-  for (const read of [devices, open, saved, hidden]) expect(read()).toBe(first);
+  for (const read of [devices, open, saved]) expect(read()).toBe(first);
 
   const streamed = { ...turn, text: "partial", textStart: 2, thinking: "step" };
   publish(turn, streamed);
@@ -129,8 +128,7 @@ test("live replies follow exactly one node and turn, while controls still see st
   expect(controls()).toBe(first);
   publish(streamed);
   expect(readTurn(open(), "mac", "42")?.text).toBe("partial");
-  for (const read of [controls, devices, saved, hidden])
-    expect(read()).toBe(first);
+  for (const read of [controls, devices, saved]) expect(read()).toBe(first);
   const resumed = replySnapshot(source, "mac", "42");
   expect(resumed()).toBe(source.getSnapshot());
 

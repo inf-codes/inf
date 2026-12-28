@@ -311,7 +311,19 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     await page.mouse.move(x, 280);
     await page.mouse.down();
     await page.mouse.move(x + 100, 300, { steps: 4 });
+    await page.waitForFunction(
+      (expected) =>
+        document
+          .querySelector(".sidebar-grip")
+          ?.getAttribute("aria-valuenow") === String(expected),
+      initial + 100,
+    );
+    const saved = () =>
+      page.evaluate(() => localStorage.getItem("inf.codes.chat-list.width"));
+    expect(await saved()).toBeNull();
+    expect(await width()).toBe(initial + 100);
     await page.mouse.up();
+    expect(await saved()).toBe(String(initial + 100));
     expect(await width()).toBe(initial + 100);
     expect(await input.inputValue()).toBe("Черновик");
     const right = (selector: string) =>
@@ -367,8 +379,23 @@ test("resizing the chat sidebar preserves the draft, saved width and fold alignm
     expect(await width()).toBe(520);
     await grip.dblclick();
     expect(await width()).toBe(initial);
+    expect(await saved()).toBeNull();
+    // A transient drag must not leave the sidebar width on the workbench
+    // after a compact layout replaces it with a drawer.
+    await page.mouse.move(x, 280);
+    await page.mouse.down();
+    await page.mouse.move(x + 36, 280);
     await page.setViewportSize({ width: 390, height: 760 });
-    await grip.waitFor({ state: "detached" });
+    await page.locator(".sidebar-grip").waitFor({ state: "detached" });
+    await page.mouse.up();
+    expect(
+      await page
+        .locator(".workbench")
+        .evaluate((el) => (el as HTMLElement).style.getPropertyValue("--list")),
+    ).toBe("");
+    await page.setViewportSize({ width: 1200, height: 780 });
+    await grip.waitFor();
+    expect(await width()).toBe(initial);
   } finally {
     await browser.close();
   }
