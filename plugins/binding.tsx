@@ -192,6 +192,7 @@ export const summarySnapshot = shared(
 );
 
 export const deviceSnapshot = watch("devices", "window");
+const deviceDetails = watch("devices", "window", "node");
 const shell = shared((a, b) => a.catalog === b.catalog);
 const themes = watch("settings");
 const editor = watch("chats", "settings");
@@ -205,7 +206,7 @@ const secrets = watch("secrets");
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
   if (id === "plugins") return shell;
-  if (id === "devices") return deviceSnapshot;
+  if (id === "devices") return deviceDetails;
   if (id === "browser" && slot === "workbench.tools") return shell;
   if (
     id === "push-notifications" &&

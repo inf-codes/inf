@@ -34,6 +34,7 @@ test("the packaged phone edits its own identity and its computer using stable ID
     await page.addInitScript(() => {
       let revision = 0;
       let online = true;
+      let platform = "macOS";
       let computer: Json = { name: "Домашний Mac", icon: "laptop" };
       let phone: Json = {};
       const publish = () =>
@@ -48,7 +49,7 @@ test("the packaged phone edits its own identity and its computer using stable ID
                 snapshot: {
                   revision: ++revision,
                   plugins: {
-                    node: { platform: "macOS", arch: "arm64" },
+                    node: { platform, arch: "arm64" },
                     window: {},
                     chats: [],
                     devices: { computer, phones: { mobile: phone } },
@@ -60,6 +61,10 @@ test("the packaged phone edits its own identity and its computer using stable ID
         });
       window.addEventListener("test-online", () => {
         online = !online;
+        publish();
+      });
+      window.addEventListener("test-platform", () => {
+        platform = "Linux";
         publish();
       });
       window.addEventListener("test-change", () => {
@@ -104,6 +109,9 @@ test("the packaged phone edits its own identity and its computer using stable ID
     const fits = () =>
       dialog.evaluate((el) => el.scrollWidth <= el.clientWidth);
     await button("Изменить Домашний Mac · desktop").waitFor();
+    await page.getByText(/macOS · arm64/).waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("test-platform")));
+    await page.getByText(/Linux · arm64/).waitFor();
     expect(await button("Подключить телефон").count()).toBe(0);
     expect(await button("Отозвать доступ").count()).toBe(0);
     await button("Изменить mobile").tap();
