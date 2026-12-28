@@ -255,6 +255,80 @@ async function openChat(page: Page) {
   await page.locator("[data-question-panel]").waitFor();
 }
 
+test("a short viewport keeps the selected answer and the submit control above the composer", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 840 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await openChat(page);
+    const panel = page.locator("[data-question-panel]");
+    const submit = panel.getByRole("button", { name: "Отправить ответы" });
+    const row = panel.getByRole("checkbox", { name: "За час", exact: true });
+    const fits = async () => {
+      expect(await row.getAttribute("aria-checked")).toBe("true");
+      expect(
+        await row.evaluate((el) => {
+          const label = el.closest("label");
+          const bounds = label?.getBoundingClientRect();
+          if (!bounds || !label || bounds.height < 44) return false;
+          return [bounds.top + 3, bounds.bottom - 3].every((y) =>
+            label.contains(
+              document.elementFromPoint(bounds.left + bounds.width / 2, y),
+            ),
+          );
+        }),
+      ).toBe(true);
+      expect(
+        await submit.evaluate((el) => {
+          const bounds = el.getBoundingClientRect();
+          const field = document.querySelector("[data-chat-field]");
+          if (
+            !field ||
+            bounds.height < 44 ||
+            bounds.bottom > field.getBoundingClientRect().top
+          )
+            return false;
+          return [bounds.top + 3, bounds.bottom - 3].every((y) =>
+            el.contains(
+              document.elementFromPoint(bounds.left + bounds.width / 2, y),
+            ),
+          );
+        }),
+      ).toBe(true);
+    };
+    await page.setViewportSize({ width: 320, height: 568 });
+    await panel.getByRole("radio", { name: "Неделя", exact: true }).tap();
+    await panel.getByRole("button", { name: "Следующий вопрос" }).tap();
+    await row.tap();
+    await fits();
+    await panel.getByRole("textbox").focus();
+    await page.setViewportSize({ width: 320, height: 390 });
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page
+      .locator("[data-question-actions] button:focus-visible")
+      .waitFor();
+    expect(await submit.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await fits();
+    await submit.press("Enter");
+    await panel.waitFor({ state: "detached" });
+    expect(
+      await page.evaluate(
+        () => JSON.parse(document.body.dataset.writes ?? "[]").length,
+      ),
+    ).toBe(1);
+  } finally {
+    await browser.close();
+  }
+}, 18_000);
+
 test("questions stay above the composer and keep their own answers across devices and chat switches", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {

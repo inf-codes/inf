@@ -398,6 +398,12 @@ body {
   &:has([data-agent-panel], [data-question-panel]) {
     max-height: 60cqh;
   }
+  &:has([data-question-actions]) {
+    scroll-padding-bottom: max(60px, 3.75rem);
+    scroll-padding-top: 4px;
+    scrollbar-width: thin;
+    border-radius: var(--radius-2xl);
+  }
   &:has([data-secret-panel]) {
     max-height: 75cqh;
   }
@@ -500,6 +506,16 @@ body {
   }
   [data-chat-field] form {
     padding-block: 0.125rem;
+  }
+}
+@container editor-pane (height < 27rem) {
+  /* A pending choice and its submit button take priority over the last
+     lines of history while the software keyboard occupies the screen. */
+  [data-chat-composer]:has([data-question-actions]) {
+    max-height: 100%;
+  }
+  [data-chat-widgets]:has([data-question-actions]) {
+    max-height: 100cqh;
   }
 }
 @container editor-pane (height < 17rem) {

@@ -144,7 +144,7 @@ function Decision({
   return (
     <fieldset disabled={disabled} aria-label={title} className="min-w-0">
       <ToolApproval
-        className="[&_button]:min-h-10 sm:[&_button]:min-h-8"
+        className="[&_button]:min-h-11 sm:[&_button]:min-h-9 pointer-coarse:[&_button]:min-h-11"
         title={title}
         tool={<bdi>{permission.tool}</bdi>}
         description={

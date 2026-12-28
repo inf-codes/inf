@@ -20,8 +20,8 @@ import { EASE_OUT, SPRING_MORPH } from "../../lib/ease";
 
 // The bottom edge glides to the new size; a little quicker when shrinking,
 // since the content inside has already gone.
-const GROW = { duration: 0.3, ease: EASE_OUT } as const;
-const SHRINK = { duration: 0.24, ease: EASE_OUT } as const;
+const GROW = { duration: 0.235, ease: EASE_OUT } as const;
+const SHRINK = { duration: 0.165, ease: EASE_OUT } as const;
 
 export interface ClipResizeFrameProps
   extends Omit<HTMLMotionProps<"div">, "children" | "style"> {
@@ -133,6 +133,7 @@ export function ClipResizeFrame({
     return () => {
       observer.disconnect();
       controls?.stop();
+      release();
     };
   }, [gap, reduce, horizontal]);
 

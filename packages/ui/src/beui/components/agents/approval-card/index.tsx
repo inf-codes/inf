@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/chat-app
 
-import { AnimatePresence, motion, type Variants } from "motion/react";
+import { motion } from "motion/react";
 import {
   Fragment,
   useCallback,
@@ -22,7 +22,7 @@ import {
 } from "../../../../components/icons";
 import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
-import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
+import { SPRING_SWAP } from "../../../lib/ease";
 import { useMessages } from "../../../lib/i18n";
 import { ActionSwapRollText } from "../../motion/action-swap-roll";
 import { Button } from "../../motion/button";
@@ -30,7 +30,6 @@ import { Checkbox } from "../../motion/checkbox";
 import { Input } from "../../motion/input";
 import { RadioGroup, RadioGroupItem } from "../../motion/radio";
 import { Tooltip } from "../../motion/tooltip";
-import { ClipResizeFrame } from "../clip-resize-frame";
 import { IconSwap } from "../icon-swap";
 import { type ApprovalCardMessages, approvalCardMessages } from "./messages";
 import type {
@@ -52,18 +51,6 @@ export type {
 } from "./types";
 
 const EMPTY_ANSWER: ApprovalCardAnswer = { selected: [], custom: "" };
-
-// `custom` is the step direction (1 forward, -1 back). The leaving question
-// goes faster than the new one arrives.
-const QUESTION_VARIANTS: Variants = {
-  enter: (direction: number) => ({ opacity: 0, x: 10 * direction }),
-  center: { opacity: 1, x: 0, transition: { duration: 0.2, ease: EASE_OUT } },
-  exit: (direction: number) => ({
-    opacity: 0,
-    x: -8 * direction,
-    transition: { duration: 0.12, ease: EASE_OUT },
-  }),
-};
 
 const STATUS_MESSAGE = {
   pending: "inputRequired",
@@ -155,7 +142,7 @@ function QuestionOptions({
                         ),
                   })
                 }
-                className="min-h-9 rounded-lg px-1.5 py-1"
+                className="min-h-11 scroll-my-1 rounded-xl px-2 py-1.5 transition-colors has-aria-checked:bg-selection"
               />
             ))}
           </div>
@@ -182,7 +169,7 @@ function QuestionOptions({
                   label={option.label}
                   description={option.description}
                   disabled={disabled || option.disabled}
-                  className="min-h-9 rounded-lg px-1.5 py-1"
+                  className="min-h-11 scroll-my-1 rounded-xl px-2 py-1.5 transition-colors has-aria-checked:bg-selection"
                 />
                 {answer.selected[0] === option.value && option.preview}
               </Fragment>
@@ -192,7 +179,7 @@ function QuestionOptions({
                 value="__other__"
                 label={question.otherLabel}
                 disabled={disabled}
-                className="min-h-9 rounded-lg px-1.5 py-1"
+                className="min-h-11 scroll-my-1 rounded-xl px-2 py-1.5 transition-colors has-aria-checked:bg-selection"
               />
             )}
           </RadioGroup>
@@ -214,8 +201,9 @@ function QuestionOptions({
           }
           className={cn("p-0.5", question.options?.length && "mt-1.5")}
           classNames={{
-            field: "h-10 rounded-lg border border-input bg-background",
-            input: "px-4 text-sm",
+            field: "h-11 rounded-xl border border-input bg-background",
+            input:
+              "px-3 text-(length:--text-ui) placeholder:text-muted-foreground",
           }}
         />
       ) : null}
@@ -280,7 +268,6 @@ export function ApprovalCard({
   className,
 }: ApprovalCardProps) {
   const t = useMessages("approvalCard", approvalCardMessages, labels);
-  const reduce = useReducedMotion();
   const [internalAnswers, setInternalAnswers] =
     useState<ApprovalCardAnswers>(defaultAnswers);
   const [internalStep, setInternalStep] = useState(defaultStep);
@@ -302,10 +289,12 @@ export function ApprovalCard({
   const displayTitle = question?.title ?? title ?? t("title");
   const titleKey = question?.id ?? String(status);
   const statusLabel = t(STATUS_MESSAGE[status]);
-  const scrollBox = useRef<HTMLDivElement>(null);
-
+  const card = useRef<HTMLDivElement>(null);
+  const previous = useRef(titleKey);
   useLayoutEffect(() => {
-    if (scrollBox.current) scrollBox.current.scrollTop = 0;
+    if (previous.current === titleKey) return;
+    previous.current = titleKey;
+    card.current?.scrollIntoView({ block: "start", behavior: "instant" });
   }, [titleKey]);
 
   const clearAutoAdvance = useCallback(() => {
@@ -324,13 +313,8 @@ export function ApprovalCard({
     [answers, onAnswersChange],
   );
 
-  // Which way the last step went: 1 forward, -1 back. Set before the step
-  // changes, so the question that leaves and the one that enters agree.
-  const [direction, setDirection] = useState<1 | -1>(1);
-
   const setStep = (next: number) => {
     clearAutoAdvance();
-    setDirection(next < currentStep ? -1 : 1);
     if (step === undefined) setInternalStep(next);
     onStepChange?.(next);
   };
@@ -397,23 +381,13 @@ export function ApprovalCard({
   });
 
   return (
-    // Questions sit above the composer. Anchor the edge next to the input.
-    <ClipResizeFrame
-      edge={questionMode ? "top" : "bottom"}
+    <div
+      ref={card}
       data-state={status}
       aria-busy={busy}
-      className={cn("w-full text-sm", className)}
-      contentClassName={questionMode ? "bg-card" : "bg-card p-4"}
+      className={cn("w-full rounded-2xl bg-card text-sm", className)}
     >
-      <div
-        ref={scrollBox}
-        className={cn(
-          "flex items-start gap-3",
-          questionMode &&
-            "max-h-[min(50dvh,calc(60dvh-4.5rem))] scroll-pb-16 overflow-x-hidden overflow-y-auto p-3 sm:p-4",
-          questionMode && interactive && "pb-0 sm:pb-0",
-        )}
-      >
+      <div className="flex items-start gap-3 p-3 sm:p-4">
         <span
           aria-hidden="true"
           className={cn(
@@ -477,7 +451,7 @@ export function ApprovalCard({
                   type="button"
                   aria-label={t("dismiss")}
                   onClick={onDismiss}
-                  className="-m-2.5 grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:-m-1.5 sm:size-8"
+                  className="-m-2 grid size-11 shrink-0 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-foreground sm:-m-1.5 sm:size-8 pointer-coarse:size-11"
                 >
                   <X className="size-4" />
                 </button>
@@ -485,176 +459,148 @@ export function ApprovalCard({
             ) : null}
           </div>
 
-          {/* On submit the form leaves the layout at once (popLayout) and
-              fades out while the card's edge glides up over it. */}
-          <AnimatePresence initial={false} mode="popLayout">
-            {interactive ? (
-              <motion.div
-                key="form"
-                exit={{
-                  opacity: 0,
-                  transition: { duration: 0.14, ease: EASE_OUT },
-                }}
-              >
-                {questionMode && question ? (
-                  // Forward slides in from the right, back from the left, so the
-                  // steps read as a row the card moves along. The old question
-                  // leaves fast, so the next one is never kept waiting.
-                  <AnimatePresence
-                    initial={false}
-                    mode="wait"
-                    custom={direction}
-                  >
-                    <motion.div
-                      key={question.id}
-                      custom={direction}
-                      variants={QUESTION_VARIANTS}
-                      initial={reduce ? false : "enter"}
-                      animate="center"
-                      exit={
-                        reduce
-                          ? { opacity: 0, transition: { duration: 0 } }
-                          : "exit"
-                      }
-                    >
-                      {question.description ? (
-                        <p className="mt-1 leading-5 text-muted-foreground">
-                          {question.description}
-                        </p>
-                      ) : null}
-                      <QuestionOptions
-                        question={question}
-                        answer={currentAnswer}
-                        disabled={busy}
-                        placeholder={t("customPlaceholder")}
-                        onChange={updateCurrentAnswer}
-                        onSingleSelect={queueAutoAdvance}
-                      />
-                    </motion.div>
-                  </AnimatePresence>
-                ) : (
-                  <div>
-                    {description ? (
-                      <p className="mt-1 leading-5 text-muted-foreground">
-                        {description}
-                      </p>
-                    ) : null}
-                    {children ? <div className="mt-3">{children}</div> : null}
-                  </div>
-                )}
-
-                {questionMode ? (
-                  <div className="sticky bottom-0 flex items-center gap-3 bg-card py-3 sm:py-4">
-                    {multipleQuestions ? (
-                      <>
-                        <Tooltip content={t("previousQuestion")} side="top">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t("previousQuestion")}
-                            disabled={busy || currentStep === 0}
-                            onClick={() => setStep(currentStep - 1)}
-                            className="rounded-lg"
-                          >
-                            <ArrowLeft className="size-4" />
-                          </Button>
-                        </Tooltip>
-                        <ProgressDots
-                          current={currentStep}
-                          ids={questions.map((item) => item.id)}
-                          label={t("questionProgress", {
-                            current: currentStep + 1,
-                            total: questions.length,
-                          })}
-                        />
-                      </>
-                    ) : null}
-                    <Tooltip
-                      // The last step's button carries its own text label.
-                      content={
-                        currentStep === questions.length - 1
-                          ? null
-                          : t("nextQuestion")
-                      }
-                      side="top"
-                    >
-                      <Button
-                        size={
-                          currentStep === questions.length - 1 ? "sm" : "icon"
-                        }
-                        aria-label={
-                          currentStep === questions.length - 1
-                            ? t("submit")
-                            : t("nextQuestion")
-                        }
-                        disabled={busy || !isAnswered(currentAnswer)}
-                        onClick={continueQuestion}
-                        className="ml-auto rounded-lg"
-                      >
-                        {busy ? (
-                          <LoaderCircle className="size-4 motion-safe:animate-spin" />
-                        ) : currentStep === questions.length - 1 ? (
-                          <>
-                            {submitLabel ?? t("submit")}
-                            <ArrowRight className="size-3.5" />
-                          </>
-                        ) : (
-                          <ArrowRight className="size-4" />
-                        )}
-                      </Button>
-                    </Tooltip>
-                  </div>
-                ) : (
-                  <div className="mt-4 flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      disabled={busy}
-                      onClick={onApprove}
-                      className="rounded-lg"
-                    >
-                      {approveLabel ?? t("approve")}
-                    </Button>
-                    {onRequestChanges ? (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={busy}
-                        onClick={onRequestChanges}
-                        className="rounded-lg"
-                      >
-                        {t("requestChanges")}
-                      </Button>
-                    ) : null}
-                    {onReject ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={busy}
-                        onClick={onReject}
-                        className="rounded-lg text-muted-foreground hover:text-foreground dark:hover:text-foreground"
-                      >
-                        {t("reject")}
-                      </Button>
-                    ) : null}
-                  </div>
-                )}
-              </motion.div>
+          {interactive ? (
+            questionMode && question ? (
+              <div key={question.id} className="ui-reveal">
+                {question.description ? (
+                  <p className="mt-1 leading-5 text-muted-foreground">
+                    {question.description}
+                  </p>
+                ) : null}
+                <QuestionOptions
+                  question={question}
+                  answer={currentAnswer}
+                  disabled={busy}
+                  placeholder={t("customPlaceholder")}
+                  onChange={updateCurrentAnswer}
+                  onSingleSelect={queueAutoAdvance}
+                />
+              </div>
             ) : (
-              <motion.p
-                key="result"
-                initial={{ opacity: 0 }}
-                animate={{
-                  opacity: 1,
-                  transition: { duration: 0.2, delay: 0.06, ease: EASE_OUT },
-                }}
-                className="mt-1 text-sm text-muted-foreground"
-              >
-                {result ?? statusLabel}
-              </motion.p>
-            )}
-          </AnimatePresence>
+              <div>
+                {description ? (
+                  <p className="mt-1 leading-5 text-muted-foreground">
+                    {description}
+                  </p>
+                ) : null}
+                {children ? <div className="mt-3">{children}</div> : null}
+              </div>
+            )
+          ) : (
+            <p
+              className="ui-reveal mt-1 text-sm text-muted-foreground"
+              role="status"
+            >
+              {result ?? statusLabel}
+            </p>
+          )}
         </div>
       </div>
-    </ClipResizeFrame>
+      {/* Only the host scrolls. A second viewport can hide the sticky
+          controls when the available height shrinks for the keyboard. */}
+      {interactive &&
+        (questionMode ? (
+          <div
+            data-question-actions=""
+            className="sticky bottom-0 flex items-center gap-2 rounded-b-2xl bg-card px-3 py-1.5 sm:px-4 sm:py-2"
+          >
+            {multipleQuestions ? (
+              <>
+                <Tooltip content={t("previousQuestion")} side="top">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("previousQuestion")}
+                    disabled={busy || currentStep === 0}
+                    onClick={() => setStep(currentStep - 1)}
+                    className="size-11 shrink-0 rounded-xl sm:size-9 pointer-coarse:size-11"
+                  >
+                    <ArrowLeft className="size-4" />
+                  </Button>
+                </Tooltip>
+                <ProgressDots
+                  current={currentStep}
+                  ids={questions.map((item) => item.id)}
+                  label={t("questionProgress", {
+                    current: currentStep + 1,
+                    total: questions.length,
+                  })}
+                />
+              </>
+            ) : null}
+            <Tooltip
+              // The last step's button carries its own text label.
+              content={
+                currentStep === questions.length - 1 ? null : t("nextQuestion")
+              }
+              side="top"
+            >
+              <Button
+                size={currentStep === questions.length - 1 ? "sm" : "icon"}
+                aria-label={
+                  currentStep === questions.length - 1
+                    ? t("submit")
+                    : t("nextQuestion")
+                }
+                disabled={busy || !isAnswered(currentAnswer)}
+                onClick={continueQuestion}
+                onFocus={(event) => {
+                  if (!event.currentTarget.matches(":focus-visible")) return;
+                  // Restore the selection as Tab leaves the free-text field.
+                  card.current
+                    ?.querySelector('[aria-checked="true"]')
+                    ?.closest("label")
+                    ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+                }}
+                className="ml-auto h-auto min-h-11 min-w-11 rounded-xl px-3 py-2 text-(length:--text-ui) whitespace-normal sm:min-h-9 pointer-coarse:min-h-11"
+              >
+                {busy ? (
+                  <LoaderCircle className="size-4 motion-safe:animate-spin" />
+                ) : currentStep === questions.length - 1 ? (
+                  <>
+                    {submitLabel ?? t("submit")}
+                    <ArrowRight className="size-3.5" />
+                  </>
+                ) : (
+                  <ArrowRight className="size-4" />
+                )}
+              </Button>
+            </Tooltip>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+            <Button
+              size="sm"
+              disabled={busy}
+              onClick={onApprove}
+              className="rounded-lg"
+            >
+              {approveLabel ?? t("approve")}
+            </Button>
+            {onRequestChanges ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={onRequestChanges}
+                className="rounded-lg"
+              >
+                {t("requestChanges")}
+              </Button>
+            ) : null}
+            {onReject ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={onReject}
+                className="rounded-lg text-muted-foreground hover:text-foreground dark:hover:text-foreground"
+              >
+                {t("reject")}
+              </Button>
+            ) : null}
+          </div>
+        ))}
+    </div>
   );
 }
