@@ -7,6 +7,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -90,6 +91,7 @@ function isAnswered(answer: ApprovalCardAnswer) {
 }
 
 function QuestionOptions({
+  optionPrefix,
   question,
   answer,
   disabled,
@@ -97,6 +99,7 @@ function QuestionOptions({
   onChange,
   onSingleSelect,
 }: {
+  optionPrefix: string;
   question: ApprovalCardQuestion;
   answer: ApprovalCardAnswer;
   disabled: boolean;
@@ -125,9 +128,10 @@ function QuestionOptions({
       {question.options?.length ? (
         question.multiple ? (
           <div className="grid gap-0.5">
-            {question.options.map((option) => (
+            {question.options.map((option, index) => (
               <Checkbox
                 key={option.value}
+                id={`${optionPrefix}-${index}`}
                 checked={answer.selected.includes(option.value)}
                 disabled={disabled || option.disabled}
                 label={option.label}
@@ -162,9 +166,10 @@ function QuestionOptions({
             }}
             className="gap-0.5"
           >
-            {question.options.map((option) => (
+            {question.options.map((option, index) => (
               <Fragment key={option.value}>
                 <RadioGroupItem
+                  id={`${optionPrefix}-${index}`}
                   value={option.value}
                   label={option.label}
                   description={option.description}
@@ -290,12 +295,28 @@ export function ApprovalCard({
   const titleKey = question?.id ?? String(status);
   const statusLabel = t(STATUS_MESSAGE[status]);
   const card = useRef<HTMLDivElement>(null);
+  const optionPrefix = useId();
+  // Checkboxes append to the answer in selection order, independent of
+  // document order. On a short screen the first check can be pages away.
+  const selectedIndex = question?.options?.findIndex(
+    (option) => option.value === currentAnswer.selected.at(-1),
+  );
+  const lastChoice = useCallback(() => {
+    if (selectedIndex === undefined || selectedIndex < 0) return null;
+    return document
+      .getElementById(`${optionPrefix}-${selectedIndex}`)
+      ?.closest("label");
+  }, [optionPrefix, selectedIndex]);
   const previous = useRef(titleKey);
   useLayoutEffect(() => {
     if (previous.current === titleKey) return;
     previous.current = titleKey;
-    card.current?.scrollIntoView({ block: "start", behavior: "instant" });
-  }, [titleKey]);
+    const choice = lastChoice();
+    (choice ?? card.current)?.scrollIntoView({
+      block: choice ? "nearest" : "start",
+      behavior: "instant",
+    });
+  }, [titleKey, lastChoice]);
 
   const clearAutoAdvance = useCallback(() => {
     if (autoAdvanceTimer.current === undefined) return;
@@ -468,6 +489,7 @@ export function ApprovalCard({
                   </p>
                 ) : null}
                 <QuestionOptions
+                  optionPrefix={optionPrefix}
                   question={question}
                   answer={currentAnswer}
                   disabled={busy}
@@ -543,14 +565,18 @@ export function ApprovalCard({
                     : t("nextQuestion")
                 }
                 disabled={busy || !isAnswered(currentAnswer)}
+                onKeyDown={(event) => {
+                  if (event.repeat && event.key === "Enter")
+                    event.preventDefault();
+                }}
                 onClick={continueQuestion}
                 onFocus={(event) => {
                   if (!event.currentTarget.matches(":focus-visible")) return;
                   // Restore the selection as Tab leaves the free-text field.
-                  card.current
-                    ?.querySelector('[aria-checked="true"]')
-                    ?.closest("label")
-                    ?.scrollIntoView({ block: "nearest", behavior: "instant" });
+                  lastChoice()?.scrollIntoView({
+                    block: "nearest",
+                    behavior: "instant",
+                  });
                 }}
                 className="ml-auto h-auto min-h-11 min-w-11 rounded-xl px-3 py-2 text-(length:--text-ui) whitespace-normal sm:min-h-9 pointer-coarse:min-h-11"
               >

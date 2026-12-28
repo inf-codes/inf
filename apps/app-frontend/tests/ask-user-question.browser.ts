@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function openChat(page: Page) {
+async function openChat(page: Page, longList = false) {
   const html: string = require("../dist-mobile/page.js");
   await page.route("**/*", (route) =>
     route.request().url() === appOrigin
@@ -20,7 +20,7 @@ async function openChat(page: Page) {
         })
       : route.abort(),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((longList) => {
     const plugin = "ask-user-question";
     const now = Date.now();
     const chats = ["Календарь", "Заметки"].map((title, index) => ({
@@ -64,6 +64,14 @@ async function openChat(page: Page) {
             value: "q1o0",
             description: "Оставить время на дорогу",
           },
+          ...(longList
+            ? [15, 10].map((minutes) => ({
+                value: `reminder-${minutes}`,
+                label: `За ${minutes} минут`,
+                description:
+                  "Проверьте, все ли участники получили повестку и ссылку на встречу. Оставьте достаточно времени на подготовку материалов и проверку подключения.",
+              }))
+            : []),
           {
             label: "За 5 минут",
             value: "q1o1",
@@ -237,6 +245,18 @@ async function openChat(page: Page) {
             timeoutMinutes = (action.payload as { timeoutMinutes: number })
               .timeoutMinutes;
             Ok = { timeoutMinutes };
+          } else if (longList) {
+            // Keep the request pending through a key repeat.
+            window.setTimeout(() => {
+              mode = "done";
+              publish();
+              window.__infReceive?.({
+                type: "response",
+                id,
+                result: { Ok: true },
+              });
+            }, 120);
+            return;
           } else {
             mode = "done";
             Ok = true;
@@ -246,7 +266,7 @@ async function openChat(page: Page) {
         window.__infReceive?.({ type: "response", id, result: { Ok } });
       },
     };
-  });
+  }, longList);
   await page.goto(appOrigin);
   await page
     .locator(".workspace-sidebar")
@@ -324,6 +344,90 @@ test("a short viewport keeps the selected answer and the submit control above th
         () => JSON.parse(document.body.dataset.writes ?? "[]").length,
       ),
     ).toBe(1);
+  } finally {
+    await browser.close();
+  }
+}, 18_000);
+
+test("motion and repeated keys keep a long multi-select near the last choice and send once", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 840 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "no-preference",
+    });
+    page.setDefaultTimeout(4500);
+    await openChat(page, true);
+    const panel = page.locator("[data-question-panel]");
+    const first = panel.getByRole("checkbox", { name: "За час", exact: true });
+    const last = panel.getByRole("checkbox", {
+      name: "За 5 минут",
+      exact: true,
+    });
+    const note = panel.getByRole("textbox");
+    const submit = panel.getByRole("button", { name: "Отправить ответы" });
+    const next = panel.getByRole("button", { name: "Следующий вопрос" });
+    const previous = panel.getByRole("button", { name: "Предыдущий вопрос" });
+    const atEnd = async () => {
+      expect(await last.getAttribute("aria-checked")).toBe("true");
+      expect(await first.getAttribute("aria-checked")).toBe("true");
+      for (const item of [last, submit])
+        expect(
+          await item.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return el.contains(
+              document.elementFromPoint(
+                rect.x + rect.width / 2,
+                rect.y + rect.height / 2,
+              ),
+            );
+          }),
+        ).toBe(true);
+    };
+    await page.setViewportSize({ width: 320, height: 568 });
+    await panel.getByRole("radio", { name: "Неделя", exact: true }).tap();
+    await next.tap();
+    await first.tap();
+    await last.tap();
+    await last.press("Tab");
+    await note.fill("Напомнить команде");
+    await page.setViewportSize({ width: 320, height: 390 });
+    await note.press("Tab");
+    await page.keyboard.press("Tab");
+    expect(await submit.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await atEnd();
+    await previous.tap();
+    await next.focus();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    expect(
+      await page.evaluate(() => document.body.dataset.writes),
+    ).toBeUndefined();
+    expect(await note.inputValue()).toBe("Напомнить команде");
+    await atEnd();
+    await page.setViewportSize({ width: 390, height: 570 });
+    await last.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await atEnd();
+    await page.keyboard.down("Enter");
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await panel.waitFor({ state: "detached" });
+    const writes = await page.evaluate(() =>
+      JSON.parse(document.body.dataset.writes ?? "[]"),
+    );
+    expect(writes).toHaveLength(1);
+    expect(writes[0].payload.answers.q1).toEqual({
+      selected: ["q1o0", "q1o1"],
+      freeText: "Напомнить команде",
+    });
   } finally {
     await browser.close();
   }
