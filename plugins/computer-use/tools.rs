@@ -193,7 +193,7 @@ impl Invocation {
                 return None;
             }
             token = Some(element.token.clone()?);
-            detail = format!("{} · {}", element.role, element.label);
+            detail = element.label.clone();
             count += 1;
         }
         let parameter = match tool {

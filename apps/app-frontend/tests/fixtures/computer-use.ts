@@ -201,7 +201,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
           case "review":
             return {
               id: "access",
-              target: "Calculator",
+              target: "Calculator · Standard (#42)",
               ticket: session?.ticket ?? null,
               proof: session?.ticket ? "user-reviewed" : null,
               tool: "click",

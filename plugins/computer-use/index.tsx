@@ -26,6 +26,7 @@ import { chats, useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
 import {
   active as activeTurn,
+  type Provider,
   readProviders,
   readTurn,
 } from "../providers/model";
@@ -159,6 +160,14 @@ function Driver({
   );
 }
 
+function providerName(providers: Provider[], id: string) {
+  const match = providers.find((p) => p.id === id);
+  if (!match) return id;
+  return providers.some((p) => p.id !== id && p.name === match.name)
+    ? `${match.name} · ${id}`
+    : match.name;
+}
+
 function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const { t } = useTranslation(plugin);
   const { state, dispatch } = context;
@@ -233,6 +242,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
         session={session}
         dispatch={dispatch}
         computer={computer}
+        provider={providerName(providers, session.provider)}
         openChat={() => {
           select({ nodeId: node, id: session.chatId });
           navigateTo("/");
@@ -379,11 +389,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
               placeholder={t("chooseProvider")}
               items={providers.map((p) => ({
                 value: p.id,
-                label: providers.some(
-                  (other) => other.name === p.name && other.id !== p.id,
-                )
-                  ? `${p.name} · ${p.id}`
-                  : p.name,
+                label: providerName(providers, p.id),
               }))}
               onValueChange={(id) => {
                 setPicked(id);
@@ -653,15 +659,14 @@ function Widget({ state, dispatch }: PluginContext) {
   const computer = useComputers()(nodeId);
   if (!status || !session || session.chatId !== id) return null;
   return (
-    <div className="max-h-[42dvh] min-w-0 overflow-auto overscroll-contain">
-      <Access
-        key={JSON.stringify([nodeId, status.scope, session.id, session.ticket])}
-        status={status}
-        session={session}
-        computer={computer.fullName}
-        dispatch={dispatch}
-      />
-    </div>
+    <Access
+      key={JSON.stringify([nodeId, status.scope, session.id, session.ticket])}
+      status={status}
+      session={session}
+      computer={computer.fullName}
+      provider={providerName(readProviders(state, nodeId), session.provider)}
+      dispatch={dispatch}
+    />
   );
 }
 

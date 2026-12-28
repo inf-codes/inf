@@ -104,6 +104,18 @@
     "paused": "Paused",
     "executing": "Performing action"
   },
+  "action": {
+    "read": "Read window elements",
+    "screenshot": "Take a window screenshot",
+    "click": "Click an element",
+    "type": "Enter text in a field",
+    "key": "Press a key",
+    "scroll": "Scroll the window",
+    "tabRead": "Read page elements",
+    "tabClick": "Click a page element",
+    "tabFill": "Fill in a field",
+    "tabScroll": "Scroll the page"
+  },
   "tool": {
     "read": "Read window controls",
     "screenshot": "Take a window screenshot",

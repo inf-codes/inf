@@ -4,11 +4,17 @@ import { Button } from "@inf.codes/ui/components/button";
 import {
   Check,
   Copy,
+  type IconComponent,
   Monitor,
   Pause,
   Play,
   Stop,
 } from "@inf.codes/ui/components/icons";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inf.codes/ui/components/tooltip";
 import { useEffect, useState } from "react";
 import {
   call,
@@ -88,6 +94,45 @@ function Review({
   return null;
 }
 
+function SessionButton({
+  icon: Icon,
+  label,
+  compact,
+  disabled,
+  stop,
+  onClick,
+}: {
+  icon: IconComponent;
+  label: string;
+  compact: boolean;
+  disabled: boolean;
+  stop?: boolean;
+  onClick: () => void;
+}) {
+  const button = (
+    <Button
+      type="button"
+      aria-label={label}
+      className={compact ? "size-10" : "min-h-10 sm:min-h-8"}
+      size={compact ? "icon" : "default"}
+      variant={stop ? "destructive" : compact ? "ghost" : "outline"}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon aria-hidden="true" />
+      {!compact && label}
+    </Button>
+  );
+  return compact ? (
+    <Tooltip>
+      <TooltipTrigger render={button} />
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  ) : (
+    button
+  );
+}
+
 export function Access({
   dispatch,
   status,
@@ -95,6 +140,7 @@ export function Access({
   code,
   chat,
   computer,
+  provider,
   openChat,
 }: {
   dispatch: Dispatch;
@@ -104,6 +150,7 @@ export function Access({
   chat?: string;
   openChat?: () => void;
   computer: string;
+  provider: string;
 }) {
   const { t, i18n } = useTranslation(plugin);
   const [review, setReview] = useState<ReturnType<typeof readReview> | null>();
@@ -113,6 +160,7 @@ export function Access({
   const paused = session.status === "paused";
   const pairing = session.status === "pairing";
   const pending = !!ticket && !paused;
+  const compact = !openChat;
   const disabled = !status.online || !!busy;
   const time = new Date(session.expiresAt).toLocaleTimeString(i18n.language, {
     hour: "2-digit",
@@ -133,10 +181,31 @@ export function Access({
         ...(allow && review?.proof && { proof: review.proof }),
       });
   };
+  const controls = (
+    <>
+      {!pairing && session.status !== "connecting" && (
+        <SessionButton
+          compact={compact}
+          icon={paused ? Play : Pause}
+          label={t(paused ? "resume" : "pause")}
+          disabled={disabled}
+          onClick={() => void run(paused ? "resume" : "pause", { id, chatId })}
+        />
+      )}
+      <SessionButton
+        compact={compact}
+        icon={Stop}
+        label={t("disconnect")}
+        stop
+        disabled={disabled}
+        onClick={() => void run("disconnect", { id, chatId })}
+      />
+    </>
+  );
   return (
     <section
       aria-label={t("active")}
-      className="ui-card grid min-w-0 gap-3 p-3 text-sm [overflow-wrap:anywhere] sm:p-4"
+      className={`ui-card grid min-w-0 text-sm [overflow-wrap:anywhere] ${compact ? "gap-1.5 px-3 pt-1.5 pb-3" : "gap-3 p-3 sm:p-4"}`}
     >
       {!pairing && (
         <Review
@@ -148,12 +217,27 @@ export function Access({
         />
       )}
       <div>
-        <div role="status" className="flex items-center gap-2 font-medium">
-          <Monitor aria-hidden="true" className="size-4 shrink-0" />
-          {t("access", { status: state })}
+        <div className="flex items-center justify-between gap-2">
+          <div
+            role="status"
+            className="flex min-w-0 items-center gap-2 font-medium"
+          >
+            <Monitor aria-hidden="true" className="size-4 shrink-0" />
+            {compact && pending ? (
+              <span>
+                {t("title")}
+                <span className="sr-only"> · {state}</span>
+              </span>
+            ) : (
+              t("access", { status: state })
+            )}
+          </div>
+          {compact && (
+            <div className="flex shrink-0 items-center gap-1">{controls}</div>
+          )}
         </div>
-        <p className="ui-hint mt-1">
-          <bdi>{chat ?? computer}</bdi> · <bdi>{session.provider}</bdi>
+        <p className={compact ? "ui-hint" : "ui-hint mt-1"}>
+          <bdi>{chat ?? computer}</bdi> · <bdi>{provider}</bdi>
           {review?.target && (
             <>
               {" "}
@@ -161,7 +245,9 @@ export function Access({
             </>
           )}
         </p>
-        {!pairing && <p className="ui-hint">{t("until", { time })}</p>}
+        {!pairing && !(compact && pending) && (
+          <p className="ui-hint">{t("until", { time })}</p>
+        )}
       </div>
       {pairing && status.online && <Pairing code={code} />}
       {chat && !pairing && (
@@ -173,16 +259,25 @@ export function Access({
       {pending && (
         <fieldset aria-label={t("request")} className="grid min-w-0 gap-2">
           {review?.tool && (
-            <div className="grid gap-1" role="alert">
+            <div
+              className={
+                compact
+                  ? "flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1"
+                  : "grid gap-1"
+              }
+              role="alert"
+            >
               <strong className="font-medium">
-                {t(`tool.${review.tool}`)}
+                {t(`action.${review.tool}`)}
               </strong>
               {review.detail && (
-                <bdi className="max-h-28 select-text overflow-auto whitespace-pre-wrap rounded-lg bg-muted p-2 font-mono text-sm">
+                <bdi
+                  className={`min-w-0 max-h-28 select-text overflow-auto whitespace-pre-wrap rounded-lg bg-muted font-mono text-sm ${compact ? "px-2 py-0.5" : "p-2"}`}
+                >
                   {review.detail}
                 </bdi>
               )}
-              <p className="ui-hint">{t("review")}</p>
+              {!compact && <p className="ui-hint">{t("review")}</p>}
             </div>
           )}
           <div className="flex flex-wrap gap-2">
@@ -191,7 +286,7 @@ export function Access({
               disabled={disabled || !review?.tool || !review.proof}
               onClick={() => decide(true)}
             >
-              <Check aria-hidden="true" />
+              {!compact && <Check aria-hidden="true" />}
               {t("allow")}
             </Button>
             <Button
@@ -205,55 +300,32 @@ export function Access({
           </div>
         </fieldset>
       )}
-      <div className="flex flex-wrap gap-2">
-        {openChat && !pairing && session.status !== "connecting" && (
-          <Button
-            className="min-h-10 sm:min-h-8"
-            variant="outline"
-            onClick={openChat}
-          >
-            {t("openChat")}
-          </Button>
-        )}
-        {!pairing && session.status !== "connecting" && (
-          <Button
-            className="min-h-10 sm:min-h-8"
-            variant="outline"
-            disabled={disabled}
-            onClick={() =>
-              void run(paused ? "resume" : "pause", { id, chatId })
-            }
-          >
-            {paused ? (
-              <Play aria-hidden="true" />
-            ) : (
-              <Pause aria-hidden="true" />
-            )}
-            {t(paused ? "resume" : "pause")}
-          </Button>
-        )}
-        <Button
-          className="min-h-10 sm:min-h-8"
-          variant="destructive"
-          disabled={disabled}
-          onClick={() => void run("disconnect", { id, chatId })}
-        >
-          <Stop aria-hidden="true" />
-          {t("disconnect")}
-        </Button>
-        {(error || review === null) && (
-          <Button
-            variant="ghost"
-            disabled={disabled}
-            onClick={() => {
-              setRetry((n) => n + 1);
-              void run("status");
-            }}
-          >
-            {t("refresh")}
-          </Button>
-        )}
-      </div>
+      {(!compact || error || review === null) && (
+        <div className="flex flex-wrap gap-2">
+          {openChat && !pairing && session.status !== "connecting" && (
+            <Button
+              className="min-h-10 sm:min-h-8"
+              variant="outline"
+              onClick={openChat}
+            >
+              {t("openChat")}
+            </Button>
+          )}
+          {!compact && controls}
+          {(error || review === null) && (
+            <Button
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => {
+                setRetry((n) => n + 1);
+                void run("status");
+              }}
+            >
+              {t("refresh")}
+            </Button>
+          )}
+        </div>
+      )}
       {error && <p role="alert">{t(error)}</p>}
     </section>
   );

@@ -167,6 +167,9 @@ for (const width of [1280, 390, 320]) {
         await use(button(ru.reject));
         await use(button(ru.disconnect));
         await button(ru.show).waitFor();
+        expect(await box(ru.tool.click).isChecked()).toBe(false);
+        expect(await box(ru.tool.read).isChecked()).toBe(false);
+        expect(await button(ru.connect).isDisabled()).toBe(true);
         await use(button(ru.tab));
         await use(button(ru.export));
         await main
@@ -193,6 +196,87 @@ for (const width of [1280, 390, 320]) {
         await button(ru.install).waitFor({ state: "detached" });
       }),
     40000,
+  );
+
+  test.skipIf(!touch && !hasDesktop)(
+    `chat at ${width}px keeps a reviewed action and all four controls in reach`,
+    async () =>
+      withPage(width, async (page) => {
+        const { button, box, use, pick } = ui(page, touch);
+        await change(page, "ready");
+        await pick(ru.chat, copy.chat);
+        await pick(ru.provider, "Codex");
+        await use(button(ru.show));
+        await pick(ru.chooseWindow, "Calculator");
+        await use(box(ru.tool.read));
+        await use(box(ru.tool.click));
+        await use(button(ru.connect));
+        await use(button(ru.openChat));
+        await change(page, "approval");
+
+        const card = page.getByRole("region", { name: ru.active });
+        const control = (name: string) =>
+          card.getByRole("button", { name, exact: true });
+        await card.getByText(ru.action.click).waitFor();
+        expect(await card.innerText()).toContain("Codex · Calculator");
+        expect(await control(ru.allow).isEnabled()).toBe(true);
+        for (const name of [ru.allow, ru.reject, ru.pause, ru.disconnect]) {
+          const fits = await control(name).evaluate((b) => {
+            const r = b.getBoundingClientRect();
+            const x = r.x + r.width / 2;
+            return (
+              r.height >= 40 &&
+              r.width >= 40 &&
+              [r.top + 2, r.bottom - 2].every((y) =>
+                b.contains(document.elementFromPoint(x, y)),
+              )
+            );
+          });
+          expect(fits).toBe(true);
+        }
+        if (touch) {
+          await use(control(ru.allow));
+        } else {
+          // A second node has a chat with the same local ID and title.
+          await page.getByText("MacBook Pro · lab", { exact: true }).click();
+          await card.waitFor({ state: "detached" });
+          await page
+            .getByText("MacBook Pro · mac", { exact: true })
+            .first()
+            .click();
+          await card.getByText(ru.action.click).waitFor();
+          await control(ru.allow).focus();
+          await page.keyboard.press("Tab");
+          expect(
+            await control(ru.reject).evaluate(
+              (b) => b === document.activeElement,
+            ),
+          ).toBe(true);
+          await page.keyboard.press("Shift+Tab");
+          await page.keyboard.press("Space");
+        }
+        await control(ru.allow).waitFor({ state: "detached" });
+        await use(control(ru.pause));
+        await use(control(ru.resume));
+        await use(control(ru.disconnect));
+        await card.waitFor({ state: "detached" });
+        const actions = (await calls(page)).filter((r) =>
+          ["decide", "pause", "resume", "disconnect"].includes(r.action),
+        );
+        expect(actions.map((r) => r.action)).toEqual([
+          "decide",
+          "pause",
+          "resume",
+          "disconnect",
+        ]);
+        expect(
+          actions.every(
+            (r) => r.target === "mac" && r.payload.chatId === "sample",
+          ),
+        ).toBe(true);
+        expect(actions[0].payload.allow).toBe(true);
+      }),
+    20000,
   );
 }
 
