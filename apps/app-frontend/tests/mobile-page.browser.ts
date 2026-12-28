@@ -617,6 +617,11 @@ test("nested subagents fold in place and show only the selected journal without 
               status: "completed",
               result: "Looks good",
             },
+            ...[3, 4, 5].map((id) => ({
+              id: `agent-${id}`,
+              name: `Worker ${id}`,
+              status: "running",
+            })),
           ],
         };
       }
@@ -761,7 +766,40 @@ test("nested subagents fold in place and show only the selected journal without 
     await agents.press("Enter");
     await strip.getByText("Inspector", { exact: true }).waitFor();
     expect(await meter.getAttribute("aria-expanded")).toBe("false");
+    // The soft keyboard leaves room for only part of each scrollable region.
+    await page.setViewportSize({ width: 320, height: 470 });
+    const text = "One\nTwo\nThree\nFour\nFive";
+    await input.fill(text);
+    const visibleHistory = await main.evaluate((element) => {
+      const top = element
+        .querySelector(".chat-history")
+        ?.getBoundingClientRect().top;
+      const composer = element
+        .querySelector("[data-chat-composer]")
+        ?.getBoundingClientRect();
+      if (
+        top === undefined ||
+        !composer ||
+        composer.bottom > element.getBoundingClientRect().bottom + 1
+      )
+        return 0;
+      return composer.top - top;
+    });
+    expect(visibleHistory).toBeGreaterThan(64);
+    expect(
+      await strip
+        .locator(":scope > ul")
+        .evaluate((el) => el.scrollHeight > el.clientHeight),
+    ).toBe(true);
+    for (let i = 0; i < 5; i++) await input.press("ArrowUp");
+    expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+    for (let i = 0; i < 5; i++) await input.press("ArrowDown");
+    expect(await input.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
     await agents.press("Enter");
+    expect(await agents.getAttribute("aria-expanded")).toBe("false");
+    expect(await input.inputValue()).toBe(text);
+    await input.fill("Keep me");
+    await page.setViewportSize({ width: 320, height: 660 });
 
     await page.getByRole("button", { name: "Show sidebar" }).click();
     const drawer = page.getByRole("dialog");

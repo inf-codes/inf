@@ -634,7 +634,7 @@ export function PromptInput({
               className="pointer-events-none invisible overflow-hidden whitespace-pre-wrap px-2 py-1.5 text-(length:--text-message) leading-6 [overflow-wrap:break-word]"
               style={{
                 minHeight: `min(28dvh, ${minRows * 1.5 + 0.75}rem)`,
-                maxHeight: `min(28dvh, ${maxRows * 1.5 + 0.75}rem)`,
+                maxHeight: `min(28dvh, var(--prompt-max-height, 100dvh), ${maxRows * 1.5 + 0.75}rem)`,
               }}
             >
               {`${currentValue}\u200b`}
