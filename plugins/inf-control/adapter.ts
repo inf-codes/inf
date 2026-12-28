@@ -45,6 +45,14 @@ function assertReportSchema(tools: Tool[]) {
   assert(!tool?.inputSchema.required?.includes("final"));
 }
 
+function fallback(context: unknown, command: object) {
+  const marker = JSON.stringify(context).match(
+    /INF_CONTROL [0-9a-f]{32} /,
+  )?.[0];
+  assert(marker, "Expected a single-use fallback in the current turn");
+  return marker + JSON.stringify(command);
+}
+
 const lines = process.env.TEST_INF_ADAPTER
   ? createInterface({ input: process.stdin })[Symbol.asyncIterator]()
   : undefined;
@@ -136,17 +144,12 @@ async function codex() {
       } else if (title === "Old catalog" || title === "Worker fallback") {
         // Simulate a client that cannot see the newly offered tool.
         assert.equal(resumed, title === "Old catalog");
-        const marker: string | undefined = context?.match(
-          /INF_CONTROL [0-9a-f]{32} /,
-        )?.[0];
-        assert(marker);
-        text =
-          marker +
-          JSON.stringify(
-            report
-              ? { action: "reply", message: "Result fallback", final: true }
-              : renameCommand(title),
-          );
+        text = fallback(
+          context,
+          report
+            ? { action: "reply", message: "Result fallback", final: true }
+            : renameCommand(title),
+        );
       } else {
         assert(advertised);
         assert.equal(resumed, title === "Resumed");
@@ -325,15 +328,20 @@ async function acp() {
     } else if (method === "session/prompt") {
       assert(server);
       const title = params.prompt.at(-1)?.text;
-      assert.equal(title, resumed ? "Resumed" : "Renamed");
-      await stdio(server, title);
+      let text = "Done";
+      if (title === "Old catalog" && resumed)
+        text = fallback(params.prompt, renameCommand(title));
+      else {
+        assert.equal(title, resumed ? "Resumed" : "Renamed");
+        await stdio(server, title);
+      }
       rpc({
         method: "session/update",
         params: {
           sessionId: session,
           update: {
             sessionUpdate: "agent_message_chunk",
-            content: { type: "text", text: "Done" },
+            content: { type: "text", text },
           },
         },
       });
@@ -344,6 +352,7 @@ async function acp() {
 
 async function claude() {
   let id = 0;
+  let instructions = "";
   const request: Request = async (method, params) => {
     const message = { jsonrpc: "2.0", id: ++id, method, params };
     trace(method);
@@ -362,8 +371,10 @@ async function claude() {
   while (true) {
     const row = await read();
     if (row.type === "control_request") {
-      if (row.request.subtype === "initialize")
+      if (row.request.subtype === "initialize") {
+        instructions = row.request.appendSystemPrompt;
         assert(row.request.sdkMcpServers.includes("bb-bridge"));
+      }
       console.log(
         JSON.stringify({
           type: "control_response",
@@ -384,16 +395,35 @@ async function claude() {
         .find((arg) => arg.startsWith(flag))
         ?.slice(flag.length);
       assert(id && /^[a-f0-9-]{36}$/.test(id));
-      assert.equal(title, resumed ? "Resumed" : "Renamed");
       if (resumed) assert.equal(id, await Bun.file(state).text());
       else writeFileSync(state, id, { mode: 0o600, flag: "wx" });
-      await rename(request, title);
+      let result = "Done";
+      if (title === "Old catalog" && resumed)
+        result = fallback(instructions, renameCommand(title));
+      else {
+        assert.equal(title, resumed ? "Resumed" : "Renamed");
+        await rename(request, title);
+      }
+      send({
+        type: "assistant",
+        session_id: id,
+        uuid: crypto.randomUUID(),
+        parent_tool_use_id: null,
+        message: {
+          id: "msg_synthetic",
+          role: "assistant",
+          type: "message",
+          model: "test",
+          content: [{ type: "text", text: result }],
+          stop_reason: "end_turn",
+        },
+      });
       console.log(
         JSON.stringify({
           type: "result",
           subtype: "success",
           session_id: id,
-          result: "Done",
+          result,
           is_error: false,
           num_turns: 1,
         }),
@@ -468,18 +498,31 @@ async function pi() {
     if (row.type !== "prompt") continue;
     event({ type: "agent_start" });
     write({ kind: "agent-start", runId: 1 });
-    const title = resumed ? "Resumed" : "Renamed";
-    assert(row.message.endsWith(title));
-    write({
-      kind: "tool-call",
-      id: "test-call",
-      toolName: "inf_control",
-      arguments: renameCommand(title),
-    });
-    assert(await ready.promise);
+    let text = "Done";
+    if (resumed && row.message.endsWith("Old catalog")) {
+      const flag = process.argv.indexOf("--append-system-prompt");
+      assert(flag >= 0);
+      const prompt = realpathSync(process.argv[flag + 1]);
+      assert(prompt.startsWith(`${home}/`));
+      assert.match(basename(prompt), /^pi-append-[a-zA-Z0-9-]+\.md$/);
+      text = fallback(
+        await Bun.file(prompt).text(),
+        renameCommand("Old catalog"),
+      );
+    } else {
+      const title = resumed ? "Resumed" : "Renamed";
+      assert(row.message.endsWith(title));
+      write({
+        kind: "tool-call",
+        id: "test-call",
+        toolName: "inf_control",
+        arguments: renameCommand(title),
+      });
+      assert(await ready.promise);
+    }
     const message = {
       role: "assistant",
-      content: [{ type: "text", text: "Done" }],
+      content: [{ type: "text", text }],
       model: "test",
       provider: "fixture",
       timestamp: Date.now(),
