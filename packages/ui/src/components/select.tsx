@@ -333,7 +333,7 @@ function SelectField<Value extends string>({
 }: SelectFieldProps<Value>) {
   const selectedIndex = items.findIndex((item) => item.value === value);
   const selected = items[selectedIndex];
-  const typeahead = useMenuTypeahead();
+  const { typeahead, reset } = useMenuTypeahead();
   const windowed = virtualized && items.length > menuWindowThreshold;
   return (
     <Select<Value>
@@ -346,6 +346,10 @@ function SelectField<Value extends string>({
     >
       <SelectTrigger
         {...props}
+        onBlur={(event) => {
+          reset();
+          props.onBlur?.(event);
+        }}
         onKeyDownCapture={
           windowed
             ? (event) => {

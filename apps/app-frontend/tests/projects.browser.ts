@@ -327,6 +327,57 @@ test("reusing project and chat IDs in another group clears local paths, filters 
   }
 }, 20000);
 
+test("project search keeps a prefix across updates but forgets it on dismissal or blur", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 760 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await fixture(page, "en", 2000);
+    await page.getByRole("button", { name: "Chat filters" }).click();
+    const project = page.getByRole("combobox", { name: "Filter by project" });
+    const device = page.getByRole("combobox", { name: "Filter by device" });
+    const list = page.getByRole("listbox");
+    const focused = list.locator('[role="option"]:focus');
+
+    await project.press("Enter");
+    await focused.waitFor();
+    await page.keyboard.type("dashboard 1");
+    await focused.filter({ hasText: "Dashboard 1000" }).waitFor();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-rename")),
+    );
+    await page.keyboard.type("234");
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.press("Enter");
+    await project.and(page.locator(":focus")).waitFor();
+
+    await project.click();
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.type("zulu");
+    await focused.filter({ hasText: "Zulu" }).waitFor();
+    await page.keyboard.press("Escape");
+    await project.and(page.locator(":focus")).waitFor();
+    await project.click();
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.type("reporting");
+    await focused.filter({ hasText: "Reporting" }).waitFor();
+    await page.keyboard.press("Escape");
+    await project.and(page.locator(":focus")).waitFor();
+
+    await page.keyboard.type("reporting");
+    expect(await project.innerText()).toContain("Reporting");
+    await device.focus();
+    await project.focus();
+    await page.keyboard.type("zulu");
+    expect(await project.innerText()).toContain("Zulu");
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("the project menu and device filter navigate beyond the mounted rows", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
