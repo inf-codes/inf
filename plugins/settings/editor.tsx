@@ -9,7 +9,15 @@ import {
 } from "@inf.codes/ui/components/dialog";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { Check, Copy, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   changeTheme,
@@ -21,13 +29,16 @@ import {
   themeError,
 } from "./library";
 import {
+  baseRoles,
   type Colors,
   hex,
   type NamedTheme,
+  optionalRoles,
   palette,
   presets,
   type Role,
-  roles,
+  sameColors,
+  validColors,
   validName,
 } from "./palette";
 import { Preview } from "./preview";
@@ -42,14 +53,17 @@ function ColorField({
   change,
 }: {
   role: Role;
-  value: string;
+  value: string | undefined;
   effective: string;
   change: (value: string) => void;
 }) {
   const { t } = useTranslation("settings");
   const id = useId();
-  const valid = hex.test(value);
-  const adjusted = valid && value.toLowerCase() !== effective.toLowerCase();
+  const valid = value === undefined || hex.test(value);
+  const adjusted =
+    value !== undefined &&
+    valid &&
+    value.toLowerCase() !== effective.toLowerCase();
   const label = t(`colors.${role}`);
   return (
     <div className="flex items-center gap-2">
@@ -58,17 +72,19 @@ function ColorField({
         className="min-w-0 flex-1 flex-col items-start gap-0.5 text-sm font-normal"
       >
         {label}
-        {!valid && <span className="font-mono text-xs">#RRGGBB</span>}
-        {adjusted && (
-          <span className="text-xs text-muted-foreground">
-            {t("adjusted", { color: effective })}
+        {(!valid || adjusted) && (
+          <span id={`${id}-hint`} className="text-xs text-muted-foreground">
+            {valid ? t("adjusted", { color: effective }) : "#RRGGBB"}
           </span>
         )}
       </Label>
       <Input
         id={id}
         className="h-10 w-24 px-2 font-mono sm:h-9 sm:w-23"
-        value={value}
+        value={value ?? ""}
+        placeholder={value === undefined ? effective : undefined}
+        aria-label={label}
+        aria-describedby={!valid || adjusted ? `${id}-hint` : undefined}
         spellCheck={false}
         autoCorrect="off"
         autoComplete="off"
@@ -80,7 +96,7 @@ function ColorField({
         type="color"
         aria-label={t("pickColor", { role: label })}
         className="size-10 shrink-0 cursor-pointer appearance-none rounded-lg border border-input p-0.5 sm:size-9 [&::-webkit-color-swatch]:rounded-md [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
-        value={valid ? value : effective}
+        value={valid && value ? value : effective}
         onChange={(event) => change(event.currentTarget.value)}
       />
     </div>
@@ -106,7 +122,7 @@ function Editor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const mounted = useRef(false);
-  const valid = roles.every((role) => hex.test(colors[role]));
+  const valid = validColors(colors);
   const validTitle = validName(name.trim());
   const duplicate = namedThemes(library).some(
     (item) =>
@@ -132,8 +148,12 @@ function Editor({
 
   const preview = useMemo(() => {
     const safe: Colors = { ...colors };
-    for (const role of roles)
+    for (const role of baseRoles)
       if (!hex.test(colors[role])) safe[role] = initial.colors[role];
+    for (const role of optionalRoles) {
+      const value = colors[role];
+      if (value !== undefined && !hex.test(value)) delete safe[role];
+    }
     return palette(safe);
   }, [colors, initial]);
   useLayoutEffect(() => {
@@ -231,9 +251,7 @@ function Editor({
                       key={key}
                       variant="outline"
                       className="h-10 gap-1.5 px-2 sm:h-9"
-                      aria-pressed={roles.every(
-                        (role) => colors[role] === presets[key][role],
-                      )}
+                      aria-pressed={sameColors(colors, presets[key])}
                       onClick={() => setColors(presets[key])}
                     >
                       <span
@@ -248,33 +266,69 @@ function Editor({
                         />
                       </span>
                       {t(key)}
-                      {roles.every(
-                        (role) => colors[role] === presets[key][role],
-                      ) && <Check className="size-3" aria-hidden="true" />}
+                      {sameColors(colors, presets[key]) && (
+                        <Check className="size-3" aria-hidden="true" />
+                      )}
                     </Button>
                   ))}
                 </div>
               </fieldset>
               <div className="grid gap-5 sm:grid-cols-2 sm:gap-7">
-                {[roles.slice(0, 6), roles.slice(6)].map((group, index) => (
-                  <fieldset key={group[0]} className="min-w-0 space-y-2">
-                    <legend className="mb-2 font-medium">
-                      {t(index ? "details" : "surfaces")}
-                    </legend>
-                    {group.map((role) => (
-                      <ColorField
-                        key={role}
-                        role={role}
-                        value={colors[role]}
-                        effective={preview.effective[role]}
-                        change={(value) =>
-                          setColors((old) => ({ ...old, [role]: value }))
-                        }
-                      />
-                    ))}
-                  </fieldset>
-                ))}
+                {[baseRoles.slice(0, 6), baseRoles.slice(6)].map(
+                  (group, index) => (
+                    <fieldset key={group[0]} className="min-w-0 space-y-2">
+                      <legend className="mb-2 font-medium">
+                        {t(index ? "details" : "surfaces")}
+                      </legend>
+                      {group.map((role) => (
+                        <ColorField
+                          key={role}
+                          role={role}
+                          value={colors[role]}
+                          effective={preview.effective[role]}
+                          change={(value) =>
+                            setColors((old) => ({ ...old, [role]: value }))
+                          }
+                        />
+                      ))}
+                    </fieldset>
+                  ),
+                )}
               </div>
+              <details
+                className="group scroll-mb-4 border-t pt-1"
+                onToggle={({ currentTarget }) => {
+                  if (currentTarget.open)
+                    currentTarget.scrollIntoView({ block: "nearest" });
+                }}
+              >
+                <summary className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-md font-medium [&::-webkit-details-marker]:hidden">
+                  <ChevronRight
+                    className="size-4 group-open:rotate-90"
+                    aria-hidden="true"
+                  />
+                  {t("advanced")}
+                </summary>
+                <p className="ui-hint mb-3">{t("advancedHint")}</p>
+                <div className="grid gap-2 sm:grid-cols-2 sm:gap-x-7">
+                  {optionalRoles.map((role) => (
+                    <ColorField
+                      key={role}
+                      role={role}
+                      value={colors[role]}
+                      effective={preview.effective[role]}
+                      change={(value) =>
+                        setColors((old) => {
+                          const next = { ...old };
+                          if (value) next[role] = value;
+                          else delete next[role];
+                          return next;
+                        })
+                      }
+                    />
+                  ))}
+                </div>
+              </details>
             </div>
           </>
         )}

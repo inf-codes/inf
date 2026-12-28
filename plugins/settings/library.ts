@@ -4,7 +4,7 @@ import {
   type Json,
   type NetworkView,
 } from "@inf.codes/plugin-sdk";
-import { type NamedTheme, roles, validTheme } from "./palette";
+import { type NamedTheme, sameColors, validTheme } from "./palette";
 
 export type Entry = {
   revision: number;
@@ -22,12 +22,7 @@ export type Library = {
 
 export function sameTheme(a: NamedTheme | null, b: NamedTheme | null) {
   if (!a || !b) return a === b;
-  return (
-    a.name === b.name &&
-    roles.every(
-      (role) => a.colors[role].toLowerCase() === b.colors[role].toLowerCase(),
-    )
-  );
+  return a.name === b.name && sameColors(a.colors, b.colors);
 }
 
 function validEntry(value: Json, id: string): value is Entry {

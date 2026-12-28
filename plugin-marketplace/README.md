@@ -21,6 +21,14 @@ Under **Plugin development**, you can enable each tool independently.
 - **Slot highlights** outlines available slots in teal and internal slots in
   purple. The frame icon on the toolbar toggles labels in the current window.
 
+The internal `chat-list.footer` slot accepts actions from enabled built-ins
+only. Set `slot` to `chat-list.footer` or add a component under that key in
+`contributions`. The chat sidebar renders one icon button per contribution
+using the plugin catalog icon and localized title. A plugin can supply a
+shorter button label and tooltip with the `short` key in both locale files.
+The component supplies only the popover body and mounts when the button is
+activated. See [Provider limits](../plugins/provider-limits/index.tsx).
+
 To try the CLI with a test device group, run these commands from the repository root.
 
 ```sh

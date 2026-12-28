@@ -257,7 +257,9 @@ test("inline previews follow streaming, history and the shared plugin switch in 
       return iframe && iframe.offsetHeight >= 80 && iframe.offsetHeight < 200;
     });
     await page.getByRole("button", { name: "Показать HTML" }).click();
-    await page.locator('[data-slot="inline-vis"] pre').waitFor();
+    const source = page.locator('[data-slot="inline-vis"] pre');
+    await source.locator("code span[style*='color']").first().waitFor();
+    expect(await source.locator("script, style, button").count()).toBe(0);
     await page.getByRole("button", { name: "Скрыть HTML" }).click();
     await signal("advance");
     const file = page.locator('iframe[title="report/index.html"]');

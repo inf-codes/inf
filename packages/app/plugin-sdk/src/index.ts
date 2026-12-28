@@ -6,6 +6,7 @@ export {
   type SettingsPage,
 } from "./catalog";
 export {
+  type BuiltinAction,
   ComposerActions,
   type Plugin,
   PluginHost,

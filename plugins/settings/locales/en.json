@@ -3,7 +3,9 @@
   "general": "General",
   "close": "Close",
   "failed": "This plugin page could not be opened.",
-  "hint": "Your theme selection and language are saved on this device.",
+  "hint": "Your theme, code colors and language are saved on this device.",
+  "codeScheme": "Syntax highlighting",
+  "codeAuto": "Match app theme",
   "language": "Interface language",
   "updates": {
     "title": "App updates",
@@ -47,6 +49,8 @@
   "red": "Red",
   "surfaces": "Surfaces",
   "details": "Text and accents",
+  "advanced": "Borders and focus",
+  "advancedHint": "Controls and dividers use the border color. Keyboard focus uses the button color. Clear a field to restore its default.",
   "colors": {
     "frame": "Window",
     "background": "Page",
@@ -58,7 +62,10 @@
     "secondary": "Muted text",
     "primary": "Buttons and links",
     "selection": "Selection",
-    "border": "Borders"
+    "border": "Borders",
+    "control": "Fields and buttons",
+    "separator": "Dividers",
+    "focus": "Keyboard focus"
   },
   "pickColor": "Pick a color for {{role}}",
   "adjusted": "Uses {{color}}",

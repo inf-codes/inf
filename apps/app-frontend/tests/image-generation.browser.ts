@@ -328,7 +328,9 @@ test("one image survives generation, download retry, preview and the handoff to 
     const fit = await full.boundingBox();
     expect(fit?.width).toBeGreaterThanOrEqual(350);
     const close = dialog.getByRole("button", { name: "Закрыть изображение" });
-    expect((await close.boundingBox())?.y).toBeGreaterThan(640);
+    expect((await close.boundingBox())?.y).toBeGreaterThan(
+      (fit?.y ?? 0) + (fit?.height ?? 0),
+    );
     await dialog.getByRole("button", { name: "Увеличить изображение" }).click();
     expect((await full.boundingBox())?.width).toBeGreaterThanOrEqual(700);
     await full.click();
@@ -357,7 +359,9 @@ test("one image survives generation, download retry, preview and the handoff to 
         },
         { edge, inset },
       );
-      const first = await fullLink.boundingBox();
+      const first = await dialog
+        .getByRole("button", { name: "Вписать в экран" })
+        .boundingBox();
       const last = await close.boundingBox();
       if (!first || !last) throw Error("Missing image controls");
       const center = (first.x + last.x + last.width) / 2;

@@ -1,6 +1,16 @@
 import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
 import { pluginId, readSettings, type Settings } from "./limits";
 
+export type Host = NonNullable<ReturnType<typeof limitsView>>["hosts"][number];
+export type Confirmation = { id: string; config: Settings };
+
+export function compareVersion(a: Settings, b: Settings) {
+  return (
+    a.revision - b.revision ||
+    (a.writer === b.writer ? 0 : a.writer > b.writer ? 1 : -1)
+  );
+}
+
 function activity(providers: Json | undefined) {
   let running = 0;
   let queued = 0;
@@ -21,10 +31,7 @@ function activity(providers: Json | undefined) {
 
 // Use the last snapshot for disconnected machines, but only write to a live
 // replica of the newest configuration. Prefer the same writer on every client.
-export function limitsView(
-  state: AppState,
-  confirmed?: { id: string; config: Settings },
-) {
+export function limitsView(state: AppState, confirmed?: Confirmation) {
   const ids = Object.keys(state.nodes).sort();
   const sources = ids.flatMap((id) => {
     const { online, snapshot } = state.nodes[id];
@@ -36,17 +43,15 @@ export function limitsView(
     sources.push({ ...confirmed, online: state.nodes[confirmed.id].online });
   sources.sort(
     (a, b) =>
-      b.config.revision - a.config.revision ||
-      (a.config.writer < b.config.writer
-        ? 1
-        : a.config.writer > b.config.writer
-          ? -1
-          : 0) ||
-      Number(b.online) - Number(a.online),
+      compareVersion(b.config, a.config) || Number(b.online) - Number(a.online),
   );
   const source = sources[0];
   if (!source) return;
   const { config } = source;
+  // An offline computer may not have received the group's latest override.
+  const reported = new Map<string, Settings>();
+  for (const { id, config } of sources)
+    if (!reported.has(id)) reported.set(id, config);
   const hosts = ids.map((id) => {
     const { online, snapshot } = state.nodes[id];
     const data = snapshot?.plugins[pluginId];
@@ -56,12 +61,18 @@ export function limitsView(
         ? cpu
         : null;
     const override = config.overrides.get(id) ?? null;
+    const local = reported.get(id);
+    const maximum = local?.maxRunning ?? config.maxRunning;
+    const automatic = capacity ?? 1;
     return {
       id,
       online,
       capacity,
       override,
-      effective: Math.min(config.maxRunning, override ?? capacity ?? 1),
+      effective: Math.min(maximum, override ?? automatic),
+      lastEffective: local
+        ? Math.min(maximum, local.overrides.get(id) ?? automatic)
+        : undefined,
       ...activity(snapshot?.plugins.providers),
     };
   });

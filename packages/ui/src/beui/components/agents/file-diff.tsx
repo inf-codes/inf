@@ -177,7 +177,11 @@ export function FileDiff({
   const deletions = lines.filter((line) => line.type === "removed").length;
   const canCopy = Boolean(copyText || onCopy);
   const code = lines.map((line) => line.content).join("\n");
-  const tokens = useAgentCodeTokens(code, language);
+  const syntax = useAgentCodeTokens(
+    code,
+    currentOpen ? language : "text",
+    streaming,
+  );
 
   useLayoutEffect(() => {
     const viewport = viewportRef.current;
@@ -258,7 +262,7 @@ export function FileDiff({
               data-slot="file-diff-viewport"
               aria-live="polite"
               className="scrollbar-hide overflow-auto"
-              style={{ maxHeight }}
+              style={{ maxHeight, ...syntax?.style }}
             >
               <div className="font-mono text-xs leading-5">
                 <span className="sr-only">{t("changes")}</span>
@@ -268,40 +272,29 @@ export function FileDiff({
                 <AnimatePresence initial={false}>
                   {lines.map((line, index) => {
                     const type = line.type ?? "context";
-                    // A streamed line waits for its syntax colours before it
-                    // shows: shown at once, it would flash as plain text and
-                    // then recolour mid-fade. Before the highlighter has run at
-                    // all (`tokens` null), lines show plain.
-                    const ready = tokens === null || Boolean(tokens[index]);
                     return (
                       <motion.div
                         key={line.id}
                         initial={{ opacity: 0 }}
-                        animate={{ opacity: ready ? 1 : 0 }}
+                        animate={{ opacity: 1 }}
                         transition={LINE_IN}
                         className={cn(
                           "grid grid-cols-[2.25rem_2.25rem_1rem_minmax(0,1fr)]",
                           // A tint plus a 2px edge: the edge still marks the
                           // line where a faint tint melts into the panel.
                           type === "added" &&
-                            "bg-foreground/10 shadow-[inset_2px_0_0_var(--color-emerald-500)]",
+                            "bg-emerald-500/10 shadow-[inset_2px_0_0_var(--color-emerald-500)]",
                           type === "removed" &&
-                            "bg-foreground/10 shadow-[inset_2px_0_0_var(--color-rose-500)]",
+                            "bg-rose-500/10 shadow-[inset_2px_0_0_var(--color-rose-500)]",
                         )}
                       >
-                        <span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">
+                        <span className="select-none pr-2 text-right tabular-nums opacity-70">
                           {line.oldLine}
                         </span>
-                        <span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">
+                        <span className="select-none pr-2 text-right tabular-nums opacity-70">
                           {line.newLine}
                         </span>
-                        <span
-                          className={cn(
-                            "select-none text-center text-muted-foreground/45",
-                            type === "added" && "text-foreground",
-                            type === "removed" && "text-foreground",
-                          )}
-                        >
+                        <span className="select-none text-center font-semibold">
                           {type === "added"
                             ? "+"
                             : type === "removed"
@@ -310,7 +303,7 @@ export function FileDiff({
                         </span>
                         <AgentCodeLine
                           code={line.content}
-                          tokens={tokens?.[index]}
+                          tokens={syntax?.tokens[index]}
                           className="min-w-0 whitespace-pre px-1.5"
                         />
                       </motion.div>

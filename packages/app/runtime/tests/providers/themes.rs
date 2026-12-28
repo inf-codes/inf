@@ -10,6 +10,14 @@ fn example() -> &'static str {
     EXAMPLE.lines().find(|line| line.starts_with('{')).unwrap()
 }
 
+fn with_overrides() -> Value {
+    let mut theme: Value = serde_json::from_str(example()).unwrap();
+    theme["colors"]["control"] = json!("#cebbaa");
+    theme["colors"]["separator"] = json!("#eedddd");
+    theme["colors"]["focus"] = json!("#931100");
+    theme
+}
+
 // The first session predates the tool. A resumed Codex turn must receive
 // the fresh definition even with the secrets plugin disabled.
 const CODEX: &str = r##"
@@ -29,7 +37,7 @@ case "$open" in
   *thread/resume*) ;;
   *) exit 6 ;;
 esac
-for field in '"name":"create_theme"' '"inputSchema"' '"selection"' 'inf-theme'; do
+for field in '"name":"create_theme"' '"inputSchema"' '"selection"' '"control"' '"separator"' '"focus"' 'inf-theme'; do
   case "$open" in *"$field"*) ;; *) exit 7 ;; esac
 done
 call() {
@@ -87,7 +95,7 @@ async fn codex_creates_once_then_phone_edits_and_an_offline_delete_wins_on_recon
         "token":token.repeat(64),"key":key.repeat(64)})
     };
     let script = CODEX
-        .replace("%THEME%", example())
+        .replace("%THEME%", &with_overrides().to_string())
         .replace("%REPLAY%", &example().replace("Clay", "Replay"));
     let first = Arc::new(server_on(
         serde_json::from_value(config("a", json!([peer("b", "1", "a")]))).unwrap(),
@@ -156,7 +164,7 @@ async fn codex_creates_once_then_phone_edits_and_an_offline_delete_wins_on_recon
     })
     .await;
     let id = themes.as_object().unwrap().keys().next().unwrap();
-    let mut theme: Value = serde_json::from_str(example()).unwrap();
+    let mut theme = with_overrides();
     assert_eq!(themes[id]["theme"], theme);
     let scope = host.snapshot().plugins["settings"]["scope"].clone();
     let edit = |writer: &str, revision: u64, theme: &Value| {
@@ -268,7 +276,7 @@ echo '{"id":3,"result":{"stopReason":"end_turn"}}'
 
 #[tokio::test]
 async fn text_only_agents_receive_the_example_and_replies_remain_inert_until_saved() {
-    let reply = format!("```inf-theme\n{}\n```", example());
+    let reply = format!("```inf-theme\n{}\n```", with_overrides());
     for (kind, script) in [
         (Kind::Claude, CLAUDE),
         (Kind::Acp, ACP),
