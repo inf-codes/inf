@@ -14,6 +14,8 @@
   "unlimited": "Unlimited",
   "updateHost": "Update Inf on this computer to choose Unlimited.",
   "off": "Messaging off",
+  "autoArchive": "Auto-archive worker chats",
+  "archiveHint": "When the coordinator accepts the final report without a follow-up, Inf archives the chat it created for the task. Pinned chats stay in the list.",
   "cancel": "Cancel",
   "apply": "Change limit",
   "disable": "Turn off messaging",

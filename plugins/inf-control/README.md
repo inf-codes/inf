@@ -45,6 +45,19 @@ by the user's sending policy.
   and checks its project, agent, checkout and conversation position again.
   Startup marks unfinished entries interrupted. There is no replay of an
   uncertain provider call.
+- Only a worker replying to its assigned task can set `final: true`. The
+  host binds that report to its sending turn. A follow-up supersedes it.
+  If the coordinator requests more work but the request is rejected, the
+  worker stays open for manual review.
+  Delivery status alone cannot close a task. When auto-archive is enabled,
+  `start` enrolls the new chat in a connection-local table. After the queue
+  drains, the owner checks both turns and the latest delivery in the normal
+  archive transaction. Manual changes, restoring a chat, disabling the
+  preference or restarting the owner revoke eligibility.
+- `configure` accepts either `limit` or `autoArchive` with the existing
+  node, scope, epoch and revision. Only a limit change increments the grant
+  epoch. `archiveRevision` records the last preference change so unrelated
+  delivery updates cannot invalidate either choice.
 - Worktrees can start an empty chat independently. An agent selecting or
   creating a checkout must first obtain a user decision in Inf. Only the
   owner can resolve the selected repository, create a sibling checkout and
@@ -67,8 +80,9 @@ still apply. A reply never starts a new chain.
 Only a change of limit advances `epoch` and invalidates earlier grants.
 Delivery updates advance `revision` without invalidating a pending limit
 choice. On upgrade, the old default is identifiable by `epoch: 0` and
-`limit: 8`, even after delivery updates. A confirmed switch back to 8 has
-a positive epoch. Migration leaves existing tickets and grants untouched.
+`limit: 8`, even after deliveries or archive preference changes. A switch
+back to 8 has a positive epoch. Migration leaves existing tickets and
+grants untouched.
 
 New clients offer only numeric choices on old owners. An older client
 cannot display a node's Unlimited policy or stop its unlimited chains.
@@ -92,7 +106,7 @@ bun run build:providers --check
 cargo test --locked -p inf-codes-runtime --lib compiled_inf_control_adapters -- --ignored --nocapture
 ```
 
-Both browser suites use the production pages, a loopback relay, a real
+The browser tests use the production pages, a loopback relay, a real
 runtime with temporary Git repositories and a synthetic paired phone. Chrome
 and a Unix host are required. The tests replace native IPC and provider CLIs.
 They do not require a provider account. Set `INF_CONTROL_PREVIEW_DIR` to an
@@ -102,4 +116,5 @@ existing directory outside the checkout to save the Russian screenshots.
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
 bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
+bun test ./apps/app-frontend/tests/task-auto-archive.browser.ts
 ```

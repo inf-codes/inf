@@ -13,6 +13,9 @@ use std::{
     time::Duration,
 };
 
+#[path = "archive.rs"]
+mod archive;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Endpoint {
     pub id: String,
@@ -185,6 +188,10 @@ pub(in crate::providers) struct Ticket {
     from: String,
     to: String,
     text: String,
+    // The host binds a final report to the worker turn that sent it. A
+    // follow-up can overtake a report that is still in the owner's queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) final_for: Option<String>,
 }
 
 impl Ticket {
@@ -433,6 +440,14 @@ impl Runtime {
             from: sender.id.clone(),
             to: plan.chat.id.clone(),
             text: text.into(),
+            final_for: matches!(
+                plan.change,
+                Change::Send {
+                    final_report: true,
+                    ..
+                }
+            )
+            .then(|| source.turn.clone()),
         })
     }
 
@@ -508,7 +523,12 @@ impl Runtime {
                     _=tokio::time::sleep(Duration::from_millis(remaining))=>{},
                 }
             }
-            runtime.wake_control(&host);
+            runtime.archive_workers(&host, &ticket.task);
+            // finish already publishes the journal status for admitted turns.
+            // A second revision would invalidate a fresh settings snapshot.
+            if admitted.is_none() {
+                runtime.wake_control(&host);
+            }
         });
     }
 
@@ -586,18 +606,25 @@ impl Runtime {
             .store
             .with_connection(|db| {
                 let include_unlimited = projection != Projection::LegacyInbox;
-                let visible = "(m.source=?1 OR m.destination=?1) AND (?2 IS NULL OR m.task=?2)
+                let visible = "(?2 IS NULL OR m.task=?2)
                     AND m.status<>'removed' AND (?3 IS NULL OR m.root=?3)
                     AND json_extract(m.data,'$.task.grant.node')=?4
                     AND json_extract(m.data,'$.task.grant.scope')=?5
                     AND (?6 OR json_type(m.data,'$.task.grant.limit')='integer')";
-                let mut statement = db.prepare(&format!(
-                    "SELECT m.data,m.status,m.turn_id,s.root IS NOT NULL
-                     FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
-                     WHERE {visible} AND (?7 IS NULL OR (m.status IN ('pending','admitted'))=?7)
-                     ORDER BY m.seq DESC LIMIT ?8 OFFSET ?9"
-                ))?;
-                let mut read = |active: Option<bool>, start: usize, limit: usize| {
+                // A sender cannot be its own recipient. Merge two ordered
+                // index scans, then load the private data only for this page.
+                let history = |filter: &str| format!(
+                    "SELECT m.seq FROM inf_control_mail m WHERE m.source=?1 AND {visible} {filter}
+                     UNION ALL
+                     SELECT m.seq FROM inf_control_mail m WHERE m.destination=?1 AND {visible} {filter}"
+                );
+                let read = |ids: String, start: usize, limit: usize| {
+                    let mut statement = db.prepare(&format!(
+                        "SELECT m.data,m.status,m.turn_id,s.root IS NOT NULL
+                         FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
+                         WHERE m.seq IN ({ids} ORDER BY seq DESC LIMIT ?7 OFFSET ?8)
+                         ORDER BY m.seq DESC"
+                    ))?;
                     statement
                         .query_map(
                             params![
@@ -607,7 +634,6 @@ impl Runtime {
                                 grant.node,
                                 grant.scope,
                                 include_unlimited,
-                                active,
                                 limit as i64,
                                 start as i64,
                             ],
@@ -635,16 +661,22 @@ impl Runtime {
                         .collect::<rusqlite::Result<Vec<_>>>()
                 };
                 let (page, active_count) = if full {
-                    let pending = read(Some(true), 0, MAX_ACTIVE)?;
+                    let active = format!(
+                        "SELECT m.seq FROM inf_control_mail m INDEXED BY inf_control_active_roots
+                         WHERE m.status IN ('pending','admitted') AND (m.source=?1 OR m.destination=?1)
+                         AND {visible}"
+                    );
+                    let pending = read(active, 0, MAX_ACTIVE)?;
                     let active_count = pending.iter().filter(|row| !row.3).count();
                     let start = offset.saturating_sub(pending.len());
                     let mut page: Vec<_> = pending.into_iter().skip(offset).take(13).collect();
                     if page.len() < 13 {
-                        page.extend(read(Some(false), start, 13 - page.len())?);
+                        let done = history("AND m.status NOT IN ('pending','admitted')");
+                        page.extend(read(done, start, 13 - page.len())?);
                     }
                     (page, active_count)
                 } else {
-                    (read(None, offset, 13)?, 0)
+                    (read(history(""), offset, 13)?, 0)
                 };
                 // Count once per visible chain, even for long exchanges.
                 let mut counts = BTreeMap::new();
@@ -663,7 +695,7 @@ impl Runtime {
                     page.len() as i64
                 } else {
                     db.query_row(
-                        &format!("SELECT count(*) FROM inf_control_mail m WHERE {visible}"),
+                        &format!("SELECT count(*) FROM ({})", history("")),
                         params![chat, only, root, grant.node, grant.scope, include_unlimited],
                         |r| r.get::<_, i64>(0),
                     )?
@@ -682,6 +714,9 @@ impl Runtime {
                 "model":other.agent.model, "status":status, "stopped":stopped,
                 "used": counts[&task.root], "limit": task.grant.limit, "expiresAt": task.began + LIFETIME,
             });
+            if ticket.final_for.is_some() {
+                row["final"] = json!(true);
+            }
             if full {
                 row["targetId"] = json!(other.id);
                 row["text"] = json!(ticket.text);

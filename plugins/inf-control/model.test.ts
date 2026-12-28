@@ -18,6 +18,24 @@ const proof = "f".repeat(64);
 const taskId = "e".repeat(32);
 const turn = "turn";
 
+test("archive availability is per owner and does not invalidate task or policy state", () => {
+  const { state, config } = fixture();
+  const get = () => owner(state, address.nodeId, 1);
+  const key = get()?.key;
+  expect(get()?.autoArchive).toBeUndefined();
+  for (const value of [false, true, false, "true", 1, null]) {
+    Object.assign(config, { autoArchive: value });
+    config.revision++;
+    expect(get()?.autoArchive).toBe(
+      typeof value === "boolean" ? value : undefined,
+    );
+    expect(get()?.limit).toBe(8);
+    expect(get()?.supportsUnlimited).toBe(false);
+    expect(get()?.key).toBe(key);
+    expect(owner(state, "other")).toBeUndefined();
+  }
+});
+
 function fixture() {
   const installation = {
     status: "enabled",
@@ -103,12 +121,17 @@ test("only an owner advertising support can offer Unlimited", () => {
     Object.assign(config, { supportsUnlimited });
     expect(current()).toBeUndefined();
   }
-  Object.assign(config, { supportsUnlimited: true, limit: 8 });
+  Object.assign(config, {
+    supportsUnlimited: true,
+    limit: 8,
+    autoArchive: true,
+  });
   expect(current()?.key).not.toBe(legacy?.key);
   expect(limits(true)).toEqual([0, 4, 8, 16, "unlimited"]);
   for (const limit of limits(true)) {
     Object.assign(config, { limit });
     expect(current()?.limit).toBe(limit);
+    expect(current()?.autoArchive).toBe(true);
   }
   for (const limit of ["0", "16", "Unlimited", null, undefined, -1, 17]) {
     Object.assign(config, { limit });

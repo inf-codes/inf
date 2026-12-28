@@ -47,6 +47,7 @@ export type Owner = {
   epoch: number;
   limit: Limit;
   supportsUnlimited: boolean;
+  autoArchive?: boolean;
 };
 
 function number(value: unknown): value is number {
@@ -112,6 +113,11 @@ export function owner(
     revision: settings.revision,
     limit: settings.limit,
     supportsUnlimited: settings.supportsUnlimited === true,
+    // Older owners support the limit, but cannot apply archive preferences.
+    autoArchive:
+      typeof settings.autoArchive === "boolean"
+        ? settings.autoArchive
+        : undefined,
     key: JSON.stringify([
       scope,
       nodeId,

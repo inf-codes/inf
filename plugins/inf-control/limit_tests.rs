@@ -7,17 +7,24 @@ fn launch(store: Store) -> Owner {
 
 #[tokio::test]
 async fn upgrade_only_changes_the_untouched_eight_even_after_other_revisions() {
-    for (limit, epoch, revision) in [
-        (8, 0, 0),
-        (8, 0, 42),
-        (8, 2, 8),
-        (0, 0, 0),
-        (0, 1, 5),
-        (4, 1, 1),
-        (16, 3, 10),
+    for (limit, epoch, revision, archive_revision) in [
+        (8, 0, 0, None),
+        (8, 0, 42, None),
+        (8, 0, 1, Some(1)),
+        (8, 0, 42, Some(15)),
+        (8, 2, 8, None),
+        (8, 2, 8, Some(6)),
+        (0, 0, 0, None),
+        (0, 1, 5, Some(2)),
+        (4, 1, 1, None),
+        (16, 3, 10, Some(2)),
     ] {
         let store = Store::memory().unwrap();
-        let legacy = json!({"limit": limit, "epoch": epoch, "revision": revision});
+        let mut legacy = json!({"limit": limit, "epoch": epoch, "revision": revision});
+        if let Some(version) = archive_revision {
+            legacy["autoArchive"] = json!(true);
+            legacy["archiveRevision"] = json!(version);
+        }
         store
             .with_connection(|db| {
                 db.execute(
@@ -29,6 +36,11 @@ async fn upgrade_only_changes_the_untouched_eight_even_after_other_revisions() {
         let owner = launch(store);
         let state = owner.view(ID);
         assert_eq!(state["supportsUnlimited"], true);
+        assert_eq!(state["autoArchive"], archive_revision.is_some());
+        assert_eq!(
+            state["archiveRevision"],
+            archive_revision.unwrap_or_default()
+        );
         if epoch == 0 && limit == 8 {
             assert_eq!(state["limit"], "unlimited");
             assert_eq!(state["epoch"], 1);
@@ -134,6 +146,17 @@ async fn every_choice_survives_restarts_and_invalid_inputs_never_grant_access() 
     let mut future = owner.settings(0);
     future["revision"] = json!(1);
     assert_eq!(owner.call(ID, "configure", future), Err(ActionError::Busy));
+    for (limit, archive) in [
+        (json!(null), json!(true)),
+        (json!("unlimited"), json!(null)),
+    ] {
+        let mut ambiguous = owner.settings(limit);
+        ambiguous["autoArchive"] = archive;
+        assert_eq!(
+            owner.call(ID, "configure", ambiguous),
+            Err(ActionError::InvalidPayload)
+        );
+    }
     for (i, limit) in [
         json!(4),
         json!(8),
@@ -272,6 +295,40 @@ async fn one_start_can_complete_twenty_five_messages_without_growing_model_input
             .inbox(&chat)
             .iter()
             .all(|row| row["stopped"] == true && row["used"] == 25)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn only_the_last_explicit_report_archives_a_long_exchange() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let settings = owner.set_archive(true);
+    assert_eq!(settings["limit"], "unlimited");
+    assert_eq!(settings["epoch"], 0);
+    let scenario = json!({
+        "commands": [{"action": "start", "title": "Worker", "message": "cycle 0 final"}]
+    });
+    owner.send(&chat, "codex", &format!("test:{scenario}"));
+    owner.archived("Worker").await;
+    let rows = wait_for_count(&owner, &chat, 26).await;
+    assert_eq!(rows[0]["final"], true);
+    assert_eq!(rows[0]["text"], "done final");
+    assert_eq!(rows[0]["limit"], "unlimited");
+    assert_eq!(
+        owner.messages(&chat).last().unwrap()["text"],
+        "Received done final"
+    );
+    let chats = owner.view("chats");
+    let origin = chats
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == chat)
+        .unwrap();
+    assert_eq!(origin["archived"], false);
+    assert_eq!(
+        owner.view(ID)["archiveRevision"],
+        settings["archiveRevision"]
     );
 }
 

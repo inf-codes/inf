@@ -201,6 +201,7 @@ async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_a
         } else {
             (&pair.owner.0.network, &pair.phone)
         };
+        pair.owner.set_archive(true);
         let configure = |limit| Action {
             plugin: ID.into(),
             action: "configure".into(),
@@ -210,6 +211,13 @@ async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_a
         // first choice in transit, then a limit change overtakes the second.
         let off = configure(0);
         let stale = configure(16);
+        let mut stale_archive = configure(0);
+        stale_archive
+            .payload
+            .as_object_mut()
+            .unwrap()
+            .remove("limit");
+        stale_archive.payload["autoArchive"] = json!(false);
         let original = pair.owner.view(ID);
         assert_eq!(original["limit"], "unlimited");
         pair.send("exchange").await;
@@ -230,8 +238,10 @@ async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_a
         let changed = writer.dispatch(NODE, off).await.unwrap();
         assert_eq!(changed["limit"], 0);
         assert_eq!(changed["epoch"], 1);
-        assert!(changed["revision"].as_u64().unwrap() > 1);
+        assert!(changed["revision"].as_u64().unwrap() > original["revision"].as_u64().unwrap() + 1);
+        assert_eq!(changed["archiveRevision"], original["archiveRevision"]);
         assert!(other.dispatch(NODE, stale).await.is_err());
+        assert!(other.dispatch(NODE, stale_archive).await.is_err());
         for client in [writer, other] {
             timeout(
                 Duration::from_secs(8),
@@ -239,6 +249,8 @@ async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_a
                     let state = &view.nodes[NODE].snapshot.as_ref().unwrap().plugins;
                     state[ID]["limit"] == 0
                         && state[ID]["epoch"] == 1
+                        && state[ID]["autoArchive"] == true
+                        && state[ID]["archiveRevision"] == original["archiveRevision"]
                         && state["providers"]["turns"]
                             .as_object()
                             .unwrap()
@@ -257,6 +269,15 @@ async fn either_client_can_disable_messaging_during_delivery_but_cannot_replay_a
                 .all(|row| row["stopped"] == true && row["limit"] == "unlimited")
         );
         assert_eq!(pair.owner.view(ID)["limit"], 0);
+        assert_eq!(pair.owner.view(ID)["autoArchive"], true);
+        assert!(
+            pair.owner
+                .view("chats")
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|chat| chat["archived"] == false)
+        );
     }
 }
 

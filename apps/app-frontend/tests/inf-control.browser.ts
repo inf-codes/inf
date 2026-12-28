@@ -49,6 +49,20 @@ test("one unlimited exchange stays stoppable across three pages on both clients"
       host.attach(pc, "desktop"),
       host.attach(phone, "phone"),
     ]);
+    await pc.evaluate(() => {
+      location.hash = "/settings/inf-control/tasks";
+    });
+    const archive = (checked: boolean) =>
+      pc.getByRole("switch", {
+        name: `${control.autoArchive} ${copy.computer}`,
+        checked,
+        exact: true,
+      });
+    await archive(false).click();
+    await archive(true).waitFor();
+    await pc.evaluate(() => {
+      location.hash = "/";
+    });
     for (const page of [pc, phone]) {
       page.setDefaultTimeout(12000);
       await selectChat(page, copy.original);
@@ -113,6 +127,11 @@ test("one unlimited exchange stays stoppable across three pages on both clients"
         page,
         page === pc ? "desktop-unlimited-closed" : "phone-unlimited-closed",
       );
+      await button(page, control.close).click();
+      // Stopping a long chain must keep its worker in the active chat list
+      // even with automatic archiving enabled.
+      await selectChat(page, copy.exchangeTitle);
+      await text(page, copy.waitingMessage).waitFor();
     }
   } catch (error) {
     await capture(pc, "debug-unlimited-desktop");

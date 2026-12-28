@@ -1,5 +1,7 @@
 // A local protocol peer. Only explicit test scenarios are handled. Never
 // execute a prompt or use a credential, a network connection or an account.
+import { realpathSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import copy from "./fixture.ru.json";
 
@@ -324,6 +326,7 @@ async function respond() {
         (await once({
           action: "reply",
           message: followUp ? copy.designReport : copy.question,
+          ...(followUp && { final: true }),
         })) !== task
       )
         throw Error("Answer changed tasks");
@@ -337,7 +340,13 @@ async function respond() {
       )
         throw Error("Other worker received private follow-up data");
       await Bun.sleep(350);
-      if ((await once({ action: "reply", message: copy.copyReport })) !== task)
+      if (
+        (await once({
+          action: "reply",
+          message: copy.copyReport,
+          final: true,
+        })) !== task
+      )
         throw Error("Wrong assignment");
       return copy.copyAnswer;
     }
@@ -358,11 +367,14 @@ async function respond() {
       ? copy.last
       : copy.first;
   }
-  if (text === copy.branch) {
+  if (text === copy.branch || text === copy.archiveBranch) {
     const plan = await call({
       action: "start",
       title: copy.branchTitle,
-      message: copy.branchMessage,
+      message:
+        text === copy.archiveBranch
+          ? copy.archiveBranchMessage
+          : copy.branchMessage,
       worktree: "new:release-links",
       model: "extra",
     });
@@ -370,11 +382,32 @@ async function respond() {
       throw Error("Expected worktree review");
     return copy.branchReady;
   }
-  if (text === copy.branchMessage) {
+  if (
+    [copy.branchMessage, copy.archiveBranchMessage, copy.branchAnswer].includes(
+      text,
+    )
+  ) {
     if (!process.cwd().endsWith("-inf-release-links"))
       throw Error("Wrong working directory");
+    if (text === copy.archiveBranchMessage) {
+      await once({ action: "reply", message: copy.branchQuestion });
+      return copy.branchWaiting;
+    }
+    if (text === copy.branchAnswer)
+      await once({ action: "reply", message: copy.branchReport, final: true });
     return copy.branchComplete;
   }
+  if (text === copy.branchQuestion) return copy.branchAsk;
+  if (text === copy.branchContinue) {
+    const { items } = await call({ action: "tasks" });
+    const task = items.find(
+      (item: { title: string }) => item.title === copy.branchTitle,
+    )?.taskId;
+    if (!task) throw Error("Missing worktree task");
+    await once({ action: "reply", task, message: copy.branchAnswer });
+    return copy.branchSent;
+  }
+  if (text === copy.branchReport) return copy.branchSummary;
   if (text === copy.waiting) {
     const task = await call({
       action: "start",
@@ -386,6 +419,17 @@ async function respond() {
   }
   if (text.startsWith("test:")) {
     const scenario = JSON.parse(text.slice(5));
+    if (scenario.checkWorker) {
+      if (!wire.includes("You are a worker") || !wire.includes("final=true"))
+        throw Error("Missing final report instructions");
+      if (!scenario.fallback) {
+        const tool = open.params.dynamicTools.find(
+          (entry: { name: string }) => entry.name === "inf_control",
+        );
+        if (tool?.inputSchema.properties.final.type !== "boolean")
+          throw Error("Missing final report field");
+      }
+    }
     if (scenario.failFirst && open?.method !== "thread/resume") process.exit(1);
     if (scenario.retryCommands && open?.method === "thread/resume") {
       scenario.commands = scenario.retryCommands;
@@ -406,6 +450,25 @@ async function respond() {
     for (const cmd of scenario.commands ?? [])
       replies.push(await call(cmd, scenario.overrides, scenario.early));
     if (scenario.failAfter) process.exit(1);
+    if (scenario.gate) {
+      // The test releases a real provider turn only after observing both
+      // endpoints. Match worktrees::fixture::repository's canonical root.
+      const repo = process.cwd();
+      const root = dirname(repo);
+      if (
+        dirname(root) !== realpathSync("/tmp") ||
+        !/^inf-[a-f0-9]{12}$/.test(basename(root)) ||
+        basename(repo) !== "archive" ||
+        !["worker", "owner", "sibling"].includes(scenario.gate)
+      )
+        throw Error("Unexpected test gate");
+      const release = Bun.file(`../release-${scenario.gate}`);
+      const deadline = Date.now() + 15000;
+      while (!(await release.exists())) {
+        if (Date.now() > deadline) throw Error("Missing release");
+        await Bun.sleep(20);
+      }
+    }
     if (scenario.hold) await next();
     if (scenario.wait) await Bun.sleep(scenario.wait);
     return JSON.stringify({
@@ -435,16 +498,24 @@ async function respond() {
     return "Queue full";
   }
   if (text.startsWith("cycle ")) {
-    const n = Number(text.slice(6));
+    const [, step, mode] = text.split(" ");
+    const n = Number(step);
     if (!Number.isInteger(n) || n < 0 || n > 24) throw Error("Unbounded cycle");
-    if (n === 24) return "Complete";
+    if (n === 24) {
+      if (mode === "final")
+        await once({ action: "reply", message: "done final", final: true });
+      return "Complete";
+    }
     const denied = await call({
       action: "start",
       title: "Unexpected",
       message: "cycle 0",
     });
     if (!denied.error) throw new Error("Nested delegation");
-    const reply = { action: "reply", message: `cycle ${n + 1}` };
+    const reply = {
+      action: "reply",
+      message: `cycle ${n + 1}${mode === "final" ? " final" : ""}`,
+    };
     const first = await call(reply);
     const retry = await call(reply);
     if (JSON.stringify(first) !== JSON.stringify(retry))
