@@ -123,7 +123,8 @@ function Settings() {
         </div>
         <div
           key={active.key}
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          data-list-viewport=""
+          className="min-h-0 flex-1 overflow-y-auto overscroll-contain has-[[data-virtual-row]]:[overflow-anchor:none]"
         >
           <div className="ui-reveal mx-auto flex w-full max-w-3xl flex-col gap-5 p-4 pb-10 text-sm [overflow-wrap:anywhere] sm:p-6 md:gap-6 lg:p-10">
             <h2 className="ui-title max-md:sr-only">{active.title[lang]}</h2>

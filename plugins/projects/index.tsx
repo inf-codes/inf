@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
+import { MenuRows } from "@inf.codes/ui/components/menu-rows";
 import {
   Popover,
   PopoverContent,
@@ -25,18 +26,68 @@ import {
   Plus,
   RotateCw,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { AddProject } from "./add-project";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
-import { type Project, projects } from "./model";
+import type { Project } from "./model";
 import { ProjectSettings } from "./settings";
-import { useFolders } from "./use-folders";
+import { useFolders, useNodeProjects } from "./use-folders";
 
 const itemStyle =
-  "min-h-10 gap-2 pl-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
+  "min-h-10 gap-2 pl-2 text-(length:--text-ui) data-[virtual-row]:scroll-my-2 md:pointer-fine:min-h-8";
+
+const ProjectOptions = memo(function ProjectOptions({
+  items,
+  online,
+}: {
+  items: (Project & { path?: string })[];
+  online: boolean;
+}) {
+  const { t } = useTranslation("projects");
+  const choices = useMemo(
+    () => [{ id: "", name: t("none") }, ...items],
+    [items, t],
+  );
+  return (
+    <MenuRows
+      items={choices}
+      id="id"
+      estimate={items[0]?.path ? 46 : 32}
+      label={(item) => (online ? item.name : undefined)}
+    >
+      {({ id, name, path }, row) => (
+        <DropdownMenuRadioItem
+          key={id}
+          value={id}
+          closeOnClick
+          className={itemStyle}
+          label={name}
+          disabled={!online}
+          {...row}
+        >
+          {id ? (
+            <span className="block min-w-0 flex-1">
+              <span className="block truncate">{name}</span>
+              {path && (
+                <span
+                  dir="ltr"
+                  className="block text-xs leading-4 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"
+                >
+                  {path}
+                </span>
+              )}
+            </span>
+          ) : (
+            name
+          )}
+        </DropdownMenuRadioItem>
+      )}
+    </MenuRows>
+  );
+});
 
 function ProjectPicker({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("projects");
@@ -53,14 +104,10 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
   useEffect(() => {
     if (disabled) setOpen(false);
   }, [disabled]);
-  const available = useMemo(
-    () =>
-      projects({ state, dispatch })
-        .filter((row) => row.nodeId === nodeId)
-        .map((row) => row.item),
-    [state, dispatch, nodeId],
-  );
-  const listed = available.find((item) => item.id === projectId);
+  const available = useNodeProjects(state, nodeId);
+  const listed = projectId
+    ? available.find((item) => item.id === projectId)
+    : undefined;
   useEffect(() => {
     if (added && available.some((item) => item.id === added.id))
       setAdded(undefined);
@@ -70,10 +117,6 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
     nodeId,
     active && online && (editable || !!projectId),
     listed ? undefined : id,
-  );
-  const details = useMemo(
-    () => new Map(folders?.map((folder) => [folder.id, folder])),
-    [folders],
   );
   const project = listed ?? (added?.id === projectId ? added : undefined);
   const label =
@@ -122,7 +165,9 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
   );
 
   if (!editable) {
-    const folder = projectId ? details.get(projectId) : undefined;
+    const folder = projectId
+      ? folders?.find((item) => item.id === projectId)
+      : undefined;
     return (
       <Popover open={active} onOpenChange={setOpen}>
         <PopoverTrigger disabled={disabled} render={button} />
@@ -179,7 +224,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
           align="start"
           sideOffset={8}
           finalFocus={adding ? false : trigger}
-          className="w-[min(21rem,calc(100vw-1rem))] max-h-[min(70dvh,var(--available-height))] overscroll-contain"
+          className="w-[min(21rem,calc(100vw-1rem))] max-h-[min(70dvh,var(--available-height))] overscroll-contain [overflow-anchor:none]"
         >
           <DropdownMenuGroup>
             <DropdownMenuLabel className="truncate px-2 py-1.5">
@@ -191,39 +236,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
                 if (online && !locked) onProject?.(next || undefined);
               }}
             >
-              <DropdownMenuRadioItem
-                closeOnClick
-                className={itemStyle}
-                value=""
-                disabled={!online}
-              >
-                {t("none")}
-              </DropdownMenuRadioItem>
-              {(folders ?? available).map((item) => {
-                const path = details.get(item.id)?.path;
-                return (
-                  <DropdownMenuRadioItem
-                    key={item.id}
-                    value={item.id}
-                    closeOnClick
-                    className={itemStyle}
-                    label={item.name}
-                    disabled={!online}
-                  >
-                    <span className="block min-w-0 flex-1">
-                      <span className="block truncate">{item.name}</span>
-                      {path && (
-                        <span
-                          dir="ltr"
-                          className="block text-xs leading-4 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"
-                        >
-                          {path}
-                        </span>
-                      )}
-                    </span>
-                  </DropdownMenuRadioItem>
-                );
-              })}
+              <ProjectOptions items={folders ?? available} online={online} />
             </DropdownMenuRadioGroup>
             {notice && (
               <p

@@ -26,7 +26,7 @@ import {
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { type Ref, useRef, useState } from "react";
+import { type Ref, useCallback, useMemo, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { type ProjectRow, unassigned } from "./filters";
 
@@ -34,6 +34,8 @@ export const emptyFilters = { device: "", project: "", query: "" };
 
 const iconButton = "size-11 text-muted-foreground md:pointer-fine:size-9";
 const selectStyle = "h-11 w-full shrink-0 md:pointer-fine:h-9";
+const allProjectsIcon = <Folders aria-hidden="true" />;
+const projectIcon = <Folder aria-hidden="true" />;
 
 function ActiveFilter({
   icon: Icon,
@@ -101,6 +103,21 @@ function FilterFields({
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
   const { device, project } = filters;
+  const options = useMemo(() => {
+    return [
+      {
+        value: "",
+        label: t("allProjects"),
+        icon: allProjectsIcon,
+      },
+      { value: unassigned, label: t("noProject"), icon: projectIcon },
+      ...projects.map((row) => ({
+        value: row.key,
+        label: name(row),
+        icon: projectIcon,
+      })),
+    ];
+  }, [projects, name, t]);
 
   return (
     <>
@@ -137,28 +154,13 @@ function FilterFields({
         ]}
       />
       <SelectField
+        virtualized
         aria-label={t("project")}
         className={selectStyle}
         variant="ghost"
         value={project}
         onValueChange={(project) => onChange({ ...filters, project })}
-        items={[
-          {
-            value: "",
-            label: t("allProjects"),
-            icon: <Folders aria-hidden="true" />,
-          },
-          {
-            value: unassigned,
-            label: t("noProject"),
-            icon: <Folder aria-hidden="true" />,
-          },
-          ...projects.map((row) => ({
-            value: row.key,
-            label: name(row),
-            icon: <Folder aria-hidden="true" />,
-          })),
-        ]}
+        items={options}
       />
     </>
   );
@@ -185,8 +187,11 @@ export function ChatListHeader({
   const trigger = useRef<HTMLButtonElement>(null);
   const deviceField = useRef<HTMLButtonElement>(null);
   const { device, project, query } = filters;
-  const name = ({ item, nodeId }: ProjectRow) =>
-    device ? item.name : `${item.name} · ${computer(nodeId).label}`;
+  const name = useCallback(
+    ({ item, nodeId }: ProjectRow) =>
+      device ? item.name : `${item.name} · ${computer(nodeId).label}`,
+    [device, computer],
+  );
   const projectName = selected ? name(selected) : t("noProject");
   const machine = device && computer(device);
   const searchLabel = t(archived ? "searchArchive" : "search");

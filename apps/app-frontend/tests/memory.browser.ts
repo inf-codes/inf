@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function open(page: Page) {
+async function open(page: Page, count = 0) {
   const html: string = require("../dist-mobile/page.js");
   await page.route("**/*", (route) =>
     route.request().url() === appOrigin
@@ -20,7 +20,7 @@ async function open(page: Page) {
         })
       : route.abort(),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((count) => {
     let revision = 0;
     let enabled = true;
     let online = true;
@@ -35,7 +35,13 @@ async function open(page: Page) {
           revision,
           plugins: {
             chats: [],
-            projects: [{ id: "p", name: id === "laptop" ? "Local" : "Remote" }],
+            projects: [
+              { id: "p", name: id === "laptop" ? "Local" : "Remote" },
+              ...Array.from({ length: count }, (_, i) => ({
+                id: String(i + 1).padStart(32, "0"),
+                name: `${id} service ${i + 1}`,
+              })),
+            ],
             memory: revision,
             plugins: {
               memory: {
@@ -91,6 +97,11 @@ async function open(page: Page) {
         if (!enabled) throw Error("Unexpected request after disabling memory");
         const row = versions.at(-1);
         if (action.action === "list") {
+          if (count)
+            document.body.dataset.memoryFilter = JSON.stringify([
+              target,
+              payload,
+            ]);
           const match =
             row &&
             target === "server" &&
@@ -140,9 +151,60 @@ async function open(page: Page) {
         publish();
       },
     };
-  });
+  }, count);
   await page.goto(appOrigin);
 }
+
+test("the memory filter and editor reach distant scopes without losing input", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await open(page, 1200);
+    const combo = (name: string) => page.getByRole("combobox", { name });
+    const option = (name: string) =>
+      page.getByRole("option", { name, exact: true });
+    await page.getByRole("button", { name: "Настройки" }).tap();
+    await combo("Раздел настроек").tap();
+    await option("Память").tap();
+    const search = page.getByRole("searchbox");
+    await search.fill("планы");
+    const scope = combo("Область действия");
+    await scope.tap();
+    const list = page.getByRole("listbox");
+    await list.locator('[role="option"]:focus').waitFor();
+    expect(await list.getByRole("option").count()).toBeLessThan(80);
+    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await option("laptop service 1200").tap();
+    await page.waitForFunction(() =>
+      document.body.dataset.memoryFilter?.includes("1200"),
+    );
+    expect(await search.inputValue()).toBe("планы");
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByRole("textbox", { name: "Имя записи" });
+    await name.fill("sample");
+    const field = dialog.getByRole("combobox", { name: "Область действия" });
+    expect(await field.innerText()).toContain("laptop service 1200");
+    await field.press("Enter");
+    await option("laptop service 1200").and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    expect(await field.innerText()).toContain("Общие для всех чатов");
+    expect(await name.inputValue()).toBe("sample");
+    await page.keyboard.press("Escape");
+    await combo("Компьютер").tap();
+    await option("server").tap();
+    expect(await scope.innerText()).toBe("Все записи");
+  } finally {
+    await browser.close();
+  }
+}, 18000);
 
 test("memory settings keep node and project, guard stale writes, and follow the catalog switch", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
