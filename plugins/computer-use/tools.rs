@@ -170,7 +170,7 @@ impl Element {
 #[derive(Clone)]
 pub(super) struct Invocation {
     pub tool: Tool,
-    pub detail: String,
+    pub label: Option<String>,
     pub parameter: String,
     pub token: Option<String>,
 }
@@ -179,7 +179,7 @@ impl Invocation {
     pub(super) fn parse(tool: Tool, args: &Value, elements: &[Element]) -> Option<Self> {
         let fields = args.as_object()?;
         let mut token = None;
-        let mut detail = String::new();
+        let mut label = None;
         let mut count = 0;
         if matches!(
             tool,
@@ -193,7 +193,7 @@ impl Invocation {
                 return None;
             }
             token = Some(element.token.clone()?);
-            detail = element.label.clone();
+            label = Some(element.label.clone());
             count += 1;
         }
         let parameter = match tool {
@@ -208,16 +208,10 @@ impl Invocation {
             ),
             _ => None,
         };
-        if let Some(value) = parameter {
-            count += 1;
-            if !detail.is_empty() {
-                detail.push('\n');
-            }
-            detail.push_str(value);
-        }
+        count += usize::from(parameter.is_some());
         (fields.len() == count).then(|| Self {
             tool,
-            detail,
+            label,
             parameter: parameter.unwrap_or_default().into(),
             token,
         })

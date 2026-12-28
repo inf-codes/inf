@@ -169,7 +169,8 @@ impl Session {
                 .ok_or(ActionError::Unavailable)?;
             result["ticket"] = json!(ticket);
             result["tool"] = json!(request.invocation.tool);
-            result["detail"] = json!(request.invocation.detail);
+            result["label"] = json!(request.invocation.label);
+            result["parameter"] = json!(request.invocation.parameter);
             result["proof"] = json!(request.proof);
         }
         Ok(result)

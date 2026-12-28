@@ -40,6 +40,8 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       let fresh = false;
       let online = true;
       let unknown = false;
+      let current: Json = null;
+      let request = "click";
       let phase = "missing";
       let error = "";
       let session: Record<string, Json> | null = null;
@@ -123,10 +125,9 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
             },
           },
         });
-        send({
-          local: mobile ? null : "mac",
-          nodes: { mac: machine("mac"), lab: machine("lab") },
-        });
+        const nodes = { mac: machine("mac"), lab: machine("lab") };
+        current = nodes.mac.snapshot?.plugins[plugin] ?? null;
+        send({ local: mobile ? null : "mac", nodes });
       }
       window.addEventListener("fixture-state", (e) => {
         const state = (e as CustomEvent<string>).detail;
@@ -135,8 +136,13 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         else if (state === "old") old = true;
         else if (state === "disable") enabled = false;
         else if (state === "unknown") unknown = true;
-        else if (state === "approval" && session) session.ticket = "one";
-        else if (state === "failed") {
+        else if (
+          ["approval", "typing", "incomplete"].includes(state) &&
+          session
+        ) {
+          request = state;
+          session.ticket = state === "approval" ? "one" : state;
+        } else if (state === "failed") {
           phase = "failed";
           error = "checksum";
         } else {
@@ -162,9 +168,18 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
         document.body.dataset.computerCalls = JSON.stringify(calls);
         if (unknown) {
           unknown = false;
+          if (
+            action.action === "install" &&
+            current &&
+            typeof current === "object"
+          ) {
+            current = { ...current, phase: "downloading" };
+          }
           throw Error("outcome_unknown");
         }
         switch (action.action) {
+          case "status":
+            return current;
           case "route":
             return { catalog: old && payload.chatId === "sample" ? [] : null };
           case "new-chat":
@@ -204,8 +219,9 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
               target: "Calculator · Standard (#42)",
               ticket: session?.ticket ?? null,
               proof: session?.ticket ? "user-reviewed" : null,
-              tool: "click",
-              detail: "7",
+              tool: request === "approval" ? "click" : "type",
+              label: request === "approval" ? "7" : "Note",
+              parameter: request === "typing" ? "abcdef ".repeat(70) : "",
             };
           case "pause":
             if (session) {

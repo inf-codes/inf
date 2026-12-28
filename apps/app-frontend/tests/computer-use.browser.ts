@@ -306,6 +306,50 @@ test(
 );
 
 test(
+  "mobile approval requires a complete review and shows the full input after the field name",
+  async () =>
+    withPage(320, async (page) => {
+      const { main, button, box, use, pick, fits } = ui(page, true);
+      await change(page, "ready");
+      await pick(ru.chat, copy.chat);
+      await pick(ru.provider, "Codex");
+      await use(button(ru.show));
+      await pick(ru.chooseWindow, "Calculator");
+      await use(box(ru.tool.read));
+      await use(box(ru.tool.type));
+      await use(button(ru.connect));
+
+      await change(page, "incomplete");
+      await main.getByText(ru.reviewFailed).waitFor();
+      expect(await button(ru.allow).isDisabled()).toBe(true);
+      await use(button(ru.reject));
+      await button(ru.reject).waitFor({ state: "detached" });
+
+      await change(page, "typing");
+      await main.getByText(ru.inputText).waitFor();
+      await main.getByText("Note", { exact: true }).waitFor();
+      const text = main.locator("bdi").filter({ hasText: "abcdef" });
+      expect(await text.textContent()).toBe("abcdef ".repeat(70));
+      expect(
+        await text.evaluate(
+          (el) =>
+            el.clientHeight >= el.scrollHeight - 1 &&
+            el.clientWidth >= el.scrollWidth - 1,
+        ),
+      ).toBe(true);
+      await fits();
+      expect(await button(ru.allow).isEnabled()).toBe(true);
+      await use(button(ru.reject));
+      expect(
+        (await calls(page))
+          .filter((r) => r.action === "decide")
+          .map((r) => r.payload.allow),
+      ).toEqual([false, false]);
+    }),
+  15000,
+);
+
+test(
   "the English mobile page never retries an uncertain install",
   async () =>
     withPage(
@@ -318,7 +362,10 @@ test(
         await change(page, "unknown");
         await use(button(en.install));
         await main.getByText(en.unknown).waitFor();
+        expect(await button(en.install).isDisabled()).toBe(true);
         await use(button(en.refresh));
+        await main.getByRole("progressbar").waitFor();
+        expect(await button(en.install).count()).toBe(0);
         expect((await calls(page)).map((row) => row.action)).toEqual([
           "install",
           "status",

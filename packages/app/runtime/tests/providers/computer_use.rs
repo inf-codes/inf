@@ -650,7 +650,10 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
         assert_eq!(review["target"], "https://fixture.invalid");
         assert_eq!(review["tool"], tool);
         if tool == "tabFill" {
-            assert!(review["detail"].as_str().unwrap().contains("reviewed"));
+            assert_eq!(review["label"], "Note");
+            assert_eq!(review["parameter"], "reviewed");
+            let public = host.snapshot().plugins[ID].to_string();
+            assert!(!public.contains("Note") && !public.contains("reviewed"));
         }
         payload["allow"] = json!(true);
         payload["proof"] = review["proof"].clone();

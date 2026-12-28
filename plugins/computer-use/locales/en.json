@@ -104,6 +104,15 @@
     "paused": "Paused",
     "executing": "Performing action"
   },
+  "inputText": "Text to enter",
+  "input": {
+    "up": "Up",
+    "down": "Down",
+    "left": "Left",
+    "right": "Right",
+    "tab": "Tab",
+    "escape": "Esc"
+  },
   "action": {
     "read": "Read window elements",
     "screenshot": "Take a window screenshot",

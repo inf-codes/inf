@@ -101,8 +101,7 @@ function readSession(value: Json | undefined) {
   };
 }
 
-export function readStatus(state: AppState, node: string) {
-  const view = state.nodes[node]?.snapshot?.plugins[plugin];
+function readStatus(view: Json | undefined, node: string) {
   if (!isObject(view) || view.owner !== node) return;
   const { scope, platform, arch, version, progress, permissions, installed } =
     view;
@@ -135,11 +134,39 @@ export function readStatus(state: AppState, node: string) {
     ),
     tools: readTools(view.tools),
     session: readSession(view.session),
-    online: state.nodes[node].online,
   };
 }
 
-export type Status = NonNullable<ReturnType<typeof readStatus>>;
+// A read-only refresh can answer an uncertain write before the next snapshot.
+// A newer owner snapshot always wins over a late response to the query.
+export function useStatus(state: AppState, node: string) {
+  const owner = state.nodes[node];
+  const snapshot = owner?.snapshot;
+  const [checked, save] = useState<{
+    revision: number | undefined;
+    result: NonNullable<ReturnType<typeof readStatus>>;
+  }>();
+  const advertised = readStatus(snapshot?.plugins[plugin], node);
+  if (!advertised) return;
+  const current =
+    checked &&
+    checked.result.node === node &&
+    checked.revision === snapshot?.revision &&
+    checked.result.scope === advertised.scope
+      ? checked.result
+      : advertised;
+  return {
+    ...current,
+    online: owner.online,
+    refresh(value: Json) {
+      const result = readStatus(value, node);
+      if (!result || result.scope !== current.scope) throw Error("unavailable");
+      save({ revision: snapshot?.revision, result });
+    },
+  };
+}
+
+export type Status = NonNullable<ReturnType<typeof useStatus>>;
 export type Session = NonNullable<Status["session"]>;
 
 export function readWindows(input: Json) {
@@ -251,6 +278,7 @@ export function useAction(dispatch: Dispatch, status: Status) {
       setError("");
       try {
         const result = await call(dispatch, status, action, payload);
+        if (action === "status") status.refresh(result);
         onResult?.(result);
       } catch (reason) {
         const code = reason instanceof Error ? reason.message : reason;
@@ -279,23 +307,38 @@ export function readReview(value: Json, session: Session) {
   if (
     !isObject(value) ||
     typeof value.target !== "string" ||
+    !value.target.trim() ||
     value.id !== session.id ||
     (session.ticket && value.ticket !== session.ticket)
   )
     return;
   const tool = session.tools.find((name) => name === value.tool);
+  const label = typeof value.label === "string" ? value.label : "";
+  const parameter = typeof value.parameter === "string" ? value.parameter : "";
+  const typing = tool === "type" || tool === "tabFill";
+  const pointing = typing || tool === "click" || tool === "tabClick";
+  const scrolling = tool === "scroll" || tool === "tabScroll";
   if (
     session.ticket &&
     (!tool ||
-      typeof value.detail !== "string" ||
       typeof value.proof !== "string" ||
-      !value.proof)
+      !value.proof ||
+      pointing !== !!label.trim() ||
+      (typing && !parameter.trim()) ||
+      (scrolling && !["up", "down"].includes(parameter)) ||
+      (tool === "key" &&
+        !["up", "down", "left", "right", "tab", "escape"].includes(
+          parameter,
+        )) ||
+      (!typing && !scrolling && tool !== "key" && parameter !== ""))
   )
     return;
   return {
     target: value.target,
     proof: typeof value.proof === "string" ? value.proof : undefined,
     tool,
-    detail: typeof value.detail === "string" ? value.detail : "",
+    label,
+    parameter,
+    typing,
   };
 }

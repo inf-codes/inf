@@ -37,7 +37,6 @@ import {
   type Actions,
   plugin,
   type Route,
-  readStatus,
   readWindows,
   type Status,
   supported,
@@ -45,6 +44,7 @@ import {
   tabTools,
   useAction,
   useCatalog,
+  useStatus,
   windowTools,
 } from "./model";
 import { Access } from "./session";
@@ -102,7 +102,7 @@ function Driver({
           <Button
             className="min-h-10 w-full max-w-full whitespace-normal sm:min-h-9 sm:w-auto"
             variant={installed ? "outline" : "default"}
-            disabled={!!actions.busy}
+            disabled={!!actions.busy || actions.error === "unknown"}
             onClick={() => void actions.run(installed ? "check" : "install")}
           >
             {installed ? (
@@ -174,7 +174,8 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
   const { node, session, phase } = status;
   const computer = useComputers()(node).fullName;
   const actions = useAction(dispatch, status);
-  const { run, busy, error } = actions;
+  const { run, busy: pending, error } = actions;
+  const busy = pending || error === "unknown";
   const { selected, select } = useWorkbench();
   const rows = chats(context).filter(
     ({ nodeId, item }) => nodeId === node && !item.archived,
@@ -257,6 +258,10 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
 
   function connect() {
     if (!chatId || !provider || !canConnect) return;
+    setAllowed([]);
+    setWindows(undefined);
+    setTarget(undefined);
+    setPairing(undefined);
     void run(
       "connect",
       {
@@ -275,9 +280,6 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           typeof result.id === "string"
         )
           setPairing({ id: result.id, code: result.code });
-        setAllowed([]);
-        setWindows(undefined);
-        setTarget(undefined);
       },
     );
   }
@@ -578,7 +580,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
           <p className="ui-hint">{t(error)}</p>
           <Button
             variant="outline"
-            disabled={!!busy}
+            disabled={!!pending}
             onClick={() => void run("status")}
           >
             {t("refresh")}
@@ -602,7 +604,7 @@ function Settings(context: PluginContext) {
       nodes[0],
   );
   const node = choice ?? nodes[0];
-  const status = readStatus(state, node);
+  const status = useStatus(state, node);
   if (!nodes.length)
     return (
       <p role="status" className="ui-empty">
@@ -654,7 +656,7 @@ function Settings(context: PluginContext) {
 
 function Widget({ state, dispatch }: PluginContext) {
   const { nodeId, id } = useChatComposer();
-  const status = readStatus(state, nodeId);
+  const status = useStatus(state, nodeId);
   const session = status?.session;
   const computer = useComputers()(nodeId);
   if (!status || !session || session.chatId !== id) return null;

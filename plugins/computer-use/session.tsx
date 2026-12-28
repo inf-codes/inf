@@ -188,7 +188,7 @@ export function Access({
           compact={compact}
           icon={paused ? Play : Pause}
           label={t(paused ? "resume" : "pause")}
-          disabled={disabled}
+          disabled={disabled || (paused && error === "unknown")}
           onClick={() => void run(paused ? "resume" : "pause", { id, chatId })}
         />
       )}
@@ -270,12 +270,20 @@ export function Access({
               <strong className="font-medium">
                 {t(`action.${review.tool}`)}
               </strong>
-              {review.detail && (
+              {(review.label || review.parameter) && (
                 <bdi
-                  className={`min-w-0 max-h-28 select-text overflow-auto whitespace-pre-wrap rounded-lg bg-muted font-mono text-sm ${compact ? "px-2 py-0.5" : "p-2"}`}
+                  className={`min-w-0 max-w-full select-text whitespace-pre-wrap rounded-lg bg-muted font-mono text-sm ${compact ? "px-2 py-0.5" : "p-2"}`}
                 >
-                  {review.detail}
+                  {review.label || t(`input.${review.parameter}`)}
                 </bdi>
+              )}
+              {review.typing && (
+                <div className="grid w-full min-w-0 gap-1">
+                  <span className="ui-hint">{t("inputText")}</span>
+                  <bdi className="select-text whitespace-pre-wrap rounded-lg bg-muted p-2 font-mono text-sm">
+                    {review.parameter}
+                  </bdi>
+                </div>
               )}
               {!compact && <p className="ui-hint">{t("review")}</p>}
             </div>
@@ -283,7 +291,12 @@ export function Access({
           <div className="flex flex-wrap gap-2">
             <Button
               className="min-h-10"
-              disabled={disabled || !review?.tool || !review.proof}
+              disabled={
+                disabled ||
+                error === "unknown" ||
+                !review?.tool ||
+                !review.proof
+              }
               onClick={() => decide(true)}
             >
               {!compact && <Check aria-hidden="true" />}
