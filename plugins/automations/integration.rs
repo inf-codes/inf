@@ -12,24 +12,27 @@ fn plan(target: &str, steps: &[&str]) -> Value {
     })
 }
 
+fn configured(kind: Kind, script: String) -> ProviderConfig {
+    ProviderConfig {
+        builtins: false,
+        providers: vec![Fixture {
+            id: "fixture".into(),
+            name: "Synthetic agent".into(),
+            kind,
+            command: "/bin/sh".into(),
+            args: vec!["-c".into(), script],
+            ..Default::default()
+        }],
+        ..Default::default()
+    }
+}
+
 fn engine() -> Engine {
     let script = include_str!("fixtures/bridge.sh").replace(
         "%PLAN%",
         &plan("source", &["/example review --dry-run", "report result"]).to_string(),
     );
-    Engine::with_bridge(ProviderConfig {
-        builtins: false,
-        providers: vec![Fixture {
-            id: "fixture".into(),
-            name: "Synthetic bridge".into(),
-            command: "/bin/sh".into(),
-            kind: Kind::Codex,
-            args: vec!["-c".into(), script],
-            ..Default::default()
-        }],
-        ..Default::default()
-    })
-    .unwrap()
+    Engine::with_bridge(configured(Kind::Codex, script)).unwrap()
 }
 
 // Reopen all handlers over the same SQLite database, including provider recovery.
@@ -121,7 +124,7 @@ impl Node {
         .unwrap();
     }
 
-    async fn draft(&self, project: Option<&str>) -> (String, String) {
+    fn chat(&self, project: Option<&str>) -> String {
         let chat = call(
             &self.host,
             "chats",
@@ -129,10 +132,14 @@ impl Node {
             json!({"title":"Build","projectId":project}),
         )
         .unwrap();
-        let id = chat["id"].as_str().unwrap();
-        let turn = self.send(id, "make a draft");
-        self.wait(id, "status", "completed").await;
-        (id.to_owned(), turn)
+        chat["id"].as_str().unwrap().into()
+    }
+
+    async fn draft(&self, project: Option<&str>) -> (String, String) {
+        let id = self.chat(project);
+        let turn = self.send(&id, "make a draft");
+        self.wait(&id, "status", "completed").await;
+        (id, turn)
     }
 
     fn create(&self, chat: &str, turn: &str, plan: Value) -> i64 {
@@ -580,36 +587,76 @@ async fn successful_step_is_recovered_once_and_a_changed_chat_stops_the_pipeline
 }
 
 #[tokio::test]
+async fn native_codex_skill_turn_offers_a_card_and_resumes_with_safe_launch_options() {
+    let draft = plan("source", &["check now"]);
+    let script = include_str!("fixtures/codex.sh").replace("%PLAN%", &draft.to_string());
+    let agent = Engine::new(configured(Kind::Codex, script)).unwrap();
+    let owner = Node::with_agent(Arc::new(Store::memory().unwrap()), agent);
+    let chat = owner.chat(None);
+    let turn = call(
+        &owner.host,
+        "providers",
+        "send",
+        json!({
+            "requestId":new_id().unwrap(), "id":chat, "provider":"fixture",
+            "text":"$review check later","skills":[{"name":"review","start":0}],
+            "model":"fixture-model", "effort":"high", "serviceTier":"fast"
+        }),
+    )
+    .unwrap()["turnId"]
+        .clone();
+    owner.wait(&chat, "status", "completed").await;
+    let card = owner.action("proposal", json!({"source":chat,"turnId":turn}));
+    assert_eq!(card["confirmed"], false);
+    assert_eq!(card["body"], draft.to_string());
+    let due = owner.action(
+        "create",
+        json!({
+            "source":chat,"turnId":turn,"proposal":true,"plan":draft
+        }),
+    )["nextAt"]
+        .as_i64()
+        .unwrap();
+    owner.tick(due);
+    owner.wait(&chat, "status", "completed").await;
+    owner.tick(due + 1);
+    assert_eq!(owner.task()["recent"][0]["status"], "completed");
+    owner.toggle("disable");
+    let disabled = call(
+        &owner.host,
+        "providers",
+        "send",
+        json!({
+            "requestId":new_id().unwrap(), "id":chat, "provider":"fixture","text":"disabled session"
+        }),
+    )
+    .unwrap()["turnId"]
+        .clone();
+    owner.wait(&chat, "status", "completed").await;
+    owner.toggle("enable");
+    for turn_id in [turn, disabled] {
+        assert_eq!(
+            call(
+                &owner.host,
+                ID,
+                "proposal",
+                json!({"source":chat,"turnId":turn_id})
+            ),
+            Err(ActionError::Unavailable)
+        );
+    }
+}
+
+#[tokio::test]
 async fn acp_fallback_only_recognizes_original_replies_and_cannot_recurse() {
     let draft = plan("source", &["check once", "truncated answer", "never start"]);
     let block = format!("```automations\n{draft}\n```");
     let script = include_str!("fixtures/acp.sh")
         .replace("%BLOCK%", &json!(block).to_string())
         .replace("%QUOTE%", &json!(format!("A quote:\n{block}")).to_string());
-    let agent = Engine::new(ProviderConfig {
-        builtins: false,
-        providers: vec![Fixture {
-            id: "fixture".into(),
-            name: "Text-only test".into(),
-            kind: Kind::Acp,
-            command: "/bin/sh".into(),
-            args: vec!["-c".into(), script],
-            ..Default::default()
-        }],
-        ..Default::default()
-    })
-    .unwrap();
+    let agent = Engine::new(configured(Kind::Acp, script)).unwrap();
     let owner = Node::with_agent(Arc::new(Store::memory().unwrap()), agent);
-    let chat = call(
-        &owner.host,
-        "chats",
-        "create",
-        json!({"title":"Check status"}),
-    )
-    .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let chat = owner.chat(None);
     let send = |text: &str| {
         call(&owner.host,"providers","send",json!({
             "requestId":new_id().unwrap(), "id":chat, "provider":"fixture", "model":"fixture-model", "text":text

@@ -21,15 +21,15 @@ Only the trusted Inf UI calls these handlers, with the destination node
 selected separately. Local CLI RPC and sandboxed extensions cannot access
 the handlers.
 
-| Method | Behavior |
-| --- | --- |
-| `proposal` | Read a draft by source chat and turn ID. |
-| `preview` | Return the owner's clock and the next instant, or a validation error. |
-| `create` | Confirm a proposal once, or create a manual plan using a client-generated request ID. |
-| `list` | Read this node's tasks and compact summaries of the five latest runs. |
-| `history` | Retrieve the original instructions and status of each step by task and run ID. |
-| `edit`, `pause`, `resume`, `delete` | Require the current task version. Pause requests cancellation of an active run. |
-| `restart` | Review a finished or missed one-time task and explicitly schedule a new run from step one. |
+| Method                              | Behavior                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `proposal`                          | Read a draft by source chat and turn ID.                                                   |
+| `preview`                           | Return the owner's clock and the next instant, or a validation error.                      |
+| `create`                            | Confirm a proposal once, or create a manual plan using a client-generated request ID.      |
+| `list`                              | Read this node's tasks and compact summaries of the five latest runs.                      |
+| `history`                           | Retrieve the original instructions and status of each step by task and run ID.             |
+| `edit`, `pause`, `resume`, `delete` | Require the current task version. Pause requests cancellation of an active run.            |
+| `restart`                           | Review a finished or missed one-time task and explicitly schedule a new run from step one. |
 
 Only a revision counter enters the plugin's replicated snapshot. The page
 joins results by node and local ID, labels offline data and refreshes from
