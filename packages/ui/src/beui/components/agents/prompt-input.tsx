@@ -144,6 +144,8 @@ export interface PromptInputProps
   /** A host can provide context-sensitive choices for the collapsed caret. */
   onCaretChange?: (position: number | null) => void;
   suggestions?: PromptSuggestions;
+  /** Visual alternative to the placeholder, outside the editable value. */
+  emptyHint?: ReactNode;
   /** Called with the command's value when a slash command is picked. */
   onCommand?: (command: string) => void;
   /** Called with the trimmed prompt and selected model on Enter or the send button. */
@@ -194,6 +196,7 @@ export function PromptInput({
   onAction,
   commands = NO_COMMANDS,
   suggestions,
+  emptyHint,
   onCaretChange,
   onCommand,
   onSubmit,
@@ -305,6 +308,15 @@ export function PromptInput({
     suggestions?.key ?? query,
   );
   const activeCommand = listOpen ? matches[activeIndex] : undefined;
+  const hint =
+    !currentValue &&
+    !listOpen &&
+    !composing &&
+    !recording &&
+    !loading &&
+    !disabled &&
+    !textareaProps.readOnly &&
+    emptyHint;
   const listId = `${baseId}-commands`;
   const optionId = (value: string) =>
     `${baseId}-command-${encodeURIComponent(value)}`;
@@ -644,7 +656,7 @@ export function PromptInput({
               ref={textareaRef}
               value={currentValue}
               disabled={disabled}
-              placeholder={placeholder ?? t("placeholder")}
+              placeholder={hint ? "" : (placeholder ?? t("placeholder"))}
               aria-label={ariaLabel ?? t("label")}
               rows={minRows}
               {...textareaProps}
@@ -675,6 +687,7 @@ export function PromptInput({
               }}
               className="scrollbar-hide absolute inset-0 block h-full w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-2 py-1.5 text-(length:--text-message) leading-6 text-foreground outline-none placeholder:text-muted-foreground"
             />
+            {hint}
           </div>
         )}
 

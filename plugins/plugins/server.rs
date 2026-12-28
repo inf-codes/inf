@@ -119,7 +119,10 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "secrets" | "devices" | "storage" => false,
             "providers" => method == "list",
             "push-notifications" => method == "send",
-            "ask-user-question" | "automations" | "chat-title-generation" => false,
+            "ask-user-question"
+            | "automations"
+            | "chat-title-generation"
+            | "composer-predictions" => false,
             "chats" => matches!(method, "list" | "create" | "rename" | "messages" | "send"),
             "node" => method != "view",
             _ => true,

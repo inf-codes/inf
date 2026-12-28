@@ -222,10 +222,22 @@ const notifications = watch(
 );
 const voice = watch("voice");
 const secrets = watch("secrets");
+const predictionSettings = shared(
+  (a, b) =>
+    sameGroups(a, b) &&
+    Object.keys(a.nodes).every(
+      (node) =>
+        providers(a, node)?.items === providers(b, node)?.items &&
+        a.nodes[node].snapshot?.plugins["composer-predictions"] ===
+          b.nodes[node].snapshot?.plugins["composer-predictions"],
+    ),
+  controlSnapshot,
+);
 
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
   if (id === "computer-use" && !slot) return accessSettingsSnapshot;
+  if (id === "composer-predictions" && !slot) return predictionSettings;
   if (id === "automations")
     return slot === "page.automations" ||
       slot === "workbench.tools" ||
@@ -346,11 +358,20 @@ export function activeSnapshot(
   node: string,
   chat?: string,
   delivery = false,
+  fields?: readonly string[],
 ) {
   const current = (data?: Record<string, Json>) =>
     chat && isObject(data?.turns) ? data.turns[chat] : undefined;
   return snapshot(controlSnapshot(source), (a, b) => {
     if (!sameGroups(a, b)) return false;
+    if (
+      fields?.some(
+        (key) =>
+          a.nodes[node]?.snapshot?.plugins[key] !==
+          b.nodes[node]?.snapshot?.plugins[key],
+      )
+    )
+      return false;
     const left = providers(a, node);
     const right = providers(b, node);
     if (left === right) return true;
@@ -365,6 +386,18 @@ export function activeSnapshot(
   });
 }
 
+const predictionFields = [
+  "composer-predictions",
+  "concurrency-limit",
+  "secrets",
+  "computer-use",
+];
+
+function PredictionSlot(props: BindingProps) {
+  // Detach completely while a page, drawer or expanded browser covers the chat.
+  return useChatVisible() ? <ActiveControls {...props} /> : null;
+}
+
 function ActiveControls({ source, Component, dispatch, id }: BindingProps) {
   const scope = useContext(ComposerContext);
   const node = scope?.nodeId;
@@ -372,6 +405,8 @@ function ActiveControls({ source, Component, dispatch, id }: BindingProps) {
   const read = useMemo(() => {
     if (!node) return controlSnapshot(source);
     if (id === "computer-use") return accessSnapshot(source, node);
+    if (id === "composer-predictions")
+      return activeSnapshot(source, node, chat, false, predictionFields);
     return activeSnapshot(source, node, chat, id === "providers");
   }, [source, node, chat, id]);
   const state = useSyncExternalStore(source.subscribe, read, read);
@@ -452,6 +487,11 @@ function Controls({
 }
 
 export function BuiltinBinding(props: BindingProps) {
+  if (
+    props.id === "composer-predictions" &&
+    props.slot === "chat-composer.actions"
+  )
+    return <PredictionSlot {...props} />;
   if (
     props.id === "chat-renderer" &&
     (props.slot === "chat-renderer.timeline" ||

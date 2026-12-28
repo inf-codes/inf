@@ -240,6 +240,7 @@ export function useAttachments(
 
   return {
     reading,
+    over,
     select,
     editor,
     available,

@@ -56,6 +56,45 @@ Write a message of up to 4,096 characters. Select **Send**. On a computer, you c
 Your computer saves the conversation. [Choose a model](/en/agents) for agent
 replies or use **No assistant** to keep notes.
 
+## Suggest a follow-up
+
+Open **Settings → Composer Predictions** and turn on **Suggest replies** for
+the computer that owns the chat. Suggestions are off by default. You can
+also disable [the plugin](/en/plugins) for the whole device group.
+If Inf cannot verify that computer's device group, update inf.codes on
+the computer. Suggestions stay off until the group can be verified.
+
+After an agent replies, you may see one faint suggestion in the empty
+message box of the open chat. The model can also leave it blank. A hidden
+chat, including one covered by the expanded browser, starts no requests.
+
+- Click **Tab / →** or tap **Swipe →** beside the suggestion. You can also
+  press **Tab** or **→** on the keyboard or swipe right in the message box.
+  This inserts the entire suggestion, up to 240 characters. You can edit it
+  before sending. Clicking the text itself just focuses the message box.
+- To undo the insertion before editing, press **Ctrl+Z** or **⌘Z** on Mac.
+- Press **Esc** or select **×** to dismiss the suggestion for this reply.
+- Type, dictate or attach a file to use your own draft. A saved suggestion
+  can reappear when you clear the draft.
+
+**Chat model** uses the model that last replied, while it remains selected.
+To use a separate model from the start, select a provider before turning on
+suggestions. Then choose a model on that computer and select **Save changes**.
+If the chosen model is unavailable, the app skips the suggestion.
+**Claude (API)** needs a separate Anthropic API key and bills outside the
+Claude Code subscription.
+
+Each new prediction can cost one request, even if the model suggests nothing.
+The chosen provider receives recent text from you and the agent in this chat,
+up to 400 messages. The default limit is 48,000 characters. Set it between
+4,000 and 120,000 to control usage. Drafts, attachments, reasoning and tool
+logs stay out. The app filters recognizable credentials, but it cannot
+detect every secret in free text. Keep passwords and keys out of messages.
+
+Reopening the same conversation on another device reuses the saved result
+for the same model and limit. Changing the model or limit can start a new
+request. Interrupted or failed requests are not retried automatically.
+
 ## Attach a screenshot or file
 
 Select **+** inside the message field, then **Attach images and files**.
