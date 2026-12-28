@@ -67,6 +67,7 @@ export async function handleRequest(
     plugin === "plugins" ||
     plugin === "ask-user-question" ||
     plugin === "automations" ||
+    plugin === "chat-title-generation" ||
     plugin === "concurrency-limit" ||
     plugin === "settings" ||
     plugin === "voice" ||

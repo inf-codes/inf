@@ -1,4 +1,6 @@
 {
+  "settings": "Chats",
+  "settingsEmpty": "Enable the chat sidebar or chat titles in the plugin catalog to change chat settings.",
   "newChat": "New chat",
   "parentChat": "Back to chat",
   "rename": "Rename chat",
