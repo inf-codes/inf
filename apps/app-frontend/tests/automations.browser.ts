@@ -780,11 +780,12 @@ for (const mobile of [false, true]) {
           await dialog.getByRole("radio", { name: ru.kind.cron }).click();
           await dialog.getByRole("radio", { name: ru.new }).click();
           await button(ru.add).click();
-          await dialog.locator("textarea").last().fill(copy.second);
+          const steps = dialog.locator("textarea");
+          await steps.nth(1).and(page.locator(":focus")).waitFor();
+          await steps.nth(1).fill(copy.second);
           await button(ru.up.replace("{{number}}", "2")).press("Enter");
-          expect(await dialog.locator("textarea").first().inputValue()).toBe(
-            copy.second,
-          );
+          await steps.first().and(page.locator(":focus")).waitFor();
+          expect(await steps.first().inputValue()).toBe(copy.second);
           await button(ru.down.replace("{{number}}", "1")).click();
           await page.getByText(/09:00/).last().waitFor();
           await capture(page, `${device}-editor`);
