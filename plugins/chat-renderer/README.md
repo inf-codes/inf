@@ -56,10 +56,11 @@ bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/te
 
 ## Image previews
 
-Chat images and plugin screenshots share the full-screen viewer and its
-zoom, pan, copy and download controls. The catalog supplies navigation for
-multiple screenshots. Only the chat mounts the annotation editor and binds
-its draft and keyboard shortcuts.
+Chat images and plugin screenshots share the image and toolbar controls.
+The catalog floats them over the plugin page without a backdrop or focus
+trap. A vertical swipe on a fitted screenshot scrolls the page. A horizontal
+swipe switches screenshots. Only chat opens a dialog and mounts the annotation
+editor with its draft and keyboard shortcuts.
 
 ## Image annotations
 

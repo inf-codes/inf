@@ -1,13 +1,15 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { CommunityPlugin } from "@inf.codes/plugin-sdk/community";
-import { Dialog } from "@inf.codes/ui/components/dialog";
 import { ImageOff, LoaderCircle, ZoomIn } from "@inf.codes/ui/components/icons";
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { GalleryViewer } from "../chat-renderer/image-preview";
 import { builtinScreens } from "./previews";
 
 type Shot = { alt: string; src: string | null | undefined };
+
+export const ScreenshotTarget = createContext<HTMLDivElement | null>(null);
 
 async function loadImage(
   { id, sha256 }: CommunityPlugin,
@@ -95,6 +97,7 @@ export function BuiltinScreens({ id }: { id: string }) {
 
 function Gallery({ shots }: { shots: Shot[] }) {
   const { t } = useTranslation("plugins");
+  const target = useContext(ScreenshotTarget);
   const [index, setIndex] = useState(0);
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState<Set<number>>(new Set());
@@ -121,7 +124,7 @@ function Gallery({ shots }: { shots: Shot[] }) {
               type="button"
               key={alt + i}
               aria-label={t("screens.enlarge", { alt })}
-              aria-haspopup="dialog"
+              aria-expanded={open && i === index}
               onClick={(event) => {
                 trigger.current = event.currentTarget;
                 setIndex(i);
@@ -160,14 +163,19 @@ function Gallery({ shots }: { shots: Shot[] }) {
           ),
         )}
       </div>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {open && current.src && (
+      {open &&
+        current.src &&
+        target &&
+        createPortal(
           <GalleryViewer
             src={current.src}
             name={current.alt}
             dimensions={`${index + 1} / ${shots.length}`}
-            close={() => setOpen(false)}
-            finalFocus={trigger}
+            onOutsideClick={() => setOpen(false)}
+            close={() => {
+              setOpen(false);
+              trigger.current?.focus({ preventScroll: true });
+            }}
             navigation={
               available.length > 1
                 ? {
@@ -177,9 +185,9 @@ function Gallery({ shots }: { shots: Shot[] }) {
                   }
                 : undefined
             }
-          />
+          />,
+          target,
         )}
-      </Dialog>
     </section>
   );
 }

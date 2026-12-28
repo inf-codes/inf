@@ -25,7 +25,11 @@ import {
   search,
 } from "./catalog";
 import { type Controls, PluginAction, PluginIcon, Publisher } from "./row";
-import { BuiltinScreens, CommunityScreens } from "./screenshots";
+import {
+  BuiltinScreens,
+  CommunityScreens,
+  ScreenshotTarget,
+} from "./screenshots";
 
 interface Guide {
   overview: string;
@@ -238,13 +242,16 @@ export function Details({
   const { listing, manifest, offer } = entry;
   const repo = repository(entry);
   const approved = "digest" in entry;
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
   }, []);
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+    <main className="min-h-0 flex-1 overflow-y-auto overscroll-contain [container-type:size]">
+      {/* Keep the preview in the page's scroll chain, above the article. */}
+      <div ref={setTarget} className="sticky top-[58%] z-10 h-0" />
       <article className="ui-reveal mx-auto max-w-3xl p-4 text-sm leading-5 [overflow-wrap:anywhere] sm:p-6 lg:p-10">
         <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0 max-w-full">
@@ -312,8 +319,10 @@ export function Details({
             {children}
           </div>
         )}
-        {isBuiltin(entry) && <BuiltinScreens id={manifest.id} />}
-        {offer && <CommunityScreens key={offer.source} offer={offer} />}
+        <ScreenshotTarget value={target}>
+          {isBuiltin(entry) && <BuiltinScreens id={manifest.id} />}
+          {offer && <CommunityScreens key={offer.source} offer={offer} />}
+        </ScreenshotTarget>
         {approved && <GuideText entry={entry} />}
         <section className="mt-6">
           <h2 className="ui-heading mb-3">{t("information")}</h2>

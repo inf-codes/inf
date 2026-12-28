@@ -365,13 +365,23 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
       });
     const first = gallery.getByRole("button").first();
     await first.tap();
-    const viewer = page.getByRole("dialog");
+    const viewer = main.getByRole("figure");
     await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
+    await viewer
+      .locator("img")
+      .evaluate((img: HTMLImageElement) => img.decode());
+    await viewer
+      .getByRole("button", { name: "Увеличить изображение", disabled: false })
+      .waitFor();
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    expect(
+      await page.locator('[data-slot="dialog-overlay"], [inert]').count(),
+    ).toBe(0);
     expect(
       await viewer.getByRole("button", { name: "Разметить" }).count(),
     ).toBe(0);
     const touch = await page.context().newCDPSession(page);
-    const swipe = async () => {
+    const swipe = async (dx = -102, dy = 0) => {
       const y = await viewer.locator("img").evaluate((el) => {
         const box = el.getBoundingClientRect();
         return Math.round(box.top + box.height / 2);
@@ -382,13 +392,28 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
       });
       await touch.send("Input.dispatchTouchEvent", {
         type: "touchMove",
-        touchPoints: [{ x: 108, y }],
+        touchPoints: [{ x: 210 + dx, y: y + dy }],
       });
       await touch.send("Input.dispatchTouchEvent", {
         type: "touchEnd",
         touchPoints: [],
       });
     };
+    // A vertical swipe on the fitted image still scrolls the plugin page.
+    const before = await main.evaluate((el) => el.scrollTop);
+    const top = await viewer.evaluate((el) => el.getBoundingClientRect().top);
+    await swipe(0, -70);
+    await page.waitForFunction(
+      (start) =>
+        (document.querySelector("figure")?.closest("main")?.scrollTop ?? 0) >
+        start,
+      before,
+    );
+    expect(
+      await viewer.evaluate((el) => el.getBoundingClientRect().top),
+    ).toBeCloseTo(top, 0);
+    await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
+    await main.evaluate((el, scrollTop) => el.scrollTo(0, scrollTop), before);
     await swipe();
     await viewer.getByRole("img", { name: /на телефоне/ }).waitFor();
     await button("Предыдущий скриншот").tap();
@@ -410,7 +435,7 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     ).toBe(true);
     if (process.env.INF_PLUGIN_SCREENSHOTS)
       await page.screenshot({
-        path: `${process.env.INF_PLUGIN_SCREENSHOTS}/mobile-preview.png`,
+        path: `${process.env.INF_PLUGIN_SCREENSHOTS}/floating-narrow.png`,
         animations: "disabled",
       });
     await page.keyboard.press("ArrowLeft");

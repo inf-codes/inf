@@ -578,17 +578,26 @@ test("community browsing fetches only metadata, then native screenshots and an e
     expect(await data("events")).toBe("CCCSSS");
     const first = gallery.getByRole("button").first();
     await first.click();
-    const viewer = page.getByRole("dialog");
+    const viewer = page.getByRole("main").getByRole("figure");
     const image = viewer.locator("img");
     await image.evaluate((img: HTMLImageElement) => img.decode());
     await button("Увеличить изображение").waitFor();
+    expect(await page.getByRole("dialog").count()).toBe(0);
     expect(
-      await viewer.evaluate(
-        (el) =>
-          el.clientWidth === window.innerWidth &&
-          el.clientHeight === window.innerHeight &&
-          getComputedStyle(el).borderRadius === "0px",
-      ),
+      await page.locator('[data-slot="dialog-overlay"], [inert]').count(),
+    ).toBe(0);
+    expect(
+      await viewer.evaluate((el) => {
+        const style = getComputedStyle(el);
+        const rect = el.getBoundingClientRect();
+        return (
+          rect.width < window.innerWidth &&
+          rect.height < window.innerHeight &&
+          style.backgroundColor === "rgba(0, 0, 0, 0)" &&
+          style.backdropFilter === "none" &&
+          style.pointerEvents === "none"
+        );
+      }),
     ).toBe(true);
     expect(await viewer.locator('[aria-keyshortcuts="C"]').count()).toBe(0);
     await page.keyboard.press("c");
@@ -603,7 +612,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     expect(await save.getAttribute("href")).toBe(
       await image.getAttribute("src"),
     );
-    await capture("viewer-ru");
+    await capture("floating-desktop-ru");
     await button("Скопировать изображение").click();
     await page.waitForFunction(() => !!document.body.dataset.copiedWidth);
     expect(await data("copied-width")).toBe(
@@ -632,8 +641,8 @@ test("community browsing fetches only metadata, then native screenshots and an e
     expect(await image.getAttribute("alt")).toBe(
       "Результаты тестов на компьютере",
     );
-    await page.mouse.click(10, 10);
-    await button("Следующий скриншот").waitFor({ state: "detached" });
+    await page.keyboard.press("Escape");
+    await viewer.waitFor({ state: "detached" });
     expect(await first.evaluate((el) => el === document.activeElement)).toBe(
       true,
     );
@@ -642,7 +651,18 @@ test("community browsing fetches only metadata, then native screenshots and an e
     expect(await data("opened")).toBe(
       "https://github.com/example/test-reports",
     );
-    await page.getByRole("link", { name: "Исходный код", exact: true }).click();
+    await first.click();
+    await viewer.waitFor();
+    // The link must open on the same click that dismisses the screenshot.
+    const sourceLink = page.getByRole("link", {
+      name: "Исходный код",
+      exact: true,
+    });
+    await sourceLink.click();
+    await viewer.waitFor({ state: "detached" });
+    expect(
+      await sourceLink.evaluate((el) => el === document.activeElement),
+    ).toBe(true);
     expect(await data("opened")).toBe(
       `https://github.com/example/test-reports/tree/${"a".repeat(40)}`,
     );

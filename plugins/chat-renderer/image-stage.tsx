@@ -42,6 +42,7 @@ export function ImageStage({
   zoom,
   toggleZoom,
   pan,
+  floating,
   onSwipe,
   onLoad,
   onError,
@@ -53,6 +54,7 @@ export function ImageStage({
   zoom?: Zoom;
   toggleZoom: (point?: Point) => void;
   pan: boolean;
+  floating: boolean;
   onSwipe?: (step: -1 | 1) => void;
   onLoad: () => void;
   onError: () => void;
@@ -192,12 +194,12 @@ export function ImageStage({
   return (
     <div
       ref={viewport}
-      className="scrollbar-hide min-h-0 max-w-full overflow-auto overscroll-contain shadow-floating"
+      className={`pointer-events-auto scrollbar-hide min-h-0 max-w-full shadow-floating ${floating && !zoom ? "overflow-clip" : "overflow-auto overscroll-contain"}`}
     >
       <button
         type="button"
         aria-label={state ? t("annotations.keyboard") : name}
-        className={`relative block touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${drawing ? "cursor-crosshair" : zoom ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
+        className={`relative block select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${floating && !zoom ? "touch-pan-y" : "touch-none"} ${drawing ? "cursor-crosshair" : zoom ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
