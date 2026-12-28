@@ -34,7 +34,12 @@ function mockClipboard() {
   });
 }
 
-async function open(page: Page, phone: boolean, errors: string[]) {
+async function open(
+  page: Page,
+  phone: boolean,
+  errors: string[],
+  scope?: "owner" | "peers",
+) {
   page.setDefaultTimeout(5000);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (log) => {
@@ -68,7 +73,7 @@ async function open(page: Page, phone: boolean, errors: string[]) {
   });
   await page.addInitScript(mockClipboard);
   await page.addInitScript(
-    ({ question, answer, phone }) => {
+    ({ question, answer, phone, scope }) => {
       const now = Date.now();
       const messages = [question, answer].map((text, i) => ({
         id: i + 1,
@@ -99,9 +104,16 @@ async function open(page: Page, phone: boolean, errors: string[]) {
       let choice = 0;
       let status = "disabled";
       let revision = 0;
+      let group = "a";
       let live = "";
       let channel: { onmessage(view: NetworkView): void };
-      function publish() {
+      function publish(sameRevision = false) {
+        if (!sameRevision) revision++;
+        const settings = { scope: group.repeat(64) };
+        const peer = {
+          online: true,
+          snapshot: { revision, plugins: { settings } },
+        };
         const latex = {
           manifest,
           writer: "mac",
@@ -119,13 +131,16 @@ async function open(page: Page, phone: boolean, errors: string[]) {
         const turns: Json = live ? { chat: turn } : {};
         const plugins = {
           chats,
+          ...(scope === "owner" && { settings }),
           providers: { items: [], turns },
           plugins: { latex },
         };
         const view = {
           local: phone ? null : "mac",
+          ...(phone && { phoneId: "phone" }),
           nodes: {
-            mac: { online: true, snapshot: { revision: ++revision, plugins } },
+            mac: { online: true, snapshot: { revision, plugins } },
+            ...(scope === "peers" && { linux: peer, laptop: peer }),
           },
         };
         if (phone) window.__infReceive?.({ type: "view", view });
@@ -133,7 +148,15 @@ async function open(page: Page, phone: boolean, errors: string[]) {
       }
       function dispatch(action: Action): Json {
         if (action.action === "attachment") return { data: "eA==" };
-        if (action.action === "messages") return { messages, hasMore: false };
+        if (action.action === "messages") {
+          if (!scope) return { messages, hasMore: false };
+          const text = group === "a" ? "$x_{12345}=7$" : "$y_{54321}=8$";
+          return {
+            messages: [messages[0], { ...messages[1], text }],
+            hasMore: false,
+          };
+        }
+        if (scope) document.body.dataset.action = action.action;
         if (
           action.plugin === "plugins" &&
           (action.payload as { id: string }).id === "latex"
@@ -147,6 +170,10 @@ async function open(page: Page, phone: boolean, errors: string[]) {
       window.addEventListener("stream", (e) => {
         live = (e as CustomEvent<string>).detail;
         publish();
+      });
+      window.addEventListener("scope", () => {
+        group = group === "a" ? "b" : "a";
+        publish(true);
       });
       if (phone) {
         window.ReactNativeWebView = {
@@ -181,7 +208,7 @@ async function open(page: Page, phone: boolean, errors: string[]) {
         });
       }
     },
-    { question, answer, phone },
+    { question, answer, phone, scope },
   );
   await page.goto(origin);
   if (phone)
@@ -239,18 +266,23 @@ async function scroll(formula: Locator, phone: boolean) {
 }
 
 for (const phone of [false, true]) {
+  const pageOptions = {
+    viewport: phone
+      ? { width: 320, height: 640 }
+      : { width: 1100, height: 760 },
+    hasTouch: phone,
+    isMobile: phone,
+    locale: "ru",
+    reducedMotion: "reduce",
+  } as const;
+
   test(`LaTeX in the packaged ` +
     (phone ? "WebView" : "desktop UI"), async () => {
     const browser = await chromium.launch({ channel: "chrome" });
     try {
       const page = await browser.newPage({
-        viewport: phone
-          ? { width: 320, height: 640 }
-          : { width: 1100, height: 760 },
-        hasTouch: phone,
-        isMobile: phone,
+        ...pageOptions,
         locale: phone ? "ru" : "en",
-        reducedMotion: "reduce",
       });
       const errors: string[] = [];
       await open(page, phone, errors);
@@ -407,19 +439,85 @@ for (const phone of [false, true]) {
     }
   }, 20_000);
 
+  test("LaTeX retires a focused quote on a group change on " +
+    (phone ? "phone" : "desktop"), async () => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      for (const scope of ["owner", "peers"] as const) {
+        const page = await browser.newPage(pageOptions);
+        const errors: string[] = [];
+        await open(page, phone, errors, scope);
+        const editor = page.locator("[data-chat-composer] textarea");
+        const source = page.locator(
+          "article[data-from=assistant] .inf-latex-source",
+        );
+        const quote = page.getByRole("button", { name: "Цитировать" });
+        await editor.fill("Draft");
+        await source.focus();
+        await source.evaluate(({ firstChild }) => {
+          if (!firstChild) throw new Error("Missing selectable formula");
+          document
+            .getSelection()
+            ?.setBaseAndExtent(firstChild, 3, firstChild, 6);
+        });
+        await quote.waitFor();
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Tab");
+        const focused = () =>
+          quote.evaluate((el) => el === document.activeElement);
+        expect(await focused()).toBe(true);
+        await page.evaluate(() =>
+          window.dispatchEvent(
+            new CustomEvent("stream", { detail: "Next token" }),
+          ),
+        );
+        await page.getByText("Next token", { exact: true }).waitFor();
+        expect(await focused()).toBe(true);
+        expect(
+          await page.evaluate(() => document.getSelection()?.toString()),
+        ).toBe("\\(x_{12345}=7\\)");
+
+        // The bridge, node, chat, phone and revision are unchanged. Check
+        // the first frame of the new history, before moving focus again.
+        const retired = await source.evaluate(async (previous) => {
+          const button = document.activeElement;
+          window.dispatchEvent(new Event("scope"));
+          for (let frame = 0; frame < 30 && previous.isConnected; frame++)
+            await new Promise(requestAnimationFrame);
+          return (
+            !previous.isConnected &&
+            !button?.isConnected &&
+            !document.querySelector('[data-icon="quotes"]')
+          );
+        });
+        expect(retired).toBe(true);
+        await source.filter({ hasText: "54321" }).waitFor();
+        expect(await quote.count()).toBe(0);
+        const draft = await editor.inputValue();
+        await page.keyboard.press("Enter");
+        await editor.focus();
+        expect(await quote.count()).toBe(0);
+        expect(await editor.inputValue()).toBe(draft);
+        expect(
+          await page.locator("body").getAttribute("data-action"),
+        ).toBeNull();
+        await page.evaluate(() => window.dispatchEvent(new Event("scope")));
+        await source.filter({ hasText: "12345" }).waitFor();
+        expect(await quote.count()).toBe(0);
+        expect(await editor.inputValue()).toBe("Draft");
+        expect(errors).toEqual([]);
+        await page.close();
+      }
+    } finally {
+      await browser.close();
+    }
+  }, 20_000);
+
   test("LaTeX keeps saved Codex notices and patches across virtual rows on " +
     (phone ? "phone" : "desktop"), async () => {
     const browser = await chromium.launch({ channel: "chrome" });
     try {
-      const page = await browser.newPage({
-        viewport: phone
-          ? { width: 320, height: 640 }
-          : { width: 1100, height: 760 },
-        hasTouch: phone,
-        isMobile: phone,
-        locale: "ru",
-        reducedMotion: "reduce",
-      });
+      const page = await browser.newPage(pageOptions);
       page.setDefaultTimeout(5000);
       await page.addInitScript(mockClipboard);
       const payload = '{"display_automation":{"automation_id":"Automation_1"}}';

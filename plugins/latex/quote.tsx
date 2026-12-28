@@ -1,7 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
+import type { PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Quote } from "@inf.codes/ui/components/icons";
 import { memo, type Ref, useEffect, useRef, useState } from "react";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import { inlineFile, messageText } from "../chats/attachments";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { selectedMath } from "./selection";
@@ -100,7 +102,9 @@ function QuoteButton({
   );
 }
 
-export function QuoteSelection() {
+export function QuoteSelection({ state }: PluginContext) {
   const { id, nodeId } = useChatComposer();
-  return id ? <SelectedText key={JSON.stringify([nodeId, id])} /> : null;
+  // A focused button keeps its selection while the user tabs to it. Retire
+  // it in the same commit as the old history, even if both IDs are reused.
+  return id ? <SelectedText key={chatIdentity(state, nodeId, id).key} /> : null;
 }
