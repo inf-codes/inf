@@ -21,6 +21,7 @@ import {
 } from "../chats/attachments";
 import type { ChatRow, Message } from "../chats/model";
 import { AttachmentPreview } from "./image-preview";
+import { MessageText } from "./response";
 
 // Keep capacity free on the relay for a live turn and stops/approvals.
 // A queued preview checks its abort signal before requesting its first byte.
@@ -203,7 +204,8 @@ export function HistoryFiles(source: Source) {
 
 export function AnnotatedText({ entry }: { entry: Message }) {
   const { t } = useTranslation("chat-renderer");
-  if (!entry.attachments?.length) return entry.text;
+  if (!entry.attachments?.length)
+    return <MessageText text={entry.text} plain />;
   const parts: ReactNode[] = [];
   let previous = 0;
   for (const match of entry.text.matchAll(/\[(Image|File) #([1-9]\d?)\]/g)) {
@@ -212,7 +214,13 @@ export function AnnotatedText({ entry }: { entry: Message }) {
     if (!file || (file.mimeType === "text/plain") !== (match[1] === "File"))
       continue;
     const Icon = match[1] === "Image" ? ImageIcon : FileText;
-    parts.push(entry.text.slice(previous, match.index));
+    parts.push(
+      <MessageText
+        key={`text-${previous}`}
+        text={entry.text.slice(previous, match.index)}
+        plain
+      />,
+    );
     parts.push(
       <span
         key={match.index}
@@ -230,7 +238,7 @@ export function AnnotatedText({ entry }: { entry: Message }) {
   return (
     <>
       {parts}
-      {entry.text.slice(previous)}
+      <MessageText text={entry.text.slice(previous)} plain />
     </>
   );
 }

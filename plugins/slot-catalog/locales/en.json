@@ -43,6 +43,7 @@
     "primarySidebar": "Chat sidebar",
     "chat-list.footer": "Icon buttons below the chat list. Each opens a built-in plugin in a popover.",
     "chat-renderer.blocks": "Response blocks for a selected built-in plugin",
+    "chat-renderer.text": "Message text for a selected built-in plugin",
     "chats.runtime": "Chat services without a visual component"
   }
 }

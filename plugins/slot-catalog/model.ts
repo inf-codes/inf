@@ -13,6 +13,7 @@ const internal = new Set([
   "root",
   "chat-list.footer",
   "chat-renderer.blocks",
+  "chat-renderer.text",
   "workbench.right",
 ]);
 const rightPanel = official.some(

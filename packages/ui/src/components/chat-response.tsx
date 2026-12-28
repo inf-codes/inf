@@ -1,9 +1,10 @@
-import { memo, type ReactNode, useContext } from "react";
+import { memo, type ReactNode, useContext, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { codeLanguage } from "../beui/components/agents/agent-code";
 import { CodeBlock } from "../beui/components/agents/code-block";
 import { FileDiff } from "../beui/components/agents/file-diff";
+import { inlineMarkdown } from "../lib/inline-markdown";
 import {
   Fence,
   Paragraph,
@@ -38,6 +39,16 @@ function WebLink({ href, children }: { href: string; children: ReactNode }) {
 }
 
 const components: Components = {
+  code({ node, ...props }) {
+    const { parts } = useContext(ResponseContext);
+    const start = node?.position?.start.offset;
+    const part = start === undefined ? undefined : parts?.get(start);
+    return part && part.end === node?.position?.end.offset ? (
+      part.content
+    ) : (
+      <code {...props} />
+    );
+  },
   a({ href, children }) {
     const { renderFileLink, renderRelative } = useContext(ResponseContext);
     if (!href) return children;
@@ -50,12 +61,17 @@ const components: Components = {
     );
   },
   p({ node, children }) {
-    const { renderFileLink } = useContext(ResponseContext);
+    const { renderFileLink, inline } = useContext(ResponseContext);
     return (
       <Paragraph
         node={node}
         renderText={(text, key) => (
-          <ChatResponse key={key} text={text} renderFileLink={renderFileLink} />
+          <ChatResponse
+            key={key}
+            text={text}
+            renderFileLink={renderFileLink}
+            inline={inline}
+          />
         )}
       >
         {children}
@@ -116,16 +132,22 @@ const components: Components = {
 const plugins = [remarkGfm];
 
 export const ChatResponse = memo(function ChatResponse(props: ResponseProps) {
-  const { text, renderFileLink, renderRelative } = props;
+  const { text, renderFileLink, renderRelative, inline } = props;
+  const marked = useMemo(
+    () => inlineMarkdown(text, inline?.(text)),
+    [text, inline],
+  );
   return (
     <div
       dir="auto"
       className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
-      <ResponseContext value={props}>
+      <ResponseContext
+        value={marked ? { ...props, parts: marked.byOffset } : props}
+      >
         <Markdown
           components={components}
-          remarkPlugins={plugins}
+          remarkPlugins={marked ? [...plugins, marked.syntax] : plugins}
           urlTransform={(url, key) =>
             (renderRelative && !/^[\\/#]|:/.test(url)) ||
             (key === "href" &&
@@ -137,7 +159,7 @@ export const ChatResponse = memo(function ChatResponse(props: ResponseProps) {
               : externalUrl(url)
           }
         >
-          {text}
+          {marked?.text ?? text}
         </Markdown>
       </ResponseContext>
     </div>

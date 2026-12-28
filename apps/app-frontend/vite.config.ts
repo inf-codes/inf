@@ -15,6 +15,32 @@ const preview = fileURLToPath(
   new URL("../../plugins/inline-vis/frame.ts", import.meta.url),
 );
 
+// All supported WebViews read WOFF2. Don't embed two more copies of every
+// font in the phone document. Desktop CSP needs even small fonts as files.
+function mathFonts(mobile: boolean): Plugin {
+  return {
+    name: "inf-katex-fonts",
+    enforce: "pre",
+    transform: {
+      filter: { id: /\/katex\/dist\/katex\.min\.css(?:\?inline)?$/ },
+      handler(css, id) {
+        // The shared shadow stylesheet needs layout rules only. Register
+        // font faces once on the document, where all shadow roots see them.
+        const faces = /@font-face\{[^}]*\}/g;
+        if (id.endsWith("?inline")) return css.replace(faces, "");
+        return css
+          .match(faces)
+          ?.join("")
+          .replace(
+            /url\((fonts\/KaTeX_[\w-]+\.woff2)\) format\("woff2"\)[^;}]+/g,
+            (_, path) =>
+              `url(${path}${mobile ? "" : "?no-inline"}) format("woff2")`,
+          );
+      },
+    },
+  };
+}
+
 // A single classic script also works in a sandbox without same-origin access
 // to ES module imports. Use the same entry in dev and packaged Tauri builds.
 function compileFrame(entry: string) {
@@ -139,6 +165,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
+    mathFonts(mode === "mobile"),
     mode === "mobile"
       ? mobilePage()
       : [

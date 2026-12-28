@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { renderToStaticMarkup } from "react-dom/server";
+import { formulas } from "../latex/source";
 import type { Generation } from "./images";
 import { originalForLink } from "./original-link";
 
@@ -10,6 +11,66 @@ const original = {
   raster: { mimeType: "image/png", width: 10, height: 20, size: 300 },
 } satisfies Generation;
 const path = "/tmp/.codex/generated_images/session/test file.png";
+
+test("inline source ranges preserve Markdown links, code, directives and exact fence positions", () => {
+  const text = [
+    "🧭 **Start** $x^*y+xy^*$ [price $a$](https://example.test/$a$) \x60$code$\x60",
+    "",
+    "\\[",
+    "a_i",
+    "",
+    "=",
+    "\\begin{bmatrix}x_0\\\\x_1\\end{bmatrix}",
+    "\\]",
+    "",
+    "Use $b$",
+    '::inline-vis{file="a/$v$.svg"}',
+    "or $c$",
+    "",
+    "\x60\x60\x60inline-vis",
+    "$d$",
+    "\x60\x60\x60",
+    "",
+    "| Item | Mode |",
+    "| --- | --- |",
+    "| $|a|^2$ | \x60$x$\x60 |",
+    "",
+    "End \uE000 $z$",
+  ].join("\r\n");
+  const html = renderToStaticMarkup(
+    <ChatResponse
+      text={text}
+      streaming
+      inline={(source) =>
+        formulas(source).map(({ start, end, body }) => ({
+          start,
+          end,
+          content: <span data-math={body} />,
+        }))
+      }
+      Block={(block) => (
+        <span data-block={block.kind === "fence" ? block.status : block.kind}>
+          {block.body}
+        </span>
+      )}
+    />,
+  );
+  expect(html).toContain("<strong>Start</strong>");
+  expect(html).toContain('href="https://example.test/$a$"');
+  expect(html).toContain("price $a$");
+  expect(html).toContain("<code>$code$</code>");
+  expect(html).toContain('data-math="x^*y+xy^*"');
+  expect(html).toContain("\\begin{bmatrix}x_0\\\\x_1\\end{bmatrix}");
+  expect(html).not.toContain("<h2");
+  expect(html).toContain('data-math="b"');
+  expect(html).toContain('data-block="directive">file=&quot;a/$v$.svg&quot;');
+  expect(html).toContain('data-math="c"');
+  expect(html).toContain('data-block="closed">$d$');
+  expect(html).toContain('data-math="|a|^2"');
+  expect(html).toContain("<code>$x$</code>");
+  expect(html).toContain('data-math="z"');
+  expect(html.match(/\uE000/g)).toHaveLength(1);
+});
 
 test("Markdown renders web links, bare URLs and external image labels without loading embeds", () => {
   const html = renderToStaticMarkup(

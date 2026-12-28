@@ -1,0 +1,355 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import {
+  appOrigin,
+  channelMarker,
+  localeMarker,
+  type PageMessage,
+} from "@inf.codes/mobile-bridge";
+import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
+import { chromium, type Locator, type Page } from "playwright-core";
+import tauri from "../../app-desktop/src-tauri/tauri.conf.json";
+
+const question = "Find $x_1$ and $x_2$.";
+const answer = [
+  "Start $x_i^2$ and \\(y=2\\).",
+  "\\[\\begin{bmatrix}g_1\\\\g_2\\\\g_3\\end{bmatrix}\\]",
+  `$$${"x_i+".repeat(45)}x_n$$`,
+  "Use \x60$z$\x60, pay $5 to $10. [Link $x$](https://example.test/)",
+  "\\(\\unknown{x}\\) and $\\href{https://example.test}{bad}$",
+].join("\n\n");
+
+async function open(page: Page, phone: boolean, errors: string[]) {
+  page.setDefaultTimeout(5000);
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (log) => {
+    if (log.type() === "error") errors.push(log.text());
+  });
+  const origin = phone ? appOrigin : "https://tauri.localhost/";
+  const html = phone
+    ? (require("../dist-mobile/page.js") as string)
+        .replace(channelMarker, "math")
+        .replace(localeMarker, "ru")
+    : "";
+  await page.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (phone && url.href === appOrigin)
+      return route.fulfill({ contentType: "text/html", body: html });
+    if (
+      !phone &&
+      url.origin === new URL(origin).origin &&
+      /^\/(?:assets\/.+|favicon\.svg)?$/.test(url.pathname)
+    )
+      return route.fulfill({
+        path: join(
+          import.meta.dir,
+          "../dist",
+          url.pathname === "/" ? "index.html" : url.pathname,
+        ),
+        headers: { "Content-Security-Policy": tauri.app.security.csp },
+      });
+    errors.push("Unexpected resource request");
+    return route.abort();
+  });
+  await page.addInitScript(
+    ({ question, answer, phone }) => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText: async (text: string) => {
+            document.body.dataset.clip = text;
+          },
+        },
+      });
+      const now = Date.now();
+      const messages = [question, answer].map((text, i) => ({
+        id: i + 1,
+        role: i ? "assistant" : "user",
+        text,
+        createdAt: now,
+      }));
+      const chats = [
+        {
+          id: "chat",
+          title: "Math",
+          updatedAt: now,
+          messageCount: messages.length,
+        },
+      ];
+      const manifest = {
+        id: "latex",
+        title: "LaTeX",
+        api: 1,
+        slot: "chat-renderer.text",
+        methods: [],
+        calls: [],
+        version: "1.0.0",
+      };
+      let choice = 0;
+      let status = "disabled";
+      let revision = 0;
+      let live = "";
+      let channel: { onmessage(view: NetworkView): void };
+      function publish() {
+        const latex = {
+          manifest,
+          writer: "mac",
+          revision: choice,
+          status,
+          required: false,
+          digest: null,
+        };
+        const turn = {
+          id: "live",
+          status: "running",
+          provider: "demo",
+          text: live,
+        };
+        const turns: Json = live ? { chat: turn } : {};
+        const plugins = {
+          chats,
+          providers: { items: [], turns },
+          plugins: { latex },
+        };
+        const view = {
+          local: phone ? null : "mac",
+          nodes: {
+            mac: { online: true, snapshot: { revision: ++revision, plugins } },
+          },
+        };
+        if (phone) window.__infReceive?.({ type: "view", view });
+        else channel.onmessage(view);
+      }
+      function dispatch(action: Action) {
+        if (action.action === "messages") return { messages, hasMore: false };
+        if (
+          action.plugin === "plugins" &&
+          (action.payload as { id: string }).id === "latex"
+        ) {
+          status = action.action === "disable" ? "disabled" : "enabled";
+          choice++;
+          publish();
+        }
+        return null;
+      }
+      window.addEventListener("stream", (e) => {
+        live = (e as CustomEvent<string>).detail;
+        publish();
+      });
+      if (phone) {
+        window.ReactNativeWebView = {
+          postMessage(raw) {
+            const message: PageMessage = JSON.parse(raw);
+            if (message.type === "ready") publish();
+            if (message.type !== "dispatch") return;
+            const { id, action } = message;
+            window.__infReceive?.({
+              type: "response",
+              id,
+              result: { Ok: dispatch(action) },
+            });
+          },
+        };
+      } else {
+        Object.assign(window, {
+          isTauri: true,
+          __TAURI_INTERNALS__: {
+            transformCallback: () => 1,
+            async invoke(
+              cmd: string,
+              args: { onUpdate: typeof channel; action: Action },
+            ) {
+              if (cmd === "subscribe") {
+                channel = args.onUpdate;
+                publish();
+              }
+              return cmd === "dispatch" ? dispatch(args.action) : null;
+            },
+          },
+        });
+      }
+    },
+    { question, answer, phone },
+  );
+  await page.goto(origin);
+  if (phone)
+    await page.getByRole("button", { name: "Показать боковую панель" }).tap();
+  await page.getByText("Math", { exact: true }).first().click();
+}
+
+async function scroll(formula: Locator, phone: boolean) {
+  const page = formula.page();
+  await formula.scrollIntoViewIfNeeded();
+  expect(
+    await formula.evaluate(
+      (el) =>
+        el.scrollWidth > el.clientWidth &&
+        document.body.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (phone) {
+    const session = await page.context().newCDPSession(page);
+    const box = await formula.boundingBox();
+    if (!box) throw new Error("Equation hidden");
+    const y = box.y + box.height / 2;
+    const x = box.x + box.width - 15;
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    for (let i = 1; i <= 6; i++)
+      await session.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: x - i * 25, y }],
+      });
+    await session.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await session.detach();
+  } else {
+    await formula.getByRole("button").press("ArrowRight");
+  }
+  await page.waitForFunction(
+    (node) => node.scrollLeft > 0,
+    await formula.elementHandle(),
+  );
+}
+
+for (const phone of [false, true]) {
+  test(`LaTeX in the packaged ` +
+    (phone ? "WebView" : "desktop UI"), async () => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: phone
+          ? { width: 320, height: 640 }
+          : { width: 1100, height: 760 },
+        hasTouch: phone,
+        isMobile: phone,
+        locale: phone ? "ru" : "en",
+        reducedMotion: "reduce",
+      });
+      const errors: string[] = [];
+      await open(page, phone, errors);
+      const button = (name: string) =>
+        page.getByRole("button", { name, exact: true });
+      const activate = (loc: Locator) =>
+        phone ? loc.tap() : loc.press("Enter");
+      const editor = page.locator("[data-chat-composer] textarea");
+      const user = page.locator("[data-from=user]").first();
+      const reply = page.locator("[data-from=assistant]").first();
+      const quote = button(phone ? "Цитировать" : "Quote");
+      await reply.locator(".katex").nth(3).waitFor();
+      expect(await user.locator(".katex").count()).toBe(2);
+      expect(await reply.locator("math").count()).toBe(4);
+      expect(await reply.locator("mtr").count()).toBe(3);
+      expect(await reply.locator(".katex-error, img").count()).toBe(0);
+      expect(await reply.locator("code").textContent()).toBe("$z$");
+      expect(await reply.locator("a").allTextContents()).toEqual(["Link $x$"]);
+      expect(await reply.textContent()).toContain("$5 to $10");
+      expect(await reply.textContent()).toContain(
+        answer.split("\n\n").at(-1) ?? "",
+      );
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      expect(
+        await page.evaluate(() =>
+          [...document.fonts].some(
+            (face) => face.family === "KaTeX_Main" && face.status === "loaded",
+          ),
+        ),
+      ).toBe(true);
+      await scroll(reply.locator(".inf-latex-display").last(), phone);
+      await activate(button(phone ? "Скопировать ответ" : "Copy response"));
+      expect(await page.locator("body").getAttribute("data-clip")).toBe(answer);
+
+      await editor.fill("Draft $w$");
+      for (const enabled of [false, true]) {
+        await activate(button(phone ? "Плагины" : "Plugins"));
+        await page.getByRole("searchbox").fill("latex");
+        const toggle = page.getByRole("switch", {
+          name: "LaTeX",
+          checked: !enabled,
+        });
+        if (phone) await toggle.tap();
+        else await toggle.press("Space");
+        await page
+          .getByRole("switch", { name: "LaTeX", checked: enabled })
+          .waitFor();
+        await activate(button(phone ? "Назад" : "Back"));
+        await editor.waitFor();
+        if (enabled) await reply.locator(".katex").nth(3).waitFor();
+        else {
+          expect(await page.locator(".katex").count()).toBe(0);
+          expect(await user.textContent()).toContain(question);
+        }
+        expect(await editor.inputValue()).toBe("Draft $w$");
+      }
+
+      const source = reply.locator(".inf-latex-source").first();
+      await activate(
+        user
+          .getByRole("button", {
+            name: phone ? "Выделить формулу" : "Select formula",
+          })
+          .first(),
+      );
+      await quote.waitFor();
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe("\\(x_1\\)");
+      await source.evaluate((node) => {
+        const text = node.firstChild;
+        if (!text) throw new Error("Missing selectable source");
+        document.getSelection()?.setBaseAndExtent(text, 4, text, 1);
+      });
+      await quote.waitFor();
+      expect(
+        await page.evaluate(() => document.getSelection()?.toString()),
+      ).toBe("\\(x_i^2\\)");
+      const selected = await reply
+        .locator("p")
+        .first()
+        .evaluate((p) => {
+          const end = p.querySelector(".inf-latex-source")?.firstChild;
+          if (!p.firstChild || !end)
+            throw new Error("Missing selectable range");
+          document.getSelection()?.setBaseAndExtent(p.firstChild, 0, end, 3);
+          const data = new DataTransfer();
+          document.body.dispatchEvent(
+            new ClipboardEvent("copy", {
+              bubbles: true,
+              cancelable: true,
+              clipboardData: data,
+            }),
+          );
+          return data.getData("text/plain");
+        });
+      expect(selected).toBe("Start \\(x_i^2\\)");
+      await activate(quote);
+      expect(await editor.inputValue()).toBe(
+        "Draft $w$\n> Start \\(x_i^2\\)\n\n",
+      );
+      const previous = await source.elementHandle();
+      const stream = (text: string) =>
+        page.evaluate(
+          (detail) =>
+            window.dispatchEvent(new CustomEvent("stream", { detail })),
+          text,
+        );
+      const openMath = "Next $a_i + (T)";
+      await stream(openMath);
+      await page.getByText(openMath, { exact: true }).waitFor();
+      const live = page.locator("[data-from=assistant]").last();
+      expect(await live.locator(".katex").count()).toBe(0);
+      await stream(`${openMath}$`);
+      const stable = await live.locator(".katex").first().elementHandle();
+      await stream(`${openMath}$ and $b$`);
+      await live.locator(".katex").nth(1).waitFor();
+      expect(await stable.evaluate((node) => node.isConnected)).toBe(true);
+      expect(await previous.evaluate((node) => node.isConnected)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 20_000);
+}

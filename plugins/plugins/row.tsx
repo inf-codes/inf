@@ -32,6 +32,7 @@ import {
   Send,
   Server,
   Settings,
+  Sigma,
   SquareTerminal,
 } from "lucide-react";
 import { actions, isBuiltin, type Operation, type Result } from "./catalog";
@@ -47,6 +48,7 @@ const icons = new Map([
   ["concurrency-limit", Gauge],
   ["devices", MonitorSmartphone],
   ["inline-vis", ChartNoAxesCombined],
+  ["latex", Sigma],
   ["memory", Brain],
   ["node", Server],
   ["plugins", Plug],

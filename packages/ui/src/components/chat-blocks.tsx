@@ -5,6 +5,7 @@ import {
   useContext,
 } from "react";
 import type { ExtraProps } from "react-markdown";
+import type { InlinePart } from "../lib/inline-markdown";
 
 export type ChatBlock = {
   name: string;
@@ -17,6 +18,8 @@ export type ChatBlock = {
 
 export interface ResponseProps {
   text: string;
+  /** Source ranges owned by a trusted message renderer, in document order. */
+  inline?: (text: string) => readonly InlinePart[];
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
@@ -29,7 +32,9 @@ export interface ResponseProps {
   ) => ReactNode;
 }
 
-export const ResponseContext = createContext<ResponseProps>({ text: "" });
+export const ResponseContext = createContext<
+  ResponseProps & { parts?: ReadonlyMap<number, InlinePart> }
+>({ text: "" });
 
 // Use the Markdown parser's exact source range. Its code text alone cannot
 // distinguish a final closing fence from an interrupted model response.
