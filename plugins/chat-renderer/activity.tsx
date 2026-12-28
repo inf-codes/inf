@@ -6,7 +6,10 @@ import {
   type Turn,
   type TurnPosition,
 } from "@inf.codes/plugin-sdk/chat";
-import type { AgentCodeLanguage } from "@inf.codes/ui/agents/agent-code";
+import {
+  type AgentCodeLanguage,
+  codeLanguage,
+} from "@inf.codes/ui/agents/agent-code";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
 import { FileDiff, type FileDiffLine } from "@inf.codes/ui/agents/file-diff";
@@ -92,27 +95,6 @@ export function citationSources(
   }
   return [...sources.values()];
 }
-
-const languages = new Map<string, AgentCodeLanguage>([
-  ["js", "javascript"],
-  ["jsx", "javascript"],
-  ["javascript", "javascript"],
-  ["typescript", "typescript"],
-  ["ts", "typescript"],
-  ["tsx", "tsx"],
-  ["html", "html"],
-  ["css", "css"],
-  ["json", "json"],
-  ["diff", "diff"],
-  ["python", "python"],
-  ["py", "python"],
-  ["rust", "rust"],
-  ["rs", "rust"],
-  ["bash", "bash"],
-  ["shell", "bash"],
-  ["sh", "bash"],
-  ["sql", "sql"],
-]);
 
 // A unified hunk supplies line numbers. Partial output has no reliable cursor.
 export function diffLines(diff: string): FileDiffLine[] {
@@ -339,8 +321,8 @@ export function projectActivities(
             ? text(row.path, 256) || undefined
             : undefined;
         const language =
-          languages.get(text(row.language, 32).toLowerCase()) ??
-          languages.get(file?.split(".").at(-1)?.toLowerCase() ?? "") ??
+          codeLanguage(text(row.language, 32)) ??
+          codeLanguage(file?.split(".").at(-1) ?? "") ??
           "text";
         blocks.push({ kind: row.kind, key, body, file, language, position });
         break;
@@ -558,14 +540,14 @@ function ActivityBlock({
         labels={reported ? undefined : { success: t("recorded") }}
         copyText={block.output || block.command}
         className={
-          reported
-            ? "min-w-0 grayscale"
-            : "min-w-0 grayscale [&_.lucide-circle-check]:hidden"
+          reported ? "min-w-0" : "min-w-0 [&_.lucide-circle-check]:hidden"
         }
         contentClassName="min-w-0 space-y-2 [overflow-wrap:anywhere]"
       >
         {block.command && (
-          <ToolResultOutput language="bash">{block.command}</ToolResultOutput>
+          <ToolResultOutput language="bash" className="rounded-lg px-2.5 py-2">
+            {block.command}
+          </ToolResultOutput>
         )}
         {block.output && (
           <ToolResultOutput language="text">{block.output}</ToolResultOutput>
@@ -582,7 +564,7 @@ function ActivityBlock({
         lines={diffLines(block.body)}
         status="complete"
         copyText={block.body}
-        className="min-w-0 grayscale"
+        className="min-w-0"
         labels={{ applied: t("changes") }}
       />
     );
@@ -592,7 +574,7 @@ function ActivityBlock({
       code={block.body}
       filename={block.file}
       wrap
-      className="min-w-0 grayscale"
+      className="min-w-0"
     />
   );
 }
