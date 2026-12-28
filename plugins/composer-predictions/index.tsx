@@ -1,14 +1,18 @@
 import { useTranslation } from "@inf.codes/i18n";
 import {
+  type AppState,
   type Dispatch,
   isObject,
   type Plugin,
   type PluginContext,
   useChatService,
+  useNetworkSource,
 } from "@inf.codes/plugin-sdk";
+import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { MessageSquareText, X } from "@inf.codes/ui/components/icons";
 import {
   memo,
+  useCallback,
   useContext,
   useLayoutEffect,
   useRef,
@@ -19,7 +23,6 @@ import { EmptyHintTarget } from "../chat-composer/empty-hint";
 import { previewActivity } from "../chat-renderer/preview-activity";
 import { useChatComposer, useChatSurface } from "../chats/model";
 import { pluginId as limits, readSettings } from "../concurrency-limit/limits";
-import { useChatVisible } from "../workbench/context";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
@@ -30,6 +33,7 @@ import {
   plugin,
   scopeOf,
   suggestion,
+  useOwner,
 } from "./model";
 import { PredictionSettings } from "./settings";
 
@@ -91,6 +95,14 @@ function Prediction({
   identity,
 }: Props) {
   const { t } = useTranslation(plugin);
+  const owner = useOwner(nodeId, scope, revision);
+  const service = useChatService();
+  const current = useCallback(() => {
+    const view = owner();
+    if (!view || !enabled(view, nodeId, id)) return false;
+    const turn = service?.turn(view, nodeId, id);
+    return eligible(turn) && turn.id === turnId;
+  }, [owner, nodeId, id, service, turnId]);
   const [ready, setReady] = useState<ReturnType<typeof suggestion>>();
   const initial = useRef(change);
   const latest = useRef(0);
@@ -100,7 +112,12 @@ function Prediction({
   useLayoutEffect(() => {
     const requestId = crypto.randomUUID();
     const timer = setTimeout(async () => {
-      if (document.hidden || !document.hasFocus() || previewActivity.active())
+      if (
+        document.hidden ||
+        !document.hasFocus() ||
+        previewActivity.active() ||
+        !current()
+      )
         return;
       const token = ++latest.current;
       const payload = { id, turnId, scope, revision };
@@ -112,7 +129,7 @@ function Prediction({
           action: read ? "show" : "ensure",
           payload: read ? payload : { ...payload, requestId },
         });
-        if (latest.current !== token) return;
+        if (latest.current !== token || !current()) return;
         pending.current =
           !read && isObject(result) && result.status === "generating";
         observed.current =
@@ -146,7 +163,7 @@ function Prediction({
       window.removeEventListener("pagehide", stop);
       stop();
     };
-  }, [nodeId, dispatch, id, turnId, scope, revision, identity]);
+  }, [nodeId, dispatch, id, turnId, scope, revision, identity, current]);
 
   // Skip another chat's invalidation. After a gap or an in-flight reply,
   // read only the open chat to reconcile any changes we might have missed.
@@ -156,6 +173,7 @@ function Prediction({
     initial.current = change;
     if (
       !latest.current ||
+      !current() ||
       (contiguous &&
         observed.current &&
         changedGeneration &&
@@ -171,7 +189,7 @@ function Prediction({
       payload: { id, turnId, scope, revision },
     }).then(
       (result) => {
-        if (latest.current !== token) return;
+        if (latest.current !== token || !current()) return;
         if (isObject(result) && result.status !== "generating")
           pending.current = false;
         observed.current =
@@ -185,6 +203,7 @@ function Prediction({
   }, [
     change,
     changedGeneration,
+    current,
     dispatch,
     id,
     nodeId,
@@ -194,12 +213,13 @@ function Prediction({
   ]);
 
   useLayoutEffect(() => {
-    if (!ready) return;
+    if (!ready || !current()) return;
     const { text, generation } = ready;
     const dismissed = JSON.stringify([identity, generation]);
     if (uncertain.has(dismissed)) return;
     offer({
       text,
+      current,
       description: t("announce", { text }),
       dismiss() {
         latest.current++;
@@ -253,23 +273,51 @@ function Prediction({
       ),
     });
     return () => offer(undefined);
-  }, [dispatch, id, identity, nodeId, offer, ready, scope, t]);
+  }, [current, dispatch, id, identity, nodeId, offer, ready, scope, t]);
   return null;
+}
+
+function enabled(state: AppState, nodeId: string, id: string) {
+  const snapshot = state.nodes[nodeId]?.snapshot?.plugins;
+  const config = configuration(snapshot?.[plugin]);
+  if (!config?.enabled || (isObject(snapshot?.secrets) && snapshot.secrets[id]))
+    return null;
+  const access = snapshot?.["computer-use"];
+  const session = isObject(access) ? access.session : null;
+  if (
+    isObject(session) &&
+    session.chatId === id &&
+    (session.ticket || session.status === "executing")
+  )
+    return null;
+  if (state.catalog.get(limits)?.status === "enabled") {
+    const policy = readSettings(snapshot?.[limits]);
+    if (policy?.globalLimit === 0 || policy?.overrides.get(nodeId) === 0)
+      return null;
+  }
+  return config;
+}
+
+function eligible(turn: Turn | undefined): turn is Turn {
+  return !(
+    turn?.status !== "completed" ||
+    turn.error ||
+    turn.queue ||
+    turn.question ||
+    turn.permissions.length ||
+    turn.runningCommands?.length ||
+    turn.subagents?.some(
+      (agent) => agent.status === "running" || agent.status === "waiting",
+    )
+  );
 }
 
 function OpenComposer(context: PluginContext) {
   const { nodeId, id, online, locked } = useChatComposer();
   const offer = useContext(EmptyHintTarget);
   if (!offer || !id || locked || !online) return null;
-  const snapshot = context.state.nodes[nodeId]?.snapshot?.plugins;
-  const config = configuration(snapshot?.[plugin]);
-  if (!config?.enabled || (isObject(snapshot?.secrets) && snapshot.secrets[id]))
-    return null;
-  if (context.state.catalog.get(limits)?.status === "enabled") {
-    const policy = readSettings(snapshot?.[limits]);
-    if (policy?.globalLimit === 0 || policy?.overrides.get(nodeId) === 0)
-      return null;
-  }
+  const config = enabled(context.state, nodeId, id);
+  if (!config) return null;
   return (
     <Current
       {...context}
@@ -295,10 +343,9 @@ function Current({
   config: Configuration;
 }) {
   const { delivery, chat, selected } = useChatSurface();
-  const chatVisible = useChatVisible();
+  const source = useNetworkSource();
   const service = useChatService();
   if (
-    !chatVisible ||
     selected?.subagent ||
     !chat ||
     chat.item.archived ||
@@ -306,17 +353,7 @@ function Current({
   )
     return null;
   const turn = service?.turn(state, nodeId, id);
-  if (
-    turn?.status !== "completed" ||
-    turn.error ||
-    turn.question ||
-    turn.permissions.length ||
-    turn.runningCommands?.length ||
-    turn.subagents?.some(
-      (agent) => agent.status === "running" || agent.status === "waiting",
-    )
-  )
-    return null;
+  if (!eligible(turn)) return null;
   const choice = delivery?.selector?.choice;
   if (
     !config.selection &&
@@ -340,7 +377,7 @@ function Current({
   ]);
   return (
     <VisiblePrediction
-      key={identity}
+      key={JSON.stringify([identity, source?.connection?.(nodeId)?.generation])}
       identity={identity}
       offer={offer}
       dispatch={dispatch}

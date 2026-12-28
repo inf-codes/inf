@@ -10,6 +10,7 @@ import { type Browser, chromium } from "playwright-core";
 import browserCopy from "../../../plugins/browser/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
+import access from "../../../plugins/computer-use/locales/ru.json";
 import math from "../../../plugins/latex/locales/ru.json";
 import voice from "../../../plugins/voice/locales/ru.json";
 import {
@@ -875,6 +876,206 @@ test.each([false, true])(
   20000,
 );
 
+test.each([false, true])(
+  "an accepted prediction is the owner's editable draft from the first frame (touch %s)",
+  async (touch) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: touch
+          ? { width: 320, height: 640 }
+          : { width: 1240, height: 800 },
+        hasTouch: touch,
+        isMobile: touch,
+        reducedMotion: "reduce",
+      });
+      const { input, hint, feed, calls, errors } = await predictions(
+        page,
+        touch || !hasDesktop,
+        false,
+      );
+      const a = "a".repeat(64);
+      const b = "b".repeat(64);
+      const c = "c".repeat(64);
+      const switchTo = (scope: string) =>
+        page.evaluate((scope) => {
+          window.dispatchEvent(
+            new CustomEvent("fixture-state", { detail: { scope } }),
+          );
+          return new Promise((resolve) =>
+            requestAnimationFrame(() => {
+              resolve(
+                document.querySelector<HTMLTextAreaElement>(
+                  "[data-chat-composer] textarea",
+                )?.value,
+              );
+            }),
+          );
+        }, scope);
+      await feed({ scope: b });
+      await input.fill("Group B");
+      await feed({ scope: a, enabled: true, peers: [b, c] });
+      await hint.waitFor();
+      await input.press("Tab");
+      expect(await input.inputValue()).toBe(reply);
+      expect(await switchTo(b)).toBe("Group B");
+      const append = async (value: string) => {
+        await input.focus();
+        await input.evaluate((el: HTMLTextAreaElement) =>
+          el.setSelectionRange(el.value.length, el.value.length),
+        );
+        await page.keyboard.insertText(value);
+      };
+      await append("!");
+      expect(await switchTo(a)).toBe(reply);
+      await append("?");
+      expect(await switchTo(b)).toBe("Group B!");
+      expect(await switchTo(a)).toBe(`${reply}?`);
+      await page.waitForTimeout(510);
+      expect((await calls()).map((call) => call.action)).toEqual([
+        "ensure",
+        "dismiss",
+      ]);
+      expect(await page.locator("body[data-sent]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  15000,
+);
+
+test("only an owner reconnect retires pending predictions and model discovery", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1180, height: 800 },
+      reducedMotion: "reduce",
+    });
+    const { input, hint, feed, calls, release, errors } = await predictions(
+      page,
+      !hasDesktop,
+    );
+    const peers = ["b".repeat(64), "c".repeat(64)];
+    await feed({ peers, hold: true, result: "Old connection" });
+    await page.locator("body[data-calls]").waitFor({ state: "attached" });
+    await feed(
+      { online: false },
+      { online: true, hold: false, result: "Current connection" },
+    );
+    await release();
+    await hint.getByText("Current connection", { exact: true }).waitFor();
+    const previous = await hint.elementHandle();
+    await feed(
+      { peerOffline: true },
+      { peerOffline: false, peers: [...peers].reverse() },
+    );
+    await page.waitForTimeout(540);
+    expect(await previous?.evaluate((el) => el.isConnected)).toBe(true);
+    expect((await calls()).map((call) => call.action)).toEqual([
+      "ensure",
+      "cancel",
+      "ensure",
+    ]);
+    await input.fill("My draft");
+    await feed({ online: false }, { online: true });
+    await page.waitForTimeout(520);
+    expect(await input.inputValue()).toBe("My draft");
+    expect(await calls()).toHaveLength(3);
+
+    await page.evaluate(() => {
+      location.hash = "/settings/composer-predictions/predictions";
+    });
+    const provider = page.getByRole("combobox", { name: copy.provider });
+    const model = page.getByRole("combobox", { name: copy.separate });
+    await feed({ holdModels: true });
+    await provider.click();
+    await page.getByRole("option", { name: "Codex", exact: true }).click();
+    await model.waitFor();
+    await feed({ online: false }, { online: true, holdModels: false });
+    await release();
+    await model.waitFor({ state: "hidden" });
+    expect(await provider.innerText()).toContain(copy.current);
+    expect((await calls()).at(-1)?.action).toBe("models");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+test.each([390, 470])(
+  "a long Computer Use review takes precedence over a prediction at 320 by %i",
+  async (height) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 320, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+        reducedMotion: "reduce",
+      });
+      const { input, hint, calls, errors } = await predictions(page, true);
+      await hint.waitFor();
+      await input.focus();
+      await page.setViewportSize({ width: 320, height });
+      await hint.waitFor();
+      // The owner can publish a review just before React retires the hint.
+      expect(
+        await input.evaluate((element) => {
+          window.dispatchEvent(
+            new CustomEvent("fixture-state", { detail: { review: true } }),
+          );
+          const event = new KeyboardEvent("keydown", {
+            key: "Tab",
+            bubbles: true,
+            cancelable: true,
+          });
+          element.dispatchEvent(event);
+          return event.defaultPrevented;
+        }),
+      ).toBe(false);
+      const inspect = page.getByRole("button", {
+        name: access.inspect,
+        exact: true,
+      });
+      await inspect.waitFor();
+      expect(await hint.count()).toBe(0);
+      await input.press("Tab");
+      await input.press("ArrowRight");
+      expect(await input.inputValue()).toBe("");
+      const box = await input.boundingBox();
+      const request = await inspect.boundingBox();
+      expect(
+        box &&
+          request &&
+          request.y + request.height <= box.y &&
+          box.y + box.height <= height,
+      ).toBe(true);
+      await inspect.tap();
+      const dialog = page.getByRole("dialog", { name: access.action.type });
+      expect(
+        await dialog.getByText("abcdef", { exact: false }).textContent(),
+      ).toBe("abcdef ".repeat(70));
+      const reject = dialog.getByRole("button", {
+        name: access.reject,
+        exact: true,
+      });
+      await reject.tap();
+      expect(
+        JSON.parse(
+          (await page.locator("body").getAttribute("data-decision")) ?? "null",
+        ),
+      ).toMatchObject({ ticket: "one", allow: false });
+      expect(await input.inputValue()).toBe("");
+      expect((await calls()).map((c) => c.action)).toEqual(["ensure"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  15000,
+);
+
 test("prediction settings and dismissed replies stay with their device group across late responses", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -1120,7 +1321,12 @@ test("prediction trusts only the phone's selected owner and yields to a formula 
     const a = "a".repeat(64);
     const b = "b".repeat(64);
     const c = "c".repeat(64);
-    await feed({ legacy: true, peers: [b, c] });
+    await feed({ legacy: true, peers: [a, c] });
+    await input.fill("Unverified group");
+    await feed({ peers: [c, a] });
+    expect(await input.inputValue()).toBe("Unverified group");
+    await feed({ peers: [b, c] });
+    expect(await input.inputValue()).toBe("");
     await page.waitForTimeout(540);
     await feed({ peers: [a] });
     await page.waitForTimeout(540);
@@ -1164,6 +1370,67 @@ test("prediction trusts only the phone's selected owner and yields to a formula 
   }
 }, 15000);
 
+test("a focused formula quote cannot insert an old prediction after navigation", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1180, height: 800 },
+      reducedMotion: "reduce",
+    });
+    const { hint, input, feed, errors, calls } = await predictions(
+      page,
+      !hasDesktop,
+    );
+    const quote = page.getByRole("button", { name: math.quote, exact: true });
+    const select = page.getByRole("button", { name: math.select }).first();
+    const focusQuote = async () => {
+      await hint.waitFor();
+      await select.click();
+      await quote.focus();
+      expect(await quote.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
+    };
+    await focusQuote();
+    await page
+      .getByText("Agenda", { exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await quote.waitFor({ state: "hidden" });
+    expect(await input.inputValue()).toBe("");
+    await page
+      .getByText("Invitations", { exact: true })
+      .filter({ visible: true })
+      .first()
+      .click();
+    await focusQuote();
+    await feed({ scope: "b".repeat(64), result: "Other group" });
+    await quote.waitFor({ state: "hidden" });
+    await page.keyboard.press("Enter");
+    expect(await input.inputValue()).toBe("");
+    await focusQuote();
+    await page.keyboard.press("Enter");
+    expect(await input.inputValue()).toBe("> \\(x+1\\)\n\n");
+    expect(await hint.count()).toBe(0);
+    await feed({ scope: "a".repeat(64), result: reply });
+    await focusQuote();
+    await quote.press("Enter");
+    expect(await input.inputValue()).toBe("> \\(x+1\\)\n\n");
+    expect(
+      (await calls()).every(
+        (call) =>
+          call.action === "ensure" &&
+          (call.payload as { id: string }).id === "source",
+      ),
+    ).toBe(true);
+    expect(await page.locator("body[data-sent]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("prediction does no work behind the expanded desktop browser", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -1179,6 +1446,14 @@ test("prediction does no work behind the expanded desktop browser", async () => 
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
     await button(browserCopy.open).click();
+    if (hasDesktop) {
+      await page.getByLabel(browserCopy.address).fill("3000");
+      await button(browserCopy.go).click();
+      await page
+        .frameLocator('iframe[src="http://localhost:3000/"]')
+        .getByText("Local preview")
+        .click();
+    }
     await button(browserCopy.expand).click();
     await input.waitFor({ state: "hidden" });
     await feed({ enabled: true });

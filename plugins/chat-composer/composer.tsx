@@ -278,6 +278,7 @@ export function Composer({
 
   function change(text: string) {
     if (sending) return;
+    if (text) hint.clear?.();
     update((previous) => ({
       ...editDraft(
         previous,

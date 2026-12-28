@@ -19,6 +19,8 @@ type Feed = {
   scope?: string;
   legacy?: boolean;
   peers?: string[];
+  peerOffline?: boolean;
+  review?: boolean;
   modelCount?: number;
   result?: string;
   hold?: boolean;
@@ -48,6 +50,11 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
   page.setDefaultTimeout(4500);
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
+    if (!mobile && url.href === "http://localhost:3000/")
+      return route.fulfill({
+        contentType: "text/html",
+        body: "<button>Local preview</button>",
+      });
     if (mobile && url.href === appOrigin)
       return route.fulfill({ contentType: "text/html", body: html });
     if (!mobile && url.origin === origin)
@@ -59,6 +66,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
 
   await page.addInitScript(
     ({ mobile, enabled, reply }) => {
+      if (window !== window.top) return;
       localStorage.setItem("inf.codes.language", "ru");
       localStorage.setItem("inf.codes.voice", "codex");
       let publishTo: (view: NetworkView) => void = () => {};
@@ -153,11 +161,34 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
         if (!feed.legacy) settings.scope = feed.scope ?? "";
         const plugins = {
           browser: { proxyVersion: 1 },
-          chats: [chat],
+          chats: [chat, { ...chat, id: "another", title: "Agenda" }],
           projects: [{ id: "atlas", name: "Atlas" }],
           providers: { items: [agent, claude], turns: { source: turn } },
           settings,
           secrets: feed.secret ? { source: "request" } : null,
+          "computer-use": feed.review
+            ? {
+                owner: "studio",
+                scope: "runtime",
+                platform: "macos",
+                arch: "aarch64",
+                version: "0.87.0",
+                phase: "ready",
+                installed: true,
+                tools: ["type"],
+                session: {
+                  id: "access",
+                  chatId: chat.id,
+                  provider: agent.id,
+                  mode: "window",
+                  route: "auto",
+                  tools: ["type"],
+                  status: "connected",
+                  ticket: "one",
+                  expiresAt: now + 900000,
+                },
+              }
+            : null,
           "concurrency-limit": {
             globalLimit: feed.pause === "global" ? 0 : null,
             hostOverrides:
@@ -182,7 +213,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
               (feed.peers ?? []).map((scope, index) => [
                 `peer-${index}`,
                 {
-                  online: true,
+                  online: !feed.peerOffline,
                   snapshot: {
                     revision: version,
                     plugins: { settings: { scope } },
@@ -210,6 +241,21 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
       async function run(target: string, action: Action): Promise<Json> {
         if (target !== "studio") throw Error("Unexpected node");
         const payload = action.payload as Record<string, Json>;
+        if (action.plugin === "computer-use") {
+          if (action.action === "review")
+            return {
+              id: "access",
+              target: "Editor",
+              ticket: "one",
+              proof: "reviewed",
+              tool: "type",
+              label: "Note",
+              parameter: "abcdef ".repeat(70),
+            };
+          if (action.action === "decide")
+            document.body.dataset.decision = JSON.stringify(payload);
+          return null;
+        }
         if (action.plugin === key) {
           calls.push(action);
           document.body.dataset.calls = JSON.stringify(calls);
@@ -375,10 +421,11 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
   const input = composer.locator("textarea");
   const hint = composer.locator("[data-composer-prediction]");
   await input.waitFor();
-  const feed = (detail: Feed) =>
-    page.evaluate((next) => {
-      window.dispatchEvent(new CustomEvent("fixture-state", { detail: next }));
-    }, detail);
+  const feed = (...details: Feed[]) =>
+    page.evaluate((updates) => {
+      for (const detail of updates)
+        window.dispatchEvent(new CustomEvent("fixture-state", { detail }));
+    }, details);
   const calls = () =>
     page.evaluate(
       () => JSON.parse(document.body.dataset.calls ?? "[]") as Action[],

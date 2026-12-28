@@ -14,6 +14,7 @@ import type { ChatSurface, Draft } from "../chats/model";
 export interface EmptyHint {
   text: string;
   description: string;
+  current(): boolean;
   render(accept: () => void, dismiss: () => void): ReactNode;
   dismiss(): void;
 }
@@ -39,7 +40,17 @@ export function useEmptyHint(
   update: ChatSurface["update"],
   select: (position: number) => void,
 ) {
-  const [offer, publish] = useState<EmptyHint>();
+  const [offer, setOffer] = useState<EmptyHint>();
+  const [publish] = useState(() => {
+    // Typing and the slot's cleanup both withdraw the same offer. Queue one
+    // update with the input event, never a second commit after the edit.
+    let active: EmptyHint | undefined;
+    return (next?: EmptyHint) => {
+      if (next === active) return;
+      active = next;
+      setOffer(next);
+    };
+  });
   const [composing, setComposing] = useState(false);
   const accepted = useRef<Draft | null>(null);
   const target = enabled && !composing && empty(draft) ? publish : null;
@@ -79,23 +90,26 @@ export function useEmptyHint(
 
   function dismiss() {
     cancel();
+    if (!hint?.current()) return false;
     publish(undefined);
-    hint?.dismiss();
+    hint.dismiss();
+    return true;
   }
 
   function accept() {
     if (
-      !hint ||
+      !hint?.current() ||
       !document.hasFocus() ||
       document.hidden ||
       window.getSelection()?.isCollapsed === false
     )
-      return;
+      return false;
     const next: Draft = { text: hint.text, status: "idle" };
     accepted.current = next;
     select(hint.text.length);
     update((latest) => (empty(latest) ? next : latest));
     dismiss();
+    return true;
   }
 
   function available(input: HTMLTextAreaElement) {
@@ -171,6 +185,9 @@ export function useEmptyHint(
     props.onKeyDown = (event) => {
       cancel();
       if (
+        (event.key !== "Escape" &&
+          event.key !== "Tab" &&
+          event.key !== "ArrowRight") ||
         event.defaultPrevented ||
         event.repeat ||
         event.shiftKey ||
@@ -182,13 +199,7 @@ export function useEmptyHint(
         !available(event.currentTarget)
       )
         return;
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dismiss();
-      } else if (event.key === "Tab" || event.key === "ArrowRight") {
-        event.preventDefault();
-        accept();
-      }
+      if (event.key === "Escape" ? dismiss() : accept()) event.preventDefault();
     };
     props.style = { touchAction: "pan-y pinch-zoom" };
     props.onTouchStart = (event) => {
@@ -221,5 +232,5 @@ export function useEmptyHint(
     props.onDragStart = cancel;
     props.onBeforeInput = cancel;
   }
-  return { target, props };
+  return { target, props, clear: hint ? publish : undefined };
 }

@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { isObject, type PluginContext } from "@inf.codes/plugin-sdk";
+import {
+  isObject,
+  type PluginContext,
+  useNetworkSource,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { RotateCw } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
@@ -32,6 +36,7 @@ import {
   providers,
   scopeOf,
   supported,
+  useOwner,
 } from "./model";
 
 function Machine({
@@ -49,6 +54,7 @@ function Machine({
 }) {
   const { t } = useTranslation(plugin);
   const device = useComputers()(nodeId);
+  const owner = useOwner(nodeId, scope, config.revision);
   const id = useId();
   const [characters, setCharacters] = useState(
     String(config.contextCharacters),
@@ -92,6 +98,7 @@ function Machine({
     model !== (config.selection?.model ?? "");
 
   async function load(next: Provider) {
+    if (!owner()) return;
     const current = ++query.current;
     setLoading(true);
     setError(undefined);
@@ -101,7 +108,7 @@ function Machine({
         action: "models",
         payload: { provider: next },
       });
-      if (current !== query.current) return;
+      if (current !== query.current || !owner()) return;
       if (isObject(result) && result.error === "auth_required") {
         setError(next === "claude-code" ? "authClaude" : "auth");
         setItems([]);
@@ -147,7 +154,7 @@ function Machine({
   }
 
   async function save(enabled: boolean) {
-    if (!online || saving || (enabled && !valid)) return;
+    if (!online || saving || (enabled && !valid) || !owner()) return;
     const selection = enabled
       ? provider === "chat"
         ? null
@@ -163,7 +170,8 @@ function Machine({
       // only on explicit save, never by opening Settings or reconnecting.
       if (enabled && provider !== "chat" && !items) {
         const refreshed = await load(provider);
-        if (!refreshed?.some((item) => item.value === model)) return;
+        if (!refreshed?.some((item) => item.value === model) || !owner())
+          return;
       }
       const result = await dispatch(nodeId, {
         plugin,
@@ -411,6 +419,7 @@ function Machine({
 }
 
 export function PredictionSettings(context: PluginContext) {
+  const source = useNetworkSource();
   const { t } = useTranslation(plugin);
   const computer = useComputers();
   const nodes = context.state.plugins.get(plugin) ?? [];
@@ -438,7 +447,13 @@ export function PredictionSettings(context: PluginContext) {
         return (
           config && (
             <Machine
-              key={JSON.stringify([scope, nodeId, config.revision, online])}
+              key={JSON.stringify([
+                scope,
+                nodeId,
+                config.revision,
+                online,
+                source?.connection?.(nodeId)?.generation,
+              ])}
               {...context}
               nodeId={nodeId}
               scope={scope}

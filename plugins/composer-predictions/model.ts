@@ -1,4 +1,10 @@
-import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
+import {
+  type AppState,
+  isObject,
+  type Json,
+  useNetworkSource,
+} from "@inf.codes/plugin-sdk";
+import { useCallback } from "react";
 import { publishedScope } from "../groups";
 import { readProviders, ready } from "../providers/model";
 
@@ -21,6 +27,30 @@ export type Configuration = {
 export function scopeOf(state: AppState, nodeId: string) {
   // A peer's group is not consent to use the chat owner's provider.
   return publishedScope(state.nodes[nodeId]?.snapshot?.plugins.settings);
+}
+
+// A bridge update can precede React's commit, including an offline/online
+// pair in the same frame. Check the owner again at each async boundary.
+export function useOwner(node: string, scope: string, revision: number) {
+  const source = useNetworkSource();
+  const connection = source?.connection?.(node);
+  return useCallback(() => {
+    if (
+      !source ||
+      (source.connection &&
+        (!connection || source.connection(node) !== connection))
+    )
+      return;
+    const state = source.getSnapshot();
+    const owner = state.nodes[node];
+    if (
+      owner?.online &&
+      state.catalog.get(plugin)?.status === "enabled" &&
+      scopeOf(state, node) === scope &&
+      configuration(owner.snapshot?.plugins[plugin])?.revision === revision
+    )
+      return state;
+  }, [source, connection, node, scope, revision]);
 }
 
 export function supported(id: unknown): id is Provider {
