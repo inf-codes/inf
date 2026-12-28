@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { isObject } from "@inf.codes/plugin-sdk";
-import { chromium, type Page } from "playwright-core";
+import { type Action, isObject } from "@inf.codes/plugin-sdk";
+import { chromium, type Locator, type Page } from "playwright-core";
 import browserPlugin from "../../../plugins/browser/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
 import renderer from "../../../plugins/chat-renderer/locales/ru.json";
@@ -23,10 +23,86 @@ import {
 
 const tasks = (page: Page) =>
   page.getByRole("button", { name: new RegExp(`^${control.tasks}`) });
+const incoming = (page: Page, title: string) =>
+  button(page, `${renderer.fromChat} ${title}`);
 const link = (page: Page, name: string) =>
   page.getByRole("button", {
     name: new RegExp(control.open.replace("{{title}}", name)),
   });
+
+function topOf(row: Locator) {
+  return row.evaluate(async (element) => {
+    await new Promise((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(resolve)),
+    );
+    return element.getBoundingClientRect().top;
+  });
+}
+
+async function checkReport(page: Page, phone: boolean) {
+  const reports = incoming(page, copy.design);
+  expect(await reports.count()).toBe(2);
+  for (const body of [copy.question, copy.designReport, copy.copyReport])
+    expect(await text(page, body).count()).toBe(0);
+  const report = reports.last();
+  expect(
+    await report.evaluate(
+      (element) => element.closest("article")?.dataset.from,
+    ),
+  ).toBe("incoming");
+  const name = phone ? "phone" : "desktop";
+  expect(await report.getAttribute("aria-expanded")).toBe("false");
+  const before = await topOf(report);
+  if (phone) await report.tap();
+  else await report.press("Enter");
+  await text(page, copy.designReport).waitFor();
+  expect(await topOf(report)).toBeCloseTo(before, 0);
+  expect(await report.getAttribute("aria-expanded")).toBe("true");
+  expect(await reports.first().getAttribute("aria-expanded")).toBe("false");
+  await capture(page, `${name}-expanded`);
+
+  const copyText = button(page, renderer.copyMessage);
+  const task = page.getByRole("button", {
+    name: new RegExp(renderer.showTaskId),
+  });
+  const clip = () => page.evaluate(() => document.body.dataset.clip);
+  const focused = (item: Locator) =>
+    item.evaluate((element) => document.activeElement === element);
+  if (phone) await copyText.tap();
+  else {
+    await page.keyboard.press("Tab");
+    expect(await focused(copyText)).toBe(true);
+    await page.keyboard.press("Enter");
+  }
+  expect(await clip()).toBe(copy.designReport);
+  if (phone) await task.tap();
+  else {
+    await page.keyboard.press("Tab");
+    expect(await focused(task)).toBe(true);
+    await page.keyboard.press("Space");
+  }
+  const popup = page.getByRole("dialog", { name: renderer.taskId });
+  const id = await popup.locator("code").innerText();
+  expect(id).toMatch(/^[a-f0-9]{32}$/);
+  expect(await task.locator("code").innerText()).toBe(id.slice(0, 8));
+  await capture(page, `${name}-task-id`);
+  const copyId = button(page, renderer.copyTaskId);
+  if (phone) await copyId.tap();
+  else {
+    expect(await focused(copyId)).toBe(true);
+    await page.keyboard.press("Enter");
+  }
+  await text(page, renderer.idCopied).waitFor();
+  expect(await clip()).toBe(id);
+  await page.keyboard.press("Escape");
+  await popup.waitFor({ state: "hidden" });
+  if (!phone) expect(await focused(task)).toBe(true);
+  if (phone) await report.tap();
+  else await report.press("Space");
+  expect(await topOf(report)).toBeCloseTo(before, 0);
+  expect(await report.getAttribute("aria-expanded")).toBe("false");
+  return id;
+}
 
 test("the first active task stays easy to find and stop across both history pages", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -174,6 +250,15 @@ test("a real desktop and paired phone see one model request, reports and a local
   for (const page of pages) {
     page.setDefaultTimeout(7500);
     page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          async writeText(value: string) {
+            document.body.dataset.clip = value;
+          },
+        },
+      });
+    });
   }
   try {
     await Promise.all([
@@ -200,14 +285,46 @@ test("a real desktop and paired phone see one model request, reports and a local
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
     expect(await text(pc, copy.created).isVisible()).toBe(true);
     await selectChat(phone, copy.renamed);
+    // Let live snapshots arrive before the owner's history on desktop.
+    // A turn must never synthesize an outgoing bubble for a delivery.
+    await pc.evaluate(() => {
+      const host = window as unknown as {
+        request(target: string, action: Action): Promise<unknown>;
+      };
+      const request = host.request;
+      const held = Promise.withResolvers<void>();
+      window.addEventListener("release-history", () => held.resolve(), {
+        once: true,
+      });
+      host.request = async (target, action) => {
+        if (action.plugin === "chats" && action.action === "messages")
+          await held.promise;
+        return request(target, action);
+      };
+    });
     await send(phone, copy.delegate);
+    await text(phone, copy.last).waitFor();
+    await tasks(pc).filter({ hasText: control.history }).waitFor();
+    expect(await incoming(pc, copy.design).count()).toBe(0);
+    for (const body of [copy.question, copy.designReport, copy.copyReport])
+      expect(await text(pc, body).count()).toBe(0);
+    await pc.evaluate(() => window.dispatchEvent(new Event("release-history")));
     for (const page of pages) {
       await text(page, copy.last).waitFor();
       await tasks(page).waitFor();
+      await incoming(page, copy.design).nth(1).waitFor();
+      await incoming(page, copy.copy).waitFor();
+      await page
+        .locator('[data-from="user"]')
+        .getByText(copy.delegate)
+        .first()
+        .waitFor();
     }
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
     await capture(pc, "desktop-reports");
     await capture(phone, "phone-reports");
+    const taskId = await checkReport(pc, false);
+    expect(await checkReport(phone, true)).toBe(taskId);
     await button(phone, workbench.open).tap();
     for (const page of pages) {
       for (const branch of ["main", "design", "writing"])
@@ -251,25 +368,40 @@ test("a real desktop and paired phone see one model request, reports and a local
       await dialog
         .getByRole("button", { name: control.close, exact: true })
         .click();
+      const question = incoming(page, copy.design).first();
+      await question.click();
+      await text(page, copy.question).waitFor();
       await selectChat(page, copy.design);
       await text(page, copy.designAnswer).waitFor();
+      const source = incoming(page, copy.renamed);
+      await source.last().waitFor();
+      expect(await source.count()).toBe(2);
+      await source.last().click();
       await text(page, copy.clarification).waitFor();
+      expect(await text(page, copy.designPrompt).count()).toBe(0);
+      await source.first().click();
       await text(page, copy.designPrompt).waitFor();
-      const source = renderer.agentMessage.replace("{{title}}", copy.renamed);
-      expect(await page.getByText(source, { exact: true }).count()).toBe(2);
+      expect(await text(page, copy.clarification).isVisible()).toBe(true);
+      expect(
+        await page
+          .locator('article[data-from="incoming"] code')
+          .allTextContents(),
+      ).toEqual([taskId.slice(0, 8), taskId.slice(0, 8)]);
       await capture(
         page,
         page === pc ? "desktop-clarification" : "phone-clarification",
       );
       await selectChat(page, copy.copy);
       await text(page, copy.copyAnswer).waitFor();
+      await source.click();
       await text(page, copy.copyPrompt).waitFor();
-      expect(await page.getByText(source, { exact: true }).count()).toBe(1);
+      expect(await source.count()).toBe(1);
       for (const privateBody of [copy.question, copy.clarification]) {
         expect(await page.getByText(privateBody).count()).toBe(0);
       }
       await selectChat(page, copy.renamed);
       await text(page, copy.last).waitFor();
+      expect(await question.getAttribute("aria-expanded")).toBe("false");
     }
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
     await send(phone, copy.branch);

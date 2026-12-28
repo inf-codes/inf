@@ -37,6 +37,7 @@ import {
 } from "../chats/model";
 import { AnnotatedText, HistoryFiles } from "./attachments";
 import { ChatView } from "./disclosure";
+import { IncomingMessage } from "./incoming";
 import { AssistantResponse } from "./response";
 
 export function EmptyChat() {
@@ -75,16 +76,7 @@ function ChatEntry({
       className="[overflow-wrap:anywhere]"
     >
       <MessageContent>
-        {entry.origin ? (
-          <div className="flex flex-wrap items-baseline justify-end gap-x-2 text-xs text-muted-foreground">
-            <bdi>{t("agentMessage", { title: entry.origin.title })}</bdi>
-            <code title={entry.origin.taskId}>
-              {t("taskId", { id: entry.origin.taskId.slice(0, 8) })}
-            </code>
-          </div>
-        ) : (
-          <span className="sr-only">{t(role)}</span>
-        )}
+        <span className="sr-only">{t(role)}</span>
         {mine ? (
           <>
             {entry.attachments?.length ? (
@@ -113,6 +105,7 @@ function ChatEntry({
 
 interface HistoryProps {
   chat: ChatRow;
+  deliveryScope: string;
   dispatch: Dispatch;
   currentTurnId?: string;
   busy?: boolean;
@@ -134,6 +127,15 @@ interface Bookmark extends HistoryVersion {
 const bookmarks = new WeakMap<Dispatch, Map<string, Bookmark>>();
 
 function messageKey(entry: Entry) {
+  if (entry.origin)
+    return JSON.stringify([
+      "incoming",
+      entry.id,
+      entry.turnId,
+      entry.createdAt,
+      entry.origin.senderId,
+      entry.origin.taskId,
+    ]);
   return entry.role === "assistant" && entry.turnId
     ? `turn-${entry.turnId}`
     : `message-${entry.id}`;
@@ -484,6 +486,7 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
 
 function HistoryView({
   chat,
+  deliveryScope,
   dispatch,
   currentTurnId,
   busy = false,
@@ -497,21 +500,42 @@ function HistoryView({
     useHistoryPages(chat, dispatch);
   const viewport = useRef<HTMLElement>(null);
   const initialCount = useRef(messageCount);
+  // Keep gestures through row virtualization, but only for this visit to
+  // the chat. Deliveries in the same task may have identical senders.
+  const [opened, setOpened] = useState<{
+    dispatch: Dispatch;
+    deliveryScope: string;
+    ids: Set<string>;
+  }>();
+  const expanded =
+    opened?.dispatch === dispatch && opened.deliveryScope === deliveryScope
+      ? opened.ids
+      : undefined;
   const { items, keys, lastReply, live } = useMemo(() => {
     const messages = page?.messages ?? [];
     let lastReply: string | undefined;
-    const items: { id: string; from: Entry["role"]; text?: string }[] =
-      messages.map((entry) => {
-        if (entry.role === "assistant") lastReply = entry.turnId;
-        return { id: messageKey(entry), from: entry.role, text: entry.text };
-      });
+    const items: {
+      id: string;
+      from: Entry["role"] | "incoming";
+      text?: string;
+    }[] = messages.map((entry) => {
+      const id = messageKey(entry);
+      if (entry.origin)
+        return {
+          id,
+          from: "incoming",
+          text: `${t("fromChat")} ${entry.origin.title}`,
+        };
+      if (entry.role === "assistant") lastReply = entry.turnId;
+      return { id, from: entry.role, text: entry.text };
+    });
     const live =
       currentTurnId && currentTurnId !== lastReply
         ? `turn-${currentTurnId}`
         : undefined;
     if (live) items.push({ id: live, from: "assistant" });
     return { items, keys: items.map((item) => item.id), lastReply, live };
-  }, [page, currentTurnId]);
+  }, [page, currentTurnId, t]);
   const window = useVirtualRows({
     keys,
     viewport,
@@ -520,6 +544,12 @@ function HistoryView({
     position,
     pin: live,
   });
+  function toggle(id: string, trigger: HTMLButtonElement) {
+    window.preservePosition(trigger);
+    const ids = new Set(expanded);
+    if (!ids.delete(id)) ids.add(id);
+    setOpened({ dispatch, deliveryScope, ids });
+  }
   if (!messageCount && !busy) return <EmptyChat />;
   const { rows, after } = window.slice();
   const loading = tail !== "ready" || older === "loading";
@@ -640,12 +670,30 @@ function HistoryView({
                       </Button>
                     </div>
                   )}
-                  <MessageRow
-                    entry={entry}
-                    chat={chat}
-                    dispatch={dispatch}
-                    animate={!!entry && entry.id > initialCount.current}
-                  />
+                  {entry?.origin ? (
+                    <IncomingMessage
+                      origin={entry.origin}
+                      text={entry.text}
+                      open={!!expanded?.has(item.id)}
+                      onToggle={(trigger) => toggle(item.id, trigger)}
+                    >
+                      {entry.attachments?.length ? (
+                        <HistoryFiles
+                          chat={chat}
+                          dispatch={dispatch}
+                          entry={entry}
+                        />
+                      ) : null}
+                      <AnnotatedText entry={entry} />
+                    </IncomingMessage>
+                  ) : (
+                    <MessageRow
+                      entry={entry}
+                      chat={chat}
+                      dispatch={dispatch}
+                      animate={!!entry && entry.id > initialCount.current}
+                    />
+                  )}
                 </li>
               );
             })}
@@ -660,6 +708,7 @@ export const History = memo(
   HistoryView,
   (previous, next) =>
     previous.dispatch === next.dispatch &&
+    previous.deliveryScope === next.deliveryScope &&
     previous.currentTurnId === next.currentTurnId &&
     previous.busy === next.busy &&
     previous.chat.key === next.chat.key &&

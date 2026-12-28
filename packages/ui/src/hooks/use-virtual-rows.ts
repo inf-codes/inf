@@ -137,6 +137,12 @@ export function useVirtualRows({
   const rows = useRef(new Set<HTMLElement>());
   const observer = useRef<ResizeObserver | null>(null);
   const update = useRef<((index?: number) => void) | null>(null);
+  const anchor = useRef<HTMLElement | null>(null);
+  // An explicit disclosure should grow below its trigger, even at the live
+  // edge. Only the next measurement opts out of following the new end.
+  const preservePosition = useCallback((trigger: HTMLElement) => {
+    anchor.current = trigger;
+  }, []);
   const measure = useCallback((node: HTMLElement | null) => {
     if (!node) return;
     rows.current.add(node);
@@ -309,7 +315,27 @@ export function useVirtualRows({
       extent = limit;
       const index = target ?? layout.indices.get(position.key ?? "");
       let next = top;
-      if (position.following || atEnd) next = extent;
+      const trigger = anchor.current;
+      anchor.current = null;
+      if (trigger && list.contains(trigger)) {
+        target = undefined;
+        const start = layoutTop(trigger) - layoutTop(box) - box.clientTop;
+        const style = getComputedStyle(trigger);
+        // A partly clipped header can grow to several lines when opened.
+        // Respect its scroll margins, keeping the top visible if space is tight.
+        next = Math.min(
+          start - Number.parseFloat(style.scrollMarginTop),
+          Math.max(
+            top,
+            start +
+              trigger.offsetHeight +
+              Number.parseFloat(style.scrollMarginBottom) -
+              height,
+          ),
+        );
+        atEnd = extent - Math.max(0, next) <= 2;
+        position.following = follow && atEnd;
+      } else if (position.following || atEnd) next = extent;
       else if (index !== undefined) {
         const offset =
           target === undefined
@@ -345,6 +371,7 @@ export function useVirtualRows({
 
     update.current = (index) => {
       if (index === undefined || index < 0 || index >= length) return;
+      anchor.current = null;
       atEnd = index === length - 1;
       position.following = follow && atEnd;
       target = index;
@@ -400,6 +427,7 @@ export function useVirtualRows({
   return {
     root,
     measure,
+    preservePosition,
     scrollTo,
     active: current.active,
     following: current.following,
