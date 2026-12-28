@@ -576,12 +576,19 @@ test("community browsing fetches only metadata, then native screenshots and an e
       );
     await capture("community");
     expect(await data("events")).toBe("CCCSSS");
+    const pageFilter = () =>
+      page
+        .getByRole("main")
+        .getByRole("article")
+        .evaluate((el) => getComputedStyle(el).filter);
+    expect(await pageFilter()).toBe("none");
     const first = gallery.getByRole("button").first();
     await first.click();
     const viewer = page.getByRole("main").getByRole("figure");
     const image = viewer.locator("img");
     await image.evaluate((img: HTMLImageElement) => img.decode());
     await button("Увеличить изображение").waitFor();
+    expect(await pageFilter()).toContain("blur(");
     expect(await page.getByRole("dialog").count()).toBe(0);
     expect(
       await page.locator('[data-slot="dialog-overlay"], [inert]').count(),
@@ -593,6 +600,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
         return (
           rect.width < window.innerWidth &&
           rect.height < window.innerHeight &&
+          style.filter === "none" &&
           style.backgroundColor === "rgba(0, 0, 0, 0)" &&
           style.backdropFilter === "none" &&
           style.pointerEvents === "none"
@@ -643,6 +651,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     );
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "detached" });
+    expect(await pageFilter()).toBe("none");
     expect(await first.evaluate((el) => el === document.activeElement)).toBe(
       true,
     );
@@ -660,6 +669,7 @@ test("community browsing fetches only metadata, then native screenshots and an e
     });
     await sourceLink.click();
     await viewer.waitFor({ state: "detached" });
+    expect(await pageFilter()).toBe("none");
     expect(
       await sourceLink.evaluate((el) => el === document.activeElement),
     ).toBe(true);

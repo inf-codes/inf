@@ -367,6 +367,9 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     await first.tap();
     const viewer = main.getByRole("figure");
     await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
+    const pageFilter = () =>
+      main.getByRole("article").evaluate((el) => getComputedStyle(el).filter);
+    expect(await pageFilter()).toContain("blur(");
     await viewer
       .locator("img")
       .evaluate((img: HTMLImageElement) => img.decode());
@@ -442,6 +445,7 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     await viewer.getByRole("img", { name: /на компьютере/ }).waitFor();
     await page.keyboard.press("Escape");
     await viewer.waitFor({ state: "detached" });
+    expect(await pageFilter()).toBe("none");
     expect(await first.evaluate((el) => el === document.activeElement)).toBe(
       true,
     );
