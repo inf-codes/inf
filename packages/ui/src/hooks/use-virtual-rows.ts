@@ -54,6 +54,19 @@ function initial(layout: RowLayout, position: ReadingPosition, height: number) {
   };
 }
 
+// scrollTop and ResizeObserver use layout pixels. Client rectangles include
+// ancestor transforms, so a scaled menu would shift the window as it opens.
+function layoutTop(node: HTMLElement) {
+  let top = node.offsetTop;
+  for (
+    let parent = node.offsetParent;
+    parent instanceof HTMLElement;
+    parent = parent.offsetParent
+  )
+    top += parent.offsetTop + parent.clientTop;
+  return top;
+}
+
 function rowOf(node: Node | null, root: HTMLElement) {
   const element = node instanceof Element ? node : node?.parentElement;
   const row = element?.closest<HTMLElement>("[data-virtual-row]");
@@ -150,6 +163,9 @@ export function useVirtualRows({
     let expected = -1;
     let target: number | undefined;
     let input = false;
+    // Keep an explicit trip to the end aligned as estimates settle, even for
+    // menus. Only opt-in feeds keep following when the key list changes.
+    let atEnd = false;
 
     function remember(top: number) {
       const index = layout.at(top - inset);
@@ -222,7 +238,8 @@ export function useVirtualRows({
       input = false;
       expected = top;
       target = undefined;
-      position.following = follow && limit - top <= 2;
+      atEnd = top > 0 && limit - top <= 2;
+      position.following = follow && atEnd;
       return true;
     }
 
@@ -248,18 +265,13 @@ export function useVirtualRows({
           if (rows.current.has(node))
             record(
               node,
-              entry.borderBoxSize?.[0]?.blockSize ??
-                node.getBoundingClientRect().height,
+              entry.borderBoxSize?.[0]?.blockSize ?? node.offsetHeight,
             );
         }
       } else {
-        for (const node of rows.current)
-          record(node, node.getBoundingClientRect().height);
+        for (const node of rows.current) record(node, node.offsetHeight);
       }
-      inset =
-        list.getBoundingClientRect().top -
-        box.getBoundingClientRect().top +
-        top;
+      inset = layoutTop(list) - layoutTop(box) - box.clientTop;
       height = Math.max(
         1,
         box.clientHeight -
@@ -268,7 +280,7 @@ export function useVirtualRows({
       extent = limit;
       const index = target ?? layout.indices.get(position.key ?? "");
       let next = top;
-      if (position.following) next = extent;
+      if (position.following || atEnd) next = extent;
       else if (index !== undefined) {
         const offset =
           target === undefined
@@ -304,7 +316,8 @@ export function useVirtualRows({
 
     update.current = (index) => {
       if (index === undefined || index < 0 || index >= length) return;
-      position.following = follow && index === length - 1;
+      atEnd = index === length - 1;
+      position.following = follow && atEnd;
       target = index;
       resize();
     };

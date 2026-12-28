@@ -938,6 +938,36 @@ test.each([390, 1180])(
       }
       await open();
       expect(await chats.count()).toBeLessThan(40);
+      // A menu can be scaled during its opening transition. Scroll offsets
+      // and the final rows still belong to unscaled layout coordinates.
+      const list = sidebar.locator(
+        ".overflow-y-auto:has(button[aria-keyshortcuts])",
+      );
+      await sidebar.evaluate((node) => {
+        node.style.transform = "scale(.94)";
+      });
+      await list.evaluate((box) => {
+        box.scrollTop = box.scrollHeight;
+      });
+      await settle();
+      const last = chats.last();
+      expect(await last.innerText()).toContain("Chat 299");
+      const lastBox = await last.boundingBox();
+      const listBox = await list.boundingBox();
+      if (!lastBox || !listBox) throw Error("Missing scaled list");
+      expect(lastBox.y + lastBox.height).toBeLessThanOrEqual(
+        listBox.y + listBox.height + 1,
+      );
+      expect(lastBox.y + lastBox.height).toBeGreaterThan(
+        listBox.y + listBox.height - 30,
+      );
+      await list.evaluate((box) => {
+        box.scrollTop = 0;
+      });
+      await sidebar.evaluate((node) => {
+        node.style.removeProperty("transform");
+      });
+      await settle();
       const search = sidebar.getByRole("searchbox");
       await search.fill("Chat 299");
       await sidebar.getByText("Chat 299", { exact: true }).first().waitFor();
