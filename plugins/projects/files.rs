@@ -205,6 +205,8 @@ pub(super) fn file(store: &Store, input: Selection) -> Outcome {
     if size > MAX_ATTACHMENT_BYTES as u64 || (offset != 0 && offset >= size as usize) {
         return Err(ActionError::InvalidPayload);
     }
+    // At most five chunks per file (9 MB of reads at the 1.8 MB limit).
+    // Revalidate the whole file each time so even same-size edits are caught.
     let mut data = Vec::with_capacity(size as usize);
     file.take(MAX_ATTACHMENT_BYTES as u64 + 1)
         .read_to_end(&mut data)

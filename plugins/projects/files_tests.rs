@@ -1,7 +1,7 @@
 use super::*;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use inf_codes_providers::MAX_ATTACHMENT_BYTES;
-use std::{fs, io::Write};
+use std::fs;
 
 fn project() -> (Host, PathBuf, Value) {
     let dir = tempfile::Builder::new()
@@ -107,12 +107,9 @@ fn selected_bytes_are_chunked_and_versioned_and_keep_the_existing_chat_binding()
         read(&chat["id"], chunk * 2),
         Err(ActionError::InvalidPayload)
     );
-    fs::OpenOptions::new()
-        .append(true)
-        .open(dir.join(path))
-        .unwrap()
-        .write_all(b"changed")
-        .unwrap();
+    let mut changed = data;
+    changed[0] = b'y';
+    fs::write(dir.join(path), changed).unwrap();
     assert_ne!(
         read(&chat["id"], chunk).unwrap()["version"],
         first["version"]

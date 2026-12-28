@@ -139,15 +139,15 @@ test.each([false, true])(
                   skills: [
                     {
                       name: "review",
-                      description: "Проверка кода и поиск ошибок",
+                      description: "Review code for errors",
                     },
                     {
                       name: "accessibility",
-                      description: "Проверка доступности интерфейса",
+                      description: "Review interface accessibility",
                     },
                     {
                       name: "design-system",
-                      description: "Компоненты и стили проекта",
+                      description: "Project components and styles",
                     },
                   ],
                 });
