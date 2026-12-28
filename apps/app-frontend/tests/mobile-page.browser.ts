@@ -1169,6 +1169,8 @@ test.each([390, 1180])(
       );
       expect(await rail.and(page.locator(":focus")).count()).toBe(1);
       await page.evaluate(() => getSelection()?.removeAllRanges());
+      await settle();
+      expect(await view.getByText(/^atlas-1\b/).count()).toBe(0);
       await view.press("End");
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);

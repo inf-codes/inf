@@ -78,6 +78,7 @@ function retainRows(
   range: RowRange,
   pin: number,
   interaction: number,
+  release: () => void,
 ) {
   const keep = new Set<number>();
   function add(index: number) {
@@ -91,6 +92,8 @@ function retainRows(
   if (selection && !selection.isCollapsed) {
     const start = rowOf(selection.anchorNode, root);
     const end = rowOf(selection.focusNode, root);
+    if (start >= 0 || end >= 0)
+      document.addEventListener("selectionchange", release);
     // Keep the entire native selection, including intermediate rows during a drag.
     if (start >= 0 && end >= 0)
       for (let i = Math.min(start, end); i <= Math.max(start, end); i++) add(i);
@@ -173,6 +176,37 @@ export function useVirtualRows({
       position.offset = top - inset - layout.offset(index);
     }
 
+    function retainedRows(range: RowRange) {
+      return list
+        ? retainRows(
+            list,
+            range,
+            pinned,
+            layout.indices.get(interaction.current ?? "") ?? -1,
+            releaseSelection,
+          )
+        : [];
+    }
+
+    // A long drag can retain many rows. Release them when the selection
+    // clears even if neither the scroll position nor any row size changes.
+    function releaseSelection() {
+      const selection = document.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        (list?.contains(selection.anchorNode) ||
+          list?.contains(selection.focusNode))
+      )
+        return;
+      document.removeEventListener("selectionchange", releaseSelection);
+      if (!previous?.retained.length) return;
+      const retained = retainedRows(previous);
+      if (retained.length >= previous.retained.length) return;
+      previous = { ...previous, retained };
+      setView(previous);
+    }
+
     function sync(top: number, scrolling = false) {
       if (!list || !height || !length) return;
       const relative = top - inset;
@@ -214,12 +248,7 @@ export function useVirtualRows({
         height,
         following,
         overflow,
-        retained: retainRows(
-          list,
-          range,
-          pinned,
-          layout.indices.get(interaction.current ?? "") ?? -1,
-        ),
+        retained: retainedRows(range),
       };
       previous = next;
       if (jump) flushSync(() => setView(next));
@@ -339,6 +368,7 @@ export function useVirtualRows({
     resize();
     return () => {
       watch.disconnect();
+      document.removeEventListener("selectionchange", releaseSelection);
       observer.current = null;
       update.current = null;
       box.removeEventListener("scroll", onScroll);
