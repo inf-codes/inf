@@ -115,8 +115,9 @@ export const controlSnapshot = shared(sameControls);
 function watch(...plugins: string[]) {
   return shared(
     (a, b) =>
-      a.catalog === b.catalog &&
-      a.phoneId === b.phoneId &&
+      // Project and terminal panels are keyed by the device group, which
+      // can change independently of their own data on a shared bridge.
+      sameGroups(a, b) &&
       a.canPairPhone === b.canPairPhone &&
       a.devices === b.devices &&
       Object.keys(a.nodes).every((id) =>
