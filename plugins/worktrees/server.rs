@@ -152,10 +152,39 @@ struct Preview {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Decision {
     address: Access,
+    project_id: String,
     proof: String,
+}
+
+// Keep a read-only receipt across a reconnect, never the decision itself.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Lookup {
+    address: Access,
+    project_id: String,
+    receipt: String,
+}
+
+impl Lookup {
+    fn from_decision(decision: Decision) -> Result<Self> {
+        if decision.proof.len() != 48 || !decision.proof.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(ActionError::InvalidPayload);
+        }
+        Ok(Self {
+            receipt: hex::encode(Sha256::digest(decision.proof)),
+            address: decision.address,
+            project_id: decision.project_id,
+        })
+    }
+
+    fn key(&self, host: &Host) -> String {
+        hex::encode(Sha256::digest(
+            json!([self.address, host.phone_id(), self.project_id, self.receipt]).to_string(),
+        ))
+    }
 }
 
 fn now() -> u64 {
@@ -221,12 +250,6 @@ impl Review {
 
 type Reviews = Mutex<BTreeMap<String, Review>>;
 
-fn key(host: &Host, address: &Access, proof: &str) -> String {
-    hex::encode(Sha256::digest(
-        json!([address, host.phone_id(), proof]).to_string(),
-    ))
-}
-
 fn preview(store: &Store, reviews: &Reviews, host: &Host, req: Preview) -> Outcome {
     req.address.check(host)?;
     if req.title.chars().any(char::is_control) || req.choice.len() > 80 {
@@ -242,11 +265,16 @@ fn preview(store: &Store, reviews: &Reviews, host: &Host, req: Preview) -> Outco
     let mut random = [0; 24];
     getrandom::fill(&mut random).map_err(|_| ActionError::Failed)?;
     let proof = hex::encode(random);
+    let lookup = Lookup::from_decision(Decision {
+        address: req.address.clone(),
+        project_id: req.project_id.clone(),
+        proof: proof.clone(),
+    })?;
     let expires_at = now() + 15 * 60 * 1000;
     let result = json!({
         "address":req.address, "projectId":req.project_id, "project":project,
         "chatId":chat.id, "title":chat.title, "choice":req.choice,
-        "tree":plan.details(), "proof":proof, "expiresAt":expires_at
+        "tree":plan.details(), "proof":proof, "receipt":lookup.receipt, "expiresAt":expires_at
     });
     let mut pending = reviews.lock().map_err(|_| ActionError::Failed)?;
     pending.retain(|_, row| row.expires_at > now() && row.plan.access == req.address);
@@ -254,7 +282,7 @@ fn preview(store: &Store, reviews: &Reviews, host: &Host, req: Preview) -> Outco
         return Err(ActionError::Busy);
     }
     pending.insert(
-        key(host, &req.address, &proof),
+        lookup.key(host),
         Review {
             plan,
             project: req.project_id,
@@ -266,12 +294,12 @@ fn preview(store: &Store, reviews: &Reviews, host: &Host, req: Preview) -> Outco
     Ok(result)
 }
 
-fn receipt(store: &Store, host: &Host, req: &Decision) -> Result<Option<Value>> {
+fn receipt(store: &Store, host: &Host, req: &Lookup) -> Result<Option<Value>> {
     req.address.check(host)?;
-    if req.proof.len() != 48 || !req.proof.bytes().all(|c| c.is_ascii_hexdigit()) {
+    if req.receipt.len() != 64 || !req.receipt.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(ActionError::InvalidPayload);
     }
-    let id = key(host, &req.address, &req.proof);
+    let id = req.key(host);
     let row = store
         .with_connection(|db| {
             db.query_row(
@@ -286,15 +314,18 @@ fn receipt(store: &Store, host: &Host, req: &Decision) -> Result<Option<Value>> 
     match row {
         None => Ok(None),
         Some((_, false)) => Err(ActionError::OutcomeUnknown),
-        Some((chat, true)) => Ok(Some(json!({"address":req.address,"chatId":chat}))),
+        Some((chat, true)) => Ok(Some(
+            json!({"address":req.address,"projectId":req.project_id,"chatId":chat}),
+        )),
     }
 }
 
 fn confirm(store: &Store, reviews: &Reviews, host: &Host, req: Decision) -> Outcome {
+    let req = Lookup::from_decision(req)?;
     if let Some(done) = receipt(store, host, &req)? {
         return Ok(done);
     }
-    let id = key(host, &req.address, &req.proof);
+    let id = req.key(host);
     let review = reviews
         .lock()
         .map_err(|_| ActionError::Failed)?
@@ -346,7 +377,7 @@ fn confirm(store: &Store, reviews: &Reviews, host: &Host, req: Decision) -> Outc
         }
         Ok(())
     })?;
-    Ok(json!({"address":req.address,"chatId":review.chat.id}))
+    Ok(json!({"address":req.address,"projectId":req.project_id,"chatId":review.chat.id}))
 }
 
 pub(super) fn install(host: &mut Host, store: Arc<Store>) -> anyhow::Result<()> {

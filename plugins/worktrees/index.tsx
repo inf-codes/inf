@@ -48,13 +48,91 @@ import {
   owner,
   plugin,
   preview,
+  type Receipt,
   type Review,
   validSlug,
 } from "./model";
 
 type Catalog = ReturnType<typeof list>;
-type Stage =
-  "checking" | "saving" | "done" | "unknown" | "changed" | "busy" | "expired";
+type Stage = "checking" | "saving" | "done" | "changed" | "busy" | "expired";
+
+function Recovery({
+  access,
+  projectId,
+  entry,
+  title,
+  onDismiss,
+  onOpen,
+}: {
+  access: Channel;
+  projectId: string;
+  entry: Receipt;
+  title?: string;
+  onDismiss: () => void;
+  onOpen: () => void;
+}) {
+  const { t } = useTranslation(plugin);
+  const [state, setState] = useState<"reading" | "found" | "unknown">();
+  async function check() {
+    if (state === "reading" || !access.live()) return;
+    setState("reading");
+    try {
+      const data = await access.request("result", {
+        projectId,
+        receipt: entry.receipt,
+      });
+      setState(
+        data.projectId === projectId && data.chatId === entry.chatId
+          ? "found"
+          : "unknown",
+      );
+    } catch {
+      setState("unknown");
+    }
+  }
+  const found = state === "found";
+  return (
+    <section className="grid min-w-0 gap-2 rounded-xl border p-3">
+      <div role="status" className="grid gap-1">
+        <p className="text-sm font-medium">
+          {t(found ? "done" : "interrupted")} ·{" "}
+          <code title={entry.chatId} className="text-xs">
+            {entry.chatId.slice(0, 8)}
+          </code>
+        </p>
+        <p className="ui-hint">
+          {found ? (
+            title ? (
+              <bdi>{title}</bdi>
+            ) : (
+              t("notListed")
+            )
+          ) : (
+            t(state === "unknown" ? "unknown" : "readOnly")
+          )}
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          className="min-h-10"
+          disabled={state === "reading" || (found && !title)}
+          onClick={found ? onOpen : () => void check()}
+        >
+          {t(found ? "go" : state === "reading" ? "checking" : "checkResult")}
+        </Button>
+        <Button
+          type="button"
+          className="min-h-10"
+          variant="ghost"
+          onClick={onDismiss}
+        >
+          {t("dismiss")}
+        </Button>
+      </div>
+    </section>
+  );
+}
 
 function Details({ review }: { review: Review }) {
   const { t } = useTranslation(plugin);
@@ -117,6 +195,8 @@ function Picker({
   const [create, setCreate] = useState(false);
   const [review, setReview] = useState<Review>();
   const [status, setStatus] = useState<Stage>();
+  const [recoveries, setRecoveries] = useState(() => access.pending(projectId));
+  const active = useRef(true);
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -126,6 +206,12 @@ function Picker({
   const updated = status === "changed" || status === "expired";
   const ready = status === "done";
   const valid = title.trim() && (create ? validSlug(slug) : !!choice);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
   useLayoutEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     heading.current?.focus({ preventScroll: true });
@@ -191,39 +277,53 @@ function Picker({
     if (!review || pending.current || session?.live === false) return;
     // Once a mutation might have reached the owner, the only retry offered
     // by this dialog is a read of its durable receipt.
-    const action = status === "unknown" ? "result" : "confirm";
-    if (action === "confirm" && review.expiresAt <= Date.now()) {
+    if (status || !access.live()) return;
+    if (review.expiresAt <= Date.now()) {
       setStatus("expired");
       return;
     }
     pending.current = true;
     setStatus("saving");
     try {
-      const data = await access.request(action, { proof: review.proof });
-      setStatus(data.chatId === review.chatId ? "done" : "unknown");
+      access.remember(projectId, review);
+      const data = await access.request("confirm", {
+        projectId,
+        proof: review.proof,
+      });
+      if (!active.current) return;
+      if (data.projectId !== projectId || data.chatId !== review.chatId)
+        throw Error("changed");
+      access.forget(review);
+      setStatus("done");
     } catch (error) {
-      setStatus(
-        action === "result" ||
-          error === "outcome_unknown" ||
-          error instanceof Error
-          ? "unknown"
-          : "changed",
-      );
+      if (!active.current || !access.live()) return;
+      if (error === "outcome_unknown" || error instanceof Error) {
+        setRecoveries(access.pending(projectId));
+        setReview(undefined);
+        setTitle("");
+        setSlug("");
+        setStatus(undefined);
+      } else {
+        access.forget(review);
+        setStatus("changed");
+      }
     } finally {
       pending.current = false;
     }
   }
 
   const chats = context.state.nodes[nodeId]?.snapshot?.plugins.chats;
+  function currentTitle(id: string) {
+    if (!Array.isArray(chats)) return;
+    const row = chats.find((row) => isObject(row) && row.id === id);
+    if (isObject(row) && typeof row.title === "string") return row.title;
+  }
   const available =
-    ready &&
-    Array.isArray(chats) &&
-    chats.some(
-      (row) =>
-        isObject(row) &&
-        row.id === review?.chatId &&
-        row.title === review?.title,
-    );
+    ready && review && currentTitle(review.chatId) === review.title;
+  function dismiss(entry: Receipt) {
+    access.forget(entry);
+    setRecoveries(access.pending(projectId));
+  }
 
   return (
     <>
@@ -251,6 +351,28 @@ function Picker({
         data-tree-review={review ? "" : undefined}
         className="-mx-1 grid min-h-0 min-w-0 gap-4 overflow-y-auto overscroll-contain px-1 py-1"
       >
+        {!review &&
+          recoveries.map((entry) => (
+            <Recovery
+              key={entry.receipt}
+              entry={entry}
+              access={access}
+              projectId={projectId}
+              title={currentTitle(entry.chatId)}
+              onDismiss={() => dismiss(entry)}
+              onOpen={() => {
+                if (
+                  !access.live() ||
+                  session?.live === false ||
+                  !currentTitle(entry.chatId)
+                )
+                  return;
+                dismiss(entry);
+                onClose();
+                select({ nodeId, id: entry.chatId });
+              }}
+            />
+          ))}
         {review ? (
           <>
             <Details review={review} />
@@ -373,7 +495,7 @@ function Picker({
             </Tabs>
           </>
         )}
-        {(status === "unknown" || updated || status === "busy") && (
+        {(updated || status === "busy") && (
           <p className="ui-hint" role="alert">
             {t(status)}
           </p>
@@ -429,11 +551,9 @@ function Picker({
             {t(
               status === "saving"
                 ? "saving"
-                : status === "unknown"
-                  ? "checkResult"
-                  : review.create
-                    ? "confirmNew"
-                    : "confirm",
+                : review.create
+                  ? "confirmNew"
+                  : "confirm",
             )}
           </Button>
         ) : (

@@ -24,15 +24,85 @@ function fixture() {
     catalog: new Map([["worktrees", installation]]),
   } as unknown as AppState;
   const connection = { generation: 1 };
+  const listeners = new Set<() => void>();
   const source: StateSource = {
     getSnapshot: () => state,
-    subscribe: () => () => {},
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
     connection: () => connection,
   };
   const target = owner(state, "studio", connection.generation);
   if (!target) throw Error("missing target");
-  return { source, target, node, data, installation, connection };
+  function publish() {
+    for (const listener of listeners) listener();
+  }
+  return { source, target, node, data, installation, connection, publish };
 }
+
+test("only scoped lookup IDs survive a reconnect, without paths or mutation proofs", () => {
+  const { source, target, node, data, connection, installation, publish } =
+    fixture();
+  const dispatch = async () => {
+    throw Error("No replay");
+  };
+  const first = channel(source, dispatch, target);
+  const review = {
+    receipt: "1".repeat(64),
+    chatId: "chat",
+    proof: "private",
+    path: "/demo/tree",
+  };
+  first.remember("project", review);
+  node.online = false;
+  publish();
+  connection.generation++;
+  node.online = true;
+  publish();
+  const read = () => {
+    const now = owner(source.getSnapshot(), "studio", connection.generation);
+    if (!now) throw Error("missing target");
+    return channel(source, dispatch, now);
+  };
+  expect(first.pending("project")).toEqual([]);
+  expect(() => first.remember("project", review)).toThrow("changed");
+  const current = read();
+  expect(current.pending("project")).toEqual([
+    { chatId: "chat", receipt: review.receipt },
+  ]);
+  expect(current.pending("other")).toEqual([]);
+  const separate = owner(source.getSnapshot(), "studio", connection.generation);
+  if (!separate) throw Error("missing target");
+  expect(channel({ ...source }, dispatch, separate).pending("project")).toEqual(
+    [],
+  );
+  const second = { receipt: "2".repeat(64), chatId: "other" };
+  current.remember("project", second);
+  expect(current.pending("project")).toHaveLength(2);
+  current.forget(second);
+  expect(current.pending("project")[0].chatId).toBe("chat");
+  data.settings.scope = "b".repeat(64);
+  publish();
+  expect(read().pending("project")).toEqual([]);
+  data.settings.scope = "a".repeat(64);
+  publish();
+  expect(read().pending("project")).toEqual([]);
+  current.remember("project", review);
+  node.online = false;
+  data.settings.scope = "b".repeat(64);
+  publish();
+  node.online = true;
+  data.settings.scope = "a".repeat(64);
+  publish();
+  expect(read().pending("project")).toEqual([]);
+  current.remember("project", review);
+  installation.status = "disabled";
+  publish();
+  installation.status = "enabled";
+  publish();
+  expect(read().pending("project")).toEqual([]);
+});
 
 test("a reply belongs to one installed version, computer, group and live connection", async () => {
   for (const change of [
@@ -168,6 +238,7 @@ test("previews must match the selected repository, folder, branch and base commi
     ...request,
     project: "Atlas",
     proof: "e".repeat(48),
+    receipt: "f".repeat(64),
     expiresAt: 123,
     chatId: "chat",
     tree: {

@@ -50,11 +50,10 @@ export async function send(page: Page, prompt: string) {
 
 export async function selectChat(page: Page, title: string) {
   const sidebar = button(page, workbench.open);
+  const chats = page.getByRole("region", { name: list.chats, exact: true });
+  await sidebar.or(chats).filter({ visible: true }).first().waitFor();
   if (await sidebar.isVisible()) await sidebar.click();
-  await page
-    .getByRole("region", { name: list.chats, exact: true })
-    .getByText(title, { exact: true })
-    .click();
+  await chats.getByText(title, { exact: true }).click();
 }
 
 export type Device = "desktop" | "phone";
@@ -93,6 +92,9 @@ export function pair() {
   const stats = {
     desktop: 0,
     phone: 0,
+    confirmations: 0,
+    lookups: 0,
+    lastLookup: undefined as Action | undefined,
     projects: [] as number[],
     stream: new Set<string>(),
   };
@@ -134,6 +136,13 @@ export function pair() {
 
   function request(device: Device, target: string, action: Action) {
     if (closed) throw Error("The runtime fixture has closed");
+    if (action.plugin === "worktrees") {
+      if (action.action === "confirm") stats.confirmations++;
+      if (action.action === "result") {
+        stats.lookups++;
+        stats.lastLookup = action;
+      }
+    }
     if (action.plugin === "worktrees" && action.action === "status") {
       stats[device]++;
       stats.projects.push(
@@ -240,6 +249,13 @@ export function pair() {
     request,
     latest,
     stats,
+    async link(action: "hold" | "drop" | "resume") {
+      const result = await request("desktop", "studio", {
+        plugin: "test-link",
+        action,
+      });
+      expect(result).toEqual({ Ok: action !== "drop" });
+    },
     async git(action: "count" | "switch") {
       const result = await request("desktop", "studio", {
         plugin: "test-worktrees",

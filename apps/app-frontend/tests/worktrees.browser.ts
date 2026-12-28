@@ -25,6 +25,81 @@ async function open(page: Page) {
   return dialog;
 }
 
+test("a lost confirmation reply stays recoverable after a real phone disconnect", async () => {
+  const host = pair();
+  const browser = await chromium.launch({ channel: "chrome" });
+  const pc = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+  });
+  const phone = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  try {
+    await Promise.all([
+      host.attach(pc, "desktop"),
+      host.attach(phone, "phone"),
+    ]);
+    for (const page of [phone, pc]) {
+      page.setDefaultTimeout(7500);
+      await selectChat(page, copy.original);
+      await text(page, copy.initialAnswer).waitFor();
+    }
+    await composerBox(pc).fill(copy.draft);
+    const form = await open(phone);
+    await form.getByLabel(trees.chat, { exact: true }).fill(copy.independent);
+    await form.getByText("design", { exact: true }).click();
+    await button(phone, trees.review).tap();
+    await button(phone, trees.confirm).waitFor();
+    await host.link("hold");
+    await button(phone, trees.confirm).tap();
+    await text(pc, copy.independent).waitFor();
+    expect(host.stats.confirmations).toBe(1);
+    await host.link("drop");
+    await form.waitFor({ state: "detached" });
+    await host.link("resume");
+    await open(phone);
+    expect(await button(phone, trees.checkResult).count()).toBe(1);
+    expect(await button(phone, trees.confirm).count()).toBe(0);
+    await capture(phone, "phone-recover");
+    await button(phone, trees.checkResult).tap();
+    await button(phone, trees.go).waitFor();
+    await capture(phone, "phone-recovered");
+    await button(phone, trees.go).tap();
+    await text(phone, copy.independent).waitFor();
+    expect(host.stats.confirmations).toBe(1);
+    expect(host.stats.lookups).toBe(1);
+    const lookup = host.stats.lastLookup;
+    if (!lookup?.payload) throw Error("No lookup");
+    expect(Object.keys(lookup.payload).sort()).toEqual([
+      "address",
+      "projectId",
+      "receipt",
+    ]);
+    expect(await host.request("desktop", "studio", lookup)).toHaveProperty(
+      "Err",
+    );
+    expect(await composerBox(pc).inputValue()).toBe(copy.draft);
+    expect(await pc.getByText(copy.independent, { exact: true }).count()).toBe(
+      1,
+    );
+    await selectChat(phone, copy.original);
+    await open(phone);
+    expect(await button(phone, trees.checkResult).count()).toBe(0);
+  } catch (error) {
+    await capture(phone, "debug-reconnect");
+    console.log((await phone.locator("body").innerText()).slice(-800));
+    throw error;
+  } finally {
+    await host.close();
+    await browser.close();
+  }
+}, 60000);
+
 test("independent Worktrees creates and reuses a branch, batches project badges and tracks external switches", async () => {
   const host = pair();
   const browser = await chromium.launch({ channel: "chrome" });
@@ -169,6 +244,7 @@ test("independent Worktrees creates and reuses a branch, batches project badges 
     await button(phone, trees.go).waitFor();
     await button(pc, trees.confirmNew).click();
     await text(pc, trees.changed).waitFor();
+    expect(await button(pc, trees.checkResult).count()).toBe(0);
     await pc
       .getByRole("dialog")
       .getByRole("button", { name: trees.close, exact: true })
@@ -178,6 +254,7 @@ test("independent Worktrees creates and reuses a branch, batches project badges 
     await text(phone, copy.independent).waitFor();
     expect(await composerBox(pc).inputValue()).toBe(copy.draft);
     const form = await open(pc);
+    expect(await button(pc, trees.checkResult).count()).toBe(0);
     await form.getByLabel(trees.chat, { exact: true }).fill(copy.second);
     await form.getByText(`inf/${topic}`, { exact: true }).click();
     await button(pc, trees.review).click();

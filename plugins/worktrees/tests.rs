@@ -49,7 +49,11 @@ fn prepare(owner: &Server, project: &str, choice: &str) -> Value {
 }
 
 fn decision(review: &Value) -> Value {
-    json!({"address":review["address"],"proof":review["proof"]})
+    json!({"address":review["address"],"projectId":review["projectId"],"proof":review["proof"]})
+}
+
+fn lookup(review: &Value) -> Value {
+    json!({"address":review["address"],"projectId":review["projectId"],"receipt":review["receipt"]})
 }
 
 #[test]
@@ -71,10 +75,20 @@ fn separate_plugin_works_without_inf_control_and_never_rebinds_an_existing_chat(
     assert_eq!(review["tree"]["branch"], "inf/layout");
     assert!(!dest.exists());
     let req = decision(&review);
-    assert!(call(&owner, ID, "result", req.clone()).is_err());
+    let read = lookup(&review);
+    assert!(call(&owner, ID, "result", read.clone()).is_err());
+    assert!(call(&owner, ID, "confirm", read.clone()).is_err());
+    let mut forged = req.clone();
+    forged["proof"] = review["receipt"].clone();
+    assert!(call(&owner, ID, "confirm", forged).is_err());
+    assert!(!dest.exists());
     let created = call(&owner, ID, "confirm", req.clone()).unwrap();
     assert_eq!(created["chatId"], review["chatId"]);
-    assert_eq!(call(&owner, ID, "result", req.clone()).unwrap(), created);
+    assert_eq!(call(&owner, ID, "result", read.clone()).unwrap(), created);
+    assert!(call(&owner, ID, "result", req.clone()).is_err());
+    let mut other = read.clone();
+    other["projectId"] = json!("other");
+    assert!(call(&owner, ID, "result", other).is_err());
     assert_eq!(call(&owner, ID, "confirm", req.clone()).unwrap(), created);
     assert_eq!(git(&dest, &["branch", "--show-current"]), "inf/layout");
     let registered = owner.host.snapshot().plugins["projects"][0].clone();
@@ -127,6 +141,11 @@ fn separate_plugin_works_without_inf_control_and_never_rebinds_an_existing_chat(
         state.plugins["chats"]
     );
     assert!(dest.is_dir());
+    call(&owner, "plugins", "enable", json!({"id":ID})).unwrap();
+    assert!(call(&owner, ID, "result", read.clone()).is_err());
+    let mut shifted = read;
+    shifted["address"] = access(&owner);
+    assert!(call(&owner, ID, "result", shifted).is_err());
 }
 
 #[test]

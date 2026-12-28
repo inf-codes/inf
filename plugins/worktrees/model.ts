@@ -15,7 +15,7 @@ export type Address = {
   writer: string;
 };
 
-export type Owner = { address: Address; key: string };
+export type Owner = { address: Address; key: string; installation: string };
 export function owner(
   state: AppState,
   nodeId: string,
@@ -49,13 +49,57 @@ export function owner(
     revision: entry.revision,
     writer: entry.writer,
   };
+  const installation = JSON.stringify([address, state.local, state.phoneId]);
   return {
     address,
-    key: JSON.stringify([address, state.local, state.phoneId, generation]),
+    installation,
+    key: JSON.stringify([installation, generation]),
   };
 }
 
 export type Method = "status" | "list" | "preview" | "confirm" | "result";
+
+export type Receipt = { chatId: string; receipt: string };
+type Pending = Receipt & {
+  address: Address;
+  projectId: string;
+  installation: string;
+};
+
+// Only a read capability crosses connection generations. Scope it to the
+// original bridge in memory and discard it if the client or owner changes.
+const receipts = new WeakMap<StateSource, Map<string, Pending>>();
+function remember(source: StateSource, entry: Pending) {
+  let pending = receipts.get(source);
+  if (!pending) {
+    pending = new Map<string, Pending>();
+    receipts.set(source, pending);
+    const records = pending;
+    const unsubscribe = source.subscribe(() => {
+      const state = source.getSnapshot();
+      for (const [id, row] of records) {
+        const node = state.nodes[row.address.nodeId];
+        if (
+          node &&
+          !node.online &&
+          JSON.stringify([row.address, state.local, state.phoneId]) ===
+            row.installation &&
+          (!node.snapshot ||
+            publishedScope(node.snapshot.plugins.settings) ===
+              row.address.scope)
+        )
+          continue;
+        if (owner(state, row.address.nodeId)?.installation !== row.installation)
+          records.delete(id);
+      }
+      if (!records.size) {
+        unsubscribe();
+        receipts.delete(source);
+      }
+    });
+  }
+  pending.set(entry.receipt, entry);
+}
 
 export function channel(
   source: StateSource,
@@ -71,6 +115,32 @@ export function channel(
     key,
     address,
     live,
+    pending(projectId: string): Receipt[] {
+      if (!live()) return [];
+      return [...(receipts.get(source)?.values() ?? [])]
+        .filter(
+          (entry) =>
+            entry.installation === target.installation &&
+            entry.projectId === projectId,
+        )
+        .map(({ chatId, receipt }) => ({ chatId, receipt }))
+        .reverse();
+    },
+    remember(projectId: string, { chatId, receipt }: Receipt) {
+      if (!live()) throw Error("changed");
+      remember(source, {
+        address,
+        projectId,
+        chatId,
+        receipt,
+        installation: target.installation,
+      });
+    },
+    forget({ receipt }: Receipt) {
+      const pending = receipts.get(source);
+      if (pending?.get(receipt)?.installation === target.installation)
+        pending.delete(receipt);
+    },
     async request(action: Method, fields: Record<string, Json>) {
       if (!live()) throw Error("changed");
       const data = await dispatch(nodeId, {
@@ -172,6 +242,8 @@ export function preview(
     !label(data.chatId) ||
     !label(data.proof) ||
     !/^[a-f0-9]{48}$/.test(data.proof) ||
+    !label(data.receipt) ||
+    !/^[a-f0-9]{64}$/.test(data.receipt) ||
     typeof data.expiresAt !== "number" ||
     !Number.isSafeInteger(data.expiresAt) ||
     data.expiresAt <= 0 ||
@@ -209,6 +281,7 @@ export function preview(
     project: data.project,
     chatId: data.chatId,
     proof: data.proof,
+    receipt: data.receipt,
     expiresAt: data.expiresAt,
   };
 }

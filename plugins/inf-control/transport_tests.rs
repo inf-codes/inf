@@ -5,7 +5,13 @@ use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
 use inf_codes_relay::Relay;
 use inf_codes_sync::Network;
 use std::io::BufRead;
-use tokio::{net::TcpListener, task::JoinSet, time::timeout};
+use tokio::{
+    io::copy,
+    net::{TcpListener, TcpStream},
+    sync::watch,
+    task::JoinSet,
+    time::timeout,
+};
 use url::Url;
 
 const NODE: &str = "studio";
@@ -26,11 +32,59 @@ fn start(config: &Config, store: Store) -> Owner {
     Owner(Server::new(config.clone(), store, engine("bridge"), None, |_| Ok(())).unwrap())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Link {
+    Online,
+    HoldReplies,
+    Offline,
+}
+
+// Forward opaque relay traffic. Holding only the return direction lets the
+// owner commit an action before an actual socket loss on the mobile link.
+async fn phone_link(
+    listener: TcpListener,
+    destination: std::net::SocketAddr,
+    mut link: watch::Receiver<Link>,
+) {
+    while let Ok((mut phone, _)) = listener.accept().await {
+        if *link.borrow_and_update() == Link::Offline {
+            continue;
+        }
+        let mut relay = TcpStream::connect(destination).await.unwrap();
+        let (mut uplink, mut screen) = phone.split();
+        let (mut replies, mut owner) = relay.split();
+        loop {
+            let mode = *link.borrow_and_update();
+            if mode == Link::Offline {
+                break;
+            }
+            tokio::select! {
+                biased;
+                state = link.changed() => if state.is_err() { return },
+                _ = copy(&mut uplink, &mut owner) => break,
+                _ = copy(&mut replies, &mut screen), if mode == Link::Online => break,
+            }
+        }
+    }
+}
+
 impl Pair {
     async fn connect() -> Self {
+        Self::with_link(None).await
+    }
+
+    async fn with_link(link: Option<watch::Receiver<Link>>) -> Self {
         let mut jobs = JoinSet::new();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+        let phone_relay = if let Some(link) = link {
+            let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = proxy.local_addr().unwrap();
+            jobs.spawn(phone_link(proxy, listener.local_addr().unwrap(), link));
+            format!("ws://{addr}/v1/state")
+        } else {
+            relay.clone()
+        };
         let router =
             Relay::new(&json!([{"left":"1".repeat(64),"right":"2".repeat(64)}]).to_string())
                 .unwrap();
@@ -91,7 +145,7 @@ impl Pair {
         jobs.spawn(owner.0.network.clone().run());
 
         let mobile = json!({
-            "id":PHONE,"kind":"phone","group":"a".repeat(32),"relay":relay,
+            "id":PHONE,"kind":"phone","group":"a".repeat(32),"relay":phone_relay,
             "peers":[{"id":NODE,"kind":"server","token":"2".repeat(64),"key":"b".repeat(64)}]
         });
         let link = BASE64_URL_SAFE_NO_PAD.encode(mobile.to_string());
@@ -416,7 +470,8 @@ async fn browser_fixture() {
         target: String,
         action: Action,
     }
-    let mut pair = Pair::connect().await;
+    let (link, changes) = watch::channel(Link::Online);
+    let mut pair = Pair::with_link(Some(changes)).await;
     for (device, client) in [(DESKTOP, &pair.owner.0.network), (PHONE, &pair.phone)] {
         let mut updates = client.subscribe();
         pair.jobs.spawn(async move {
@@ -434,6 +489,27 @@ async fn browser_fixture() {
             break;
         }
         let req: Request = serde_json::from_str(&line).unwrap();
+        if req.device == DESKTOP && req.action.plugin == "test-link" {
+            let mode = match req.action.action.as_str() {
+                "hold" => Link::HoldReplies,
+                "drop" => Link::Offline,
+                "resume" => Link::Online,
+                _ => panic!("invalid test control"),
+            };
+            link.send(mode).unwrap();
+            let online = mode != Link::Offline;
+            timeout(
+                Duration::from_secs(10),
+                pair.phone
+                    .subscribe()
+                    .wait_for(|view| view.nodes[NODE].online == online),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            publish(json!({"id":req.id,"result":{"Ok":online}}));
+            continue;
+        }
         if req.device == DESKTOP && req.action.plugin == "test-worktrees" {
             let repo = pair.home.with_file_name("atlas");
             let count = match req.action.action.as_str() {
