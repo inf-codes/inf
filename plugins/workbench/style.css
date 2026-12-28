@@ -122,6 +122,28 @@ body {
   border: var(--panel-border) solid var(--sidebar-border);
   border-radius: var(--radius-xl);
   background: var(--surface, var(--background));
+
+  /* Match the rail's bottom action and keep the collapsed terminal divider
+     level with the sidebar only while there are visible actions. */
+  &:where(:has(> .workspace-sidebar:not([hidden]) [data-chat-list-actions])) {
+    --footer-height: 46px;
+    --sidebar-action-size: 36px;
+    --sidebar-icon-size: 18px;
+    [data-mobile-app] & {
+      --footer-height: 48px;
+      --sidebar-action-size: 40px;
+      --sidebar-icon-size: 20px;
+    }
+  }
+}
+[data-chat-list-actions] {
+  --action-size: var(--sidebar-action-size, 44px);
+  --row-height: var(--footer-height, 56px);
+  grid-template-columns: repeat(auto-fill, var(--action-size));
+  grid-auto-rows: var(--row-height);
+  scroll-padding-block: calc((var(--row-height) - var(--action-size)) / 2);
+  /* Scroll in complete rows, leaving the chat list usable in short drawers. */
+  max-height: calc(2 * var(--row-height) + 1px);
 }
 .workspace-panels:has(
     > [data-right-panel].contents > [data-browser][data-expanded="true"]
