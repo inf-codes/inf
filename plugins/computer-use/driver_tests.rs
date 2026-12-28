@@ -4,7 +4,12 @@ use super::*;
 // the actual stdio requests without opening any window or contacting an OS API.
 #[cfg(unix)]
 fn fixture(mode: &str) -> Driver {
-    let source = r#"
+    let source = r#"#!/bin/sh
+[ "$#" = 4 ] && [ "$1" = mcp ] && [ "$2" = --embedded ] && [ "$3" = --direct ] && [ "$4" = --legacy-mcp ] || exit 10
+[ "$DO_NOT_TRACK" = 1 ] && [ "$CUA_DRIVER_RS_TELEMETRY_ENABLED" = false ] || exit 11
+[ "$CUA_DRIVER_PERMISSION_MODE" = standard ] && [ "$CUA_DRIVER_RS_UPDATE_CHECK" = false ] || exit 12
+[ "${CUA_DRIVER_RS_HOME%/runtime}" -ef .. ] || exit 13
+mode='%MODE%'
 seq=0
 while IFS= read -r request; do
   case "$request" in
@@ -19,11 +24,11 @@ while IFS= read -r request; do
     *'"name":"check_permissions"'*)
       case "$request" in *'"prompt":true'*|*'"probe_direct_capture":true'*) exit 1 ;; esac
       result='{"structuredContent":{"accessibility":true,"screen_recording":true,"x11":true,"atspi":true,"uia":true,"source":{"session_id":1},"dbus_session_bus_address":"hidden"}}'
-      if [ "$seq" -gt 3 ] && [ "$1" = revoked ]; then result='{"structuredContent":{"accessibility":false,"screen_recording":false,"atspi":false}}'; fi ;;
+      if [ "$seq" -gt 3 ] && [ "$mode" = revoked ]; then result='{"structuredContent":{"accessibility":false,"screen_recording":false,"atspi":false}}'; fi ;;
     *'"name":"list_windows"'*)
       case "$request" in *'"on_screen_only":true'*) ;; *) exit 2 ;; esac
       result='{"structuredContent":{"windows":[{"pid":41,"window_id":33,"title":"Test","app_name":"Calculator","is_on_screen":true,"bounds":{"width":128,"height":128}},{"pid":44,"window_id":99,"title":"Private","app_name":"Google Chrome","is_on_screen":true}]}}'
-      if [ "$seq" -gt 4 ] && [ "$1" = replaced ]; then result='{"structuredContent":{"windows":[]}}'; fi ;;
+      if [ "$seq" -gt 4 ] && [ "$mode" = replaced ]; then result='{"structuredContent":{"windows":[]}}'; fi ;;
     *'"name":"get_window_state"'*)
       case "$request" in
         *'"include_accessibility_tree":true'*'"include_screenshot":false'*'"pid":41'*'"window_id":33'*)
@@ -49,13 +54,9 @@ done
     } else {
         installer::version()
     };
-    let mut command = Command::new("/bin/sh");
-    command
-        .env_clear()
-        .arg("-c")
-        .arg(source.replace("%VERSION%", version))
-        .args(["fixture", mode]);
-    Driver::spawn(command).unwrap()
+    let script = source.replace("%VERSION%", version).replace("%MODE%", mode);
+    let (root, path) = installer::tests::install_fixture(script.as_bytes());
+    Driver::spawn(&root, &path).unwrap()
 }
 
 #[cfg(unix)]

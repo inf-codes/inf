@@ -380,7 +380,7 @@ impl Release {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use flate2::{Compression, write::GzEncoder};
 
@@ -392,15 +392,19 @@ mod tests {
     }
 
     fn archive(entry_type: tar::EntryType, copies: usize) -> Vec<u8> {
+        pack(entry_type, copies, b"test")
+    }
+
+    fn pack(entry_type: tar::EntryType, copies: usize, contents: &[u8]) -> Vec<u8> {
         let mut archive = tar::Builder::new(GzEncoder::new(Vec::new(), Compression::fast()));
         for _ in 0..copies {
             let mut header = tar::Header::new_gnu();
             header.set_entry_type(entry_type);
-            header.set_size(4);
+            header.set_size(contents.len() as u64);
             header.set_mode(0o777);
             header.set_cksum();
             archive
-                .append_data(&mut header, "cua-driver", &b"test"[..])
+                .append_data(&mut header, "cua-driver", contents)
                 .unwrap();
         }
         archive.into_inner().unwrap().finish().unwrap()
@@ -418,6 +422,18 @@ mod tests {
                 digest: digest(b"test"),
             }],
         }
+    }
+
+    // Only the synthetic, locally authored MCP process is ever launched.
+    #[cfg(unix)]
+    pub(in super::super) fn install_fixture(script: &[u8]) -> (PathBuf, PathBuf) {
+        let root = test_directory().join("computer-use");
+        let archive = pack(tar::EntryType::Regular, 1, script);
+        let mut release = fixture(&archive);
+        release.files[0].digest = digest(script);
+        release.install(&root, &archive, || true).unwrap();
+        let executable = release.verify(&root).unwrap();
+        (root, executable)
     }
 
     #[test]

@@ -493,6 +493,70 @@ pub(crate) fn is_tool(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn owner_startup_stays_idle_and_rechecks_incomplete_copies_before_launch() {
+        use crate::Server;
+        use inf_codes_providers::Engine;
+        use inf_codes_sync::{Action, Config};
+
+        if installer::current().is_none() {
+            return;
+        }
+        for damaged in [false, true] {
+            let home = std::env::temp_dir().join(format!("inf-driver-{}", random_id().unwrap()));
+            let config = Config::local();
+            let store = Store::open(&home, &config).unwrap();
+            let root = store.node().unwrap().0.join(PLUGIN);
+            let folder = root.join(format!("{}-{OS}-{ARCH}-0", installer::version()));
+            if damaged {
+                installer::ensure_root(&root).unwrap();
+                installer::create_directory(&folder).unwrap();
+                installer::write_new(&folder.join("complete"), b"changed", false).unwrap();
+            }
+            let node = Server::new(config, store, Engine::empty(), None, |_| Ok(())).unwrap();
+            let view = &node.host.snapshot().plugins[PLUGIN];
+            assert_eq!(view["installed"], damaged);
+            assert!(view["session"].is_null());
+            assert_eq!(view["permissions"], json!({}));
+            assert_eq!(view["tools"], json!([]));
+            let dispatch = |method: &str, mut payload: Value| {
+                payload["owner"] = view["owner"].clone();
+                payload["scope"] = view["scope"].clone();
+                node.host.dispatch(Action {
+                    plugin: PLUGIN.into(),
+                    action: method.into(),
+                    payload,
+                })
+            };
+            assert_eq!(
+                dispatch("install", json!({"url":"https://synthetic.invalid/driver"})),
+                Err(ActionError::InvalidPayload)
+            );
+            if !damaged {
+                assert_eq!(view["phase"], "missing");
+                assert_eq!(dispatch("check", json!({})), Err(ActionError::Unavailable));
+                assert!(!root.exists());
+                continue;
+            }
+
+            assert_eq!(view["phase"], "installed");
+            dispatch("check", json!({})).unwrap();
+            tokio::time::timeout(
+                Duration::from_secs(5),
+                node.host
+                    .subscribe()
+                    .wait_for(|v| v.plugins[PLUGIN]["phase"] == "failed"),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let current = dispatch("status", json!({})).unwrap();
+            assert_eq!(current["error"], "changed");
+            assert_eq!(current["installed"], false);
+            assert_eq!(std::fs::read(folder.join("complete")).unwrap(), b"changed");
+        }
+    }
+
     #[test]
     fn suspend_and_clock_corrections_never_extend_access() {
         let until = Deadline::new(Duration::from_secs(60));

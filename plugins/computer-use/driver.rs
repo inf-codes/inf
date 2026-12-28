@@ -143,7 +143,11 @@ impl Driver {
             .await
             .map_err(|_| Problem::Driver)??;
         ensure_live(live)?;
-        let mut command = Command::new(&path);
+        Self::spawn(root, &path)
+    }
+
+    fn spawn(root: &Path, path: &Path) -> Result<Self, Problem> {
+        let mut command = Command::new(path);
         command
             .args(["mcp", "--embedded", "--direct", "--legacy-mcp"])
             .current_dir(path.parent().ok_or(Problem::Changed)?)
@@ -175,10 +179,6 @@ impl Driver {
                 command.env(key, value);
             }
         }
-        Self::spawn(command)
-    }
-
-    fn spawn(mut command: Command) -> Result<Self, Problem> {
         let mut process = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
