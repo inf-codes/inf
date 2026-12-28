@@ -22,7 +22,10 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
   );
   const projects = Array.from({ length: extra }, (_, index) => {
     const suffix = String(index + 1).padStart(4, "0");
-    const area = index % 8 ? "web" : "platform/services/notifications";
+    const area =
+      index % 8 && index !== extra - 2
+        ? "web"
+        : "platform/services/notifications";
     return {
       id: (index + 1).toString(16).padStart(32, "0"),
       name:
@@ -388,7 +391,7 @@ test("long project settings keep the phone viewport, edit focus and node ownersh
       viewport: { width: 320, height: 568 },
       isMobile: true,
       hasTouch: true,
-      reducedMotion: "reduce",
+      reducedMotion: "no-preference",
     });
     page.setDefaultTimeout(4500);
     const errors: string[] = [];
@@ -404,7 +407,17 @@ test("long project settings keep the phone viewport, edit focus and node ownersh
     expect(await list.getByRole("listitem").count()).toBeLessThan(80);
     const scroll = page.locator("[data-list-viewport]");
     await button("Add project").focus();
-    await scroll.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    // The entrance animation must not change the scroll range after the
+    // virtualizer measures the page. Unseen rows grow as their paths wrap.
+    const gap = await scroll.evaluate(async (box) => {
+      const opening = box.firstElementChild?.getAnimations() ?? [];
+      await Promise.all(opening.map((animation) => animation.finished));
+      box.scrollTop = box.scrollHeight;
+      for (let frame = 0; frame < 3; frame++)
+        await new Promise(requestAnimationFrame);
+      return box.scrollHeight - box.clientHeight - box.scrollTop;
+    });
+    expect(gap).toBeLessThanOrEqual(1);
     const rename = button('Rename project "Zulu"');
     await rename.waitFor();
     await page.keyboard.press("Tab");
