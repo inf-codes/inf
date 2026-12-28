@@ -663,8 +663,17 @@ async fn stale_scopes_peer_nodes_and_unavailable_routes_cannot_expand_access() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires pinned Bun and a dedicated Chrome for Testing executable"]
 async fn real_unpacked_extension_on_a_synthetic_document() {
+    for event in ["navigate", "switch", "replace"] {
+        exercise_document(event).await;
+    }
+}
+
+async fn exercise_document(event: &str) {
     use std::{path::PathBuf, process::Stdio};
-    use tokio::{io::AsyncWriteExt, process::Command};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        process::Command,
+    };
 
     let chrome = PathBuf::from(std::env::var_os("INF_COMPUTER_USE_TEST_CHROMIUM").unwrap());
     let bun = PathBuf::from(std::env::var_os("INF_COMPUTER_USE_TEST_BUN").unwrap());
@@ -690,6 +699,7 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
                 "--no-env-file".into(),
                 fixture.to_string_lossy().into_owned(),
                 "agent".into(),
+                event.into(),
             ],
             ..Default::default()
         }],
@@ -717,6 +727,7 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
         .arg("--no-env-file")
         .arg(fixture)
         .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()
         .unwrap();
@@ -728,13 +739,15 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
         .unwrap();
     state(host, |s| s["status"] == "connected").await;
     host.dispatch(send(&id, "document")).unwrap();
-    for tool in ["tabRead", "tabClick", "tabRead", "tabFill", "tabScroll"] {
+    let tools = ["tabRead", "tabClick", "tabRead", "tabFill", "tabScroll"];
+    let count = if event == "replace" { 3 } else { tools.len() };
+    for tool in &tools[..count] {
         let session = state(host, |s| s["ticket"].is_string()).await;
         let mut payload = json!({"id":session["id"], "chatId":id, "ticket":session["ticket"]});
         let review = run(host, "review", payload.clone()).unwrap();
         assert_eq!(review["target"], "https://fixture.invalid");
-        assert_eq!(review["tool"], tool);
-        if tool == "tabFill" {
+        assert_eq!(review["tool"], *tool);
+        if *tool == "tabFill" {
             assert_eq!(review["label"], "Note");
             assert_eq!(review["parameter"], "reviewed");
             let public = host.snapshot().plugins[ID].to_string();
@@ -747,12 +760,31 @@ async fn real_unpacked_extension_on_a_synthetic_document() {
     let current = state(host, |s| s["ticket"].is_string()).await;
     let mut last = json!({"id":current["id"], "chatId":id, "ticket":current["ticket"]});
     let review = run(host, "review", last.clone()).unwrap();
-    assert_eq!(review["tool"], "tabRead");
-    input.write_all(b"navigate\n").await.unwrap();
-    state(host, Value::is_null).await;
-    assert_eq!(host.snapshot().plugins[ID]["error"], "tab");
+    assert_eq!(
+        review["tool"],
+        if event == "replace" {
+            "tabFill"
+        } else {
+            "tabRead"
+        }
+    );
     last["allow"] = json!(true);
     last["proof"] = review["proof"].clone();
+    input
+        .write_all(format!("{event}\n").as_bytes())
+        .await
+        .unwrap();
+    if event == "replace" {
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let line = timeout(Duration::from_secs(5), lines.next_line())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(line.as_deref(), Some("changed"));
+        run(host, "decide", last.clone()).unwrap();
+    }
+    state(host, Value::is_null).await;
+    assert_eq!(host.snapshot().plugins[ID]["error"], "tab");
     assert!(run(host, "decide", last).is_err());
     input.write_all(b"stop\n").await.unwrap();
     drop(input);

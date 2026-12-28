@@ -61,13 +61,17 @@ async function agent() {
     return controls;
   };
   await call("inf_tab_click", { control: (await controls())[0].id });
-  await call("inf_tab_fill", {
-    control: (await controls())[1].id,
-    text: "reviewed",
-  });
-  await call("inf_tab_scroll", { direction: "down" });
-  // This pending call must be denied when the shared document is replaced.
-  await call("inf_tab_read", {}, false);
+  const replace = process.argv[3] === "replace";
+  await call(
+    "inf_tab_fill",
+    { control: (await controls())[1].id, text: "reviewed" },
+    !replace,
+  );
+  if (!replace) {
+    await call("inf_tab_scroll", { direction: "down" });
+    // This call is pending when the user leaves the shared document.
+    await call("inf_tab_read", {}, false);
+  }
   send({
     method: "thread/delta",
     params: {
@@ -194,6 +198,16 @@ async function browser() {
       await cdp.send("Target.detachFromTarget", { sessionId });
       await Bun.sleep(50);
     }
+    const event = (await input.next()).value;
+    if (event === "replace") {
+      // Same document, position, role and label, but a different control.
+      const field = page.locator("input").first();
+      await field.evaluate((el) => el.replaceWith(el.cloneNode(true)));
+      console.log("changed");
+      assert.equal((await input.next()).value, "stop");
+      assert.equal(await field.inputValue(), "");
+      return;
+    }
     await page.waitForFunction(
       () =>
         document.querySelector("button")?.dataset.pressed === "1" &&
@@ -204,10 +218,16 @@ async function browser() {
       await page.locator("input[type=password]").first().inputValue(),
       "private-value",
     );
-    assert.equal((await input.next()).value, "navigate");
-    await page.reload();
-    // Keep the worker alive until the runtime verifies that navigation alone
-    // revoked the outstanding ticket, before this isolated browser closes.
+    if (event === "switch") {
+      const other = await context.newPage();
+      await other.bringToFront();
+      await page.bringToFront();
+    } else {
+      assert.equal(event, "navigate");
+      await page.reload();
+    }
+    // Keep the worker alive to prove that leaving the document revokes the
+    // outstanding ticket even when the user has switched back to that tab.
     assert.equal((await input.next()).value, "stop");
   } finally {
     await context.close();

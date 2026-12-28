@@ -17,7 +17,7 @@ async function active() {
     ["chromewebstore.google.com", "chrome.google.com"].includes(url.hostname)
   )
     return;
-  return { tabId: tab.id, origin: url.origin };
+  return { tabId: tab.id, windowId: tab.windowId, origin: url.origin };
 }
 
 function changed() {
@@ -27,6 +27,8 @@ function changed() {
 function end(item) {
   if (!item || item !== session) return;
   session = undefined;
+  chrome.tabs.onActivated.removeListener(onActivated);
+  chrome.tabs.onDetached.removeListener(onRemoved);
   chrome.tabs.onUpdated.removeListener(onUpdated);
   chrome.tabs.onRemoved.removeListener(onRemoved);
   chrome.tabs.onReplaced.removeListener(onReplaced);
@@ -98,6 +100,7 @@ async function receive(item, event) {
   const tab = await chrome.tabs.get(tabId);
   if (
     !tab.active ||
+    tab.windowId !== item.windowId ||
     tab.incognito ||
     !tab.url ||
     new URL(tab.url).origin !== item.origin ||
@@ -159,6 +162,8 @@ async function start({ code, origin, tabId }) {
     };
     session = item;
     // The socket and these listeners live only for this explicit connection.
+    chrome.tabs.onActivated.addListener(onActivated);
+    chrome.tabs.onDetached.addListener(onRemoved);
     chrome.tabs.onUpdated.addListener(onUpdated);
     chrome.tabs.onRemoved.addListener(onRemoved);
     chrome.tabs.onReplaced.addListener(onReplaced);
@@ -207,6 +212,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   void handle(message).then(respond, () => respond(false));
   return true;
 });
+function onActivated({ windowId, tabId }) {
+  if (session?.windowId === windowId && session.tabId !== tabId) end(session);
+}
 function onUpdated(id, change) {
   if (id === session?.tabId && (change.status === "loading" || change.url))
     end(session);

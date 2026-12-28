@@ -121,7 +121,8 @@ The extension rechecks the tab, document, visibility, role, label and element
 identity. It offers visible buttons, empty text/search fields and short
 scrolls. It cannot evaluate model-supplied JavaScript, choose URLs, enumerate
 other tabs, read passwords, inspect cookies or bypass browser prompts.
-Navigation or disconnect ends the session.
+[Switching tabs or moving the tab to another window](https://developer.chrome.com/docs/extensions/reference/api/tabs#event-onActivated),
+navigation and disconnect end the session. Returning to the tab needs a new grant.
 
 ## Verification
 
