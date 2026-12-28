@@ -39,6 +39,7 @@ import {
   type Draft,
   DraftContext,
   draftKey,
+  groupScope,
   SteerContext,
   SurfaceContext,
   steerDraft,
@@ -214,58 +215,91 @@ function Toolbar(context: PluginContext) {
   );
 }
 
+type Target = { nodeId?: string; projectId?: string };
+
 function Editor({ state, dispatch }: PluginContext) {
   const { selected, select, destination, forget } = useWorkbench();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [target, setDestination] = useState<{
-    nodeId?: string;
-    projectId?: string;
-  }>({});
+  const [destinations, setDestinations] = useState<Record<string, Target>>({});
   const seenDestination = useRef(destination);
-  const known = useRef(new Map<string, { nodeId: string; id: string }>());
+  const known = useRef(
+    new Map<string, { nodeId: string; id: string; group: string }>(),
+  );
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const nodes = useMemo(() => targets({ state, dispatch }), [state, dispatch]);
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
+  // An offline owner's last published group is still authoritative for its
+  // draft. Resolve it once per node, not for each chat in the snapshot.
+  const groups = useMemo(
+    () =>
+      new Map(
+        Object.keys(state.nodes).map((id) => [id, groupScope(state, id)]),
+      ),
+    [state],
+  );
+  const home =
+    groups.get(state.local ?? nodes[0]) ||
+    Array.from(groups.values()).find(Boolean) ||
+    "";
+  const target = destinations[home] ?? {};
   const nodeId = selected?.nodeId ?? target.nodeId ?? nodes[0] ?? "";
+  const group = groups.get(nodeId) || home;
   const projectId = selected ? chat?.item.projectId : target.projectId;
-  const setTarget = useCallback((nodeId: string) => {
-    setDestination((previous) =>
-      previous.nodeId === nodeId ? previous : { nodeId },
-    );
-  }, []);
+  const setDestination = useCallback(
+    (target: Target) => {
+      setDestinations((all) => ({ ...all, [home]: target }));
+    },
+    [home],
+  );
+  const setTarget = useCallback(
+    (nodeId: string) => {
+      setDestinations((all) =>
+        all[home]?.nodeId === nodeId ? all : { ...all, [home]: { nodeId } },
+      );
+    },
+    [home],
+  );
   useLayoutEffect(() => {
     // Only prune a previously witnessed chat on an authoritative live snapshot.
     // A create acknowledgement can arrive before the first matching snapshot.
     const retained = known.current;
-    const current = new Set(
-      list.map((row) => draftKey({ nodeId: row.nodeId, id: row.item.id })),
-    );
+    const current = new Set<string>();
+    for (const row of list) {
+      const item = {
+        nodeId: row.nodeId,
+        id: row.item.id,
+        group: groups.get(row.nodeId) || home,
+      };
+      const key = draftKey(item, item.group);
+      current.add(key);
+      retained.set(key, item);
+    }
     const deleted: { nodeId: string; id: string }[] = [];
+    const keys: string[] = [];
     for (const [key, item] of retained) {
       const node = state.nodes[item.nodeId];
       if (
         !current.has(key) &&
+        item.group === (groups.get(item.nodeId) || home) &&
         node?.online &&
         Array.isArray(node.snapshot?.plugins.chats)
       ) {
         retained.delete(key);
+        keys.push(key);
         deleted.push(item);
       }
-    }
-    for (const row of list) {
-      const item = { nodeId: row.nodeId, id: row.item.id };
-      retained.set(draftKey(item), item);
     }
     if (!deleted.length) return;
     forget?.(deleted);
     setDrafts((previous) => {
       const next = { ...previous };
-      for (const item of deleted) delete next[draftKey(item)];
+      for (const key of keys) delete next[key];
       return next;
     });
-  }, [state, list, forget]);
+  }, [state, list, forget, groups, home]);
   const online = selected ? !!chat?.online : nodes.includes(nodeId);
-  const key = draftKey(selected);
+  const key = draftKey(selected, group);
+  const creating = !selected;
   const draft = drafts[key] ?? blankDraft;
   const [annotationsBlocked, setAnnotationsBlocked] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -278,13 +312,32 @@ function Editor({ state, dispatch }: PluginContext) {
     seenDestination.current = destination;
     if (!destination || locked || recording) return;
     setDestination(destination);
-  }, [destination, locked, recording]);
-  const [delivery, setDelivery] = useState<Delivery>();
-  const bind = useCallback((current: Delivery) => {
-    setDelivery(current);
-    return () =>
-      setDelivery((previous) => (previous === current ? undefined : previous));
-  }, []);
+  }, [destination, locked, recording, setDestination]);
+  // A group change starts a new session even when the owner and chat IDs
+  // coincide. Invalidate pending multi-step sends before another RPC can run.
+  const session = useMemo(() => ({ group, live: true }), [group]);
+  useLayoutEffect(() => {
+    session.live = true;
+    return () => {
+      session.live = false;
+    };
+  }, [session]);
+  const [registered, setDelivery] = useState<{
+    session: typeof session;
+    current: Delivery;
+  }>();
+  const delivery =
+    registered?.session === session ? registered.current : undefined;
+  const bind = useCallback(
+    (current: Delivery) => {
+      setDelivery({ session, current });
+      return () =>
+        setDelivery((previous) =>
+          previous?.current === current ? undefined : previous,
+        );
+    },
+    [session],
+  );
   const active = useRef({ key, draft });
   useLayoutEffect(() => {
     active.current = { key, draft };
@@ -294,21 +347,21 @@ function Editor({ state, dispatch }: PluginContext) {
     (value: Draft | ((previous: Draft) => Draft)) => {
       // Typing pins the chosen node. Losing a connection must never silently
       // redirect the first message of a new conversation to a different machine.
-      if (key === "new" && nodeId) setTarget(nodeId);
+      if (creating && nodeId) setTarget(nodeId);
       setDrafts((all) => {
         const current = all[key] ?? blankDraft;
         const next = typeof value === "function" ? value(current) : value;
         return next === current ? all : { ...all, [key]: next };
       });
     },
-    [key, nodeId, setTarget],
+    [key, nodeId, setTarget, creating],
   );
 
   const insert = useCallback(
     (spoken: string) => {
       const phrase = spoken.trim();
-      if (!phrase || active.current.key !== key) return;
-      if (key === "new" && nodeId) setTarget(nodeId);
+      if (!phrase || !session.live || active.current.key !== key) return;
+      if (creating && nodeId) setTarget(nodeId);
       setDrafts((all) => {
         const current = all[key] ?? blankDraft;
         if (
@@ -322,7 +375,7 @@ function Editor({ state, dispatch }: PluginContext) {
         return { ...all, [key]: { ...current, text, status: "idle" } };
       });
     },
-    [key, nodeId, setTarget],
+    [key, nodeId, setTarget, creating, session],
   );
 
   async function send() {
@@ -333,18 +386,19 @@ function Editor({ state, dispatch }: PluginContext) {
     update(pending);
     let destination = key;
     const result = await submitDraft(
-      dispatch,
+      (target, action) =>
+        session.live ? dispatch(target, action) : Promise.reject("offline"),
       nodeId,
       selected,
       draft,
       (created) => {
-        destination = draftKey(created);
+        destination = draftKey(created, group);
         setDrafts((all) => ({
           ...all,
           [key]: blankDraft,
           [destination]: pending,
         }));
-        if (active.current.key === key) select(created);
+        if (session.live && active.current.key === key) select(created);
       },
       delivery,
       projectId,
@@ -366,7 +420,7 @@ function Editor({ state, dispatch }: PluginContext) {
       // The button only changes as the draft becomes eligible or ineligible.
       // Submit the latest committed edit for this chat, never a render in flight.
       const current = active.current;
-      if (current.key !== key) return;
+      if (!session.live || current.key !== key) return;
       update({ ...current.draft, status: "sending" });
       void steerDraft(dispatch, nodeId, current.draft, action).then(
         (result) => {
@@ -374,11 +428,12 @@ function Editor({ state, dispatch }: PluginContext) {
         },
       );
     };
-  }, [canSteer, key, update, dispatch, nodeId]);
+  }, [canSteer, key, update, dispatch, nodeId, session]);
   const editable = !selected && !locked && !recording;
   const readOnly = locked || !!chat?.item.archived || !!selected?.subagent;
   const scope = useMemo<ContextType<typeof ComposerContext>>(
     () => ({
+      session,
       nodeId,
       id: selected?.id,
       online,
@@ -391,7 +446,18 @@ function Editor({ state, dispatch }: PluginContext) {
       voiceBusy: setRecording,
       bind,
     }),
-    [nodeId, selected?.id, online, projectId, editable, readOnly, insert, bind],
+    [
+      session,
+      nodeId,
+      selected?.id,
+      online,
+      projectId,
+      editable,
+      readOnly,
+      insert,
+      bind,
+      setDestination,
+    ],
   );
   const surface = useMemo(
     () => ({ chat, selected, delivery }),
@@ -401,7 +467,7 @@ function Editor({ state, dispatch }: PluginContext) {
   return (
     <ComposerContext value={scope}>
       <PluginSlot name="runtime" />
-      <SurfaceContext value={surface}>
+      <SurfaceContext key={group} value={surface}>
         <DraftContext
           value={{
             chat,

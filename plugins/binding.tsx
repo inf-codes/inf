@@ -121,7 +121,7 @@ function watch(...plugins: string[]) {
 export const deviceSnapshot = watch("devices", "window");
 const shell = shared((a, b) => a.catalog === b.catalog);
 const themes = watch("settings");
-const editor = watch("chats");
+const editor = watch("chats", "settings");
 const terminal = watch("terminal", "projects");
 const projects = watch("projects");
 const browser = watch("browser");

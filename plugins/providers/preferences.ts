@@ -4,22 +4,19 @@ import { type Choice, readChoice } from "./model";
 const cache = new Map<string, Choice | null>();
 const listeners = new Set<() => void>();
 
-function key(nodeId: string) {
-  return `inf.codes.providers.${nodeId}.default`;
+function key(nodeId: string, group?: string) {
+  return `inf.codes.providers.${group ? `${group}.` : ""}${nodeId}.default`;
 }
 
-function preference(nodeId: string) {
-  if (!cache.has(nodeId)) {
+function preference(id: string) {
+  if (!cache.has(id)) {
     try {
-      cache.set(
-        nodeId,
-        readChoice(JSON.parse(localStorage.getItem(key(nodeId)) ?? "null")),
-      );
+      cache.set(id, readChoice(JSON.parse(localStorage.getItem(id) ?? "null")));
     } catch {
-      cache.set(nodeId, null);
+      cache.set(id, null);
     }
   }
-  return cache.get(nodeId) ?? null;
+  return cache.get(id) ?? null;
 }
 
 function subscribe(listener: () => void) {
@@ -29,18 +26,24 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function useDefault(nodeId: string) {
+export function useDefault(nodeId: string, group?: string) {
+  const id = key(nodeId, group);
   return useSyncExternalStore(
     subscribe,
-    () => preference(nodeId),
+    () => preference(id),
     () => null,
   );
 }
 
-export function setDefault(nodeId: string, choice: Choice | null) {
-  cache.set(nodeId, choice);
+export function setDefault(
+  nodeId: string,
+  choice: Choice | null,
+  group?: string,
+) {
+  const id = key(nodeId, group);
+  cache.set(id, choice);
   try {
-    localStorage.setItem(key(nodeId), JSON.stringify(choice));
+    localStorage.setItem(id, JSON.stringify(choice));
   } catch {
     // Keep an explicit choice in memory in storage-restricted webviews.
   }

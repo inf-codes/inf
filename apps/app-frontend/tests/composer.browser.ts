@@ -8,6 +8,154 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
 
+test("the same node and chat in another group cannot inherit drafts, input events or models", async () => {
+  const html = (require("../dist-mobile/page.js") as string)
+    .replace(channelMarker, "groups")
+    .replace(localeMarker, "en");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 760 },
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.route("**/*", (route) =>
+      route.request().url() === appOrigin
+        ? route.fulfill({ contentType: "text/html", body: html })
+        : route.abort(),
+    );
+    await page.addInitScript(() => {
+      let group = "a";
+      const now = Date.now();
+      const agent = {
+        id: "codex",
+        name: "Codex",
+        kind: "codex",
+        available: true,
+        enabled: true,
+        bridge: true,
+      };
+      function publish() {
+        // All wire values other than the group, including revision, match.
+        const plugins = {
+          settings: { scope: group.repeat(64), themes: {} },
+          chats: [
+            { id: "1", title: "Conversation", updatedAt: now, messageCount: 0 },
+          ],
+          providers: { items: [agent], turns: {} },
+        };
+        window.__infReceive?.({
+          type: "view",
+          view: {
+            local: null,
+            nodes: {
+              mac: { online: true, snapshot: { revision: 1, plugins } },
+            },
+          },
+        });
+      }
+      window.addEventListener("change-group", (event) => {
+        group = (event as CustomEvent<string>).detail;
+        publish();
+      });
+      window.ReactNativeWebView = {
+        postMessage(raw) {
+          const message: PageMessage = JSON.parse(raw);
+          if (message.type === "ready") return publish();
+          if (message.type !== "dispatch") return;
+          const { id, action } = message;
+          const reply = (Ok: Json) =>
+            window.__infReceive?.({ type: "response", id, result: { Ok } });
+          if (action.action === "models")
+            return reply([{ id: "shared", name: `Model ${group}` }]);
+          if (action.action === "upload") {
+            document.body.dataset.upload = group;
+            window.addEventListener("release", () => reply({ offset: 4 }), {
+              once: true,
+            });
+            return;
+          }
+          if (action.action === "send") document.body.dataset.sent = group;
+          return reply(null);
+        },
+      };
+    });
+    await page.goto(appOrigin);
+    const change = (group: string) =>
+      page.evaluate(
+        (detail) =>
+          window.dispatchEvent(new CustomEvent("change-group", { detail })),
+        group,
+      );
+    const composer = page.locator("[data-chat-composer]");
+    const text = composer.locator("textarea");
+    const picker = composer.getByRole("button", { name: /^Choose model/ });
+    const rich = composer.locator(".ProseMirror");
+    const choose = async (group: string) => {
+      await picker.tap();
+      await page
+        .getByRole("button", { name: `Model ${group}`, exact: true })
+        .tap();
+      expect(await picker.getAttribute("aria-label")).toContain(
+        `Model ${group}`,
+      );
+    };
+    await text.fill("First new draft");
+    await choose("a");
+    await change("b");
+    expect(await text.inputValue()).toBe("");
+    expect(await picker.getAttribute("aria-label")).not.toContain("Model a");
+    await choose("b");
+    await change("a");
+    expect(await text.inputValue()).toBe("First new draft");
+    expect(await picker.getAttribute("aria-label")).toContain("Model a");
+    await page.locator(".workspace-sidebar").getByText("Conversation").tap();
+    await text.fill("Original");
+    await choose("a");
+    await composer.locator("input[multiple]").setInputFiles({
+      name: "note.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("test"),
+    });
+    await rich.waitFor();
+    await change("b");
+    expect(await text.inputValue()).toBe("");
+    expect(await composer.locator("[data-prompt-token]").count()).toBe(0);
+    await choose("b");
+    await text.fill("Independent");
+    const previous = await text.elementHandle();
+    await text.dispatchEvent("compositionstart");
+    await change("a");
+    await rich.waitFor();
+    await previous?.evaluate((input) =>
+      input.dispatchEvent(
+        new CompositionEvent("compositionend", { data: "late" }),
+      ),
+    );
+    expect(await rich.innerText()).toContain("Original");
+    expect(await rich.innerText()).not.toContain("Independent");
+    expect(await composer.locator("[data-prompt-token]").count()).toBe(1);
+    expect(await picker.getAttribute("aria-label")).toContain("Model a");
+    await composer.locator('button[type="submit"]').tap();
+    await page.locator('body[data-upload="a"]').waitFor({ state: "attached" });
+    await change("b");
+    await text.waitFor();
+    await page.evaluate(() => window.dispatchEvent(new Event("release")));
+    expect(await text.inputValue()).toBe("Independent");
+    expect(await picker.getAttribute("aria-label")).toContain("Model b");
+    await change("a");
+    await rich.waitFor();
+    expect(await rich.innerText()).toContain("Original");
+    expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
 test.each([false, true])(
   "project files and agent skills in the packaged composer (touch %s)",
   async (touch) => {

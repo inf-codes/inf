@@ -1,6 +1,7 @@
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { AgentInfo, ModelSelector } from "@inf.codes/plugin-sdk/chat";
 import { useEffect, useMemo } from "react";
+import type { GroupSession } from "../chats/model";
 import { catalog, warmModels } from "./catalog";
 import { ProviderIcon } from "./icons";
 import type { Provider } from "./model";
@@ -34,10 +35,11 @@ export function useModelLoader(
   dispatch: Dispatch,
   chatId?: string,
   projectId?: string,
+  session?: GroupSession,
 ): ModelSelector["load"] {
   return useMemo(
-    () => catalog(dispatch).loader({ chatId, projectId }),
-    [dispatch, chatId, projectId],
+    () => catalog(dispatch).loader({ chatId, projectId, session }),
+    [dispatch, chatId, projectId, session],
   );
 }
 

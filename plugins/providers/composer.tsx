@@ -40,6 +40,7 @@ function useNamedChoice(
   load: ModelSelector["load"],
   node: string,
   available: boolean,
+  group?: string,
 ) {
   const agent = choice?.provider;
   const model = choice?.model;
@@ -49,7 +50,7 @@ function useNamedChoice(
       ? preferred?.modelName
       : undefined);
   const [label, setLabel] = useState<{ key: string; name: string }>();
-  const key = JSON.stringify([node, agent, model]);
+  const key = JSON.stringify([group, node, agent, model]);
   useEffect(() => {
     if (!available || !agent || !model || savedName || key === label?.key)
       return;
@@ -75,11 +76,13 @@ function useNamedChoice(
 }
 
 export function ProviderController({ state, dispatch }: PluginContext) {
-  const { nodeId, id, online, locked, bind, projectId } = useChatComposer();
+  const { session, nodeId, id, online, locked, bind, projectId } =
+    useChatComposer();
+  const group = session?.group;
   const { openSettings } = useSettings();
-  const load = useModelLoader(dispatch, id, projectId);
-  const preferred = useDefault(nodeId);
-  const scope = JSON.stringify([nodeId, id]);
+  const load = useModelLoader(dispatch, id, projectId, session);
+  const preferred = useDefault(nodeId, group);
+  const scope = JSON.stringify([group, nodeId, id]);
   const [overrides, setOverrides] = useState<Record<string, Override>>({});
   const turn = useMemo(() => readTurn(state, nodeId, id), [state, nodeId, id]);
   const providers = useMemo(
@@ -96,9 +99,11 @@ export function ProviderController({ state, dispatch }: PluginContext) {
     load,
     nodeId,
     !!(online && provider?.available && provider.enabled),
+    group,
   );
   const [grant, setGrant] = useState<{ key: string; mode: PermissionMode }>();
   const grantKey = JSON.stringify([
+    group,
     nodeId,
     id,
     projectId,
@@ -161,7 +166,7 @@ export function ProviderController({ state, dispatch }: PluginContext) {
         choose(next) {
           if (disabled) return;
           if (!id) {
-            setDefault(nodeId, next);
+            setDefault(nodeId, next, group);
             return;
           }
           setOverrides((previous) => ({
@@ -185,12 +190,13 @@ export function ProviderController({ state, dispatch }: PluginContext) {
         : undefined,
       created: (chat) => {
         // Pin the original provider even if the second RPC fails after create.
-        const key = JSON.stringify([nodeId, chat]);
+        const key = JSON.stringify([group, nodeId, chat]);
         setOverrides((previous) => ({ ...previous, [key]: { choice } }));
       },
     });
   }, [
     bind,
+    group,
     choice,
     status,
     nodeId,

@@ -29,6 +29,7 @@ import {
   canSend,
   type Draft,
   draftKey,
+  groupScope,
   joinPages,
   readPage,
   submitDraft,
@@ -43,6 +44,28 @@ const draft: Draft = {
   status: "idle",
 };
 const conversation = { nodeId: "mac", id: "1" };
+
+test("the owning group separates equal chat IDs and new drafts", () => {
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const node = (scope: string) => ({
+    online: true,
+    snapshot: { revision: 1, plugins: { settings: { scope } } },
+  });
+  const view = {
+    local: "mac",
+    nodes: { mac: node(a), peer: node(b), old: node("legacy") },
+  };
+  expect(groupScope(view, "mac")).toBe(a);
+  expect(groupScope(view, "peer")).toBe(b);
+  expect(groupScope(view, "old")).toBe("");
+  expect(groupScope(view, "missing")).toBe("");
+  expect(draftKey(conversation, a)).not.toBe(draftKey(conversation, b));
+  expect(draftKey(null, a)).not.toBe(draftKey(null, b));
+  expect(
+    draftKey({ ...conversation, subagent: { turnId: "turn", id: "child" } }, b),
+  ).toBe(draftKey(conversation, b));
+});
 
 test("children are read-only navigation entries and share only the parent's draft", async () => {
   const dispatch = mock(async () => null);

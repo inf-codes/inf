@@ -35,7 +35,7 @@ export function useAnnotations(
   const key = JSON.stringify([
     scope?.nodeId,
     scope?.projectId,
-    surface && draftKey(surface.selected),
+    surface && draftKey(surface.selected, scope?.session?.group),
   ]);
   const [origin] = useState(key);
   const limit =

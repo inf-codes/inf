@@ -4,6 +4,7 @@ import {
   type Dispatch,
   isObject,
   type Json,
+  type NetworkView,
   type PluginContext,
   type Sourced,
 } from "@inf.codes/plugin-sdk";
@@ -62,7 +63,13 @@ export interface Delivery {
   created?: (id: string) => void;
 }
 
+export interface GroupSession {
+  readonly group: string;
+  readonly live: boolean;
+}
+
 interface ComposerScope {
+  session?: GroupSession;
   projectId?: string;
   onProject?: (id?: string) => void;
   nodeId: string;
@@ -121,8 +128,19 @@ export function activeChat(rows: ChatRow[], selected: Selection | null) {
     : undefined;
 }
 
-export function draftKey(selected: Selection | null) {
-  return selected ? JSON.stringify([selected.nodeId, selected.id]) : "new";
+export function groupScope(view: NetworkView, nodeId?: string) {
+  const settings = nodeId && view.nodes[nodeId]?.snapshot?.plugins.settings;
+  return isObject(settings) &&
+    typeof settings.scope === "string" &&
+    /^[a-f0-9]{64}$/.test(settings.scope)
+    ? settings.scope
+    : "";
+}
+
+export function draftKey(selected: Selection | null, group = "") {
+  // Subagents share the parent draft. A new draft stays in the same group
+  // while the user explicitly changes its destination.
+  return JSON.stringify([group, selected?.nodeId, selected?.id]);
 }
 
 export const blankDraft: Draft = { text: "", status: "idle" };
