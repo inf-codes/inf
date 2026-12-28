@@ -9,6 +9,9 @@ use std::{
     sync::Arc,
 };
 
+#[path = "files.rs"]
+mod files;
+
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
@@ -274,6 +277,14 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
     let owner = store.clone();
     host.register("projects", "delete", move |host, payload| {
         delete(&owner, host, parse(payload)?)
+    })?;
+    let owner = store.clone();
+    host.register_query("projects", "search", move |_, payload| {
+        files::search(&owner, parse(payload)?)
+    })?;
+    let owner = store.clone();
+    host.register_query("projects", "file", move |_, payload| {
+        files::file(&owner, parse(payload)?)
     })?;
     host.register("projects", "list", move |_, payload| {
         let bound = if payload.is_null() {

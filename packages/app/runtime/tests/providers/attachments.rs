@@ -117,6 +117,10 @@ case "$input" in
     *'data:image/png;base64,iVBOR'*'notes.txt'*'sample payload'*) ;;
     *) exit 5 ;;
 esac
+case "$input" in
+    *'"source":"skill"'*'$review'*) ;;
+    *'$review'*) exit 6 ;;
+esac
 if [ "$mode" = first ]; then
     request=${input#*'"id":'}
     request=${request%%,*}
@@ -161,10 +165,13 @@ async fn check_attachment_retry(pause: bool) {
     host.dispatch(upload(&id, IMAGE, bytes.len(), 0, &bytes))
         .unwrap();
     let send = |keys: Value| {
-        providers(
-            "send",
-            json!({"id":id,"requestId":"initial","provider":"test","attachments":keys}),
-        )
+        let mut payload =
+            json!({"id":id,"requestId":"initial","provider":"test","attachments":keys});
+        if pause {
+            payload["text"] = json!("$review");
+            payload["skills"] = json!([{"name":"review","start":0}]);
+        }
+        providers("send", payload)
     };
     let original = send(json!([IMAGE, TEXT]));
     let receipt = host.dispatch(original.clone()).unwrap();
@@ -172,6 +179,13 @@ async fn check_attachment_retry(pause: bool) {
     assert_eq!(receipt["attachments"][1]["id"], TEXT);
     let failed = wait(host, &id, "failed").await;
     assert_eq!(failed["error"], "image_input_unsupported");
+    assert!(failed.get("skills").is_none());
+    if pause {
+        assert_eq!(receipt["text"], "$review");
+        let mut changed = original.clone();
+        changed.payload["skills"] = json!([]);
+        assert_eq!(host.dispatch(changed), Err(ActionError::InvalidPayload));
+    }
     assert_eq!(host.dispatch(original.clone()), Ok(receipt.clone()));
     assert_eq!(
         host.dispatch(send(json!([TEXT, IMAGE]))),
@@ -218,6 +232,9 @@ async fn check_attachment_retry(pause: bool) {
     assert_eq!(host.dispatch(original), Ok(receipt.clone()));
     assert_eq!(next["attachments"], receipt["attachments"]);
     assert_eq!(next["id"], 2);
+    if pause {
+        assert_eq!(next["text"], "$review");
+    }
     let branch = host
         .dispatch(providers(
             "fork",

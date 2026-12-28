@@ -27,7 +27,9 @@ pub(crate) use journal::{busy, fork_parents};
 
 use crate::{chats, concurrency_limit, storage::Store};
 use anyhow::{Result, anyhow};
-use inf_codes_providers::{Attachment, Control, Engine, Kind, PermissionMode, Provider};
+use inf_codes_providers::{
+    Attachment, Control, Engine, Kind, PermissionMode, Provider, SkillMention, valid_skills,
+};
 use inf_codes_sync::{ActionError, Host, Outcome};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -69,6 +71,8 @@ struct Request {
     text: String,
     #[serde(default)]
     attachments: Vec<String>,
+    #[serde(default)]
+    skills: Vec<SkillMention>,
     request_id: String,
     provider: String,
     model: Option<String>,
@@ -138,6 +142,8 @@ struct Usage {
 #[serde(rename_all = "camelCase")]
 struct Turn {
     id: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    skills: Vec<SkillMention>,
     provider: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<String>,
@@ -222,6 +228,7 @@ impl Request {
         }
         Ok(Turn {
             id: random_id()?,
+            skills: self.skills.clone(),
             provider: self.provider.clone(),
             model: self.model.clone(),
             effort: self.effort.clone(),
@@ -478,6 +485,7 @@ impl Runtime {
                                 match method {
                                     "models" => engine.models(id).await.map(|models| json!(models)),
                                     "commands" => engine.commands(id).await,
+                                    "skills" => engine.skills(id).await,
                                     "health" => engine.health(id).await,
                                     "usage" => engine.usage(id).await,
                                     _ => unreachable!("registered query"),
@@ -518,6 +526,9 @@ impl Runtime {
             return Ok(receipt);
         }
         let provider = state.available(&request.provider)?;
+        if !valid_skills(provider.kind, &request.text, &request.skills) {
+            return Err(ActionError::InvalidPayload);
+        }
         // A bridge can disappear after discovery. A stale selection must
         // not consume a request ID, a prompt or its pending uploads.
         if let Some(mode) = request.permission_mode
@@ -656,6 +667,7 @@ impl Runtime {
             provider: request.provider,
             context,
             prompt: request.text,
+            skills: request.skills,
             model: request.model,
             effort: request.effort,
             service_tier: request.service_tier,
@@ -766,7 +778,7 @@ pub(crate) fn install(
     host.register("providers", "list", move |host, payload| {
         r.list(host, payload)
     })?;
-    for method in ["models", "commands", "usage", "health"] {
+    for method in ["models", "commands", "skills", "usage", "health"] {
         let r = runtime.clone();
         host.register_query("providers", method, move |host, payload| {
             if method != "usage" {

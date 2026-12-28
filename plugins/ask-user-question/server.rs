@@ -243,6 +243,7 @@ impl Runtime {
                 prompt_mode: turn.prompt_mode.clone(),
                 session_options: turn.session_options.clone(),
                 attachments: vec![],
+                skills: vec![],
                 permission_mode: None,
                 retry_of: None,
             };

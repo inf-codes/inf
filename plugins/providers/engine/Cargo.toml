@@ -13,6 +13,12 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "process"] }
 url.workspace = true
 
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", features = ["fs"] }
+
 [[test]]
 name = "wire"
 harness = false

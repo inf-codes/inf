@@ -176,11 +176,11 @@ export function ProviderController({ state, dispatch }: PluginContext) {
       },
       commands,
       action: choice
-        ? (chat, text) => {
+        ? (chat, text, skills) => {
             // A deliberate grant belongs to this submission only. Retries,
             // forked chats and a change of destination must not inherit it.
             setGrant(undefined);
-            return sendAction(choice, chat, text, permissionMode);
+            return sendAction(choice, chat, text, permissionMode, skills);
           }
         : undefined,
       created: (chat) => {
