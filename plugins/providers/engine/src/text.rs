@@ -217,3 +217,9 @@ pub fn valid_model(id: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
 }
+
+/// A short label should never echo credentials or contain redaction markers.
+/// Use the same conservative checks as the activity timeline.
+pub fn safe_for_label(text: &str) -> bool {
+    crate::activity::redact(text, text.len()) == text
+}

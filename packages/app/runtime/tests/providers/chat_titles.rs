@@ -173,12 +173,12 @@ async fn only_the_first_committed_prompt_reaches_the_chosen_text_worker() {
     host.dispatch(action("chats", "upload", json!({
         "id":id, "uploadId":file, "name":"private.txt", "mimeType":"text/plain", "offset":0, "size":2, "data":"aGk="
     }))).unwrap();
-    let text = format!("  Organize [File #1]   meetings\n{}", "x".repeat(500));
+    let text = format!("  Organize [File #1]   meetings\n{}", "x.".repeat(250));
     let mut request = run(&id, "first", &text);
     request.payload["attachments"] = json!([file]);
     let receipt = host.dispatch(request.clone()).unwrap();
     let socket = intercept(&listener, json!({
-        "provider":"codex", "model":"small", "text":format!("Organize meetings {}", "x".repeat(368))
+        "provider":"codex", "model":"small", "text":format!("Organize meetings {}", "x.".repeat(184))
     })).await;
     let completed = wait(host, &id, "completed").await;
     assert_eq!(completed["provider"], "test");
@@ -425,6 +425,7 @@ async fn never_backfill_chats_from_notes_replays_switches_retries_or_disabled_st
         ("rename", "Topic"),
         ("file", "Plan\n\nprivate.txt\n```\nfile content\n```"),
         ("no-text", "[Image #1] [File #2]"),
+        ("credentials", "Help\nAPI_KEY=synthetic"),
         ("off", "Topic"),
     ] {
         let id = chat(host);
@@ -445,6 +446,25 @@ async fn never_backfill_chats_from_notes_replays_switches_retries_or_disabled_st
         .unwrap();
     host.dispatch(action("chats", "list", Value::Null)).unwrap();
     no_call(&listener).await;
+}
+
+#[tokio::test]
+async fn credential_like_text_in_the_reply_does_not_replace_the_ordinary_title() {
+    let (owner, listener) = fixture().await;
+    let host = &owner.host;
+    let id = chat(host);
+    enable(host);
+    host.dispatch(run(&id, "first", "Plan")).unwrap();
+    let socket = intercept(
+        &listener,
+        json!({"provider":"codex","model":"small","text":"Plan"}),
+    )
+    .await;
+    reply(socket, json!({"text":"Plan sk-synthetic"})).await;
+    wait(host, &id, "completed").await;
+    no_call(&listener).await;
+    assert_eq!(header(host, &id)["title"], "Test");
+    assert_eq!(messages(host, &id)[0]["text"], "Plan");
 }
 
 #[tokio::test]
