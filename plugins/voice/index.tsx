@@ -9,15 +9,10 @@ import {
 import { VoiceNote } from "@inf.codes/ui/agents/voice-note";
 import { toast } from "@inf.codes/ui/components/toast";
 import { Mic } from "lucide-react";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
+import { useWorkbench } from "../workbench/context";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
@@ -39,6 +34,7 @@ function Capture({
 }) {
   const { t } = useTranslation("voice");
   const { openSettings } = useSettings();
+  const { chatVisible } = useWorkbench();
   const { nodeId, online, locked, voiceBusy, insert } = useChatComposer();
   const computer = useComputers();
   const active = useRef<VoiceSession | null>(null);
@@ -63,8 +59,12 @@ function Capture({
   );
 
   const busy = state.phase !== "idle";
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!busy) return;
+    if (chatVisible === false || document.hidden) {
+      cancel();
+      return;
+    }
     const handleKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) cancel();
     };
@@ -79,10 +79,18 @@ function Capture({
       window.removeEventListener("pagehide", cancel);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [busy, cancel]);
+  }, [busy, cancel, chatVisible]);
 
   function start() {
-    if (active.current || !nodeId || !online || locked) return;
+    if (
+      active.current ||
+      !nodeId ||
+      !online ||
+      locked ||
+      document.hidden ||
+      chatVisible === false
+    )
+      return;
     toast.close("voice-error");
     if (!target) {
       requestSetup(nodeId);
