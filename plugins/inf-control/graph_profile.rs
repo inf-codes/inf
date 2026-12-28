@@ -126,7 +126,9 @@ fn measure(
     );
     assert_eq!(lookup.0 + history.0, 2);
     assert_eq!(lookup.2, 0);
-    assert_eq!(history.2, 1, "only the final page projects ticket text");
+    // Both projections are on the final 12 positions only. The second runs
+    // only for replies to the coordinator and never leaves the owner.
+    assert_eq!(history.2, 2, "only message text and the report marker");
     assert_eq!(page["items"].as_array().unwrap().len(), MESSAGES);
     assert!(bytes(&page) < 200 * 1024);
     (headers.1 + edges.1, lookup.1 + history.1)
@@ -137,7 +139,7 @@ fn graph_cost_of_a_sparse_connection_and_long_unrelated_history() {
     let db = Connection::open_in_memory().unwrap();
     db.execute_batch(include_str!("schema.sql")).unwrap();
     let grant: Grant = serde_json::from_value(json!({
-        "node":"studio","scope":"a".repeat(64),"installation":[1,"studio"],"limit":8,"epoch":1
+        "node":"studio","scope":"a".repeat(64),"installation":[1,"studio"],"limit":"unlimited","epoch":1
     }))
     .unwrap();
     seed(&db, &grant, 1, 1, 36);

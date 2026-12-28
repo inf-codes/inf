@@ -130,6 +130,7 @@ async fn graph_groups_real_deliveries_without_transcripts_or_new_turns() {
     assert_eq!(rows[0]["assignment"], true);
     let report = rows.iter().find(|row| row["from"] == worker).unwrap();
     assert_eq!(report["assignment"], false);
+    assert!(report.get("final").is_none());
     assert_eq!(report["text"], "done one");
     assert_eq!(report["taskId"], *id);
     assert_eq!(report["to"], chat);
@@ -149,6 +150,84 @@ async fn graph_groups_real_deliveries_without_transcripts_or_new_turns() {
     assert_eq!(all["items"].as_array().unwrap().len(), 5);
     assert_eq!(owner.0.host.snapshot().revision, before.revision);
     assert_eq!(owner.0.host.snapshot().plugins, before.plugins);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn graph_keeps_report_delivery_and_archive_independent_across_policies() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    assert_eq!(owner.set_archive(true)["limit"], "unlimited");
+    let scenario = json!({
+        "commands":[{"action":"start","title":"Worker","message":"cycle 0 final"}]
+    });
+    owner.send(&chat, "codex", &format!("test:{scenario}"));
+    owner.archived("Worker").await;
+    let inbox = owner.inbox(&chat);
+    let task = &inbox[0]["taskId"];
+    let worker = inbox[0]["targetId"].as_str().unwrap();
+    assert_eq!(inbox[0]["used"], 26);
+    let query = json!({"kind":"messages","worker":worker,"taskId":task});
+    let stale = payload(&owner, query.clone());
+    let last = read(&owner, query.clone());
+    let mut before = query.clone();
+    let mut page = last.clone();
+    for (index, length) in [12, 12, 2].into_iter().enumerate() {
+        let rows = page["items"].as_array().unwrap();
+        assert_eq!(rows.len(), length);
+        for row in rows {
+            assert_eq!(row["status"], "completed");
+            assert!(row["text"].as_str().unwrap().contains("final"));
+            assert_eq!(row.get("final").is_some(), row["text"] == "done final");
+        }
+        assert_eq!(page["older"], index < 2);
+        if index < 2 {
+            before["before"] = rows[0]["seq"].clone();
+            page = read(&owner, before.clone());
+        }
+    }
+    assert_eq!(last["items"][11]["final"], true);
+    assert_eq!(last["items"][11]["from"], worker);
+    assert_eq!(last["items"][11]["to"], chat);
+    let worker_turn = owner.view("providers")["turns"][worker]["id"].clone();
+    assert!(!last.to_string().contains(worker_turn.as_str().unwrap()));
+    assert!(!last.to_string().contains("final_for"));
+
+    owner
+        .call("chats", "archive", json!({"id":worker,"archived":false}))
+        .unwrap();
+    assert_eq!(read(&owner, query.clone()), last);
+    owner.call(ID, "configure", owner.settings(4)).unwrap();
+    assert_eq!(owner.call(ID, "graph", stale), Err(ActionError::Forbidden));
+    assert_eq!(read(&owner, query), last);
+    // A legacy numeric inbox does not gain access to unlimited history.
+    assert_eq!(
+        owner.call(ID, "inbox", owner.address(&chat)).unwrap()["total"],
+        0
+    );
+    let numeric = owner.chat("Numeric", None);
+    owner
+        .commands(
+            &numeric,
+            "codex",
+            json!([
+                {"action":"send","chat":"Worker","message":"report final"}
+            ]),
+        )
+        .await;
+    let rows = owner.settled(&numeric, 2).await;
+    assert_eq!(
+        owner.call(ID, "inbox", owner.address(&numeric)).unwrap()["total"],
+        2
+    );
+    let regular = read(
+        &owner,
+        json!({"kind":"messages","taskId":rows[0]["taskId"]}),
+    );
+    assert_eq!(regular["items"][1]["text"], last["items"][11]["text"]);
+    assert!(regular["items"][1].get("final").is_none());
+    let graph = read(&owner, overview());
+    assert_eq!(graph["items"][0]["closed"], false);
+    assert_eq!(graph["items"][1]["closed"], true);
 }
 
 // Seed only the delivery journal to exercise history beyond any sending policy.

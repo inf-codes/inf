@@ -177,7 +177,9 @@ export function GraphHistory({
                   ? "graph.assignment"
                   : row.from === chain.owner
                     ? "graph.followUp"
-                    : "graph.reply";
+                    : row.final
+                      ? "graph.final"
+                      : "graph.reply";
                 const state =
                   chain.closed && active(row.status) ? "stopped" : row.status;
                 return (

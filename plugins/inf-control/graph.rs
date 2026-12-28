@@ -349,7 +349,8 @@ fn history_sql(forward: bool, branch: bool) -> String {
          SELECT m.seq,m.task,m.source,m.destination,m.status,json_extract(m.data,'$.text'),
                 m.seq=(SELECT min(t.seq) FROM inf_control_mail t INDEXED BY inf_control_threads
                        WHERE t.task=m.task AND t.root=m.root AND {OWNED}),
-                (SELECT count(*) FROM positions)>?8
+                (SELECT count(*) FROM positions)>?8,
+                CASE WHEN m.destination=?4 THEN json_extract(m.data,'$.final_for') END
          FROM page p JOIN inf_control_mail m ON m.seq=p.seq
          ORDER BY m.seq {order}"
     )
@@ -392,12 +393,18 @@ fn messages(
     let mut more = false;
     while let Some(row) = rows.next()? {
         more = row.get(7)?;
-        items.push(json!({
+        let mut item = json!({
             "seq":row.get::<_, i64>(0)?, "taskId":row.get::<_, String>(1)?,
             "from":row.get::<_, String>(2)?, "to":row.get::<_, String>(3)?,
             "status":row.get::<_, String>(4)?, "text":row.get::<_, String>(5)?,
             "assignment":row.get::<_, bool>(6)?
-        }));
+        });
+        // Keep the worker turn ID local. A report remains a report even if
+        // delivery fails or the user later restores an archived worker.
+        if matches!(row.get_ref(8)?, rusqlite::types::ValueRef::Text(turn) if !turn.is_empty()) {
+            item["final"] = json!(true);
+        }
+        items.push(item);
     }
     if after.is_none() {
         items.reverse();

@@ -67,7 +67,11 @@ export function useGraphRead<T>(
 ) {
   const visible = useSyncExternalStore(subscribe, shown, () => false);
   const enabled =
-    useRoute() === route && visible && target.online && target.revision > 0;
+    useRoute() === route &&
+    visible &&
+    target.online &&
+    target.supportsGraph &&
+    target.revision > 0;
   const key = JSON.stringify([target.key, identity]);
   const [result, setResult] = useState<Result<T>>();
   const [retry, refresh] = useState(0);

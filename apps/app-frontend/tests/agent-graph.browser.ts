@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
+import { isObject, type NetworkView } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 import composer from "../../../plugins/chat-composer/locales/en.json";
+import composerRu from "../../../plugins/chat-composer/locales/ru.json";
 import copy from "../../../plugins/inf-control/fixture.ru.json";
 import owners from "../../../plugins/inf-control/graph.fixture.ru.json";
 import english from "../../../plugins/inf-control/locales/en.json";
@@ -211,9 +213,16 @@ test("Agent Graph follows a real exchange between two workers and the coordinato
         copy.clarification,
         copy.designReport,
       ];
+      const kinds = [
+        labels.assignment,
+        labels.reply,
+        labels.followUp,
+        labels.final,
+      ];
       for (const [index, body] of bodies.entries()) {
         const row = await messages.nth(index).innerText();
         expect(row).toContain(body);
+        expect(row).toContain(`${kinds[index]} · ${labels.ready}`);
         expect(row).toContain(
           index % 2 === 0
             ? `${copy.original} → ${copy.design}`
@@ -221,6 +230,7 @@ test("Agent Graph follows a real exchange between two workers and the coordinato
         );
       }
       expect(await popup.getByText(copy.copyReport).count()).toBe(0);
+      expect(await popup.innerText()).not.toContain(labels.archived);
       await fits(page);
       await capture(
         page,
@@ -266,6 +276,129 @@ test("Agent Graph follows a real exchange between two workers and the coordinato
     for (const [index, page] of pages.entries()) {
       await capture(page, `graph-debug-${index}`);
       console.log((await page.locator("body").innerText()).slice(-600));
+    }
+    throw error;
+  } finally {
+    await host.close();
+    await browser.close();
+  }
+}, 90000);
+
+test("a numeric policy and live auto-archive keep the report visible through a manual restore", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  const host = pair();
+  const pc = await browser.newPage({
+    locale: "ru-RU",
+    viewport: { width: 1280, height: 870 },
+  });
+  const phone = await browser.newPage({
+    locale: "ru-RU",
+    isMobile: true,
+    hasTouch: true,
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  const pages = [pc, phone];
+  const errors: string[] = [];
+  for (const page of pages) {
+    page.setDefaultTimeout(7500);
+    page.on("pageerror", (error) => errors.push(error.message));
+  }
+  try {
+    await Promise.all([
+      host.attach(pc, "desktop"),
+      host.attach(phone, "phone"),
+    ]);
+    for (const page of pages) {
+      await selectChat(page, copy.original);
+      await text(page, copy.initialAnswer).waitFor();
+    }
+    const snapshot = host.latest.get("desktop")?.nodes.studio.snapshot?.plugins;
+    const policy = snapshot?.["inf-control"];
+    if (!isObject(snapshot?.settings) || !isObject(policy))
+      throw Error("Missing Inf Control policy");
+    expect(policy.limit).toBe("unlimited");
+    const result = await host.request("desktop", "studio", {
+      plugin: "inf-control",
+      action: "configure",
+      payload: {
+        nodeId: "studio",
+        scope: snapshot.settings.scope,
+        epoch: policy.epoch,
+        revision: policy.revision,
+        limit: 8,
+      },
+    });
+    expect(result).toHaveProperty("Ok");
+    await pc.evaluate(() => {
+      location.hash = "/settings/inf-control/tasks";
+    });
+    const archive = pc.getByRole("switch", {
+      name: new RegExp(control.autoArchive),
+    });
+    await archive.click();
+    await pc
+      .getByRole("switch", {
+        checked: true,
+        name: new RegExp(control.autoArchive),
+      })
+      .waitFor();
+    await launcher(pc).click();
+    await text(pc, labels.empty).waitFor();
+    await send(phone, copy.delegate);
+    await text(phone, copy.last).waitFor();
+    await launcher(phone).tap();
+    for (const page of pages) {
+      for (const name of [copy.design, copy.copy])
+        await node(page, name)
+          .filter({ hasText: labels.archived })
+          .filter({ hasText: labels.ready })
+          .waitFor();
+      expect(await node(page, copy.original).innerText()).not.toContain(
+        labels.archived,
+      );
+      await fits(page);
+      await node(page, copy.design).click();
+      const popup = page.getByRole("dialog");
+      await popup.getByText(copy.designReport, { exact: true }).waitFor();
+      const report = popup.getByRole("listitem").last();
+      expect(await report.innerText()).toContain(labels.final);
+      expect(await report.innerText()).toContain(labels.ready);
+      expect(await popup.innerText()).toContain(labels.archived);
+      await capture(
+        page,
+        page === pc ? "graph-report-archived" : "graph-report-archived-phone",
+      );
+    }
+    await button(phone, labels.open).tap();
+    await button(phone, composerRu.restore).tap();
+    await composerBox(phone).waitFor();
+    const popup = pc.getByRole("dialog");
+    await popup
+      .getByText(labels.archived, { exact: false })
+      .waitFor({ state: "hidden" });
+    expect(await popup.getByRole("listitem").last().innerText()).toContain(
+      labels.final,
+    );
+    await popup
+      .getByRole("button", { name: control.back, exact: true })
+      .click();
+    expect(await node(pc, copy.design).innerText()).not.toContain(
+      labels.archived,
+    );
+    expect(await node(pc, copy.copy).innerText()).toContain(labels.archived);
+    expect(
+      await node(pc, copy.design).evaluate(
+        (el) => el === document.activeElement,
+      ),
+    ).toBe(true);
+    await capture(pc, "graph-restored");
+    expect(host.stats.sends).toBe(1);
+    expect(errors).toEqual([]);
+  } catch (error) {
+    for (const [index, page] of pages.entries()) {
+      await capture(page, `graph-restore-debug-${index}`);
+      console.log((await page.locator("body").innerText()).slice(-500));
     }
     throw error;
   } finally {
@@ -357,6 +490,7 @@ test("a delayed owner response cannot replace a different computer or a new sele
     await capture(phone, "graph-archive-en");
     expect(await dialog.innerText()).toContain(graph.archived);
     expect(await dialog.innerText()).toContain(graph.ready);
+    expect(await dialog.innerText()).not.toContain(graph.final);
     expect(await dialog.getByRole("listitem").count()).toBe(1);
     await dialog.getByRole("button", { name: graph.open, exact: true }).tap();
     await text(phone, composer.archived).waitFor();
@@ -384,6 +518,30 @@ const selectedComputer = async (page: Page, name: string) => {
   await computer(page).click();
   await page.getByRole("option", { name, exact: true }).click();
 };
+
+async function olderOwner(phone: Page, original: NetworkView) {
+  // Keep the new client and its other computer. Only the selected owner
+  // advertises the previous Inf Control manifest without a graph method.
+  const legacy = structuredClone(original);
+  const catalog = legacy.nodes.lab.snapshot?.plugins.plugins;
+  const entry = isObject(catalog) ? catalog["inf-control"] : undefined;
+  const manifest = isObject(entry) ? entry.manifest : undefined;
+  if (!isObject(manifest) || !Array.isArray(manifest.methods))
+    throw Error("No owner manifest");
+  manifest.methods = manifest.methods.filter((method) => method !== "graph");
+  const publish = (view: NetworkView) =>
+    phone.evaluate(
+      (raw) => window.__infReceive?.({ type: "view", view: JSON.parse(raw) }),
+      JSON.stringify(view),
+    );
+  await publish(legacy);
+  await text(phone, labels.update).waitFor();
+  expect(await diagram(phone).count()).toBe(0);
+  await fits(phone);
+  await capture(phone, "graph-older-owner");
+  await publish(original);
+  await diagram(phone).waitFor();
+}
 
 test("two owners with matching IDs keep five branches, archives and long histories separate", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -550,6 +708,11 @@ test("two owners with matching IDs keep five branches, archives and long histori
       await page.keyboard.press("Escape");
       await popup.waitFor({ state: "hidden" });
     }
+    const original = host.latest.get("phone");
+    if (!original) throw Error("Missing phone view");
+    const count = host.stats.graph.phone;
+    await olderOwner(phone, original);
+    expect(host.stats.graph.phone).toBe(count + 1);
     expect(host.stats.sends).toBe(0);
     expect(errors).toEqual([]);
   } catch (error) {

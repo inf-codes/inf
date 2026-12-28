@@ -18,6 +18,8 @@
     "link": "Exchange",
     "assignment": "Assignment",
     "reply": "Reply",
+    "final": "Final report",
+    "update": "Update Inf on the selected computer to use Agent Graph.",
     "followUp": "Coordinator reply",
     "messages": "Task messages",
     "open": "Open chat",

@@ -37,6 +37,7 @@ export type Message = {
   text: string;
   status: Status;
   assignment: boolean;
+  final?: true;
 };
 export type Exchange = { items: Message[]; newer: boolean; older: boolean };
 // Keep the first visible entry when an initially short exchange grows past
@@ -77,7 +78,7 @@ export function initialComputer(
   preferred: string | null | undefined,
   providers: (node: string) => Json | undefined,
 ) {
-  const online = nodes.filter((row) => row.online);
+  const online = nodes.filter((row) => row.online && row.supportsGraph);
   const current = online.find((row) => row.nodeId === preferred);
   const available = online.filter((row) => row.revision);
   const busy = available.filter(({ nodeId }) => {
@@ -98,6 +99,8 @@ export function initialComputer(
     (current?.revision ? current : available[0]) ??
     current ??
     online[0] ??
+    nodes.find((row) => row.online && row.nodeId === preferred) ??
+    nodes.find((row) => row.online) ??
     nodes[0]
   )?.nodeId;
 }
@@ -222,6 +225,8 @@ export function exchange(
       !task(row.taskId) ||
       !status(row.status) ||
       typeof row.assignment !== "boolean" ||
+      (row.final !== undefined &&
+        (row.final !== true || row.to !== selected.owner || row.assignment)) ||
       typeof row.text !== "string" ||
       !row.text ||
       row.text.length > 8192 ||
@@ -238,6 +243,7 @@ export function exchange(
       status: row.status,
       text: row.text,
       assignment: row.assignment,
+      ...(row.final && { final: true }),
     });
   }
   return { items, older: value.older, newer: value.newer };

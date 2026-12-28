@@ -72,6 +72,7 @@ export function GraphLink({
 }) {
   const { open } = useGraphNavigation();
   const { t } = useTranslation(plugin);
+  if (target && !target.supportsGraph) return null;
   return (
     <Button
       variant={target ? "ghost" : "outline"}
@@ -436,7 +437,7 @@ function GraphView({
       tabIndex={-1}
       aria-label={t("graph.title")}
     >
-      {target?.online ? (
+      {target?.online && target.supportsGraph ? (
         <Computer
           key={target.key}
           context={context}
@@ -449,11 +450,29 @@ function GraphView({
         <>
           <Toolbar>{device}</Toolbar>
           <Center>
-            <WifiOff
-              aria-hidden="true"
-              className="size-7 text-muted-foreground"
-            />
-            <p role="status">{t(target ? "graph.offline" : "unavailable")}</p>
+            {!target?.online && (
+              <WifiOff
+                aria-hidden="true"
+                className="size-7 text-muted-foreground"
+              />
+            )}
+            <p role="status">
+              {t(
+                target?.online
+                  ? "graph.update"
+                  : target
+                    ? "graph.offline"
+                    : "unavailable",
+              )}
+            </p>
+            <Button
+              className="min-h-10"
+              variant="outline"
+              onClick={() => navigateTo("/")}
+            >
+              <ArrowLeft aria-hidden="true" />
+              {t("graph.back")}
+            </Button>
           </Center>
         </>
       )}

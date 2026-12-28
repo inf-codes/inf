@@ -24,6 +24,7 @@ const target: Owner = {
   online: true,
   limit: 8,
   supportsUnlimited: true,
+  supportsGraph: true,
 };
 const chain = {
   taskId: "a".repeat(32),
@@ -124,6 +125,10 @@ test("history validates direction, journal position and worker independently of 
     newer: false,
   };
   expect(exchange(page, chain, worker).items).toEqual(page.items);
+  const report: Message = { ...reply, text: "Details", final: true };
+  expect(exchange({ ...page, items: [report] }, chain, worker).items).toEqual([
+    report,
+  ]);
   expect(refreshCursor()).toBeUndefined();
   expect(refreshCursor(page)).toEqual({ after: 0 });
   expect(refreshCursor({ ...page, older: true })).toEqual({ after: 9 });
@@ -133,6 +138,9 @@ test("history validates direction, journal position and worker independently of 
     { items: [reply, first] },
     { items: [reply, reply] },
     { items: [{ ...reply, assignment: true }] },
+    { items: [{ ...reply, final: "turn-id" }] },
+    { items: [{ ...first, final: true }] },
+    { items: [{ ...first, assignment: false, final: true }] },
     { items: [{ ...reply, from: "other" }] },
     { items: [{ ...reply, to: "other" }] },
     { items: [{ ...reply, from: chain.owner }] },
@@ -174,6 +182,9 @@ test("active delegation wins over history, ordinary running chats and offline ma
   expect(initialComputer(nodes, "studio", active)).toBe("lab");
   expect(initialComputer(nodes, "studio", () => active("lab"))).toBe("studio");
   expect(initialComputer(nodes, "lab", () => undefined)).toBe("lab");
+  nodes[1].supportsGraph = false;
+  expect(initialComputer(nodes, "lab", active)).toBe("studio");
+  nodes[1].supportsGraph = true;
   nodes[1].online = false;
   expect(initialComputer(nodes, "lab", active)).toBe("studio");
 });
