@@ -3,8 +3,10 @@ import {
   type Dispatch,
   isObject,
   type Json,
+  type NetworkView,
 } from "@inf.codes/plugin-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import type { Provider } from "../providers/model";
 
 export const plugin = "computer-use";
@@ -137,31 +139,47 @@ function readStatus(view: Json | undefined, node: string) {
   };
 }
 
+// One dispatch function can follow a phone across groups. Use the same
+// owner scope and unanimous legacy-peer fallback as the chat itself.
+export function ownerKey(state: NetworkView, node: string, runtime?: string) {
+  return JSON.stringify([chatIdentity(state, node, undefined).key, runtime]);
+}
+
+export function reviewKey(owner: string, session: Session) {
+  return JSON.stringify([
+    owner,
+    session.chatId,
+    session.provider,
+    session.id,
+    session.ticket,
+  ]);
+}
+
 // A read-only refresh can answer an uncertain write before the next snapshot.
 // A newer owner snapshot always wins over a late response to the query.
 export function useStatus(state: AppState, node: string) {
   const owner = state.nodes[node];
   const snapshot = owner?.snapshot;
   const [checked, save] = useState<{
+    identity: string;
     revision: number | undefined;
     result: NonNullable<ReturnType<typeof readStatus>>;
   }>();
   const advertised = readStatus(snapshot?.plugins[plugin], node);
   if (!advertised) return;
+  const identity = ownerKey(state, node, advertised.scope);
   const current =
-    checked &&
-    checked.result.node === node &&
-    checked.revision === snapshot?.revision &&
-    checked.result.scope === advertised.scope
+    checked?.identity === identity && checked.revision === snapshot?.revision
       ? checked.result
       : advertised;
   return {
     ...current,
+    identity,
     online: owner.online,
     refresh(value: Json) {
       const result = readStatus(value, node);
       if (!result || result.scope !== current.scope) throw Error("unavailable");
-      save({ revision: snapshot?.revision, result });
+      save({ identity, revision: snapshot?.revision, result });
     },
   };
 }

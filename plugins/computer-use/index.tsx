@@ -35,9 +35,11 @@ import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
   type Actions,
+  ownerKey,
   plugin,
   type Route,
   readWindows,
+  reviewKey,
   type Status,
   supported,
   type Tool,
@@ -238,7 +240,7 @@ function Machine({ status, ...context }: PluginContext & { status: Status }) {
   if (session)
     return (
       <Access
-        key={JSON.stringify([session.id, session.ticket])}
+        key={reviewKey(status.identity, session)}
         status={status}
         session={session}
         dispatch={dispatch}
@@ -597,13 +599,17 @@ function Settings(context: PluginContext) {
   const { selected } = useWorkbench();
   const computer = useComputers();
   const nodes = Object.keys(state.nodes);
-  const [choice, choose] = useState(
-    selected?.nodeId ??
-      state.local ??
-      nodes.find((id) => state.nodes[id].online) ??
-      nodes[0],
-  );
-  const node = choice ?? nodes[0];
+  const initial =
+    (selected && state.nodes[selected.nodeId] && selected.nodeId) ??
+    state.local ??
+    nodes.find((id) => state.nodes[id].online) ??
+    nodes[0];
+  const selection = (node: string) => ({ node, key: ownerKey(state, node) });
+  const [choice, choose] = useState(() => selection(initial));
+  const node =
+    state.nodes[choice.node] && choice.key === ownerKey(state, choice.node)
+      ? choice.node
+      : initial;
   const status = useStatus(state, node);
   if (!nodes.length)
     return (
@@ -621,7 +627,7 @@ function Settings(context: PluginContext) {
             aria-label={t("computer")}
             className="h-10 w-full sm:h-9 sm:w-auto"
             value={node}
-            onValueChange={choose}
+            onValueChange={(id) => choose(selection(id))}
             items={nodes.map((id) => {
               const { Icon, fullName } = computer(id);
               return {
@@ -644,11 +650,7 @@ function Settings(context: PluginContext) {
           {t("update")}
         </p>
       ) : (
-        <Machine
-          key={JSON.stringify([node, status.scope])}
-          {...context}
-          status={status}
-        />
+        <Machine key={status.identity} {...context} status={status} />
       )}
     </>
   );
@@ -662,7 +664,7 @@ function Widget({ state, dispatch }: PluginContext) {
   if (!status || !session || session.chatId !== id) return null;
   return (
     <Access
-      key={JSON.stringify([nodeId, status.scope, session.id, session.ticket])}
+      key={reviewKey(status.identity, session)}
       status={status}
       session={session}
       computer={computer.fullName}
