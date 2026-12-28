@@ -30,6 +30,7 @@ import {
   Stop,
   Trash2,
 } from "../../../components/icons";
+import { StatusDot } from "../../../components/status-dot";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -300,14 +301,16 @@ export function VoiceNote({
             className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-foreground"
           >
             <motion.span
-              className="size-1.5 rounded-full bg-foreground"
+              className="inline-flex"
               animate={reduce ? undefined : { opacity: [1, 0.35, 1] }}
               transition={{
                 duration: 1.2,
                 ease: "easeInOut",
                 repeat: Number.POSITIVE_INFINITY,
               }}
-            />
+            >
+              <StatusDot active />
+            </motion.span>
             {clock(elapsed)}
           </span>
 
