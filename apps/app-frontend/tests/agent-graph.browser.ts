@@ -820,6 +820,37 @@ async function olderOwner(phone: Page, original: NetworkView) {
   await diagram(phone).waitFor();
 }
 
+async function switchActivity(phone: Page, original: NetworkView) {
+  // The provider completion can follow the last Inf Control revision.
+  // This changes only published turn headers, never the active selection.
+  for (const [live, name] of [
+    ["studio", owners.studio],
+    ["lab", owners.lab],
+  ] as const) {
+    const snapshot = structuredClone(original);
+    for (const id of ["lab", "studio"]) {
+      const providers = snapshot.nodes[id].snapshot?.plugins.providers;
+      if (!isObject(providers)) throw Error("No provider headers");
+      providers.turns = {
+        ["0".repeat(32)]: {
+          id: "1".repeat(32),
+          provider: "codex",
+          delegated: true,
+          status: id === live ? "running" : "completed",
+        },
+      };
+    }
+    const selected = await computer(phone).innerText();
+    await publishPhone(phone, snapshot);
+    expect(await computer(phone).innerText()).toBe(selected);
+    await button(phone, workbench.back).tap();
+    await diagram(phone).waitFor({ state: "hidden" });
+    await launcher(phone).tap();
+    await diagram(phone).waitFor();
+    expect(await computer(phone).innerText()).toContain(name);
+  }
+}
+
 test("two owners with matching IDs keep five branches, archives and long histories separate", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   const host = pair("graph");
@@ -990,6 +1021,8 @@ test("two owners with matching IDs keep five branches, archives and long histori
     const count = host.stats.graph.phone;
     await olderOwner(phone, original);
     expect(host.stats.graph.phone).toBe(count + 1);
+    await switchActivity(phone, original);
+    expect(host.stats.graph.phone).toBe(count + 3);
     expect(host.stats.sends).toBe(0);
     expect(errors).toEqual([]);
   } catch (error) {

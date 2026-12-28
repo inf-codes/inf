@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { navigateTo, type PluginContext } from "@inf.codes/plugin-sdk";
+import {
+  navigateTo,
+  type PluginContext,
+  useNetworkSource,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowLeft,
@@ -423,15 +427,18 @@ function GraphView({
 }) {
   const { t } = useTranslation(plugin);
   const computers = useComputers();
-  const [selected, choose] = useState(
-    () =>
-      link?.nodeId ??
-      initialComputer(
-        nodes,
-        preferred,
-        (id) => context.state.nodes[id]?.snapshot?.plugins.providers,
-      ),
-  );
+  const source = useNetworkSource();
+  const [selected, choose] = useState(() => {
+    if (link) return link.nodeId;
+    // Inf Control's filtered binding skips provider-only updates. Read the
+    // latest local headers once on entry without subscribing to token deltas.
+    const state = source?.getSnapshot() ?? context.state;
+    return initialComputer(
+      nodes,
+      preferred,
+      (id) => state.nodes[id]?.snapshot?.plugins.providers,
+    );
+  });
   const node =
     selected ??
     nodes.find((row) => row.online)?.nodeId ??
