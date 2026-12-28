@@ -177,6 +177,7 @@ test("provider details and access notice are read-only and use local monochrome 
 test("the adapter advertises supported actions without exposing wire-specific fields", () => {
   const codex = { ...pi, kind: "codex" as const, id: "codex" };
   expect(agentInfo(codex)).toMatchObject({
+    responseFormat: "codex",
     plan: true,
     sessionOptions: true,
     acceptEdits: true,
@@ -184,6 +185,7 @@ test("the adapter advertises supported actions without exposing wire-specific fi
     steer: true,
   });
   expect(agentInfo({ ...codex, bridge: false })).toMatchObject({
+    responseFormat: "codex",
     plan: false,
     sessionOptions: false,
     acceptEdits: false,
@@ -195,6 +197,7 @@ test("the adapter advertises supported actions without exposing wire-specific fi
   expect(agentInfo(pi)).not.toHaveProperty("bridge");
   const acp = { ...pi, kind: "acp" as const, id: "acp-custom" };
   expect(agentInfo(acp)).toMatchObject({
+    responseFormat: "standard",
     plan: false,
     fork: false,
     steer: false,

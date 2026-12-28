@@ -12,13 +12,14 @@ import {
   CalendarPlus,
 } from "@inf.codes/ui/components/icons";
 import { useState } from "react";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import { ActivityButton } from "../workbench/activity";
 import { useWorkbench } from "../workbench/context";
 import { Editor } from "./editor";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { Manager } from "./manager";
-import { plugin, revision, showTasks, viewer } from "./model";
+import { plugin, revision, showTasks } from "./model";
 import { ProposalBlock } from "./proposal";
 
 function QuickCreate(context: PluginContext) {
@@ -27,7 +28,7 @@ function QuickCreate(context: PluginContext) {
   const { nodeId, id } = selected;
   return (
     <ChatAction
-      key={JSON.stringify([viewer(context.state), nodeId, id])}
+      key={chatIdentity(context.state, nodeId, id).key}
       {...context}
       nodeId={nodeId}
       chatId={id}
@@ -77,9 +78,14 @@ function Page(context: PluginContext) {
   const service = useChatService();
   const navigation = useWorkbench();
   const visible = useRoute() === "/automations";
+  const { scope } = chatIdentity(
+    context.state,
+    context.state.local ?? "",
+    undefined,
+  );
   return (
     <Manager
-      key={viewer(context.state)}
+      key={scope}
       {...context}
       visible={visible}
       navigation={navigation}

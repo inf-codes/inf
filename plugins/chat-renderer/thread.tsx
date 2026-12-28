@@ -11,10 +11,16 @@ import {
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  type ReadingPosition,
+  useVirtualRows,
+} from "@inf.codes/ui/hooks/use-virtual-rows";
+import {
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -29,6 +35,7 @@ import {
   SavedReply,
 } from "../chats/model";
 import { AnnotatedText, HistoryFiles } from "./attachments";
+import { ChatView } from "./disclosure";
 import { AssistantResponse } from "./response";
 
 export function EmptyChat() {
@@ -94,59 +101,201 @@ function ChatEntry({
   );
 }
 
-export const History = memo(function History({
-  chat,
-  dispatch,
-  currentTurnId,
-  busy = false,
-}: {
+interface HistoryProps {
   chat: ChatRow;
   dispatch: Dispatch;
   currentTurnId?: string;
   busy?: boolean;
-}) {
-  const { t } = useTranslation("chat-renderer");
+}
+
+interface Bookmark {
+  position: ReadingPosition;
+  page: Page;
+}
+
+// Only keep open reading positions, scoped to this connection. The owner
+// still refreshes the latest page on every visit. Never persist chat text.
+const bookmarks = new WeakMap<Dispatch, Map<string, Bookmark>>();
+
+function messageKey(entry: Entry) {
+  return entry.role === "assistant" && entry.turnId
+    ? `turn-${entry.turnId}`
+    : `message-${entry.id}`;
+}
+
+// A tail refresh normally repeats 19 records when a reply is saved. Reuse
+// their references only after checking the complete message, never by id alone.
+function refreshPage(previous: Page, incoming: Page) {
+  const start = previous.messages[0]?.id;
+  if (!start) return incoming;
+  let changed = false;
+  const messages = incoming.messages.map((entry) => {
+    const old = previous.messages[entry.id - start];
+    if (
+      old &&
+      old.id === entry.id &&
+      old.role === entry.role &&
+      old.turnId === entry.turnId &&
+      old.text === entry.text &&
+      old.createdAt === entry.createdAt &&
+      old.attachments?.length === entry.attachments?.length &&
+      !old.attachments?.some((file, i) => {
+        const next = entry.attachments?.[i];
+        return (
+          file.id !== next?.id ||
+          file.name !== next.name ||
+          file.mimeType !== next.mimeType ||
+          file.size !== next.size
+        );
+      })
+    )
+      return old;
+    changed = true;
+    return entry;
+  });
+  if (
+    !changed &&
+    messages.at(-1)?.id === previous.messages.at(-1)?.id &&
+    (messages[0]?.id !== start || previous.hasMore === incoming.hasMore)
+  )
+    return previous;
+  return joinPages(previous, { messages, hasMore: incoming.hasMore });
+}
+
+const MessageRow = memo(
+  function MessageRow({
+    entry,
+    chat,
+    dispatch,
+    animate,
+  }: {
+    entry?: Entry;
+    chat: ChatRow;
+    dispatch: Dispatch;
+    animate: boolean;
+  }) {
+    const message = entry && (
+      <ChatEntry
+        entry={entry}
+        chat={chat}
+        dispatch={dispatch}
+        animate={animate}
+      />
+    );
+    if (entry && (entry.role !== "assistant" || !entry.turnId)) return message;
+    // The slot and its descendants stay mounted when the live turn is saved.
+    return (
+      <SavedReply value={entry}>
+        {entry ? (
+          <PluginSlot name="response" fallback={message} />
+        ) : (
+          <PluginSlot name="timeline" />
+        )}
+      </SavedReply>
+    );
+  },
+  (previous, next) =>
+    previous.entry === next.entry &&
+    previous.dispatch === next.dispatch &&
+    previous.animate === next.animate &&
+    previous.chat.key === next.chat.key &&
+    previous.chat.online === next.chat.online,
+);
+
+function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
+  // A bridge can reconnect to a different device group with the same IDs.
+  // Scope cached pages and reading positions like the journal and disclosures.
+  const key = useContext(ChatView)?.key ?? chat.key;
   const {
     nodeId,
     item: { id, messageCount },
     online,
   } = chat;
-  const [page, setPage] = useState<Page>();
-  const [status, setStatus] = useState<
-    "loading" | "earlier" | "ready" | "error"
-  >("loading");
-  const request = useRef(0);
-  const viewport = useRef<HTMLElement>(null);
-  const initialCount = useRef(messageCount);
-  const anchor = useRef<number | null>(null);
+  const [saved] = useState(() => {
+    const bookmark = bookmarks.get(dispatch)?.get(key);
+    if (
+      online &&
+      bookmark &&
+      (bookmark.page.messages.at(-1)?.id ?? 0) <= messageCount
+    )
+      return bookmark;
+  });
+  const [position] = useState<ReadingPosition>(
+    () => saved?.position ?? { following: true },
+  );
+  const [page, setPage] = useState<Page | undefined>(saved?.page);
+  const latest = useRef(page);
+  const disconnected = useRef(!online);
+  useLayoutEffect(() => {
+    latest.current = page;
+    if (!online) disconnected.current = true;
+  }, [page, online]);
+
+  useLayoutEffect(() => {
+    const cache = bookmarks.get(dispatch) ?? new Map<string, Bookmark>();
+    bookmarks.set(dispatch, cache);
+    cache.delete(key);
+    return () => {
+      const current = latest.current;
+      if (
+        !current ||
+        disconnected.current ||
+        position.following ||
+        !position.key
+      )
+        return;
+      if (cache.size >= 6) {
+        const oldest = cache.keys().next();
+        if (!oldest.done) cache.delete(oldest.value);
+      }
+      cache.set(key, { page: current, position: { ...position } });
+    };
+  }, [key, dispatch, position]);
+  type Status = "loading" | "ready" | "error";
+  const [tail, setTail] = useState<Status>("loading");
+  const [older, setOlder] = useState<Status>("ready");
+  // A turn can finish while a previous page is in flight. Only supersede
+  // requests for the same end of this conversation.
+  const request = useRef({ tail: 0, older: 0 });
   const load = useCallback(
     async (before?: number) => {
-      const current = ++request.current;
-      setStatus(before ? "earlier" : "loading");
+      const end = before ? "older" : "tail";
+      const setStatus = before ? setOlder : setTail;
+      const current = ++request.current[end];
+      setStatus("loading");
       try {
         const result = await dispatch(nodeId, {
           plugin: "chats",
           action: "messages",
           payload: before ? { id, before } : { id },
         });
-        if (current !== request.current) return;
+        if (current !== request.current[end]) return;
         const incoming = readPage(result);
-        const box = viewport.current;
-        anchor.current =
-          before && box ? box.scrollHeight - box.scrollTop : null;
+        const refresh = disconnected.current;
+        disconnected.current = false;
         setPage((previous) => {
-          if (!previous) return incoming;
+          if (!previous || refresh) return incoming;
+          if (before && before !== previous.messages[0]?.id) return previous;
           return before
             ? joinPages(incoming, previous)
-            : joinPages(previous, incoming);
+            : refreshPage(previous, incoming);
         });
         setStatus("ready");
       } catch {
-        if (current === request.current) setStatus("error");
+        if (current === request.current[end]) setStatus("error");
       }
     },
     [nodeId, id, dispatch],
   );
+
+  useLayoutEffect(() => {
+    const requests = request.current;
+    if (!online) setOlder("ready");
+    return () => {
+      requests.tail++;
+      requests.older++;
+    };
+  }, [online]);
 
   useEffect(() => {
     let mounted = true;
@@ -156,58 +305,63 @@ export const History = memo(function History({
       });
     return () => {
       mounted = false;
-      request.current++;
+      request.current.tail++;
     };
-  }, [load, messageCount, online]);
+  }, [load, messageCount, online, chat.item.updatedAt]);
 
-  useLayoutEffect(() => {
-    const box = viewport.current;
-    if (page && box && anchor.current !== null) {
-      box.scrollTop = box.scrollHeight - anchor.current;
-      anchor.current = null;
-    }
-  }, [page]);
+  return { position, page, load, tail, older };
+}
 
-  if (!messageCount && !busy) return <EmptyChat />;
-  const messages = page?.messages ?? [];
-  const lastReply = messages
-    .filter((entry) => entry.role === "assistant")
-    .at(-1)?.turnId;
-  // Keep the live reply mounted when it becomes a saved message. Its image
-  // download, reveal animation and any open preview belong to the same turn.
-  const entries = messages.map((entry) => {
-    const message = (
-      <ChatEntry
-        key={entry.id}
-        entry={entry}
-        chat={chat}
-        dispatch={dispatch}
-        animate={entry.id > initialCount.current}
-      />
-    );
-    return entry.role === "assistant" && entry.turnId ? (
-      <SavedReply key={`turn-${entry.turnId}`} value={entry}>
-        <PluginSlot name="response" fallback={message} />
-      </SavedReply>
-    ) : (
-      message
-    );
+function HistoryView({
+  chat,
+  dispatch,
+  currentTurnId,
+  busy = false,
+}: HistoryProps) {
+  const { t } = useTranslation("chat-renderer");
+  const {
+    item: { messageCount },
+    online,
+  } = chat;
+  const { position, page, load, tail, older } = useHistoryPages(chat, dispatch);
+  const viewport = useRef<HTMLElement>(null);
+  const initialCount = useRef(messageCount);
+  const { items, keys, lastReply, live } = useMemo(() => {
+    const messages = page?.messages ?? [];
+    let lastReply: string | undefined;
+    const items: { id: string; from: Entry["role"]; text?: string }[] =
+      messages.map((entry) => {
+        if (entry.role === "assistant") lastReply = entry.turnId;
+        return { id: messageKey(entry), from: entry.role, text: entry.text };
+      });
+    const live =
+      currentTurnId && currentTurnId !== lastReply
+        ? `turn-${currentTurnId}`
+        : undefined;
+    if (live) items.push({ id: live, from: "assistant" });
+    return { items, keys: items.map((item) => item.id), lastReply, live };
+  }, [page, currentTurnId]);
+  const window = useVirtualRows({
+    keys,
+    viewport,
+    estimate: 100,
+    follow: true,
+    position,
+    pin: live,
   });
-  if (!currentTurnId || currentTurnId !== lastReply) {
-    entries.push(
-      <SavedReply key={`turn-${currentTurnId}`} value={undefined}>
-        <PluginSlot name="timeline" />
-      </SavedReply>,
-    );
-  }
+  if (!messageCount && !busy) return <EmptyChat />;
+  const { rows, after } = window.slice();
   return (
     <MessageScroller
       viewportRef={viewport}
       label={t("messages")}
-      busy={busy || status === "earlier"}
-      navigation="rail"
+      busy={busy || older === "loading"}
+      history={{ items, ...window }}
+      viewportProps={{ tabIndex: 0 }}
+      contentProps={{ "aria-live": window.following ? "polite" : "off" }}
       className="chat-history min-h-0 flex-1"
       viewportClassName="chat-viewport px-(--chat-gutter) py-6"
+      railClassName="w-[min(2rem,max(var(--chat-gutter),(100%-var(--container-3xl))/2))]"
       contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-5"
     >
       {page?.hasMore && online && (
@@ -216,15 +370,15 @@ export const History = memo(function History({
             size="sm"
             variant="ghost"
             className="min-h-10 text-(length:--text-ui) text-muted-foreground sm:min-h-8"
-            disabled={status !== "ready"}
+            disabled={tail !== "ready" || older !== "ready"}
             onClick={() => void load(page.messages[0]?.id)}
           >
-            {t(status === "earlier" ? "loading" : "earlier")}
+            {t(older === "loading" ? "loading" : "earlier")}
           </Button>
         </div>
       )}
 
-      {!page && (!online || status === "loading") && !busy ? (
+      {!page && (!online || tail === "loading") && !busy ? (
         <p
           role="status"
           className="py-12 text-center text-sm text-muted-foreground"
@@ -232,21 +386,69 @@ export const History = memo(function History({
           {t(online ? "loading" : "offlineHistory")}
         </p>
       ) : null}
-      {online && status === "error" && (
+      {online && (tail === "error" || older === "error") && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-center gap-2 text-(length:--text-ui)"
         >
           {t("readError")}
-          <Button variant="outline" onClick={() => void load()}>
+          <Button
+            variant="outline"
+            onClick={() =>
+              void load(tail === "error" ? undefined : page?.messages[0]?.id)
+            }
+          >
             {t("retry")}
           </Button>
         </div>
       )}
 
-      <MessageGroup spacing="default">
-        <LastReply value={lastReply}>{entries}</LastReply>
+      <MessageGroup
+        ref={window.root}
+        className="gap-0"
+        style={{ paddingBottom: after }}
+      >
+        <LastReply value={lastReply}>
+          <ol className="flex flex-col [&>[data-from=user]+[data-from=user]_[data-slot=message-bubble-content]]:rounded-se-md [&>[data-from=assistant]+[data-from=assistant]_[data-slot=message-bubble-content]]:rounded-ss-md">
+            {rows.map(({ index, before }) => {
+              const item = items[index];
+              const entry = page?.messages[index];
+              return (
+                <li
+                  key={item.id}
+                  ref={window.measure}
+                  data-virtual-row={index}
+                  data-from={item.from}
+                  data-live-reply={!entry || undefined}
+                  aria-posinset={index + 1}
+                  aria-setsize={items.length}
+                  className={index === items.length - 1 ? undefined : "pb-4"}
+                  style={{ marginTop: before }}
+                >
+                  <MessageRow
+                    entry={entry}
+                    chat={chat}
+                    dispatch={dispatch}
+                    animate={!!entry && entry.id > initialCount.current}
+                  />
+                </li>
+              );
+            })}
+          </ol>
+          {!currentTurnId && <PluginSlot name="timeline" />}
+        </LastReply>
       </MessageGroup>
     </MessageScroller>
   );
-});
+}
+export const History = memo(
+  HistoryView,
+  (previous, next) =>
+    previous.dispatch === next.dispatch &&
+    previous.currentTurnId === next.currentTurnId &&
+    previous.busy === next.busy &&
+    previous.chat.key === next.chat.key &&
+    previous.chat.online === next.chat.online &&
+    previous.chat.item.messageCount === next.chat.item.messageCount &&
+    previous.chat.item.updatedAt === next.chat.item.updatedAt,
+);

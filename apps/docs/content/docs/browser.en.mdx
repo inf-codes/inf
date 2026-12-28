@@ -1,41 +1,63 @@
 ---
 title: Browser
-description: Open localhost on a computer and control the same page from your phone.
+description: Preview a local site on your computer or in a separate session on one paired phone.
 ---
 
 ## Open a site next to the chat
 
-1. Make sure Chrome or Chromium is installed on the computer and the local site is running.
-2. Select the globe at the top right of the chat. In the **Browser** panel, choose the computer running the site.
-3. Enter a port such as `3000` or an address like `localhost:3000/orders`. Select **Go**.
+On the computer running the site, select the globe at the top right of the
+chat. Enter a port such as `3000` or an address like `localhost:3000/orders`
+in **Browser** and select **Go**. You can also use `127.0.0.1`.
 
-Drag the left edge to resize the panel. Use the expand button to fill the
-workspace. Collapsing the panel keeps the page open.
+Drag the left edge to resize the panel. Collapsing the panel keeps the page
+open. For **React Grab**, select the pointer, click an element and review
+its markup. Select **Copy context** to paste it into chat. Component details
+appear when the site provides React metadata.
 
-On the computer hosting the site, select the pointer icon for **React Grab**,
-then click an element. Review its markup and select **Copy context** to paste
-it into the chat. Component details appear when the site provides React metadata.
+## Open the site on a phone
 
-## Continue on a phone
+Update inf.codes on both devices, [pair the phone](/en/mobile) in **Inf Devices**
+and keep the app open. Chats and pairing still work with an older version on
+either device. Phone previews require both apps to support this feature.
 
-Select **Send to phone** on the computer. Chrome opens the same address in a
-separate shared tab. Form values and sign-in state stay in the local preview.
-If the site blocks embedding or third-party cookies, use the shared tab to sign in.
+1. On the computer, enter the address and select **Send to phone**. This also
+   works if the site blocks embedding in the desktop panel.
+2. Check the phone and the full origin (scheme, host and port). **Allow access**
+   lets that phone read and change data on the whole site, including its API.
+   Only share sites you trust.
+3. On the phone, tap the globe, select the computer and tap **Open on phone**.
 
-[Pair your phone](/en/mobile), tap the globe and choose the same computer.
-You can leave the port private. Select **Shared tab** on the computer to
-watch the phone's actions. Select **Take over** to make the phone read-only.
-Use **Return to phone** to give control back.
+The phone renders the site and handles scrolling, text input and animations
+locally. HTTP and WebSocket traffic travels over the encrypted Inf Relay
+connection. You can keep the site bound to loopback. The phone starts a new
+session with its own cookies. Sign in again if needed.
 
-Tap buttons and links or swipe to scroll. To fill in a field, tap it,
-select the keyboard icon in the toolbar, enter your text and tap the send arrow.
-Use **Enter** to confirm.
+During a brief network outage, the page stays open. New requests can fail.
+After reconnecting, check the page before resubmitting a form. The site may
+need a reload if it does not reconnect its own WebSocket.
 
-## End a session
+## End access
 
-Each computer hosts one shared tab in a separate browser profile. Persistent cookies survive closing the tab. Connected
-devices can see and control the page. Only open sites you trust.
+Closing the phone preview or putting the app in the background ends that
+session. You can open a fresh one while the computer still grants access.
 
-Select the globe again to hide the panel and keep the page running.
-The X next to the keyboard closes the tab on every device. Disabling **Browser**
-in the [plugin catalog](/en/plugins) also ends the session.
+On the computer, select **Revoke access** to close active connections and
+prevent reopening. Sharing a different port or selecting another phone
+replaces the previous grant. Restarting inf.codes on the computer, forgetting
+the phone or disabling **Browser** in the [plugin catalog](/en/plugins) also
+ends access. Reloading cannot restore revoked access. Grant access again on
+the computer first.
+
+## Site compatibility
+
+Use relative links and same-origin APIs. For live updates, build the WebSocket
+address from the page's current host. The phone has its own temporary origin.
+Hard-coded localhost URLs, external resources, cross-origin redirects, frames,
+workers and some sign-in flows can be blocked. Site scripts are delivered
+unchanged. Each upload is limited to 4 MiB.
+
+If you see **502 Bad Gateway**, check that the site is running and that you
+shared the correct scheme and port. For HTTPS the computer must trust the
+site's certificate. A failed TLS connection never switches to HTTP. After
+fixing the site, reload the page. A different scheme or port requires a
+new approval on the computer.

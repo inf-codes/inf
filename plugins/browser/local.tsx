@@ -1,5 +1,10 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { type Dispatch, isObject } from "@inf.codes/plugin-sdk";
+import {
+  type Dispatch,
+  isObject,
+  type Json,
+  type NetworkView,
+} from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowLeft,
@@ -12,8 +17,10 @@ import {
   X,
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
+import { NativeSelect } from "@inf.codes/ui/components/native-select";
 import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useRef, useState } from "react";
+import { phoneDisplay } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
 
 export function address(value: string) {
@@ -33,6 +40,7 @@ function local(raw: string) {
       !raw.includes("\\") &&
       ["http:", "https:"].includes(url.protocol) &&
       ["localhost", "127.0.0.1"].includes(url.hostname) &&
+      !url.pathname.startsWith("//") &&
       !url.username &&
       !url.password &&
       url.port !== "0" &&
@@ -45,13 +53,15 @@ function local(raw: string) {
 export function LocalPage({
   dispatch,
   node,
-  id,
-  showShared,
+  devices,
+  profiles,
+  share,
 }: {
   dispatch: Dispatch;
   node: string;
-  id: string | null;
-  showShared: () => void;
+  devices: NetworkView["devices"];
+  profiles: Json | undefined;
+  share?: { id: string; url: string; phone: string };
 }) {
   const { t } = useTranslation("browser");
   const [src, open] = useState("");
@@ -60,6 +70,16 @@ export function LocalPage({
   const [revision, reload] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState<{
+    url: string;
+    phone: string;
+    replace: string | null;
+  }>();
+  const phones = Object.entries(devices ?? {})
+    .filter(
+      ([, device]) => device.kind === "phone" && device.connectedAt != null,
+    )
+    .map(([id]) => phoneDisplay(id, profiles));
   const [connected, connect] = useState(false);
   const [picking, pick] = useState(false);
   const [snippet, preview] = useState("");
@@ -77,6 +97,7 @@ export function LocalPage({
   }
   function navigate(target: string) {
     reset();
+    setReview(undefined);
     open(target);
     setUrl(target);
     edit(undefined);
@@ -102,27 +123,32 @@ export function LocalPage({
         pick(false);
         if (typeof data.snippet === "string")
           preview(data.snippet.slice(0, 8192));
-        if (data.error) setError(t("failed"));
+        if (data.error) setError(t("grabFailed"));
       }
     };
     // Only the child gets this port. Its responses are untrusted display text.
     frame.contentWindow?.postMessage("inf-browser", "*", [port2]);
   }
-  async function share() {
-    if (id) return showShared();
+  function reviewAccess() {
     const target = local(address(value));
     if (!target) return setError(t("invalidLocal"));
+    setError("");
+    setReview({
+      url: target,
+      phone: phones[0]?.id ?? "",
+      replace: share?.id ?? null,
+    });
+  }
+  async function changeAccess(action: "share" | "revoke") {
+    const payload = action === "share" ? review : share?.id;
+    if (!payload || busy) return;
     setBusy(true);
     setError("");
     try {
-      await dispatch(node, {
-        plugin: "browser",
-        action: "open",
-        payload: { url: target, narrow: true },
-      });
-      toast.add({ type: "success", title: t("sent") });
+      await dispatch(node, { plugin: "browser", action, payload });
+      setReview(undefined);
     } catch (reason) {
-      setError(t(reason === "outcome_unknown" ? "uncertain" : "launch"));
+      setError(t(reason === "outcome_unknown" ? "uncertain" : "failed"));
     } finally {
       setBusy(false);
     }
@@ -140,7 +166,10 @@ export function LocalPage({
       >
         <Input
           value={value}
-          onChange={(e) => edit(e.target.value)}
+          onChange={(e) => {
+            setReview(undefined);
+            edit(e.target.value);
+          }}
           aria-label={t("address")}
           placeholder="localhost:3000"
           onFocus={(e) => e.target.select()}
@@ -204,11 +233,11 @@ export function LocalPage({
         <Button
           size="sm"
           variant="ghost"
-          disabled={busy || (!id && !value.trim())}
-          onClick={share}
+          disabled={busy || !value.trim()}
+          onClick={reviewAccess}
         >
           <Smartphone />
-          {t(id ? "shared" : "share")}
+          {t("share")}
         </Button>
         <ActivityButton
           compact
@@ -218,6 +247,86 @@ export function LocalPage({
           onClick={() => navigate("")}
         />
       </div>
+      {share && (
+        <div className="flex shrink-0 items-center gap-2 border-b bg-muted/40 px-2 py-1 text-xs">
+          <Smartphone className="size-4 shrink-0" aria-hidden="true" />
+          <div role="status" className="min-w-0 flex-1">
+            <p className="truncate font-medium">
+              {phoneDisplay(share.phone, profiles).fullName}
+            </p>
+            <p className="truncate text-muted-foreground">
+              {new URL(share.url).origin}
+            </p>
+            <p className="text-muted-foreground">{t("updatePhone")}</p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => changeAccess("revoke")}
+          >
+            {t("revoke")}
+          </Button>
+        </div>
+      )}
+      {review && (
+        <section
+          aria-label={t("access")}
+          className="shrink-0 space-y-3 border-b p-3 text-sm"
+        >
+          <div className="space-y-1">
+            <p className="font-medium">{t("access")}</p>
+            <p className="break-all font-mono text-xs">
+              {new URL(review.url).origin}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("scope")}</p>
+            {review.replace && <p className="text-xs">{t("replace")}</p>}
+          </div>
+          {phones.length ? (
+            <NativeSelect
+              aria-label={t("phone")}
+              value={review.phone}
+              onChange={(e) => setReview({ ...review, phone: e.target.value })}
+              className="w-full [&_select]:h-9 [&_select]:truncate"
+            >
+              {!phones.some((p) => p.id === review.phone) && (
+                <option disabled value={review.phone}>
+                  {t("phone")}
+                </option>
+              )}
+              {phones.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.fullName}
+                </option>
+              ))}
+            </NativeSelect>
+          ) : (
+            <p className="text-muted-foreground">{t("connectPhone")}</p>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => setReview(undefined)}
+            >
+              {t("cancel")}
+            </Button>
+            <Button
+              size="sm"
+              disabled={
+                busy ||
+                local(address(value)) !== review.url ||
+                !phones.some((p) => p.id === review.phone) ||
+                review.replace !== (share?.id ?? null)
+              }
+              onClick={() => changeAccess("share")}
+            >
+              {t("allow")}
+            </Button>
+          </div>
+        </section>
+      )}
       {error && (
         <p role="alert" className="p-2 text-center text-xs text-destructive">
           {error}

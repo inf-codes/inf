@@ -29,6 +29,31 @@ function ReplyBlock(block: ChatBlock) {
   );
 }
 
+// Only the provider's final display hint is eligible. Never pass an ID,
+// command or arbitrary JSON from a response to an action handler.
+export function codexFooter(text: string) {
+  if (!text.includes("display_automation")) return;
+  const end = text.trimEnd();
+  const line = end.slice(end.lastIndexOf("\n") + 1);
+  if (line.length > 512) return;
+  const payload =
+    /^\ue200genui\ue202(.+)\ue201$/.exec(line)?.[1] ??
+    /^genui[ \t]+(.+)$/.exec(line)?.[1];
+  if (
+    payload &&
+    /^\{\s*"display_automation"\s*:\s*\{\s*"automation_id"\s*:\s*"Automation_[a-zA-Z0-9_-]+"\s*\}\s*\}$/.test(
+      payload,
+    )
+  ) {
+    return {
+      provider: "codex",
+      name: "automations",
+      line,
+      offset: end.length - line.length,
+    };
+  }
+}
+
 function ReplyPatch({ offset, ...props }: ChatPatch) {
   const disclosure = useDisclosure(
     offset === undefined ? undefined : `patch:${offset}`,

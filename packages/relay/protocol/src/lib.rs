@@ -40,7 +40,32 @@ pub type Outcome = Result<Value, ActionError>;
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Packet {
-    Snapshot { state: Snapshot },
-    Request { id: u64, action: Action },
-    Result { id: u64, outcome: Outcome },
+    Snapshot {
+        state: Snapshot,
+    },
+    Request {
+        id: u64,
+        action: Action,
+    },
+    Result {
+        id: u64,
+        outcome: Outcome,
+    },
+    // A phone only opens a tunnel after the authenticated owner advertises
+    // the service and a grant in its projected snapshot.
+    TunnelOpen {
+        id: u64,
+        plugin: String,
+        grant: String,
+    },
+    TunnelClose {
+        id: u64,
+    },
+    // Binary payloads are carried in a separate authenticated record, never
+    // in the JSON control stream or a replicated snapshot.
+    #[serde(skip)]
+    TunnelData {
+        id: u64,
+        bytes: Vec<u8>,
+    },
 }

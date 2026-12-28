@@ -82,13 +82,7 @@ impl Server {
     ) -> Result<Self> {
         let store = Arc::new(store);
         let mut host = node::identity(&config.id)?;
-        let browser_dir = voice_home.as_ref().map(|home| {
-            home.join("groups")
-                .join(&config.group)
-                .join(&config.id)
-                .join("browser")
-        });
-        browser::install(&mut host, browser_dir)?;
+        browser::install(&mut host)?;
         devices::register(&mut host, store.clone(), &config)?;
         terminal::install(&mut host, store.clone())?;
         projects::install(&mut host, store.clone())?;
@@ -111,6 +105,7 @@ impl Server {
         let host = Arc::new(host);
         let storage = StorageFolder::new(host.clone(), store.clone());
         let mut network = Network::server(host.clone(), config.clone())?;
+        browser::install_local(&mut network, host.clone())?;
         devices::install(&mut network, host.clone(), config, store)?;
         notifications.local(&mut network, &host)?;
         let network = Arc::new(network);

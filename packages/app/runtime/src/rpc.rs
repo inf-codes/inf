@@ -130,8 +130,6 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
-            // Agent processes can access the CLI. Keep credentials and
-            // authorization of recurring work in the built-in interface.
             // Serde accepts the catalog's one-field Selection as an object
             // or a positional sequence. Protect both before routing to a peer.
             ("plugins", "install" | "enable")
@@ -139,8 +137,11 @@ impl Server {
             {
                 Err(ActionError::Forbidden)
             }
-            ("computer-use", _)
-            | ("automations", _)
+            // Agent processes can access the CLI. Keep credentials, site
+            // and computer access and approval of recurring work in the built-in UI.
+            ("automations", _)
+            | ("browser", "share" | "revoke")
+            | ("computer-use", _)
             | ("secrets", "submit")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
@@ -265,6 +266,8 @@ mod tests {
             "devices.pair",
             "devices.cancel",
             "devices.revoke",
+            "browser.share",
+            "browser.revoke",
             "computer-use.status",
             "computer-use.route",
             "computer-use.new-chat",
