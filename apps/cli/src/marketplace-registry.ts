@@ -3,6 +3,14 @@ import { mkdirSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { isObject } from "@inf.codes/plugin-sdk/catalog";
+import {
+  type CommunityPlugin,
+  community,
+  communityIndex,
+  communityRepo,
+  screenshotSource,
+  stableVersion,
+} from "@inf.codes/plugin-sdk/community";
 import type { Json } from "@inf.codes/plugin-sdk/rpc";
 
 export const official = "inf.codes";
@@ -12,14 +20,7 @@ const catalogLimit = 1024 * 1024;
 const packageLimit = 512 * 1024;
 const pathPrefix = "path:";
 
-export interface Offer {
-  id: string;
-  title: string;
-  version: string;
-  description: string;
-  category: string;
-  tags: string[];
-  source: string;
+export interface Offer extends Omit<CommunityPlugin, "sha256"> {
   sha256?: string;
 }
 
@@ -36,7 +37,7 @@ interface Saved {
   plugins: string;
 }
 
-type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+export type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
 function check(test: unknown, message: string): asserts test {
   if (!test) throw new Error(message);
@@ -135,7 +136,28 @@ function decode(bytes: Uint8Array): Json {
   return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
 }
 
-function validateCatalog(data: Json, local: boolean): Catalog {
+export async function downloadBundle(
+  source: string,
+  fetcher: Fetcher,
+  expected?: string,
+) {
+  const bytes = await download(source, packageLimit, fetcher);
+  const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  check(
+    expected === undefined || sha256 === expected,
+    "Marketplace package SHA-256 mismatch",
+  );
+  const bundle = decode(bytes);
+  check(
+    isObject(bundle) &&
+      isObject(bundle.manifest) &&
+      (typeof bundle.app === "string" || typeof bundle.server === "string"),
+    "Expected a compiled JSON bundle",
+  );
+  return { manifest: bundle.manifest, bundle, sha256 };
+}
+
+export function validateCatalog(data: Json, sourceUrl: string): Catalog {
   check(
     isObject(data) &&
       typeof data.name === "string" &&
@@ -144,6 +166,13 @@ function validateCatalog(data: Json, local: boolean): Catalog {
       Array.isArray(data.plugins),
     "Invalid or reserved marketplace name or missing plugins",
   );
+  const curated = data.name === community;
+  check(
+    curated === (sourceUrl === communityIndex),
+    "Reserved community marketplace",
+  );
+  if (curated)
+    check(Object.keys(data).length === 2, "Unexpected community catalog field");
   const ids = new Set<string>();
   const plugins = data.plugins.map((entry) => {
     check(
@@ -164,9 +193,9 @@ function validateCatalog(data: Json, local: boolean): Catalog {
     ids.add(entry.id);
     const { id, title, version, description, category, source, tags, sha256 } =
       entry;
-    if (source.startsWith(pathPrefix)) {
+    if (!curated && source.startsWith(pathPrefix)) {
       check(
-        local && sha256 === undefined,
+        sourceUrl.startsWith(pathPrefix) && sha256 === undefined,
         "path: packages require a local marketplace without sha256",
       );
       subdirectory(source);
@@ -178,6 +207,39 @@ function validateCatalog(data: Json, local: boolean): Catalog {
       );
     }
     const offer = { id, title, version, description, category, source, tags };
+    if (curated && typeof sha256 === "string") {
+      communityRepo(source);
+      check(stableVersion(version), "Expected a stable x.y.z plugin version");
+      check(
+        Object.keys(entry).every(
+          (key) =>
+            Object.hasOwn(offer, key) ||
+            key === "sha256" ||
+            key === "screenshots",
+        ),
+        "Unexpected community plugin field",
+      );
+      const shots = entry.screenshots ?? [];
+      check(
+        entry.screenshots !== null && Array.isArray(shots) && shots.length <= 6,
+        "Expected up to six screenshots",
+      );
+      const seen = new Set<string>();
+      const screenshots = shots.map((shot) => {
+        check(
+          isObject(shot) &&
+            Object.keys(shot).length === 2 &&
+            validText(shot.alt, 240) &&
+            validText(shot.path, 256) &&
+            !seen.has(shot.path),
+          "Invalid or duplicate screenshot",
+        );
+        screenshotSource(source, shot.path);
+        seen.add(shot.path);
+        return { path: shot.path, alt: shot.alt };
+      });
+      return { ...offer, sha256, screenshots };
+    }
     return typeof sha256 === "string" ? { ...offer, sha256 } : offer;
   });
   return { name: data.name, plugins };
@@ -211,7 +273,7 @@ export class Registry implements Disposable {
     const data = local
       ? await readFile(source.slice(pathPrefix.length), "marketplace.json")
       : decode(await download(source, catalogLimit, this.fetcher));
-    return validateCatalog(data, local);
+    return validateCatalog(data, source);
   }
 
   saved() {
@@ -227,6 +289,7 @@ export class Registry implements Disposable {
 
   async command(method: string, input?: string) {
     if (method === "add" && input) {
+      if (input === "community") input = communityIndex;
       check(input !== pathPrefix, "Expected path:<directory>");
       const source = input.startsWith(pathPrefix)
         ? pathPrefix + (await realpath(input.slice(pathPrefix.length)))
@@ -318,16 +381,12 @@ export class Registry implements Disposable {
       const manifest = await readFile(directory, "inf.codes.plugin.json");
       return { manifest, directory };
     }
-    const bytes = await download(offer.source, packageLimit, this.fetcher);
-    const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-    check(digest === offer.sha256, "Marketplace package SHA-256 mismatch");
-    const bundle = decode(bytes);
-    check(
-      isObject(bundle) &&
-        isObject(bundle.manifest) &&
-        (typeof bundle.app === "string" || typeof bundle.server === "string"),
-      "Expected a compiled JSON bundle",
+    check(offer.sha256, "Missing package digest");
+    const { manifest, bundle } = await downloadBundle(
+      offer.source,
+      this.fetcher,
+      offer.sha256,
     );
-    return { manifest: bundle.manifest, bundle };
+    return { manifest, bundle };
   }
 }

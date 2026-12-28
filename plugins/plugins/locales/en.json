@@ -23,6 +23,44 @@
   "version": "Version",
   "source": "Source",
   "local": "Local package",
+  "screens": {
+    "title": "Screenshots",
+    "desktop": "{{description}} on desktop",
+    "phone": "{{description}} on a phone",
+    "chats": "A chat about project search",
+    "terminal": "Test results in the terminal",
+    "devices": "Paired computers and phone",
+    "enlarge": "View screenshot · {{alt}}",
+    "loading": "Loading screenshot",
+    "failed": "Screenshot unavailable · {{alt}}",
+    "previous": "Previous screenshot",
+    "next": "Next screenshot"
+  },
+  "community": {
+    "preview": "View details",
+    "submit": "Submit a plugin",
+    "refresh": "Refresh catalog",
+    "failed": "Couldn't load third-party plugins. Check your connection and try again.",
+    "stale": "Couldn't refresh the catalog. Showing the last available version.",
+    "review": "Review permissions",
+    "verifying": "Checking package…",
+    "installing": "Installing…",
+    "update": "Version {{version}} available",
+    "updateDescription": "This package will replace the previous version and enable the plugin on every device in your group.",
+    "errors": {
+      "busy": "Wait for the other installation to finish.",
+      "download": "Could not download the package from GitHub. Try again later.",
+      "integrity": "The package does not match the catalog. Installation stopped.",
+      "manifest": "This package has an invalid manifest or requests unsupported permissions.",
+      "conflict": "Another source already uses this plugin ID.",
+      "changed": "The plugin changed. Refresh the catalog and review the current version.",
+      "size": "The package exceeds 512 KiB.",
+      "storage": "Could not save this plugin. Check available disk space and write permissions.",
+      "unavailable": "Check the plugin's current status in the catalog before trying again."
+    },
+    "retry": "Retry",
+    "installDescription": "The plugin will be enabled on all devices in the group."
+  },
   "folder": {
     "action": "Install from folder",
     "pick": "Choose the folder containing inf.codes.plugin.json",
@@ -88,13 +126,6 @@
   },
   "showAll": "View all",
   "showLess": "Show less",
-  "groups": {
-    "development": "Plugin development",
-    "tools": "inf.codes tools",
-    "components": "App components",
-    "extensions": "Additional plugins",
-    "results": "Plugins"
-  },
   "available": "Available to install",
   "actions": "Actions for {{name}}",
   "openSettings": "Settings · {{name}}",
@@ -546,5 +577,7 @@
     "terminal": "Panel below the chat",
     "voice": "Microphone in the message field",
     "workbench": "Main window"
-  }
+  },
+  "uncategorized": "Uncategorized",
+  "sourceCode": "Source code"
 }

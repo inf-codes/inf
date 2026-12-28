@@ -36,7 +36,7 @@ pub(super) fn open_web_link(window: WebviewWindow, url: String) -> Result<(), ()
     open::that_detached(web_link(&url)?.as_str()).map_err(|_| ())
 }
 
-fn image_extension(bytes: &[u8]) -> Result<&'static str, ()> {
+pub(super) fn image_extension(bytes: &[u8]) -> Result<&'static str, ()> {
     if bytes.len() > 8 * 1024 * 1024 {
         return Err(());
     }

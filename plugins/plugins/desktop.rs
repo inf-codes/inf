@@ -1,4 +1,4 @@
-use inf_codes_runtime::{LocalPlugin, Plugins, Server};
+use inf_codes_runtime::{CommunityCatalog, LocalPlugin, Plugins, Server};
 use inf_codes_sync::Host;
 use serde_json::Value;
 use std::sync::Arc;
@@ -10,6 +10,7 @@ pub struct LocalInstaller {
     host: Arc<Host>,
     plugins: Plugins,
     pending: Mutex<Option<LocalPlugin>>,
+    catalog: Mutex<Option<Arc<CommunityCatalog>>>,
 }
 
 impl LocalInstaller {
@@ -18,7 +19,12 @@ impl LocalInstaller {
             host: server.host.clone(),
             plugins: server.plugins.clone(),
             pending: Mutex::new(None),
+            catalog: Mutex::new(None),
         }
+    }
+
+    async fn catalog(&self) -> Result<Arc<CommunityCatalog>, &'static str> {
+        self.catalog.lock().await.clone().ok_or("changed")
     }
 
     async fn finish(&self, ticket: &str, install: bool) -> Result<(), &'static str> {
@@ -27,10 +33,61 @@ impl LocalInstaller {
             .take_if(|item| item.matches(ticket))
             .ok_or("changed")?;
         if install {
-            self.plugins.install_folder(&self.host, selection).await?;
+            self.plugins
+                .install_selection(&self.host, selection)
+                .await?;
         }
         Ok(())
     }
+}
+
+#[tauri::command]
+pub(super) async fn community_catalog(
+    window: WebviewWindow,
+    installer: State<'_, LocalInstaller>,
+) -> Result<Value, &'static str> {
+    if window.label() != "main" {
+        return Err("unavailable");
+    }
+    let catalog = Arc::new(CommunityCatalog::fetch().await?);
+    *installer.catalog.lock().await = Some(catalog.clone());
+    Ok(catalog.items())
+}
+
+#[tauri::command]
+pub(super) async fn community_screenshot(
+    window: WebviewWindow,
+    installer: State<'_, LocalInstaller>,
+    id: String,
+    sha256: String,
+    index: usize,
+) -> Result<tauri::ipc::Response, &'static str> {
+    if window.label() != "main" {
+        return Err("unavailable");
+    }
+    let catalog = installer.catalog().await?;
+    let bytes = catalog.screenshot(&id, &sha256, index).await?;
+    super::links::image_extension(&bytes).map_err(|_| "image")?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub(super) async fn review_community_plugin(
+    window: WebviewWindow,
+    installer: State<'_, LocalInstaller>,
+    id: String,
+    sha256: String,
+) -> Result<Value, &'static str> {
+    if window.label() != "main" {
+        return Err("unavailable");
+    }
+    let catalog = installer.catalog().await?;
+    let mut pending = installer.pending.try_lock().map_err(|_| "busy")?;
+    *pending = None;
+    let selection = catalog.review(&installer.plugins, &id, &sha256).await?;
+    let preview = selection.preview();
+    *pending = Some(selection);
+    Ok(preview)
 }
 
 #[tauri::command]

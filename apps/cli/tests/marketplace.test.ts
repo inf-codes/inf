@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { community, communityIndex } from "@inf.codes/plugin-sdk/community";
 import type { Json } from "@inf.codes/plugin-sdk/rpc";
 import { pluginCommand } from "../src/marketplace";
 import { Registry } from "../src/marketplace-registry";
@@ -328,4 +329,79 @@ test("remote catalogs cannot access local paths or exceed the download limit", a
   response = new Response("a".repeat(1024 * 1024 + 1));
   await expect(registry.command("add", catalog)).rejects.toThrow("too large");
   expect(registry.saved()).toBeEmpty();
+});
+
+test("community pins never change the owner and only explicit newer versions can replace an approval", async () => {
+  const source = `https://raw.githubusercontent.com/example/reports/${"a".repeat(40)}/dist/plugin.json`;
+  const version = "1.10.0";
+  const bundle = JSON.stringify({
+    manifest: { ...manifest, version },
+    server: "module.exports = {}",
+  });
+  const sha256 = new Bun.CryptoHasher("sha256").update(bundle).digest("hex");
+  const screenshots = [{ path: "shot.png", alt: "A report" }];
+  const card = { ...offer, version, source, sha256, screenshots };
+  const fetcher = mock(async (url: string) => {
+    if (url === source) return new Response(bundle);
+    return Response.json({ name: community, plugins: [card] });
+  });
+  using registry = new Registry(await scratch(), fetcher);
+  await expect(
+    registry.command("add", "https://example.org/community.json"),
+  ).rejects.toThrow("Reserved");
+  await registry.command("add", "community");
+  const { call, mutations } = rpc();
+  const spec = "reports@inf-community";
+  expect(
+    await pluginCommand(registry, call, "search", "example reports", {}),
+  ).toMatchObject([{ id: "reports" }]);
+  expect(await pluginCommand(registry, call, "info", spec, {})).toMatchObject({
+    screenshots,
+    sha256,
+  });
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    "https://example.org/community.json",
+    communityIndex,
+  ]);
+  await expect(
+    pluginCommand(registry, call, "install", spec, {}),
+  ).rejects.toThrow(sha256);
+  expect(mutations).toBeEmpty();
+  await pluginCommand(registry, call, "install", spec, { yes: true });
+  const listing = {
+    marketplace: community,
+    source: "https://github.com/example/reports",
+    category: offer.category,
+    description: offer.description,
+    tags: offer.tags,
+  };
+  expect(mutations[0]).toMatchObject({
+    method: "import",
+    payload: { listing },
+  });
+  const approved = (v: string) =>
+    rpc({
+      reports: {
+        ...builtin("reports"),
+        listing,
+        manifest: { ...manifest, version: v, slot: null },
+        digest: "f".repeat(64),
+      },
+    });
+  const old = approved("1.2.0");
+  expect(
+    await pluginCommand(registry, old.call, "search", "reports", {}),
+  ).toMatchObject([{ availableVersion: version }]);
+  await pluginCommand(registry, old.call, "install", spec, { yes: true });
+  expect(old.mutations[0]).toMatchObject({
+    method: "import",
+    payload: { listing },
+  });
+  for (const current of [version, "2.0.0"]) {
+    const saved = approved(current);
+    await expect(
+      pluginCommand(registry, saved.call, "install", spec, { yes: true }),
+    ).rejects.toThrow("No newer");
+    expect(saved.mutations).toBeEmpty();
+  }
 });

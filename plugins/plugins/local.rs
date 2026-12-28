@@ -1,4 +1,6 @@
-use super::{Activation, Bundle, Catalog, Entry, MAX_BUNDLE, Manifest, OFFICIAL, Plugins};
+use super::{
+    Activation, Bundle, Catalog, Entry, Listing, MAX_BUNDLE, Manifest, OFFICIAL, Plugins, community,
+};
 use inf_codes_sync::{ActionError, Host};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -10,11 +12,23 @@ use std::{
 
 const MAX_SOURCE: u64 = 1024 * 1024;
 
+enum Source {
+    Folder {
+        directory: PathBuf,
+        digest: String,
+    },
+    Community {
+        bundle: Box<Bundle>,
+        listing: Box<Listing>,
+        url: String,
+        sha256: String,
+    },
+}
+
 /// A selection stays in the native process. The webview can approve it once
 /// but cannot supply a path, executable code, a target node or a different ID.
 pub struct LocalPlugin {
-    directory: PathBuf,
-    digest: String,
+    source: Source,
     manifest: Manifest,
     previous: Option<Entry>,
     ticket: String,
@@ -22,14 +36,18 @@ pub struct LocalPlugin {
 
 impl LocalPlugin {
     pub fn preview(&self) -> Value {
-        json!({
+        let mut preview = json!({
             "ticket": self.ticket,
             "manifest": self.manifest,
             "previous": self.previous.as_ref().map(|old| json!({
                 "version": old.manifest.version,
                 "status": old.status
             }))
-        })
+        });
+        if let Source::Community { url, sha256, .. } = &self.source {
+            preview["package"] = json!({"source":url,"sha256":sha256});
+        }
+        preview
     }
 
     pub fn matches(&self, ticket: &str) -> bool {
@@ -72,33 +90,79 @@ impl Plugins {
             return Err("conflict");
         }
         manifest.validate(app, server).map_err(|_| "manifest")?;
+        self.review(
+            manifest,
+            Source::Folder {
+                directory,
+                digest: hex::encode(Sha256::digest(bytes)),
+            },
+        )
+    }
+
+    pub(super) fn review_community(
+        &self,
+        bundle: Bundle,
+        listing: Listing,
+        url: String,
+        sha256: String,
+    ) -> Result<LocalPlugin, &'static str> {
+        self.review(
+            bundle.manifest.clone(),
+            Source::Community {
+                bundle: Box::new(bundle),
+                listing: Box::new(listing),
+                url,
+                sha256,
+            },
+        )
+    }
+
+    fn review(&self, manifest: Manifest, source: Source) -> Result<LocalPlugin, &'static str> {
         let mut catalog: Catalog = self.store.get("plugins").map_err(|_| "storage")?;
         let previous = catalog.0.remove(&manifest.id);
-        if previous.as_ref().is_some_and(|entry| {
-            entry.listing.is_some() || entry.required || entry.digest.is_none()
-        }) {
-            return Err("conflict");
+        if let Some(entry) = &previous {
+            let origin = match &source {
+                Source::Folder { .. } => None,
+                Source::Community { listing, .. } => Some(listing.origin()),
+            };
+            if entry.required
+                || entry.digest.is_none()
+                || entry.listing.as_ref().map(Listing::origin) != origin
+            {
+                return Err("conflict");
+            }
+            if origin.is_some() && !community::newer(&manifest.version, &entry.manifest.version) {
+                return Err("changed");
+            }
         }
         let mut ticket = [0; 16];
         getrandom::fill(&mut ticket).map_err(|_| "storage")?;
         Ok(LocalPlugin {
-            directory,
-            digest: hex::encode(Sha256::digest(bytes)),
+            source,
             manifest,
             previous,
             ticket: hex::encode(ticket),
         })
     }
 
-    pub async fn install_folder(
+    pub async fn install_selection(
         &self,
         host: &Host,
         selection: LocalPlugin,
     ) -> Result<(), &'static str> {
-        let bytes =
-            inf_codes_providers::build_plugin(&selection.directory, &selection.digest, MAX_BUNDLE)
-                .await?;
-        self.install_reviewed(host, selection, &bytes)
+        match selection.source {
+            Source::Folder {
+                ref directory,
+                ref digest,
+            } => {
+                let bytes =
+                    inf_codes_providers::build_plugin(directory, digest, MAX_BUNDLE).await?;
+                self.install_reviewed(host, selection, &bytes)
+            }
+            Source::Community {
+                bundle, listing, ..
+            } => self.activate(host, *bundle, Some(*listing), selection.previous.as_ref()),
+        }
     }
 
     fn install_reviewed(
@@ -119,21 +183,24 @@ impl Plugins {
         if bundle.manifest != selection.manifest {
             return Err("changed");
         }
-        self.publish(
-            host,
-            bundle,
-            None,
-            Activation::Install {
-                expected: selection.previous.as_ref(),
-            },
-        )
-        .map(|_| ())
-        .map_err(|error| match error {
-            ActionError::Unavailable => "changed",
-            ActionError::Forbidden | ActionError::Protected => "conflict",
-            ActionError::InvalidPayload => "manifest",
-            _ => "storage",
-        })
+        self.activate(host, bundle, None, selection.previous.as_ref())
+    }
+
+    fn activate(
+        &self,
+        host: &Host,
+        bundle: Bundle,
+        listing: Option<Listing>,
+        expected: Option<&Entry>,
+    ) -> Result<(), &'static str> {
+        self.publish(host, bundle, listing, Activation::Install { expected })
+            .map(|_| ())
+            .map_err(|error| match error {
+                ActionError::Unavailable => "changed",
+                ActionError::Forbidden | ActionError::Protected => "conflict",
+                ActionError::InvalidPayload => "manifest",
+                _ => "storage",
+            })
     }
 }
 

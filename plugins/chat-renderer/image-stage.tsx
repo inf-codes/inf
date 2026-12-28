@@ -42,6 +42,8 @@ export function ImageStage({
   zoom,
   toggleZoom,
   pan,
+  floating,
+  onSwipe,
   onLoad,
   onError,
 }: {
@@ -52,6 +54,8 @@ export function ImageStage({
   zoom?: Zoom;
   toggleZoom: (point?: Point) => void;
   pan: boolean;
+  floating: boolean;
+  onSwipe?: (step: -1 | 1) => void;
   onLoad: () => void;
   onError: () => void;
 }) {
@@ -123,8 +127,15 @@ export function ImageStage({
     reset();
     const point = { x: event.clientX, y: event.clientY };
     if (!state || pan) {
-      if (!pan && Math.hypot(point.x - g.screen.x, point.y - g.screen.y) < 5)
-        toggleZoom(g.start);
+      const dx = point.x - g.screen.x;
+      const dy = point.y - g.screen.y;
+      if (!pan && Math.hypot(dx, dy) < 5) toggleZoom(g.start);
+      else if (
+        !zoom &&
+        event.pointerType === "touch" &&
+        Math.abs(dx) > Math.max(50, Math.abs(dy) * 1.5)
+      )
+        onSwipe?.(dx < 0 ? 1 : -1);
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
@@ -183,12 +194,12 @@ export function ImageStage({
   return (
     <div
       ref={viewport}
-      className="scrollbar-hide min-h-0 max-w-full overflow-auto overscroll-contain shadow-floating"
+      className={`pointer-events-auto scrollbar-hide min-h-0 max-w-full shadow-floating ${floating && !zoom ? "overflow-clip" : "overflow-auto overscroll-contain"}`}
     >
       <button
         type="button"
         aria-label={state ? t("annotations.keyboard") : name}
-        className={`relative block touch-none select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${drawing ? "cursor-crosshair" : zoom ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
+        className={`relative block select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${floating && !zoom ? "touch-pan-y" : "touch-none"} ${drawing ? "cursor-crosshair" : zoom ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}

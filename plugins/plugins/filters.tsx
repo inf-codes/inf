@@ -1,5 +1,4 @@
 import { useTranslation } from "@inf.codes/i18n";
-import type { Installation } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   DropdownMenu,
@@ -20,7 +19,13 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import type { ReactNode, Ref } from "react";
-import { metadata, type Sort, sorting } from "./catalog";
+import {
+  type CatalogEntry,
+  metadata,
+  type Sort,
+  sortedCategories,
+  sorting,
+} from "./catalog";
 
 export interface Filters {
   query: string;
@@ -99,21 +104,20 @@ export function Toolbar({
   update,
   children,
 }: {
-  entries: readonly Installation[];
+  entries: readonly CatalogEntry[];
   input: Ref<HTMLInputElement>;
   filters: Filters;
   update: (next: Partial<Filters>) => void;
   children?: ReactNode;
 }) {
   const { t, i18n } = useTranslation("plugins");
-  const categories = new Set<string>();
-  for (const entry of entries) {
-    const category = metadata(entry, i18n.language).category;
-    if (category) categories.add(category);
-  }
-  const options = Array.from(categories)
-    .sort((a, b) => a.localeCompare(b, i18n.language))
-    .map((value) => ({ value, label: value }));
+  const categories = entries.map(
+    (entry) => metadata(entry, i18n.language).category ?? t("uncategorized"),
+  );
+  const options = sortedCategories(categories, i18n.language).map((value) => ({
+    value,
+    label: value,
+  }));
 
   return (
     <>

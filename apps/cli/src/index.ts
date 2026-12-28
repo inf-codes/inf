@@ -26,7 +26,7 @@ inf.codes plugins list
 inf.codes memory --help              Search and manage global or project memory
 inf.codes secret request --help      Request credentials in a chat's masked form
 inf.codes marketplace list
-inf.codes marketplace add <path:directory | https://host/marketplace.json>
+inf.codes marketplace add <community | path:directory | https://host/marketplace.json>
 inf.codes marketplace refresh [name]
 inf.codes marketplace enable|disable|remove <name>
 inf.codes provider list [--all] [--machine <node>] [--json]

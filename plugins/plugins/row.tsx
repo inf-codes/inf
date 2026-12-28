@@ -3,6 +3,7 @@ import { type Installation, navigateTo } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   AppWindow,
+  ArrowUpRight,
   BellRing,
   Blocks,
   Bot,
@@ -38,7 +39,14 @@ import {
   SquareTerminal,
 } from "@inf.codes/ui/components/icons";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { actions, isBuiltin, type Operation, type Result } from "./catalog";
+import {
+  actions,
+  type CatalogEntry,
+  isBuiltin,
+  type Operation,
+  type Result,
+  repository,
+} from "./catalog";
 
 const icons = new Map([
   ["ask-user-question", MessageCircleQuestionMark],
@@ -78,7 +86,7 @@ export function PluginIcon({
   entry,
   className,
 }: {
-  entry: Installation;
+  entry: CatalogEntry;
   className?: string;
 }) {
   const Icon = isBuiltin(entry)
@@ -91,11 +99,24 @@ export function Publisher({
   entry,
   full = false,
 }: {
-  entry: Installation;
+  entry: CatalogEntry;
   full?: boolean;
 }) {
   const { t } = useTranslation("plugins");
   const official = isBuiltin(entry);
+  const repo = repository(entry);
+  if (!official && repo)
+    return (
+      <a
+        className="relative inline-flex min-w-0 max-w-full items-center gap-1 rounded-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+        href={repo.url}
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        <span className="truncate">{repo.owner}</span>
+        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+      </a>
+    );
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-muted-foreground">
       {official ? (
@@ -124,6 +145,12 @@ export function PluginAction({
 }: Controls & { result: Result }) {
   const { t } = useTranslation("plugins");
   const { entry, title } = result;
+  if (!("digest" in entry))
+    return (
+      <span className="shrink-0 text-xs font-medium text-foreground">
+        {t("community.preview")}
+      </span>
+    );
   const { manifest, status } = entry;
   if (entry.required)
     return (

@@ -42,7 +42,7 @@ use anyhow::Result;
 pub use computer_use::ComputerUseFolder;
 use inf_codes_providers::Engine;
 use inf_codes_sync::{Config, Host, Network};
-pub use plugins::{Bundle, LocalPlugin, Plugins};
+pub use plugins::{Bundle, CommunityCatalog, LocalPlugin, Plugins};
 use std::sync::Arc;
 use storage::Store;
 pub use storage_usage::StorageFolder;

@@ -5,10 +5,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, sync::Arc};
+#[path = "community.rs"]
+mod community;
 #[path = "local.rs"]
 mod local;
 #[path = "marketplace.rs"]
 mod marketplace;
+pub use community::CommunityCatalog;
 pub use local::LocalPlugin;
 use marketplace::{Listing, OFFICIAL};
 

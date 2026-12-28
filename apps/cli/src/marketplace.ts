@@ -3,6 +3,11 @@ import {
   type Listing,
   parseEntry,
 } from "@inf.codes/plugin-sdk/catalog";
+import {
+  community,
+  communityRepo,
+  newerVersion,
+} from "@inf.codes/plugin-sdk/community";
 import type { createClient, Json } from "@inf.codes/plugin-sdk/rpc";
 import { buildPackage } from "./build";
 import {
@@ -21,10 +26,15 @@ type Row = Pick<Offer, "id" | "title" | "version" | "source"> &
     availableVersion?: string;
   };
 
+function origin(name: string, offer: Offer) {
+  return name === community ? communityRepo(offer.source) : offer.source;
+}
+
 function search(row: Row, query: string) {
   const text = [
     row.id,
     row.marketplace,
+    row.source,
     row.title,
     row.description,
     row.category,
@@ -118,7 +128,7 @@ async function approve(
     throw new Error("Plugin permissions changed while building");
   const listing = {
     marketplace,
-    source: offer.source,
+    source: origin(marketplace, offer),
     description: offer.description,
     category: offer.category,
     tags: offer.tags,
@@ -163,8 +173,12 @@ export async function pluginCommand(
     if (!enabled) continue;
     for (const offer of plugins) {
       const owner = current.get(offer.id);
-      if (owner?.marketplace === name && owner.source === offer.source) {
-        if (owner.version !== offer.version)
+      if (owner?.marketplace === name && owner.source === origin(name, offer)) {
+        if (
+          name === community
+            ? newerVersion(offer.version, owner.version)
+            : owner.version !== offer.version
+        )
           owner.availableVersion = offer.version;
         continue;
       }
@@ -193,9 +207,21 @@ export async function pluginCommand(
     if (options.target)
       throw new Error("Trust marketplace packages locally without --target");
     const offer = market.plugins.find(
-      (item) => item.id === id && item.source === row.source,
+      (item) =>
+        item.id === id &&
+        (row.status === "pending-approval"
+          ? item.source
+          : origin(market.name, item)) === row.source,
     );
     if (!offer) throw new Error("Plugin source is no longer listed");
+    if (
+      market.name === community &&
+      row.status !== "pending-approval" &&
+      !row.availableVersion
+    )
+      throw new Error(
+        "No newer community version. Use the plugin ID without @inf-community to activate the approved package.",
+      );
     await approve(
       registry,
       call,

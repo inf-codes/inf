@@ -8,23 +8,35 @@ function bytesOf(src: string) {
   return bytes;
 }
 
+// Desktop ships built-in screenshots as local assets. Read their original
+// bytes only on an explicit save. Never follow an external image URL.
+async function bundledBytes(src: string) {
+  const response = await fetch(src, { mode: "same-origin", redirect: "error" });
+  if (!response.ok) throw new Error("Missing image asset");
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 // Use the original raster, including for WebP and JPEG. The PNG copy
 // produced for the clipboard is a separate, re-encoded image.
 export function useImageDownload(src?: string, id = "image") {
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
+  const [failed, setFailed] = useState<string>();
   const format = src && /^data:(image\/(png|jpeg|webp));base64,/.exec(src);
-  const name = format && `inf-codes-${id}.${format[2]}`;
+  const bundled = src && /^\/assets\/[\w-]+\.webp$/.test(src);
+  const extension = format ? format[2] : bundled ? "webp" : undefined;
+  const name = extension && `inf-codes-${id}.${extension}`;
 
   async function save(event: MouseEvent<HTMLAnchorElement>) {
-    if (!src || !format || !name || saving) return event.preventDefault();
+    if (!src || !name || saving) return event.preventDefault();
     try {
       if (isTauri()) {
         event.preventDefault();
         setSaving(true);
-        setError(false);
-        await invoke("save_chat_image", bytesOf(src));
+        setFailed(undefined);
+        const bytes = bundled ? await bundledBytes(src) : bytesOf(src);
+        await invoke("save_chat_image", bytes);
       } else if (
+        format &&
         document.documentElement.hasAttribute("data-mobile-app") &&
         typeof navigator.canShare === "function" &&
         typeof navigator.share === "function"
@@ -33,12 +45,12 @@ export function useImageDownload(src?: string, id = "image") {
         if (!navigator.canShare({ files })) return;
         event.preventDefault();
         setSaving(true);
-        setError(false);
+        setFailed(undefined);
         await navigator.share({ files });
       }
     } catch (reason) {
       if (!(reason instanceof DOMException && reason.name === "AbortError"))
-        setError(true);
+        setFailed(src);
     } finally {
       setSaving(false);
     }
@@ -50,6 +62,6 @@ export function useImageDownload(src?: string, id = "image") {
       onClick: save,
       "aria-busy": saving,
     },
-    error,
+    error: !!src && failed === src,
   };
 }

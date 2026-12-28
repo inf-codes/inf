@@ -28,6 +28,7 @@ export function checksFor(files: string[]) {
       "packages/app/{plugin-sdk,mobile-bridge}/**",
       "examples/**",
       "plugin-marketplace/**",
+      "apps/web/app/assets/*.webp",
       "plugins/**/*.{ts,tsx,json,css}",
       "plugins/*/{server,desktop}.rs",
     );
@@ -101,7 +102,8 @@ export function checksFor(files: string[]) {
 }
 
 if (import.meta.main) {
-  const checks = checksFor((await Bun.stdin.text()).split("\0"));
+  const files = (await Bun.stdin.text()).split("\0");
+  const checks = checksFor(files);
   if (Bun.argv.includes("--plan")) {
     console.log(`compile=${checks.crates.length > 0}`);
     process.exit(0);
@@ -116,6 +118,8 @@ if (import.meta.main) {
   }
   if (checks.shared || checks.workspaces.length) {
     await $`bun install --frozen-lockfile`;
+    if (files.includes("plugin-marketplace/community.json"))
+      await $`bun plugin-marketplace/submit.ts check ${Bun.argv[2] ?? ""}`;
     const filters = checks.workspaces.map((name) => `--filter=${name}`);
     await $`bun run check ${checks.shared ? [] : filters}`;
     await $`bun test ${checks.shared ? [] : checks.tests}`;

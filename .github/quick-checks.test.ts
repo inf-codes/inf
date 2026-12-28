@@ -39,6 +39,8 @@ test("common inputs include consumers outside the package graph", () => {
     "plugins/plugins/build.ts",
     "examples/chat-count/app.tsx",
     "plugin-marketplace/marketplace.json",
+    "plugin-marketplace/community.json",
+    "apps/web/app/assets/terminal-phone-en.webp",
   ])
     expect(checksFor([path]).shared).toBe(true);
 });

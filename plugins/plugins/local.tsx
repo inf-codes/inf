@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Installation, navigateTo } from "@inf.codes/plugin-sdk";
+import type { CommunityPlugin } from "@inf.codes/plugin-sdk/community";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -12,7 +13,9 @@ import {
 import {
   CircleAlert,
   CircleCheck,
+  Download,
   FolderPlus,
+  LoaderCircle,
   X,
 } from "@inf.codes/ui/components/icons";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -23,6 +26,7 @@ type Review = {
   ticket: string;
   manifest: Installation["manifest"];
   previous: { version: string; status: Installation["status"] } | null;
+  package?: Pick<CommunityPlugin, "source" | "sha256">;
 };
 
 type Notice =
@@ -39,7 +43,18 @@ const failures = new Set([
   "timeout",
   "busy",
   "storage",
+  "download",
+  "integrity",
 ]);
+
+export function desktopInstaller() {
+  return (
+    typeof window !== "undefined" &&
+    isTauri() &&
+    window.top === window &&
+    !document.documentElement.hasAttribute("data-mobile-app")
+  );
+}
 
 function finish(ticket: string, install: boolean) {
   return invoke<void>("finish_local_plugin", { ticket, install });
@@ -57,7 +72,7 @@ function keyboardScroll(element: HTMLElement | null) {
 }
 
 function ReviewDetails({
-  review: { manifest, previous },
+  review: { manifest, previous, package: pkg },
   updating,
 }: {
   review: Review;
@@ -77,7 +92,15 @@ function ReviewDetails({
           })}
         </DialogTitle>
         <DialogDescription>
-          {t(updating ? "folder.updateWarning" : "folder.warning")}
+          {t(
+            updating
+              ? pkg
+                ? "community.updateDescription"
+                : "folder.updateWarning"
+              : pkg
+                ? "community.installDescription"
+                : "folder.warning",
+          )}
         </DialogDescription>
       </DialogHeader>
       <dl className="grid grid-cols-2 gap-3 text-(length:--text-ui) [&_dt]:text-muted-foreground">
@@ -102,11 +125,29 @@ function ReviewDetails({
         </div>
       </dl>
       <Capabilities manifest={manifest} permissionsFirst />
+      {pkg && (
+        <dl className="space-y-2 text-xs [&_dt]:mb-1 [&_dt]:text-muted-foreground [&_dd]:select-text">
+          <div>
+            <dt>{t("source")}</dt>
+            <dd>{pkg.source}</dd>
+          </div>
+          <div>
+            <dt>SHA-256</dt>
+            <dd className="font-mono">{pkg.sha256}</dd>
+          </div>
+        </dl>
+      )}
     </section>
   );
 }
 
-export function FolderInstall({ disabled }: { disabled: boolean }) {
+export function LocalInstall({
+  disabled,
+  offer,
+}: {
+  disabled: boolean;
+  offer?: CommunityPlugin;
+}) {
   const { t, i18n } = useTranslation("plugins");
   const [review, setReview] = useState<Review | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -123,13 +164,7 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
     [],
   );
 
-  if (
-    typeof window === "undefined" ||
-    !isTauri() ||
-    window.top !== window ||
-    document.documentElement.hasAttribute("data-mobile-app")
-  )
-    return null;
+  if (!desktopInstaller()) return null;
 
   function report(error: unknown) {
     const reason =
@@ -142,9 +177,14 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
     setBusy(true);
     setNotice(null);
     try {
-      const selection = await invoke<Review | null>("pick_local_plugin", {
-        locale: i18n.language,
-      });
+      const selection = offer
+        ? await invoke<Review>("review_community_plugin", {
+            id: offer.id,
+            sha256: offer.sha256,
+          })
+        : await invoke<Review | null>("pick_local_plugin", {
+            locale: i18n.language,
+          });
       if (!selection) return;
       if (!trigger.current) {
         await finish(selection.ticket, false);
@@ -189,16 +229,37 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
     <>
       <Button
         ref={trigger}
-        variant="outline"
+        variant={offer ? "default" : "outline"}
         size="sm"
-        className="col-span-2 min-h-11 gap-2 bg-card text-(length:--text-ui) md:min-h-9 pointer-coarse:min-h-11"
+        className={
+          offer
+            ? "min-h-9 gap-2 text-(length:--text-ui) pointer-coarse:min-h-11"
+            : "col-span-2 min-h-11 gap-2 bg-card text-(length:--text-ui) md:min-h-9 pointer-coarse:min-h-11"
+        }
         disabled={disabled || busy}
         aria-haspopup="dialog"
         aria-busy={busy}
         onClick={pick}
       >
-        <FolderPlus aria-hidden="true" className="size-3.5" />
-        {t("folder.action")}
+        {offer ? (
+          busy ? (
+            <LoaderCircle
+              className="size-3.5 animate-spin"
+              aria-hidden="true"
+            />
+          ) : (
+            <Download className="size-3.5" aria-hidden="true" />
+          )
+        ) : (
+          <FolderPlus aria-hidden="true" className="size-3.5" />
+        )}
+        {t(
+          offer
+            ? busy
+              ? "community.verifying"
+              : "community.review"
+            : "folder.action",
+        )}
       </Button>
       <Dialog
         open={open}
@@ -234,7 +295,9 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
                 >
                   {t(
                     busy
-                      ? "folder.installing"
+                      ? offer
+                        ? "community.installing"
+                        : "folder.installing"
                       : updating
                         ? "folder.update"
                         : "install",
@@ -251,7 +314,12 @@ export function FolderInstall({ disabled }: { disabled: boolean }) {
             <>
               <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
               <p className="flex-1" role="alert">
-                {t(`folder.errors.${notice.error}`)}
+                {t(
+                  offer
+                    ? `community.errors.${notice.error}`
+                    : `folder.errors.${notice.error}`,
+                  { defaultValue: t("community.errors.unavailable") },
+                )}
               </p>
             </>
           ) : (

@@ -127,9 +127,10 @@ jobs:
         if: steps.plan.outputs.compile == 'true'
       - name: Check changed components
         env:
+          BASE: ${{ github.event.pull_request.base.sha }}
           CARGO_PROFILE_TEST_DEBUG: "0"
         shell: bash
-        run: bun .github/quick-checks.ts < "$RUNNER_TEMP/changed"
+        run: bun .github/quick-checks.ts "$BASE" < "$RUNNER_TEMP/changed"
 
   desktop:
     name: Desktop for ${{ matrix.os }}

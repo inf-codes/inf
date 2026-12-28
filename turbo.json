@@ -132,8 +132,14 @@
     "typecheck": {
       "dependsOn": ["^typecheck"]
     },
+    "app-frontend#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/app/assets/*.webp"],
+      "outputs": ["dist/**"]
+    },
     "app-frontend#build:mobile": {
       "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/app/assets/*.webp"],
       "outputs": ["dist-mobile/**"]
     },
     "app-mobile#build:ios:sim": {

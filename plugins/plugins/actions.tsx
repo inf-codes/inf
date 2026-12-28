@@ -31,6 +31,7 @@ export function PluginMenu({
   const settings = pages.filter((page) => page.plugin === entry.manifest.id);
   const [confirm, setConfirm] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  if (!("digest" in entry)) return null;
   const removable =
     !entry.required && entry.digest && entry.status !== "available";
   const disabled = pending !== null || !entry.sources.length;

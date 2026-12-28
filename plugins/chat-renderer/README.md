@@ -54,6 +54,15 @@ bun test ./apps/app-frontend/tests/code-scheme.browser.ts
 bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/tests/inline-vis.browser.ts ./apps/app-frontend/tests/ask-user-question.browser.ts
 ```
 
+## Image previews
+
+Chat images and plugin screenshots share the image and toolbar controls.
+The screenshot and toolbar float above the dimmed, blurred plugin page.
+The page stays interactive. A vertical swipe on a fitted screenshot
+scrolls the page. A horizontal swipe switches screenshots.
+Only chat opens a dialog and mounts the annotation editor with its draft
+and keyboard shortcuts.
+
 ## Image annotations
 
 Open an image from the composer, a sent message or a generated image card.

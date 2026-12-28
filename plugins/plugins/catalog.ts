@@ -1,19 +1,106 @@
 import type { Dispatch, Installation } from "@inf.codes/plugin-sdk";
+import type { Listing } from "@inf.codes/plugin-sdk/catalog";
+import {
+  type CommunityPlugin,
+  community,
+  communityRepo,
+  newerVersion,
+} from "@inf.codes/plugin-sdk/community";
 import { official } from "../index";
 
 const builtins = new Set(official.map(({ manifest }) => manifest.id));
 
-export function isBuiltin(entry: Installation) {
-  return entry.digest === null && builtins.has(entry.manifest.id);
+// An unreviewed listing has no runtime manifest, digest, RPC targets or
+// permissions. Only installed / previously approved entries can be dispatched.
+export type CatalogEntry =
+  | (Installation & { offer?: CommunityPlugin })
+  | {
+      manifest: Pick<Installation["manifest"], "id" | "title" | "version">;
+      listing: Listing;
+      status: "available";
+      required: false;
+      offer: CommunityPlugin;
+    };
+
+export function withCommunity(
+  installed: ReadonlyMap<string, Installation>,
+  offers: readonly CommunityPlugin[],
+) {
+  const entries = new Map<string, CatalogEntry>(installed);
+  for (const offer of offers) {
+    const { id, title, version, description, category, tags } = offer;
+    const source = communityRepo(offer.source);
+    const current = installed.get(id);
+    if (builtins.has(id)) continue;
+    if (current) {
+      if (
+        current.listing?.marketplace === community &&
+        current.listing.source === source &&
+        (version === current.manifest.version ||
+          newerVersion(version, current.manifest.version))
+      )
+        entries.set(id, { ...current, offer });
+      continue;
+    }
+    entries.set(id, {
+      manifest: { id, title, version },
+      listing: { marketplace: community, source, description, category, tags },
+      required: false,
+      status: "available",
+      offer,
+    });
+  }
+  return entries;
 }
 
-export function metadata(entry: Installation, language: string) {
+export function isBuiltin(entry: CatalogEntry) {
+  return (
+    "digest" in entry &&
+    entry.digest === null &&
+    builtins.has(entry.manifest.id)
+  );
+}
+
+// Match author-supplied categories to the built-in translations without
+// changing the original listing or the package approval record.
+const labels = new Map<string, { ru: string; en: string }>();
+for (const { listing } of official) {
+  if (!listing) continue;
+  const names = {
+    ru: listing.category,
+    en: listing.locales?.en?.category ?? listing.category,
+  };
+  for (const name of Object.values(names)) labels.set(normalize(name), names);
+}
+
+export function repository(entry: CatalogEntry) {
+  const { listing, offer } = entry;
+  if (isBuiltin(entry))
+    return {
+      owner: "inf.codes",
+      url: "https://github.com/inf-codes/inf",
+      code: `https://github.com/inf-codes/inf/tree/main/plugins/${entry.manifest.id}`,
+    };
+  if (listing?.marketplace !== community) return;
+  const url = listing.source;
+  const match =
+    /^https:\/\/github\.com\/([a-zA-Z0-9][a-zA-Z0-9-]{0,38})\/[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}$/.exec(
+      url,
+    );
+  if (!match) return;
+  const commit = offer?.source.split("/")[5];
+  return { owner: match[1], url, code: commit ? `${url}/tree/${commit}` : url };
+}
+
+export function metadata(entry: CatalogEntry, language: string) {
   const { listing, manifest } = entry;
   const translation = listing?.locales?.[language.split("-")[0]];
+  const category = translation?.category ?? listing?.category;
+  const names = category ? labels.get(normalize(category.trim())) : undefined;
   return {
     title: translation?.title ?? manifest.title,
     description: translation?.description ?? listing?.description,
-    category: translation?.category ?? listing?.category,
+    category: names?.[language.startsWith("ru") ? "ru" : "en"] ?? category,
     tags: translation?.tags ?? listing?.tags ?? [],
   };
 }
@@ -22,7 +109,7 @@ function normalize(text: string) {
   return text.normalize("NFKC").toLowerCase().replaceAll("ё", "е");
 }
 
-export type Result = ReturnType<typeof metadata> & { entry: Installation };
+export type Result = ReturnType<typeof metadata> & { entry: CatalogEntry };
 export const sorting = [
   "default",
   "ascending",
@@ -33,11 +120,15 @@ export type Sort = (typeof sorting)[number];
 const statusOrder = { enabled: 0, disabled: 1, available: 2 };
 
 export function search(
-  entries: Iterable<Installation>,
+  entries: Iterable<CatalogEntry>,
   language: string,
   query: string,
   installedOnly: boolean,
-  { category, sort = "default" }: { category?: string; sort?: Sort } = {},
+  {
+    category,
+    sort = "default",
+    uncategorized,
+  }: { category?: string; sort?: Sort; uncategorized?: string } = {},
 ) {
   const terms = normalize(query).trim().split(/\s+/).filter(Boolean);
   const results: Result[] = [];
@@ -45,6 +136,7 @@ export function search(
     if (installedOnly && entry.status === "available") continue;
     const { listing, manifest } = entry;
     const info = metadata(entry, language);
+    info.category ??= uncategorized;
     if (category && info.category !== category) continue;
     if (!terms.length) {
       results.push({ entry, ...info });
@@ -58,6 +150,7 @@ export function search(
         listing?.marketplace,
         listing?.description,
         listing?.category,
+        info.category,
         ...(listing?.tags ?? []),
         ...Object.values(listing?.locales ?? {}).flatMap((text) => [
           text.title,
@@ -84,50 +177,28 @@ export function search(
   });
 }
 
-// Keep the main tools together, regardless of the interface language.
-const tools = new Set([
-  "ask-user-question",
-  "automations",
-  "browser",
-  "chat-list",
-  "chat-title-generation",
-  "composer-predictions",
-  "computer-use",
-  "concurrency-limit",
-  "devices",
-  "inf-control",
-  "inline-vis",
-  "latex",
-  "memory",
-  "projects",
-  "providers",
-  "push-notifications",
-  "secrets",
-  "storage",
-  "terminal",
-  "voice",
-  "worktrees",
-]);
+// Use exactly the same category names and order as the filter menu.
+export function sortedCategories(
+  categories: Iterable<string>,
+  language: string,
+) {
+  return Array.from(new Set(categories)).sort((a, b) =>
+    a.localeCompare(b, language),
+  );
+}
 
-export function sections(results: Result[]) {
-  const groups = {
-    tools: [] as Result[],
-    extensions: [] as Result[],
-    components: [] as Result[],
-    development: [] as Result[],
-  };
+export function sections(results: Result[], language: string) {
+  const groups = new Map<string, Result[]>();
   for (const result of results) {
-    const { entry } = result;
-    if (!isBuiltin(entry)) groups.extensions.push(result);
-    else if (
-      entry.manifest.id === "slot-catalog" ||
-      entry.manifest.id === "slot-overlay"
-    )
-      groups.development.push(result);
-    else if (tools.has(entry.manifest.id)) groups.tools.push(result);
-    else groups.components.push(result);
+    const name = result.category ?? "";
+    const rows = groups.get(name);
+    if (rows) rows.push(result);
+    else groups.set(name, [result]);
   }
-  return groups;
+  return sortedCategories(groups.keys(), language).map((category) => ({
+    category,
+    results: groups.get(category) ?? [],
+  }));
 }
 
 export const actions = {
