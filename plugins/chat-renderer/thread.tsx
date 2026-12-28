@@ -186,7 +186,11 @@ const MessageRow = memo(
     // The slot and its descendants stay mounted when the live turn is saved.
     return (
       <SavedReply value={entry}>
-        <PluginSlot name={entry ? "response" : "timeline"} fallback={message} />
+        {entry ? (
+          <PluginSlot name="response" fallback={message} />
+        ) : (
+          <PluginSlot name="timeline" />
+        )}
       </SavedReply>
     );
   },
