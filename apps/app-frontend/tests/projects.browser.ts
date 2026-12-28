@@ -6,7 +6,7 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Locator, type Page } from "playwright-core";
 
 async function fixture(page: Page, locale = "ru", extra = 0) {
   const html: string = require("../dist-mobile/page.js");
@@ -105,6 +105,13 @@ async function fixture(page: Page, locale = "ru", extra = 0) {
     window.addEventListener("fixture-hold-list", () => {
       holdList = true;
     });
+    window.addEventListener("fixture-relocate", () => {
+      const last = folders.laptop.at(-1);
+      if (!last) throw Error("Missing project");
+      last.name = "Zulu workspace";
+      last.path += `/${"documentation/".repeat(7)}build`;
+      publish();
+    });
     window.addEventListener("fixture-rename", () => {
       folders.server[0].name = "Updated";
       publish();
@@ -200,15 +207,37 @@ test("the project menu keeps the bottom visible when folder paths arrive during 
       window.dispatchEvent(new Event("fixture-release-list"));
     });
     await menu.getByText("/work/web/dashboard-0250").waitFor();
-    await page.waitForFunction(() => {
-      const box = document.querySelector('[role="menu"]');
-      return box && box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
-    });
+    expect(await bottomGap(menu)).toBeLessThanOrEqual(1);
     expect(await menu.getByRole("menuitemradio").count()).toBeLessThan(80);
+    await menu.evaluate(async (box) => {
+      box.scrollTop = box.scrollHeight / 2;
+      for (let frame = 0; frame < 3; frame++)
+        await new Promise(requestAnimationFrame);
+      box.scrollTop = box.scrollHeight;
+    });
+    await checkLongerPath(menu);
   } finally {
     await browser.close();
   }
 }, 12000);
+
+function bottomGap(viewport: Locator) {
+  return viewport.evaluate(async (box) => {
+    for (let frame = 0; frame < 3; frame++)
+      await new Promise(requestAnimationFrame);
+    return box.scrollHeight - box.clientHeight - box.scrollTop;
+  });
+}
+
+async function checkLongerPath(viewport: Locator) {
+  await viewport.getByText("Zulu", { exact: true }).waitFor();
+  expect(await bottomGap(viewport)).toBeLessThanOrEqual(1);
+  await viewport.evaluate(() =>
+    window.dispatchEvent(new Event("fixture-relocate")),
+  );
+  await viewport.getByText(/documentation\/build$/).waitFor();
+  expect(await bottomGap(viewport)).toBeLessThanOrEqual(1);
+}
 
 test("reusing project and chat IDs in another group clears local paths, filters and pending actions", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -409,15 +438,12 @@ test("long project settings keep the phone viewport, edit focus and node ownersh
     await button("Add project").focus();
     // The entrance animation must not change the scroll range after the
     // virtualizer measures the page. Unseen rows grow as their paths wrap.
-    const gap = await scroll.evaluate(async (box) => {
+    await scroll.evaluate(async (box) => {
       const opening = box.firstElementChild?.getAnimations() ?? [];
       await Promise.all(opening.map((animation) => animation.finished));
       box.scrollTop = box.scrollHeight;
-      for (let frame = 0; frame < 3; frame++)
-        await new Promise(requestAnimationFrame);
-      return box.scrollHeight - box.clientHeight - box.scrollTop;
     });
-    expect(gap).toBeLessThanOrEqual(1);
+    expect(await bottomGap(scroll)).toBeLessThanOrEqual(1);
     const rename = button('Rename project "Zulu"');
     await rename.waitFor();
     await page.keyboard.press("Tab");
@@ -436,7 +462,8 @@ test("long project settings keep the phone viewport, edit focus and node ownersh
     expect(
       await scroll.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
-    await rename.tap();
+    await checkLongerPath(scroll);
+    await button('Rename project "Zulu workspace"').tap();
     await page.getByRole("textbox", { name: "Project name" }).fill("Atlas");
     await button("Save").tap();
     const updated = button('Rename project "Atlas"');

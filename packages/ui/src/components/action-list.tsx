@@ -1,10 +1,10 @@
+import { useRowKeys } from "@inf.codes/ui/hooks/use-row-keys";
 import { useVirtualRows } from "@inf.codes/ui/hooks/use-virtual-rows";
 import {
   type KeyboardEvent,
   memo,
   type ReactNode,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
 } from "react";
@@ -55,7 +55,7 @@ function LongActionList<T extends { id: string }>({
   rowClassName,
   children,
 }: Props<T>) {
-  const keys = useMemo(() => items.map(({ id }) => id), [items]);
+  const keys = useRowKeys(items, "id");
   const list = useRef<HTMLUListElement>(null);
   const viewport = useRef<HTMLElement>(null);
   const [fromEnd, setFromEnd] = useState(false);

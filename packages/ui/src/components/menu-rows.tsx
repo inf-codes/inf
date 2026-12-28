@@ -1,3 +1,4 @@
+import { useRowKeys } from "@inf.codes/ui/hooks/use-row-keys";
 import {
   type ReadingPosition,
   useVirtualRows,
@@ -127,7 +128,7 @@ function LongMenuRows<K extends string, T extends Record<K, string>>({
 }: Props<K, T>) {
   // A select's empty string is a valid value. Keep its row distinct from
   // the virtualizer's missing anchor.
-  const keys = useMemo(() => items.map((item) => `:${item[id]}`), [items, id]);
+  const keys = useRowKeys(items, id, ":");
   const viewport = useRef<HTMLElement>(null);
   const typeahead = useMenuTypeahead();
   const height = useMemo(
