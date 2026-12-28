@@ -64,9 +64,7 @@ type Navigation = Pick<
   dispatch?: PluginContext["dispatch"];
 };
 
-function LastAgent({ id, agent }: { id: string; agent?: AgentInfo }) {
-  const { t } = useTranslation("chat-list");
-  const label = t("lastAgent", { name: agent?.name.trim() || id });
+function LastAgent({ label, agent }: { label: string; agent?: AgentInfo }) {
   return (
     <Tooltip>
       <TooltipTrigger
@@ -144,6 +142,12 @@ function Group({
           const project = names.get(projectKey(row));
           const turn = turnFor?.(row);
           const provider = turn?.lastRunProvider;
+          const agent = provider
+            ? agents?.get(nodeId)?.get(provider)
+            : undefined;
+          const lastAgent = provider
+            ? t("lastAgent", { name: agent?.name.trim() || provider })
+            : undefined;
           const status =
             online &&
             turn &&
@@ -162,7 +166,7 @@ function Group({
           const Device = online ? (project ? Folder : machine.Icon) : WifiOff;
           return (
             <li key={key} className="relative min-w-0">
-              <ChatActions row={row}>
+              <ChatActions row={row} lastAgent={lastAgent}>
                 <Button
                   type="button"
                   aria-keyshortcuts="Shift+F10 ContextMenu"
@@ -187,9 +191,10 @@ function Group({
                     {status && (
                       <span
                         className="shrink-0 text-muted-foreground"
+                        role="img"
+                        aria-label={statusLabel}
                         title={statusLabel}
                       >
-                        <span className="sr-only">{statusLabel}</span>
                         <AgentMark
                           status={status === "cancelling" ? "running" : status}
                           online={online}
@@ -237,12 +242,7 @@ function Group({
                         {t("offline")}
                       </span>
                     )}
-                    {provider && (
-                      <LastAgent
-                        id={provider}
-                        agent={agents?.get(nodeId)?.get(provider)}
-                      />
-                    )}
+                    {lastAgent && <LastAgent label={lastAgent} agent={agent} />}
                     <time
                       className="shrink-0 tabular-nums"
                       dateTime={new Date(item.updatedAt).toISOString()}

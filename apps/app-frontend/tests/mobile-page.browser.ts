@@ -514,6 +514,7 @@ test("chat rows keep the last launched agent and open actions without navigating
     expect(await codex.isVisible()).toBe(true);
 
     async function dismiss() {
+      await menu.getByText("Last agent — Claude", { exact: true }).waitFor();
       await menu.getByRole("menuitem", { name: "Rename" }).waitFor();
       await page.keyboard.press("Escape");
       await menu.waitFor({ state: "hidden" });
@@ -542,6 +543,7 @@ test("chat rows keep the last launched agent and open actions without navigating
     expect(await codex.isVisible()).toBe(true);
     await page.evaluate(() => window.dispatchEvent(new Event("advance")));
     await primary.getByRole("img", { name: /Claude/ }).waitFor();
+    await primary.getByRole("img", { name: "Working…" }).waitFor();
 
     await page.setViewportSize({ width: 390, height: 680 });
     await page.getByRole("button", { name: "Chats", exact: true }).tap();

@@ -85,9 +85,11 @@ export async function requestDeletion(
 
 export function ChatActions({
   row,
+  lastAgent,
   children,
 }: {
   row: ChatRow;
+  lastAgent?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation("chat-list");
@@ -102,6 +104,7 @@ export function ChatActions({
   const [error, setError] = useState<Failure>();
   const [skip, setSkip] = useState(false);
   const skipId = useId();
+  const agentId = useId();
   const ask = useDeleteConfirmation();
   const archived = !!row.item.archived;
   const ArchiveIcon = archived ? ArchiveRestore : Archive;
@@ -194,9 +197,18 @@ export function ChatActions({
         />
         <ContextMenuContent
           aria-label={label}
+          aria-describedby={lastAgent ? agentId : undefined}
           className={menuClass}
           finalFocus={dialog ? false : focusTarget}
         >
+          {lastAgent && (
+            <p
+              id={agentId}
+              className="max-w-60 px-2 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+            >
+              {lastAgent}
+            </p>
+          )}
           <ContextMenuItem
             disabled={disabled}
             className={itemClass}
