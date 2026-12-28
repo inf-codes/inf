@@ -100,6 +100,8 @@ function Review({
   const { scope, node, online } = status;
   const { id, chatId, ticket } = session;
   useEffect(() => {
+    // A reconnect can reuse the ticket. An old review cannot authorize it.
+    onResult(undefined);
     if (!online) return;
     let live = true;
     const payload: Record<string, Json> = {
@@ -181,7 +183,8 @@ export function Access({
   provider: string;
 }) {
   const { t, i18n } = useTranslation(plugin);
-  const [review, setReview] = useState<ReturnType<typeof readReview> | null>();
+  const [checked, setReview] = useState<ReturnType<typeof readReview> | null>();
+  const review = status.online ? checked : undefined;
   const [retry, setRetry] = useState(0);
   const { run, busy, error } = useAction(dispatch, status);
   const { id, chatId, ticket } = session;

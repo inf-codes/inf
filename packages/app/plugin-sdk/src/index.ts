@@ -19,6 +19,7 @@ export {
   useBuiltinPages,
   useChatService,
   useInsertDraft,
+  useNetworkSource,
   useNetworkView,
   useSettings,
 } from "./host";

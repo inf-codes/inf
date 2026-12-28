@@ -4,8 +4,17 @@ import {
   isObject,
   type Json,
   type NetworkView,
+  useNetworkSource,
 } from "@inf.codes/plugin-sdk";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { chatIdentity } from "../chat-renderer/disclosure";
 import type { Provider } from "../providers/model";
 
@@ -156,31 +165,56 @@ export function reviewKey(owner: string, session: Session) {
   ]);
 }
 
-// A read-only refresh can answer an uncertain write before the next snapshot.
-// A newer owner snapshot always wins over a late response to the query.
+function detached() {
+  return () => {};
+}
+
+type Check = {
+  session: object;
+  result: NonNullable<ReturnType<typeof readStatus>>;
+};
+
+// Only a manual status read needs to observe every revision. Its result
+// applies to exactly one immutable owner and cannot pin a previous snapshot.
 export function useStatus(state: AppState, node: string) {
+  const source = useNetworkSource();
   const owner = state.nodes[node];
-  const snapshot = owner?.snapshot;
-  const [checked, save] = useState<{
-    identity: string;
-    revision: number | undefined;
-    result: NonNullable<ReturnType<typeof readStatus>>;
-  }>();
-  const advertised = readStatus(snapshot?.plugins[plugin], node);
+  const advertised = readStatus(owner?.snapshot?.plugins[plugin], node);
+  const identity = ownerKey(state, node, advertised?.scope);
+  const session = useMemo(() => ({ identity }), [identity]);
+  const active = useRef<object | undefined>(session);
+  useLayoutEffect(() => {
+    active.current = session;
+    return () => {
+      active.current = undefined;
+    };
+  }, [session]);
+  const [checked, save] = useState<WeakMap<typeof owner, Check>>();
+  const latest = () => (source?.getSnapshot() ?? state).nodes[node];
+  const read = () => checked?.get(latest());
+  const status = useSyncExternalStore(
+    source && read()?.session === session ? source.subscribe : detached,
+    read,
+    read,
+  );
   if (!advertised) return;
-  const identity = ownerKey(state, node, advertised.scope);
-  const current =
-    checked?.identity === identity && checked.revision === snapshot?.revision
-      ? checked.result
-      : advertised;
+  const current = status?.session === session ? status.result : advertised;
   return {
     ...current,
     identity,
     online: owner.online,
-    refresh(value: Json) {
-      const result = readStatus(value, node);
-      if (!result || result.scope !== current.scope) throw Error("unavailable");
-      save({ identity, revision: snapshot?.revision, result });
+    beginRefresh() {
+      // Capture at dispatch, since the binding skips text and usage updates.
+      const start = latest();
+      return (value: Json) => {
+        if (!start || latest() !== start || active.current !== session)
+          return false;
+        const result = readStatus(value, node);
+        if (!result || result.scope !== current.scope)
+          throw Error("unavailable");
+        save(new WeakMap([[start, { session, result }]]));
+        return true;
+      };
     },
   };
 }
@@ -298,43 +332,82 @@ export function useCatalog(
   };
 }
 
+// Settings unmounts Machine offline. Keep only in-flight action names and
+// unresolved outcomes for this bridge, shared with the chat card. A read from
+// a different group or a failed check must never unlock the previous owner.
+function actionGuards() {
+  const entries = new Map<string, { busy: string; unknown: boolean }>();
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    get: (owner: string) => entries.get(owner),
+    set(owner: string, busy: string, unknown: boolean) {
+      if (busy || unknown) entries.set(owner, { busy, unknown });
+      else entries.delete(owner);
+      for (const listener of listeners) listener();
+    },
+  };
+}
+const guards = new WeakMap<Dispatch, ReturnType<typeof actionGuards>>();
+
+function guardsFor(dispatch: Dispatch) {
+  let bridge = guards.get(dispatch);
+  if (!bridge) {
+    bridge = actionGuards();
+    guards.set(dispatch, bridge);
+  }
+  return bridge;
+}
+
 export function useAction(dispatch: Dispatch, status: Status) {
-  const pending = useRef(false);
-  const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+  const bridge = guardsFor(dispatch);
+  const { identity } = status;
+  const read = () => bridge.get(identity);
+  const guard = useSyncExternalStore(bridge.subscribe, read, read);
+  const [failure, setFailure] = useState("");
   const run = useCallback(
     async (
       action: string,
       payload: Record<string, Json> = {},
       onResult?: (value: Json) => void,
     ) => {
-      if (pending.current) return;
-      pending.current = true;
-      setBusy(action);
-      setError("");
+      const current = bridge.get(identity);
+      if (current?.busy) return;
+      let unknown = current?.unknown ?? false;
+      if (
+        unknown &&
+        action !== "status" &&
+        action !== "disconnect" &&
+        action !== "pause" &&
+        !(action === "decide" && payload.allow === false)
+      )
+        return;
+      bridge.set(identity, action, unknown);
+      setFailure("");
       try {
+        const refresh = action === "status" ? status.beginRefresh() : undefined;
         const result = await call(dispatch, status, action, payload);
-        if (action === "status") status.refresh(result);
+        if (refresh?.(result)) unknown = false;
         onResult?.(result);
       } catch (reason) {
         const code = reason instanceof Error ? reason.message : reason;
-        setError(
-          code === "outcome_unknown"
-            ? "unknown"
-            : code === "busy"
-              ? "busy"
-              : code === "offline"
-                ? "offline"
-                : "failed",
-        );
+        if (code === "outcome_unknown") unknown = true;
+        else
+          setFailure(code === "busy" || code === "offline" ? code : "failed");
       } finally {
-        pending.current = false;
-        setBusy("");
+        bridge.set(identity, "", unknown);
       }
     },
-    [dispatch, status],
+    [bridge, dispatch, status, identity],
   );
-  return { run, busy, error };
+  return {
+    run,
+    busy: guard?.busy ?? "",
+    error: guard?.unknown ? "unknown" : failure,
+  };
 }
 
 export type Actions = ReturnType<typeof useAction>;

@@ -225,6 +225,7 @@ const secrets = watch("secrets");
 
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
+  if (id === "computer-use" && !slot) return accessSettingsSnapshot;
   if (id === "automations")
     return slot === "page.automations" ||
       slot === "workbench.tools" ||
@@ -296,27 +297,47 @@ function sameDelivery(a: Json, b: Json) {
   );
 }
 
-// Task creation can target any completed chat. Keep its origin and choice
-// current without formatting a task list for every token or usage sample.
-export const automationSnapshot = shared(
-  (a, b) =>
-    sameGroups(a, b) &&
-    Object.keys(a.nodes).every((node) => {
-      const left = a.nodes[node].snapshot?.plugins;
-      const right = b.nodes[node].snapshot?.plugins;
-      if (left === right) return true;
-      const first = providers(a, node);
-      const second = providers(b, node);
-      return (
-        left?.automations === right?.automations &&
-        left?.chats === right?.chats &&
-        left?.projects === right?.projects &&
-        first?.items === second?.items &&
-        sameFields(first?.turns, second?.turns, (_, a, b) => sameDelivery(a, b))
-      );
-    }),
-  controlSnapshot,
-);
+// Both pickers list chats across computers. Keep the owner, model and status
+// current without rebuilding the choices for every token or usage sample.
+function chatPickerSnapshot(plugin: "automations" | "computer-use") {
+  return shared(
+    (a, b) =>
+      sameGroups(a, b) &&
+      Object.keys(a.nodes).every((node) => {
+        const left = a.nodes[node].snapshot?.plugins;
+        const right = b.nodes[node].snapshot?.plugins;
+        if (left === right) return true;
+        const first = providers(a, node);
+        const second = providers(b, node);
+        return (
+          left?.[plugin] === right?.[plugin] &&
+          left?.chats === right?.chats &&
+          (plugin !== "automations" || left?.projects === right?.projects) &&
+          first?.items === second?.items &&
+          sameFields(first?.turns, second?.turns, (_, a, b) =>
+            sameDelivery(a, b),
+          )
+        );
+      }),
+    controlSnapshot,
+  );
+}
+
+export const automationSnapshot = chatPickerSnapshot("automations");
+export const accessSettingsSnapshot = chatPickerSnapshot("computer-use");
+
+// The review card reads the session and provider labels on its own computer.
+// The selected chat and its node come from ComposerContext.
+export function accessSnapshot(source: StateSource, node: string) {
+  return snapshot(
+    controlSnapshot(source),
+    (a, b) =>
+      sameGroups(a, b) &&
+      a.nodes[node]?.snapshot?.plugins["computer-use"] ===
+        b.nodes[node]?.snapshot?.plugins["computer-use"] &&
+      providers(a, node)?.items === providers(b, node)?.items,
+  );
+}
 
 // Runtime and editor slots are scoped to one owner and conversation.
 // The answer footer gets its usage totals from LiveReply.
@@ -348,13 +369,11 @@ function ActiveControls({ source, Component, dispatch, id }: BindingProps) {
   const scope = useContext(ComposerContext);
   const node = scope?.nodeId;
   const chat = scope?.id;
-  const read = useMemo(
-    () =>
-      node
-        ? activeSnapshot(source, node, chat, id === "providers")
-        : controlSnapshot(source),
-    [source, node, chat, id],
-  );
+  const read = useMemo(() => {
+    if (!node) return controlSnapshot(source);
+    if (id === "computer-use") return accessSnapshot(source, node);
+    return activeSnapshot(source, node, chat, id === "providers");
+  }, [source, node, chat, id]);
   const state = useSyncExternalStore(source.subscribe, read, read);
   return <Component id={id} state={state} dispatch={dispatch} />;
 }
@@ -440,6 +459,7 @@ export function BuiltinBinding(props: BindingProps) {
   )
     return <LiveReply {...props} />;
   if (
+    (props.id === "computer-use" && props.slot === "chats.widgets") ||
     (props.id === "providers" && props.slot === "chats.runtime") ||
     (props.id === "chat-composer" && props.slot) ||
     (props.id === "chat-renderer" &&

@@ -11,6 +11,8 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
+  accessSettingsSnapshot,
+  accessSnapshot,
   activeSnapshot,
   automationSnapshot,
   controlSnapshot,
@@ -209,30 +211,66 @@ test("task and chat bindings see group identity even with identical owner revisi
     const groups = groupSnapshot(source);
     const active = activeSnapshot(source, "mac", "42");
     const summary = summarySnapshot(source);
+    const widget = accessSnapshot(source, "mac");
+    const settings = accessSettingsSnapshot(source);
+    const readers = [tasks, groups, active, summary, widget, settings];
     publish("a", turn);
     const first = source.getSnapshot();
-    for (const read of [tasks, groups, active, summary])
-      expect(read()).toBe(first);
+    for (const read of readers) expect(read()).toBe(first);
     expect(controls()).toBe(first);
     const data = { ...turn, text: "Next", usage: { input: 20, output: 1 } };
     publish("a", data);
-    for (const read of [tasks, groups, active, summary])
-      expect(read()).toBe(first);
+    for (const read of readers) expect(read()).toBe(first);
     expect(controls()).toBe(source.getSnapshot());
     publish("b", data);
-    for (const read of [controls, tasks, groups, active, summary])
+    for (const read of [controls, ...readers])
       expect(read()).toBe(source.getSnapshot());
     const next = groups();
     const completed = { ...turn, status: "completed" };
     for (const value of [completed, { ...completed, model: "another" }]) {
       publish("b", value);
       expect(tasks()).toBe(source.getSnapshot());
+      expect(settings()).toBe(source.getSnapshot());
+      expect(widget()).toBe(next);
       expect(groups()).toBe(next);
     }
     publish("b", { ...completed, model: "another" }, 2);
     expect(tasks()).toBe(source.getSnapshot());
     expect(groups()).toBe(next);
   }
+});
+
+test("the Computer Use card observes its own session while settings observe every computer", () => {
+  const source = createStateSource();
+  const widget = accessSnapshot(source, "mac");
+  const settings = accessSettingsSnapshot(source);
+  const machine = (id: string, ticket: string, name = "Model") => ({
+    online: true,
+    snapshot: {
+      revision: 1,
+      plugins: {
+        "computer-use": { owner: id, session: { ticket } },
+        providers: { items: [{ id: "codex", name }] },
+      },
+    },
+  });
+  const publish = (ticket: string, other: string, name?: string) =>
+    source.publish({
+      local: null,
+      nodes: { mac: machine("mac", ticket, name), lab: machine("lab", other) },
+    });
+  publish("one", "one");
+  const initial = widget();
+  expect(settings()).toBe(initial);
+  publish("one", "two");
+  expect(settings()).toBe(source.getSnapshot());
+  expect(widget()).toBe(initial);
+  publish("two", "two");
+  expect(widget()).toBe(source.getSnapshot());
+  expect(settings()).toBe(source.getSnapshot());
+  publish("two", "two", "Renamed");
+  expect(widget()).toBe(source.getSnapshot());
+  expect(settings()).toBe(source.getSnapshot());
 });
 
 test("background usage and command output do not rebind the active composer", () => {

@@ -334,6 +334,9 @@ Only the visible reply needs each text or thinking delta. Keep status,
 permissions and other controls live when adding a binding, and scope chat
 subscriptions by both node and chat ID. Drafts and local model selections also
 include the owning group so a new group can reuse those IDs safely.
+For an explicit refresh, `useNetworkSource()` lets an action capture the
+latest owner at request time, even when a filtered binding skipped revisions.
+Discard its response after a newer owner snapshot or a change of identity.
 
 Up to six explicit chat reading positions stay in memory per bridge. After a
 reconnect or a changed chat version, the client verifies the latest page and

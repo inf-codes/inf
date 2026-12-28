@@ -113,11 +113,16 @@ function detached() {
   return () => {};
 }
 
+/** Read the latest owner when an action starts, even in a filtered binding. */
+export function useNetworkSource() {
+  return useContext(RegistryContext)?.source;
+}
+
 /** Nested controls may share a trusted binding's stable snapshot reader. */
 export function useNetworkView(
   select?: (source: StateSource) => () => NetworkView,
 ): NetworkView | undefined {
-  const source = useContext(RegistryContext)?.source;
+  const source = useNetworkSource();
   const read = source
     ? (select?.(source) ?? source.getSnapshot)
     : () => undefined;
