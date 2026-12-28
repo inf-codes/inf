@@ -1,4 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
+import { ActionList } from "@inf.codes/ui/components/action-list";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   DropdownMenu,
@@ -13,6 +14,7 @@ import {
   MenuHighlights,
   MenuOption,
 } from "@inf.codes/ui/components/menu-motion";
+import { MenuRows } from "@inf.codes/ui/components/menu-rows";
 import {
   Popover,
   PopoverContent,
@@ -32,12 +34,30 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useComputers } from "../devices/display";
 import type { Project } from "../projects/model";
 import type { Session } from "./model";
 
 export type Machine = { node: string; online: boolean };
+
+// Keep menu controls stable across unrelated snapshots without capturing an
+// old terminal selection, pending flag or dispatch callback.
+function useActions<T>(actions: T) {
+  const ref = useRef(actions);
+  useLayoutEffect(() => {
+    ref.current = actions;
+  }, [actions]);
+  return ref;
+}
 
 export function Computer({
   nodes,
@@ -105,6 +125,46 @@ export function Computer({
   );
 }
 
+const ProjectOptions = memo(
+  function ProjectOptions({
+    folders,
+    open,
+  }: {
+    folders: Project[];
+    open: RefObject<(id?: string) => void>;
+  }) {
+    return (
+      <MenuRows
+        items={folders}
+        id="id"
+        label={(project) => project.name}
+        estimate={36}
+      >
+        {(project, row) => (
+          <DropdownMenuItem
+            key={project.id}
+            onClick={() => open.current(project.id)}
+            className="min-h-9 gap-2"
+            {...row}
+          >
+            <Folder />
+            <span className="truncate">{project.name}</span>
+          </DropdownMenuItem>
+        )}
+      </MenuRows>
+    );
+  },
+  (a, b) =>
+    a.open === b.open &&
+    (a.folders === b.folders ||
+      (a.folders.length === b.folders.length &&
+        a.folders.every(
+          (item, index) =>
+            item.id === b.folders[index].id &&
+            item.name === b.folders[index].name,
+        ))),
+);
+
 export function Create({
   disabled,
   node,
@@ -119,6 +179,7 @@ export function Create({
   const { t } = useTranslation("terminal");
   const computer = useComputers();
   const label = t("newOn", { node: computer(node).fullName });
+  const launch = useActions(open);
   return (
     <div className="flex shrink-0 items-center">
       <Button
@@ -150,19 +211,14 @@ export function Create({
           >
             <ChevronDown className="size-3.5" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent side="top" align="end" className="w-64">
+          <DropdownMenuContent
+            side="top"
+            align="end"
+            className="w-64 [overflow-anchor:none]"
+          >
             <DropdownMenuGroup>
               <DropdownMenuLabel>{t("inProject")}</DropdownMenuLabel>
-              {folders.map((project) => (
-                <DropdownMenuItem
-                  key={project.id}
-                  onClick={() => open(project.id)}
-                  className="min-h-9 gap-2"
-                >
-                  <Folder />
-                  <span className="truncate">{project.name}</span>
-                </DropdownMenuItem>
-              ))}
+              <ProjectOptions folders={folders} open={launch} />
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -185,11 +241,14 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
   const [query, setQuery] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const resultsBox = useRef<HTMLDivElement>(null);
-  const [limit, setLimit] = useState(40);
   const match = query.trim().toLocaleLowerCase();
-  const results = match
-    ? items.filter((tab) => tab.title.toLocaleLowerCase().includes(match))
-    : items;
+  const results = useMemo(
+    () =>
+      match
+        ? items.filter((tab) => tab.title.toLocaleLowerCase().includes(match))
+        : items,
+    [items, match],
+  );
   // Keep the active tab in view even with hundreds of sessions on this server.
   const index = active ? items.indexOf(active) : 0;
   const start = Math.max(0, Math.min(index - 2, items.length - 5));
@@ -200,9 +259,61 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
 
   function search(text: string) {
     setQuery(text);
-    setLimit(40);
     resultsBox.current?.scrollTo(0, 0);
   }
+
+  const actions = useActions({ choose, rename, close });
+  const renderSession = useCallback(
+    (tab: Session) => (
+      <>
+        <MenuOption
+          type="button"
+          size="sm"
+          className="h-10 min-w-0 flex-1 justify-start gap-2 text-(length:--text-ui) font-normal md:h-8"
+          onClick={() => actions.current.choose(tab.id)}
+        >
+          {tab === active ? (
+            <Check />
+          ) : (
+            <SquareTerminal className="text-muted-foreground" />
+          )}
+          <span className="truncate">{tab.title}</span>
+          {tab.exitCode !== null && (
+            <span className="text-xs text-muted-foreground">
+              ({tab.exitCode})
+            </span>
+          )}
+        </MenuOption>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="size-9 md:size-7"
+          aria-label={t("renameNamed", { title: tab.title })}
+          onClick={() => {
+            setMenu(false);
+            actions.current.rename(tab);
+          }}
+        >
+          <PencilLine />
+        </Button>
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          className="size-9 md:size-7"
+          aria-label={t("closeNamed", { title: tab.title })}
+          onClick={() => {
+            setMenu(false);
+            actions.current.close(tab);
+          }}
+        >
+          <Trash2 />
+        </Button>
+      </>
+    ),
+    [active, actions, t],
+  );
 
   return (
     <div className="terminal-tabs">
@@ -307,77 +418,22 @@ export function Tabs({ items, active, select, rename, close }: TabsProps) {
           )}
           <MenuHighlights
             ref={resultsBox}
-            className="min-h-0 overflow-y-auto overscroll-contain"
-            onScroll={({ currentTarget: box }) => {
-              if (
-                limit < results.length &&
-                box.scrollHeight - box.scrollTop - box.clientHeight < 120
-              )
-                setLimit(limit + 40);
-            }}
+            data-list-viewport=""
+            className="min-h-0 overflow-y-auto overscroll-contain [overflow-anchor:none]"
           >
             {!results.length && (
               <div className="p-3 text-xs text-muted-foreground">
                 {t("noResults")}
               </div>
             )}
-            {results.slice(0, limit).map((tab) => (
-              <div key={tab.id} className="flex items-center rounded-lg">
-                <MenuOption
-                  type="button"
-                  size="sm"
-                  className="h-10 min-w-0 flex-1 justify-start gap-2 text-(length:--text-ui) font-normal md:h-8"
-                  onClick={() => choose(tab.id)}
-                >
-                  {tab === active ? (
-                    <Check />
-                  ) : (
-                    <SquareTerminal className="text-muted-foreground" />
-                  )}
-                  <span className="truncate">{tab.title}</span>
-                  {tab.exitCode !== null && (
-                    <span className="text-xs text-muted-foreground">
-                      ({tab.exitCode})
-                    </span>
-                  )}
-                </MenuOption>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="size-9 md:size-7"
-                  aria-label={t("renameNamed", { title: tab.title })}
-                  onClick={() => {
-                    setMenu(false);
-                    rename(tab);
-                  }}
-                >
-                  <PencilLine />
-                </Button>
-                <Button
-                  type="button"
-                  size="icon-sm"
-                  variant="ghost"
-                  className="size-9 md:size-7"
-                  aria-label={t("closeNamed", { title: tab.title })}
-                  onClick={() => {
-                    setMenu(false);
-                    close(tab);
-                  }}
-                >
-                  <Trash2 />
-                </Button>
-              </div>
-            ))}
-            {limit < results.length && (
-              <MenuOption
-                type="button"
-                className="w-full text-xs"
-                onClick={() => setLimit(limit + 40)}
-              >
-                {t("more")}
-              </MenuOption>
-            )}
+            <ActionList
+              key={match}
+              items={results}
+              estimate={36}
+              rowClassName="flex items-center rounded-lg"
+            >
+              {renderSession}
+            </ActionList>
           </MenuHighlights>
         </PopoverContent>
       </Popover>

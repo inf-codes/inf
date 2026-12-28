@@ -55,7 +55,13 @@ async function fixture(page: Page) {
                       },
                     ]
                   : [],
-              projects: [{ id: `${name}-code`, name: `${name} project` }],
+              projects: [
+                { id: `${name}-code`, name: `${name} project` },
+                ...Array.from({ length: name === "mac" ? 600 : 0 }, (_, i) => ({
+                  id: String(i + 1).padStart(32, "0"),
+                  name: `${name} service ${i + 1}`,
+                })),
+              ],
             },
           },
         };
@@ -240,10 +246,33 @@ test("global terminal survives chat changes, supports mobile controls and never 
     expect(
       await page.getByRole("button", { name: /^Rename Shell / }).count(),
     ).toBeLessThan(80);
+    const results = page.getByRole("dialog").locator("[data-list-viewport]");
+    await results.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await button("Rename Shell 500").waitFor();
+    await page.waitForFunction(() => {
+      const box = document.querySelector("[data-list-viewport]");
+      if (!box) return false;
+      return box.scrollHeight - box.clientHeight - box.scrollTop <= 1;
+    });
+    expect(
+      await page.getByRole("button", { name: /^Rename Shell / }).count(),
+    ).toBeLessThan(80);
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
     await search.fill("shell 500");
     await search.press("Enter");
     await displayed("mac-0500");
     await page.setViewportSize({ width: 390, height: 746 });
+    await button("Open in project folder").tap();
+    const menu = page.getByRole("menu");
+    await menu.getByText("mac project").waitFor();
+    expect(await menu.getByRole("menuitem").count()).toBeLessThan(80);
+    await menu.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await menu
+      .getByRole("menuitem", { name: "mac service 600", exact: true })
+      .tap();
+    expect((await dataset()).created).toBe(`mac-${"600".padStart(32, "0")}`);
     await dock.locator(".terminal-host").tap();
     await page.getByRole("menuitem", { name: /laptop/ }).tap();
     await button("Open in project folder").tap();

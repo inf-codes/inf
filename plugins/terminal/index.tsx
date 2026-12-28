@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
-import { projects } from "../projects/model";
+import { useNodeProjects } from "../projects/use-folders";
 import { list, metadata, type Session, session } from "./model";
 import { Screen } from "./screen";
 import { Computer, Create, type Machine, Tabs } from "./toolbar";
@@ -71,9 +71,7 @@ function Panel({
   const home = useRoute() === "/";
   const active = items?.find((item) => item.id === selected);
   const visible = expanded && home && online && !hidden;
-  const folders = projects({ state, dispatch })
-    .filter((entry) => entry.nodeId === node)
-    .map((entry) => entry.item);
+  const folders = useNodeProjects(state, node);
   const count = meta?.count ?? 0;
   const revision = meta?.revision;
   const applyList = useEffectEvent((rows: Session[]) => {
