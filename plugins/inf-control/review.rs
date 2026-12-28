@@ -439,7 +439,7 @@ fn verify(
         tree.access.check(host)?;
     }
     if proposal.plan.message().is_some() {
-        mail::check_capacity(db, &source.root, source.began, source.grant.limit)?;
+        mail::check_capacity(db, &source.root, source.began, &source.grant)?;
     } else if proposal.plan.worktree.is_some() {
         mail::check_chain(db, &source.root, source.began)?;
     }

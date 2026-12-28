@@ -125,17 +125,29 @@ pub(super) fn check_capacity(
     db: &Connection,
     root: &str,
     began: u64,
-    limit: u32,
+    grant: &Grant,
 ) -> Result<(), ActionError> {
     check_chain(db, root, began)?;
-    let count: u32 = db
+    // Changing the policy or reinstalling the plugin closes the old chain.
+    // A retry of its user prompt may propose a different command, but must
+    // never acquire a second allowance from the new policy.
+    let (count, original): (u32, Option<String>) = db
         .query_row(
-            "SELECT count(*) FROM inf_control_mail WHERE root=?1",
+            "SELECT count(*), (SELECT json_extract(data,'$.task.grant')
+                FROM inf_control_mail WHERE root=?1 ORDER BY seq LIMIT 1)
+             FROM inf_control_mail WHERE root=?1",
             [root],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .map_err(failed)?;
-    if count >= limit {
+    if count >= grant.limit
+        || (count > 0
+            && original
+                .as_deref()
+                .and_then(|row| serde_json::from_str::<Grant>(row).ok())
+                .as_ref()
+                != Some(grant))
+    {
         return Err(ActionError::Forbidden);
     }
     if db
@@ -178,7 +190,7 @@ impl Ticket {
     }
 
     pub(super) fn stage(&self, db: &Connection) -> Result<(), ActionError> {
-        check_capacity(db, &self.task.root, self.task.began, self.task.grant.limit)?;
+        check_capacity(db, &self.task.root, self.task.began, &self.task.grant)?;
         self.task
             .other(&self.from)?
             .current(db, &self.task.root, None)?;
@@ -311,9 +323,11 @@ impl Runtime {
             .store
             .with_connection(|db| {
                 db.query_row(
-            "SELECT data FROM inf_control_mail WHERE task=?1 AND (source=?2 OR destination=?2)
-             AND status<>'removed' ORDER BY seq DESC LIMIT 1",
-            params![id,chat],|r|r.get::<_,String>(0)).optional()
+                    "SELECT data FROM inf_control_mail WHERE task=?1 AND (source=?2 OR destination=?2)
+                     AND status<>'removed' ORDER BY seq DESC LIMIT 1",
+                    params![id, chat],
+                    |r| r.get::<_, String>(0),
+                ).optional()
             })
             .map_err(failed)?
             .ok_or(ActionError::Unavailable)?;

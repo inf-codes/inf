@@ -359,6 +359,11 @@ async function respond() {
   }
   if (text.startsWith("test:")) {
     const scenario = JSON.parse(text.slice(5));
+    if (scenario.failFirst && open?.method !== "thread/resume") process.exit(1);
+    if (scenario.retryCommands && open?.method === "thread/resume") {
+      scenario.commands = scenario.retryCommands;
+      scenario.failAfter = false;
+    }
     const marker = wire.match(/INF_CONTROL [a-f0-9]+ /)?.[0];
     if (scenario.fallback) {
       if (!marker) return "No fallback";

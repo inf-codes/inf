@@ -312,6 +312,110 @@ async fn wrong_turn_thread_parent_and_disabled_tool_calls_have_no_effect() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn manual_retry_cannot_renew_expired_work_or_promote_a_scheduled_prompt() {
+    for mode in ["recent", "expired", "scheduled"] {
+        let owner = Owner::with("bridge");
+        let chat = owner.chat("Origin", None);
+        let scenario = json!({
+            "commands":[{"action":"start","title":"Worker","message":"Ready"}],
+            "failFirst":true
+        });
+        let turn = owner.send(&chat, "codex", &format!("test:{scenario}"));
+        owner
+            .wait(&chat, |t| t["id"] == turn && t["status"] == "failed")
+            .await;
+        // Simulate an older prompt or an existing scheduled journal entry
+        // in this isolated store, without waiting an hour or scheduling work.
+        let storage = owner.0.plugins.storage_lease().upgrade().unwrap();
+        storage
+            .with_connection(|db| match mode {
+                "expired" => db.execute(
+                    "UPDATE chat_messages SET created_at=1 WHERE turn_id=?1 AND role='user'",
+                    [&turn],
+                ),
+                "scheduled" => db.execute(
+                    "UPDATE provider_turns SET request_id='automation:example' WHERE turn_id=?1",
+                    [&turn],
+                ),
+                _ => Ok(0),
+            })
+            .unwrap();
+        let retry = owner
+            .call(
+                "providers",
+                "retry",
+                json!({
+                    "id":chat, "turnId":turn, "requestId":random_id().unwrap()
+                }),
+            )
+            .unwrap();
+        owner
+            .wait(&chat, |t| {
+                t["id"] == retry["turnId"] && t["status"] == "completed"
+            })
+            .await;
+        let messages = owner.messages(&chat);
+        let result: Value =
+            serde_json::from_str(messages.last().unwrap()["text"].as_str().unwrap()).unwrap();
+        if mode == "recent" {
+            assert_eq!(owner.settled(&chat, 1).await[0]["title"], "Worker");
+        } else {
+            assert!(owner.inbox(&chat).is_empty());
+            assert_eq!(owner.view("chats").as_array().unwrap().len(), 1);
+            if mode == "expired" {
+                assert_eq!(result["replies"][0]["error"], EXPIRED);
+            } else {
+                assert_eq!(result["marker"], false);
+                assert!(
+                    !result["tools"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!("inf_control"))
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retry_after_a_policy_change_cannot_extend_the_original_chain() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let scenario = json!({
+        "commands":[{"action":"start","title":"Worker","message":"Ready"}],
+        "failAfter":true,
+        "retryCommands":[{"action":"start","title":"Another","message":"Ready"}],
+    });
+    let turn = owner.send(&chat, "codex", &format!("test:{scenario}"));
+    owner
+        .wait(&chat, |t| t["id"] == turn && t["status"] == "failed")
+        .await;
+    owner.settled(&chat, 1).await;
+    owner.call(ID, "configure", owner.settings(16)).unwrap();
+    let retry = owner
+        .call(
+            "providers",
+            "retry",
+            json!({
+                "id":chat, "turnId":turn, "requestId":random_id().unwrap()
+            }),
+        )
+        .unwrap();
+    owner
+        .wait(&chat, |t| {
+            t["id"] == retry["turnId"] && t["status"] == "completed"
+        })
+        .await;
+    let messages = owner.messages(&chat);
+    let result: Value =
+        serde_json::from_str(messages.last().unwrap()["text"].as_str().unwrap()).unwrap();
+    assert_eq!(result["replies"][0]["error"], EXPIRED);
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 2);
+    assert_eq!(owner.inbox(&chat).len(), 1);
+    assert_eq!(owner.inbox(&chat)[0]["stopped"], true);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retries_of_failed_turns_cannot_recreate_an_accepted_task() {
     let owner = Owner::with("bridge");
     let chat = owner.chat("Origin", None);

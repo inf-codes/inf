@@ -202,32 +202,39 @@ impl Offer {
             .chat(&request.id)
             .ok()?
             .clone();
-        let mut original = turn.to_owned();
-        if let Some(previous) = &request.retry_of {
-            // All explicit retries of the same original user turn share the
-            // operation keys and the chain budget, including after a restart.
-            original = store
+        let (original, began) = if let Some(previous) = &request.retry_of {
+            // Retries share the original user prompt's operation keys, deadline
+            // and budget. A scheduled or delegated prompt cannot be promoted.
+            store
                 .with_connection(|db| {
                     db.query_row(
-                        "WITH RECURSIVE retry(id,depth) AS (SELECT ?1,0 UNION ALL
-                 SELECT json_extract(t.state,'$.retryOf'),retry.depth+1 FROM retry
-                 JOIN provider_turns t ON t.turn_id=retry.id AND t.chat_id=?2
-                 WHERE json_extract(t.state,'$.retryOf') IS NOT NULL AND retry.depth<128)
-                 SELECT id FROM retry JOIN provider_turns t ON retry.id=t.turn_id AND t.chat_id=?2
-                 WHERE json_extract(t.state,'$.retryOf') IS NULL LIMIT 1",
+                        "WITH RECURSIVE retry(id,depth) AS (
+                            SELECT ?1,0 UNION ALL
+                            SELECT json_extract(t.state,'$.retryOf'),retry.depth+1 FROM retry
+                            JOIN provider_turns t ON t.turn_id=retry.id AND t.chat_id=?2
+                            WHERE json_extract(t.state,'$.retryOf') IS NOT NULL AND retry.depth<128
+                         )
+                         SELECT t.turn_id,m.created_at FROM retry
+                         JOIN provider_turns t ON retry.id=t.turn_id AND t.chat_id=?2
+                         JOIN chat_messages m ON m.chat_id=t.chat_id AND m.id=t.prompt_id
+                         WHERE json_extract(t.state,'$.retryOf') IS NULL AND m.role='user'
+                           AND t.request_id NOT GLOB 'automation:*'
+                           AND t.request_id NOT GLOB 'inf-control:*' LIMIT 1",
                         params![previous, request.id],
-                        |r| r.get(0),
+                        |r| Ok((r.get(0)?, r.get::<_, i64>(1)?.max(0) as u64)),
                     )
                 })
-                .ok()?;
-        }
+                .ok()?
+        } else {
+            (turn.to_owned(), now())
+        };
         let task = request.control.as_ref().map(|t| &t.task);
         let source = Source {
             grant,
             chat: request.id.clone(),
             turn: turn.into(),
             root: task.map_or_else(|| original.clone(), |t| t.root.clone()),
-            began: task.map_or_else(now, |t| t.began),
+            began: task.map_or(began, |t| t.began),
             task: task.map(|t| t.id.clone()),
             coordinator: task.is_some_and(|t| t.owner.id == request.id),
             sender: request.control.as_ref().map(Ticket::sender),
