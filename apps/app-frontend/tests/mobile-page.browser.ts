@@ -743,6 +743,17 @@ test("nested subagents fold in place and show only the selected journal without 
           [gutter, gutter],
         ]);
       }
+      const edges = await main
+        .locator(
+          ".chat-viewport [role=log], [data-chat-composer] [data-agent-panel], [data-chat-composer] form",
+        )
+        .evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { left, right } = node.getBoundingClientRect();
+            return [left, right];
+          }),
+        );
+      expect(edges).toEqual([edges[0], edges[0], edges[0]]);
       // Read both boxes in the same frame during the composer's entrance.
       const [left, right] = await strip
         .locator("button:visible")
@@ -845,6 +856,13 @@ test.each([390, 1180])(
                             status: saved ? "completed" : "running",
                             text: saved ? "" : text,
                             tools: [],
+                            subagents: [
+                              {
+                                id: "worker",
+                                name: "Reviewer",
+                                status: "completed",
+                              },
+                            ],
                           },
                         }
                       : ({} as Json),
@@ -989,6 +1007,36 @@ test.each([390, 1180])(
       const atlas = await anchor();
       expect(atlas.text).toContain("atlas-");
       expect(await view.locator("li[aria-posinset]").count()).toBeLessThan(40);
+      // The rail fits in the gutter, even with text scrolled behind a pinned panel.
+      const bounds = await view.evaluate((box) => {
+        function rect(selector: string) {
+          const element = document.querySelector(selector);
+          if (!element) throw Error(`Missing ${selector}`);
+          return element.getBoundingClientRect();
+        }
+        const log = rect(".chat-viewport [role=log]");
+        const panel = rect("[data-chat-composer] [data-agent-panel]");
+        const composer = rect("[data-chat-composer] form");
+        const rail = rect("nav:has([data-slot=preview-rail-item])");
+        const marked = document.elementFromPoint(
+          rail.left + rail.width / 2,
+          rail.top + rail.height / 2,
+        );
+        return {
+          edges: [log, panel, composer].map(({ left, right }) => [left, right]),
+          overlap: rail.left < log.right,
+          clickable: !!marked?.closest("[data-slot=preview-rail-item]"),
+          exposed: document
+            .elementsFromPoint(panel.left + 5, panel.top + 10)
+            .some((node) => box.contains(node)),
+        };
+      });
+      const [log, panel, composer] = bounds.edges;
+      expect(log).toEqual(panel);
+      expect(log).toEqual(composer);
+      expect(bounds.overlap).toBe(false);
+      expect(bounds.clickable).toBe(true);
+      expect(bounds.exposed).toBe(false);
       await signal("stream");
       await view.getByText(/^Streaming more/).waitFor();
       expect(await anchor()).toEqual(atlas);

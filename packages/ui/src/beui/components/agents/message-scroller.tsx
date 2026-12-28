@@ -597,11 +597,12 @@ export function MessageScroller({
       }}
       className={cn(
         "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+        // A rail lives in the existing gutter. Showing it must never move
+        // the centered log or change wrapping as a reply grows.
         hasRail
-          ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          ? "px-8 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",
         viewportClassName,
-        hasRail && railOverflowing && "pr-10",
       )}
     >
       <div
@@ -646,14 +647,16 @@ export function MessageScroller({
           previewContainerClassName="right-8 left-3"
           previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
           railClassName={cn(
-            "absolute inset-y-3 right-1 w-7 content-center py-1 [&_[data-slot=preview-rail-item]]:w-7 [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-4 [&_[data-slot=preview-rail-tick]]:origin-right",
+            "absolute inset-y-3 right-0 w-8 content-center py-1 [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-item]]:focus-visible:ring-inset [&_[data-slot=preview-rail-tick]]:mr-[min(12.5%,0.25rem)] [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-[min(75%,1rem)] [&_[data-slot=preview-rail-tick]]:origin-right",
             railOverflowing
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none opacity-0",
             railClassName,
           )}
         >
-          {viewport}
+          {/* Keep the scroll extent under the floating composer, but stop
+              painting messages at its top edge, including the gaps between cards. */}
+          <div className="h-full overflow-clip">{viewport}</div>
         </PreviewRail>
       ) : (
         viewport
