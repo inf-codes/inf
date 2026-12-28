@@ -7,7 +7,7 @@ import {
   PencilLine,
 } from "@inf.codes/ui/components/icons";
 import { useContext, useEffect, useState } from "react";
-import { useDetails } from "../chat-renderer/disclosure";
+import { chatIdentity, useDetails } from "../chat-renderer/disclosure";
 import { ReplyIdentity, useReplyBlock } from "../chat-renderer/response";
 import { SavedReply, useChatComposer } from "../chats/model";
 import { Editor } from "./editor";
@@ -21,7 +21,6 @@ import {
   revision,
   save,
   showTasks,
-  viewer,
 } from "./model";
 import { NextRun, usePreview } from "./timing";
 
@@ -233,7 +232,7 @@ export function ProposalBlock(context: PluginContext) {
     block.status === "closed"
       ? block.body
       : undefined;
-  const key = JSON.stringify([viewer(state), nodeId, id, turn]);
+  const key = JSON.stringify([chatIdentity(state, nodeId, id).key, turn]);
   const [verified, setVerified] = useState<{
     key: string;
     body: string;

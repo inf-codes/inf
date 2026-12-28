@@ -434,6 +434,80 @@ for (const mobile of [false, true]) {
     },
     18000,
   );
+  for (const list of [false, true]) {
+    const surface = list ? "list" : "proposal";
+    test.skipIf(!mobile && !desktop)(
+      `packaged ${device} isolates the ${surface} and pending reads across group scopes`,
+      async () => {
+        const browser = await chromium.launch({ channel: "chrome" });
+        const page = await browser.newPage(pageOptions);
+        page.setDefaultTimeout(3500);
+        const button = (name: string) =>
+          page.getByRole("button", { name, exact: true });
+        const row = page.getByRole("button", { name: new RegExp(copy.weekly) });
+        const editor = page.getByRole("dialog").last();
+        const event = (name: string) =>
+          page.evaluate(async (name) => {
+            window.dispatchEvent(new Event(name));
+            await new Promise(requestAnimationFrame);
+            await new Promise(requestAnimationFrame);
+          }, name);
+        const body = page.locator("body");
+        try {
+          await openFixture(page, mobile, list);
+          if (mobile) await page.setViewportSize({ width: 320, height: 568 });
+          if (list) {
+            await button(ru.title).click();
+            await page.getByRole("searchbox").fill(copy.weekly);
+            await row.click();
+          } else {
+            await button(ru.confirm).waitFor();
+            const calls = await body.getAttribute("data-proposals");
+            await event("test-token");
+            expect(await body.getAttribute("data-proposals")).toBe(calls);
+          }
+          await button(ru.edit).click();
+          await editor.getByLabel(ru.name).fill(copy.audit);
+          // Start a read in A, then replace only settings.scope. The dispatch,
+          // node, phone, chat, turn, task and revision are all reused in B.
+          await event("test-hold");
+          await page.locator('body[data-pending="1"]').waitFor();
+          await event("test-scope");
+          expect(await editor.count()).toBe(0);
+          await event("test-release");
+          await capture(page, `${device}-scope-${surface}`);
+          expect(await editor.count()).toBe(0);
+          expect(await button(ru.confirm).count()).toBe(0);
+          expect(await button(ru.edit).count()).toBe(0);
+          expect(await button(ru.manage).count()).toBe(0);
+          if (list) {
+            await page.getByText(ru.empty, { exact: true }).waitFor();
+            expect(await page.getByRole("searchbox").inputValue()).toBe("");
+            expect(await row.count()).toBe(0);
+          } else {
+            await page.getByText(copy.otherResult, { exact: true }).waitFor();
+            expect(
+              await page.getByText(copy.step, { exact: false }).count(),
+            ).toBe(0);
+          }
+          await event("test-scope");
+          if (list) await row.waitFor();
+          else {
+            await button(ru.confirm).waitFor();
+            await button(ru.quick).click();
+            await editor.getByLabel(ru.name).fill(copy.audit);
+            await event("test-scope");
+            expect(await editor.count()).toBe(0);
+          }
+          expect(await body.getAttribute("data-writes")).toBeNull();
+          expect(await body.getAttribute("data-unexpected")).toBeNull();
+        } finally {
+          await browser.close();
+        }
+      },
+      15000,
+    );
+  }
   test.skipIf(!mobile && !desktop)(
     `packaged ${device} keeps an editor across navigation without refreshing hidden rows while streaming`,
     async () => {

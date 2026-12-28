@@ -19,12 +19,6 @@ export function showTasks() {
   navigateTo("/automations");
 }
 
-// Changing a pairing recreates the mobile WebView. Also isolate any live
-// change of local identity, even when the new view reuses remote node IDs.
-export function viewer(state: AppState) {
-  return JSON.stringify([state.local, state.phoneId]);
-}
-
 export function endedOnce(task: Task) {
   return (
     task.plan.schedule.kind !== "cron" && task.nextAt === null && !task.active

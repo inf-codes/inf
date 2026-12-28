@@ -63,6 +63,9 @@ export async function openFixture(
       let enabled = localStorage.getItem("test-enabled") !== "no";
       let confirmed = false;
       let otherGroup = false;
+      let changedScope = false;
+      let hold = false;
+      const pending: (() => void)[] = [];
       let revision = 1;
       let localVersion = 1;
       let remoteVersion = 1;
@@ -111,6 +114,19 @@ export async function openFixture(
       window.addEventListener("test-pairing", () => {
         otherGroup = !otherGroup;
         publish();
+      });
+      window.addEventListener("test-scope", () => {
+        changedScope = !changedScope;
+        publish(false, undefined, true);
+      });
+      window.addEventListener("test-hold", () => {
+        hold = true;
+        publish(false, "macbook");
+      });
+      window.addEventListener("test-release", () => {
+        hold = false;
+        for (const resolve of pending.splice(0)) resolve();
+        document.body.dataset.pending = "0";
       });
       window.addEventListener("test-agent", () => {
         turn.id = "new-turn";
@@ -313,13 +329,14 @@ export async function openFixture(
         });
       }
       const raw = ["```automations", JSON.stringify(plan), "```"].join("\n");
-      function publish(textOnly = false, owner?: string) {
+      function publish(textOnly = false, owner?: string, keepVersions = false) {
         ++frame;
-        if (!textOnly && !otherGroup) {
+        if (!textOnly && !otherGroup && !keepVersions) {
           if (!owner || owner === "macbook") ++localVersion;
           if (!owner || owner === "linux") ++remoteVersion;
           if (!owner) ++revision;
         }
+        const settings = { scope: (changedScope ? "b" : "a").repeat(64) };
         const current = {
           ...entry,
           status: enabled ? "enabled" : "disabled",
@@ -336,6 +353,7 @@ export async function openFixture(
                 snapshot: {
                   revision: frame,
                   plugins: {
+                    settings,
                     plugins: { automations: current } as unknown as Json,
                     automations: remoteVersion,
                     chats: [{ ...chat, title: copy.otherChat }, result],
@@ -361,6 +379,8 @@ export async function openFixture(
               snapshot: {
                 revision: frame,
                 plugins: {
+                  // In the two-node fixture only the newer peer publishes a scope.
+                  ...(!group && { settings }),
                   plugins: { automations: current } as unknown as Json,
                   automations: localVersion,
                   chats: [chat, result],
@@ -445,9 +465,11 @@ export async function openFixture(
                 id: 1,
                 role: "user",
                 turnId,
-                text: source
-                  ? (conversation?.prompt ?? copy.prompt)
-                  : copy.step,
+                text: changedScope
+                  ? copy.check
+                  : source
+                    ? (conversation?.prompt ?? copy.prompt)
+                    : copy.step,
                 createdAt: day - 1000,
               },
               ...(source && conversation?.error
@@ -457,13 +479,15 @@ export async function openFixture(
                       id: 2,
                       role: "assistant",
                       turnId,
-                      text: source
-                        ? conversation && !conversation.proposal
-                          ? conversation.reply
-                          : `${conversation?.reply ?? copy.reply}\n\n${raw}`
-                        : target === "linux"
-                          ? copy.otherResult
-                          : copy.resultText,
+                      text: changedScope
+                        ? copy.otherResult
+                        : source
+                          ? conversation && !conversation.proposal
+                            ? conversation.reply
+                            : `${conversation?.reply ?? copy.reply}\n\n${raw}`
+                          : target === "linux"
+                            ? copy.otherResult
+                            : copy.resultText,
                       createdAt: day,
                     },
                   ]),
@@ -485,9 +509,14 @@ export async function openFixture(
         }
         if (action.plugin !== "automations") return null;
         if (!enabled) throw Error("disabled action");
-        if (otherGroup) {
+        if (action.action === "proposal") {
+          const counts = document.body.dataset;
+          counts.proposals = String(Number(counts.proposals || 0) + 1);
+        }
+        if (otherGroup || changedScope) {
           if (action.action === "proposal") return null;
           if (action.action === "list") return [];
+          document.body.dataset.unexpected = action.action;
           throw Error("unexpected request in another group");
         }
         if (target === "linux" && !remoteOnline) throw Error("offline action");
@@ -618,6 +647,21 @@ export async function openFixture(
         });
         publish();
       });
+      function dispatch(target: string, action: Action) {
+        const result = run(target, action);
+        if (
+          hold &&
+          !changedScope &&
+          action.plugin === "automations" &&
+          (action.action === "list" || action.action === "proposal")
+        ) {
+          return new Promise<Json>((resolve) => {
+            pending.push(() => resolve(result));
+            document.body.dataset.pending = String(pending.length);
+          });
+        }
+        return result;
+      }
       if (mobile) {
         publishTo = (view) => window.__infReceive?.({ type: "view", view });
         window.ReactNativeWebView = {
@@ -625,12 +669,15 @@ export async function openFixture(
             const message: PageMessage = JSON.parse(raw);
             if (message.type === "ready") publish();
             if (message.type === "dispatch") {
-              const Ok = run(message.target, message.action);
-              window.__infReceive?.({
-                type: "response",
-                id: message.id,
-                result: { Ok },
-              });
+              const respond = (Ok: Json) =>
+                window.__infReceive?.({
+                  type: "response",
+                  id: message.id,
+                  result: { Ok },
+                });
+              const result = dispatch(message.target, message.action);
+              if (result instanceof Promise) void result.then(respond);
+              else respond(result);
             }
           },
         };
@@ -651,7 +698,7 @@ export async function openFixture(
                 publishTo = (view) => args.onUpdate.onmessage(view);
                 publish();
               } else if (command === "dispatch")
-                return run(args.target, args.action);
+                return dispatch(args.target, args.action);
               return null;
             },
           },
