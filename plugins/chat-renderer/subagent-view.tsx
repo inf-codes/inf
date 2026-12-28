@@ -12,6 +12,7 @@ import { ChevronDown, Play } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChatRow } from "../chats/model";
 import { type Selection, useWorkbench } from "../workbench/context";
+import { TurnActivity } from "./activity";
 import { AgentMark, useAgentLabels } from "./agent-status";
 
 type Props = PluginContext & {
@@ -181,7 +182,7 @@ function ActivityLog({
         />
       </summary>
       <ol className="text-(length:--text-ui) leading-5">
-        {entries.map(({ step, status: state, at }, index) => {
+        {entries.map(({ step, status: state, at, blocks }, index) => {
           const pending = state === "running" || state === "waiting";
           const status =
             step && !running && pending
@@ -198,42 +199,50 @@ function ActivityLog({
           return (
             <li
               key={step ? step.id : `state-${index}-${status}`}
-              className="flex items-start gap-2.5 py-1.5"
+              className="min-w-0 space-y-1 py-1.5"
             >
-              {at && (
-                <time
-                  dateTime={new Date(at).toISOString()}
-                  className="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground"
-                >
-                  {time.format(at)}
-                </time>
-              )}
-              {start ? (
-                <Play
-                  aria-hidden="true"
-                  className="mt-1 size-3.5 shrink-0 text-muted-foreground"
-                />
-              ) : (
-                <AgentMark
-                  status={status}
-                  online={!step || online}
-                  className="mt-1 text-muted-foreground"
-                />
-              )}
-              <span className="min-w-0" dir="auto">
-                {label}
-              </span>
-              {step && (
-                <span
-                  className={
-                    status === "completed"
-                      ? "sr-only"
-                      : "ml-auto text-right text-xs leading-5 text-muted-foreground"
-                  }
-                >
-                  {labels.status(status, online)}
+              <div className="flex items-start gap-2.5">
+                {at && (
+                  <time
+                    dateTime={new Date(at).toISOString()}
+                    className="shrink-0 text-xs leading-5 tabular-nums text-muted-foreground"
+                  >
+                    {time.format(at)}
+                  </time>
+                )}
+                {start ? (
+                  <Play
+                    aria-hidden="true"
+                    className="mt-1 size-3.5 shrink-0 text-muted-foreground"
+                  />
+                ) : (
+                  <AgentMark
+                    status={status}
+                    online={!step || online}
+                    className="mt-1 text-muted-foreground"
+                  />
+                )}
+                <span className="min-w-0" dir="auto">
+                  {label}
                 </span>
-              )}
+                {step && (
+                  <span
+                    className={
+                      status === "completed"
+                        ? "sr-only"
+                        : "ml-auto text-right text-xs leading-5 text-muted-foreground"
+                    }
+                  >
+                    {labels.status(status, online)}
+                  </span>
+                )}
+              </div>
+              {blocks?.length ? (
+                <TurnActivity
+                  activities={blocks.map((block) => ({ ...block, status }))}
+                  busy={pending && running}
+                />
+              ) : null}
             </li>
           );
         })}

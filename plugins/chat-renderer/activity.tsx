@@ -12,7 +12,12 @@ import {
 } from "@inf.codes/ui/agents/agent-code";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
-import { FileDiff, type FileDiffLine } from "@inf.codes/ui/agents/file-diff";
+import {
+  FileDiff,
+  firstDiffFile,
+  sourceFilename,
+  sourceLanguage,
+} from "@inf.codes/ui/agents/file-diff";
 import { AgentProgress } from "@inf.codes/ui/agents/loading-states/agent-progress";
 import { type TodoItemStatus, TodoList } from "@inf.codes/ui/agents/todo-list";
 import {
@@ -96,38 +101,6 @@ export function citationSources(
   return [...sources.values()];
 }
 
-// A unified hunk supplies line numbers. Partial output has no reliable cursor.
-export function diffLines(diff: string): FileDiffLine[] {
-  let old: number | undefined;
-  let next: number | undefined;
-  const rows = diff.replace(/\n$/, "").split("\n");
-  return rows.map((line, index) => {
-    const row: FileDiffLine = {
-      id: String(index),
-      content: line,
-      type: "context",
-    };
-    const header = /^@@ -(\d{1,9})(?:,\d+)? \+(\d{1,9})(?:,\d+)? @@/.exec(line);
-    if (header) {
-      old = Number(header[1]);
-      next = Number(header[2]);
-      return row;
-    }
-    if (line.startsWith("diff --git ")) {
-      old = undefined;
-      next = undefined;
-    }
-    if (old === undefined && /^(?:---|\+\+\+)\s/.test(line)) return row;
-    if (line.startsWith("+")) row.type = "added";
-    else if (line.startsWith("-")) row.type = "removed";
-    else if (!line.startsWith(" ")) return row;
-    row.content = line.slice(1);
-    if (row.type !== "added" && old !== undefined) row.oldLine = old++;
-    if (row.type !== "removed" && next !== undefined) row.newLine = next++;
-    return row;
-  });
-}
-
 function taskStatus(value: Json | undefined): TodoItemStatus | "failed" {
   switch (value) {
     case "completed":
@@ -199,7 +172,8 @@ type Block =
       key: string;
       body: string;
       file?: string;
-      language: AgentCodeLanguage;
+      language?: AgentCodeLanguage;
+      streaming: boolean;
     }
   | {
       kind: "image";
@@ -226,6 +200,7 @@ export function projectActivities(
   const blocks: Entry[] = [];
   const tools = new Map<string, Tool>();
   const images = new Map<string, ImageBlock>();
+  const sources = new Map<string, number>();
   let steps: {
     id: string;
     title: string;
@@ -315,16 +290,34 @@ export function projectActivities(
       case "diff": {
         if (!body.trim()) break;
         const file =
-          typeof row.path === "string" &&
-          !/[\\/:?#%\p{Cc}]/u.test(row.path) &&
-          !/^\.{1,2}$/.test(row.path)
-            ? text(row.path, 256) || undefined
-            : undefined;
-        const language =
-          codeLanguage(text(row.language, 32)) ??
-          codeLanguage(file?.split(".").at(-1) ?? "") ??
-          "text";
-        blocks.push({ kind: row.kind, key, body, file, language, position });
+          typeof row.path === "string" ? sourceFilename(row.path) : undefined;
+        const hint = text(row.language, 32).trim().toLowerCase();
+        const kind =
+          row.kind === "diff" || hint === "diff" || hint === "patch"
+            ? "diff"
+            : "code";
+        const language = /^(?:text|txt|plaintext)$/.test(hint)
+          ? "text"
+          : hint === "diff"
+            ? undefined
+            : codeLanguage(hint);
+        // The live window can lose older calls and the journal can restore them.
+        // Match a file within its call, including calls with several files.
+        const name =
+          file ?? (kind === "diff" ? firstDiffFile(body) : undefined);
+        const identity = JSON.stringify([kind, id, position?.order, name]);
+        const occurrence = sources.get(identity) ?? 0;
+        sources.set(identity, occurrence + 1);
+        blocks.push({
+          kind,
+          key: identity + occurrence,
+          body,
+          file,
+          language:
+            language ?? (kind === "code" ? sourceLanguage(file) : undefined),
+          position,
+          streaming: toolStatus(row.status) === "running",
+        });
         break;
       }
       case "imageGeneration": {
@@ -559,18 +552,18 @@ function ActivityBlock({
   if (block.kind === "diff")
     return (
       <FileDiff
-        file={block.file ?? t("changes")}
+        file={block.file}
         language={block.language}
-        lines={diffLines(block.body)}
-        status="complete"
-        copyText={block.body}
+        patch={block.body}
+        status={busy && block.streaming ? "streaming" : "complete"}
         className="min-w-0"
-        labels={{ applied: t("changes") }}
+        labels={{ changes: t("changes"), applied: t("changes") }}
       />
     );
   return (
     <CodeBlock
-      language={block.language}
+      language={block.language ?? "text"}
+      status={busy && block.streaming ? "streaming" : "complete"}
       code={block.body}
       filename={block.file}
       wrap
