@@ -119,7 +119,9 @@ Avrea supplies the Bun and Cargo package proxies, [Turbo remote cache](https://d
 [Xcode compilation cache](https://docs.avrea.com/cache/build-cache/xcode/) and
 [Gradle backend](https://docs.avrea.com/cache/build-cache/gradle/). CI enables Gradle
 caching and uses [sccache](https://docs.avrea.com/cache/build-cache/sccache/) with
-the runner's WebDAV endpoint. Inspect the post-job statistics for compiler hits.
+the runner's WebDAV endpoint. Keep Cargo settings in mobile Turbo tasks in sync
+with tagged builds. Even `CARGO_TERM_COLOR` affects the [Rust cache key](https://github.com/mozilla/sccache/blob/v0.18.0/src/compiler/rust.rs).
+Inspect the post-job statistics for compiler hits.
 Container checks use [separate BuildKit caches](https://docs.avrea.com/cache/build-cache/docker/)
 for the relay, website and documentation. Signing runs in fresh jobs with no
 compiler cache steps. No extra tokens or cache settings are needed locally.
