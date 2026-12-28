@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/mobile-bridge";
 import { official } from "@inf.codes/plugins";
 import { chromium, type Page } from "playwright-core";
+import catalogRu from "../../../plugins/plugins/locales/ru.json";
 
 async function openCatalog(page: Page) {
   const html: string = require("../dist-mobile/page.js");
@@ -273,6 +274,9 @@ test("the catalog and plugin tabs retain the draft, search and scroll across lay
     expect(await toggle.isChecked()).toBe(false);
     await toggle.tap();
     await main.getByText("Включён", { exact: true }).waitFor();
+    await main
+      .getByRole("button", { name: catalogRu.showAll, exact: true })
+      .tap();
     await details("Голосовой ввод").tap();
     expect(await main.getByRole("switch").count()).toBe(0);
     expect(await main.evaluate((el) => el.scrollTop)).toBe(0);

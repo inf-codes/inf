@@ -329,11 +329,15 @@ pub(super) fn begin(
         request.text.clone(),
         Author::Prompt {
             turn: &turn.id,
+            automation: request.automation.as_ref(),
             attachments: &request.attachments,
             retry_of: request.retry_of.as_deref(),
             from_question: request.from_question,
         },
         |tx, prompt| {
+            if let Some(ticket) = &request.automation {
+                ticket.bind(tx, host, &turn.id)?;
+            }
             tx.execute(
                 "INSERT INTO provider_turns(request_id,turn_id,chat_id,provider,prompt_id,state,active)
                  VALUES (?1,?2,?3,?4,?5,?6,1)",

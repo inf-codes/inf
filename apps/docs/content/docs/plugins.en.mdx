@@ -22,6 +22,43 @@ Switch between tabs at the top of the window. Select **Back** or press
 **Esc** to return to the list with your filters intact. Closing a tab
 leaves the plugin's status unchanged.
 
+## Schedule an agent task
+
+Ask "Check this build in an hour" in a chat. Review the instructions,
+time zone, next run and destination. Choose **Edit** to make changes, then
+**Schedule**. The proposal alone does not start a task.
+
+You can also use the calendar in a chat or choose **Automations → Create task**
+on your computer or phone. Pick a computer and a chat where an agent has
+finished replying. The task uses that computer, project, provider and model.
+
+- Set a delay from confirmation, choose a date, or repeat on a schedule.
+  For weekdays at 09:00, use the preset or enter `0 9 * * 1-5`.
+  Times follow the selected time zone. Choose another time if the clock
+  change skips or repeats your one-time date. Repeating schedules skip
+  missing minutes and use the first occurrence of a repeated minute.
+- **Same chat** continues the agent's conversation. **New chat** starts a
+  fresh chat for each run. Include any context the agent will need.
+- **Add step** creates a pipeline. The steps run in order in the same chat.
+  The agent receives commands as instructions. A failed step, a request
+  for approval or a question stops the run. Inf uses the provider's default
+  permissions for each step, without carrying forward elevated access.
+
+Keep the source computer and its Inf server running. You can close the
+phone app. When the server restarts, an overdue task runs once, even
+if it missed several intervals. If a previous run may have started,
+Inf pauses the task so you can check the chat before trying again.
+
+Open **Automations** to search tasks across the group. Filter by computer,
+status or type. Select a task to edit or pause it. Expand a recent run
+to see each step and open the result chat. **Schedule again** starts a
+new run at step 1. Remove any actions you do not want to repeat.
+Deleting a task keeps its chats.
+
+Turn off **Automations** in **Plugins** to stop scheduling across the group.
+Offline computers receive the change on reconnect. Your tasks stay on their
+computers. Missed times are skipped when you turn the plugin back on.
+
 ## Answer an agent's question
 
 When an agent needs your input, a card appears above the message box.
