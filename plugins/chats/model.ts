@@ -329,6 +329,8 @@ export const SavedReply = createContext<Message | undefined>(undefined);
 
 export const LastReply = createContext<string | undefined>(undefined);
 
+export const messagePageSize = 20;
+
 export interface Page {
   messages: Message[];
   hasMore: boolean;
@@ -394,7 +396,7 @@ export function readPage(value: Json): Page {
   if (
     !isObject(value) ||
     !Array.isArray(value.messages) ||
-    value.messages.length > 20 ||
+    value.messages.length > messagePageSize ||
     typeof value.hasMore !== "boolean"
   )
     throw new Error("Invalid history");

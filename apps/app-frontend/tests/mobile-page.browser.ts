@@ -1376,6 +1376,9 @@ test.each([390, 1180])(
         const now = Date.now();
         let revision = 0;
         let saved = false;
+        let offline = false;
+        let replaced = false;
+        let fail = false;
         let hold = false;
         let release: (() => void) | undefined;
         let text = "Streaming";
@@ -1385,7 +1388,7 @@ test.each([390, 1180])(
         function publish() {
           revision++;
           const node = (owner: string) => ({
-            online: true,
+            online: owner !== "atlas" || !offline,
             snapshot: {
               revision,
               plugins: {
@@ -1457,7 +1460,22 @@ test.each([390, 1180])(
           saved = true;
           publish();
         });
-        window.addEventListener("release", () => release?.());
+        window.addEventListener("release", () => {
+          hold = false;
+          release?.();
+        });
+        window.addEventListener("offline", () => {
+          offline = true;
+          publish();
+        });
+        window.addEventListener("replace", () => {
+          offline = false;
+          replaced = true;
+          publish();
+        });
+        window.addEventListener("fail", () => {
+          fail = true;
+        });
         window.ReactNativeWebView = {
           postMessage(raw) {
             const message: PageMessage = JSON.parse(raw);
@@ -1491,6 +1509,16 @@ test.each([390, 1180])(
               });
             if (action.action !== "messages") return send(null);
             const { before } = action.payload as { before?: number };
+            if (replaced && target === "atlas") {
+              const { dataset } = document.body;
+              dataset.reads = [dataset.reads, before ?? "tail"]
+                .filter(Boolean)
+                .join(",");
+              if (fail) {
+                fail = false;
+                return send(null);
+              }
+            }
             const last = before ? before - 1 : length(target);
             const first = Math.max(1, last - 19);
             const messages = Array.from(
@@ -1505,7 +1533,7 @@ test.each([390, 1180])(
                   text:
                     id === 120
                       ? text
-                      : `${target}-${id}${" line".repeat(id % 9)}`,
+                      : `${target}-${id}${replaced ? " new" : ""}${" line".repeat(id % 9)}`,
                 };
               },
             );
@@ -1885,6 +1913,72 @@ test.each([390, 1180])(
       await settle();
       expect(await view.evaluate((box) => box.scrollTop)).toBe(0);
       await page.getByRole("button", { name: "Jump to latest" }).click();
+      await settle();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
+
+      // The owner can replace a page while offline without changing the
+      // count or timestamp. Don't expose bookmarked text or actions until
+      // both the tail and the distant reading position have been checked.
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight / 4;
+      });
+      const old = await anchor();
+      const id = Number(old.text?.match(/atlas-(\d+)/)?.[1]);
+      expect(id).toBeGreaterThan(10);
+      expect(id).toBeLessThan(69);
+      await open();
+      await choose(1);
+      await view
+        .getByText(/^luna-/)
+        .first()
+        .waitFor();
+      await signal("offline");
+      await settle();
+      await signal("replace");
+      await settle();
+      await signal("hold");
+      await open();
+      await choose(0);
+      await page.waitForFunction(
+        () => document.body.dataset.reads?.split(",").length === 2,
+      );
+      await settle();
+      expect(await view.getByText(/^atlas-/).count()).toBe(0);
+      expect(
+        await view.getByRole("button", { name: "Copy response" }).count(),
+      ).toBe(0);
+      expect(await page.evaluate(() => document.body.dataset.reads)).toBe(
+        `tail,${id + 11}`,
+      );
+      await signal("release");
+      await view.locator("li[aria-setsize='40']").first().waitFor();
+      const fresh = await anchor();
+      expect(fresh.text).toContain(`atlas-${id} new`);
+      expect(fresh.offset).toBe(old.offset);
+
+      // An interrupted gap read must retry the same cursor. The first
+      // successful read starts at the next row, not at the tail.
+      await view.evaluate((box) => {
+        box.scrollTop = box.scrollHeight * 0.43;
+      });
+      const more = view.getByRole("button", {
+        name: `Load more (${90 - id} remaining)`,
+      });
+      await more.scrollIntoViewIfNeeded();
+      const start = await anchor();
+      await signal("fail");
+      await more.press("Enter");
+      await view.getByRole("alert").waitFor();
+      await view.getByRole("button", { name: "Try again" }).press("Enter");
+      await view.locator("li[aria-setsize='60']").first().waitFor();
+      expect(await anchor()).toEqual(start);
+      expect(
+        await view.getByText(new RegExp(`^atlas-${id + 11} new`)).count(),
+      ).toBe(1);
+      expect(await view.evaluate((box) => document.activeElement === box)).toBe(
+        true,
+      );
+      await view.press("End");
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
       expect(errors).toEqual([]);

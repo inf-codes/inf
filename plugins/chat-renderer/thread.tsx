@@ -30,6 +30,7 @@ import {
   type Message as Entry,
   joinPages,
   LastReply,
+  messagePageSize,
   type Page,
   readPage,
   SavedReply,
@@ -108,7 +109,13 @@ interface HistoryProps {
   busy?: boolean;
 }
 
-interface Bookmark {
+interface HistoryVersion {
+  connection?: object;
+  count: number;
+  updatedAt: number;
+}
+
+interface Bookmark extends HistoryVersion {
   position: ReadingPosition;
   page: Page;
 }
@@ -125,12 +132,14 @@ function messageKey(entry: Entry) {
 
 // A tail refresh normally repeats 19 records when a reply is saved. Reuse
 // their references only after checking the complete message, never by id alone.
-function refreshPage(previous: Page, incoming: Page) {
+function refreshPage(previous: Page, incoming: Page, keepPosition: boolean) {
   const start = previous.messages[0]?.id;
+  const end = previous.messages.at(-1)?.id ?? 0;
   if (!start) return incoming;
   let changed = false;
   const messages = incoming.messages.map((entry) => {
-    const old = previous.messages[entry.id - start];
+    const old =
+      previous.messages[previous.messages.length - 1 - (end - entry.id)];
     if (
       old &&
       old.id === entry.id &&
@@ -159,7 +168,8 @@ function refreshPage(previous: Page, incoming: Page) {
     (messages[0]?.id !== start || previous.hasMore === incoming.hasMore)
   )
     return previous;
-  return joinPages(previous, { messages, hasMore: incoming.hasMore });
+  const next = { messages, hasMore: incoming.hasMore };
+  return keepPosition ? ranges(previous, next) : joinPages(previous, next);
 }
 
 const MessageRow = memo(
@@ -202,34 +212,128 @@ const MessageRow = memo(
     previous.chat.online === next.chat.online,
 );
 
+// The last page and the page around a saved reading position may be
+// disjoint. Never infer that their adjacent array entries are consecutive.
+function ranges(earlier: Page, later: Page): Page {
+  const end = earlier.messages.at(-1);
+  const start = later.messages[0];
+  return end && start && end.id + 1 < start.id
+    ? {
+        messages: [...earlier.messages, ...later.messages],
+        hasMore: earlier.hasMore,
+      }
+    : joinPages(earlier, later);
+}
+
+type ReadPage = (before?: number, limit?: number) => Promise<Page>;
+
+// The owner pages backwards and may shorten a batch to fit the byte limit.
+// A second, tightly bounded read always includes the first requested row.
+async function around(
+  read: ReadPage,
+  id: number,
+  before: number,
+  forward = false,
+) {
+  let page = await read(before, forward ? before - id : undefined);
+  if ((page.messages[0]?.id ?? Infinity) > id && before > id + 1)
+    page = await read(id + 1, forward ? 1 : undefined);
+  if (!page.messages.some((entry) => entry.id === id))
+    throw new Error("Missing history anchor");
+  return page;
+}
+
+async function restorePosition(read: ReadPage, tail: Page, previous: Bookmark) {
+  const anchor =
+    !previous.position.following &&
+    previous.page.messages.find(
+      (entry) => messageKey(entry) === previous.position.key,
+    );
+  let page = tail;
+  const first = tail.messages[0]?.id;
+  if (anchor && first && anchor.id < first && tail.hasMore) {
+    const earlier = await around(
+      read,
+      anchor.id,
+      Math.min(first, anchor.id + 1 + Math.floor(messagePageSize / 2)),
+    );
+    page = ranges(earlier, tail);
+  }
+  // An undo may remove the anchor. In that case follow the new end.
+  const target =
+    anchor && page.messages.find((entry) => entry.id === anchor.id);
+  const position = target
+    ? { ...previous.position, key: messageKey(target) }
+    : { following: true };
+  return { page, position };
+}
+
+interface Cursor {
+  before: number;
+  after?: number;
+}
+
+function insertPage(
+  page: Page,
+  incoming: Page,
+  { before, after }: Cursor,
+): Page {
+  if (!after)
+    return page.messages[0]?.id === before ? joinPages(incoming, page) : page;
+  const index = page.messages.findIndex((entry) => entry.id === before);
+  if (page.messages[index - 1]?.id !== after) return page;
+  // A short gap can overlap the left page. Keep existing row identities.
+  const rows = incoming.messages.filter(({ id }) => id > after && id < before);
+  return {
+    ...page,
+    messages: [
+      ...page.messages.slice(0, index),
+      ...rows,
+      ...page.messages.slice(index),
+    ],
+  };
+}
+
+function sameVersion(saved: HistoryVersion, version: HistoryVersion) {
+  return (
+    saved.connection === version.connection &&
+    saved.count === version.count &&
+    saved.updatedAt === version.updatedAt
+  );
+}
+
 function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
-  // A bridge can reconnect to a different device group with the same IDs.
-  // Scope cached pages and reading positions like the journal and disclosures.
-  const key = useContext(ChatView)?.key ?? chat.key;
+  const view = useContext(ChatView);
+  const key = view?.key ?? chat.key;
+  const connection = view?.connection;
   const {
     nodeId,
-    item: { id, messageCount },
+    item: { id, messageCount, updatedAt },
     online,
   } = chat;
-  const [saved] = useState(() => {
-    const bookmark = bookmarks.get(dispatch)?.get(key);
-    if (
-      online &&
-      bookmark &&
-      (bookmark.page.messages.at(-1)?.id ?? 0) <= messageCount
-    )
-      return bookmark;
-  });
-  const [position] = useState<ReadingPosition>(
-    () => saved?.position ?? { following: true },
+  const version = useMemo(
+    () => ({ connection, count: messageCount, updatedAt }),
+    [connection, messageCount, updatedAt],
   );
-  const [page, setPage] = useState<Page | undefined>(saved?.page);
-  const latest = useRef(page);
-  const disconnected = useRef(!online);
+  const latest = useRef(bookmarks.get(dispatch)?.get(key));
+  const [record, setRecord] = useState<Bookmark | undefined>(() => {
+    const saved = latest.current;
+    return saved && online && sameVersion(saved, version) ? saved : undefined;
+  });
+  // A normal append need not hide a conversation being read. After a
+  // reconnect, rollback or replacement, withhold unverified rows and actions.
+  const page =
+    record &&
+    online &&
+    record.connection === connection &&
+    (record.count < messageCount || sameVersion(record, version))
+      ? record.page
+      : undefined;
+  const [placeholder] = useState<ReadingPosition>(() => ({ following: true }));
   useLayoutEffect(() => {
-    latest.current = page;
-    if (!online) disconnected.current = true;
-  }, [page, online]);
+    if (page) latest.current = record;
+    else if (record) setRecord(undefined);
+  }, [record, page]);
 
   useLayoutEffect(() => {
     const cache = bookmarks.get(dispatch) ?? new Map<string, Bookmark>();
@@ -237,66 +341,109 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
     cache.delete(key);
     return () => {
       const current = latest.current;
-      if (
-        !current ||
-        disconnected.current ||
-        position.following ||
-        !position.key
-      )
+      if (!current || current.position.following || !current.position.key)
         return;
       if (cache.size >= 6) {
         const oldest = cache.keys().next();
         if (!oldest.done) cache.delete(oldest.value);
       }
-      cache.set(key, { page: current, position: { ...position } });
+      cache.set(key, { ...current, position: { ...current.position } });
     };
-  }, [key, dispatch, position]);
+  }, [key, dispatch]);
+
   type Status = "loading" | "ready" | "error";
   const [tail, setTail] = useState<Status>("loading");
   const [older, setOlder] = useState<Status>("ready");
-  // A turn can finish while a previous page is in flight. Only supersede
-  // requests for the same end of this conversation.
+  // An append can refresh the tail while a previous page is in flight.
+  // Invalidate both reads only when this reading window is no longer valid.
   const request = useRef({ tail: 0, older: 0 });
+  const missing = !page;
+  const restoring = useRef(missing);
+  const [cursor, setCursor] = useState<Cursor>();
   const load = useCallback(
-    async (before?: number) => {
-      const end = before ? "older" : "tail";
-      const setStatus = before ? setOlder : setTail;
-      const current = ++request.current[end];
-      setStatus("loading");
-      try {
+    async (cursor?: Cursor, beforeInsert?: () => void) => {
+      const end = cursor ? "older" : "tail";
+      const setStatus = cursor ? setOlder : setTail;
+      const token = ++request.current[end];
+      if (cursor) setCursor(cursor);
+      const read = async (before?: number, limit?: number) => {
         const result = await dispatch(nodeId, {
           plugin: "chats",
           action: "messages",
-          payload: before ? { id, before } : { id },
+          payload: before ? { id, before, ...(limit && { limit }) } : { id },
         });
-        if (current !== request.current[end]) return;
-        const incoming = readPage(result);
-        const refresh = disconnected.current;
-        disconnected.current = false;
-        setPage((previous) => {
-          if (!previous || refresh) return incoming;
-          if (before && before !== previous.messages[0]?.id) return previous;
-          return before
-            ? joinPages(incoming, previous)
-            : refreshPage(previous, incoming);
-        });
+        if (token !== request.current[end])
+          throw new Error("Superseded history read");
+        return readPage(result);
+      };
+      setStatus("loading");
+      try {
+        if (cursor) {
+          const { before, after } = cursor;
+          const incoming = after
+            ? await around(
+                read,
+                after + 1,
+                Math.min(before, after + 1 + messagePageSize),
+                true,
+              )
+            : await read(before);
+          if (token !== request.current[end]) return;
+          if (!after && incoming.messages.at(-1)?.id !== before - 1)
+            throw new Error("History changed");
+          beforeInsert?.();
+          setRecord(
+            (old) =>
+              old && { ...old, page: insertPage(old.page, incoming, cursor) },
+          );
+        } else {
+          const incoming = await read();
+          if (token !== request.current[end]) return;
+          if (restoring.current) {
+            const fresh = latest.current
+              ? await restorePosition(read, incoming, latest.current)
+              : { page: incoming, position: { following: true } };
+            if (token !== request.current[end]) return;
+            setRecord({ ...version, ...fresh });
+          } else {
+            setRecord((old) => {
+              if (!old) return old;
+              const next = refreshPage(
+                old.page,
+                incoming,
+                !old.position.following,
+              );
+              return next === old.page && sameVersion(old, version)
+                ? old
+                : { ...version, page: next, position: old.position };
+            });
+          }
+        }
         setStatus("ready");
       } catch {
-        if (current === request.current[end]) setStatus("error");
+        if (token === request.current[end]) setStatus("error");
       }
     },
-    [nodeId, id, dispatch],
+    [nodeId, id, dispatch, version],
   );
-
   useLayoutEffect(() => {
     const requests = request.current;
-    if (!online) setOlder("ready");
     return () => {
       requests.tail++;
       requests.older++;
     };
-  }, [online]);
-
+  }, [online, key, dispatch]);
+  useLayoutEffect(() => {
+    const requests = request.current;
+    restoring.current = missing;
+    if (missing) {
+      requests.older++;
+      setOlder("ready");
+    }
+    return () => {
+      requests.tail++;
+    };
+  }, [version, missing]);
   useEffect(() => {
     let mounted = true;
     if (online && messageCount > 0)
@@ -307,9 +454,15 @@ function useHistoryPages(chat: ChatRow, dispatch: Dispatch) {
       mounted = false;
       request.current.tail++;
     };
-  }, [load, messageCount, online, chat.item.updatedAt]);
-
-  return { position, page, load, tail, older };
+  }, [load, messageCount, online]);
+  return {
+    position: page && record ? record.position : placeholder,
+    page,
+    load,
+    tail,
+    older,
+    cursor,
+  };
 }
 
 function HistoryView({
@@ -323,7 +476,10 @@ function HistoryView({
     item: { messageCount },
     online,
   } = chat;
-  const { position, page, load, tail, older } = useHistoryPages(chat, dispatch);
+  const { position, page, load, tail, older, cursor } = useHistoryPages(
+    chat,
+    dispatch,
+  );
   const viewport = useRef<HTMLElement>(null);
   const initialCount = useRef(messageCount);
   const { items, keys, lastReply, live } = useMemo(() => {
@@ -351,6 +507,7 @@ function HistoryView({
   });
   if (!messageCount && !busy) return <EmptyChat />;
   const { rows, after } = window.slice();
+  const loading = tail !== "ready" || older === "loading";
   return (
     <MessageScroller
       viewportRef={viewport}
@@ -370,10 +527,10 @@ function HistoryView({
             size="sm"
             variant="ghost"
             className="min-h-10 text-(length:--text-ui) text-muted-foreground sm:min-h-8"
-            disabled={tail !== "ready" || older !== "ready"}
-            onClick={() => void load(page.messages[0]?.id)}
+            disabled={loading}
+            onClick={() => void load({ before: page.messages[0].id })}
           >
-            {t(older === "loading" ? "loading" : "earlier")}
+            {t(older === "loading" && !cursor?.after ? "loading" : "earlier")}
           </Button>
         </div>
       )}
@@ -386,22 +543,21 @@ function HistoryView({
           {t(online ? "loading" : "offlineHistory")}
         </p>
       ) : null}
-      {online && (tail === "error" || older === "error") && (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-center gap-2 text-(length:--text-ui)"
-        >
-          {t("readError")}
-          <Button
-            variant="outline"
-            onClick={() =>
-              void load(tail === "error" ? undefined : page?.messages[0]?.id)
-            }
+      {online &&
+        (tail === "error" || (older === "error" && !cursor?.after)) && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-center gap-2 text-(length:--text-ui)"
           >
-            {t("retry")}
-          </Button>
-        </div>
-      )}
+            {t("readError")}
+            <Button
+              variant="outline"
+              onClick={() => void load(tail === "error" ? undefined : cursor)}
+            >
+              {t("retry")}
+            </Button>
+          </div>
+        )}
 
       <MessageGroup
         ref={window.root}
@@ -413,18 +569,60 @@ function HistoryView({
             {rows.map(({ index, before }) => {
               const item = items[index];
               const entry = page?.messages[index];
+              const prior = page?.messages[index - 1];
+              const gap = entry && prior && prior.id + 1 < entry.id;
+              const failed = older === "error" && cursor?.before === entry?.id;
               return (
                 <li
                   key={item.id}
                   ref={window.measure}
                   data-virtual-row={index}
-                  data-from={item.from}
+                  data-from={gap ? undefined : item.from}
                   data-live-reply={!entry || undefined}
                   aria-posinset={index + 1}
                   aria-setsize={items.length}
                   className={index === items.length - 1 ? undefined : "pb-4"}
                   style={{ marginTop: before }}
                 >
+                  {gap && (
+                    <div
+                      className="mb-4 text-center"
+                      data-history-gap={entry.id}
+                    >
+                      {failed && (
+                        <p role="alert" className="text-sm">
+                          {t("readError")}
+                        </p>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="min-h-10 text-(length:--text-ui) sm:min-h-8"
+                        aria-disabled={loading}
+                        aria-busy={
+                          older === "loading" && cursor?.before === entry.id
+                        }
+                        onClick={(event) => {
+                          if (loading) return;
+                          const button = event.currentTarget;
+                          void load(
+                            { before: entry.id, after: prior.id },
+                            () => {
+                              if (button === document.activeElement)
+                                viewport.current?.focus({
+                                  preventScroll: true,
+                                });
+                            },
+                          );
+                        }}
+                      >
+                        {failed
+                          ? t("retry")
+                          : t("loadGap", { count: entry.id - prior.id - 1 })}
+                      </Button>
+                    </div>
+                  )}
                   <MessageRow
                     entry={entry}
                     chat={chat}

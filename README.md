@@ -335,6 +335,11 @@ permissions and other controls live when adding a binding, and scope chat
 subscriptions by both node and chat ID. Drafts and local model selections also
 include the owning group so a new group can reuse those IDs safely.
 
+Up to six explicit chat reading positions stay in memory per bridge. After a
+reconnect or a changed chat version, the client verifies the latest page and
+reads around the saved row directly. A gap between those pages has a separate
+load button. Reading positions and message text never go to local storage.
+
 The [iPhone configuration](apps/app-mobile/app.json) opts into
 [ProMotion](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays).
 WebView callbacks and the native compositor can run at different rates.

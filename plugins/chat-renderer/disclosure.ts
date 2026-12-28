@@ -17,6 +17,9 @@ import { useJournalReader } from "./details";
 export interface ChatView {
   dispatch: Dispatch;
   readJournal: Dispatch | undefined;
+  // The host replaces the catalog identity on disconnect, even if a chat
+  // was off screen and both the count and timestamp are unchanged on return.
+  connection?: PluginContext["state"]["catalog"];
   key: string;
 }
 
@@ -47,8 +50,11 @@ export function useChatView(
   const { scope, key } = chatIdentity(state, nodeId, chatId);
   const readJournal = useJournalReader(dispatch, scope);
   return useMemo(
-    () => (chatId ? { dispatch, key, readJournal } : undefined),
-    [dispatch, key, readJournal, chatId],
+    () =>
+      chatId
+        ? { dispatch, key, readJournal, connection: state.catalog }
+        : undefined,
+    [dispatch, key, readJournal, chatId, state.catalog],
   );
 }
 
