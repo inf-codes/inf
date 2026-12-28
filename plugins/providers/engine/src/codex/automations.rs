@@ -55,12 +55,23 @@ enum Scope {
 
 type Apps = BTreeMap<String, Scope>;
 
-async fn installed(client: &mut Client, params: Value, catalog: Catalog) -> Result<(Apps, bool)> {
+// A raw tool can lack a name even when the Apps snapshot identifies its owner.
+fn record(ids: &mut Apps, id: String, scope: Scope) {
+    if ids.get(&id) != Some(&Scope::Scheduler) {
+        ids.insert(id, scope);
+    }
+}
+
+async fn installed(
+    client: &mut Client,
+    params: Value,
+    catalog: Catalog,
+    ids: &mut Apps,
+) -> Result<bool> {
     let result = rpc(client, "app/installed", params).await?;
     let apps = result["apps"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!(UNAVAILABLE))?;
-    let mut ids = Apps::new();
     let mut incomplete = apps.is_empty();
     for app in apps {
         let scope = match app["runtimeName"].as_str().unwrap_or_default().trim() {
@@ -75,9 +86,9 @@ async fn installed(client: &mut Client, params: Value, catalog: Catalog) -> Resu
             }
             _ => continue,
         };
-        ids.insert(app_id(app["id"].as_str().unwrap_or_default())?, scope);
+        record(ids, app_id(app["id"].as_str().unwrap_or_default())?, scope);
     }
-    Ok((ids, incomplete))
+    Ok(incomplete)
 }
 
 fn scheduler(name: &str, tool: &Value) -> Result<Option<(String, Scope)>> {
@@ -113,12 +124,11 @@ fn scheduler(name: &str, tool: &Value) -> Result<Option<(String, Scope)>> {
     Ok(Some((app_id(id)?, scope)))
 }
 
-async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Apps> {
+async fn discover(client: &mut Client, thread: Option<&str>, ids: &mut Apps) -> Result<()> {
     let mut params = json!({"serverName":"codex_apps","detail":"toolsAndAuthOnly","limit":100});
     if let Some(thread) = thread {
         params["threadId"] = json!(thread);
     }
-    let mut ids = Apps::new();
     let mut cursors = BTreeSet::new();
     loop {
         let page = rpc(client, "mcpServerStatus/list", params.clone()).await?;
@@ -132,14 +142,12 @@ async fn discover(client: &mut Client, thread: Option<&str>) -> Result<Apps> {
                 .ok_or_else(|| anyhow::anyhow!(UNAVAILABLE))?;
             for (key, tool) in tools {
                 if let Some((id, scope)) = scheduler(tool["name"].as_str().unwrap_or(key), tool)? {
-                    if ids.get(&id) != Some(&Scope::Scheduler) {
-                        ids.insert(id, scope);
-                    }
+                    record(ids, id, scope);
                 }
             }
         }
         if page["nextCursor"].is_null() {
-            return Ok(ids);
+            return Ok(());
         }
         let next = page["nextCursor"].as_str().unwrap_or_default();
         ensure!(
@@ -205,16 +213,12 @@ pub(super) async fn configure(
         }
         // Reuse the committed Apps snapshot on warm starts. Cold discovery
         // is scoped to Apps even on versions without MCP server selection.
-        let (mut ids, incomplete) = installed(client, json!({}), catalog).await?;
-        if incomplete {
+        let mut ids = Apps::new();
+        if installed(client, json!({}), catalog, &mut ids).await? {
             if catalog == Catalog::Scoped {
-                ids.extend(discover(client, None).await?);
+                discover(client, None, &mut ids).await?;
             } else {
-                ids.extend(
-                    installed(client, json!({"forceRefresh":true}), catalog)
-                        .await?
-                        .0,
-                );
+                installed(client, json!({"forceRefresh":true}), catalog, &mut ids).await?;
             }
         }
         for (id, scope) in &ids {
@@ -238,10 +242,11 @@ impl Policy {
         // The thread can see a different connector after a delayed refresh.
         // Config is fixed now. Stop before turn/start and never replay input.
         timeout(BUDGET, async {
-            let (mut ids, incomplete) =
-                installed(client, json!({"threadId":thread}), self.catalog).await?;
+            let mut ids = Apps::new();
+            let incomplete =
+                installed(client, json!({"threadId":thread}), self.catalog, &mut ids).await?;
             if incomplete && self.catalog == Catalog::Scoped {
-                ids.extend(discover(client, Some(thread)).await?);
+                discover(client, Some(thread), &mut ids).await?;
             }
             for (id, scope) in ids {
                 ensure!(

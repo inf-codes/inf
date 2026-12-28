@@ -193,6 +193,29 @@ test("treat empty connector names like absent names and honor a nonempty alias",
   }
 });
 
+test("incomplete tool metadata cannot downgrade an identified scheduler", async () => {
+  for (const mode of ["scoped", "installed"] as const) {
+    const snapshot = {
+      apps: [scheduler, { id: scheduler.id, runtimeName: null }],
+    };
+    const tools = {
+      automations_create: { _meta: { connector_id: scheduler.id } },
+    };
+    const { request } = transport(
+      { config: {} },
+      snapshot,
+      ...(mode === "scoped" ? [{ data: [{ name: "codex_apps", tools }] }] : []),
+      { apps: [scheduler] },
+    );
+    const policy = await codexToolPolicy(request, mode, "project");
+    expect(policy.config["apps.fixture-9.tools"]).toMatchObject({
+      create: { enabled: false },
+      _update: { enabled: false },
+    });
+    await policy.verify?.("same");
+  }
+});
+
 test("reject ambiguous identifiers, partial pages, cycles and catalog failures without leaking details", async () => {
   for (const issue of [
     new Error("private catalog"),

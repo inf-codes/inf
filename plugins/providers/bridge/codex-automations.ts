@@ -75,8 +75,10 @@ async function installed(
     } else if (!name) {
       // Old clients expose raw methods under an opaque namespace. Leave
       // unqualified create/update on unidentified apps alone.
-      if (catalog === "installed") ids.set(appId(app.id), "prefixed");
-      else incomplete = true;
+      if (catalog === "installed") {
+        const id = appId(app.id);
+        if (!ids.has(id)) ids.set(id, "prefixed");
+      } else incomplete = true;
     }
   }
   return incomplete;

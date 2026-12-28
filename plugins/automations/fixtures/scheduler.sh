@@ -6,15 +6,16 @@ case "$config" in *config/read*) ;; *) exit 6 ;; esac
 echo '{"id":2,"result":{"config":{"apps":null}}}'
 read -r snapshot || exit 7
 case "$snapshot" in *app/installed*) ;; *) exit 25 ;; esac
-echo '{"id":3,"result":{"apps":[]}}'
+# One known scheduler and an incomplete entry force a scoped refresh.
+echo '{"id":3,"result":{"apps":[{"id":"fixture","runtimeName":"automations"},{"id":"opaque","runtimeName":null}]}}'
 read -r status || exit 26
 case "$status" in *mcpServerStatus/list*'"serverName":"codex_apps"'*) ;; *) exit 3 ;; esac
 echo '{"id":4,"result":{"nextCursor":"page2","data":[{"name":"unrelated","tools":{"automations_create":{}}}]}}'
 read -r page || exit 4
 case "$page" in *'"cursor":"page2"'*) ;; *) exit 5 ;; esac
-echo '{"id":5,"result":{"data":[{"name":"codex_apps","tools":{"automations_create":{"_meta":{"connector_id":"fixture","connector_name":"automations"}},"automations_update":{"_meta":{"connectorId":"fixture"}},"automations_help":{},"notes_create":{}}}]}}'
+echo '{"id":5,"result":{"data":[{"name":"codex_apps","tools":{"automations_create":{"_meta":{"connector_id":"fixture","connector_name":""}},"automations_update":{"_meta":{"connectorId":"fixture"}},"automations_help":{},"notes_create":{}}}]}}'
 read -r open || exit 8
-for field in '"features.in_app_local_automation":false' '"apps.fixture.tools":{' '"automations_create":{"enabled":false}' '"automations_update":{"enabled":false}'; do
+for field in '"features.in_app_local_automation":false' '"apps.fixture.tools":{' '"automations_create":{"enabled":false}' '"automations_update":{"enabled":false}' '"_update":{"enabled":false}'; do
   case "$open" in *"$field"*) ;; *) exit 9 ;; esac
 done
 case "$open" in *'apps.fixture.enabled'*|*'automations_help'*|*'notes_create'*) exit 10 ;; esac
