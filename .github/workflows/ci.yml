@@ -98,6 +98,7 @@ jobs:
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
       - run: rustfmt --edition 2024 --check plugins/voice/engine/main.rs
+      - run: bash apps/app-mobile/tests/ios-entitlements.sh
       - run: bun run build:tinyasr --test
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
