@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import configure from "../app.config";
+import { expo } from "../app.json";
 
 const config = {
   name: "inf.codes",
   slug: "inf-codes",
   version: "0.1.0",
   android: { package: "codes.inf.mobile" },
-  ios: { bundleIdentifier: "codes.inf.mobile" },
+  ios: expo.ios,
 };
 const prior = [
   process.env.INF_RELEASE_VERSION,
@@ -71,6 +72,7 @@ test("remote notifications are opt-in per build and keep one Expo plugin", () =>
 test("local builds keep app.json, tags set both native versions and preserve the application IDs", () => {
   delete process.env.INF_RELEASE_VERSION;
   expect(configure({ config })).toBe(config);
+  expect(config.ios.infoPlist.CADisableMinimumFrameDurationOnPhone).toBe(true);
   process.env.INF_RELEASE_VERSION = "1.2.3";
   process.env.INF_IOS_BUILD_NUMBER = "42";
   expect(configure({ config })).toEqual({
