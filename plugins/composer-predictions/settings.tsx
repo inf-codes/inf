@@ -5,6 +5,11 @@ import { RotateCw } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import {
+  MenuRows,
+  menuWindowThreshold,
+  useMenuTypeahead,
+} from "@inf.codes/ui/components/menu-rows";
+import {
   Select,
   SelectContent,
   SelectField,
@@ -59,6 +64,8 @@ function Machine({
   const [preparing, setPreparing] = useState(false);
   const requested = config.enabled || preparing;
   const [error, setError] = useState<string>();
+  const typeahead = useMenuTypeahead();
+  const windowed = !!items && items.length > menuWindowThreshold;
   const query = useRef(0);
   useLayoutEffect(
     () => () => {
@@ -263,6 +270,19 @@ function Machine({
                     onBlur={() => {
                       if (loading) setOpen(false);
                     }}
+                    onKeyDownCapture={(event) => {
+                      if (open || !windowed) return;
+                      const index = typeahead(
+                        event.nativeEvent,
+                        items.findIndex((item) => item.value === model),
+                        items.length,
+                        (i) => items[i].label,
+                      );
+                      if (index === undefined) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      if (index >= 0) setModel(items[index].value);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Escape") setOpen(false);
                     }}
@@ -271,27 +291,36 @@ function Machine({
                       <span className="truncate">{model || t("choose")}</span>
                     </SelectValue>
                   </SelectTrigger>
-                  <SelectContent>
-                    {items?.map(({ value, label }) => (
-                      <SelectItem
-                        key={value}
-                        value={value}
-                        label={label}
-                        aria-description={value !== label ? value : undefined}
-                      >
-                        <span className="min-w-0 wrap-anywhere">
-                          {label}
-                          {value !== label && (
-                            <span
-                              aria-hidden="true"
-                              className="block text-xs text-muted-foreground"
-                            >
-                              {value}
-                            </span>
-                          )}
-                        </span>
-                      </SelectItem>
-                    ))}
+                  <SelectContent className={windowed ? "w-80" : undefined}>
+                    <MenuRows
+                      items={items ?? []}
+                      id="value"
+                      selected={model || undefined}
+                      label={(item) => item.label}
+                      estimate={44}
+                    >
+                      {({ value, label }, row) => (
+                        <SelectItem
+                          key={value}
+                          value={value}
+                          label={label}
+                          aria-description={value !== label ? value : undefined}
+                          {...row}
+                        >
+                          <span className="min-w-0 wrap-anywhere">
+                            {label}
+                            {value !== label && (
+                              <span
+                                aria-hidden="true"
+                                className="block text-xs text-muted-foreground"
+                              >
+                                {value}
+                              </span>
+                            )}
+                          </span>
+                        </SelectItem>
+                      )}
+                    </MenuRows>
                   </SelectContent>
                 </Select>
                 <Button
@@ -382,6 +411,7 @@ function Machine({
 
 export function PredictionSettings(context: PluginContext) {
   const { t } = useTranslation(plugin);
+  const computer = useComputers();
   const nodes = context.state.plugins.get(plugin) ?? [];
   return (
     <div className="space-y-5">
@@ -398,6 +428,12 @@ export function PredictionSettings(context: PluginContext) {
       {nodes.map(({ nodeId, online, value }) => {
         const config = configuration(value);
         const scope = scopeOf(context.state, nodeId);
+        if (!scope)
+          return (
+            <p key={nodeId} role="status" className="ui-empty">
+              {t("update", { computer: computer(nodeId).label })}
+            </p>
+          );
         return (
           config && (
             <Machine

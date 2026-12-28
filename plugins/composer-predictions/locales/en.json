@@ -25,6 +25,7 @@
   "authClaude": "Set the Anthropic API key in the Claude Code environment on this computer.",
   "unavailable": "This model is unavailable. Select another model or check the provider connection.",
   "offline": "Offline",
+  "update": "The device group for {{computer}} is unknown. Update inf.codes on that computer to use suggestions.",
   "unknown": "No confirmation from the computer. Check the settings after reconnecting.",
   "failed": "Could not save your settings. Check the connection and selected model.",
   "noMachines": "No computer with Composer Predictions is connected."

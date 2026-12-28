@@ -131,6 +131,7 @@ export function Composer({
   const computer = useComputers();
 
   const wrapper = useRef<HTMLDivElement>(null);
+  const [covered, setCovered] = useState(false);
   useLayoutEffect(() => {
     const composer = wrapper.current;
     const pane = composer?.parentElement;
@@ -139,6 +140,8 @@ export function Composer({
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const height = entry.borderBoxSize[0]?.blockSize ?? composer.offsetHeight;
+      // The expanded browser can hide an otherwise active chat via CSS.
+      setCovered(height === 0);
       pane.style.setProperty("--composer-height", `${height}px`);
     });
     observer.observe(composer, { box: "border-box" });
@@ -482,7 +485,7 @@ export function Composer({
                   mode={mode}
                 />
               )}
-              <EmptyHintTarget value={hint.target}>
+              <EmptyHintTarget value={covered ? null : hint.target}>
                 <PluginSlot name="actions" />
               </EmptyHintTarget>
             </>

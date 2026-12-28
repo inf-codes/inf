@@ -17,6 +17,9 @@ type Feed = {
   status?: string;
   turn?: string;
   scope?: string;
+  legacy?: boolean;
+  peers?: string[];
+  modelCount?: number;
   result?: string;
   hold?: boolean;
   holdModels?: boolean;
@@ -146,11 +149,14 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
             position: { offset: 0, order: i + 1 },
           })),
         };
+        const settings: Record<string, Json> = { themes: {} };
+        if (!feed.legacy) settings.scope = feed.scope ?? "";
         const plugins = {
+          browser: { proxyVersion: 1 },
           chats: [chat],
           projects: [{ id: "atlas", name: "Atlas" }],
           providers: { items: [agent, claude], turns: { source: turn } },
-          settings: { scope: feed.scope ?? "", themes: {} },
+          settings,
           secrets: feed.secret ? { source: "request" } : null,
           "concurrency-limit": {
             globalLimit: feed.pause === "global" ? 0 : null,
@@ -172,6 +178,18 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
               online: feed.online ?? true,
               snapshot: { revision: ++version, plugins },
             },
+            ...Object.fromEntries(
+              (feed.peers ?? []).map((scope, index) => [
+                `peer-${index}`,
+                {
+                  online: true,
+                  snapshot: {
+                    revision: version,
+                    plugins: { settings: { scope } },
+                  },
+                },
+              ]),
+            ),
           },
         });
       }
@@ -210,8 +228,15 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
             return { ...owner };
           }
           if (action.action === "models") {
-            const available =
-              feed.scope === "b".repeat(64)
+            const available = feed.modelCount
+              ? Array.from({ length: feed.modelCount }, (_, index) => ({
+                  id: `variant-${index + 1}`,
+                  name:
+                    index === 50
+                      ? "Extended model ".padEnd(96, "x")
+                      : `Model ${index + 1}`,
+                }))
+              : feed.scope === "b".repeat(64)
                 ? [{ id: "other", name: "Other group" }]
                 : [{ id: "small", name: "Small" }];
             if (feed.holdModels) await waitForRelease();
@@ -243,7 +268,7 @@ export async function predictions(page: Page, mobile: boolean, enabled = true) {
                 {
                   id: 1,
                   role: "user",
-                  text: "Write two invitations",
+                  text: "Write two invitations for $x+1$ guests.",
                   createdAt: now - 50,
                   attachments: [file],
                 },

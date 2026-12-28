@@ -327,6 +327,7 @@ function Current({
   const { provider, model } = config.selection ?? turn.choice;
   if (!connected(state, nodeId, provider) || !modelId(model)) return null;
   const scope = scopeOf(state, nodeId);
+  if (!scope) return null;
   const identity = JSON.stringify([
     scope,
     nodeId,

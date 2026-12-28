@@ -7,8 +7,10 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
+import browserCopy from "../../../plugins/browser/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
+import math from "../../../plugins/latex/locales/ru.json";
 import voice from "../../../plugins/voice/locales/ru.json";
 import {
   hasDesktop,
@@ -507,6 +509,121 @@ test("prediction requests follow the foreground editor and each tab cancels its 
   }
 }, 18000);
 
+test("prediction trusts only the phone's selected owner and yields to a formula quote", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 720 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const { hint, input, feed, calls, errors } = await predictions(page, true);
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    const c = "c".repeat(64);
+    await feed({ legacy: true, peers: [b, c] });
+    await page.waitForTimeout(540);
+    await feed({ peers: [a] });
+    await page.waitForTimeout(540);
+    expect(await calls()).toEqual([]);
+    await page.evaluate(() => {
+      location.hash = "/settings/composer-predictions/predictions";
+    });
+    await page
+      .getByText(copy.update.split("{{")[0], { exact: false })
+      .waitFor();
+    expect(await page.getByRole("switch", { name: copy.enable }).count()).toBe(
+      0,
+    );
+    await feed({ legacy: false, peers: [b, c] });
+    await page.getByRole("switch", { name: copy.enable }).waitFor();
+    await page.evaluate(() => {
+      location.hash = "/";
+    });
+    await hint.waitFor();
+    await feed({ peers: [c, b] });
+    await page.waitForTimeout(540);
+    expect(await calls()).toMatchObject([
+      { action: "ensure", payload: { scope: a, turnId: "first" } },
+    ]);
+
+    await page.getByRole("button", { name: math.select }).first().tap();
+    const quote = page.getByRole("button", { name: math.quote, exact: true });
+    await quote.waitFor();
+    await input.dispatchEvent("keydown", { key: "Tab" });
+    expect(await input.inputValue()).toBe("");
+    await quote.tap();
+    await hint.waitFor({ state: "hidden" });
+    expect(await input.inputValue()).toBe("> \\(x+1\\)\n\n");
+    await feed({ turn: "new", change: 1 });
+    await page.waitForTimeout(540);
+    expect(await calls()).toHaveLength(1);
+    expect(await page.locator("body[data-sent]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+test("prediction does no work behind the expanded desktop browser", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: "reduce",
+    });
+    const { hint, input, calls, feed, release, errors } = await predictions(
+      page,
+      !hasDesktop,
+      false,
+    );
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button(browserCopy.open).click();
+    await button(browserCopy.expand).click();
+    await input.waitFor({ state: "hidden" });
+    await feed({ enabled: true });
+    await page.waitForTimeout(540);
+    await feed({ turn: "behind-panel", change: 1 });
+    await page.waitForTimeout(540);
+    expect(await calls()).toEqual([]);
+
+    await feed({ hold: true, result: "Stale suggestion" });
+    await button(browserCopy.restore).click();
+    await input.waitFor();
+    await page.locator("body[data-calls]").waitFor({ state: "attached" });
+    await button(browserCopy.expand).click();
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("cancel"),
+    );
+    await release();
+    await feed({ online: false, hold: false });
+    await feed({ online: true, turn: "restored", change: 2, result: reply });
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await page.waitForTimeout(540);
+    expect((await calls()).map((e) => e.action)).toEqual(["ensure", "cancel"]);
+    expect(await hint.count()).toBe(0);
+    await button(browserCopy.restore).click();
+    await hint.waitFor();
+    expect(await hint.innerText()).toContain(reply);
+    await button(browserCopy.collapse).click();
+    await page.waitForTimeout(540);
+    expect((await calls()).map((e) => e.action)).toEqual([
+      "ensure",
+      "cancel",
+      "ensure",
+    ]);
+    expect(await input.inputValue()).toBe("");
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("prediction yields to IME, annotation, voice, file drag, ProseMirror and skill choices", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -683,6 +800,102 @@ test("prediction yields to IME, annotation, voice, file drag, ProseMirror and sk
     await browser.close();
   }
 }, 20000);
+
+test.each(hasDesktop ? [false, true] : [true])(
+  "prediction model picker keeps 100 options reachable with a small DOM (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 320, height: 640 }
+          : { width: 1280, height: 800 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const { calls, feed, errors } = await predictions(page, mobile, false);
+      await feed({ modelCount: 100 });
+      await page.evaluate(() => {
+        location.hash = "/settings/composer-predictions/predictions";
+      });
+      await page.getByRole("combobox", { name: copy.provider }).click();
+      await page.getByRole("option", { name: "Codex", exact: true }).click();
+      await page.getByRole("switch", { name: copy.enable }).click();
+      const picker = page.getByRole("combobox", { name: copy.separate });
+      const list = page.getByRole("listbox");
+      await picker.press("Enter");
+      await list.waitFor();
+      expect(await list.getByRole("option").count()).toBeLessThan(30);
+      expect(
+        await list.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      if (mobile) {
+        const cdp = await page.context().newCDPSession(page);
+        const box = await list.boundingBox();
+        if (!box) throw Error("Missing model menu");
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height * 0.8;
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x, y }],
+        });
+        for (const n of [1, 2, 3, 4]) {
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x, y: y - box.height * 0.15 * n }],
+          });
+        }
+        await cdp.send("Input.dispatchTouchEvent", {
+          type: "touchEnd",
+          touchPoints: [],
+        });
+        await page.waitForFunction(
+          (element) => element.scrollTop > 60,
+          await list.elementHandle(),
+        );
+        await page.keyboard.press("Escape");
+        await list.waitFor({ state: "hidden" });
+        await picker.tap();
+        await list.waitFor();
+      }
+      await page.locator('[data-slot="select-content"]:focus-within').waitFor();
+      await page.keyboard.press("End");
+      await list.locator('[aria-posinset="100"]:focus').waitFor();
+      await page.keyboard.press("ArrowUp");
+      await list.locator('[aria-posinset="99"]:focus').waitFor();
+      await page.keyboard.press("Home");
+      await list.locator('[aria-posinset="1"]:focus').waitFor();
+      const width = await list.evaluate((el) => el.clientWidth);
+      await page.keyboard.press("e");
+      await list.locator('[aria-posinset="51"]:focus').waitFor();
+      expect(await list.evaluate((el) => el.scrollWidth)).toBe(width);
+      await page.keyboard.press("End");
+      await list.locator('[aria-posinset="100"]:focus').waitFor();
+      await page.keyboard.press("Enter");
+      await list.waitFor({ state: "hidden" });
+      expect(await picker.innerText()).toContain("variant-100");
+      await page.getByRole("button", { name: copy.save }).click();
+      await page
+        .getByRole("button", { name: copy.save })
+        .waitFor({ state: "hidden" });
+      expect(await calls()).toMatchObject([
+        { action: "models", payload: { provider: "codex" } },
+        {
+          action: "configure",
+          payload: {
+            enabled: true,
+            selection: { provider: "codex", model: "variant-100" },
+          },
+        },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  15000,
+);
 
 test("prediction settings require opt-in and an explicit available model", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

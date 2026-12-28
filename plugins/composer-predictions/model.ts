@@ -18,12 +18,13 @@ export type Configuration = {
 };
 
 export function scopeOf(state: AppState, nodeId: string) {
+  // A peer's group is not consent to use the chat owner's provider.
   const settings = state.nodes[nodeId]?.snapshot?.plugins.settings;
   return isObject(settings) &&
     typeof settings.scope === "string" &&
     /^[a-f0-9]{64}$/.test(settings.scope)
     ? settings.scope
-    : "";
+    : undefined;
 }
 
 export function supported(id: unknown): id is Provider {
