@@ -186,7 +186,17 @@ async function open(page: Page, phone: boolean, errors: string[]) {
   await page.goto(origin);
   if (phone)
     await page.getByRole("button", { name: "Показать боковую панель" }).tap();
-  await page.getByText("Math", { exact: true }).first().click();
+  const chat = page.getByText("Math", { exact: true }).first();
+  await chat.waitFor();
+  // The phone document includes the font data, but no face should be
+  // activated until the first equation. Desktop loads the CSS on demand.
+  const faces = await page.evaluate(() =>
+    [...document.fonts]
+      .filter((font) => font.family.startsWith("KaTeX_"))
+      .map((font) => font.status),
+  );
+  expect(faces).toEqual(phone ? Array(20).fill("unloaded") : []);
+  await chat.click();
 }
 
 async function scroll(formula: Locator, phone: boolean) {

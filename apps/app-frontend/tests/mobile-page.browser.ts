@@ -1338,6 +1338,7 @@ test.each([390, 1180])(
         });
         window.addEventListener("stream", () => {
           text += " more words".repeat(80);
+          text += "\n\n\\[x_i=\\frac{1}{i}\\]";
           publish();
         });
         window.addEventListener("hold", () => {
@@ -1399,7 +1400,7 @@ test.each([390, 1180])(
                   text:
                     id === 120
                       ? text
-                      : `${target}-${id}${" line".repeat(id % 9)}`,
+                      : `${target}-${id}${" line".repeat(id % 9)}${id === 1 ? " $x_i$" : ""}`,
                 };
               },
             );
@@ -1666,8 +1667,12 @@ test.each([390, 1180])(
       expect(bounds.exposed).toBe(false);
       await signal("stream");
       await view.getByText(/^Streaming more/).waitFor();
+      const equation = await view
+        .locator("[data-live-reply] .katex")
+        .elementHandle();
       expect(await anchor()).toEqual(atlas);
       await streamWhileCovered();
+      expect(await equation.evaluate((node) => node.isConnected)).toBe(true);
       expect(await anchor()).toEqual(atlas);
       // A late image or diff changes a measured row above the viewport.
       await view
@@ -1747,6 +1752,7 @@ test.each([390, 1180])(
       await rail.first().press("End");
       await page.keyboard.press("Enter");
       await view.getByText(/^Streaming more/).waitFor();
+      await view.locator("li[aria-posinset='120'] .katex").waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
       expect(await cardFits()).toBe(true);
@@ -1765,9 +1771,9 @@ test.each([390, 1180])(
         box.scrollTop = box.scrollHeight / 2;
       });
       await settle();
-      expect(await page.evaluate(() => getSelection()?.toString())).toContain(
-        "atlas-1",
-      );
+      const selection = await page.evaluate(() => getSelection()?.toString());
+      expect(selection).toContain("atlas-1");
+      expect(selection).toContain("\\(x_i\\)");
       expect(await rail.and(page.locator(":focus")).count()).toBe(1);
       await page.evaluate(() => getSelection()?.removeAllRanges());
       await settle();
