@@ -254,21 +254,21 @@ function TraceIcon({ kind }: { kind: AgentActivityTrace["kind"] }) {
 
 function TraceRow({ item }: { item: AgentActivityTrace }) {
   return (
-    <div className="grid min-h-8 grid-cols-[1rem_auto_minmax(0,1fr)] items-center gap-2.5 rounded-md px-1.5 py-0.5">
+    <div className="grid min-h-8 grid-cols-[1rem_minmax(0,1fr)] items-start gap-2.5 rounded-md p-1.5 leading-5">
       <span
         aria-hidden="true"
-        className="grid size-4 place-items-center text-muted-foreground/70"
+        className="mt-0.5 grid size-4 place-items-center text-muted-foreground/70"
       >
         {item.icon ?? <TraceIcon kind={item.kind} />}
       </span>
-      <span className="font-medium text-foreground/90">{item.label}</span>
-      {item.detail ? (
-        <span className="min-w-0 truncate rounded-full bg-muted/80 px-2.5 py-1 font-mono text-xs text-muted-foreground/70">
-          {item.detail}
-        </span>
-      ) : (
-        <span />
-      )}
+      <span className="flex flex-wrap items-center gap-x-2 [overflow-wrap:anywhere]">
+        <bdi className="font-medium text-foreground/90">{item.label}</bdi>
+        {item.detail ? (
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
+            {item.detail}
+          </span>
+        ) : null}
+      </span>
     </div>
   );
 }
