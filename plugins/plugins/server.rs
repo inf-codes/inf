@@ -116,7 +116,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
             "browser" | "inline-vis" => false,
             "concurrency-limit" | "settings" => false,
             "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
-            "secrets" | "devices" => false,
+            "secrets" | "devices" | "storage" => false,
             "providers" => method == "list",
             "push-notifications" => method == "send",
             "ask-user-question" => false,

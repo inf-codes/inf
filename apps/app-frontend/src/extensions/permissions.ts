@@ -74,6 +74,7 @@ export async function handleRequest(
     plugin === "inline-vis" ||
     plugin === "projects" ||
     plugin === "memory" ||
+    plugin === "storage" ||
     plugin === "browser" ||
     plugin === "terminal" ||
     (plugin === "push-notifications" && method !== "send") ||
