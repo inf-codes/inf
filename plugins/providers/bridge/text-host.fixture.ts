@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { handleText } from "./text";
 
 let api = false;
-let mode = "success";
 let calls = 0;
-const model = "example";
+let model: string;
+let returned: string | undefined;
+let mode: string;
 
 Object.assign(fs, {
   async readFile(path: string) {
@@ -50,7 +51,7 @@ Object.assign(globalThis, {
       type: "response.completed",
       response: {
         status: mode === "incomplete" ? "incomplete" : "completed",
-        model: mode === "wrong-model" ? "other" : model,
+        model: returned,
         output: [
           {
             type: "message",
@@ -81,8 +82,26 @@ const connection = {
     ],
   }),
 };
+const alias = "gpt-5.4-mini";
+const snapshot = "gpt-5.4-mini-2026-03-17";
 for (api of [false, true]) {
-  for (mode of ["success", "wrong-model", "disconnected", "incomplete"]) {
+  for (const [requested, response, stream, accept] of [
+    [alias, alias, "success", true],
+    [alias, snapshot, "success", true],
+    [snapshot, snapshot, "success", true],
+    [snapshot, alias, "success", false],
+    [alias, "gpt-5.4-2026-03-05", "success", false],
+    [alias, "gpt-5.4-mini-2026-03-18", "success", false],
+    [alias, `${snapshot}-other`, "success", false],
+    [alias, undefined, "success", false],
+    [alias, snapshot, "incomplete", false],
+    [alias, snapshot, "disconnected", false],
+    ["gpt-5.3-codex", "gpt-5.3-codex", "success", true],
+    ["gpt-5.3-codex", "gpt-5.3-codex-2026-03-17", "success", false],
+  ] as const) {
+    model = requested;
+    returned = response;
+    mode = stream;
     const count = calls;
     const result = await handleText(connection, {
       profile: "brief",
@@ -95,7 +114,7 @@ for (api of [false, true]) {
     assert.equal(calls, count + 1);
     assert.deepEqual(
       result,
-      mode === "success" ? { text: "Summary" } : { error: "failed" },
+      accept ? { text: "Summary" } : { error: "failed" },
     );
   }
 }

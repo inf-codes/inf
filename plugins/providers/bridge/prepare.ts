@@ -98,7 +98,7 @@ export function injectText(source: string) {
     id,
     bundle,
     "c=S.text||null,u=!0;break",
-    'c=v.response?.status==="completed"&&v.response?.model===t.model?S.text:null,u=!0;break',
+    'c=v.response?.status==="completed"&&matchesCodexModel(t.model,v.response.model)?S.text:null,u=!0;break',
   );
   bundle = replaceOnce(
     id,
@@ -106,5 +106,5 @@ export function injectText(source: string) {
     "let d=c??s;if(!d)throw new te(",
     "let d=c;if(!d)throw new te(",
   );
-  return bundle;
+  return `import { matchesCodexModel } from "../text";\n${bundle}`;
 }

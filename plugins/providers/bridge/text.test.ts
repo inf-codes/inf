@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { prepareHost } from "./build";
-import { boundedJson, handleText } from "./text";
+import { boundedJson, handleText, matchesCodexModel } from "./text";
 import { probeEnvironment } from "./worker";
 
 const dist = join(import.meta.dir, "dist");
@@ -54,6 +54,18 @@ const sample = {
   input_modalities: ["text"],
   supported_reasoning_levels: [{ effort: "high" }, { effort: "low" }],
 };
+
+test("Codex response IDs allow only the requested model or its verified snapshot", () => {
+  const alias = "gpt-5.4-mini";
+  const version = "gpt-5.4-mini-2026-03-17";
+  expect(matchesCodexModel(alias, alias)).toBe(true);
+  expect(matchesCodexModel(alias, version)).toBe(true);
+  expect(matchesCodexModel(version, alias)).toBe(false);
+  expect(matchesCodexModel(alias, "gpt-5.4-mini-2026-03-18")).toBe(false);
+  expect(matchesCodexModel(alias, "gpt-5.4-2026-03-05")).toBe(false);
+  expect(matchesCodexModel("local", "local-2026-03-17")).toBe(false);
+  expect(matchesCodexModel("local", undefined)).toBe(false);
+});
 
 test("the private pipe accepts a full Unicode budget and rejects oversized JSON", async () => {
   const request = {
@@ -295,6 +307,42 @@ test("Anthropic uses its own explicit API connection, live catalog and a one-mes
   ]);
   expect(await handleText(api, claude)).toEqual({ text: "Summary of notes" });
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("Claude accepts the exact dated or dateless ID returned by its catalog", async () => {
+  const models = [
+    "claude-haiku-4-5-20251001",
+    "claude-sonnet-4-6",
+    "claude-haiku-5-5",
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+  ];
+  let returned = "";
+  const sent: string[] = [];
+  const request = mock(async (_url: string, init: RequestInit) => {
+    if (init.method === "GET")
+      return Response.json({
+        data: models.map((id) => ({ id, type: "model" })),
+      });
+    sent.push(JSON.parse(String(init.body)).model);
+    return Response.json({ ...success, model: returned });
+  });
+  const api = { id: "claude-code" as const, key: "synthetic", request };
+  expect(await handleText(api, { provider: api.id })).toEqual(
+    models.map((id) => ({ id, name: id })),
+  );
+  for (const model of models) {
+    returned = model;
+    expect(await handleText(api, { ...claude, model })).toEqual({
+      text: "Summary of notes",
+    });
+    returned = `${model}-20260101`;
+    expect(await handleText(api, { ...claude, model })).toEqual({
+      error: "failed",
+    });
+  }
+  expect(sent).toEqual(models.flatMap((id) => [id, id]));
+  expect(request).toHaveBeenCalledTimes(1 + sent.length);
 });
 
 test("truncated responses, substituted models, tools, oversized payloads and private diagnostics fail closed", async () => {
