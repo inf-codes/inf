@@ -1484,6 +1484,24 @@ test.each([390, 1180])(
         view.evaluate(
           (box) => box.scrollHeight - box.clientHeight - box.scrollTop,
         );
+      // A keyboard or panel transition can temporarily cover the entire
+      // viewport. Keep this independent of the composer's minimum height.
+      async function streamWhileCovered() {
+        const height = await view.evaluate((box) => {
+          box.style.height = "0px";
+          box.style.paddingBlock = "0px";
+          return box.clientHeight;
+        });
+        expect(height).toBe(0);
+        await settle();
+        await signal("token");
+        await settle();
+        await view.evaluate((box) => {
+          box.style.removeProperty("height");
+          box.style.removeProperty("padding-block");
+        });
+        await settle();
+      }
       await previous.waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
@@ -1498,6 +1516,8 @@ test.each([390, 1180])(
       await preview.filter({ hasText: "Streaming more" }).waitFor();
       if (compact) await view.tap();
       else await page.mouse.move(0, 0);
+      await streamWhileCovered();
+      expect(await atEnd()).toBeLessThanOrEqual(1);
       const archived = view.getByRole("button", { name: /Archived result/ });
       await archived.press("Enter");
       await view.getByText("Archived output").waitFor();
@@ -1563,6 +1583,8 @@ test.each([390, 1180])(
       expect(bounds.exposed).toBe(false);
       await signal("stream");
       await view.getByText(/^Streaming more/).waitFor();
+      expect(await anchor()).toEqual(atlas);
+      await streamWhileCovered();
       expect(await anchor()).toEqual(atlas);
       // A late image or diff changes a measured row above the viewport.
       await view
