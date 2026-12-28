@@ -103,12 +103,19 @@ function useAgentLog({ chat, child, state, dispatch }: Props) {
     };
   }, [service, dispatch, nodeId, id, turnId, agentId, live, online]);
 
-  // A full snapshot can omit an oversized step. In that case the activity
-  // revision is the remaining signal that more details may be available.
+  // The compact summary omits source. An edit can keep the same step id and
+  // status while its patch changes, so also observe the journal revision.
   const revision =
     live &&
     (snapshot?.step
-      ? JSON.stringify([snapshot.status, snapshot.step])
+      ? JSON.stringify([
+          snapshot.status,
+          snapshot.step,
+          snapshot.step.kind === "edit" &&
+          (snapshot.status === "running" || snapshot.status === "waiting")
+            ? turn?.activityRevision
+            : undefined,
+        ])
       : turn?.activityRevision);
   useEffect(() => {
     let active = true;

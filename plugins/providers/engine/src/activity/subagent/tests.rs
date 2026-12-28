@@ -53,6 +53,39 @@ fn child_patches_require_the_linked_active_turn_and_never_include_tool_payloads(
 }
 
 #[test]
+fn child_turn_diff_ids_survive_interleaved_calls_and_the_tracking_limit() {
+    let mut agents = Subagents::default();
+    let agent = agents.resolve(Some("launch"), Some("one"), None).unwrap();
+    agent.update(Some("running"), None, None, None);
+    let a = json!({"turnId":"private-a","diff":"+first"});
+    let b = json!({"providerTurnId":"private-b","diff":"+second"});
+    assert_eq!(agent.turn_diff(&a)[0]["step"]["id"], 1);
+    assert_eq!(agent.turn_diff(&b)[0]["step"]["id"], 2);
+    for i in 2..LIMIT {
+        let rows = agent.tool_step(Some(&format!("item-{i}")), Some("command"), None, "running");
+        assert_eq!(rows.len(), 1);
+    }
+    assert!(
+        agent
+            .tool_step(Some("extra"), Some("command"), None, "running")
+            .is_empty()
+    );
+    assert!(
+        agent
+            .turn_diff(&json!({"turnId":"private-c","diff":"+third"}))
+            .is_empty()
+    );
+    for (n, mut diff) in [(2, b), (1, a)] {
+        diff["diff"] = json!("+updated");
+        let rows = agent.turn_diff(&diff);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["step"]["id"], n);
+        assert_eq!(rows[0]["blocks"][0]["text"], "+updated");
+        assert!(!format!("{rows:?}").contains("private"));
+    }
+}
+
+#[test]
 fn a_child_edit_bounds_all_files_together_and_redacts_before_publication() {
     let mut agents = Subagents::default();
     let agent = agents.resolve(Some("launch"), Some("one"), None).unwrap();

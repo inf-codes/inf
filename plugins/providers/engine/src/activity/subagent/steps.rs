@@ -8,8 +8,15 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 pub(super) struct Steps {
     calls: BTreeMap<String, Value>,
+    diff_steps: BTreeMap<String, u32>,
     last_progress: Option<String>,
     sequence: u32,
+}
+
+impl Steps {
+    fn full(&self) -> bool {
+        self.calls.len() + self.diff_steps.len() >= LIMIT
+    }
 }
 
 // Keep the tool's public name only. Descriptions, arguments, command lines and
@@ -78,10 +85,8 @@ pub(super) fn tool(name: Option<&str>, input: &Value) -> (&'static str, Option<S
 }
 
 impl Agent {
-    fn step_event(&self, step: &Value) -> Vec<Value> {
-        vec![
-            json!({"kind":"subagent","id":self.last["id"],"status":self.last["status"],"step":step}),
-        ]
+    fn step_event(&self, step: &Value) -> Value {
+        json!({"kind":"subagent","id":self.last["id"],"status":self.last["status"],"step":step})
     }
 
     // Only explicit diff events on a linked, active child reach its journal.
@@ -93,11 +98,28 @@ impl Agent {
         let Some(block) = source_block(data, "diff") else {
             return vec![];
         };
-        self.steps.sequence += 1;
-        let mut rows =
-            self.step_event(&json!({"id":self.steps.sequence,"kind":"edit","status":"completed"}));
-        attach_changes(&mut rows[0], [block]);
-        rows
+        // A turn diff is a cumulative snapshot. Reuse its local step across
+        // intervening tools, without keeping any source in the provider map.
+        let turn = text(data, "providerTurnId").or_else(|| text(data, "turnId"));
+        if turn.is_some_and(|id| !valid_key(id)) {
+            return vec![];
+        }
+        let key = turn.unwrap_or_default();
+        let id = if let Some(id) = self.steps.diff_steps.get(key) {
+            *id
+        } else {
+            if self.steps.full() {
+                return vec![];
+            }
+            self.steps.sequence += 1;
+            self.steps
+                .diff_steps
+                .insert(key.to_owned(), self.steps.sequence);
+            self.steps.sequence
+        };
+        let mut row = self.step_event(&json!({"id":id,"kind":"edit","status":"completed"}));
+        attach_changes(&mut row, [block]);
+        vec![row]
     }
 
     pub(super) fn progress(&mut self, summary: Option<&str>) -> Vec<Value> {
@@ -112,9 +134,9 @@ impl Agent {
         }
         self.steps.last_progress = Some(label.clone());
         self.steps.sequence += 1;
-        self.step_event(
+        vec![self.step_event(
             &json!({"id":self.steps.sequence,"kind":"progress","status":"completed","label":label}),
-        )
+        )]
     }
 
     pub(super) fn tool_step(
@@ -138,7 +160,7 @@ impl Agent {
             value.clone()
         } else {
             let Some(kind) = kind else { return vec![] };
-            if self.steps.calls.len() >= LIMIT {
+            if self.steps.full() {
                 return vec![];
             }
             self.steps.sequence += 1;
@@ -152,7 +174,7 @@ impl Agent {
             return vec![];
         }
         self.steps.calls.insert(key.to_owned(), step.clone());
-        self.step_event(&step)
+        vec![self.step_event(&step)]
     }
 
     pub(super) fn item_step(

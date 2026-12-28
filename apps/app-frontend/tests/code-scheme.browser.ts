@@ -340,11 +340,16 @@ async function journal(page: Page, phone: boolean) {
         status: "running",
         position: { order: 1, offset: 0 },
       };
+      const step = () => ({
+        id: 2,
+        kind: "edit",
+        status: revision > 3 ? "completed" : "running",
+      });
       const turn = (): Record<string, Json> => ({
         id: "turn",
         status: "running",
         provider: "demo",
-        subagents: [child],
+        subagents: [{ ...child, step: step() }],
         activityRevision: revision,
         text: "~~~diff\n+++ b/example.ts\n+const answer = 42;\n~~~\n\n~~~ts\nconst visible = 1;\n~~~",
         activities: [
@@ -406,14 +411,15 @@ async function journal(page: Page, phone: boolean) {
           };
         if (action !== "details") return null;
         const row = { kind: "subagent", id: child.id, status: "running" };
-        const edit = {
-          ...row,
-          step: {
-            id: 2,
-            kind: "edit",
-            status: revision > 2 ? "completed" : "running",
-          },
-        };
+        const edit = { ...row, step: step() };
+        const changes = [
+          maze,
+          "+const active = true;\n",
+          "+const exit = 3;\n",
+          "+const solved = true;\n",
+        ]
+          .slice(0, revision - 1)
+          .join("");
         return {
           ...turn(),
           activities: [
@@ -424,12 +430,7 @@ async function journal(page: Page, phone: boolean) {
             },
             {
               ...edit,
-              blocks: [
-                {
-                  kind: "diff",
-                  text: maze + (revision > 2 ? "+const exit = 3;\n" : ""),
-                },
-              ],
+              blocks: [{ kind: "diff", text: changes }],
             },
             {
               ...row,
@@ -621,13 +622,20 @@ for (const phone of [false, true]) {
       await check(editor.locator("pre code"), "const", dark);
       expect(await cards.count()).toBe(1);
       expect(await header.getAttribute("aria-expanded")).toBe("false");
+      await advance();
+      await header.getByText("+3", { exact: true }).waitFor();
+      expect(await source.count()).toBe(0);
       await toggle(header);
       await check(source, "const", dark);
+      await source.getByText("active", { exact: true }).waitFor();
       const child = await source.elementHandle();
       expect(await mazeCard.getAttribute("aria-busy")).toBe("true");
       await advance();
       await source.getByText("exit", { exact: true }).waitFor();
       expect(await mazeCard.getAttribute("aria-busy")).toBe("false");
+      await advance();
+      await source.getByText("solved", { exact: true }).waitFor();
+      expect(await child.evaluate((el) => el.isConnected)).toBe(true);
       expect(await editor.innerText()).not.toContain("private");
       await page.goto(`${origin}#/settings/settings/appearance`);
       await click(page.getByRole("button", { name: "Светлая", exact: true }));
