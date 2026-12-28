@@ -34,6 +34,7 @@ export async function openFixture(
     proposal?: Plan;
     provider?: string;
     unknown?: boolean;
+    error?: string;
   },
 ) {
   const origin = mobile ? appOrigin : desktopOrigin;
@@ -72,11 +73,17 @@ export async function openFixture(
         provider: conversation?.provider ?? "codex",
         model: conversation ? "gpt-6.3-astra" : "gpt-5.4",
       };
-      const turn = { id: "turn", status: "completed", text: "", ...agent };
+      const turn = {
+        id: "turn",
+        status: conversation?.error ? "failed" : "completed",
+        text: "",
+        ...agent,
+        ...(conversation?.error && { error: conversation.error }),
+      };
       const chat = {
         id: "source",
         title: copy.chat,
-        messageCount: 2,
+        messageCount: conversation?.error ? 1 : 2,
         projectId: "project",
         updatedAt: day,
       };
@@ -92,6 +99,14 @@ export async function openFixture(
       let remoteOnline = true;
       let queued = false;
       const writes: Action[] = [];
+      const retries: Action[] = [];
+      const original = { ...turn };
+      const proposalTurn = conversation?.error ? "retried" : original.id;
+      let recovered = false;
+      window.addEventListener("test-catalog-ready", () => {
+        recovered = true;
+        publish();
+      });
       const rule = { ...plan, timezone: "Europe/Moscow" };
       window.addEventListener("test-pairing", () => {
         otherGroup = !otherGroup;
@@ -384,6 +399,42 @@ export async function openFixture(
           throw Error("wrong node");
         const rows = target === "macbook" ? local : remote;
         const data = action.payload as Record<string, Json>;
+        if (action.plugin === "providers" && action.action === "retry") {
+          retries.push(action);
+          document.body.dataset.retries = JSON.stringify(retries);
+          if (
+            !recovered ||
+            retries.length !== 1 ||
+            data.turnId !== original.id ||
+            !conversation?.error
+          ) {
+            throw Error("unexpected retry");
+          }
+          Object.assign(turn, {
+            id: proposalTurn,
+            status: "completed",
+            retryOf: original.id,
+            error: null,
+          });
+          const prompt = {
+            id: 2,
+            turnId: turn.id,
+            role: "user",
+            text: conversation.prompt,
+            createdAt: day,
+          };
+          delivery.push(prompt, {
+            id: 3,
+            turnId: turn.id,
+            role: "assistant",
+            text: `${conversation.reply}\n\n${raw}`,
+            createdAt: day + 1,
+          });
+          chat.messageCount += delivery.length;
+          chat.updatedAt = day + 1;
+          publish();
+          return prompt;
+        }
         if (action.action === "messages") {
           const source = data.id === "source";
           const turnId = source ? "turn" : "other";
@@ -399,24 +450,31 @@ export async function openFixture(
                   : copy.step,
                 createdAt: day - 1000,
               },
-              {
-                id: 2,
-                role: "assistant",
-                turnId,
-                text: source
-                  ? conversation && !conversation.proposal
-                    ? conversation.reply
-                    : `${conversation?.reply ?? copy.reply}\n\n${raw}`
-                  : target === "linux"
-                    ? copy.otherResult
-                    : copy.resultText,
-                createdAt: day,
-              },
+              ...(source && conversation?.error
+                ? []
+                : [
+                    {
+                      id: 2,
+                      role: "assistant",
+                      turnId,
+                      text: source
+                        ? conversation && !conversation.proposal
+                          ? conversation.reply
+                          : `${conversation?.reply ?? copy.reply}\n\n${raw}`
+                        : target === "linux"
+                          ? copy.otherResult
+                          : copy.resultText,
+                      createdAt: day,
+                    },
+                  ]),
               ...(source ? delivery : []),
             ],
           };
         }
-        if (action.action === "details") return { ...turn, id: data.turnId };
+        if (action.action === "details")
+          return data.turnId === original.id && conversation?.error
+            ? original
+            : { ...turn, id: data.turnId };
         if (action.action === "models")
           return [{ id: agent.model, name: agent.model, default: true }];
         if (action.plugin === "plugins") {
@@ -436,7 +494,7 @@ export async function openFixture(
         if (action.action === "proposal") {
           if (conversation && !conversation.proposal)
             throw Error("unexpected proposal lookup");
-          if (data.source !== "source" || data.turnId !== "turn")
+          if (data.source !== chat.id || data.turnId !== proposalTurn)
             throw Error("wrong proposal");
           return { agent, body: JSON.stringify(plan), confirmed };
         }
@@ -488,7 +546,7 @@ export async function openFixture(
         document.body.dataset.target = target;
         document.body.dataset.writes = JSON.stringify(writes);
         if (action.action === "create") {
-          if (data.source !== chat.id || data.turnId !== "turn")
+          if (data.source !== chat.id || data.turnId !== proposalTurn)
             throw Error("wrong source");
           if (conversation?.unknown) return true;
           if (data.proposal) confirmed = true;

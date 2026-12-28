@@ -527,7 +527,7 @@ async fn installed_codex_catalog_failures_and_manual_retry() {
             let (trace, store, agent, server) = setup(bridge, mode).await;
             let owner = Node::with_agent(store, agent);
             let chat = owner.chat(None);
-            let mut request = json!({"id":chat, "requestId":new_id().unwrap(), "provider":"fixture",
+            let request = json!({"id":chat, "requestId":new_id().unwrap(), "provider":"fixture",
                 "model":ASTRA, "text":"Propose a greeting in two minutes."});
             let submit =
                 |request: &Value| call(&owner.host, "providers", "send", request.clone()).unwrap();
@@ -564,14 +564,20 @@ async fn installed_codex_catalog_failures_and_manual_retry() {
             assert_eq!(trace.model.load(Ordering::SeqCst), 0);
             assert_eq!(trace.external.load(Ordering::SeqCst), 0);
             assert_eq!(owner.action("list", Value::Null), json!([]));
+            assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 1);
+            let retry_request =
+                json!({"id":chat, "turnId":receipt["turnId"], "requestId":new_id().unwrap()});
+            assert_ne!(retry_request["requestId"], request["requestId"]);
+            let resubmit =
+                || call(&owner.host, "providers", "retry", retry_request.clone()).unwrap();
 
             if mode == Catalog::MissingId {
                 // A missing identifier cannot be repaired by guessing from
                 // the displayed connector name or the model's tool name.
-                request["requestId"] = json!(new_id().unwrap());
-                let retry = submit(&request);
+                let retry = resubmit();
                 owner.wait(&chat, "status", "failed").await;
                 assert_ne!(receipt["turnId"], retry["turnId"]);
+                assert_eq!(resubmit(), retry);
                 assert_eq!(trace.model.load(Ordering::SeqCst), 0);
                 assert_eq!(trace.external.load(Ordering::SeqCst), 0);
                 server.abort();
@@ -581,10 +587,28 @@ async fn installed_codex_catalog_failures_and_manual_retry() {
             // Only a new, explicit submission may proceed. Leave its card unconfirmed.
             *trace.catalog.lock().unwrap() = Catalog::Delayed;
             trace.lists.store(0, Ordering::SeqCst);
-            request["requestId"] = json!(new_id().unwrap());
-            let retry = submit(&request);
+            let retry = resubmit();
+            assert_eq!(resubmit(), retry);
             owner.wait(&chat, "status", "completed").await;
-            assert_eq!(submit(&request), retry);
+            assert_ne!(receipt["turnId"], retry["turnId"]);
+            assert_eq!(retry["text"], request["text"]);
+            assert_eq!(resubmit(), retry);
+            assert_eq!(
+                owner.host.snapshot().plugins["providers"]["turns"][&chat]["retryOf"],
+                receipt["turnId"]
+            );
+            assert_eq!(
+                call(
+                    &owner.host,
+                    "providers",
+                    "retry",
+                    json!({"id":chat,"turnId":receipt["turnId"],"requestId":new_id().unwrap()})
+                ),
+                Err(ActionError::Unavailable)
+            );
+            // The journal keeps the failed attempt plus one retried prompt
+            // and its single assistant proposal.
+            assert_eq!(owner.messages(&chat).as_array().unwrap().len(), 3);
             let card = owner.action("proposal", json!({"source":chat,"turnId":retry["turnId"]}));
             assert_eq!(card["confirmed"], false);
             owner.tick(START + 86_400_000);

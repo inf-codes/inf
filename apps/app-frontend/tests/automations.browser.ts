@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Action } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 import ru from "../../../plugins/automations/locales/ru.json";
+import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import { contrast, palette, presets } from "../../../plugins/settings/palette";
 import { day, desktop, openFixture, plan } from "./fixtures/automations";
 import copy from "./fixtures/automations.ru.json";
@@ -142,6 +143,62 @@ for (const mobile of [false, true]) {
             () => document.documentElement.scrollWidth <= innerWidth,
           ),
         ).toBe(true);
+        if (mobile) {
+          // A disclosure can open either at the live edge or just above it.
+          // Swipe to the end and check what is actually reachable above the composer.
+          const touch = await page.context().newCDPSession(page);
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [{ x: 85, y: 334 }],
+          });
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: 85, y: 80 }],
+          });
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+          await touch.detach();
+          await page.waitForFunction(() => {
+            const box = document.querySelector(
+              '[data-slot="message-scroller"] section',
+            );
+            return (
+              box && box.scrollHeight - box.clientHeight - box.scrollTop < 2
+            );
+          });
+          const code = page.getByText(marker, { exact: true });
+          expect(await code.textContent()).toBe(marker);
+          for (const element of [
+            code,
+            button(ru.external.open),
+            button(copy.copy),
+          ]) {
+            expect(
+              await element.evaluate((node) => {
+                const { top, bottom, left, right } =
+                  node.getBoundingClientRect();
+                const x = (left + right) / 2;
+                return (
+                  top >= 0 &&
+                  bottom <= innerHeight &&
+                  [top + 2, bottom - 2].every((y) =>
+                    node.contains(document.elementFromPoint(x, y)),
+                  )
+                );
+              }),
+            ).toBe(true);
+          }
+          await capture(page, "phone-source-scrolled");
+          await page.evaluate(() => {
+            document.body.dataset.copied = "";
+          });
+          await button(copy.copy).tap();
+          expect(await page.locator("body").getAttribute("data-copied")).toBe(
+            reply,
+          );
+        }
         await capture(page, `${device}-source`);
         if (mobile) await button(ru.external.open).tap();
         else await button(ru.external.open).press("Enter");
@@ -163,6 +220,94 @@ for (const mobile of [false, true]) {
       }
     },
     18000,
+  );
+  test.skipIf(!mobile && !desktop)(
+    `packaged ${device} retries a blocked Codex catalog only on explicit request`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      try {
+        const page = await browser.newPage(pageOptions);
+        page.setDefaultTimeout(4000);
+        await openFixture(page, mobile, false, {
+          prompt: copy.greeting,
+          reply: copy.review,
+          proposal: greeting,
+          error: "codex_tools_unavailable",
+        });
+        const message = renderer.errors.codex_tools_unavailable;
+        await page.getByRole("alert").filter({ hasText: message }).waitFor();
+        await capture(page, `${device}-catalog`);
+        if (mobile) await page.setViewportSize({ width: 320, height: 568 });
+        expect(await page.getByText(copy.greeting).count()).toBe(1);
+        expect(
+          await page.getByRole("button", { name: ru.confirm }).count(),
+        ).toBe(0);
+        expect(
+          await page.locator("body").getAttribute("data-writes"),
+        ).toBeNull();
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("test-catalog-ready")),
+        );
+        expect(
+          await page.locator("body").getAttribute("data-retries"),
+        ).toBeNull();
+        const retry = page.getByRole("button", {
+          name: renderer.tryAgain,
+          exact: true,
+        });
+        if (mobile) await retry.tap();
+        else await retry.press("Enter");
+        const confirm = page.getByRole("button", {
+          name: ru.confirm,
+          exact: true,
+        });
+        await confirm.waitFor();
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("test-catalog-ready")),
+        );
+        await page.getByText(copy.greetingStep).waitFor();
+        await page.getByText(/12:02/).waitFor();
+        expect(await confirm.isEnabled()).toBe(true);
+        expect(await confirm.count()).toBe(1);
+        const retries = JSON.parse(
+          (await page.locator("body").getAttribute("data-retries")) ?? "[]",
+        ) as Action[];
+        expect(retries).toHaveLength(1);
+        expect(retries[0]).toMatchObject({
+          plugin: "providers",
+          action: "retry",
+          payload: {
+            id: "source",
+            turnId: "turn",
+            requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
+          },
+        });
+        expect(
+          await page.locator("body").getAttribute("data-writes"),
+        ).toBeNull();
+        await capture(page, `${device}-catalog-retry`);
+        if (mobile) await confirm.tap();
+        else await confirm.press("Enter");
+        await page.getByText(ru.confirmed).waitFor();
+        const writes = JSON.parse(
+          (await page.locator("body").getAttribute("data-writes")) ?? "[]",
+        ) as Action[];
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toMatchObject({
+          plugin: "automations",
+          action: "create",
+          payload: { source: "source", turnId: "retried", proposal: true },
+        });
+      } finally {
+        await browser.close();
+      }
+    },
+    10000,
   );
   test.skipIf(!mobile && !desktop)(
     `packaged ${device} leaves quoted, foreign and malformed automation text alone`,
