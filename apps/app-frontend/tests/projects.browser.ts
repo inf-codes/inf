@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function fixture(page: Page) {
+async function fixture(page: Page, locale = "ru") {
   const html: string = require("../dist-mobile/page.js");
   await page.route("**/*", (route) =>
     route.request().url() === appOrigin
@@ -16,7 +16,7 @@ async function fixture(page: Page) {
           contentType: "text/html",
           body: html
             .replace(channelMarker, "projects")
-            .replace(localeMarker, "ru"),
+            .replace(localeMarker, locale),
         })
       : route.abort(),
   );
@@ -35,7 +35,22 @@ async function fixture(page: Page) {
         snapshot: {
           revision,
           plugins: {
-            chats: [],
+            chats: [
+              {
+                id: "shared",
+                title: `Plan on ${id}`,
+                projectId: "p",
+                updatedAt: 2,
+                archived: false,
+              },
+              {
+                id: "old",
+                title: `Past on ${id}`,
+                projectId: "p",
+                updatedAt: 1,
+                archived: true,
+              },
+            ],
             projects: folders[id].map(({ id, name }) => ({ id, name })),
           },
         },
@@ -112,6 +127,80 @@ async function fixture(page: Page) {
   });
   await page.goto(appOrigin);
 }
+
+test("chat filters bind projects to their device and stay accessible in the archive", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4000);
+    await fixture(page, "en");
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("Chats").tap();
+    const list = page.getByRole("region", { name: "Chats", exact: true });
+    const header = list.locator("header");
+    const search = header.getByRole("searchbox");
+    const filters = button("Chat filters");
+    const archive = button("Archive");
+    const popup = page.getByRole("dialog", { name: "Chat filters" });
+    const device = popup.getByRole("combobox", { name: "Filter by device" });
+    const project = popup.getByRole("combobox", { name: "Filter by project" });
+    const choose = async (name: string) => {
+      await page.getByRole("option", { name, exact: true }).tap();
+      await page.getByRole("listbox").waitFor({ state: "hidden" });
+    };
+    const local = list.getByText("Plan on laptop", { exact: true });
+    const remote = list.getByText("Plan on server", { exact: true });
+    await filters.tap();
+    await device.and(page.locator(":focus")).waitFor();
+    await device.tap();
+    await choose("server");
+    await project.tap();
+    await choose("Remote");
+    await button("Close filters").tap();
+    await filters.and(page.locator(":focus")).waitFor();
+    await remote.waitFor();
+    expect(await local.count()).toBe(0);
+    expect(
+      await header.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    await archive.tap();
+    await list.getByText("Past on server").waitFor();
+    expect(await archive.getAttribute("aria-pressed")).toBe("true");
+    expect(await list.getByText("Past on laptop").count()).toBe(0);
+    await archive.tap();
+    await button("Remove device filter for server").tap();
+    await button("Remove project filter for Remote · server").waitFor();
+    expect(await local.count()).toBe(0);
+    await filters.press("Enter");
+    await device.press("Enter");
+    await choose("laptop");
+    expect(await project.innerText()).toBe("All projects");
+    await project.press("Enter");
+    await page.getByRole("listbox").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "hidden" });
+    await project.and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Escape");
+    await filters.and(page.locator(":focus")).waitFor();
+    await local.waitFor();
+    expect(await remote.count()).toBe(0);
+    await search.fill("missing");
+    await list.getByText("No chats match your search.").waitFor();
+    await header.getByRole("button", { name: "Clear filters" }).tap();
+    expect(await search.inputValue()).toBe("");
+    await local.waitFor();
+    await remote.waitFor();
+  } finally {
+    await browser.close();
+  }
+}, 18000);
 
 test("settings manage projects on the chosen computer and preserve the draft", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

@@ -7,9 +7,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import type { AgentInfo, Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
 import { Switch } from "@inf.codes/ui/components/switch";
 import {
@@ -19,15 +17,10 @@ import {
 } from "@inf.codes/ui/components/tooltip";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
-  Archive,
   Bot,
   ChevronDown,
   Folder,
-  Folders,
-  MessageCirclePlus,
   MessagesSquare,
-  MonitorSmartphone,
-  Search,
   Trash2,
   WifiOff,
 } from "lucide-react";
@@ -54,6 +47,7 @@ import {
   unassigned,
 } from "./filters";
 import { FooterActions } from "./footer";
+import { ChatListHeader, emptyFilters } from "./header";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { SubagentRows } from "./subagents";
@@ -276,9 +270,6 @@ function Group({
   );
 }
 
-const selectStyle =
-  "h-8 w-full rounded-md text-(length:--text-ui) text-muted-foreground max-md:h-10";
-
 export function Sidebar({
   list,
   nodes,
@@ -288,11 +279,10 @@ export function Sidebar({
 }: Navigation & { list: ChatRow[]; nodes: string[]; projects?: ProjectRow[] }) {
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
-  const [query, setQuery] = useState("");
-  const [selectedComputer, setComputer] = useState("");
-  const [project, setProject] = useState("");
+  const [filters, setFilters] = useState(emptyFilters);
+  const { query, device, project } = filters;
   const [archived, setArchived] = useState(false);
-  const target = nodes.includes(selectedComputer) ? selectedComputer : "";
+  const target = nodes.includes(device) ? device : "";
   const available = useMemo(
     () => projectChoices(allProjects, target),
     [allProjects, target],
@@ -315,117 +305,27 @@ export function Sidebar({
   const earlier = filtered.filter(({ item }) => item.updatedAt < midnight);
   const hasFilters = !!(query.trim() || target || projectFilter);
 
-  function reset() {
-    setComputer("");
-    setProject("");
-    setQuery("");
-  }
-
   return (
     <section
       className="flex min-h-0 min-w-0 flex-1 flex-col text-(length:--text-ui)"
       aria-label={t("chats")}
     >
-      <div className="flex shrink-0 items-center gap-2 px-3 pt-3 pb-2">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-10 min-w-0 flex-1 justify-start gap-2 bg-card px-3 text-sm md:pointer-fine:h-9"
-          onClick={() => {
-            setArchived(false);
-            setQuery("");
-            if (newChat)
-              newChat(chosen?.nodeId ?? (target || undefined), chosen?.item.id);
-            else navigation.select(null);
-          }}
-        >
-          <MessageCirclePlus strokeWidth={1.6} aria-hidden="true" />
-          <span className="truncate">{t("newChat")}</span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          aria-pressed={archived}
-          className="h-10 gap-1.5 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-9"
-          onClick={() => setArchived(!archived)}
-        >
-          <Archive className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-          {t("archiveTab")}
-        </Button>
-      </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 [@media(min-height:440px)]:shrink-0">
-        <SelectField
-          aria-label={t("computer")}
-          className={selectStyle}
-          variant="ghost"
-          size="sm"
-          value={target}
-          onValueChange={(next) => {
-            setComputer(next);
-            if (next && chosen?.nodeId !== next && project !== unassigned)
-              setProject("");
-          }}
-          items={[
-            {
-              value: "",
-              label: t("allDevices"),
-              icon: (
-                <MonitorSmartphone className="size-3.5" aria-hidden="true" />
-              ),
-            },
-            ...nodes.map((node) => {
-              const { Icon, label } = computer(node);
-              return {
-                value: node,
-                label,
-                icon: <Icon className="size-3.5" aria-hidden="true" />,
-              };
-            }),
-          ]}
-        />
-        <SelectField
-          aria-label={t("project")}
-          className={selectStyle}
-          variant="ghost"
-          size="sm"
-          value={projectFilter}
-          onValueChange={setProject}
-          items={[
-            {
-              value: "",
-              label: t("allProjects"),
-              icon: <Folders className="size-3.5" aria-hidden="true" />,
-            },
-            {
-              value: unassigned,
-              label: t("noProject"),
-              icon: <Folder className="size-3.5" aria-hidden="true" />,
-            },
-            ...available.map(({ key, item, nodeId }) => ({
-              value: key,
-              label: target
-                ? item.name
-                : `${item.name} · ${computer(nodeId).label}`,
-              icon: <Folder className="size-3.5" aria-hidden="true" />,
-            })),
-          ]}
-        />
-        <div className="relative mt-2 mb-3">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            strokeWidth={1.6}
-            aria-hidden="true"
-          />
-          <Input
-            type="search"
-            value={query}
-            className="h-10 border-transparent bg-muted pl-9 text-base md:h-9 md:text-(length:--text-ui)"
-            aria-label={t(archived ? "searchArchive" : "search")}
-            placeholder={t(archived ? "searchArchive" : "search")}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-      </div>
+      <ChatListHeader
+        nodes={nodes}
+        projects={available}
+        selected={chosen}
+        filters={{ query, device: target, project: projectFilter }}
+        onChange={setFilters}
+        archived={archived}
+        toggleArchive={() => setArchived(!archived)}
+        newChat={() => {
+          setArchived(false);
+          setFilters({ device: target, project: projectFilter, query: "" });
+          if (newChat)
+            newChat(chosen?.nodeId ?? (target || undefined), chosen?.item.id);
+          else navigation.select(null);
+        }}
+      />
       <div className="min-h-14 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 pb-3">
         {!filtered.length && (
           <div className="ui-empty mx-1 text-(length:--text-ui)">
@@ -451,7 +351,7 @@ export function Sidebar({
                 variant="ghost"
                 size="sm"
                 className="-ml-2 mt-1 h-10 text-xs md:h-8"
-                onClick={reset}
+                onClick={() => setFilters(emptyFilters)}
               >
                 {t("clear")}
               </Button>
