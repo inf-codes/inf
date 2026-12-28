@@ -364,6 +364,7 @@ function Editor({ state, dispatch }: PluginContext) {
           !selected.subagent &&
           !recording &&
           !draft.files?.length &&
+          !draft.skills &&
           delivery?.mode === "busy" &&
           canSend(draft, online)
             ? (action) => {

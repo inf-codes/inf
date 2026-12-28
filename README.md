@@ -97,6 +97,46 @@ and sends the context it needs to your provider.
 
 To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
 
+### Choose project files and agent skills
+
+Type `@` and part of a filename or relative path, such as `@src/header`.
+Check the folder for duplicate names. Type `$` to find an installed skill by
+name or description. Tap a result or use the arrow keys and **Enter** or
+**Tab**. Press **Esc** to close the list. Before sending, remove a file with
+its **×** button or delete the selected `$name` from the message.
+
+- Codex lists enabled skills for this workspace, including shared and plugin
+  skills returned by the App Server. Select up to 16 per message.
+- Claude Code and Pi accept one skill per message. The list reads installed
+  `SKILL.md` metadata in standard user and project folders. Claude Code uses
+  `.claude/skills`. Pi uses `~/.pi/agent/skills`, the project's `.pi/skills`
+  and both user and project `.agents/skills`. Local visibility settings apply.
+  Bundled-only skills, plugin caches, extra packages and ancestor folders
+  are outside this search. Neither CLI starts when you open the list.
+- ACP agents and custom protocol hosts have no typed skill catalog.
+  Their slash commands can include session controls. Skill availability
+  follows the agent and workspace, with no separate per-model list.
+
+<details>
+<summary>How the composer queries the owning computer</summary>
+
+The [composer](plugins/chat-composer) calls `projects.search` with a project
+or chat ID. It searches up to 20,000 entries at 16 levels and returns up to
+50 relative paths. It skips hidden and dependency folders, links and common
+credential filenames. Review files before sending. A filename cannot tell
+you whether a document contains sensitive information.
+
+Only after selection does `projects.file` return versioned chunks. The existing
+attachment path accepts PNG, JPEG, WebP and UTF-8 text, up to 16 files and
+1.8 MB per message. Project files must fit the limit before transfer.
+
+`providers.skills` returns up to 512 names and short descriptions. It never
+installs or runs a skill. The optional `skills` array on `providers.send` records
+each selected name and UTF-16 start offset in the submitted text. The owning
+computer resolves the invocation and keeps skill paths and instructions local.
+
+</details>
+
 <details>
 <summary>Add another ACP agent</summary>
 

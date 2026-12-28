@@ -69,7 +69,7 @@ function ArchivedChat({ chat }: { chat: ChatRow }) {
 function ChatComposer(context: PluginContext) {
   const { i18n } = useTranslation("chat-composer");
   const { delivery, selected, ...props } = useChatSurface();
-  const { nodeId, online } = useChatComposer();
+  const { nodeId, online, projectId, id } = useChatComposer();
   const agents = useTurnAgents(context);
   if (props.chat?.item.archived)
     return (
@@ -86,6 +86,9 @@ function ChatComposer(context: PluginContext) {
     <ChatLocale locale={i18n.language}>
       <Composer
         key={selected ? JSON.stringify([selected.nodeId, selected.id]) : "new"}
+        dispatch={context.dispatch}
+        projectId={projectId}
+        chatId={id}
         nodeId={nodeId}
         online={online}
         selector={delivery?.selector}

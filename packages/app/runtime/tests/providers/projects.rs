@@ -70,6 +70,55 @@ fn project_chat(host: &Host, label: &str) -> (String, String) {
 }
 
 #[tokio::test]
+async fn project_queries_return_only_requested_data_to_trusted_phones() {
+    let owner = bridge_server();
+    let (_tasks, first, second) = phones(&owner).await;
+    let path = tempfile::tempdir().unwrap().keep();
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    const SIZE: usize = inf_codes_providers::MAX_ATTACHMENT_BYTES;
+    const CHUNK: usize = 384 * 1024;
+    let data = vec![b'x'; SIZE];
+    std::fs::write(path.join("example.txt"), &data).unwrap();
+    let project = owner
+        .host
+        .dispatch(action("projects", "create", json!({"path":path})))
+        .unwrap();
+    let before = owner.host.snapshot();
+    let found = first
+        .dispatch(action(
+            "projects",
+            "search",
+            json!({"projectId":project["id"], "query":"exam"}),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(found, json!({"paths":["example.txt"],"truncated":false}));
+    let mut version = None;
+    let mut received = Vec::new();
+    for offset in (0..SIZE).step_by(CHUNK) {
+        let file = second
+            .dispatch(action(
+                "projects",
+                "file",
+                json!({"projectId":project["id"],"path":"example.txt","offset":offset}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(file["size"], SIZE);
+        assert_eq!(
+            &file["version"],
+            version.get_or_insert_with(|| file["version"].clone())
+        );
+        let bytes = STANDARD.decode(file["data"].as_str().unwrap()).unwrap();
+        assert_eq!(bytes.len(), CHUNK.min(SIZE - offset));
+        received.extend(bytes);
+    }
+    assert_eq!(SIZE.div_ceil(CHUNK), 5);
+    assert_eq!(received, data);
+    assert_eq!(owner.host.snapshot(), before);
+}
+
+#[tokio::test]
 async fn trusted_phones_keep_paths_out_of_snapshots_and_cannot_remove_a_pending_turn() {
     let owner = bridge_server();
     let (_tasks, first, second) = phones(&owner).await;

@@ -87,7 +87,17 @@ pub(super) fn mock(mode: &str) {
     );
     let start = receive("turn/start");
     let params = &start["params"];
-    assert_eq!(&params["options"], options);
+    if mode == "skill" {
+        assert!(
+            options["instructions"]
+                .as_str()
+                .unwrap()
+                .contains("Extra context")
+        );
+        assert!(params["options"].get("instructions").is_none());
+    } else {
+        assert_eq!(&params["options"], options);
+    }
     assert_eq!(params["providerThreadId"], "saved");
     super::assert_input("bridge", mode, &params["input"]);
     let id = params["clientRequestId"].as_str().unwrap();

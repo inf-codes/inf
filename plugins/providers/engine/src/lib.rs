@@ -9,10 +9,15 @@ mod claude;
 mod codex;
 mod process;
 mod sidecar;
+mod skills;
+pub use skills::{SkillMention, valid_skills};
 pub mod voice;
+pub mod workspace;
 
 pub use activity::images::{GeneratedImage, ImageStatus, MAX_IMAGE_BYTES, MAX_IMAGES};
-pub use attachment::{Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, validate_attachments};
+pub use attachment::{
+    Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, raster_mime, validate_attachments,
+};
 pub use catalog::{Config, Engine, ProviderConfig};
 pub use process::DynamicTool;
 use serde::{Deserialize, Serialize};
@@ -69,6 +74,7 @@ pub struct Model {
 pub struct Turn {
     pub provider: String,
     pub prompt: String,
+    pub skills: Vec<SkillMention>,
     pub attachments: Vec<Attachment>,
     pub session_id: Option<String>,
     pub model: Option<String>,
