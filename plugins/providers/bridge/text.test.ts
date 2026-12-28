@@ -6,6 +6,14 @@ import { boundedJson, handleText } from "./text";
 import { probeEnvironment } from "./worker";
 
 const dist = join(import.meta.dir, "dist");
+const home = join(dist, ".provider-self-check");
+const isolated = {
+  ...probeEnvironment(),
+  HOME: home,
+  USERPROFILE: home,
+  CODEX_HOME: home,
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0",
+};
 const source = join(dist, "codex-host.js");
 const bundle = join(dist, "codex-inline-host.js");
 test.skipIf(!existsSync(source) || !existsSync(bundle))(
@@ -13,7 +21,6 @@ test.skipIf(!existsSync(source) || !existsSync(bundle))(
   async () => {
     const expected = prepareHost("codex", await Bun.file(source).arrayBuffer());
     expect((await Bun.file(bundle).text()) === expected).toBe(true);
-    const home = join(dist, ".provider-self-check");
     const result = Bun.spawnSync(
       [
         process.execPath,
@@ -21,12 +28,7 @@ test.skipIf(!existsSync(source) || !existsSync(bundle))(
         join(import.meta.dir, "text-host.fixture.ts"),
       ],
       {
-        env: {
-          ...probeEnvironment(),
-          HOME: home,
-          USERPROFILE: home,
-          CODEX_HOME: home,
-        },
+        env: isolated,
         stdin: "ignore",
         stdout: "pipe",
         stderr: "pipe",
@@ -194,6 +196,54 @@ test("no extra metadata, alternate provider, empty or unbounded prompt reaches a
 });
 
 const claude = { ...input, provider: "claude-code", model: "claude-test" };
+test("--plain-text reads only stdin and never starts the bridge or executes dynamic actions", () => {
+  for (const selection of [input, claude]) {
+    const request = { ...selection, text: "propose_automation" };
+    for (const [payload, allowed] of [
+      [request, true],
+      [
+        {
+          ...request,
+          profile: "context",
+          text: "🟣".repeat(120_000),
+          maxChars: 240,
+        },
+        true,
+      ],
+      [{ ...request, dynamicTools: [{ name: "propose_automation" }] }, false],
+      [{ ...request, text: "x".repeat(401) }, false],
+    ] as const) {
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          "--no-env-file",
+          "--preload",
+          join(import.meta.dir, "text-worker.fixture.ts"),
+          join(import.meta.dir, "worker.ts"),
+          "--plain-text",
+          request.provider,
+        ],
+        {
+          env: {
+            ...isolated,
+            ANTHROPIC_API_KEY: "synthetic",
+            EXPECTED_CALLS: allowed ? "1" : "0",
+          },
+          stdin: Buffer.from(JSON.stringify(payload)),
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 5000,
+        },
+      );
+      expect(result.stderr.toString()).toBe("");
+      expect(result.success).toBe(true);
+      expect(JSON.parse(result.stdout.toString())).toEqual(
+        allowed ? { text: "Synthetic response" } : { error: "failed" },
+      );
+    }
+  }
+}, 20_000);
+
 const success = {
   model: claude.model,
   stop_reason: "end_turn",
