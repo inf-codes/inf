@@ -76,6 +76,15 @@ for (const width of [1280, 390, 320]) {
         await button(ru.install).waitFor();
         expect(await calls(page)).toEqual([]);
         await fits();
+        await change(page, "unsupported");
+        await main.getByText(ru.requirements).waitFor();
+        expect(await button(ru.install).count()).toBe(0);
+        await use(button(ru.tab));
+        await main.getByText(ru.extensionHint).waitFor();
+        await use(button(ru.window));
+        await change(page, "missing");
+        await button(ru.install).waitFor();
+        expect(await calls(page)).toEqual([]);
         if (touch) {
           expect(
             (await button(ru.install).boundingBox())?.height,

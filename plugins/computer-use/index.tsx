@@ -135,6 +135,9 @@ function Driver({
       {!installed && !busy && phase !== "unsupported" && (
         <p className="ui-hint">{t("driverHint")}</p>
       )}
+      {phase === "unsupported" && (
+        <p className="ui-hint">{t("requirements")}</p>
+      )}
       {installed && os && (
         <details open={phase === "permissions"} className="min-w-0">
           <summary className="cursor-pointer rounded-sm py-1 font-medium focus-visible:outline-2 focus-visible:outline-ring">

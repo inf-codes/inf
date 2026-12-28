@@ -2224,6 +2224,8 @@ dependencies = [
  "inf-codes-providers",
  "inf-codes-relay",
  "inf-codes-sync",
+ "libc",
+ "objc2",
  "portable-pty",
  "qrcode",
  "regex",

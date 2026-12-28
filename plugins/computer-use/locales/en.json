@@ -7,6 +7,7 @@
   "update": "Update Inf on this computer to use Computer Use.",
   "offlineHint": "Reconnect {{computer}} to check access or change settings.",
   "driver": "Cua Driver",
+  "requirements": "Requires macOS 14 or later, Windows or Linux with glibc 2.30 or later on ARM64 or x86-64, with a graphical session.",
   "install": "Install Cua Driver",
   "retry": "Try again",
   "check": "Check permissions",

@@ -7,6 +7,7 @@
   "update": "Обновите Inf на этом компьютере для работы с Computer Use.",
   "offlineHint": "Подключите {{computer}} к сети, чтобы проверить доступ или изменить настройки.",
   "driver": "Cua Driver",
+  "requirements": "Для драйвера нужен графический сеанс на ARM64 или x86-64. Подходят macOS 14 и новее, Windows или Linux с glibc 2.30 и новее.",
   "install": "Установить Cua Driver",
   "retry": "Повторить",
   "check": "Проверить права",

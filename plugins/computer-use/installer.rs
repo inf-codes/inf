@@ -53,9 +53,30 @@ pub(super) fn version() -> &'static str {
     &CATALOG.version
 }
 
+#[cfg(any(test, all(target_os = "linux", target_env = "gnu")))]
+fn supported_glibc(version: &str) -> bool {
+    // Both pinned ELF executables require GLIBC_2.30 in .gnu.version_r.
+    let mut parts = version.split('.');
+    let mut number = || parts.next()?.parse::<u32>().ok();
+    number().zip(number()).is_some_and(|v| v >= (2, 30))
+}
+
 pub(super) fn current() -> Option<&'static Release> {
+    // Inf itself can run on macOS 13. Cua supports the standalone CLI on 14+.
+    #[cfg(target_os = "macos")]
+    if !objc2::available!(macos = 14.0) {
+        return None;
+    }
     if cfg!(all(target_os = "linux", not(target_env = "gnu"))) {
         return None;
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        // SAFETY: GNU libc returns a static, NUL-terminated version string.
+        let version = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) };
+        if !supported_glibc(version.to_str().ok()?) {
+            return None;
+        }
     }
     CATALOG
         .releases
@@ -434,6 +455,16 @@ pub(super) mod tests {
         release.install(&root, &archive, || true).unwrap();
         let executable = release.verify(&root).unwrap();
         (root, executable)
+    }
+
+    #[test]
+    fn linux_requires_the_symbol_versions_in_both_pinned_binaries() {
+        for version in ["", "2", "2.3", "2.29", "unknown", "2.x"] {
+            assert!(!supported_glibc(version));
+        }
+        for version in ["2.30", "2.31.1", "2.40", "3.0"] {
+            assert!(supported_glibc(version));
+        }
     }
 
     #[test]
