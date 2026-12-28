@@ -2,8 +2,15 @@ import { expect, test } from "bun:test";
 import turbo from "../turbo.json";
 import { checksFor } from "./quick-checks";
 
-type Step = { uses?: string; run?: string; with?: Record<string, unknown> };
+type Step = {
+  id?: string;
+  uses?: string;
+  run?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+};
 type Job = {
+  outputs?: Record<string, string>;
   "runs-on": string | { group: string; labels: string[] };
   strategy?: { matrix: { include: { runner: string }[] } };
   needs?: string[];
@@ -21,11 +28,15 @@ async function workflow(file: string) {
 const ci = await workflow("ci");
 const services = await workflow("relay");
 
+function expression(value: string) {
+  return `\${{ ${value} }}`;
+}
+
 test("only iOS compilation can fall back when Avrea lacks the Duo SDK", () => {
   for (const [name, job] of Object.entries({ ...ci, ...services })) {
     const runner = job["runs-on"];
     if (name === "ios") {
-      expect(runner).toBe("${{ needs.rust.outputs.ios_runner }}");
+      expect(runner).toBe(expression("needs.rust.outputs.ios_runner"));
       const probe = ci.rust.steps.find((step) => step.run?.includes("--probe"));
       expect(probe?.run).toContain(`runner=${ci.rust["runs-on"]}`);
       expect(probe?.run).toContain("runner=xcode-27");
@@ -42,7 +53,7 @@ test("only iOS compilation can fall back when Avrea lacks the Duo SDK", () => {
       continue;
     }
     const labels =
-      runner === "${{ matrix.runner }}"
+      runner === expression("matrix.runner")
         ? job.strategy?.matrix.include.map((item) => item.runner)
         : [runner];
     expect(labels?.length).toBeGreaterThan(0);
@@ -67,6 +78,45 @@ test("parallel notarization still gates publication with every installer", () =>
       ci[name].steps.some((step) => step.uses?.includes("rust-cache")),
     ).toBe(false);
   }
+});
+
+test("the macOS signing runner checks the Avrea transfer before loading keys", () => {
+  const producer = ci["desktop-macos"];
+  const consumer = ci.macos;
+  const upload = producer.steps.find((step) =>
+    step.uses?.startsWith("avrea-com/upload-artifact@"),
+  );
+  const download = consumer.steps.findIndex((step) =>
+    step.uses?.startsWith("avrea-com/download-artifact@"),
+  );
+  expect(upload?.with?.name).toBe("macos-signing-input");
+  expect(upload?.with?.["retention-days"]).toBe(1);
+  expect(consumer.steps[download]?.with?.name).toBe(upload?.with?.name);
+  expect(consumer.steps[download]?.with?.["digest-mismatch"]).toBe("error");
+  const sender = producer.steps.find((step) => step.id === "macos-input");
+  expect(sender?.run).toContain("shasum -a 256");
+  expect(producer.outputs?.sha256).toBe(
+    expression("steps.macos-input.outputs.sha256"),
+  );
+
+  const verify = consumer.steps.findIndex((step) => step.env?.INPUT_SHA256);
+  const keys = consumer.steps.findIndex((step) => step.env?.APPLE_CERTIFICATE);
+  expect(verify).toBeGreaterThan(download);
+  expect(verify).toBeLessThan(keys);
+  expect(consumer.steps[verify].env?.INPUT_SHA256).toBe(
+    expression("needs.desktop-macos.outputs.sha256"),
+  );
+  expect(consumer.steps[verify].run).toContain("shasum -a 256");
+
+  const ios = (step: Step) => step.with?.name === "ios-signing-input";
+  expect(ci.ios.steps.find(ios)?.uses).toStartWith("actions/upload-artifact@");
+  expect(ci.testflight.steps.find(ios)?.uses).toStartWith(
+    "actions/download-artifact@",
+  );
+  const installers = ci.release.steps.find(
+    (step) => step.with?.pattern === "release-*",
+  );
+  expect(installers?.uses).toStartWith("actions/download-artifact@");
 });
 
 test("compilation uses Avrea's cache through Cargo and native Turbo tasks", () => {

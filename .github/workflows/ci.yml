@@ -32,47 +32,6 @@ env:
   EXPO_NO_TELEMETRY: "1"
 
 jobs:
-  transfer-producer:
-    name: Measure Avrea upload on macOS
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ci/avrea-macos-transfer'
-    runs-on: avrea-macos-26-8-vcpu
-    timeout-minutes: 8
-    permissions: {}
-    outputs:
-      sha256: ${{ steps.input.outputs.sha256 }}
-    steps:
-      - id: input
-        run: |
-          set -euo pipefail
-          dd if=/dev/urandom of="$RUNNER_TEMP/desktop-input.tar.gz" bs=1048576 count=83
-          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/desktop-input.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-      - uses: avrea-com/upload-artifact@2035da04a68654cc5c931c8a44d22d8ab8fbced7 # v1.0.0
-        with:
-          name: macos-signing-input
-          path: ${{ runner.temp }}/desktop-input.tar.gz
-          compression-level: 0
-          if-no-files-found: error
-          retention-days: 1
-
-  transfer-consumer:
-    name: Check Avrea download on another Mac
-    needs: transfer-producer
-    runs-on: avrea-macos-26-8-vcpu
-    timeout-minutes: 8
-    permissions: {}
-    steps:
-      - uses: avrea-com/download-artifact@6e73bdfbc5a717171ecd2788e250c51d0307cb19 # v1.0.0
-        with:
-          name: macos-signing-input
-          path: ${{ runner.temp }}
-          digest-mismatch: error
-      - name: Check the producer checksum
-        env:
-          INPUT_SHA256: ${{ needs.transfer-producer.outputs.sha256 }}
-        run: |
-          set -euo pipefail
-          test "$(shasum -a 256 "$RUNNER_TEMP/desktop-input.tar.gz" | cut -d' ' -f1)" = "$INPUT_SHA256"
-
   web:
     name: Biome, TypeScript, Bun tests and web builds
     if: &full >-
@@ -241,14 +200,17 @@ jobs:
           cmp plugins/voice/engine/dist/LICENSE.tinyasr "$app/Contents/Resources/licenses/tinyasr.txt"
           cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$app/Contents/Resources/licenses/tinyasr-source.tar.gz"
       - name: Preserve executable permissions for the signing runner
+        id: macos-input
         if: runner.os == 'macOS' && needs.web.outputs.version != ''
         run: |
+          set -euo pipefail
           cd target/release/bundle/macos
           codesign --verify --deep --strict inf.codes.app
           inf.codes.app/Contents/MacOS/inf-codes-provider --self-check
           test "$(inf.codes.app/Contents/MacOS/inf-codes-tinyasr --version)" = "$(cat "$GITHUB_WORKSPACE/plugins/voice/engine/version.txt")"
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/desktop-input.tar.gz" inf.codes.app
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/desktop-input.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: avrea-com/upload-artifact@2035da04a68654cc5c931c8a44d22d8ab8fbced7 # v1.0.0
         if: runner.os == 'macOS' && needs.web.outputs.version != ''
         with:
           name: macos-signing-input
@@ -314,6 +276,8 @@ jobs:
     if: *build-desktop
     runs-on: avrea-macos-26-8-vcpu
     timeout-minutes: 45
+    outputs:
+      sha256: ${{ steps.macos-input.outputs.sha256 }}
     strategy:
       matrix:
         include:
@@ -332,10 +296,17 @@ jobs:
       NOTARY_PROFILE: inf-codes-release
     steps:
       - *checkout
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: avrea-com/download-artifact@6e73bdfbc5a717171ecd2788e250c51d0307cb19 # v1.0.0
         with:
           name: macos-signing-input
           path: ${{ runner.temp }}
+          digest-mismatch: error
+      - name: Verify the build job's checksum before importing any keys
+        env:
+          INPUT_SHA256: ${{ needs.desktop-macos.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          test "$(shasum -a 256 "$RUNNER_TEMP/desktop-input.tar.gz" | cut -d' ' -f1)" = "$INPUT_SHA256"
       - name: Import the Developer ID identity and validate the notary profile
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}

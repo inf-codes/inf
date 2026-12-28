@@ -123,8 +123,15 @@ the runner's WebDAV endpoint. Keep Cargo settings in mobile Turbo tasks in sync
 with tagged builds. Even `CARGO_TERM_COLOR` affects the [Rust cache key](https://github.com/mozilla/sccache/blob/v0.18.0/src/compiler/rust.rs).
 Inspect the post-job statistics for compiler hits.
 Container checks use [separate BuildKit caches](https://docs.avrea.com/cache/build-cache/docker/)
-for the relay, website and documentation. Signing runs in fresh jobs with no
-compiler cache steps. No extra tokens or cache settings are needed locally.
+for the relay, website and documentation.
+
+The macOS build job sends the ad hoc signed bundle to the signing runner
+through [Avrea artifacts](https://docs.avrea.com/workflow-artifacts/) with
+one-day retention.
+The signing runner checks the build job's SHA-256 before importing keys.
+The iOS transfer and all downloadable packages stay on GitHub. Signing runs
+in fresh jobs with no compiler cache steps. No extra tokens or cache settings
+are needed locally.
 
 Run `bun test ./.github`, `python3 -B .github/service_inputs_test.py` and
 `actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml` after
