@@ -36,6 +36,7 @@ import { relay } from "./native";
 import { driver, listen } from "./notification-expo";
 import { PhoneNotifications } from "./notifications";
 import { Client, preview } from "./session";
+import { updates } from "./update-native";
 
 // Built by Vite from exactly the same entry and plugin list as desktop.
 // This module is generated before bundling and is never fetched over a URL.
@@ -116,6 +117,19 @@ export function Workspace({
     };
   }, [client, notifications]);
   const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (!ready) return;
+    const send = () => {
+      const state = updates.snapshot();
+      if (state)
+        ref.current?.injectJavaScript(scriptFor({ type: "update", state }));
+    };
+    const stop = updates.subscribe(send);
+    send();
+    return () => {
+      stop();
+    };
+  }, [ready]);
   const [{ bar, keyboard }, setLayout] = useState<{
     bar: BarPlacement;
     keyboard: number;
@@ -221,6 +235,9 @@ export function Workspace({
                 break;
               case "settings":
                 onSettings();
+                break;
+              case "update":
+                if (ready) void updates.command(message.command);
                 break;
               case "dispatch":
                 void client.dispatch(message);

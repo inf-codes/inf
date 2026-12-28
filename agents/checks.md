@@ -236,6 +236,9 @@ bun test apps/app-desktop/release.test.ts apps/app-mobile/tests/release.test.ts 
 cargo test --locked -p inf-codes-bridge --features desktop desktop::updates
 bun run build:frontend
 bun test ./apps/app-frontend/tests/updates.browser.ts
+bun test apps/app-mobile/tests/updates.test.ts packages/app/mobile-bridge/tests/messages.test.ts
+bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/android-updates.browser.ts
 bash -n apps/app-desktop/signing-keychain.sh
 bash -n apps/app-desktop/notarize.sh
 bash -n apps/app-mobile/scripts/sign-ios.sh
@@ -246,10 +249,16 @@ actionlint .github/workflows/ci.yml
 `INF_IOS_BUILD_NUMBER`, выполните `bun run --cwd apps/app-mobile build:ios:archive`.
 В `target/infcodes.xcarchive/Products/Applications/infcodes.app` сверьте
 версию, номер сборки, arm64, `verticalBarEdge` и содержимое `main.jsbundle`.
-Сборка Android запускает `:inf-relay:testReleaseUnitTest` для фильтра версий,
-адресов, проверки размера, хеша, пакета и подписи. CI сверяет наличие права
+Сборка Android запускает `:inf-relay:test` для фильтра версий,
+адресов, проверки размера, хеша, пакета и подписи. После успешного запуска
+проверяется наличие тестов в отчёте JUnit для `ApkReleaseTest`. CI сверяет наличие права
 установки только в APK из тега. Для тегов проверьте подпись Android и оба
 номера версии на раннере `android-sign`.
+На телефоне с релизным APK проверьте смену лимитной сети на безлимитную,
+перезапуск с готовым файлом, отказ и выдачу разрешения на установку из
+inf.codes, отмену системного диалога и обновление с сохранением привязки.
+Сборку 0.1.0 обновляйте вручную. В следующих релизах проверяйте переход из
+предыдущей версии через "Основные".
 После публикации проверьте скачивание всех четырёх установщиков без входа
 в GitHub. Сверьте редиректы `/download/{macos,windows,linux,android}` с
 опубликованными файлами. Тест лендинга проверяет переход к кнопкам с клавиатуры

@@ -130,7 +130,7 @@ function android() {
   run(
     [
       process.platform === "win32" ? "gradlew.bat" : "./gradlew",
-      ":inf-relay:testReleaseUnitTest",
+      ":inf-relay:test",
       ":app:assembleRelease",
       `-PreactNativeArchitectures=${androidTargets.map(([abi]) => abi).join(",")}`,
       `-PndkVersion=${revision}`,
@@ -141,6 +141,15 @@ function android() {
     ],
     join(app, "android"),
   );
+  const reports = new Bun.Glob("**/TEST-codes.inf.relay.ApkReleaseTest.xml");
+  const results = join(moduleDir, "android/build/test-results");
+  const ranTests =
+    existsSync(results) &&
+    Array.from(reports.scanSync({ cwd: results, absolute: true })).some(
+      (file) => /<testcase\s/.test(readFileSync(file, "utf8")),
+    );
+  if (!ranTests) throw Error("Missing Android APK verification test results");
+  console.log("Verified Android updater unit test report");
 }
 
 const platform = process.argv[2];

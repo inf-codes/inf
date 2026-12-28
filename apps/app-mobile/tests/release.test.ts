@@ -89,13 +89,13 @@ test("local builds keep app.json, tags set both native versions and preserve the
 });
 
 test("Android version codes increase across patch, minor and major rollovers", () => {
-  const versions = ["0.1.0", "0.1.999", "0.2.0", "0.999.999", "1.0.0"];
+  const versions = ["0.1.0", "0.1.1", "0.1.999", "0.2.0", "0.999.999", "1.0.0"];
   expect(
     versions.map((version) => {
       process.env.INF_RELEASE_VERSION = version;
       return configure({ config }).android?.versionCode;
     }),
-  ).toEqual([1000, 1999, 2000, 999999, 1000000]);
+  ).toEqual([1000, 1001, 1999, 2000, 999999, 1000000]);
 });
 
 test("ambiguous versions, overflows and invalid TestFlight builds fail closed", () => {

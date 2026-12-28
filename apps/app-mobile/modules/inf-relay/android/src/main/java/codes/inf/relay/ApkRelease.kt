@@ -98,6 +98,11 @@ internal data class ApkRelease(val version: String, val size: Long, val sha256: 
     packageName == PACKAGE && versionName == version && versionCode == code &&
       installedSigner != null && candidateSigner == installedSigner
 
+  // Cellular consent is one-off and bound to the version shown to the user.
+  fun canDownload(automatic: Boolean, requested: String, enabled: Boolean, metered: Boolean): Boolean =
+    if (requested.isNotEmpty()) !automatic && requested == version
+    else (!automatic || enabled) && !metered
+
   fun download(output: OutputStream, progress: (Int) -> Unit): Boolean =
     readAsset(url) { input -> verify(input, output, progress) }
 

@@ -15,6 +15,7 @@ import { type Locale, messages } from "./messages";
 import { pairing, relay } from "./native";
 import { Pairing } from "./Pairing";
 import { preview } from "./session";
+import { useAndroidUpdates } from "./update-native";
 import { Workspace } from "./Workspace";
 
 interface Invite {
@@ -23,6 +24,7 @@ interface Invite {
 }
 
 export function App() {
+  useAndroidUpdates();
   const scheme = useColorScheme();
   const [theme, setTheme] = useState<Theme>(
     scheme === "light" ? "light" : "dark",

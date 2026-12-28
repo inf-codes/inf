@@ -253,6 +253,7 @@
       "dependencies": {
         "@inf.codes/i18n": "workspace:*",
         "@inf.codes/marketplace": "workspace:*",
+        "@inf.codes/mobile-bridge": "workspace:*",
         "@inf.codes/plugin-sdk": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@tauri-apps/api": "2.13.0",

@@ -52,10 +52,10 @@ class InfUpdatesModule : Module() {
 
     Function("automatic") { enabled: Boolean -> updates.automatic(enabled) }
 
-    AsyncFunction("check") Coroutine { automatic: Boolean ->
+    AsyncFunction("check") Coroutine { automatic: Boolean, requested: String ->
       withContext(Dispatchers.IO) {
         lock.withLock {
-          updates.checkUpdate(automatic) { percent ->
+          updates.checkUpdate(automatic, requested) { percent ->
             sendEvent("onProgress", mapOf("percent" to percent))
           }
         }

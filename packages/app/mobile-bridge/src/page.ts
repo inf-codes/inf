@@ -1,5 +1,21 @@
 import type { Dispatch, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
 import type { BarPlacement, PageMessage, ShellMessage } from "./index";
+import type { AndroidCommand, AndroidUpdate } from "./updates";
+
+const listeners = new Set<() => void>();
+let update: AndroidUpdate | null = null;
+let sendUpdate: ((command: AndroidCommand) => void) | undefined;
+
+export const androidUpdates = {
+  snapshot: () => update,
+  subscribe(listener: () => void) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  send(command: AndroidCommand) {
+    sendUpdate?.(command);
+  },
+};
 
 export function pageBridge(
   post: (message: PageMessage) => void,
@@ -46,6 +62,12 @@ export function pageBridge(
       post({ type: "ready" });
     },
     receive(message: ShellMessage) {
+      if (message.type === "update") {
+        update = message.state;
+        sendUpdate = (command) => post({ type: "update", command });
+        for (const listener of listeners) listener();
+        return;
+      }
       if (message.type === "notification") {
         openNotification?.({ nodeId: message.nodeId, chatId: message.chatId });
         return;

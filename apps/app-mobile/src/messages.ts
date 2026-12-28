@@ -26,6 +26,10 @@ export const messages = {
     retry: "Try again",
     managing: "Connected computers",
     opening: "Opening workspace",
+    download: "Download update",
+    mb: "MB",
+    install: "Install update",
+    allow: "Allow installs from inf.codes",
   },
   ru: {
     title: "Подключить компьютер",
@@ -54,6 +58,10 @@ export const messages = {
     retry: "Повторить",
     managing: "Подключённые компьютеры",
     opening: "Открываем рабочее окно",
+    download: "Скачать обновление",
+    mb: "МБ",
+    install: "Установить обновление",
+    allow: "Разрешить установку из inf.codes",
   },
 };
 

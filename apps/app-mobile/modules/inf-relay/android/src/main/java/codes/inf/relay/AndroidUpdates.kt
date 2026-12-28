@@ -77,7 +77,7 @@ internal class AndroidUpdates(private val context: Context) {
     store.edit().putBoolean("automatic", enabled).apply()
   }
 
-  fun checkUpdate(automatic: Boolean, progress: (Int) -> Unit): Map<String, Any> {
+  fun checkUpdate(automatic: Boolean, requested: String, progress: (Int) -> Unit): Map<String, Any> {
     check(supported())
     val release = try {
       ApkRelease.latest(current) ?: return mapOf("status" to "current")
@@ -85,7 +85,10 @@ internal class AndroidUpdates(private val context: Context) {
       return mapOf("status" to "checkFailed")
     }
     if (ready() == release) return mapOf("status" to "ready", "version" to release.version)
-    if (automatic && (!store.getBoolean("automatic", true) || network?.isActiveNetworkMetered != false)) {
+    fun canDownload() = release.canDownload(
+      automatic, requested, store.getBoolean("automatic", true), network?.isActiveNetworkMetered != false
+    )
+    if (!canDownload()) {
       return mapOf("status" to "available", "version" to release.version, "size" to release.size)
     }
 
@@ -93,8 +96,7 @@ internal class AndroidUpdates(private val context: Context) {
       progress(-1)
       val valid = incoming.outputStream().use { output ->
         release.download(output) { percent ->
-          if (automatic && (!store.getBoolean("automatic", true) || network?.isActiveNetworkMetered != false))
-            throw InterruptedException()
+          if (!canDownload()) throw InterruptedException()
           progress(percent)
         }
       }
@@ -121,10 +123,11 @@ internal class AndroidUpdates(private val context: Context) {
   // to Android. The WebView cannot choose the package, file or intent.
   fun installation(version: String, requestAccess: Boolean): Intent? {
     require(supported() && ready()?.version == version)
-    if (Build.VERSION.SDK_INT >= 26 && !manager.canRequestPackageInstalls()) {
-      if (!requestAccess) return null
+    if (requestAccess) {
+      require(Build.VERSION.SDK_INT >= 26)
       return Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$PACKAGE"))
     }
+    if (Build.VERSION.SDK_INT >= 26 && !manager.canRequestPackageInstalls()) return null
     val uri = FileProvider.getUriForFile(context, "$PACKAGE.updates", staged)
     return Intent(Intent.ACTION_VIEW)
       .setDataAndType(uri, "application/vnd.android.package-archive")

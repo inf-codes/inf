@@ -1,4 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
+import type { AndroidUpdate } from "@inf.codes/mobile-bridge";
+import { androidUpdates } from "@inf.codes/mobile-bridge/page";
+import { useSettings } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Label } from "@inf.codes/ui/components/label";
 import { Switch } from "@inf.codes/ui/components/switch";
@@ -44,14 +47,20 @@ function subscribe(listener: () => void) {
 }
 
 function useUpdates() {
-  return useSyncExternalStore(
+  const desktop = useSyncExternalStore(
     subscribe,
     () => state,
     () => null,
   );
+  const android = useSyncExternalStore(
+    androidUpdates.subscribe,
+    androidUpdates.snapshot,
+    () => null,
+  );
+  return { snapshot: android ?? desktop, android };
 }
 
-function busy({ status }: Snapshot) {
+function busy({ status }: Snapshot | AndroidUpdate) {
   return [
     "checking",
     "downloading",
@@ -161,9 +170,13 @@ function watch() {
 }
 
 export function UpdateIndicator() {
-  const snapshot = useUpdates();
+  const { snapshot, android } = useUpdates();
+  const { openSettings } = useSettings();
   const { t, i18n } = useTranslation("settings");
-  const ready = snapshot?.ready;
+  const ready = snapshot?.ready ?? android?.available;
+  const title = t(android?.available ? "updates.newVersion" : "updates.ready", {
+    version: ready,
+  });
   const notified = useRef<string | null>(null);
   useEffect(watch, []);
   useEffect(() => {
@@ -182,37 +195,54 @@ export function UpdateIndicator() {
       notified.current = ready;
       toast.add({
         id: "desktop-update",
-        title: t("updates.ready", { version: ready }),
+        title,
       });
     }
-  }, [ready, t]);
-  if (!ready) return null;
+  }, [ready, title]);
+  if (!ready || !snapshot) return null;
   return (
     <ActivityButton
       icon={CircleArrowUp}
-      label={t("updates.ready", { version: ready })}
+      label={title}
       disabled={snapshot.status === "installing"}
-      onClick={() => void install(i18n.language)}
+      onClick={() =>
+        android
+          ? openSettings("settings", "general")
+          : void install(i18n.language)
+      }
     />
   );
 }
 
 export function UpdateSettings() {
-  const snapshot = useUpdates();
+  const { snapshot, android } = useUpdates();
   const { t, i18n } = useTranslation("settings");
   const id = useId();
   if (!snapshot) return <p className="ui-hint">{t("updates.availability")}</p>;
   const { automatic, current, ready, status, percent } = snapshot;
+  const available = android?.available;
+  const version = ready ?? available;
+  function act() {
+    if (!android) return ready ? void install(i18n.language) : void check();
+    if (ready)
+      return androidUpdates.send({
+        operation: status === "permission" ? "settings" : "install",
+        version: ready,
+      });
+    if (available)
+      return androidUpdates.send({ operation: "download", version: available });
+    androidUpdates.send({ operation: "check" });
+  }
   return (
     <section aria-label={t("updates.title")} className="ui-group">
       <div className="ui-row">
         <div className="min-w-0 flex-1 basis-44 text-sm">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <h4 className="font-medium">inf.codes {current}</h4>
-            {ready && (
+            {version && (
               <a
                 className="rounded-sm text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                href={`https://github.com/inf-codes/inf/releases/tag/v${ready}`}
+                href={`https://github.com/inf-codes/inf/releases/tag/v${version}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -225,24 +255,40 @@ export function UpdateSettings() {
             aria-live={status === "progress" ? "off" : "polite"}
             className="text-muted-foreground text-(length:--text-ui)"
           >
-            {status !== "idle" &&
-              t(`updates.${status}`, { version: ready, percent })}
+            {status !== "idle" && t(`updates.${status}`, { version, percent })}
           </p>
         </div>
         <Button
-          variant={ready ? "default" : "outline"}
+          variant={version ? "default" : "outline"}
           disabled={busy(snapshot)}
-          onClick={() => (ready ? void install(i18n.language) : void check())}
+          onClick={act}
         >
-          {t(ready ? "updates.install" : "updates.check")}
+          {status === "permission"
+            ? t("updates.allow")
+            : ready
+              ? t(android ? "updates.installAndroid" : "updates.install")
+              : available
+                ? t("updates.download", {
+                    size: Math.ceil((android?.size ?? 0) / 1048576),
+                  })
+                : t("updates.check")}
         </Button>
       </div>
       <Label
         htmlFor={id}
         className="ui-row cursor-pointer flex-nowrap leading-5"
       >
-        {t("updates.automatic")}
-        <Switch id={id} checked={automatic} onCheckedChange={setAutomatic} />
+        {t(android ? "updates.automaticAndroid" : "updates.automatic")}
+        <Switch
+          id={id}
+          checked={automatic}
+          onCheckedChange={
+            android
+              ? (enabled) =>
+                  androidUpdates.send({ operation: "automatic", enabled })
+              : setAutomatic
+          }
+        />
       </Label>
     </section>
   );

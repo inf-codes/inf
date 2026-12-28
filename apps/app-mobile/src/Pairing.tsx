@@ -4,7 +4,7 @@ import {
   useCameraPermissions,
 } from "expo-camera";
 import * as ImagePicker from "expo-image-picker";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import {
   Image,
   Linking,
@@ -17,6 +17,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { Copy } from "./messages";
+import { updates } from "./update-native";
 
 const logo = require("../assets/icon.png");
 type Props = {
@@ -50,6 +51,9 @@ export function Pairing(props: Props) {
     retry,
   } = props;
   const [permission, askPermission] = useCameraPermissions();
+  const update = useSyncExternalStore(updates.subscribe, updates.snapshot);
+  const available = update?.available;
+  const ready = update?.ready;
   const [scanning, setScanning] = useState(false);
   const [denied, setDenied] = useState(false);
   const scanned = useRef(false);
@@ -219,6 +223,30 @@ export function Pairing(props: Props) {
                 {button(copy.photo, photo)}
                 {paired && !retry && button(copy.cancel, onCancel)}
                 {paired && button(copy.forget, onForget)}
+                {available &&
+                  button(
+                    `${copy.download} ${available} (${Math.ceil((update.size ?? 0) / 1048576)} ${copy.mb})`,
+                    () =>
+                      void updates.command({
+                        operation: "download",
+                        version: available,
+                      }),
+                  )}
+                {ready &&
+                  update.status !== "installing" &&
+                  button(
+                    update.status === "permission"
+                      ? copy.allow
+                      : `${copy.install} ${ready}`,
+                    () =>
+                      void updates.command({
+                        operation:
+                          update.status === "permission"
+                            ? "settings"
+                            : "install",
+                        version: ready,
+                      }),
+                  )}
               </>
             )}
           </View>

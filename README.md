@@ -38,6 +38,9 @@ Install inf.codes on your computer first. You can [pair a phone or tablet](#cont
 | Android · arm64 or x86_64     | [Download APK](https://inf.codes/download/android)       |
 | iPhone and iPad               | [TestFlight](https://testflight.apple.com/join/Cdt2XC8z) |
 
+Starting with 0.1.1, the Android app checks GitHub Releases and downloads
+verified APKs on unmetered connections. Android asks you to confirm installation.
+If you're on 0.1.0, install the new APK over the existing app once.
 The iOS beta opens after Apple approves the first build.
 
 [All releases and signatures](https://github.com/inf-codes/inf/releases) ·

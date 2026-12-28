@@ -1,4 +1,7 @@
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
+import type { AndroidCommand, AndroidUpdate } from "./updates";
+
+export type { AndroidCommand, AndroidUpdate } from "./updates";
 
 // Android's WebMessageListener reports only the origin. Other WebViews
 // report the full URL of the inline document, optionally with a fragment.
@@ -24,12 +27,14 @@ export type Theme = "light" | "dark" | "oled";
 
 export type PageMessage =
   | { type: "ready" }
+  | { type: "update"; command: AndroidCommand }
   | { type: "settings" }
   | { type: "appearance"; theme: Theme; locale: "en" | "ru" }
   | { type: "dispatch"; id: number; target: string; action: Action };
 
 export type Reply = { Ok: Json } | { Err: string };
 export type ShellMessage =
+  | { type: "update"; state: AndroidUpdate }
   | { type: "notification"; nodeId: string; chatId: string }
   | { type: "bar"; placement: BarPlacement }
   | { type: "view"; view: NetworkView }
@@ -59,6 +64,25 @@ function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && !!value && !Array.isArray(value);
 }
 
+function readUpdate(value: unknown): AndroidCommand | null {
+  if (!record(value)) return null;
+  const { operation, version, enabled } = value;
+  const count = Object.keys(value).length;
+  if (operation === "check" && count === 1) return { operation };
+  if (count !== 2) return null;
+  if (operation === "automatic" && typeof enabled === "boolean")
+    return { operation, enabled };
+  if (
+    (operation === "download" ||
+      operation === "install" ||
+      operation === "settings") &&
+    typeof version === "string" &&
+    /^(0|[1-9]\d{0,3})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/.test(version)
+  )
+    return { operation, version };
+  return null;
+}
+
 // A sandboxed extension can encounter a native message handler on some
 // WebViews. Authorize the main document *and* its private per-mount channel.
 // Construct each command explicitly. The page never controls native sessions.
@@ -78,6 +102,11 @@ export function readMessage(
   if (!record(value) || value.channel !== channel) return null;
   const { type, id, target, action, theme, locale } = value;
   switch (type) {
+    case "update": {
+      if (Object.keys(value).length !== 3) return null;
+      const command = readUpdate(value.command);
+      return command ? { type, command } : null;
+    }
     case "ready":
     case "settings":
       return { type };

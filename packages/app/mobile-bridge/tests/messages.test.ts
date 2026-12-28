@@ -24,6 +24,47 @@ const raw = JSON.stringify({
   session: 123,
 });
 
+test("the local updater accepts only typed commands on the private page channel", () => {
+  const raw = (command: unknown, extra = {}) =>
+    JSON.stringify({
+      type: "update",
+      channel: "phone",
+      command,
+      ...extra,
+    });
+  const version = "0.1.1";
+  for (const command of [
+    { operation: "check" },
+    { operation: "automatic", enabled: false },
+    { operation: "download", version },
+    { operation: "install", version },
+    { operation: "settings", version },
+  ] as const) {
+    expect(readMessage(raw(command), appOrigin, "phone")).toEqual({
+      type: "update",
+      command,
+    });
+    expect(readMessage(raw(command), appOrigin, "other")).toBeNull();
+    expect(readMessage(raw(command), "about:srcdoc", "phone")).toBeNull();
+    expect(
+      readMessage(raw(command, { path: "other.apk" }), appOrigin, "phone"),
+    ).toBeNull();
+  }
+  for (const command of [
+    null,
+    [],
+    "install",
+    { operation: "check", url: "https://example.org" },
+    { operation: "install", version, path: "other.apk" },
+    { operation: "install", version: "../../apk" },
+    { operation: "settings", version: "v0.1.1" },
+    { operation: "download" },
+    { operation: "automatic", enabled: 1 },
+    { operation: "open", version },
+  ])
+    expect(readMessage(raw(command), appOrigin, "phone")).toBeNull();
+});
+
 test("Android WebMessageListener sends the origin without a trailing slash", () => {
   const origin = new URL(appOrigin).origin;
   const ready = JSON.stringify({ type: "ready", channel: "instance" });
