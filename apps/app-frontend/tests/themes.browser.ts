@@ -6,10 +6,14 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
-import { chromium, type Page } from "playwright-core";
-import { contrast } from "../../../plugins/settings/palette";
+import { chromium, type Locator, type Page } from "playwright-core";
+import {
+  contrast,
+  type NamedTheme,
+  presets,
+} from "../../../plugins/settings/palette";
 
-async function open(page: Page) {
+async function open(page: Page, suggestion?: NamedTheme) {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "themes")
     .replace(localeMarker, "en");
@@ -117,7 +121,9 @@ async function open(page: Page) {
         },
       };
     },
-    instructions.slice(instructions.indexOf("```inf-theme")),
+    suggestion
+      ? `\`\`\`inf-theme\n${JSON.stringify(suggestion)}\n\`\`\``
+      : instructions.slice(instructions.indexOf("```inf-theme")),
   );
   await page.goto(appOrigin);
 }
@@ -132,16 +138,17 @@ async function capture(page: Page, name: string) {
   }
 }
 
+const hex = (value: string) =>
+  "#" +
+  value
+    .match(/\d+/g)
+    ?.slice(0, 3)
+    .map((v) => Number(v).toString(16).padStart(2, "0"))
+    .join("");
+
 async function checkContrast(page: Page, name: string) {
   const dialog = page.getByRole("dialog");
   const save = dialog.getByRole("button", { name: "Save and apply" });
-  const hex = (value: string) =>
-    "#" +
-    value
-      .match(/\d+/g)
-      ?.slice(0, 3)
-      .map((v) => Number(v).toString(16).padStart(2, "0"))
-      .join("");
   const pair = async (locator: typeof save) =>
     locator.evaluate((el) => {
       const style = getComputedStyle(el);
@@ -318,3 +325,146 @@ test("a reply card saves only on demand and the editor previews, restores and sy
     await browser.close();
   }
 }, 30000);
+
+test("custom strokes stay subtle until focus and remain independent across edits and portals", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce" });
+    page.setDefaultTimeout(4000);
+    const colors = {
+      ...presets.dark,
+      background: "#1c1c1c",
+      card: "#232323",
+      popover: "#272727",
+      primary: "#3ECF8E",
+      selection: "#1b4033",
+      border: "#383838",
+      focus: "#a6f1c4",
+    };
+    await open(page, { name: "Supabase Dark", colors });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const sidebar = page.locator(".workspace-sidebar:visible");
+    const css = (locator: Locator, property: string) =>
+      locator.evaluate(
+        (el, key) => getComputedStyle(el).getPropertyValue(key),
+        property,
+      );
+    const border = async (locator: Locator) =>
+      hex(await css(locator, "border-top-color"));
+    const bg = async (locator: Locator) =>
+      hex(await css(locator, "background-color"));
+    const focus = async (locator: Locator, color: string) => {
+      expect(await css(locator, "outline-width")).toBe("2px");
+      expect(await css(locator, "outline-style")).toBe("solid");
+      expect(hex(await css(locator, "outline-color"))).toBe(color);
+    };
+    await sidebar.getByText("Autumn palette").click();
+    await button("Save theme").click();
+    await button("Apply on this device").click();
+    const applied = button("Applied on this device");
+    const composer = page.locator("[data-chat-composer] form");
+    const message = composer.locator("textarea");
+    const start = sidebar.getByRole("button", { name: "New chat" });
+    await page.mouse.move(1, 1);
+    for (const control of [start, composer, applied]) {
+      expect(await border(control)).toBe(colors.border);
+      expect(await css(control, "border-top-width")).toBe("1px");
+      expect(await css(control, "outline-style")).toBe("none");
+    }
+    for (const control of [start, applied]) {
+      expect(contrast(await border(control), await bg(control))).toBeLessThan(
+        1.6,
+      );
+      expect(
+        contrast(hex(await css(control, "color")), await bg(control)),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    await page.keyboard.press("Tab");
+    await message.focus();
+    await focus(composer, colors.focus);
+    expect(await css(message, "outline-style")).toBe("none");
+    await button("Plugins").click();
+    const search = page.getByRole("searchbox");
+    const category = button("Category");
+    await category.click();
+    const menu = page.getByRole("menu");
+    for (const control of [search, category, button("Sort"), menu]) {
+      expect(await border(control)).toBe(colors.border);
+      expect(contrast(await border(control), await bg(control))).toBeLessThan(
+        1.6,
+      );
+    }
+    await page.keyboard.press("ArrowDown");
+    await focus(menu.locator(":focus"), colors.focus);
+    await page.keyboard.press("Escape");
+    await search.focus();
+    await focus(search, colors.focus);
+    expect(contrast(colors.focus, await bg(search))).toBeGreaterThanOrEqual(3);
+    await page.emulateMedia({ contrast: "more" });
+    expect(
+      contrast(await border(search), await bg(search)),
+    ).toBeGreaterThanOrEqual(3);
+    await page.emulateMedia({
+      contrast: "no-preference",
+      forcedColors: "active",
+    });
+    expect(await css(search, "outline-style")).toBe("solid");
+    await page.emulateMedia({ forcedColors: "none" });
+    await page.goto(`${appOrigin}#/settings/settings/appearance`);
+    const edit = button("Edit Supabase Dark");
+    await edit.click();
+    const dialog = page.getByRole("dialog");
+    const advanced = dialog.getByText("Borders and focus", { exact: true });
+    const field = (name: string) =>
+      dialog.getByRole("textbox", { name, exact: true });
+    const control = field("Fields and buttons");
+    const separator = field("Dividers");
+    const ring = field("Keyboard focus");
+    await advanced.press("Enter");
+    expect(await ring.inputValue()).toBe(colors.focus);
+    expect(await control.getAttribute("placeholder")).toBe(colors.border);
+    await control.fill("#123");
+    expect(await button("Save and apply").isDisabled()).toBe(true);
+    await control.fill("#545454");
+    await separator.fill("#323232");
+    await ring.fill("#222222");
+    expect(await border(field("Theme name"))).toBe("#545454");
+    expect(
+      hex(await css(dialog.locator(".border-t").last(), "border-top-color")),
+    ).toBe("#323232");
+    expect(
+      contrast(hex(await css(ring, "outline-color")), await bg(dialog)),
+    ).toBeGreaterThanOrEqual(3);
+    await button("Save and apply").click();
+    await dialog.waitFor({ state: "detached" });
+    await page.reload();
+    await edit.waitFor();
+    expect(hex(await css(sidebar, "border-right-color"))).toBe("#323232");
+    await button("Plugins").click();
+    await category.click();
+    expect(await border(search)).toBe("#545454");
+    expect(await border(menu)).toBe(colors.border);
+    expect(
+      await bg(menu.locator('[data-slot="dropdown-menu-separator"]')),
+    ).toBe("#323232");
+    await page.keyboard.press("Escape");
+    await page.goto(`${appOrigin}#/settings/settings/appearance`);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await edit.click();
+    await advanced.click();
+    expect(await control.inputValue()).toBe("#545454");
+    expect(await separator.inputValue()).toBe("#323232");
+    expect(await ring.inputValue()).toBe("#222222");
+    expect(
+      await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await control.fill("");
+    await field("Borders").fill("#383842");
+    expect(await border(field("Theme name"))).toBe("#383842");
+    await button("Cancel").click();
+    expect(await border(button("Create"))).toBe("#545454");
+  } finally {
+    await browser.close();
+  }
+}, 20000);
