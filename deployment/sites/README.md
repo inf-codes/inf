@@ -1,45 +1,113 @@
-# Лендинг и справка
+# Run the inf.codes website and help center
 
-[inf.codes](https://inf.codes) и [docs.inf.codes](https://docs.inf.codes)
-работают на одном хосте с [relay](../relay/README.md). У сайтов отдельный проект
-Compose. nginx принимает HTTPS, приложения слушают только адреса
-`127.0.0.1:3100` и `127.0.0.1:3101` на хосте. Справке нужен Next.js для поиска.
+This [Compose project](compose.yaml) runs two Next.js apps from the same Git commit.
+You can preview both on your machine without a domain, TLS certificate or
+[relay](../relay/README.md).
 
-## Выпуск
+| Service                   | Local URL                  | What it serves                                 |
+| ------------------------- | -------------------------- | ---------------------------------------------- |
+| [`web`](../../apps/web)   | <http://127.0.0.1:3100/en> | Website, privacy policy and download redirects |
+| [`docs`](../../apps/docs) | <http://127.0.0.1:3101/en> | Help center and search API                     |
 
-[Workflow](../../.github/workflows/relay.yml) отслеживает приложения `web`
-и `docs`, пакеты `ui` и `tsconfig`, корневые `package.json`, `bun.lock` и файлы
-`deployment/sites` за исключением Markdown. В PR и других ветках проверка
-ограничивается одноразовой машиной GitHub. Там `verify-sites` собирает
-два образа из Git, запускает их через Compose и проверяет страницы в Chrome.
-Изменение только workflow проверяет оба стека без их перезапуска.
+## Run both sites locally
 
-При push в `main` после проверки запускается `deploy-sites`. Для повторного
-выпуска только сайтов выполните `gh workflow run relay.yml --ref main -f target=sites`.
-Выбор `relay` обновляет только relay, `all` обновляет оба стека.
+You'll need Git, Bash, Docker with BuildKit and a recent Compose plugin.
+Keep ports `3100` and `3101` free. Run these commands from the repository root
+in the same shell.
 
-Оставьте группе `relay-production` доступ только к `inf-codes/inf` и
-`inf-codes/inf/.github/workflows/relay.yml@refs/heads/main`. Для окружения
-`sites-production` разрешите только ветку `main`. Секреты сайтам не требуются.
-Раннер передаёт SHA через `/run/inf-sites-deploy.sock`. Он не получает доступ к
-Docker, исходникам службы, ключам TLS или конфигурации relay.
+```sh
+export COMPOSE_FILE=deployment/sites/compose.yaml
+export COMPOSE_PROJECT_NAME=inf-sites-local
+export SITES_TAG="$(git rev-parse HEAD)"
 
-[Служба](host/deploy.sh) самостоятельно получает публичную ветку, проверяет
-коммит и отсутствие более новых изменений сайтов. Она сверяет файлы сборки
-и Compose с установленными администратором, [собирает](host/build.sh) образы
-и проверяет оба приложения вместе с API поиска. До успешной проверки
-`.env` хранит предыдущий тег. При сбое активации служба возвращает прежнюю пару
-образов. При первом запуске без предыдущей версии останавливает оба контейнера.
-Если проблема проявилась позже, отмените проблемное изменение новым коммитом
-и дождитесь выпуска из `main`.
+deployment/sites/host/build.sh "$SITES_TAG"
+docker compose up --detach --no-build --wait --wait-timeout 60
+docker compose ps
+```
 
-## Установка на хост
+Look for two `healthy` containers. Open the links above, then search for
+`Codex` in the help center. Select a result and check that it opens an English
+guide. Both sites serve Russian at `/` and English at `/en`.
 
-Используйте хост с nginx, Git, Docker Engine, Compose, curl, jq, Certbot и
-выделенным пользователем `inf-runner` из инструкции relay. Запускайте команды
-из проверенного каталога `deployment/sites` от имени администратора. При
-изменении файлов службы, Dockerfile или Compose обновите копии на хосте до
-выпуска. Настройки nginx тоже устанавливает администратор.
+The [build script](host/build.sh) uses `git archive`, so it skips uncommitted
+edits. The [Dockerfile](Dockerfile) installs dependencies with Bun and builds
+standalone images for `inf-codes-web` and `inf-codes-docs`. Compose expects
+both images locally. To preview a new commit, repeat the block above so
+`SITES_TAG` matches the full 40-character commit ID.
+
+### Check the pages and search
+
+With curl and jq, expect `200` twice, then `true` for at least one search
+result whose URL starts with `/en/`.
+
+```sh
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3100/en
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3101/en/mobile
+curl -fsS 'http://127.0.0.1:3101/api/search?query=Codex&locale=en' |
+  jq -e 'any(.[]; .url | startswith("/en/"))'
+```
+
+For the [browser tests](../../apps/web/tests/sites.browser.ts), install Chrome
+and the Bun version in [package.json](../../package.json). The tests cover both
+languages, mobile layouts, previews, links, sitemaps and search.
+
+```sh
+bun install --ignore-scripts --frozen-lockfile --filter web
+bun test ./apps/web/tests/sites.browser.ts
+```
+
+Run `docker compose logs web docs` to investigate failures and
+`docker compose stop` when you finish the preview.
+
+## Serve the sites on your own domains
+
+Keep both Next.js servers running. The website [looks up installers](../../apps/web/app/download/[platform]/route.ts)
+on GitHub, and the help center handles [search](../../apps/docs/app/api/search/route.ts)
+on the server. Both routes require more than the static assets.
+
+**Changing the proxy leaves links and metadata pointing at inf.codes.**
+For a fork, review the [website URLs](../../apps/web/app/content.ts),
+[help center origin](../../apps/docs/lib/site.ts) and
+[link back to the website](../../apps/docs/app/[[...slug]]/layout.tsx) before
+building. The browser tests accept `WEB_URL` and `DOCS_URL` to select the
+servers to visit. They still expect the original canonical URLs and links.
+
+1. Use the local setup above to start both containers on your server. Point
+   two hostnames at it. In the [HTTP configuration](nginx/sites-http.conf),
+   replace both server names. Serve the ACME challenge from `/var/www/letsencrypt`
+   on port 80. Check `nginx -t` before reloading nginx.
+2. Obtain one certificate covering both names. With Certbot, use the webroot above.
+   Set the certificate and key paths in [inf-sites.conf](nginx/inf-sites.conf)
+   and install it in `/etc/nginx/snippets/`.
+3. Update both server names in the [HTTPS configuration](nginx/sites-https.conf).
+   On port 443, proxy the website to `127.0.0.1:3100` and the help center,
+   including `/api/search`, to `127.0.0.1:3101`. Both containers listen on
+   port `3000` internally. Keep the published ports on loopback.
+4. Run `nginx -t && systemctl reload nginx` on a systemd host. Configure
+   Certbot to run that check and reload after renewal. Test with
+   `certbot renew --dry-run --run-deploy-hooks` and repeat the page and
+   search checks over HTTPS.
+
+## Site deployments for inf.codes
+
+<details>
+<summary>Maintainer setup, verification and rollback</summary>
+
+The [workflow](../../.github/workflows/relay.yml) builds both images and
+checks the sites in Chrome. Site changes on `main` deploy both sites together,
+independently of the relay. Pull requests and README-only changes here
+never deploy. For a manual run on `main`, choose `sites` for both sites,
+`relay` for the relay alone or `all` for both deployments.
+
+The sites use the [restricted runner](../relay/README.md#relay-deployments-for-infcodes)
+and a separate `sites-production` environment limited to `main`. The runner
+sends only the commit SHA to the [systemd socket](host/inf-sites-deploy.socket).
+The sites need no deployment secret.
+
+Prepare nginx and Certbot as above. Leave ports `3100` and `3101` free for
+the [service](host/inf-sites-deploy@.service). It needs Git, Docker Compose,
+Bash, curl and jq. On the Linux host, run the following as an administrator
+from the reviewed `deployment/sites` directory.
 
 ```sh
 dest=/opt/inf-codes/sites
@@ -52,48 +120,19 @@ systemctl daemon-reload
 systemctl enable --now inf-sites-deploy.socket
 ```
 
-Направьте оба домена на хост. Сначала установите HTTP-конфигурацию, проверьте
-nginx и получите сертификат для двух имён через существующую учётную запись
-Let's Encrypt. После первого выпуска включите HTTPS.
+The [deployment script](host/deploy.sh) fetches public `main` independently.
+It rejects stale site revisions and checks both scripts, the Dockerfile, its
+[ignore file](Dockerfile.dockerignore) and Compose against the installed copies.
+Update those copies before deploying changes to them.
 
-```sh
-install -d /var/www/letsencrypt
-install -m 0644 nginx/sites-http.conf /etc/nginx/conf.d/
-nginx -t && systemctl reload nginx
-certbot certonly --webroot -w /var/www/letsencrypt --cert-name inf.codes -d inf.codes -d docs.inf.codes
-install -m 0644 nginx/inf-sites.conf /etc/nginx/snippets/
-install -m 0644 nginx/sites-https.conf /etc/nginx/conf.d/
-nginx -t && systemctl reload nginx
-certbot renew --cert-name inf.codes --dry-run --run-deploy-hooks
-```
+The service records `SITES_TAG` in `.env` only after both sites and search pass.
+If activation or a probe fails, it restores the previous pair of images or stops
+both containers on the first deployment. For a regression found later, revert
+the change in a new commit on `main`.
 
-Оставьте включённым таймер Certbot и общий deploy hook с проверкой
-`nginx -t` перед перезагрузкой конфигурации. Не копируйте приватные ключи
-в репозиторий, образ или рабочую папку раннера.
+From `/opt/inf-codes/sites`, compare both image tags in `docker compose ps`
+with the workflow SHA. Check `journalctl -u 'inf-sites-deploy@*' -n 40` for
+failures. To test the public sites, run the browser tests from the repository
+root with `WEB_URL=https://inf.codes` and `DOCS_URL=https://docs.inf.codes`.
 
-## Проверка
-
-На хосте из `/opt/inf-codes/sites` выполните `docker compose ps` и сравните
-оба тега с SHA задания GitHub. При сбое проверьте
-`journalctl -u 'inf-sites-deploy@*' --since '30 minutes ago'`. После выпуска
-только сайтов время запуска контейнера relay должно остаться прежним.
-
-Из корня репозитория с установленными зависимостями и Chrome выполните
-проверку снаружи.
-
-```sh
-WEB_URL=https://inf.codes DOCS_URL=https://docs.inf.codes bun test ./apps/web/tests/sites.browser.ts
-```
-
-Для локальной проверки закоммиченной версии используйте свободные порты 3100 и
-3101 и отдельное имя проекта. Браузерный сценарий без переменных проверяет
-локальные адреса.
-
-```sh
-export SITES_TAG="$(git rev-parse HEAD)"
-export COMPOSE_FILE=deployment/sites/compose.yaml COMPOSE_PROJECT_NAME=inf-sites-local
-deployment/sites/host/build.sh "$SITES_TAG"
-docker compose up --detach --no-build --wait --wait-timeout 60
-bun test ./apps/web/tests/sites.browser.ts
-docker compose stop
-```
+</details>

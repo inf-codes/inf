@@ -1,116 +1,196 @@
-# Relay на одном сервере
+# Host an inf.codes relay
 
-Клиенты подключаются к `wss://relay.inf.codes/v1/state`. nginx на хосте завершает
-TLS и передаёт WebSocket в Docker Compose на `127.0.0.1:8787`. Обе стороны пары
-должны попасть в один процесс. При его замене клиенты подключаются заново.
+The [relay](../../apps/relay) forwards encrypted messages between two devices.
+Both open outbound WebSocket connections, so you don't need to open ports on
+either device. The relay sees IP addresses, tokens and traffic volume. Chat
+history and shared Noise keys stay on the devices.
 
-Compose включает публичное сопряжение через `INF_CODES_RELAY_PUBLIC=1`.
-Любой пользователь может создать свою пару без регистрации. Доступ к чужой
-паре это не даёт. На хосте не нужно хранить файлы устройств и ключ Noise.
-Relay хранит до 1024 активных публичных пар в памяти и освобождает запись
-после отключения обоих участников. nginx ограничивает один IP 64 соединениями
-и 10 новыми запросами в секунду с запасом на одновременное переподключение.
-В каждом направлении relay пропускает до 4 МиБ/с с запасом на первый 1 МиБ.
-Малые кадры учитываются как минимум за 1 КиБ. У контейнера есть лимиты CPU,
-памяти, процессов и журналов. Это не заменяет защиту от DDoS у провайдера.
+If you just want to [pair a phone](../../README.md#continue-on-your-phone),
+inf.codes already provides a public relay. Use this guide to run your own.
 
-Файл `relay.json` в этом режиме содержит `[]` или список ранее выданных
-статических пар. Публичные подключения в файл не попадают. Для частного
-сервера отключите публичный режим и укажите непустой список пар. Без явного
-флага бинарник запускается только в частном режиме.
+## Try it on localhost
 
-## Проверка и выпуск
-
-[Relay and sites](../../.github/workflows/relay.yml) проверяет Rust, образ и запуск Compose
-на одноразовой машине GitHub с синтетическими ключами. Для PR и веток кроме
-`main` на этом работа заканчивается. При push с изменениями relay в `main` или
-ручном запуске с целью `relay` или `all` на этой ветке за проверкой следует
-деплой. Правки Markdown, [сайтов](../sites/README.md) и самого workflow
-не перезапускают relay.
-
-1. В организации для группы раннеров `relay-production` разрешите только
-   `inf-codes/inf` и только `inf-codes/inf/.github/workflows/relay.yml@refs/heads/main`.
-   Для публичного репозитория включите Allow public repositories в этой группе.
-2. В репозитории ограничьте окружение `relay-production` веткой `main`.
-   Сохраните конфигурацию relay в GitHub Secrets. При первом запуске без
-   статических пар используйте пустой массив. Для миграции передайте в stdin
-   содержимое прежнего `relay.json` вместо пустого массива.
-   Файлы устройств и приглашения в CI и на сервер не передавайте.
-
-   ```sh
-   printf '[]' | gh secret set RELAY_CONFIG_JSON --repo inf-codes/inf --env relay-production
-   ```
-3. Раннер передаёт SHA и конфигурацию через локальный сокет. У него нет
-   `sudo`, членства в группе `docker` и доступа к рабочему файлу конфигурации.
-   Служба [deploy.sh](host/deploy.sh) сама получает публичный `main`, проверяет
-   принадлежность коммита ветке и отсутствие более новых изменений relay.
-   Она собирает образ из архива этого SHA, меняет конфигурацию и запускает
-   Compose. При сбое запуска или проверки через nginx восстанавливает
-   предыдущие образ и конфигурацию.
-
-После смены секрета запустите workflow на `main` с целью `relay`. Файлы `host/`, nginx
-и Compose устанавливает администратор. При изменении `compose.yaml` установите
-проверенную версию на хост до деплоя. Код из рабочей папки раннера не запускается
-от имени root.
-
-## Первичная настройка хоста
-
-Нужны Docker Engine с BuildKit и Compose, nginx, Certbot, Git, curl, jq,
-Python 3 и systemd. Сначала проверьте отдельный SSH-вход по ключу.
-Откройте только SSH и TCP 80/443. Укажите A-запись домена на адрес хоста.
-
-- Уберите стандартный сайт nginx из активной конфигурации. Установите
-  [relay-http.conf](nginx/relay-http.conf) в `/etc/nginx/conf.d/`, создайте
-  `/var/www/letsencrypt`, проверьте `nginx -t` и перезагрузите конфигурацию.
-  Выпустите сертификат через
-  `certbot certonly --webroot -w /var/www/letsencrypt -d relay.inf.codes`.
-  Затем установите [relay-https.conf](nginx/relay-https.conf) и повторите
-  проверку и reload. Включите `certbot.timer` и deploy-hook
-  `nginx -t && systemctl reload nginx`. Проверьте `certbot renew --dry-run --run-deploy-hooks`.
-- Создайте `/etc/inf-codes/relay` с правами 0700. По защищённому каналу
-  установите туда только `relay.json` с владельцем `root:10001` и правами 0440.
-- Выполните из корня проверенного коммита на сервере от имени администратора
-  для первого запуска. Dockerfile ограничивает контекст через
-  [список разрешённых файлов](Dockerfile.dockerignore). Обновляйте его
-  при изменении состава Cargo workspace.
+You'll need Git, Docker with BuildKit, a recent Compose plugin and a free port
+`8787`. Run these commands from the repository root in one shell. The
+[Dockerfile](Dockerfile) builds the Rust binary from the committed files at `HEAD`.
 
 ```sh
-set -eu
-dest=/opt/inf-codes/relay
-sha=$(git rev-parse HEAD)
-install -d -m 0755 "$dest"
-install -m 0644 deployment/relay/compose.yaml "$dest/"
-git init --bare --initial-branch=main "$dest/source.git"
-git archive "$sha" | docker build -f deployment/relay/Dockerfile -t "inf-codes-relay:$sha" -
-printf 'RELAY_TAG=%s\n' "$sha" > "$dest/.env"
-docker compose --project-directory "$dest" up -d --wait
+export RELAY_TAG="$(git rev-parse HEAD)"
+git archive "$RELAY_TAG" | docker build -f deployment/relay/Dockerfile \
+  -t "inf-codes-relay:$RELAY_TAG" -
 ```
 
-Установите официальный Linux x64 runner с проверкой SHA-256 в
-`/home/inf-runner/actions-runner` от имени отдельного пользователя `inf-runner`.
-Зарегистрируйте его с меткой `inf-relay` в указанной группе и установите
-сервис через `svc.sh install inf-runner`. До запуска положите
-[runner.conf](host/runner.conf) в каталог переопределений его службы.
+[Compose](compose.yaml) enables public pairing and requires a readable file
+even with no preconfigured pairs. Use a fresh file containing only `[]` for
+this test. **Never make real credentials world-readable.**
 
 ```sh
-install -m 0755 deployment/relay/host/deploy.sh /usr/local/sbin/inf-relay-deploy
-install -m 0644 deployment/relay/host/inf-relay-deploy* /etc/systemd/system/
-systemctl daemon-reload
-systemctl enable --now inf-relay-deploy.socket
-```
+export COMPOSE_FILE=deployment/relay/compose.yaml
+export COMPOSE_PROJECT_NAME=inf-relay-local
+export RELAY_CONFIG_FILE="$(mktemp)"
+printf '[]\n' > "$RELAY_CONFIG_FILE"
+chmod 0444 "$RELAY_CONFIG_FILE"
 
-## Проверки на сервере
-
-```sh
-cd /opt/inf-codes/relay
+docker compose up --detach --no-build --wait --wait-timeout 45
 docker compose ps
-docker compose images
-journalctl -u 'inf-relay-deploy@*' -n 40
-curl -sS --http1.1 -o /dev/null -w '%{http_code}\n' https://relay.inf.codes/v1/state \
+docker compose port relay 8787
+```
+
+Expect one `healthy` container and `127.0.0.1:8787`. The health check requests
+a WebSocket upgrade at `ws://127.0.0.1:8787/v1/state` without a token.
+**HTTP 401 means the request reached the relay's authentication check.**
+
+With Rust installed, run the [public pairing test](../../apps/relay/tests/public.rs)
+against this local container. It waits for `ready`, sends a binary frame,
+checks that only the paired device receives it and tests reconnection.
+
+```sh
+cargo test --locked -p inf-codes-relay --test public compose_accepts_new_public_pairs -- --ignored
+```
+
+Check `docker compose logs relay` if startup fails. Run `docker compose stop`
+when finished. Use a fresh shell for the server setup so the temporary file
+and Compose project name stay local to the test.
+
+## Connect your own devices
+
+Choose a hostname you control, such as `relay.example.com`. Clients require
+`wss://` outside loopback and the exact path `/v1/state`, with no query string
+or trailing slash. Both devices must reach the same relay process. Replacing
+that process disconnects them and clients reconnect.
+
+### 1. Create a private group
+
+On a trusted computer, use the Bun version in [package.json](../../package.json).
+From a private checkout, replace the example hostname and run this once.
+
+```sh
+bun run relay:pair wss://relay.example.com/v1/state desktop --phone mobile
+```
+
+The [pairing tool](../../packages/relay/pairing/pair.ts) creates
+`.inf.codes.local/` and refuses to overwrite an existing directory.
+For a custom URL it always generates static pairs, even if your relay permits
+public pairing. Omitting the URL selects the [hosted relay](../../packages/relay/production-url.txt)
+and produces no `relay.json`.
+
+| File           | Where it belongs                                                      |
+| -------------- | --------------------------------------------------------------------- |
+| `relay.json`   | Send only this file to the relay host over a private channel.         |
+| `desktop.json` | Keep on the computer running inf.codes.                               |
+| `mobile.txt`   | Place beside the computer configuration to show the phone invitation. |
+
+Keep all three files out of Git, logs and container images. A group invitation
+grants ongoing access to chats and terminals. Hiding the QR code does not revoke it.
+
+### 2. Restrict the relay to your group
+
+On the Linux host, build the image using the first command block above.
+Install `relay.json` at `/etc/inf-codes/relay/relay.json` with owner `root:10001`
+and mode `0440` inside a root-owned directory with mode `0700`. Compose mounts
+the file read-only at `/etc/inf-codes/relay.json` for UID `10001`.
+Set `RELAY_CONFIG_FILE` to an absolute path to change the host file.
+
+**The supplied Compose file allows anyone to create a pair.** To admit only
+the pairs in your file, save this override as `/etc/inf-codes/relay/private.yaml`.
+Setting a variable in the host shell alone won't change the literal value in Compose.
+
+```yaml
+services:
+  relay:
+    environment:
+      INF_CODES_RELAY_PUBLIC: "0"
+```
+
+Run as an administrator from the repository root with `RELAY_TAG` set to the
+image tag you built. Use the same two files for subsequent Compose commands.
+
+```sh
+docker compose -f deployment/relay/compose.yaml -f /etc/inf-codes/relay/private.yaml \
+  up --detach --no-build --wait --wait-timeout 45
+```
+
+Private mode requires a nonempty array of pairs. Each `left` and `right`
+token must be unique and contain 64 hexadecimal characters. The [binary](../../apps/relay/src/main.rs)
+defaults to private mode. In public mode (`INF_CODES_RELAY_PUBLIC=1`), static
+pairs still work and the relay keeps new public pairs in memory only.
+
+### 3. Set up TLS and verify the connection
+
+1. Point DNS at the server. Keep port `8787` on loopback. Adapt the
+   [HTTP](nginx/relay-http.conf) and [HTTPS](nginx/relay-https.conf) server names,
+   redirect and certificate paths. Check for conflicting nginx default servers.
+2. Enable HTTP on port 80. Obtain a certificate with Certbot using the webroot
+   `/var/www/letsencrypt`. Enable HTTPS on port 443 and forward `Upgrade`,
+   `Connection` and `Authorization` to `127.0.0.1:8787`. Run `nginx -t` before
+   each reload. Set up automatic renewal and test the reload hook.
+3. Replace the hostname and run this curl command from another machine.
+   Expect the same `401` as in the local health check.
+
+```sh
+curl -sS --http1.1 -o /dev/null -w '%{http_code}\n' https://relay.example.com/v1/state \
   -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
   -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ=='
 ```
 
-Ожидаются один контейнер `healthy`, тег коммита и ответ 401 без токена.
-Для проверки данных соедините две стороны отдельной тестовой пары, дождитесь
-`ready`, передайте двоичные кадры в обе стороны и проверьте переподключение.
+On the computer, set `INF_CODES_NODE_CONFIG` to the absolute path of
+`desktop.json` or install it as `node.local.json` in the app configuration
+directory. Restart inf.codes and open **Settings → Inf Devices → Phones**.
+Choose **Show QR code** for `mobile` and scan it on your phone. The separate
+**Connect phone** button is available only on the hosted relay.
+
+In a test chat, select **No assistant** and send a note from the phone.
+Check that it appears on the computer. Take the phone offline, add a note on
+the computer and check that the phone shows it after reconnecting.
+
+## Limits and connection errors
+
+- A second connection with credentials already in use gets `409`. At 1,024
+  active public pairs, new pairs get `503`. The second device can still join
+  an existing pair. The relay frees the slot when both sides disconnect.
+- The [relay](../../apps/relay/src/lib.rs) allows 4 MiB/s in each direction
+  with a 1 MiB burst. Each binary frame counts for at least 1 KiB.
+- The nginx example limits each IP to 64 connections and 10 upgrades per
+  second with a burst of 40. Exceeding those limits returns `429`. Compose
+  also caps CPU, memory, processes and log size.
+
+## Relay deployments for inf.codes
+
+<details>
+<summary>Maintainer setup, verification and rollback</summary>
+
+The [workflow](../../.github/workflows/relay.yml) tests the Rust code and the
+container with synthetic credentials. Relay changes on `main` deploy after
+verification, independently of the [sites](../sites/README.md). Pull requests
+and README-only changes here never deploy. For a manual run on `main`, choose
+`relay` for the relay alone, `sites` for the sites or `all` for both.
+
+The production host uses the public Compose configuration. Before enabling
+the [deployment service](host/inf-relay-deploy@.service), install the reviewed
+`compose.yaml` in `/opt/inf-codes/relay`, initialize a bare `source.git` there and
+record `RELAY_TAG` in `.env`. Start that revision with a protected `relay.json`
+and verify HTTPS. The service needs a working previous release for rollback.
+
+- Restrict the `relay-production` runner group to this public repository and
+  `inf-codes/inf/.github/workflows/relay.yml@refs/heads/main`. Restrict the
+  `relay-production` environment to `main`. Set its `RELAY_CONFIG_JSON` secret
+  to the existing static pair list or `[]` for a new public relay. After changing
+  the secret, run the workflow for `relay`.
+- Verify the Linux x64 runner's SHA-256 before installing it. Use Python 3,
+  label `inf-relay` and a dedicated user `inf-runner`. Apply the
+  [systemd override](host/runner.conf) before starting the runner service.
+  Keep the runner out of sudoers and the Docker group.
+  It passes the SHA and configuration through a [local socket](host/inf-relay-deploy.socket).
+- As an administrator, install [deploy.sh](host/deploy.sh) as
+  `/usr/local/sbin/inf-relay-deploy` with mode `0755` and both units in `/etc/systemd/system/`.
+  Run `systemctl daemon-reload` and `systemctl enable --now inf-relay-deploy.socket`.
+  The service uses Git, Bash, jq, curl and Docker Compose.
+
+The service fetches public `main`, rejects stale relay revisions and compares
+Compose with the installed copy. Install reviewed host files before deploying
+changes. Keep the [build context](Dockerfile.dockerignore) in sync with the
+Cargo workspace. A failed startup or HTTPS probe restores the previous
+image and configuration. Check `docker compose ps` and `docker compose images`
+in `/opt/inf-codes/relay` and inspect `journalctl -u 'inf-relay-deploy@*' -n 40`.
+
+</details>
