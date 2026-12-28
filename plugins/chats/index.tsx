@@ -14,9 +14,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import {
+  CornerLeftUp,
+  MessagesSquare,
+  PencilLine,
+  Plus,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { CornerLeftUp, PencilLine, Plus } from "lucide-react";
 import {
   type ContextType,
   useCallback,
@@ -29,6 +34,8 @@ import {
 import { groupScopes } from "../groups";
 import { ActivityButton } from "../workbench/activity";
 import { useChatNavigation } from "../workbench/context";
+import en from "./locales/en.json";
+import ru from "./locales/ru.json";
 import { Mascot } from "./mascot";
 import {
   activeChat,
@@ -530,9 +537,33 @@ function Editor({ state, dispatch }: PluginContext) {
   );
 }
 
+function ChatSettings({ state }: PluginContext) {
+  const { t } = useTranslation("chats");
+  if (
+    state.catalog.get("chat-list")?.status !== "enabled" &&
+    state.catalog.get("chat-title-generation")?.status !== "enabled"
+  )
+    return <p className="ui-empty">{t("settingsEmpty")}</p>;
+  return (
+    <>
+      <PluginSlot name="settings" builtin="chat-list" />
+      <PluginSlot name="settings" builtin="chat-title-generation" />
+    </>
+  );
+}
+
 export default {
   id: "chats",
   slot: "editor.content",
   Component: Editor,
   contributions: { "editor.toolbar": Toolbar },
+  settings: [
+    {
+      id: "chats",
+      order: 4,
+      title: { ru: ru.settings, en: en.settings },
+      icon: <MessagesSquare aria-hidden="true" />,
+      Component: ChatSettings,
+    },
+  ],
 } satisfies Plugin;

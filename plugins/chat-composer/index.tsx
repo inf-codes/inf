@@ -7,7 +7,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
-import { ArchiveRestore } from "lucide-react";
+import { ArchiveRestore } from "@inf.codes/ui/components/icons";
 import { type ReactNode, useContext, useRef, useState } from "react";
 import { AgentPanel, useTurnAgents } from "../chat-renderer/subagents";
 import type { ChatRow } from "../chats/model";

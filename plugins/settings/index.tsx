@@ -5,14 +5,14 @@ import {
   useSettings,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { SelectField } from "@inf.codes/ui/components/select";
-import { Selection } from "@inf.codes/ui/components/selection";
 import {
   Blocks,
   Settings as Gear,
   Palette,
   SlidersHorizontal,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
 import { useCallback, useEffect } from "react";
 import { ActivityButton } from "../workbench/activity";
 import { Appearance } from "./appearance";

@@ -21,6 +21,7 @@ pub(super) struct Job {
     pub request: Request,
     pub project: Option<String>,
     pub session_id: Option<String>,
+    pub title: Option<super::titles::Ticket>,
 }
 
 #[derive(Default)]
@@ -144,6 +145,20 @@ impl Runtime {
     fn drain(self: &Arc<Self>, host: &Host, state: &mut State) {
         while let Some(first) = state.queue.jobs.front() {
             let turn = &state.turns[&first.request.id];
+            if let Some(ticket) = &first.request.automation
+                && !ticket.authorized(&self.store, host, &turn.id)
+            {
+                let job = state.queue.jobs.pop_front().expect("pending job");
+                self.finish(
+                    state,
+                    host,
+                    &job.request.id,
+                    TurnStatus::Cancelled,
+                    None,
+                    String::new(),
+                );
+                continue;
+            }
             if let Some(reason) =
                 self.limits
                     .wait(host, state.running.len(), state.forks.len(), &turn.id)

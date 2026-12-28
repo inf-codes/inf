@@ -10,6 +10,7 @@ mod codex;
 mod process;
 mod sidecar;
 mod skills;
+pub mod text;
 pub use skills::{SkillMention, valid_skills};
 pub mod voice;
 pub mod workspace;
@@ -88,6 +89,8 @@ pub struct Turn {
     pub session_options: Option<Value>,
     /// Only the trusted host constructs this list. It is never read from a prompt.
     pub dynamic_tools: Vec<DynamicTool>,
+    /// Ordered workflows cannot treat a truncated answer as a completed step.
+    pub require_completion: bool,
 }
 
 pub struct AgentContext {

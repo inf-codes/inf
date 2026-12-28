@@ -4,6 +4,7 @@ mod link;
 mod network;
 mod phone;
 mod transport;
+mod tunnel;
 
 pub use credentials::{PRODUCTION_RELAY, public_tokens};
 pub use host::Host;

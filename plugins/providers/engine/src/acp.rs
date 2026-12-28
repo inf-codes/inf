@@ -360,7 +360,8 @@ pub(crate) async fn run(client: &mut Client, turn: &Turn) -> Result<()> {
         client.emit(tokens).await?;
     }
     match text(&answer, "stopReason") {
-        Some("end_turn" | "max_tokens" | "max_turn_requests") => Ok(()),
+        Some("end_turn") => Ok(()),
+        Some("max_tokens" | "max_turn_requests") if !turn.require_completion => Ok(()),
         Some("cancelled") => bail!("ACP turn interrupted"),
         _ => bail!("ACP turn stopped"),
     }

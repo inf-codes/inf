@@ -19,8 +19,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
+import { Bell, BellOff, Settings2 } from "@inf.codes/ui/components/icons";
 import { toast } from "@inf.codes/ui/components/toast";
-import { Bell, BellOff, Settings2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { groupScopes } from "../groups";
 import { useChatNavigation } from "../workbench/context";
@@ -129,7 +129,7 @@ function Menu({
             size="icon"
             className="size-9 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-7"
           >
-            <Icon aria-hidden="true" className="size-4" strokeWidth={1.65} />
+            <Icon aria-hidden="true" className="size-4" />
           </Button>
         }
       />

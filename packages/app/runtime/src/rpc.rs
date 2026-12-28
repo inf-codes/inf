@@ -130,9 +130,11 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
-            // Credentials only travel from built-in forms to the chosen host.
-            // Neither argv nor a raw local JSON-RPC call is a form.
-            ("secrets", "submit")
+            // Agent processes can access the CLI. Keep credentials, site
+            // access and authorization of recurring work in the built-in UI.
+            ("automations", _)
+            | ("browser", "share" | "revoke")
+            | ("secrets", "submit")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
             | ("devices", "pair" | "cancel" | "revoke") => Err(ActionError::Forbidden),
@@ -236,9 +238,22 @@ mod tests {
     use inf_codes_sync::Config;
 
     #[tokio::test]
-    async fn local_rpc_cannot_create_or_revoke_a_desktop_phone_grant() {
+    async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
-        for method in ["devices.pair", "devices.cancel", "devices.revoke"] {
+        for method in [
+            "devices.pair",
+            "devices.cancel",
+            "devices.revoke",
+            "browser.share",
+            "browser.revoke",
+            "automations.list",
+            "automations.create",
+            "automations.edit",
+            "automations.restart",
+            "automations.pause",
+            "automations.resume",
+            "automations.delete",
+        ] {
             for target in [None, Some("other".to_string())] {
                 let params = Params {
                     target,

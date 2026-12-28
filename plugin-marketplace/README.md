@@ -21,6 +21,13 @@ Under **Plugin development**, you can enable each tool independently.
 - **Slot highlights** outlines available slots in teal and internal slots in
   purple. The frame icon on the toolbar toggles labels in the current window.
 
+The internal `chats.settings` slot hosts deletion confirmation from `chat-list`
+and opt-in automatic titles from `chat-title-generation`. Each control appears
+only while its plugin is enabled. Title settings and model discovery belong
+to the chat's computer. The `models` and `update` methods are unavailable to
+external plugins. See the [text worker contract](../README.md) for the
+separate built-in provider path.
+
 The internal `chat-list.footer` slot accepts actions from enabled built-ins
 only. Set `slot` to `chat-list.footer` or add a component under that key in
 `contributions`. The chat sidebar renders one icon button per contribution
@@ -193,6 +200,15 @@ out of them. External plugins cannot call other notification methods.
 The built-in chat provides the `chats.widgets` slot above the message field.
 [Ask User Question](../plugins/ask-user-question) uses it for the answer form.
 You can disable `ask-user-question` in the catalog.
+
+[Automations](../plugins/automations) uses `activityBar` for navigation and
+`workbench.tools` for quick creation. An enabled built-in can own the route
+`/<id>` through `page.<id>` and `title.<id>`. The workbench keeps a visited
+page's state across navigation and unmounts it when the plugin is disabled.
+Sandboxed packages cannot claim these pages or call `automations.*`.
+The built-in `propose_automation` tool and the
+[text fallback](../plugins/automations/instructions.md) only prepare drafts.
+Saving requires explicit confirmation in Inf.
 
 The required `settings` plugin handles the
 [inf-theme reply format](../plugins/settings/instructions.md). Only explicit

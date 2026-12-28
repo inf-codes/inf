@@ -87,8 +87,10 @@ export function search(
 // Keep the main tools together, regardless of the interface language.
 const tools = new Set([
   "ask-user-question",
+  "automations",
   "browser",
   "chat-list",
+  "chat-title-generation",
   "concurrency-limit",
   "devices",
   "inline-vis",

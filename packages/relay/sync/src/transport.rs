@@ -3,8 +3,7 @@ use futures_util::{
     SinkExt, Stream, StreamExt,
     stream::{SplitSink, SplitStream},
 };
-use inf_codes_protocol::{MAX_FRAME, MAX_MESSAGE, PATH, READY};
-use serde::{Serialize, de::DeserializeOwned};
+use inf_codes_protocol::{MAX_FRAME, MAX_MESSAGE, PATH, Packet, READY};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -176,7 +175,30 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Writer<S> {
-    pub(crate) async fn send(&mut self, value: &impl Serialize) -> Result<()> {
+    async fn record(&mut self, plain: &[u8]) -> Result<()> {
+        let mut frame = vec![0; plain.len() + 16];
+        let len = self
+            .noise
+            .lock()
+            .expect("session")
+            .write_message(plain, &mut frame)?;
+        frame.truncate(len);
+        timeout(IO_TIMEOUT, self.socket.send(Message::binary(frame))).await??;
+        Ok(())
+    }
+
+    pub(crate) async fn send(&mut self, value: &Packet) -> Result<()> {
+        if let Packet::TunnelData { id, bytes } = value {
+            ensure!(
+                (1..=crate::tunnel::CHUNK).contains(&bytes.len()),
+                "Invalid tunnel record"
+            );
+            let mut plain = Vec::with_capacity(bytes.len() + 9);
+            plain.push(2);
+            plain.extend_from_slice(&id.to_be_bytes());
+            plain.extend_from_slice(bytes);
+            return self.record(&plain).await;
+        }
         let bytes = serde_json::to_vec(value)?;
         ensure!(bytes.len() <= MAX_MESSAGE, "Message too large");
         let mut chunks = bytes.chunks(CHUNK).peekable();
@@ -185,21 +207,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Writer<S> {
             let mut plain = Vec::with_capacity(chunk.len() + 1);
             plain.push(u8::from(chunks.peek().is_none()));
             plain.extend_from_slice(chunk);
-            let mut frame = vec![0; plain.len() + 16];
-            let len = self
-                .noise
-                .lock()
-                .expect("session")
-                .write_message(&plain, &mut frame)?;
-            frame.truncate(len);
-            timeout(IO_TIMEOUT, self.socket.send(Message::binary(frame))).await??;
+            self.record(&plain).await?;
         }
         Ok(())
     }
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Reader<S> {
-    pub(crate) async fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
+    pub(crate) async fn receive(&mut self) -> Result<Packet> {
         loop {
             let Message::Binary(frame) = next_data(&mut self.socket).await? else {
                 bail!("Expected binary data");
@@ -211,6 +226,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Reader<S> {
                 .expect("session")
                 .read_message(&frame, &mut plain)?;
             ensure!((2..=CHUNK + 1).contains(&len), "Invalid chunk length");
+            if plain[0] == 2 {
+                ensure!(
+                    self.incoming.is_empty() && (10..=crate::tunnel::CHUNK + 9).contains(&len),
+                    "Invalid tunnel record"
+                );
+                let id = u64::from_be_bytes(plain[1..9].try_into()?);
+                return Ok(Packet::TunnelData {
+                    id,
+                    bytes: plain[9..len].to_vec(),
+                });
+            }
             ensure!(
                 self.incoming.len() + len - 1 <= MAX_MESSAGE,
                 "Message too large"

@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import type { PromptSuggestions } from "@inf.codes/ui/agents/prompt-input";
-import { FileText, Sparkles } from "lucide-react";
+import { FileText, Sparkles } from "@inf.codes/ui/components/icons";
 import {
   useEffect,
   useEffectEvent,

@@ -7,7 +7,7 @@ import {
 import { active, type Turn } from "@inf.codes/plugin-sdk/chat";
 import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
 import { Button } from "@inf.codes/ui/components/button";
-import { LoaderCircle, Send, Square } from "lucide-react";
+import { LoaderCircle, Send, Stop } from "@inf.codes/ui/components/icons";
 import { useContext } from "react";
 import { useControl } from "../chats/control";
 import { SteerContext, useChatComposer } from "../chats/model";
@@ -47,7 +47,7 @@ function StopAction({
           {stopping ? (
             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
           ) : (
-            <Square className="size-3.5 fill-current" aria-hidden="true" />
+            <Stop className="size-3.5 [--icon-fill:0.72]" aria-hidden="true" />
           )}
         </IconSwap>
       </Button>

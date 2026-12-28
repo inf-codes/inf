@@ -48,6 +48,39 @@
       }
     },
     {
+      "id": "automations",
+      "source": "builtin:automations",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "activityBar",
+      "methods": [
+        "list",
+        "history",
+        "preview",
+        "proposal",
+        "create",
+        "edit",
+        "restart",
+        "pause",
+        "resume",
+        "delete"
+      ],
+      "calls": [],
+      "title": "Автоматизации",
+      "description": "Планируйте задачи для агента в текущем или новом чате. Запускайте несколько шагов по порядку.",
+      "category": "Чаты",
+      "tags": ["расписание", "задача", "агент", "cron"],
+      "locales": {
+        "en": {
+          "title": "Automations",
+          "description": "Schedule agent tasks in the current chat or a new one. Run several steps in order.",
+          "category": "Chats",
+          "tags": ["schedule", "task", "agent", "cron"]
+        }
+      }
+    },
+    {
       "id": "storage",
       "source": "builtin:storage",
       "version": "1.0.0",
@@ -166,16 +199,16 @@
       "api": 1,
       "required": false,
       "slot": "workbench.right",
-      "methods": ["open", "frame", "input", "close"],
+      "methods": ["share", "revoke", "preview"],
       "calls": [],
       "title": "Браузер",
-      "description": "Откройте localhost на компьютере и управляйте той же страницей с телефона.",
+      "description": "Откройте локальный сайт на компьютере или в отдельной сессии на одном телефоне. Обновите оба приложения. Может понадобиться повторный вход.",
       "category": "Инструменты",
       "tags": ["браузер", "localhost", "предпросмотр"],
       "locales": {
         "en": {
           "title": "Browser",
-          "description": "Open localhost on a computer and control the same page from your phone.",
+          "description": "Open a local site on your computer or in a separate session on one phone. Update both apps. You may need to sign in again.",
           "category": "Tools",
           "tags": ["browser", "localhost", "preview"]
         }
@@ -425,6 +458,28 @@
           "description": "Choose a working folder for the agent on each computer and group chats by project.",
           "category": "Chats",
           "tags": ["folder", "directory", "projects"]
+        }
+      }
+    },
+    {
+      "id": "chat-title-generation",
+      "source": "builtin:chat-title-generation",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.settings",
+      "methods": ["models", "update"],
+      "calls": [],
+      "title": "Названия чатов",
+      "description": "Выберите провайдера и модель для коротких названий новых чатов. Автоматическая генерация по умолчанию выключена.",
+      "category": "Чаты",
+      "tags": ["заголовки", "первое сообщение", "провайдер", "модель"],
+      "locales": {
+        "en": {
+          "title": "Chat titles",
+          "description": "Choose a provider and model to name new chats. Automatic title generation is off by default.",
+          "category": "Chats",
+          "tags": ["titles", "first message", "provider", "model"]
         }
       }
     },

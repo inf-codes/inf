@@ -8,6 +8,8 @@ mod download;
 mod local;
 #[path = "models.rs"]
 mod models;
+#[path = "tinyasr.rs"]
+mod tinyasr;
 
 use anyhow::Result;
 use base64::prelude::{BASE64_STANDARD, Engine as _};
@@ -60,16 +62,12 @@ fn transcribe_local(host: &Host, models: &Arc<models::Models>, mut payload: Valu
     let model = catalog::find(id.as_str().ok_or(ActionError::InvalidPayload)?)?;
     let language = match input.remove("language") {
         None => None,
-        Some(Value::String(lang))
-            if model.id.starts_with("whisper-") && matches!(lang.as_str(), "ru" | "en") =>
-        {
-            Some(lang)
-        }
+        Some(Value::String(lang)) if model.accepts_language(&lang) => Some(lang),
         _ => return Err(ActionError::InvalidPayload),
     };
     let (_, bytes) = Recording::parse(payload)?;
     let path = models.path(model);
-    if !path.is_file() {
+    if !path.exists() {
         models.refresh(host);
         return Ok(json!({"error": "model_missing"}));
     }
@@ -182,18 +180,35 @@ mod tests {
         let before = host.snapshot();
         let catalog = call(&host, "models", Value::Null).unwrap();
         let entries = catalog["models"].as_array().unwrap();
-        assert_eq!(entries.len(), catalog::MODELS.len());
-        for (entry, model) in entries.iter().zip(catalog::MODELS) {
+        let supported: Vec<_> = catalog::MODELS
+            .iter()
+            .filter(|m| m.files().is_none() || tinyasr::available())
+            .collect();
+        assert_eq!(entries.len(), supported.len());
+        for (entry, model) in entries.iter().zip(supported) {
             assert_eq!(
                 entry,
                 &json!({
                     "id":model.id, "name":model.name, "licence":model.licence,
-                    "bytes":model.bytes, "received":0, "status":"available",
+                    "bytes":model.download_bytes(), "received":0, "status":"available",
                 })
             );
             assert!(!model.id.contains("..") && !model.id.contains(['/', '\\']));
-            assert!(model.url.starts_with("https://huggingface.co/"));
-            assert_eq!(hex::decode(model.digest).unwrap().len(), 32);
+        }
+        for model in catalog::MODELS {
+            let check = |source: catalog::Download| {
+                assert!(source.url.starts_with("https://huggingface.co/"));
+                assert_eq!(hex::decode(source.digest).unwrap().len(), 32);
+            };
+            if let catalog::Weights::Gguf(file) = model.weights {
+                check(file);
+            } else {
+                for file in model.files().unwrap() {
+                    check(file.source);
+                    assert_eq!(hex::decode(file.digest).unwrap().len(), 32);
+                    assert!(!file.filename.contains(['/', '\\']));
+                }
+            }
         }
         assert_eq!(
             call(&host, "models", json!({})),
@@ -255,12 +270,50 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "downloads real model weights and needs synthetic speech fixtures"]
-    fn offline_dictation() {
+    fn tinyasr_accepts_only_its_pack_languages_and_never_uses_gguf() {
+        let mut host = Host::default();
+        let models = models::register(&mut host, std::path::Path::new("isolated")).unwrap();
+        let model = catalog::find("tinyasr-en-ru-uk").unwrap();
+        assert_eq!(model.download_bytes(), 39_215_792);
+        assert!(
+            models
+                .path(model)
+                .ends_with("speech-models/tinyasr-en-ru-uk")
+        );
+        assert!(
+            models
+                .path(catalog::find("whisper-tiny").unwrap())
+                .ends_with("speech-models/whisper-tiny.gguf")
+        );
+        for language in ["ru", "uk", "en", "de", "auto", "en,ru", ""] {
+            let payload = json!({
+                "model": model.id, "language": language,
+                "mimeType":"audio/ogg", "audio":BASE64_STANDARD.encode(b"OggS12345678"),
+            });
+            let result = transcribe_local(&host, &models, payload);
+            if matches!(language, "ru" | "en" | "uk") {
+                assert_eq!(result, Ok(json!({"error":"model_missing"})));
+            } else {
+                assert_eq!(result, Err(ActionError::InvalidPayload));
+            }
+        }
+        if !tinyasr::available() {
+            assert_eq!(
+                call(&host, "installModel", json!({"model":model.id})),
+                Err(ActionError::Unavailable)
+            );
+            assert!(
+                !call(&host, "models", Value::Null)
+                    .unwrap()
+                    .to_string()
+                    .contains("tinyasr")
+            );
+        }
+    }
+
+    fn install_fixture(model: &str) -> (Host, PathBuf) {
         let dir = PathBuf::from(std::env::var_os("INF_VOICE_TEST_DIR").unwrap());
         assert!(dir.is_absolute());
-        let model =
-            std::env::var("INF_VOICE_TEST_MODEL").unwrap_or_else(|_| "whisper-tiny".to_string());
         let mut host = Host::default();
         install(&mut host, Some(dir.clone())).unwrap();
         let selection = json!({"model": model});
@@ -294,7 +347,15 @@ mod tests {
             host.snapshot().plugins["voice"],
             restarted.snapshot().plugins["voice"]
         );
-        let host = restarted;
+        (restarted, dir)
+    }
+
+    #[test]
+    #[ignore = "downloads real model weights and needs synthetic speech fixtures"]
+    fn offline_dictation() {
+        let model =
+            std::env::var("INF_VOICE_TEST_MODEL").unwrap_or_else(|_| "whisper-tiny".to_string());
+        let (host, dir) = install_fixture(&model);
         let before = host.snapshot();
         for ext in ["webm", "ogg", "mp4"] {
             let audio = std::fs::read(dir.join(format!("sample.{ext}"))).unwrap();
@@ -318,6 +379,76 @@ mod tests {
             assert_eq!(before, host.snapshot());
         }
     }
+
+    #[test]
+    #[ignore = "requires the packaged TinyASR executable and synthetic voice fixtures"]
+    fn tinyasr_dictation() {
+        let model = "tinyasr-en-ru-uk";
+        assert!(tinyasr::available());
+        let (host, dir) = install_fixture(model);
+        let before = host.snapshot();
+        for (file, language, prefix) in [
+            ("phrase.webm", None, "маркер"),
+            ("warmup.webm", None, "маркер"),
+            ("phrase.ogg", Some("ru"), "маркер"),
+            ("phrase.mp4", Some("ru"), "маркер"),
+            ("quiet.webm", Some("ru"), "маркер"),
+            ("command.webm", Some("ru"), "запусти поиск"),
+            ("save.webm", Some("ru"), "сохрани"),
+            ("english.webm", None, "pineapple"),
+            ("ukrainian.webm", Some("uk"), "маяк"),
+            ("french.webm", None, ""),
+            ("silence.webm", None, ""),
+            ("narrative.webm", None, "маркер"),
+            ("long.webm", None, "маркер"),
+        ] {
+            let ext = file.rsplit_once('.').unwrap().1;
+            let audio = std::fs::read(dir.join(file)).unwrap();
+            let mut input = json!({"model":model, "mimeType":format!("audio/{ext}"), "audio":BASE64_STANDARD.encode(audio)});
+            if let Some(code) = language {
+                input["language"] = json!(code);
+            }
+            let began = std::time::Instant::now();
+            let result = call(&host, "transcribeLocal", input).unwrap();
+            eprintln!("{file}: {result} in {:?}", began.elapsed());
+            if file == "french.webm" {
+                assert_eq!(result, json!({"error":"language_mismatch"}));
+            } else if prefix.is_empty() {
+                assert_eq!(result, json!({"error":"invalid_audio"}));
+            } else {
+                let text = result["text"].as_str().unwrap().to_lowercase();
+                assert!(text.starts_with(prefix));
+                if file == "narrative.webm" {
+                    for marker in ["маркер", "синий чемодан", "рыжая кошка", "маяк"]
+                    {
+                        assert_eq!(text.matches(marker).count(), 1);
+                    }
+                }
+                if file == "long.webm" {
+                    assert_eq!(text.matches("маркер").count(), 7);
+                    assert_eq!(text.matches("голоса").count(), 7);
+                }
+            }
+            assert_eq!(before, host.snapshot());
+        }
+
+        // A remote deadline must also stop the helper, not just its caller.
+        let model = catalog::find(model).unwrap();
+        let pack = dir.join("speech-models").join(model.id);
+        let pcm = audio::decode(std::fs::read(dir.join("long.webm")).unwrap()).unwrap();
+        let token = CancelToken::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                token.cancel();
+            });
+            assert_eq!(
+                tinyasr::transcribe(&pack, model.files().unwrap(), &pcm, Some("ru"), &token),
+                Err("timeout")
+            );
+        });
+    }
+
     #[test]
     fn only_bounded_media_recorder_data_is_accepted() {
         for (mime, bytes) in [

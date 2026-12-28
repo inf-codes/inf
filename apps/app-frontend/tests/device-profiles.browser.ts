@@ -171,7 +171,7 @@ test("the packaged phone edits its own identity and its computer using stable ID
       name: "Компьютер · Рабочий Mac в сети",
     });
     await computer.waitFor();
-    await computer.locator("svg.lucide-laptop").waitFor();
+    await computer.locator("svg[data-icon=laptop]").waitFor();
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

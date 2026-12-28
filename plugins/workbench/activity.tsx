@@ -1,15 +1,15 @@
 import { Button } from "@inf.codes/ui/components/button";
+import type { IconComponent } from "@inf.codes/ui/components/icons";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import type { LucideIcon } from "lucide-react";
 import { memo } from "react";
 
 export interface ActivityProps {
   label: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   onClick: () => void;
   active?: boolean;
   disabled?: boolean;
@@ -50,7 +50,6 @@ export const ActivityButton = memo(function ActivityButton({
             )}
             <Icon
               aria-hidden="true"
-              strokeWidth={1.65}
               className={
                 compact
                   ? "size-4"

@@ -1,5 +1,5 @@
 import type { Plugin } from "@inf.codes/plugin-sdk";
-import { Bot } from "lucide-react";
+import { Bot } from "@inf.codes/ui/components/icons";
 import { ProviderController } from "./composer";
 import { fetchDetails, fetchSubagentLog } from "./details";
 import en from "./locales/en.json";

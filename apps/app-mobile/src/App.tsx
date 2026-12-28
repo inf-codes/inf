@@ -168,6 +168,8 @@ export function App() {
             ref={workspace}
             link={link}
             systemLocale={systemLocale}
+            language={locale}
+            light={theme === "light"}
             onSettings={() => setManaging(true)}
             onAppearance={(mode, language, frame) => {
               setTheme(mode);

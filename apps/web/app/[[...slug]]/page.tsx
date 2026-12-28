@@ -1,12 +1,12 @@
-import { Mascot } from "@inf.codes/ui/components/mascot";
 import {
-  ArrowTopRightIcon,
-  ArrowUpIcon,
-  DownloadIcon,
-  GitHubLogoIcon,
-  GlobeIcon,
-  PlusIcon,
-} from "@radix-ui/react-icons";
+  ArrowUp,
+  ArrowUpRight,
+  Download,
+  Globe,
+  Plus,
+} from "@inf.codes/ui/components/icons";
+import { Mascot } from "@inf.codes/ui/components/mascot";
+import { GitHubLogoIcon } from "@radix-ui/react-icons";
 import type { Metadata } from "next";
 import Image from "next/image";
 import valley from "../assets/valley.webp";
@@ -96,7 +96,7 @@ export default async function Landing({ params }: Props) {
           </a>
           <a href={docs}>
             {t.docs}
-            <ArrowTopRightIcon aria-hidden="true" />
+            <ArrowUpRight size={15} aria-hidden="true" />
           </a>
           <a
             className="language"
@@ -106,7 +106,7 @@ export default async function Landing({ params }: Props) {
             aria-label={`${other.toUpperCase()} · ${t.otherLanguage}`}
             title={t.otherLanguage}
           >
-            <GlobeIcon aria-hidden="true" />
+            <Globe aria-hidden="true" />
             {other.toUpperCase()}
           </a>
         </nav>
@@ -120,7 +120,7 @@ export default async function Landing({ params }: Props) {
         <a href={repo}>GitHub</a>
         <a href={privacyPaths[lang]}>{privacy[lang].title}</a>
         <a className="back" aria-label={t.back} href="#top">
-          <ArrowUpIcon aria-hidden="true" />
+          <ArrowUp aria-hidden="true" />
         </a>
       </footer>
     </div>
@@ -141,7 +141,7 @@ function Home({ lang }: { lang: Language }) {
           <p>{t.description}</p>
           <div className="actions">
             <a className="action start" href="#downloads">
-              <DownloadIcon aria-hidden="true" />
+              <Download aria-hidden="true" />
               {t.download}
             </a>
             <a className="action source" href={repo}>
@@ -174,7 +174,7 @@ function Home({ lang }: { lang: Language }) {
             href={`${help}${lang === "en" ? "/en" : ""}/mobile`}
           >
             {t.pair}
-            <ArrowTopRightIcon aria-hidden="true" />
+            <ArrowUpRight size={15} aria-hidden="true" />
           </a>
         </div>
         <div>
@@ -186,7 +186,7 @@ function Home({ lang }: { lang: Language }) {
               </span>
               <span className="format">
                 {suffix.split(".").at(-1)?.toUpperCase()}
-                <DownloadIcon aria-hidden="true" />
+                <Download aria-hidden="true" />
               </span>
             </a>
           ))}
@@ -199,12 +199,12 @@ function Home({ lang }: { lang: Language }) {
             </span>
             <span className="format">
               TestFlight
-              <ArrowTopRightIcon aria-hidden="true" />
+              <ArrowUpRight size={15} aria-hidden="true" />
             </span>
           </a>
           <a className="guide" href={`${repo}/releases`}>
             {t.releases}
-            <ArrowTopRightIcon aria-hidden="true" />
+            <ArrowUpRight size={15} aria-hidden="true" />
           </a>
         </div>
       </section>
@@ -215,12 +215,12 @@ function Home({ lang }: { lang: Language }) {
             <details key={item.title}>
               <summary>
                 {item.title}
-                <PlusIcon aria-hidden="true" />
+                <Plus aria-hidden="true" />
               </summary>
               <p>{item.body}</p>
               <a className="guide" href={item.url}>
                 {item.link}
-                <ArrowTopRightIcon aria-hidden="true" />
+                <ArrowUpRight size={15} aria-hidden="true" />
               </a>
             </details>
           ))}

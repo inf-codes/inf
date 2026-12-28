@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/message-scroller
 
-import { ArrowDown } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentPropsWithRef,
@@ -9,13 +9,19 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
+import { ArrowDown } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
-import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
+import {
+  PreviewRail,
+  PreviewRailCard,
+  type PreviewRailItem,
+} from "../motion/preview-rail";
 import { Tooltip } from "../motion/tooltip";
 
 // The jump button rises in from the bottom edge and drops back out, faster.
@@ -57,25 +63,30 @@ function getMessageText(message: HTMLElement) {
     message.querySelector<HTMLElement>(
       '[data-slot="message-bubble-content"]',
     ) ??
+    message.querySelector<HTMLElement>(
+      "[data-state][aria-busy] > [aria-live]",
+    ) ??
     message.querySelector<HTMLElement>('[data-slot="message-content"]') ??
     message;
   return (surface.textContent ?? "").replace(/\s+/g, " ").trim();
 }
 
 function getMessagePreview(
-  message: HTMLElement,
+  message: HTMLElement | string,
   emptyLabel: string,
-  assistantResponse?: HTMLElement,
+  assistantResponse?: HTMLElement | string,
 ) {
-  const text = getMessageText(message);
+  const text = typeof message === "string" ? message : getMessageText(message);
+  const response =
+    typeof assistantResponse === "string"
+      ? assistantResponse
+      : assistantResponse && getMessageText(assistantResponse);
   if (!text) {
     return { label: emptyLabel, description: undefined };
   }
 
   if (text.length <= PREVIEW_TITLE_LENGTH) {
-    const responseText = assistantResponse
-      ? getMessageText(assistantResponse)
-      : "";
+    const responseText = response;
     return {
       label: text,
       description: responseText
@@ -91,15 +102,86 @@ function getMessagePreview(
       ? titleBoundary
       : PREVIEW_TITLE_LENGTH;
   const label = `${text.slice(0, titleEnd).trim()}…`;
-  const responseText = assistantResponse
-    ? getMessageText(assistantResponse)
-    : text.slice(titleEnd).trim();
+  const responseText = response ?? text.slice(titleEnd).trim();
   return {
     label,
     description: responseText
       ? truncateMessageText(responseText, PREVIEW_DESCRIPTION_LENGTH)
       : undefined,
   };
+}
+
+type RailMessage = {
+  id: string;
+  from: string;
+  text?: string | HTMLElement;
+};
+
+type DomMessage = RailMessage & { text: HTMLElement };
+
+const MESSAGE = '[data-slot="message"]';
+
+function containsMessage(node: Node) {
+  return (
+    node instanceof Element &&
+    (node.matches(MESSAGE) || node.querySelector(MESSAGE) !== null)
+  );
+}
+
+function messagesChanged(record: MutationRecord) {
+  if (record.type === "attributes") {
+    return (
+      (record.attributeName === "data-slot" && record.oldValue === "message") ||
+      (record.target instanceof Element && record.target.matches(MESSAGE))
+    );
+  }
+  return (
+    Array.from(record.addedNodes).some(containsMessage) ||
+    Array.from(record.removedNodes).some(containsMessage)
+  );
+}
+
+// Only an open card depends on message text. Keep its observer local so that
+// tokens never rebuild the rail, even when a renderer replaces text nodes.
+function MessagePreview({
+  message,
+  answer,
+  fallback,
+}: {
+  message: string | HTMLElement;
+  answer?: string | HTMLElement;
+  fallback: string;
+}) {
+  const read = useCallback(
+    () => getMessagePreview(message, fallback, answer),
+    [message, fallback, answer],
+  );
+  const [preview, setPreview] = useState(read);
+  useLayoutEffect(() => {
+    function refresh() {
+      const next = read();
+      setPreview((current) =>
+        current.label === next.label && current.description === next.description
+          ? current
+          : next,
+      );
+    }
+    refresh();
+    if (typeof MutationObserver === "undefined") return;
+    const elements = [message, answer].filter(
+      (source) => source instanceof HTMLElement,
+    );
+    if (!elements.length) return;
+    const observer = new MutationObserver(refresh);
+    for (const element of elements)
+      observer.observe(element, {
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
+    return () => observer.disconnect();
+  }, [message, answer, read]);
+  return <PreviewRailCard item={preview} />;
 }
 
 export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
@@ -117,6 +199,15 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   busy?: boolean;
   /** Adds a compact rail for navigating between rendered Message rows. */
   navigation?: "rail";
+  /** Use logical rows instead of walking the DOM of a windowed transcript. */
+  history?: {
+    items: readonly { id: string; from: "user" | "assistant"; text?: string }[];
+    active: number;
+    following: boolean;
+    overflow: boolean;
+    height: number;
+    scrollTo(index: number): void;
+  };
   /** Shows a button back to the latest message once the reader scrolls up. Default true. */
   jumpButton?: boolean;
   /** Accessible label for the optional message navigation rail. */
@@ -151,6 +242,7 @@ export function MessageScroller({
   label,
   busy,
   navigation,
+  history,
   jumpButton = true,
   navigationLabel,
   viewportClassName,
@@ -166,8 +258,6 @@ export function MessageScroller({
 }: MessageScrollerProps) {
   const reduce = useReducedMotion() ?? false;
   const t = useMessages("messageScroller", messageScrollerMessages, labels);
-  // Read by the stable rail sync so inline `labels` don't rebuild it each render.
-  const tRef = useRef(t);
   const viewportRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(followOutput);
@@ -175,13 +265,67 @@ export function MessageScroller({
   const pendingScroll = useRef<(() => void) | null>(null);
   const lastExtent = useRef(0);
   const frameRef = useRef<number | undefined>(undefined);
-  const railFrameRef = useRef<number | undefined>(undefined);
   const railIdRef = useRef(new WeakMap<HTMLElement, string>());
   const railIdCounterRef = useRef(0);
-  const railTargetsRef = useRef(new Map<string, HTMLElement>());
-  const [railItems, setRailItems] = useState<PreviewRailItem[]>([]);
+  const railTargetsRef = useRef<DomMessage[]>([]);
+  const [domMessages, setDomMessages] = useState<RailMessage[]>([]);
   const [activeRailId, setActiveRailId] = useState("");
-  const [railOverflowing, setRailOverflowing] = useState(false);
+  const [domOverflow, setRailOverflowing] = useState(false);
+  const hasRail = !!history || navigation === "rail";
+  const railOverflowing = history
+    ? history.overflow && history.items.length > 1
+    : domOverflow;
+  const logicalItems = history?.items;
+  const messages: readonly RailMessage[] = logicalItems ?? domMessages;
+  const railItems = useMemo(() => {
+    const total = messages.length;
+    return messages.map(({ id, from }, index) => {
+      let label: string | undefined;
+      return {
+        id,
+        get label() {
+          label ??= t(
+            from === "user"
+              ? "goToUser"
+              : from === "assistant"
+                ? "goToAssistant"
+                : "goToMessage",
+            { index: index + 1, total },
+          );
+          return label;
+        },
+      };
+    });
+  }, [messages, t]);
+
+  function renderPreview(item: PreviewRailItem) {
+    const index = messages.findIndex((row) => row.id === item.id);
+    const message = messages[index];
+    if (!message) return null;
+    function source(row: RailMessage) {
+      return (
+        row.text ??
+        contentRef.current?.querySelector<HTMLElement>("[data-live-reply]") ??
+        ""
+      );
+    }
+    let answer: string | HTMLElement | undefined;
+    if (message.from === "user") {
+      for (let i = index + 1; i < messages.length; i++) {
+        if (messages[i].from !== "assistant") continue;
+        answer = source(messages[i]);
+        break;
+      }
+    }
+    return (
+      <MessagePreview
+        message={source(message)}
+        answer={answer}
+        fallback={t("preview")}
+      />
+    );
+  }
+
   // Mirrors followingRef for rendering: the jump button shows while false.
   const [atLiveEdge, setAtLiveEdge] = useState(true);
   const {
@@ -217,29 +361,27 @@ export function MessageScroller({
   const updateActiveRailItem = useCallback(() => {
     if (navigation !== "rail") return;
     const viewport = viewportRef.current;
-    const targets = [...railTargetsRef.current.entries()];
+    const targets = railTargetsRef.current;
     if (!viewport || targets.length === 0) return;
 
-    const viewportRect = viewport.getBoundingClientRect();
     if (viewport.scrollTop <= followThreshold) {
-      const firstId = targets[0]?.[0] ?? "";
-      setActiveRailId((current) => (current === firstId ? current : firstId));
+      setActiveRailId(targets[0].id);
       return;
     }
 
     const distanceFromEnd =
       viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
     if (distanceFromEnd <= followThreshold) {
-      const lastId = targets.at(-1)?.[0] ?? "";
-      setActiveRailId((current) => (current === lastId ? current : lastId));
+      setActiveRailId(targets[targets.length - 1].id);
       return;
     }
 
-    const viewportCenter = viewportRect.top + visibleHeight(viewport) / 2;
-    let nearestId = targets[0]?.[0] ?? "";
+    const viewportCenter =
+      viewport.getBoundingClientRect().top + visibleHeight(viewport) / 2;
+    let nearestId = targets[0].id;
     let nearestDistance = Number.POSITIVE_INFINITY;
 
-    for (const [id, element] of targets) {
+    for (const { id, text: element } of targets) {
       const rect = element.getBoundingClientRect();
       const messageCenter = rect.top + rect.height / 2;
       const distance = Math.abs(messageCenter - viewportCenter);
@@ -249,86 +391,66 @@ export function MessageScroller({
       }
     }
 
-    setActiveRailId((current) => (current === nearestId ? current : nearestId));
+    setActiveRailId(nearestId);
   }, [followThreshold, navigation]);
 
-  const syncRailItems = useCallback(() => {
-    if (navigation !== "rail") return;
-    const content = contentRef.current;
+  const refreshRailLayout = useCallback(() => {
     const viewport = viewportRef.current;
-    if (!content || !viewport) return;
-
-    const messages = Array.from(
-      content.querySelectorAll<HTMLElement>('[data-slot="message"]'),
-    );
-    const targets = new Map<string, HTMLElement>();
-    const nextItems = messages.map((message, index) => {
-      let id = railIdRef.current.get(message);
-      if (!id) {
-        railIdCounterRef.current += 1;
-        id = `message-rail-${railIdCounterRef.current}`;
-        railIdRef.current.set(message, id);
-      }
-      targets.set(id, message);
-      const sender = message.dataset.from ?? "conversation";
-      const assistantResponse =
-        sender === "user"
-          ? messages
-              .slice(index + 1)
-              .find((candidate) => candidate.dataset.from === "assistant")
-          : undefined;
-      const preview = getMessagePreview(
-        message,
-        tRef.current("preview"),
-        assistantResponse,
-      );
-
-      return {
-        id,
-        label: preview.label,
-        description: preview.description,
-        ariaLabel: tRef.current(
-          sender === "user"
-            ? "goToUser"
-            : sender === "assistant"
-              ? "goToAssistant"
-              : "goToMessage",
-          { index: index + 1, total: messages.length },
-        ),
-      };
-    });
-
-    railTargetsRef.current = targets;
-    setRailItems((current) => {
-      const unchanged =
-        current.length === nextItems.length &&
-        current.every(
-          (item, index) =>
-            item.id === nextItems[index]?.id &&
-            item.label === nextItems[index]?.label &&
-            item.description === nextItems[index]?.description &&
-            item.ariaLabel === nextItems[index]?.ariaLabel,
-        );
-      return unchanged ? current : nextItems;
-    });
+    if (navigation !== "rail" || logicalItems || !viewport) return;
     setRailOverflowing(
-      viewport.scrollHeight > viewport.clientHeight + 1 && messages.length > 1,
+      viewport.scrollHeight > viewport.clientHeight + 1 &&
+        railTargetsRef.current.length > 1,
     );
-  }, [navigation]);
-
-  const scheduleRailSync = useCallback(() => {
-    if (navigation !== "rail") return;
-    if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
-    railFrameRef.current = requestAnimationFrame(() => {
-      syncRailItems();
-      updateActiveRailItem();
-    });
-  }, [navigation, syncRailItems, updateActiveRailItem]);
+    updateActiveRailItem();
+  }, [navigation, logicalItems, updateActiveRailItem]);
 
   useLayoutEffect(() => {
-    tRef.current = t;
-    scheduleRailSync();
-  }, [t, scheduleRailSync]);
+    if (navigation !== "rail" || logicalItems) {
+      if (!railTargetsRef.current.length) return;
+      railTargetsRef.current = [];
+      setDomMessages([]);
+      setRailOverflowing(false);
+      return;
+    }
+    const content = contentRef.current;
+    if (!content) return;
+    let frame: number | undefined;
+    const sync = () => {
+      frame = undefined;
+      const rows = Array.from(
+        content.querySelectorAll<HTMLElement>(MESSAGE),
+        (message) => {
+          let id = railIdRef.current.get(message);
+          if (!id) {
+            id = `message-rail-${++railIdCounterRef.current}`;
+            railIdRef.current.set(message, id);
+          }
+          return { id, from: message.dataset.from ?? "", text: message };
+        },
+      );
+      railTargetsRef.current = rows;
+      setDomMessages(rows);
+      refreshRailLayout();
+    };
+    frame = requestAnimationFrame(sync);
+    const observer =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver((records) => {
+            if (frame === undefined && records.some(messagesChanged))
+              frame = requestAnimationFrame(sync);
+          });
+    observer?.observe(content, {
+      childList: true,
+      subtree: true,
+      attributeFilter: ["data-slot", "data-from"],
+      attributeOldValue: true,
+    });
+    return () => {
+      observer?.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [navigation, logicalItems, refreshRailLayout]);
 
   // A scroll this component started must not read as the reader scrolling
   // away. A smooth scroll can outlast any fixed guess, so the flag clears on
@@ -395,76 +517,39 @@ export function MessageScroller({
 
   useLayoutEffect(() => {
     followingRef.current = followOutput;
-    if (!followOutput) return;
+    if (logicalItems || !followOutput) return;
 
     frameRef.current = requestAnimationFrame(() => scrollToEnd("auto"));
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
-  }, [followOutput, scrollToEnd]);
+  }, [followOutput, scrollToEnd, logicalItems]);
 
   useEffect(() => {
     const content = contentRef.current;
-    if (!content || typeof ResizeObserver === "undefined") return;
+    if (logicalItems || !content || typeof ResizeObserver === "undefined")
+      return;
 
     const viewport = viewportRef.current;
     if (!viewport) return;
     const observer = new ResizeObserver(() => {
-      scheduleRailSync();
       lastExtent.current = viewport.scrollHeight - viewport.clientHeight;
-      if (!followOutput || !followingRef.current || !viewport.clientHeight)
-        return;
       // Do not restart a smooth animation on every streaming token. Reserve
       // smooth scrolling for explicit navigation by rail or jump button.
-      scrollToEnd("auto");
+      if (followOutput && followingRef.current && viewport.clientHeight)
+        scrollToEnd("auto");
+      refreshRailLayout();
     });
     observer.observe(content);
     observer.observe(viewport);
 
     return () => observer.disconnect();
-  }, [followOutput, scheduleRailSync, scrollToEnd]);
-
-  useEffect(() => {
-    if (navigation !== "rail") {
-      railTargetsRef.current.clear();
-      setRailItems([]);
-      setRailOverflowing(false);
-      return;
-    }
-
-    const content = contentRef.current;
-    const viewport = viewportRef.current;
-    if (!content || !viewport) return;
-
-    scheduleRailSync();
-    const mutationObserver =
-      typeof MutationObserver === "undefined"
-        ? null
-        : new MutationObserver(scheduleRailSync);
-    mutationObserver?.observe(content, {
-      childList: true,
-      characterData: true,
-      subtree: true,
-    });
-
-    const resizeObserver =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(scheduleRailSync);
-    resizeObserver?.observe(content);
-    resizeObserver?.observe(viewport);
-
-    return () => {
-      mutationObserver?.disconnect();
-      resizeObserver?.disconnect();
-    };
-  }, [navigation, scheduleRailSync]);
+  }, [followOutput, refreshRailLayout, scrollToEnd, logicalItems]);
 
   useEffect(
     () => () => {
       pendingScroll.current?.();
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
-      if (railFrameRef.current) cancelAnimationFrame(railFrameRef.current);
     },
     [],
   );
@@ -472,7 +557,9 @@ export function MessageScroller({
   const scrollToRailItem = useCallback(
     (item: PreviewRailItem) => {
       const viewport = viewportRef.current;
-      const target = railTargetsRef.current.get(item.id);
+      const target = railTargetsRef.current.find(
+        (row) => row.id === item.id,
+      )?.text;
       if (!viewport || !target) return;
 
       const lastItem = railItems.at(-1)?.id === item.id;
@@ -510,30 +597,42 @@ export function MessageScroller({
       aria-label={label ?? t("label")}
       {...restViewportProps}
       onScroll={(event) => {
-        handleScroll();
+        if (!history) handleScroll();
         onViewportScroll?.(event);
       }}
       onWheel={(event) => {
-        leaveLiveEdge();
+        if (!history) leaveLiveEdge();
         onViewportWheel?.(event);
       }}
       onTouchStart={(event) => {
-        leaveLiveEdge();
+        if (!history) leaveLiveEdge();
         onViewportTouchStart?.(event);
       }}
       onKeyDown={(event) => {
-        if (["ArrowUp", "PageUp", "Home"].includes(event.key)) {
+        if (
+          history &&
+          event.target === event.currentTarget &&
+          !event.shiftKey &&
+          (event.key === "Home" || event.key === "End")
+        ) {
+          // Native smooth keyboard scrolling targets the old estimated extent.
+          event.preventDefault();
+          if (event.key === "Home") event.currentTarget.scrollTop = 0;
+          else history.scrollTo(history.items.length - 1);
+        }
+        if (!history && ["ArrowUp", "PageUp", "Home"].includes(event.key)) {
           leaveLiveEdge();
         }
         onViewportKeyDown?.(event);
       }}
       className={cn(
         "h-full overflow-y-auto overscroll-contain outline-none [overflow-anchor:none] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-        navigation === "rail"
-          ? "[-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        // A rail lives in the existing gutter. Showing it must never move
+        // the centered log or change wrapping as a reply grows.
+        hasRail
+          ? "px-8 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           : "[scrollbar-gutter:stable]",
         viewportClassName,
-        navigation === "rail" && railOverflowing && "pr-10",
       )}
     >
       <div
@@ -551,42 +650,44 @@ export function MessageScroller({
   );
 
   const jumpToLatest = () => {
+    if (history) return history.scrollTo(history.items.length - 1);
     setFollowing(true);
     scrollToEnd(reduce || !smooth ? "auto" : "smooth");
   };
-  const showJump = jumpButton && followOutput && !atLiveEdge;
+  const showJump =
+    jumpButton && followOutput && !(history?.following ?? atLiveEdge);
 
   return (
     <div
       data-slot="message-scroller"
-      className={cn(
-        "relative min-h-0",
-        navigation === "rail" && "overflow-clip",
-        className,
-      )}
+      className={cn("relative min-h-0", hasRail && "overflow-clip", className)}
       {...props}
     >
-      {navigation === "rail" ? (
+      {hasRail ? (
         <PreviewRail
           items={railOverflowing ? railItems : []}
+          renderPreview={renderPreview}
           label={navigationLabel ?? t("navigationLabel")}
-          activeId={activeRailId}
-          onItemSelect={scrollToRailItem}
+          windowed={history}
+          activeId={history ? history.items[history.active]?.id : activeRailId}
+          onItemSelect={history ? undefined : scrollToRailItem}
           previewSide="before"
           highlightActive
           itemSize={14}
           className="h-full min-h-0"
-          previewContainerClassName="right-8 left-3"
+          previewContainerClassName="right-8 left-3 [--preview-inset:min(50%,2.75rem)]"
           previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
           railClassName={cn(
-            "absolute inset-y-3 right-1 w-7 content-center py-1 [&_[data-slot=preview-rail-item]]:w-7 [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-4 [&_[data-slot=preview-rail-tick]]:origin-right",
+            "absolute inset-y-3 right-0 w-8 content-center py-1 [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-item]]:focus-visible:ring-inset [&_[data-slot=preview-rail-tick]]:mr-[min(12.5%,0.25rem)] [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-[min(75%,1rem)] [&_[data-slot=preview-rail-tick]]:origin-right",
             railOverflowing
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none opacity-0",
             railClassName,
           )}
         >
-          {viewport}
+          {/* Keep the scroll extent under the floating composer, but stop
+              painting messages at its top edge, including the gaps between cards. */}
+          <div className="h-full overflow-clip">{viewport}</div>
         </PreviewRail>
       ) : (
         viewport

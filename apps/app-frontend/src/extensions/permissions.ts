@@ -66,6 +66,8 @@ export async function handleRequest(
     !slug.test(method) ||
     plugin === "plugins" ||
     plugin === "ask-user-question" ||
+    plugin === "automations" ||
+    plugin === "chat-title-generation" ||
     plugin === "concurrency-limit" ||
     plugin === "settings" ||
     plugin === "voice" ||

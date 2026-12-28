@@ -10,7 +10,12 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
-import { ChevronDown, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import {
+  ChevronDown,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+} from "@inf.codes/ui/components/icons";
 import { memo } from "react";
 
 export const PermissionMenu = memo(function PermissionMenu({

@@ -3,7 +3,24 @@ import type {
   Reply,
   ShellMessage,
 } from "@inf.codes/mobile-bridge";
+import { isObject } from "@inf.codes/plugin-sdk/catalog";
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
+
+export interface BrowserPreview {
+  uri: string;
+  key: string;
+  url: string;
+  offline: boolean;
+}
+
+function sharedUrl(view: NetworkView, target: string, grant: string) {
+  const node = view.nodes[target];
+  const browser = node?.snapshot?.plugins.browser;
+  if (!node?.online || !isObject(browser) || browser.proxyVersion !== 1) return;
+  const share = browser.share;
+  if (isObject(share) && share.id === grant && typeof share.url === "string")
+    return share.url;
+}
 
 export interface DeviceNotifications {
   update(view: NetworkView): void;
@@ -48,6 +65,9 @@ function offline(view: NetworkView): NetworkView {
 
 export class Client {
   notifications?: DeviceNotifications;
+  showBrowser?: (preview: BrowserPreview | null) => void;
+  private browser?: { target: string; grant: string; page: BrowserPreview };
+  private opening = false;
   private id?: number;
   private view: NetworkView = { local: null, nodes: {} };
   private receiver?: (message: ShellMessage) => void;
@@ -80,6 +100,7 @@ export class Client {
   stop() {
     const session = this.id;
     if (session === undefined) return;
+    this.closeBrowser();
     this.id = undefined;
     this.view = offline(this.view);
     this.notifications?.update(this.view);
@@ -110,6 +131,7 @@ export class Client {
           ]),
         );
         this.view = { local: null, phoneId: fresh.phoneId, nodes };
+        this.checkBrowser();
         this.receiver?.({ type: "view", view: this.view });
         this.notifications?.update(this.view);
       }
@@ -118,6 +140,87 @@ export class Client {
         this.stop();
         this.onError();
       }
+    }
+  }
+
+  private checkBrowser() {
+    if (!this.browser) return;
+    const { target, grant, page } = this.browser;
+    const node = this.view.nodes[target];
+    if (
+      !node ||
+      (node.online && sharedUrl(this.view, target, grant) !== page.url)
+    ) {
+      this.closeBrowser();
+    } else if (node.online === page.offline) {
+      this.browser.page = { ...page, offline: !node.online };
+      this.showBrowser?.(this.browser.page);
+    }
+  }
+
+  closeBrowser() {
+    if (!this.browser) return;
+    const { key } = this.browser.page;
+    this.browser = undefined;
+    this.showBrowser?.(null);
+    this.closeListener(this.id, key);
+  }
+
+  private closeListener(session: number | undefined, key: string) {
+    if (session === undefined) return;
+    void this.relay
+      .exchange(JSON.stringify({ op: "closeBrowser", session, key }))
+      .catch(() => undefined);
+  }
+
+  // Only the native shell receives credentials. The workspace gets an
+  // ordinary action result and cannot supply a URL or select a local port.
+  private async openBrowser(
+    target: string,
+    grant: Json | undefined,
+  ): Promise<Reply> {
+    const session = this.id;
+    if (
+      !this.showBrowser ||
+      session === undefined ||
+      typeof grant !== "string" ||
+      !sharedUrl(this.view, target, grant)
+    )
+      return { Err: "unavailable" };
+    if (this.opening || this.browser) return { Err: "busy" };
+    this.opening = true;
+    try {
+      const result: Reply = JSON.parse(
+        await this.relay.exchange(
+          JSON.stringify({ op: "openBrowser", session, target, grant }),
+        ),
+      );
+      if ("Err" in result) return result;
+      const value = result.Ok;
+      if (!isObject(value) || typeof value.key !== "string")
+        return { Err: "unavailable" };
+      const { uri, url, key } = value;
+      if (
+        session !== this.id ||
+        !this.showBrowser ||
+        typeof url !== "string" ||
+        sharedUrl(this.view, target, grant) !== url ||
+        typeof uri !== "string" ||
+        !/^http:\/\/(?:127\.0\.0\.1|p[a-f0-9]{32}\.localhost):\d{1,5}\/\.inf-preview\/start$/.test(
+          uri,
+        ) ||
+        !/^[a-f0-9]{64}$/.test(key)
+      ) {
+        this.closeListener(session, key);
+        return { Err: "offline" };
+      }
+      this.browser = { target, grant, page: { uri, key, url, offline: false } };
+      this.showBrowser(this.browser.page);
+      return { Ok: null };
+    } catch {
+      return { Err: "unavailable" };
+    } finally {
+      this.opening = false;
     }
   }
 
@@ -146,7 +249,15 @@ export class Client {
   }: Extract<PageMessage, { type: "dispatch" }>) {
     const receive = this.receiver;
     let result: Reply;
-    if (action.plugin === "push-notifications" && action.action === "device") {
+    if (action.plugin === "browser") {
+      result =
+        action.action === "preview"
+          ? await this.openBrowser(target, action.payload)
+          : { Err: "forbidden" };
+    } else if (
+      action.plugin === "push-notifications" &&
+      action.action === "device"
+    ) {
       const session = this.id;
       if (!this.notifications || session === undefined)
         result = { Err: "offline" };
