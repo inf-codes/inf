@@ -9,6 +9,9 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+#[path = "archive.rs"]
+mod archive;
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(super) struct Endpoint {
     pub id: String,
@@ -170,6 +173,10 @@ pub(in crate::providers) struct Ticket {
     from: String,
     to: String,
     text: String,
+    // The host binds a final report to the worker turn that sent it. A
+    // follow-up can overtake a report that is still in the owner's queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) final_for: Option<String>,
 }
 
 impl Ticket {
@@ -409,6 +416,14 @@ impl Runtime {
             from: sender.id.clone(),
             to: plan.chat.id.clone(),
             text: text.into(),
+            final_for: matches!(
+                plan.change,
+                Change::Send {
+                    final_report: true,
+                    ..
+                }
+            )
+            .then(|| source.turn.clone()),
         })
     }
 
@@ -484,7 +499,12 @@ impl Runtime {
                     _=tokio::time::sleep(Duration::from_millis(remaining))=>{},
                 }
             }
-            runtime.wake_control(&host);
+            runtime.archive_workers(&host, &ticket.task);
+            // finish already publishes the journal status for admitted turns.
+            // A second revision would invalidate a fresh settings snapshot.
+            if admitted.is_none() {
+                runtime.wake_control(&host);
+            }
         });
     }
 
@@ -632,6 +652,9 @@ impl Runtime {
                 "model":other.agent.model, "status":status, "stopped":stopped,
                 "used":count,"limit":task.grant.limit,
             });
+            if ticket.final_for.is_some() {
+                row["final"] = json!(true);
+            }
             if full {
                 row["targetId"] = json!(other.id);
                 row["text"] = json!(ticket.text);

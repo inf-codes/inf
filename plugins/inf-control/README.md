@@ -45,6 +45,19 @@ by the user's sending policy.
   and checks its project, agent, checkout and conversation position again.
   Delivery is bounded across the entire chain. Startup marks unfinished
   entries interrupted. There is no replay of an uncertain provider call.
+- Only a worker replying to its assigned task can set `final: true`. The
+  host binds that report to its sending turn. A follow-up supersedes it.
+  If the coordinator requests more work but the request is rejected, the
+  worker stays open for manual review.
+  Delivery status alone cannot close a task. When auto-archive is enabled,
+  `start` enrolls the new chat in a connection-local table. After the queue
+  drains, the owner checks both turns and the latest delivery in the normal
+  archive transaction. Manual changes, restoring a chat, disabling the
+  preference or restarting the owner revoke eligibility.
+- `configure` accepts either `limit` or `autoArchive` with the existing
+  node, scope, epoch and revision. Only a limit change increments the grant
+  epoch. `archiveRevision` records the last preference change so unrelated
+  delivery updates cannot invalidate a toggle.
 - Worktrees can start an empty chat independently. An agent selecting or
   creating a checkout must first obtain a user decision in Inf. Only the
   owner can resolve the selected repository, create a sibling checkout and
@@ -69,7 +82,7 @@ bun run build:providers --check
 cargo test --locked -p inf-codes-runtime --lib compiled_inf_control_adapters -- --ignored --nocapture
 ```
 
-The two browser tests use the production pages, a loopback relay, a real
+The browser tests use the production pages, a loopback relay, a real
 runtime with temporary Git repositories and a synthetic paired phone. Chrome
 and a Unix host are required. The tests replace native IPC and provider CLIs.
 They do not require a provider account. Set `INF_CONTROL_PREVIEW_DIR` to an
@@ -79,4 +92,5 @@ existing directory outside the checkout to save the Russian screenshots.
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
 bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
+bun test ./apps/app-frontend/tests/task-auto-archive.browser.ts
 ```

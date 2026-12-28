@@ -12,6 +12,8 @@
   "change": "Changing the limit stops all current task chains on {{device}}. Other chats keep running.",
   "limit": "Up to {{limit}} messages",
   "off": "Messaging off",
+  "autoArchive": "Auto-archive worker chats",
+  "archiveHint": "When the coordinator accepts the final report without a follow-up, Inf archives the chat it created for the task. Pinned chats stay in the list.",
   "cancel": "Cancel",
   "apply": "Change limit",
   "disable": "Turn off messaging",
