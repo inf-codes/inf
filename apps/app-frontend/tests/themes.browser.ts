@@ -384,6 +384,28 @@ test("custom strokes stay subtle until focus and remain independent across edits
     await message.focus();
     await focus(composer, colors.focus);
     expect(await css(message, "outline-style")).toBe("none");
+    // Attaching a file switches from a textarea to the inline token editor.
+    await page
+      .locator('[data-chat-composer] input[type="file"][multiple]')
+      .setInputFiles({
+        name: "notes.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("notes"),
+      });
+    const rich = composer.locator(".ProseMirror");
+    await rich.focus();
+    await focus(composer, colors.focus);
+    expect(await css(rich, "outline-style")).toBe("none");
+    const add = composer.locator("[data-prompt-toolbar] button").first();
+    await add.click();
+    await page.getByRole("menu").waitFor();
+    expect(await css(composer, "outline-style")).toBe("none");
+    await page.keyboard.press("Escape");
+    await add.and(page.locator(":focus")).waitFor();
+    await focus(add, colors.focus);
+    expect(await css(composer, "outline-style")).toBe("none");
+    await button("Remove notes.txt").click();
+    await message.waitFor();
     await button("Plugins").click();
     const search = page.getByRole("searchbox");
     const category = button("Category");
