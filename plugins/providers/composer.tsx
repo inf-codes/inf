@@ -10,7 +10,7 @@ import { readReport } from "./diagnostics";
 import { mode, readProviders, readTurn, sendAction } from "./model";
 import { setDefault, useDefault } from "./preferences";
 import {
-  agentInfo,
+  agentList,
   selectMachine,
   useModelLoader,
   useWarmModels,
@@ -84,12 +84,9 @@ export function ProviderController({ state, dispatch }: PluginContext) {
   const preferred = useDefault(nodeId, group);
   const scope = JSON.stringify([group, nodeId, id]);
   const [overrides, setOverrides] = useState<Record<string, Override>>({});
-  const turn = useMemo(() => readTurn(state, nodeId, id), [state, nodeId, id]);
-  const providers = useMemo(
-    () => readProviders(state, nodeId),
-    [state, nodeId],
-  );
-  const agents = useMemo(() => providers.map(agentInfo), [providers]);
+  const turn = readTurn(state, nodeId, id);
+  const providers = readProviders(state, nodeId);
+  const agents = agentList(providers);
   const rawChoice = selection(id, turn, overrides[scope], preferred);
   const provider = providers.find((item) => item.id === rawChoice?.provider);
   useWarmModels(load, nodeId, agents, rawChoice?.provider, online);

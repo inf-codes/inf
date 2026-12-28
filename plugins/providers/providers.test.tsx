@@ -10,7 +10,13 @@ import {
   settingsPages,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
-import { controlSnapshot, deviceSnapshot, replySnapshot } from "../binding";
+import {
+  activeSnapshot,
+  controlSnapshot,
+  deviceSnapshot,
+  replySnapshot,
+  summarySnapshot,
+} from "../binding";
 import { Submit } from "../chat-composer/controls";
 import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
@@ -152,6 +158,84 @@ test("live replies follow exactly one node and turn, while controls still see st
   publish(turn, turn, false);
   expect(devices().nodes.mac.online).toBe(false);
   expect(controls().nodes.mac.online).toBe(false);
+});
+
+test("background usage and command output do not rebind the active composer", () => {
+  const source = createStateSource();
+  const publish = (mac: Json, server: Json = turn) =>
+    source.publish({
+      local: "mac",
+      nodes: { mac: host(local, mac), server: host(remote, server) },
+    });
+  const active = activeSnapshot(source, "mac", "42");
+  const delivery = activeSnapshot(source, "mac", "42", true);
+  const summary = summarySnapshot(source);
+  const reply = replySnapshot(source, "mac", "42");
+  publish(turn);
+  const first = source.getSnapshot();
+  for (const read of [active, delivery, summary, reply])
+    expect(read()).toBe(first);
+  const meters = { ...turn, usage: { input: 55, output: 22 } };
+  publish(turn, meters);
+  const next = source.getSnapshot();
+  for (const read of [active, delivery, summary, reply])
+    expect(read()).toBe(first);
+  expect(readProviders(next, "mac")).toBe(readProviders(first, "mac"));
+  expect(readTurn(next, "mac", "42")).toBe(readTurn(first, "mac", "42"));
+  expect(readTurn(next, "server", "42")).not.toBe(
+    readTurn(first, "server", "42"),
+  );
+  publish(meters, meters);
+  for (const read of [active, delivery, summary]) expect(read()).toBe(first);
+  expect(readTurn(reply(), "mac", "42")?.usage).toEqual(meters.usage);
+
+  const changed = { ...meters, runningCommands: [{ id: "c", output: "next" }] };
+  publish(changed, meters);
+  expect(active()).toBe(source.getSnapshot());
+  expect(delivery()).toBe(first);
+  expect(summary()).toBe(first);
+  publish(changed, { ...meters, question: { id: "q" } });
+  expect(summary()).toBe(source.getSnapshot());
+  expect(delivery()).toBe(first);
+
+  const deliveryChanges: Record<string, Json>[] = [
+    { permissionMode: "full" },
+    { status: "running" },
+    { provider: "new" },
+    { model: "next" },
+    { sessionOptions: { thinking: true } },
+    { id: "different" },
+  ];
+  for (const field of deliveryChanges) {
+    publish({ ...turn, ...field });
+    expect(delivery()).toBe(source.getSnapshot());
+  }
+
+  const legacy = { ...turn, status: "failed" };
+  const { usage: _, ...unstarted } = legacy;
+  publish(unstarted);
+  expect(readTurn(summary(), "mac", "42")?.lastRunProvider).toBeUndefined();
+  publish(legacy);
+  expect(readTurn(summary(), "mac", "42")?.lastRunProvider).toBe(
+    choice.provider,
+  );
+});
+
+test("device subscriptions follow phone identities and pairing availability without a node revision", () => {
+  const source = createStateSource();
+  const devices = deviceSnapshot(source);
+  const view = { local: "mac", nodes: { mac: host(local, turn) } };
+  source.publish(view);
+  expect(devices().devices).toBeUndefined();
+  source.publish({
+    ...view,
+    devices: { p: { kind: "phone", connectedAt: 123 } },
+  });
+  expect(devices().devices?.p.connectedAt).toBe(123);
+  source.publish({ ...view, canPairPhone: true });
+  expect(devices().canPairPhone).toBe(true);
+  source.publish({ ...view, phoneId: "self" });
+  expect(devices().phoneId).toBe("self");
 });
 
 test("the last launch is independent of queued choices and tolerates legacy snapshots", () => {

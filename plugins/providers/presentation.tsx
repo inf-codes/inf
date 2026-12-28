@@ -30,6 +30,16 @@ export function agentInfo(provider: Provider): AgentInfo {
   };
 }
 
+const agents = new WeakMap<Provider[], AgentInfo[]>();
+
+export function agentList(providers: Provider[]) {
+  const cached = agents.get(providers);
+  if (cached) return cached;
+  const entries = providers.map(agentInfo);
+  agents.set(providers, entries);
+  return entries;
+}
+
 // A stable loader keeps the picker effect independent of streaming snapshots.
 export function useModelLoader(
   dispatch: Dispatch,

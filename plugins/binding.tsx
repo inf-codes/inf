@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { useContext, useMemo, useSyncExternalStore } from "react";
 import { ComposerContext, SavedReply } from "./chats/model";
+import { readTurnValue } from "./providers/model";
 import { useChatVisible } from "./workbench/context";
 
 type Same = (a: AppState, b: AppState) => boolean;
@@ -44,14 +45,16 @@ function sameFields(
   );
 }
 
-function sameTurn(_: string, a: Json, b: Json) {
+function sameTurn(a: Json | undefined, b: Json | undefined, skipUsage = false) {
+  if (a === b) return true;
   if (!isObject(a) || !isObject(b)) return false;
-  const buffer = (key: string) =>
-    key === "text" || key === "thinking" || key === "textStart";
-  return (
-    Object.keys(a).every((key) => buffer(key) || a[key] === b[key]) &&
-    Object.keys(b).every((key) => buffer(key) || Object.hasOwn(a, key))
-  );
+  const unchanged = (key: string) =>
+    key === "text" ||
+    key === "thinking" ||
+    key === "textStart" ||
+    (skipUsage && key === "usage") ||
+    a[key] === b[key];
+  return Object.keys(a).every(unchanged) && Object.keys(b).every(unchanged);
 }
 
 function sameProvider(key: string, a: Json, b: Json) {
@@ -61,7 +64,8 @@ function sameProvider(key: string, a: Json, b: Json) {
       a,
       b,
       (name, first, second) =>
-        name === "turns" && sameFields(first, second, sameTurn),
+        name === "turns" &&
+        sameFields(first, second, (_, a, b) => sameTurn(a, b)),
     )
   );
 }
@@ -88,12 +92,15 @@ function sameControls(a: AppState, b: AppState) {
   });
 }
 
-function shared(same: Same) {
+function shared(
+  same: Same,
+  base = (source: StateSource) => source.getSnapshot,
+) {
   const cache = new WeakMap<StateSource, () => AppState>();
   return (source: StateSource) => {
     let read = cache.get(source);
     if (!read) {
-      read = snapshot(source.getSnapshot, same);
+      read = snapshot(base(source), same);
       cache.set(source, read);
     }
     return read;
@@ -108,6 +115,9 @@ function watch(...plugins: string[]) {
   return shared(
     (a, b) =>
       a.catalog === b.catalog &&
+      a.phoneId === b.phoneId &&
+      a.canPairPhone === b.canPairPhone &&
+      a.devices === b.devices &&
       Object.keys(a.nodes).every((id) =>
         plugins.every(
           (name) =>
@@ -115,8 +125,62 @@ function watch(...plugins: string[]) {
             b.nodes[id].snapshot?.plugins[name],
         ),
       ),
+    controlSnapshot,
   );
 }
+
+function providers(state: AppState, node: string) {
+  const data = state.nodes[node]?.snapshot?.plugins.providers;
+  return isObject(data) ? data : undefined;
+}
+
+const providerItems = shared(
+  (a, b) =>
+    a.catalog === b.catalog &&
+    Object.keys(a.nodes).every(
+      (node) => providers(a, node)?.items === providers(b, node)?.items,
+    ),
+  controlSnapshot,
+);
+
+function summaryTurn(_: string, a: Json, b: Json) {
+  if (!isObject(a) || !isObject(b)) return false;
+  // Legacy hosts infer the last launch from status, usage and activity.
+  return (
+    a.id === b.id &&
+    a.provider === b.provider &&
+    a.status === b.status &&
+    a.queue === b.queue &&
+    a.question === b.question &&
+    a.permissions === b.permissions &&
+    a.subagents === b.subagents &&
+    a.lastRunProvider === b.lastRunProvider &&
+    (a.lastRunProvider !== undefined ||
+      readTurnValue(a)?.lastRunProvider === readTurnValue(b)?.lastRunProvider)
+  );
+}
+
+// The sidebar and pending questions span all chats, but never render a
+// running command's output, input context meter or token totals.
+export const summarySnapshot = shared(
+  (a, b) =>
+    a.catalog === b.catalog &&
+    Object.keys(a.nodes).every((node) => {
+      const left = a.nodes[node].snapshot?.plugins;
+      const right = b.nodes[node].snapshot?.plugins;
+      if (left === right) return true;
+      const first = providers(a, node);
+      const second = providers(b, node);
+      return (
+        left?.chats === right?.chats &&
+        left?.projects === right?.projects &&
+        left?.["push-notifications"] === right?.["push-notifications"] &&
+        first?.items === second?.items &&
+        sameFields(first?.turns, second?.turns, summaryTurn)
+      );
+    }),
+  controlSnapshot,
+);
 
 export const deviceSnapshot = watch("devices", "window");
 const shell = shared((a, b) => a.catalog === b.catalog);
@@ -125,9 +189,30 @@ const editor = watch("chats", "settings");
 const terminal = watch("terminal", "projects");
 const projects = watch("projects");
 const browser = watch("browser");
+const notifications = watch("push-notifications", "chats", "window");
+const voice = watch("voice");
+const secrets = watch("secrets");
 
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
+  if (id === "plugins") return shell;
+  if (id === "devices") return deviceSnapshot;
+  if (id === "browser" && slot === "workbench.tools") return shell;
+  if (
+    id === "push-notifications" &&
+    (slot === "overlay" || slot === "workbench.tools")
+  )
+    return notifications;
+  if (id === "voice" && slot === "chat-composer.voice") return voice;
+  if (id === "secrets" && slot === "chats.widgets") return secrets;
+  if (id === "provider-limits" || (id === "providers" && !slot))
+    return providerItems;
+  if (
+    (id === "chat-list" && slot === "primarySidebar") ||
+    (id === "ask-user-question" && slot === "chats.widgets") ||
+    (id === "chats" && slot === "editor.toolbar")
+  )
+    return summarySnapshot;
   if (id === "settings") {
     if (slot === "chat-renderer.blocks") return themes;
     if (
@@ -144,6 +229,62 @@ function reader(id: string, slot?: string) {
   return controlSnapshot;
 }
 
+// Only fields used by readChoice, mode and the permission selector change
+// the delivery contract. In particular a command log must not rebind it.
+const deliveryFields = [
+  "id",
+  "status",
+  "provider",
+  "model",
+  "modelName",
+  "effort",
+  "serviceTier",
+  "promptMode",
+  "permissionMode",
+  "sessionOptions",
+];
+
+// Runtime and editor slots are scoped to one owner and conversation.
+// The answer footer gets its usage totals from LiveReply.
+export function activeSnapshot(
+  source: StateSource,
+  node: string,
+  chat?: string,
+  delivery = false,
+) {
+  const current = (data?: Record<string, Json>) =>
+    chat && isObject(data?.turns) ? data.turns[chat] : undefined;
+  return snapshot(controlSnapshot(source), (a, b) => {
+    if (a.catalog !== b.catalog) return false;
+    const left = providers(a, node);
+    const right = providers(b, node);
+    if (left === right) return true;
+    if (left?.items !== right?.items) return false;
+    const first = current(left);
+    const second = current(right);
+    if (first === second) return true;
+    if (!isObject(first) || !isObject(second)) return false;
+    return delivery
+      ? deliveryFields.every((key) => first[key] === second[key])
+      : sameTurn(first, second, true);
+  });
+}
+
+function ActiveControls({ source, Component, dispatch, id }: BindingProps) {
+  const scope = useContext(ComposerContext);
+  const node = scope?.nodeId;
+  const chat = scope?.id;
+  const read = useMemo(
+    () =>
+      node
+        ? activeSnapshot(source, node, chat, id === "providers")
+        : controlSnapshot(source),
+    [source, node, chat, id],
+  );
+  const state = useSyncExternalStore(source.subscribe, read, read);
+  return <Component id={id} state={state} dispatch={dispatch} />;
+}
+
 // Saved responses only need their own turn and provider labels. A background
 // chat with the same local ID on another node cannot invalidate either one.
 export function replySnapshot(
@@ -152,8 +293,6 @@ export function replySnapshot(
   chat?: string,
   turn?: string,
 ) {
-  const providers = (state: AppState) =>
-    node && state.nodes[node]?.snapshot?.plugins.providers;
   const current = (data: Record<string, Json>) => {
     const value = chat && isObject(data.turns) && data.turns[chat];
     return value && isObject(value) && (!turn || turn === value.id)
@@ -161,8 +300,8 @@ export function replySnapshot(
       : undefined;
   };
   return snapshot(source.getSnapshot, (a, b) => {
-    const left = providers(a);
-    const right = providers(b);
+    const left = node && providers(a, node);
+    const right = node && providers(b, node);
     return (
       left === right ||
       (isObject(left) &&
@@ -226,5 +365,12 @@ export function BuiltinBinding(props: BindingProps) {
       props.slot === "chat-renderer.response")
   )
     return <LiveReply {...props} />;
+  if (
+    (props.id === "providers" && props.slot === "chats.runtime") ||
+    (props.id === "chat-composer" && props.slot) ||
+    (props.id === "chat-renderer" &&
+      (props.slot === "chats.renderer" || props.slot === "chats.widgets"))
+  )
+    return <ActiveControls {...props} />;
   return <Controls {...props} />;
 }
