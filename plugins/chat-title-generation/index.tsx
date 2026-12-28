@@ -75,6 +75,7 @@ function ModelPicker({
   const id = useId();
   const [models, setModels] = useState<Model[]>();
   const [error, setError] = useState<string>();
+  const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const pending = useRef(false);
 
@@ -93,14 +94,18 @@ function ModelPicker({
       });
       if (isObject(result) && result.error === "auth_required") {
         setError(provider === "codex" ? "codexAuth" : "claudeAuth");
+        setOpen(false);
         setModels(undefined);
         return;
       }
       const rows = readModels(result);
       setModels(rows);
-      if (!rows.length)
+      if (!rows.length) {
         setError(provider === "codex" ? "noModels" : "loadFailed");
+        setOpen(false);
+      }
     } catch {
+      setOpen(false);
       setModels(undefined);
       setError("loadFailed");
     } finally {
@@ -124,8 +129,12 @@ function ModelPicker({
           items={items}
           value={value}
           disabled={disabled}
-          onOpenChange={(open) => {
-            if (open && !models?.length) void load();
+          open={open && !loading && items.length > 0}
+          onOpenChange={(next) => {
+            // Mount the menu with its real options so keyboard focus lands
+            // on a selectable row even when discovery finishes later.
+            setOpen(next);
+            if (next && !models?.length) void load();
           }}
           onValueChange={(next) => {
             if (next && !loading && models?.some((item) => item.id === next))
@@ -136,31 +145,34 @@ function ModelPicker({
             id={id}
             className="h-9 w-full flex-1"
             aria-label={t("model")}
+            aria-busy={loading}
             aria-describedby={message ? `${id}-hint` : undefined}
+            onBlur={() => {
+              if (loading) setOpen(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setOpen(false);
+            }}
           >
             <SelectValue placeholder={t("chooseModel")}>
-              <span className="truncate">{value ?? t("chooseModel")}</span>
+              <span className="truncate">
+                {loading ? t("loading") : (value ?? t("chooseModel"))}
+              </span>
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
-            {loading || !items.length ? (
-              <SelectItem value="" disabled>
-                {t(loading ? "loading" : (error ?? "loadFailed"))}
+            {items.map(({ value, label }) => (
+              <SelectItem key={value} value={value} label={label}>
+                <span className="min-w-0">
+                  {label}
+                  {value !== label && (
+                    <span className="block text-xs text-muted-foreground">
+                      {value}
+                    </span>
+                  )}
+                </span>
               </SelectItem>
-            ) : (
-              items.map(({ value, label }) => (
-                <SelectItem key={value} value={value} label={label}>
-                  <span className="min-w-0">
-                    {label}
-                    {value !== label && (
-                      <span className="block text-xs text-muted-foreground">
-                        {value}
-                      </span>
-                    )}
-                  </span>
-                </SelectItem>
-              ))
-            )}
+            ))}
           </SelectContent>
         </Select>
         <Button
@@ -344,14 +356,19 @@ function TitleSettings({ state, dispatch }: PluginContext) {
   const computer = useComputers();
   const id = useId();
   const nodes = Object.keys(state.nodes).sort();
-  const [target, setTarget] = useState<string>();
-  const node =
-    target ??
-    state.local ??
-    nodes.find((id) => state.nodes[id].online) ??
-    nodes[0];
+  const [target, setTarget] = useState(
+    () => state.local ?? nodes.find((id) => state.nodes[id].online) ?? nodes[0],
+  );
+  // Keep the selected computer visible across disconnects. Do not silently
+  // move its settings to another online machine.
+  const node = nodes.includes(target) ? target : nodes[0];
   const owner = state.nodes[node];
-  const saved = settings(owner?.snapshot?.plugins[plugin]);
+  const catalog = owner?.snapshot?.plugins.plugins;
+  const entry = isObject(catalog) ? catalog[plugin] : null;
+  const saved =
+    isObject(entry) && entry.digest === null && entry.status === "enabled"
+      ? settings(owner?.snapshot?.plugins[plugin])
+      : undefined;
   const options = nodes.map((value) => {
     const { label, Icon } = computer(value);
     return {
