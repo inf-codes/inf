@@ -88,14 +88,15 @@ impl Worker {
         })
     }
 
-    async fn request(mut self, payload: Value, limit: u64) -> Option<Value> {
+    async fn request(mut self, payload: Value, limit: u64, seconds: u64) -> Option<Value> {
+        let body = serde_json::to_vec(&payload).ok()?;
+        if body.len() > 1024 * 1024 {
+            return None;
+        }
         let mut child = self.command.spawn().ok()?;
-        timeout(Duration::from_secs(12), async {
+        timeout(Duration::from_secs(seconds), async {
             let mut input = child.stdin.take()?;
-            input
-                .write_all(&serde_json::to_vec(&payload).ok()?)
-                .await
-                .ok()?;
+            input.write_all(&body).await.ok()?;
             input.shutdown().await.ok()?;
             drop(input);
             let mut output = Vec::new();
@@ -117,7 +118,7 @@ impl Worker {
 
     pub async fn models(self) -> Option<Value> {
         let input = json!({ "provider": self.provider });
-        let result = self.request(input, 48 * 1024).await?;
+        let result = self.request(input, 48 * 1024, 12).await?;
         if result["error"] == "auth_required" {
             return Some(json!({"error":"auth_required"}));
         }
@@ -151,9 +152,9 @@ impl Worker {
     ) -> Option<String> {
         if !valid_model(model)
             || instructions.trim().is_empty()
-            || instructions.len() > 512
+            || instructions.len() > 8192
             || text.trim().is_empty()
-            || text.chars().count() > 4096
+            || text.chars().count() > 120_000
             || !(1..=256).contains(&max_chars)
         {
             return None;
@@ -162,7 +163,12 @@ impl Worker {
             "provider": self.provider, "model": model,
             "instructions": instructions, "text": text, "maxChars": max_chars,
         });
-        let result = self.request(input, 2048).await?;
+        let seconds = if text.len() > 4096 || max_chars > 64 {
+            25
+        } else {
+            12
+        };
+        let result = self.request(input, 2048, seconds).await?;
         let text = result["text"].as_str()?.trim();
         if result.as_object()?.len() != 1
             || text.is_empty()

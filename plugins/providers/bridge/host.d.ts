@@ -22,6 +22,7 @@ declare module "*-host.js" {
           model: string;
           prompt: string;
           effort: "none" | "minimal" | "low";
+          maxChars: number;
           timeoutMs: number;
         },
         context: { signal: AbortSignal },

@@ -17,7 +17,6 @@ type Claude = {
   request: (url: string, init: RequestInit) => Promise<Response>;
 };
 
-const timeoutMs = 10_000;
 const failed = { error: "failed" };
 const auth = { error: "auth_required" };
 const validId = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
@@ -82,7 +81,10 @@ function catalog(raw: unknown, codex: boolean, usesApiKey = false) {
   return items;
 }
 
-async function body(response: Response, limit: number): Promise<unknown> {
+export async function boundedJson(
+  response: Response,
+  limit: number,
+): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) return;
   const bytes = new Uint8Array(limit);
@@ -122,7 +124,7 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
       Object.keys(input).length !== 5 ||
       typeof instructions !== "string" ||
       !instructions.trim() ||
-      Buffer.byteLength(instructions) > 512 ||
+      Buffer.byteLength(instructions) > 8192 ||
       typeof maxChars !== "number" ||
       !Number.isInteger(maxChars) ||
       maxChars < 1 ||
@@ -131,7 +133,7 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
       !validId.test(model) ||
       typeof text !== "string" ||
       !text.trim() ||
-      Array.from(text).length > 4096
+      Array.from(text).length > 120_000
     )
       return failed;
     prompt = [
@@ -143,6 +145,9 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
   }
 
   const limit = typeof maxChars === "number" ? maxChars : 0;
+  const long =
+    limit > 64 || (typeof text === "string" && Buffer.byteLength(text) > 4096);
+  const timeoutMs = long ? 23_000 : 10_000;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     if (connection.id === "codex") {
@@ -162,7 +167,7 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
       const effort = models.get(model)?.effort;
       if (!effort) return failed;
       const result = await connection.handlers["codex.ai.complete"](
-        { model, prompt, effort, timeoutMs },
+        { model, prompt, effort, timeoutMs, maxChars: limit },
         { signal },
       );
       return result.ok ? reply(result.text, limit) : failed;
@@ -195,7 +200,10 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
       await response.body?.cancel();
       return response.status === 401 || response.status === 403 ? auth : failed;
     }
-    const result = await body(response, listing ? 256 * 1024 : 16 * 1024);
+    const result = await boundedJson(
+      response,
+      listing ? 256 * 1024 : 16 * 1024,
+    );
     if (listing) return [...catalog(result, false).values()];
     if (
       !object(result) ||

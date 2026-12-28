@@ -86,7 +86,7 @@ export function injectText(source: string) {
     id,
     bundle,
     'fetch(L9,{method:"POST",headers:V9(e.auth),body:JSON.stringify(e.request),signal:t})',
-    'fetch(L9,{method:"POST",redirect:"error",headers:V9(e.auth),body:JSON.stringify({...e.request,max_output_tokens:128}),signal:t})',
+    'fetch(L9,{method:"POST",redirect:"error",headers:V9(e.auth),body:JSON.stringify({...e.request,max_output_tokens:Math.max(128,e.command.maxChars)}),signal:t})',
   );
   bundle = replaceOnce(
     id,

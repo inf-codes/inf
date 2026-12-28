@@ -37,6 +37,51 @@ fn ordinary_cli_and_custom_bridges_never_become_text_workers_by_name() {
     assert!(acp.text_worker("codex").is_none());
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn large_text_uses_bounded_stdin_and_never_appears_in_arguments() {
+    let engine = Engine::with_bridge(Config {
+        builtins: false,
+        providers: vec![ProviderConfig {
+            id: "codex".into(),
+            kind: Kind::Codex,
+            command: "/bin/sh".into(),
+            args: vec![
+                "-c".into(),
+                r#"
+                [ "$#" = 2 ] && [ "$1" = --plain-text ] && [ "$2" = codex ] || exit 1
+                size=$(/usr/bin/wc -c)
+                [ "$size" -gt 120000 ] && [ "$size" -lt 1048576 ] || exit 2
+                printf '{"text":"received"}'
+            "#
+                .into(),
+                "fixture".into(),
+            ],
+            env: [("CODEX_HOME".into(), "/synthetic".into())].into(),
+            ..local()
+        }],
+        ..Default::default()
+    })
+    .unwrap();
+    let worker = || engine.text_worker("codex").unwrap();
+    for symbol in ["🟣", "\0"] {
+        let text = symbol.repeat(120_000);
+        assert_eq!(
+            worker()
+                .complete("demo", "Summarize", &text, 240)
+                .await
+                .as_deref(),
+            Some("received"),
+        );
+        assert!(
+            worker()
+                .complete("demo", "Summarize", &(text + "x"), 240)
+                .await
+                .is_none()
+        );
+    }
+}
+
 #[test]
 fn catalog_priorities_and_camel_case() {
     let mut engine = Engine::new(Config {

@@ -177,11 +177,14 @@ if (import.meta.main) {
     await Bun.write(Bun.stdout, JSON.stringify(result));
   } else if (process.argv[2] === "--plain-text") {
     // No bridge initialization, provider data directory, agent or RPC.
-    const { handleText, codexCatalog } = await import("./text");
+    const { boundedJson, handleText, codexCatalog } = await import("./text");
     const id = process.argv[3];
     if (id !== "codex" && id !== "claude-code")
       throw Error("Unsupported text provider");
-    const input: unknown = await Bun.stdin.json();
+    const input = await boundedJson(
+      new Response(Bun.stdin.stream()),
+      1024 * 1024,
+    );
     const result = await handleText(
       id === "codex"
         ? {

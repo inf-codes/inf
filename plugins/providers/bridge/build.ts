@@ -17,7 +17,7 @@ const hosts = {
   pi: "d281502c40049f02f995ba69797719d44e42c0b07a4b2f510e945726c4015fd3",
 } satisfies Record<(typeof hostIds)[number], string>;
 const generated = {
-  codex: "6d93caf8bada34b88692be934eb6807a7a64d0276b919f5bb488f0d31efc7dc8",
+  codex: "8b55813515d0db1be9104d7542c6276fafd42ce852f956af3b469a60bba2050f",
   acp: "7b0fed7311931fed9bc9e1302ea2ed8318364f5a621a71dec067e74171c0eeb9",
   "claude-code":
     "6259ecb3d2dbecafd7ab3fb6aa790f860afdfed23bc5d4e43c06c1d14c68ee6a",

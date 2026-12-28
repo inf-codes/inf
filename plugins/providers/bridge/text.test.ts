@@ -2,7 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { prepareHost } from "./build";
-import { handleText } from "./text";
+import { boundedJson, handleText } from "./text";
 import { probeEnvironment } from "./worker";
 
 const dist = join(import.meta.dir, "dist");
@@ -52,6 +52,54 @@ const sample = {
   supported_reasoning_levels: [{ effort: "high" }, { effort: "low" }],
 };
 
+test("the private pipe accepts a full Unicode budget and rejects oversized JSON", async () => {
+  const request = {
+    ...input,
+    instructions: "a".repeat(8192),
+    text: "🟣".repeat(120_000),
+    maxChars: 240,
+  };
+  const limit = 1024 * 1024;
+  expect(await boundedJson(Response.json(request), limit)).toEqual(request);
+  expect(
+    await boundedJson(new Response("x".repeat(limit + 1)), limit),
+  ).toBeUndefined();
+  const result = await handleText(
+    {
+      id: "codex",
+      catalog: async () => ({ models: [sample] }),
+      handlers: {
+        "codex.ai.status": async () => ({ ready: true }),
+        "codex.ai.complete": async (message) => {
+          expect(message.timeoutMs).toBe(23_000);
+          expect(message.prompt.endsWith(JSON.stringify(request.text))).toBe(
+            true,
+          );
+          return { ok: true, text: "x".repeat(240) };
+        },
+      },
+    },
+    request,
+  );
+  expect(result).toEqual({ text: "x".repeat(240) });
+  const apiResult = await handleText(
+    {
+      id: "claude-code",
+      key: "synthetic",
+      request: async (_, init) => {
+        const body = JSON.parse(String(init.body));
+        expect(body.max_tokens).toBe(240);
+        expect(
+          body.messages[0].content.endsWith(JSON.stringify(request.text)),
+        ).toBe(true);
+        return Response.json(success);
+      },
+    },
+    { ...request, provider: "claude-code", model: "claude-test" },
+  );
+  expect(apiResult).toEqual({ text: "Summary of notes" });
+});
+
 test("Codex offers only usable local models and invokes just the text handler with the selected model", async () => {
   const calls: unknown[] = [];
   const connection: Parameters<typeof handleText>[0] = {
@@ -94,6 +142,7 @@ test("Codex offers only usable local models and invokes just the text handler wi
       ),
       effort: "low",
       timeoutMs: 10000,
+      maxChars: 64,
     },
   ]);
   connection.catalog = async () => ({ models: [] });
@@ -117,7 +166,8 @@ test("no extra metadata, alternate provider, empty or unbounded prompt reaches a
     { ...input, model: "--flag" },
     { ...input, instructions: "" },
     { ...input, text: " " },
-    { ...input, text: "x".repeat(4097) },
+    { ...input, text: "x".repeat(120_001) },
+    { ...input, instructions: "x".repeat(8193) },
     { ...input, maxChars: 0 },
     { ...input, maxChars: 257 },
     { ...input, attachments: [] },
