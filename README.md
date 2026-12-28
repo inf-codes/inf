@@ -73,8 +73,8 @@ connection to fetch the agent adapters.
 Before committing, run `bun run check` and `bun run test`. Build the website and help center
 separately with `bun run build:web` and `bun run build:docs`.
 
-See the [build and test notes](agents/checks.md#сборки), [architecture](agents/architecture.md)
-and [release instructions](agents/updates.md) in Russian.
+See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
+and [release workflow](.github/workflows/ci.yml).
 
 </details>
 
@@ -108,7 +108,11 @@ Use the Bun version in [package.json](package.json) and run `bun install --froze
 3. If you trust the agent, repeat the command with `--yes` to add it. Agents that launch with `uvx` need it installed on this computer.
 4. Open **Settings → Providers**, select **Check installed CLIs** and enable the agent.
 
-For agents marked `manual install`, see [custom provider configuration](agents/provider-engine.md#каталог) in Russian.
+If the registry says `manual install`, install the agent on that computer.
+In `providers.json` under `INF_CODES_HOME` (default `~/.inf.codes`), add a
+[provider](plugins/providers/engine/src/catalog.rs) to the `providers` array.
+Give it a unique `id`, a `name`, `"kind": "acp"`, the executable as `command`
+and its arguments as an `args` array. Restart inf.codes to load the change.
 
 </details>
 
@@ -141,7 +145,8 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
 <summary>Set up a device group and use the CLI</summary>
 
 For a group of computers, create a separate configuration for each device.
-Run this once in a private checkout. The default relay requires no account or inbound ports.
+Run this once in a private checkout. The [default relay](packages/relay/production-url.txt)
+requires no account or inbound ports.
 
 ```sh
 bun run relay:pair mac server laptop --phone iphone --phone pixel
@@ -159,9 +164,8 @@ The command won't overwrite an existing directory.
   Group invitations grant access to every computer in the group. Hiding the code
   or disconnecting the phone leaves the invitation valid until the group keys change.
 
-See [device connections](agents/sync.md) to use the public relay or
-[host your own relay](deployment/relay/README.md) and pass its WSS URL
-ending in `/v1/state` as the first argument to `relay:pair`.
+If you [host your own relay](deployment/relay/README.md), pass its WSS URL ending
+in `/v1/state` as the first argument to `relay:pair`.
 
 To try the [example plugin](examples/chat-count), open **Plugins → Catalog → Install from folder**
 on a computer. Select the folder, review the permissions and choose **Install**.
@@ -181,9 +185,9 @@ bun run cli --node mac plugins add examples/chat-count
 bun run cli --node mac plugins install chat-count
 ```
 
-[Plugin SDK](agents/plugins.md) · [Concurrency limits](agents/concurrency-limit.md) ·
-[Agent memory](agents/memory.md) · [Secrets](agents/secrets.md) ·
-[Inline visualizations](agents/inline-vis.md) · [Providers](agents/provider-engine.md)
+[Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
+[Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
+[Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
 
 </details>
 

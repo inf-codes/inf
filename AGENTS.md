@@ -1,55 +1,58 @@
 # inf.codes
 
-Пишите по-русски. Перед изменениями прочитайте [карту проекта](agents/architecture.md)
-и относящиеся к задаче заметки. Обновляйте их в том же изменении, если поменяли
-публичный контракт, архитектуру или способ проверки.
+## Working in this repository
 
-## Работа в репозитории
+- Use a separate branch and pull request for each independent change. Branch
+  from the latest `main`. Review the staged diff before each focused commit
+  and preserve other contributors' work.
+- Write commits, pull requests and developer documentation in English. Keep
+  developer setup in [README.md](README.md) and user help in `apps/docs`.
+  Update docs and tests alongside changes to APIs, architecture or checks.
+- Keep removals recoverable. On macOS, move each verified path to Trash with
+  `/usr/bin/trash <absolute-path>`.
+- Use synthetic data for tests. Keep credentials, pairing links, connection
+  files, real chats and local user paths out of commits, logs and examples.
 
-- Для JavaScript и TypeScript используйте только Bun. Версия задана в `package.json`.
-  Rust собирается Cargo из корневого workspace. Оба lock-файла хранятся в Git.
-- Не запускайте dev-команды и серверы разработки. Используйте тесты и production-сборки.
-- Для обычной проверки достаточно тестов. Устанавливайте мобильные SDK и
-  инициализируйте платформы по прямому запросу. Согласуйте принятие новых лицензий.
-- Коммитьте изменения отдельными логическими пачками. Сначала проверяйте состав индекса.
-  Сохраняйте чужие правки. По просьбе владельца сразу после каждого коммита
-  отправляйте его в соответствующую ветку проекта и сверяйте SHA.
-- Не сохраняйте в Git или заметках токены, ключи, содержимое файлов подключения,
-  ссылки сопряжения, реальные чаты и локальные пути пользователя.
-- Никогда не удаляйте файлы или каталоги безвозвратно. На этом Mac перемещайте
-  каждый объект в Корзину отдельной командой `/usr/bin/trash <абсолютный-путь>`
-  без `--` и шаблонов. Не используйте удаление через патчи, скрипты или Git.
-  Не очищайте Корзину. Единственное исключение глобальной инструкции касается уже
-  перемещённого в Корзину кеша Cargo target по прямому запросу пользователя после
-  проверки исходного пути, идентичности каталога и маркера кеша.
+## Architecture
 
-## Что важно сохранить
+- Desktop (Tauri) and mobile (Expo WebView) share the React UI in
+  `apps/app-frontend`. Adapt the layout to the available space. Reuse shadcn
+  components from `packages/ui` and TypeScript configs from `packages/tsconfig`.
+  Keep English and Russian translations in sync.
+- Desktop embeds the Rust runtime in `packages/app/runtime`. The same runtime
+  powers `apps/server`. Mobile sends actions to the selected node. Keep
+  provider processes, project paths and secrets on the owning node.
+- Identify chats and projects by node and local ID. Each node publishes only
+  its own state. After a disconnect, refresh from the owner. Never retry a
+  mutation automatically after `outcome_unknown`. Keep relay messages encrypted
+  and use WSS outside loopback tests.
+- Built-in plugins compose the initial window. Keep features in `plugins/`,
+  use the [plugin SDK](packages/app/plugin-sdk) and keep methods, permissions
+  and slots in sync with the [catalog](plugin-marketplace/marketplace.json).
+  Only `slot-catalog` and `slot-overlay` start disabled.
+- Plugin installation and enablement apply to the device group. Only plugins
+  with `required: false`, including `chat-list` and `memory`, can be disabled.
+  Keep Settings and the catalog accessible without the sidebar. Enforce
+  permissions and plugin state in the handler for UI, CLI, RPC and SDK calls.
 
-- Один React-интерфейс для desktop, iPhone и Android. На размер экрана реагирует
-  раскладка. Не создавайте отдельную мобильную копию продукта.
-- Первое окно собирают штатные плагины. Они включены сразу. Отключать можно
-  плагины с `required: false`, в том числе `chat-list` и `memory`.
-  Оставляйте видимыми входы в настройки и каталог.
-  Общие компоненты shadcn лежат в `packages/ui`, TS-конфиги в `packages/tsconfig`.
-- `apps/docs` предназначен исключительно для пользователей. Разработчикам пишите
-  в корневой `README.md`, архитектурные решения и проекты API храните в `agents/`.
-- Содержимое чатов принадлежит своим узлам. В общем списке идентичность задаёт пара
-  "узел, локальный ID". Установка плагинов общая для группы устройств.
-- Везде проверяйте права на стороне обработчика. Отключение обязательных плагинов
-  запрещено, включая вызовы через CLI и RPC.
+## Verification
 
-## Материалы для работы
-
-- [Компоненты и границы](agents/architecture.md)
-- [Соединения и отказы](agents/sync.md)
-- [Плагины и SDK](agents/plugins.md)
-- [Интерфейс и точки расширения](agents/ui.md)
-- [Проекты и чаты](agents/projects.md)
-- [Память агента](agents/memory.md)
-- [Запрос секретов](agents/secrets.md)
-- [Терминалы на сервере](agents/terminal.md)
-- [Файлы и вложения](agents/attachments.md)
-- [Провайдеры](agents/provider-engine.md), [сервер](agents/provider-runtime.md)
-  и [интерфейс](agents/provider-ui.md)
-- [Голосовой ввод](agents/voice-input.md)
-- [Проверки и ограничения](agents/checks.md)
+- Use only the Bun version pinned in [package.json](package.json) for JavaScript
+  and TypeScript. Run `bun install --frozen-lockfile` from the root. Use Cargo
+  from the root workspace with `--locked`. Keep both lockfiles tracked.
+- Never run dev commands or development servers. Start with targeted tests
+  such as `bun test ./apps/cli` or `cargo test --locked -p inf-codes-runtime`.
+  For broader coverage, `bun run check` runs Biome and TypeScript and
+  `bun run test` runs Bun and Cargo workspace tests.
+- Use production builds when needed. `bun run build` targets desktop.
+  Build the sites separately with `bun run build:web` and `bun run build:docs`.
+  Install mobile SDKs or initialize platforms only on request. Get approval
+  before accepting licenses.
+- [CI and builds](.github/workflows/ci.yml) runs [Quick checks](.github/quick-checks.ts)
+  for changed components on pull requests. Branch pushes skip this workflow.
+  Manual runs and stable `vX.Y.Z` tags run the full suite. Manual runs default
+  to checks and can add test packages on `main` or mobile packages on
+  `release/*`. Only stable tags publish releases.
+- [Relay and sites](.github/workflows/relay.yml) verifies affected paths on
+  pull requests and checks changes on `main` before deployment. Report local
+  tests, CI results and device testing separately.

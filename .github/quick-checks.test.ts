@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { checksFor } from "./quick-checks";
 
 test("developer notes need no install, published guides get their own tests", () => {
-  expect(checksFor(["README.md", "agents/checks.md"])).toMatchObject({
+  expect(checksFor(["README.md", "AGENTS.md", "CLAUDE.md"])).toMatchObject({
     shared: false,
     workspaces: [],
     rust: false,
