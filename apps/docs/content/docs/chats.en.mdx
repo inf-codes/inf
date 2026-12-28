@@ -84,6 +84,12 @@ If the chosen model is unavailable, the app skips the suggestion.
 **Claude (API)** needs a separate Anthropic API key and bills outside the
 Claude Code subscription.
 
+For **Codex**, the list comes from the computer that owns the chat. It shows
+text models that support `low`, `minimal` or `none` reasoning effort. If the
+list is empty, refresh the models in Codex on that computer, then select
+**Load models** next to the picker. If loading keeps failing, update
+inf.codes on that computer. Reloading the list does not send chat messages.
+
 Each new prediction can cost one request, even if the model suggests nothing.
 The chosen provider receives recent text from you and the agent in this chat,
 up to 400 messages. The default limit is 48,000 characters. Set it between

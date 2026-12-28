@@ -6,7 +6,7 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
-import { type Browser, chromium } from "playwright-core";
+import { type Browser, chromium, type Locator } from "playwright-core";
 import browserCopy from "../../../plugins/browser/locales/ru.json";
 import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
 import copy from "../../../plugins/composer-predictions/locales/ru.json";
@@ -1668,6 +1668,213 @@ test("prediction yields to IME, annotation, voice, file drag, ProseMirror and sk
     expect(await hint.count()).toBe(0);
     expect((await calls()).some((e) => e.action === "dismiss")).toBe(false);
     expect(await page.locator("body[data-sent]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test.each(hasDesktop ? [false, true] : [true])(
+  "prediction model discovery recovers without choosing or replacing a model (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 951, height: 669 }
+          : { width: 1280, height: 800 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const { calls, feed, release, errors } = await predictions(
+        page,
+        mobile,
+        false,
+      );
+      await page.evaluate((touch) => {
+        if (touch)
+          window.__infReceive?.({
+            type: "bar",
+            placement: {
+              edge: "right",
+              inset: 84,
+              offset: 24,
+              width: 48,
+              top: 118,
+              bottom: 34,
+            },
+          });
+        location.hash = "/settings/composer-predictions/predictions";
+      }, mobile);
+      const provider = page.getByRole("combobox", { name: copy.provider });
+      const picker = page.getByRole("combobox", { name: copy.separate });
+      const refresh = page.getByRole("button", { name: copy.refresh });
+      const save = page.getByRole("button", { name: copy.save });
+      const choose = async (target: Locator) => {
+        if (mobile) await target.tap();
+        else await target.click();
+      };
+      const first = { id: "gpt-5.4-mini", name: "GPT-5.4 Mini" };
+      const second = { id: "gpt-5.5", name: "GPT-5.5" };
+      await feed({ catalog: "error" });
+      await choose(page.getByRole("switch", { name: copy.enable }));
+      await choose(provider);
+      await choose(page.getByRole("option", { name: "Codex", exact: true }));
+      await page.getByText(copy.loadFailed).waitFor();
+      expect(await picker.innerText()).toBe(copy.choose);
+      expect(await save.isDisabled()).toBe(true);
+      expect(await page.getByText(copy.unavailable).count()).toBe(0);
+      await feed({ catalog: [] });
+      await choose(refresh);
+      await page.getByText(copy.noModels).waitFor();
+      expect(await save.isDisabled()).toBe(true);
+      await feed({ catalog: [first, second], holdModels: true });
+      await choose(picker);
+      await picker.getByText(copy.loading).waitFor();
+      await release();
+      await choose(page.getByRole("option", { name: first.name }));
+      await picker.getByText(first.id).waitFor();
+      await feed({ catalog: "error", holdModels: false });
+      await choose(refresh);
+      await page.getByText(copy.loadFailed).waitFor();
+      expect(await picker.innerText()).toBe(first.id);
+      expect(await save.isDisabled()).toBe(true);
+      await feed({ catalog: [first, second] });
+      await choose(refresh);
+      await page
+        .getByRole("button", { name: copy.save, disabled: false })
+        .waitFor();
+      await choose(picker);
+      await choose(page.getByRole("option", { name: second.name }));
+      await picker.getByText(second.id).waitFor();
+      await choose(save);
+      await save.waitFor({ state: "hidden" });
+      await feed(
+        { catalog: null, modelCount: 100, online: false },
+        { online: true },
+      );
+      await picker.getByText(second.id).waitFor();
+      expect((await calls()).at(-1)).toMatchObject({
+        action: "configure",
+        payload: { selection: { provider: "codex", model: second.id } },
+      });
+      await choose(refresh);
+      await page.getByText(copy.unavailable).waitFor();
+      expect(await picker.innerText()).toBe(second.id);
+      await choose(picker);
+      const option = page.getByRole("option", { name: "Model 2", exact: true });
+      if (mobile) {
+        await option.waitFor();
+        const point = await option.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const rail = document.querySelector(".workspace-rail");
+          const x = box.right - 12;
+          const y = box.top + box.height / 2;
+          return {
+            x,
+            y,
+            hit: el.contains(document.elementFromPoint(x, y)),
+            clear: !!rail && box.right <= rail.getBoundingClientRect().left,
+          };
+        });
+        expect(point.clear).toBe(true);
+        expect(point.hit).toBe(true);
+        await page.touchscreen.tap(point.x, point.y);
+      } else await option.click();
+      await picker.getByText("variant-2").waitFor();
+      await choose(save);
+      await save.waitFor({ state: "hidden" });
+      expect(
+        (await calls()).filter((call) => call.action === "configure"),
+      ).toMatchObject([
+        { payload: { selection: null } },
+        { payload: { selection: { provider: "codex", model: second.id } } },
+        { payload: { selection: { provider: "codex", model: "variant-2" } } },
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
+
+test("prediction catalogs stay with the selected provider, computer and group", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const { calls, feed, release, errors } = await predictions(
+      page,
+      true,
+      false,
+    );
+    await page.evaluate(() => {
+      location.hash = "/settings/composer-predictions/predictions";
+    });
+    const provider = page.getByRole("combobox", { name: copy.provider });
+    const picker = page.getByRole("combobox", { name: copy.separate });
+    const save = page.getByRole("button", { name: copy.save });
+    const select = async (name: string) => {
+      await provider.tap();
+      await page.getByRole("option", { name, exact: true }).tap();
+    };
+    await feed({ holdModels: true });
+    await select("Codex");
+    await page.getByRole("switch", { name: copy.enable }).tap();
+    await picker.getByText(copy.loading).waitFor();
+    await feed({
+      holdModels: false,
+      catalog: [{ id: "claude-test", name: "Claude Test" }],
+    });
+    await select("Claude (API)");
+    await release();
+    await picker.tap();
+    await page.getByRole("option", { name: "Claude Test" }).tap();
+    await feed({ peers: ["c".repeat(64)] }, { peerOffline: true });
+    await picker.getByText("claude-test").waitFor();
+    await save.tap();
+    await save.waitFor({ state: "hidden" });
+    await feed({ holdModels: true, catalog: null });
+    await select("Codex");
+    await picker.getByText(copy.loading).waitFor();
+    await feed({ node: "laptop", enabled: true, holdModels: false });
+    await release();
+    await provider.getByText(copy.current).waitFor();
+    await feed({ holdModels: true });
+    await select("Codex");
+    await picker.getByText(copy.loading).waitFor();
+    await feed({ scope: "b".repeat(64), enabled: true, holdModels: false });
+    await release();
+    await provider.getByText(copy.current).waitFor();
+    await select("Codex");
+    await picker.tap();
+    await page.getByRole("option", { name: "Other group" }).tap();
+    await save.tap();
+    await save.waitFor({ state: "hidden" });
+    await feed({ node: "studio", scope: "a".repeat(64) });
+    await picker.getByText("claude-test").waitFor();
+    expect(
+      (await calls()).filter((call) => call.action === "configure"),
+    ).toMatchObject([
+      {
+        payload: {
+          scope: "a".repeat(64),
+          selection: { provider: "claude-code", model: "claude-test" },
+        },
+      },
+      {
+        payload: {
+          scope: "b".repeat(64),
+          selection: { provider: "codex", model: "other" },
+        },
+      },
+    ]);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
