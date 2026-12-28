@@ -89,6 +89,9 @@ test("compilation uses Avrea's cache through Cargo and native Turbo tasks", () =
     if (!name.startsWith("app-mobile#build:") || !("passThroughEnv" in task))
       continue;
     expect(task.cache).toBe(false);
+    // Tagged builds call the mobile scripts directly, outside Turbo.
+    for (const key of ["CARGO_INCREMENTAL", "CARGO_TERM_COLOR"])
+      expect(task.passThroughEnv).toContain(key);
     expect(task.passThroughEnv).toContain("RUSTC_WRAPPER");
     expect(task.passThroughEnv).toContain("SCCACHE_WEBDAV_ENDPOINT");
     if (name.includes("ios"))
