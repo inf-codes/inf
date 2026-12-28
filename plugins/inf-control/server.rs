@@ -325,11 +325,11 @@ impl Offer {
         match self.source.grant.limit {
             Limit::Count(0) => text.push_str("\nCross-chat messaging is off. Do not start, send or reply."),
             Limit::Count(limit) => text.push_str(&format!(
-                "\nThis chain allows at most {limit} cross-chat messages including questions and reports."
+                "\nThe current policy allows at most {limit} cross-chat messages per request including questions and reports."
             )),
-            Limit::Unlimited => text.push_str("\nThis chain has no message count limit."),
+            Limit::Unlimited => text.push_str("\nThe current policy has no message count limit."),
         }
-        text.push_str("\nChains expire one hour after the original request. Each delivered message or reply runs a model and may cost money. In tasks, used counts accepted messages including queued ones, limit is the original policy and expiresAt is the deadline in Unix milliseconds. Stop when the work is complete. Never work around a limit.");
+        text.push_str("\nChains expire one hour after the original request. Each delivered message or reply runs a model and may cost money. In tasks, used counts accepted messages including queued ones, limit is the original policy and expiresAt is the deadline in Unix milliseconds. Changing the message limit closes earlier chains. Never resume a stopped chain or work around a limit. Stop when the work is complete.");
         if let Some(marker) = &self.marker {
             text.push_str(&format!("\nOnly when the tool is missing, submit ONE Inf request as the entire final answer, a single line without quotes, Markdown or explanation: {marker}{{\"action\":\"info\"}}. Replace the JSON with your request. Never echo examples. Inf verifies the original turn and shows any required review."));
         }

@@ -29,7 +29,7 @@ recipient is busy. A worker can ask a question. The coordinator uses the
 task ID to answer just that worker. The worker's report wakes the coordinator.
 Inf does not forward the entire conversation.
 
-**Every message between chats runs a model and may cost money.** When
+**Every delivered message between chats runs a model and may cost money.** When
 messaging is enabled, assignments, questions and replies go through without
 a separate click. Inf Control gives workers no additional permissions.
 If an agent replies only in its own chat, its answer stays there until it
@@ -40,8 +40,8 @@ sends a report.
 Open **Chat tasks** above the composer to see the sender, recipient, message,
 status and message count for the chain, including queued messages. Expand
 the task number to see its deadline. Active work comes first.
-Choose **Stop chain**, check the list of
-affected chats and confirm. History stays in place. If the computer restarts,
+Choose **Stop chain**, check the list of affected chats and confirm.
+History stays in place. If the computer restarts,
 Inf marks unfinished deliveries as interrupted and does not replay them.
 
 ## Change the message limit
@@ -59,12 +59,14 @@ disable the entire plugin in the [catalog](/en/plugins).
 
 When you update Inf, it keeps any limit you set, including 8, and respects
 **Messaging off**. If you left the previous default of 8 unchanged, new
-requests use **Unlimited**.
+requests use **Unlimited**. Existing chains get no extra messages.
 
-Update Inf on the chat's computer to choose **Unlimited**. Update the
-devices you use to manage tasks too. While Unlimited is selected, older
-clients cannot show the limit selector, **Chat tasks** or the stop button.
-Use an updated device to stop the chain.
+Update Inf on the chat's computer to choose **Unlimited** and see the exact
+deadline. Update the devices you use to manage tasks too. While Unlimited
+is selected, older clients cannot show the limit selector, **Chat tasks**
+or the stop button. Use an updated device to stop the chain. After you
+switch back to a numeric limit, older clients show only the history of
+chains with a numeric limit.
 
 ## When to review a request
 

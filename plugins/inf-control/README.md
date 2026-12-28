@@ -92,7 +92,7 @@ bun run build:providers --check
 cargo test --locked -p inf-codes-runtime --lib compiled_inf_control_adapters -- --ignored --nocapture
 ```
 
-The two browser tests use the production pages, a loopback relay, a real
+Both browser suites use the production pages, a loopback relay, a real
 runtime with temporary Git repositories and a synthetic paired phone. Chrome
 and a Unix host are required. The tests replace native IPC and provider CLIs.
 They do not require a provider account. Set `INF_CONTROL_PREVIEW_DIR` to an
