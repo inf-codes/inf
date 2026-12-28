@@ -114,8 +114,10 @@ owning node's data folder and an ephemeral receipt. The local desktop's
 **Open folder** action accepts only the owner, runtime scope and receipt.
 The main window checks the server lease, plugin generation, directory
 identity and exact embedded contents at use time. No path, URL or native
-open command is accepted over the network. A phone or remote computer
-shows directions to **Settings → Storage → Open data folder** on the owner.
+open command is accepted over the network. From a phone or remote computer,
+follow the directions to **Settings → Computer Use → Browser tab** on the
+owner. Use **Prepare extension** there to revalidate the existing files and
+obtain a local receipt even if the Storage plugin is disabled.
 
 The packaged Manifest V3 extension requires Chromium 116 or later. It uses Chrome's
 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)

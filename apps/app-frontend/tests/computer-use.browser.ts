@@ -102,7 +102,10 @@ test.skipIf(!hasDesktop)(
       await pick(ru.computer, "lab");
       await button(ru.tab).click();
       await button(ru.export).click();
-      await main.getByText(storage.open, { exact: false }).waitFor();
+      await main
+        .getByText(ru.locate.replace("{{computer}}", "MacBook Pro · lab"))
+        .waitFor();
+      expect(await main.innerText()).not.toContain(storage.open);
       expect(await open.count()).toBe(0);
       await change(page, "badFolder");
       await button(ru.export).click();
@@ -230,8 +233,12 @@ for (const width of [1280, 390, 320]) {
         await use(button(ru.export));
         await main.getByText("computer-use/extension-0123456789ab").waitFor();
         expect(await button(ru.openFolder).count()).toBe(touch ? 0 : 1);
-        if (touch)
-          await main.getByText(storage.open, { exact: false }).waitFor();
+        if (touch) {
+          await main
+            .getByText(ru.locate.replace("{{computer}}", "MacBook Pro · mac"))
+            .waitFor();
+          expect(await main.innerText()).not.toContain(storage.open);
+        }
         await fits();
         await use(box(ru.tool.tabRead));
         await use(button(ru.pair));

@@ -30,9 +30,10 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
     return route.abort();
   });
   const entry = official.find((p) => p.manifest.id === plugin);
-  if (!entry) throw Error("Missing built-in");
+  const storage = official.find((p) => p.manifest.id === "storage");
+  if (!entry || !storage) throw Error("Missing built-in");
   await page.addInitScript(
-    ({ mobile, locale, plugin, entry, title }) => {
+    ({ mobile, locale, plugin, entry, storage, title }) => {
       localStorage.setItem("inf.codes.language", locale);
       let revision = 1;
       let enabled = true;
@@ -117,6 +118,14 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                 session: id === "mac" ? session : null,
               },
               plugins: {
+                storage: {
+                  manifest: { ...storage.manifest },
+                  required: false,
+                  digest: null,
+                  writer: "mac",
+                  revision: 2,
+                  status: "disabled",
+                },
                 [plugin]: {
                   manifest: { ...entry.manifest },
                   required: false,
@@ -328,6 +337,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       locale,
       plugin,
       entry,
+      storage,
       title: locale === "ru" ? copy.chat : "Release check",
     },
   );
