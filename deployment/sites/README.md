@@ -99,6 +99,11 @@ independently of the relay. Pull requests and README-only changes here
 never deploy. For a manual run on `main`, choose `sites` for both sites,
 `relay` for the relay alone or `all` for both deployments.
 
+Keep shared UI changes in the site checks. The docs import
+[globals.css](../../packages/ui/src/styles/globals.css), which tells Tailwind
+to scan all of `packages/ui/src` in the image. Even a component imported only
+by the desktop app can change the CSS served by the docs.
+
 The sites use the [restricted runner](../relay/README.md#relay-deployments-for-infcodes)
 and a separate `sites-production` environment limited to `main`. The runner
 sends only the commit SHA to the [systemd socket](host/inf-sites-deploy.socket).
