@@ -22,6 +22,7 @@ import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import {
   installedModels,
+  selectedLanguage,
   selectedModel,
   usePreference,
   useVoice,
@@ -160,7 +161,11 @@ function VoiceButton({ dispatch, state }: PluginContext) {
     input === "codex"
       ? { mode: "codex" }
       : model
-        ? { mode: "local", model, language: preference.language }
+        ? {
+            mode: "local",
+            model,
+            language: selectedLanguage(model, preference),
+          }
         : null;
   // The session keeps the exact model chosen at start. The computer can
   // publish a missing/corrupt model before returning the transcription error.

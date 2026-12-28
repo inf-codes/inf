@@ -18,6 +18,8 @@ import { readModels } from "./models";
 import {
   createVoiceStore,
   installedModels,
+  languagesFor,
+  selectedLanguage,
   selectedModel,
 } from "./preferences";
 import {
@@ -149,6 +151,48 @@ test("the model list only accepts distinct IDs, known states and bounded progres
   for (const [lng, messages] of Object.entries({ en, ru })) {
     for (const [id, label] of Object.entries(messages.hintByModel)) {
       expect(i18n.t(`hintByModel.${id}`, { lng, ns: "voice" })).toBe(label);
+    }
+  }
+});
+
+test("TinyASR remembers each pack language per computer without changing Whisper", () => {
+  const entries = new Map<string, string>();
+  const browser = {
+    localStorage: {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        entries.set(key, value);
+      },
+    },
+  };
+  const local = createVoiceStore(browser);
+  const main = "tinyasr-en-ru-uk";
+  const other = "tinyasr-fr-de";
+  local.choose("mac", "whisper-tiny", "ru");
+  local.choose("mac", main);
+  expect(selectedLanguage(main, local.preference("mac"))).toBe("auto");
+  local.choose("mac", main, "uk");
+  local.choose("mac", other, "de");
+  local.choose("mac", main, "fr");
+  const restored = createVoiceStore(browser);
+  expect(restored.preference("mac").model).toBe(main);
+  expect(selectedLanguage(main, restored.preference("mac"))).toBe("uk");
+  expect(selectedLanguage(other, restored.preference("mac"))).toBe("de");
+  expect(selectedLanguage("whisper-tiny", restored.preference("mac"))).toBe(
+    "ru",
+  );
+  expect(selectedLanguage(main, restored.preference("work"))).toBe("auto");
+  restored.choose("mac", main, "auto");
+  expect(
+    selectedLanguage(main, createVoiceStore(browser).preference("mac")),
+  ).toBe("auto");
+  for (const id of Object.keys(ru.hintByModel).filter((id) =>
+    id.startsWith("tinyasr-"),
+  )) {
+    expect(id.split("-").slice(1).sort()).toEqual([...languagesFor(id)].sort());
+    for (const lang of languagesFor(id)) {
+      expect(en[lang]).toBeTruthy();
+      expect(ru[lang]).toBeTruthy();
     }
   }
 });
@@ -439,10 +483,16 @@ test("explicit stop releases the microphone and transcribes exactly once on the 
   }
 });
 
-test("local speech never calls the Codex action and only sends explicit Whisper languages", async () => {
+test("local speech never calls Codex and only sends languages supported by the selected model", async () => {
   for (const [model, language, expected] of [
     ["whisper-tiny", "ru", { language: "ru" }],
     ["whisper-large-v3-turbo", "auto", {}],
+    ["whisper-tiny", "uk", {}],
+    ["tinyasr-en-ru-uk", "auto", {}],
+    ["tinyasr-en-ru-uk", "uk", { language: "uk" }],
+    ["tinyasr-en-ru-uk", "de", {}],
+    ["tinyasr-en-es-it-pt", "es", { language: "es" }],
+    ["tinyasr-fr-de", "de", { language: "de" }],
     ["parakeet-tdt-0.6b-v3-int8", "en", {}],
   ] as const) {
     const input = capture({ target: { mode: "local", model, language } });
@@ -470,6 +520,7 @@ test("a missing or unusable local model preserves the draft without cloud fallba
     "model_missing",
     "model_invalid",
     "model_load",
+    "language_mismatch",
     "busy",
     "timeout",
   ] as const) {
@@ -601,6 +652,7 @@ test("only a valid non-empty transcript can be inserted and both locales cover e
     "model_missing",
     "model_invalid",
     "model_load",
+    "language_mismatch",
     "busy",
   ] as const) {
     expect(transcript({ error })).toEqual({ error });

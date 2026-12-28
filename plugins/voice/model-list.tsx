@@ -14,11 +14,18 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Check, Download, RotateCw, Trash2, X } from "lucide-react";
-import { useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { NavigationContext } from "../workbench/context";
 import { inProgress, type Model, useModels } from "./models";
-import { selectedModel, usePreference, voice } from "./preferences";
+import {
+  type Language,
+  languagesFor,
+  selectedLanguage,
+  selectedModel,
+  usePreference,
+  voice,
+} from "./preferences";
 
 // Opening settings from an unconfigured microphone should land on the computer
 // in the composer, even if a different computer owns the selected project.
@@ -104,8 +111,22 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
   const ready =
     models?.filter((m) => m.status === "ready").map((m) => m.id) ?? [];
   const selected = selectedModel(ready, preference);
+  const languages = selected ? languagesFor(selected) : [];
+  const languageLabel = t(
+    selected?.startsWith("tinyasr-") ? "tinyAsrLanguage" : "language",
+  );
   const active = models?.some(inProgress);
   const failure = models === null ? "listFailed" : error;
+  const [preview, setPreview] = useState<string>();
+  const packs = models?.filter((m) => m.id.startsWith("tinyasr-")) ?? [];
+  // Browsing another language pack never switches the active model or
+  // hides a running download. Older computers only advertise GGUF models.
+  const pack =
+    packs.find(inProgress) ??
+    packs.find((m) => m.id === preview) ??
+    packs.find((m) => m.id === selected) ??
+    packs.find((m) => m.status !== "available") ??
+    packs[0];
 
   // Keep the first installation selected when a later download appears
   // earlier in the catalogue. Removing it selects the next available one.
@@ -146,40 +167,72 @@ function Catalog({ dispatch, state, node }: PluginContext & { node: string }) {
               node: computer(node).label,
             })}
           </p>
-          {selected?.startsWith("whisper-") && (
+          {selected && languages.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-(length:--text-ui)">{t("language")}</span>
-              <SelectField
-                aria-label={t("language")}
+              <span className="text-(length:--text-ui)">{languageLabel}</span>
+              <SelectField<Language>
+                aria-label={languageLabel}
                 className="h-10 w-full sm:h-8 sm:w-40"
-                value={preference.language}
+                value={selectedLanguage(selected, preference)}
                 onValueChange={(language) =>
                   voice.choose(node, selected, language)
                 }
-                items={(["auto", "ru", "en"] as const).map((value) => ({
+                items={(["auto", ...languages] as const).map((value) => ({
                   value,
                   label: t(value),
                 }))}
               />
             </div>
           )}
-          <ul className="ui-group">
-            {models.map((m) => (
-              <ModelRow
-                key={m.id}
-                model={m}
-                node={node}
-                selected={selected === m.id}
-                disabled={
-                  pending ||
-                  (!!active &&
-                    !inProgress(m) &&
-                    m.status !== "ready" &&
-                    m.status !== "invalid")
-                }
-                change={change}
-              />
-            ))}
+          <ul className="ui-group @container">
+            {models
+              .filter((m) => !packs.includes(m) || m === pack)
+              .map((m) => (
+                <ModelRow
+                  key={m === pack ? "tinyasr" : m.id}
+                  model={m}
+                  node={node}
+                  selected={selected === m.id}
+                  disabled={
+                    pending ||
+                    (!!active &&
+                      !inProgress(m) &&
+                      m.status !== "ready" &&
+                      m.status !== "invalid")
+                  }
+                  change={change}
+                >
+                  {m === pack && (
+                    <SelectField
+                      aria-label={t("tinyAsrPack")}
+                      className="order-last h-auto min-h-10 w-full py-1 text-xs @min-[30rem]:order-none @min-[30rem]:min-h-8 @min-[30rem]:w-[47%] [&_[data-slot=select-label]]:whitespace-normal"
+                      value={m.id}
+                      disabled={pending || inProgress(m)}
+                      onValueChange={setPreview}
+                      items={packs.map(({ id, status, name }) => ({
+                        value: id,
+                        label: t(`hintByModel.${id}`, { defaultValue: name }),
+                        icon:
+                          status === "ready" && id !== m.id ? (
+                            <Check
+                              aria-label={t(
+                                id === selected ? "chosen" : "installed",
+                              )}
+                            />
+                          ) : undefined,
+                      }))}
+                    />
+                  )}
+                </ModelRow>
+              ))}
+            {!pack && (
+              <li className="py-3">
+                <p className="text-sm font-medium">Telegram TinyASR</p>
+                <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                  {t("tinyAsrUnavailable")}
+                </p>
+              </li>
+            )}
           </ul>
         </>
       )}
@@ -193,15 +246,19 @@ function ModelRow({
   selected,
   disabled,
   change,
+  children,
 }: {
   model: Model;
   node: string;
   selected: boolean;
   disabled: boolean;
   change: ReturnType<typeof useModels>["change"];
+  children?: ReactNode;
 }) {
   const { t } = useTranslation("voice");
-  const { id, name, status, bytes, received } = model;
+  const { id, status, bytes, received } = model;
+  const hint = t(`hintByModel.${id}`, { defaultValue: model.licence });
+  const name = children ? `Telegram TinyASR (${hint})` : model.name;
   const size = t("mb", { size: Math.round(bytes / 1_000_000) });
   const percent = Math.floor((received / bytes) * 100);
   const busy = inProgress(model);
@@ -209,16 +266,16 @@ function ModelRow({
   const failed = status === "failed";
 
   return (
-    <li className="flex items-center justify-between gap-2 py-3">
+    <li className="flex flex-wrap items-center justify-between gap-2 py-3">
       <div className="min-w-0 flex-1">
         <p
           className="text-sm font-medium [overflow-wrap:anywhere]"
           title={model.licence}
         >
-          {name}
+          {children ? "Telegram TinyASR" : model.name}
         </p>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
-          {size} · {t(`hintByModel.${id}`, { defaultValue: model.licence })}
+          {size} · {children ? model.licence : hint}
         </p>
         {busy && (
           <div className="mt-1 flex items-center gap-2">
@@ -239,6 +296,7 @@ function ModelRow({
           </p>
         )}
       </div>
+      {children}
       <div className="flex shrink-0 items-center gap-1">
         {busy ? (
           <Button
