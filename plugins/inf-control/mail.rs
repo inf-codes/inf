@@ -500,7 +500,11 @@ impl Runtime {
                 }
             }
             runtime.archive_workers(&host, &ticket.task);
-            runtime.wake_control(&host);
+            // finish already publishes the journal status for admitted turns.
+            // A second revision would invalidate a fresh settings snapshot.
+            if admitted.is_none() {
+                runtime.wake_control(&host);
+            }
         });
     }
 

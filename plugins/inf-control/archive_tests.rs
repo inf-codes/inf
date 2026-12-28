@@ -262,6 +262,37 @@ async fn either_side_can_finish_last_and_restoring_beats_replay() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_busy_send_and_two_new_assignments_share_one_budget_without_duplicates() {
+    let owner = Owner::with("bridge");
+    let (repo, chat) = owner.archive_project();
+    owner.set_archive(true);
+    let busy = owner.chat("Existing", owner.row("Coordinator")["projectId"].as_str());
+    owner.send(&busy, "codex", &script(json!({"gate":"worker"})));
+    owner.wait(&busy, |t| t["status"] == "running").await;
+    let send = json!({"action":"send","chat":"Existing","message":"workspace"});
+    let first = start("First", &worker(report("done first")));
+    let second = start("Second", &worker(report("done second")));
+    owner.assign(&chat, json!([send, send, first, first, second, second]));
+    owner
+        .until(|| {
+            let rows = owner.inbox(&chat);
+            rows.iter()
+                .any(|r| r["targetId"] == busy && r["status"] == "pending")
+                && owner.row("First")["id"].is_string()
+        })
+        .await;
+    fs::write(repo.with_file_name("release-worker"), "").unwrap();
+    owner.archived("First").await;
+    owner.archived("Second").await;
+    let rows = owner.settled(&chat, 5).await;
+    assert!(rows.iter().all(|row| row["used"] == 5 && row["limit"] == 8));
+    assert_eq!(rows.iter().filter(|row| row["targetId"] == busy).count(), 1);
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 4);
+    assert_eq!(owner.row("Existing")["archived"], false);
+    assert_eq!(owner.row("Existing")["messageCount"], 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn a_follow_up_needs_a_new_final_and_sibling_reports_wait_for_the_entire_queue() {
     let owner = Owner::with("bridge");
     let (repo, chat) = owner.archive_project();

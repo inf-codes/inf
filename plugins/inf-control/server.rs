@@ -543,11 +543,18 @@ impl Runtime {
         };
         let source = offer.source.clone();
         offer.direct |= call.is_some();
+        let mut delivery_state = None;
         let prepared = (|| {
             if args.to_string().len() > 24 * 1024 || !args.is_object() {
                 return Err(INVALID);
             }
             let command: Command = parse(args).map_err(|_| INVALID)?;
+            // These deliveries require no catalog or Git discovery. Read the
+            // target under the commit lock so another provider completing
+            // between preparation and delivery cannot invalidate this call.
+            if matches!(command, Command::Reply { .. } | Command::Send { .. }) {
+                delivery_state = Some(self.state.lock().expect("provider state"));
+            }
             let key = offer.key(&command);
             let index = Index::read(host, &source.grant)?;
             if let Some(prior) = offer.actions.get(&key) {
@@ -575,7 +582,8 @@ impl Runtime {
         })();
         // Catalog and Git discovery above may block. Do not hold a provider
         // mutex while waiting, and claim the live call only at the commit.
-        let mut state = self.state.lock().expect("provider state");
+        let mut state =
+            delivery_state.unwrap_or_else(|| self.state.lock().expect("provider state"));
         let Some(turn) = state.turns.get_mut(chat).filter(|t| t.id == source.turn) else {
             return;
         };
