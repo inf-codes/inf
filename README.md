@@ -138,6 +138,35 @@ computer resolves the invocation and keeps skill paths and instructions local.
 </details>
 
 <details>
+<summary>Use a text-only provider in a built-in plugin</summary>
+
+The [text worker](plugins/providers/engine/src/text.rs) accepts one short request
+from the owning computer. It does not open a thread, start an agent, attach tools
+or inherit the workspace. It requires the packaged provider module. Custom CLI
+entries and ACP agents do not qualify.
+
+Register `models` with `Runtime::register_text_models(host, plugin_id)` and
+request it only when the user asks for models. The payload is `{ provider }`.
+The result contains `{ id, name }` rows or `{ error: "auth_required" }`.
+Codex uses its local model cache and sign-in. Claude (API) uses the Anthropic
+model list and an explicit `ANTHROPIC_API_KEY` in the node's Claude Code
+environment. A Claude Code subscription alone does not grant API access.
+
+Require `state.text_catalog.offered(id, model) == Some(true)` when saving a new
+selection. A missing catalog after restart is distinct from a missing model.
+Check the plugin installation, the connection revision from
+`state.text_connection(id)` and the user's selection before and after each
+request. Acquire a permit from `Runtime::text_slots` without waiting and call
+`Engine::text_worker(id)` outside storage transactions. Its `complete` method
+takes a model ID, fixed host instructions (up to 512 bytes), up to 4,096
+characters of text and an output limit of 1 to 256 characters. Use a smaller
+budget whenever possible. A request times out after 12 seconds.
+Keep that method private to the feature. Never expose a general completion RPC
+or retry a request with another model.
+
+</details>
+
+<details>
 <summary>Add another ACP agent</summary>
 
 On the computer that will run the agent, open a terminal in the root of this repository.

@@ -1,0 +1,231 @@
+import { expect, mock, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { prepareHost } from "./build";
+import { handleText } from "./text";
+import { probeEnvironment } from "./worker";
+
+const dist = join(import.meta.dir, "dist");
+const source = join(dist, "codex-host.js");
+const bundle = join(dist, "codex-inline-host.js");
+test.skipIf(!existsSync(source) || !existsSync(bundle))(
+  "the verified Codex host sends one text request and never accepts an interrupted stream or another model",
+  async () => {
+    const expected = prepareHost("codex", await Bun.file(source).arrayBuffer());
+    expect((await Bun.file(bundle).text()) === expected).toBe(true);
+    const home = join(dist, ".provider-self-check");
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        "--no-env-file",
+        join(import.meta.dir, "text-host.fixture.ts"),
+      ],
+      {
+        env: {
+          ...probeEnvironment(),
+          HOME: home,
+          USERPROFILE: home,
+          CODEX_HOME: home,
+        },
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        timeout: 5000,
+      },
+    );
+    expect(result.success).toBe(true);
+  },
+);
+
+const input = {
+  provider: "codex",
+  model: "demo",
+  text: "Summarize these notes",
+  instructions: "Return a short label.",
+  maxChars: 64,
+};
+const sample = {
+  slug: "demo",
+  display_name: "Example",
+  visibility: "list",
+  input_modalities: ["text"],
+  supported_reasoning_levels: [{ effort: "high" }, { effort: "low" }],
+};
+
+test("Codex offers only usable local models and invokes just the text handler with the selected model", async () => {
+  const calls: unknown[] = [];
+  const connection: Parameters<typeof handleText>[0] = {
+    id: "codex",
+    catalog: async () => ({
+      models: [
+        sample,
+        { ...sample, slug: "chat-only", supported_in_api: false },
+        { ...sample, slug: "hidden", visibility: "hide" },
+        { ...sample, slug: "audio", input_modalities: ["audio"] },
+        {
+          ...sample,
+          slug: "expensive",
+          supported_reasoning_levels: [{ effort: "high" }],
+        },
+        { ...sample, slug: "invalid/slug" },
+      ],
+    }),
+    handlers: {
+      "codex.ai.status": async () => ({ ready: true, usesApiKey: true }),
+      "codex.ai.complete": async (request, { signal }) => {
+        calls.push(request);
+        expect(signal.aborted).toBe(false);
+        return { ok: true, text: "  Summary of notes  " };
+      },
+    },
+  };
+  expect(await handleText(connection, { provider: "codex" })).toEqual([
+    { id: "demo", name: "Example" },
+  ]);
+  expect(calls).toBeEmpty();
+  expect(await handleText(connection, input)).toEqual({
+    text: "Summary of notes",
+  });
+  expect(calls).toEqual([
+    {
+      model: "demo",
+      prompt: expect.stringMatching(
+        /^Return a short label\.\n[\s\S]*\n"Summarize these notes"$/,
+      ),
+      effort: "low",
+      timeoutMs: 10000,
+    },
+  ]);
+  connection.catalog = async () => ({ models: [] });
+  expect(await handleText(connection, input)).toEqual({ error: "failed" });
+  expect(calls).toHaveLength(1);
+});
+
+test("no extra metadata, alternate provider, empty or unbounded prompt reaches a worker", async () => {
+  const status = mock(async () => ({ ready: false }));
+  const complete = mock(async () => ({ ok: true as const, text: "unused" }));
+  const connection = {
+    id: "codex" as const,
+    catalog: async () => ({ models: [sample] }),
+    handlers: { "codex.ai.status": status, "codex.ai.complete": complete },
+  };
+  for (const invalid of [
+    null,
+    {},
+    { provider: "claude-code" },
+    { ...input, provider: "other" },
+    { ...input, model: "--flag" },
+    { ...input, instructions: "" },
+    { ...input, text: " " },
+    { ...input, text: "x".repeat(4097) },
+    { ...input, maxChars: 0 },
+    { ...input, maxChars: 257 },
+    { ...input, attachments: [] },
+    { ...input, session: "test" },
+    { ...input, tools: ["run"] },
+    { ...input, cwd: "private" },
+    { ...input, history: [] },
+  ]) {
+    expect(await handleText(connection, invalid)).toEqual({ error: "failed" });
+  }
+  expect(status).not.toHaveBeenCalled();
+  expect(await handleText(connection, input)).toEqual({
+    error: "auth_required",
+  });
+  expect(complete).not.toHaveBeenCalled();
+});
+
+const claude = { ...input, provider: "claude-code", model: "claude-test" };
+const success = {
+  model: claude.model,
+  stop_reason: "end_turn",
+  content: [{ type: "text", text: "Summary of notes" }],
+};
+
+test("Anthropic uses its own explicit API connection, live catalog and a one-message request", async () => {
+  const request = mock(async (url: string, init: RequestInit) => {
+    expect(init.redirect).toBe("error");
+    expect(new Headers(init.headers).get("x-api-key")).toBe("synthetic");
+    if (init.method === "GET") {
+      expect(url).toBe("https://api.anthropic.com/v1/models?limit=100");
+      expect(init.body).toBeUndefined();
+      return Response.json({
+        data: [
+          {
+            id: "claude-test",
+            type: "model",
+            display_name: "Example",
+            private: "omit",
+          },
+          { id: "wrong", type: "model" },
+          { id: "claude-bad", type: "other" },
+        ],
+      });
+    }
+    expect(init.method).toBe("POST");
+    expect(url).toBe("https://api.anthropic.com/v1/messages");
+    expect(JSON.parse(String(init.body))).toEqual({
+      model: "claude-test",
+      max_tokens: 64,
+      messages: [
+        {
+          role: "user",
+          content: expect.stringContaining(JSON.stringify(input.text)),
+        },
+      ],
+    });
+    return Response.json(success);
+  });
+  const api = { id: "claude-code" as const, key: "synthetic", request };
+  const query = { provider: "claude-code" };
+  expect(await handleText({ ...api, key: undefined }, query)).toEqual({
+    error: "auth_required",
+  });
+  expect(request).not.toHaveBeenCalled();
+  expect(await handleText(api, query)).toEqual([
+    { id: "claude-test", name: "Example" },
+  ]);
+  expect(await handleText(api, claude)).toEqual({ text: "Summary of notes" });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+test("truncated responses, substituted models, tools, oversized payloads and private diagnostics fail closed", async () => {
+  for (const request of [
+    async () => Response.json({ ...success, model: "other" }),
+    async () => Response.json({ ...success, stop_reason: "max_tokens" }),
+    async () =>
+      Response.json({
+        ...success,
+        content: [{ type: "tool_use", text: "private" }],
+      }),
+    async () =>
+      Response.json({
+        ...success,
+        content: [...success.content, ...success.content],
+      }),
+    async () =>
+      Response.json({
+        ...success,
+        content: [{ type: "text", text: "x".repeat(65) }],
+      }),
+    async () =>
+      Response.json({
+        ...success,
+        content: [{ type: "text", text: "Line\nLine" }],
+      }),
+    async () => Response.json({ ...success, extra: "x".repeat(16384) }),
+    async () => new Response("private", { status: 429 }),
+    async () => {
+      throw Error("private diagnostic");
+    },
+  ]) {
+    const transport = mock(request);
+    expect(
+      await handleText(
+        { id: "claude-code", key: "synthetic", request: transport },
+        claude,
+      ),
+    ).toEqual({ error: "failed" });
+    expect(transport).toHaveBeenCalledTimes(1);
+  }
+});

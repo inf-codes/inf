@@ -22,6 +22,8 @@ mod queue;
 mod stream;
 #[path = "subagents.rs"]
 mod subagents;
+#[path = "text.rs"]
+mod text;
 
 pub(crate) use journal::{busy, fork_parents};
 
@@ -270,6 +272,7 @@ struct State {
     queue: queue::Queue,
     forks: BTreeMap<String, String>,
     loading: BTreeMap<QueryKey, Arc<OnceLock<Outcome>>>,
+    text_catalog: text::Catalog,
 }
 
 impl State {
@@ -345,6 +348,7 @@ struct Runtime {
     limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
     state: Mutex<State>,
+    text_slots: Arc<tokio::sync::Semaphore>,
 }
 
 fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
@@ -395,6 +399,7 @@ impl Runtime {
         let catalog = self.engine.list();
         let mut state = self.state.lock().expect("provider state");
         if catalog != state.catalog {
+            state.refresh_text_connections(&catalog);
             state.catalog = catalog;
             state.publish(host)?;
         }
@@ -417,6 +422,9 @@ impl Runtime {
             return Err(ActionError::Busy);
         }
         journal::toggle(&self.store, id, enabled)?;
+        if state.disabled.contains(id) == enabled {
+            state.text_catalog.invalidate(id);
+        }
         if enabled {
             state.disabled.remove(id);
         } else {
@@ -776,6 +784,7 @@ pub(crate) fn install(
         queue: queue::Queue::default(),
         forks: BTreeMap::new(),
         loading: BTreeMap::new(),
+        text_catalog: Default::default(),
     };
     state
         .publish(host)
@@ -785,6 +794,7 @@ pub(crate) fn install(
         limits,
         store,
         state: Mutex::new(state),
+        text_slots: Arc::new(tokio::sync::Semaphore::new(2)),
     });
     let r = runtime.clone();
     host.register("chats", "delete", move |host, payload| {

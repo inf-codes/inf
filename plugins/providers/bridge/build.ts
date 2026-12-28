@@ -1,7 +1,7 @@
 import { copyFile, mkdir, rename } from "node:fs/promises";
 import { join } from "node:path";
 import { packageManager } from "../../../package.json";
-import { injectInlineImages } from "./prepare";
+import { injectInlineImages, injectText } from "./prepare";
 import { hostIds, probeEnvironment } from "./worker";
 
 // Only the four MIT host modules are embedded. Do not execute package scripts,
@@ -17,7 +17,7 @@ const hosts = {
   pi: "d281502c40049f02f995ba69797719d44e42c0b07a4b2f510e945726c4015fd3",
 } satisfies Record<(typeof hostIds)[number], string>;
 const generated = {
-  codex: "48be3841ecd2e2a19687d33a347dd679049be2de6212b555d1589bc94fbf9647",
+  codex: "6d93caf8bada34b88692be934eb6807a7a64d0276b919f5bb488f0d31efc7dc8",
   acp: "7b0fed7311931fed9bc9e1302ea2ed8318364f5a621a71dec067e74171c0eeb9",
   "claude-code":
     "6259ecb3d2dbecafd7ab3fb6aa790f860afdfed23bc5d4e43c06c1d14c68ee6a",
@@ -33,9 +33,10 @@ export function prepareHost(id: (typeof hostIds)[number], bytes: ArrayBuffer) {
   if (!verified(bytes, hosts[id]))
     throw Error(`Provider module integrity check failed: ${id}`);
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const bundle = injectInlineImages(id, source);
+  const images = injectInlineImages(id, source);
+  const bundle = id === "codex" ? injectText(images) : images;
   if (!verified(bundle, generated[id]))
-    throw Error(`Provider image adapter integrity check failed: ${id}`);
+    throw Error(`Provider adapter integrity check failed: ${id}`);
   return bundle;
 }
 

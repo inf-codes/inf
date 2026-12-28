@@ -10,6 +10,7 @@ mod codex;
 mod process;
 mod sidecar;
 mod skills;
+pub mod text;
 pub use skills::{SkillMention, valid_skills};
 pub mod voice;
 pub mod workspace;

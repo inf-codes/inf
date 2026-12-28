@@ -175,6 +175,24 @@ if (import.meta.main) {
       codex.handlers["codex.ai.transcribe"],
     );
     await Bun.write(Bun.stdout, JSON.stringify(result));
+  } else if (process.argv[2] === "--plain-text") {
+    // No bridge initialization, provider data directory, agent or RPC.
+    const { handleText, codexCatalog } = await import("./text");
+    const id = process.argv[3];
+    if (id !== "codex" && id !== "claude-code")
+      throw Error("Unsupported text provider");
+    const input: unknown = await Bun.stdin.json();
+    const result = await handleText(
+      id === "codex"
+        ? {
+            id,
+            handlers: (await load(id)).default.handlers,
+            catalog: codexCatalog,
+          }
+        : { id, key: process.env.ANTHROPIC_API_KEY, request: fetch },
+      input,
+    );
+    await Bun.write(Bun.stdout, JSON.stringify(result));
   } else {
     await serve(process.argv[2] ?? "", process.argv[3] ?? "");
   }

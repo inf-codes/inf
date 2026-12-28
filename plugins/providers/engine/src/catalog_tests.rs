@@ -19,6 +19,25 @@ fn custom(providers: Vec<ProviderConfig>) -> Result<Engine> {
 }
 
 #[test]
+fn ordinary_cli_and_custom_bridges_never_become_text_workers_by_name() {
+    let mut entry = local();
+    entry.id = "codex".into();
+    entry.kind = Kind::Codex;
+    let cli = custom(vec![entry.clone()]).unwrap();
+    assert!(cli.list()[0].available && !cli.list()[0].bridge);
+    assert!(cli.text_worker("codex").is_none());
+    entry.kind = Kind::Acp;
+    let acp = Engine::with_bridge(Config {
+        providers: vec![entry],
+        builtins: false,
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(acp.has_bridge("codex"));
+    assert!(acp.text_worker("codex").is_none());
+}
+
+#[test]
 fn catalog_priorities_and_camel_case() {
     let mut engine = Engine::new(Config {
         providers: vec![local()],

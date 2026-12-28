@@ -88,7 +88,7 @@ pub(super) fn configure(engine: Engine, store: Arc<Store>) -> anyhow::Result<Eng
 
 impl Runtime {
     fn environment(&self, id: &str, change: Option<&Change>) -> Outcome {
-        let state = self.state.lock().expect("provider state");
+        let mut state = self.state.lock().expect("provider state");
         state.available(id)?;
         let names = self
             .store
@@ -141,6 +141,12 @@ impl Runtime {
                 names.retain(|key| key != name);
             }
             _ => return Err(ActionError::InvalidPayload),
+        }
+        if matches!(
+            (id, name.as_str()),
+            ("codex", "CODEX_HOME") | ("claude-code", "ANTHROPIC_API_KEY")
+        ) {
+            state.text_catalog.invalidate(id);
         }
         Ok(json!(names))
     }
