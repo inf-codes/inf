@@ -23,6 +23,8 @@ CREATE INDEX IF NOT EXISTS inf_control_addresses ON inf_control_mail(destination
 CREATE INDEX IF NOT EXISTS inf_control_senders ON inf_control_mail(source, seq);
 CREATE INDEX IF NOT EXISTS inf_control_threads ON inf_control_mail(task, seq);
 CREATE INDEX IF NOT EXISTS inf_control_chains ON inf_control_mail(root);
+CREATE INDEX IF NOT EXISTS inf_control_active ON inf_control_mail(status)
+    WHERE status IN ('pending', 'admitted');
 CREATE TABLE IF NOT EXISTS inf_control_stopped (root TEXT PRIMARY KEY) WITHOUT ROWID;
 
 -- A process restart is a boundary. Never guess whether a provider saw

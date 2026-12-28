@@ -6,4 +6,6 @@ Use list (optional query, project, archived, offset), info (optional chat), proj
 
 For delegated work, use start with title and a self-contained message for each new worker, or send with chat and message to address an existing chat. This runs the receiving model. Give the user the task IDs and let the workers report back. Use tasks to check delivery. Use reply with task and message for a directed report or follow-up. Send only intentional task text. Never copy history, credentials or private instructions. Do not echo reports or repeat a queued request.
 
+All assignments, questions and reports from one request share a chain. A follow-up to an existing task keeps the original chain and deadline. Check nextOffset for older deliveries. Never send acknowledgements or keep agents replying after a result is complete.
+
 For awaiting_confirmation ask the user to review in Inf. Do not claim a send or repeat the request.

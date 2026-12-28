@@ -10,6 +10,9 @@ mod worktrees;
 #[path = "security_tests.rs"]
 mod security;
 
+#[path = "limit_tests.rs"]
+mod limits;
+
 #[path = "transport_tests.rs"]
 mod transport;
 

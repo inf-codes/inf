@@ -28,6 +28,102 @@ const link = (page: Page, name: string) =>
     name: new RegExp(control.open.replace("{{title}}", name)),
   });
 
+test("one unlimited exchange stays stoppable across three pages on both clients", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  const host = pair();
+  const pc = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    viewport: { width: 1440, height: 940 },
+  });
+  const phone = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 2,
+  });
+  try {
+    await Promise.all([
+      host.attach(pc, "desktop"),
+      host.attach(phone, "phone"),
+    ]);
+    for (const page of [pc, phone]) {
+      page.setDefaultTimeout(12000);
+      await selectChat(page, copy.original);
+      await text(page, copy.initialAnswer).waitFor();
+    }
+    await send(phone, copy.exchange);
+    for (const page of [pc, phone]) {
+      const device = page === pc ? "desktop" : "phone";
+      await text(page, copy.waitingAnswer).waitFor();
+      await tasks(page).filter({ hasText: copy.exchangeTitle }).click();
+      const dialog = page.getByRole("dialog");
+      const rows = dialog.getByRole("listitem");
+      const first = rows.first();
+      await first.getByText(copy.waitingMessage, { exact: true }).waitFor();
+      await first.getByText(control.status.admitted, { exact: true }).waitFor();
+      expect(await dialog.innerText()).toContain(control.budgetUnlimited);
+      const counter = control.countUnlimited.replace("{{used}}", "25");
+      expect(await rows.filter({ hasText: counter }).count()).toBe(12);
+      await first.locator("summary").click();
+      await first.getByText(control.deadline, { exact: true }).waitFor();
+      const deadline = await first.locator("time").getAttribute("datetime");
+      expect(Date.parse(deadline ?? "")).toBeGreaterThan(Date.now());
+      await capture(page, `${device}-unlimited-chain`);
+      await button(page, control.older).click();
+      await first.getByText(`${copy.askSection} 7`, { exact: true }).waitFor();
+      expect(await rows.count()).toBe(12);
+      await button(page, control.older).click();
+      await first.getByText(`${copy.askSection} 1`, { exact: true }).waitFor();
+      expect(await rows.count()).toBe(1);
+      expect(await button(page, control.older).isDisabled()).toBe(true);
+      await capture(page, `${device}-unlimited-history`);
+      await button(page, control.showActive.replace("{{count}}", "1")).click();
+      await first.getByText(copy.waitingMessage, { exact: true }).waitFor();
+    }
+    await phone
+      .getByRole("dialog")
+      .getByRole("button", { name: control.stop, exact: true })
+      .first()
+      .tap();
+    await text(phone, copy.exchangeTitle).waitFor();
+    await capture(phone, "phone-unlimited-stop");
+    await button(phone, control.confirmStop).tap();
+    await phone.getByRole("dialog").waitFor({ state: "hidden" });
+    await pc
+      .getByRole("dialog")
+      .getByText(control.closed, { exact: true })
+      .first()
+      .waitFor();
+    await pc.keyboard.press("Escape");
+    for (const page of [pc, phone]) {
+      await tasks(page).filter({ hasText: control.history }).waitFor();
+      await tasks(page).click();
+      const dialog = page.getByRole("dialog");
+      await dialog
+        .getByText(control.status.cancelled, { exact: true })
+        .first()
+        .waitFor();
+      expect(
+        await dialog.getByRole("button", { name: control.stop }).count(),
+      ).toBe(0);
+      await capture(
+        page,
+        page === pc ? "desktop-unlimited-closed" : "phone-unlimited-closed",
+      );
+    }
+  } catch (error) {
+    await capture(pc, "debug-unlimited-desktop");
+    await capture(phone, "debug-unlimited-phone");
+    throw error;
+  } finally {
+    await host.close();
+    await browser.close();
+  }
+}, 60000);
+
 test("the first active task stays easy to find and stop across both history pages", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   const host = pair();
@@ -241,10 +337,9 @@ test("a real desktop and paired phone see one model request, reports and a local
       expect(await dialog.getByRole("listitem").count()).toBe(6);
       expect(
         await dialog
-          .getByText(
-            control.count.replace("{{used}}", "6").replace("{{limit}}", "8"),
-            { exact: false },
-          )
+          .getByText(control.countUnlimited.replace("{{used}}", "6"), {
+            exact: false,
+          })
           .count(),
       ).toBe(6);
       await capture(page, page === pc ? "desktop-tasks" : "phone-tasks");
@@ -327,12 +422,50 @@ test("a real desktop and paired phone see one model request, reports and a local
         location.hash = "/settings/inf-control/tasks";
       });
       await text(page, control.example.team).waitFor();
+      const picker = page
+        .getByRole("combobox")
+        .filter({ hasText: control.unlimited });
+      await picker.waitFor();
       await capture(page, page === pc ? "desktop-policy" : "phone-policy");
+      await picker.click();
+      const options = page.getByRole("option");
+      await options.last().waitFor();
+      expect(await options.allTextContents()).toEqual([
+        control.off,
+        ...[4, 8, 16].map((n) => control.limit.replace("{{limit}}", String(n))),
+        control.unlimited,
+      ]);
+      await capture(page, page === pc ? "desktop-options" : "phone-options");
+      await page
+        .getByRole("option", {
+          name: control.limit.replace("{{limit}}", page === pc ? "8" : "16"),
+        })
+        .click();
     }
-    const policy = phone
+    // Applying a change on the computer invalidates the phone's older draft.
+    await button(pc, control.apply).click();
+    for (const page of pages) {
+      await page
+        .getByRole("combobox")
+        .filter({ hasText: control.limit.replace("{{limit}}", "8") })
+        .waitFor();
+      await button(page, control.apply).waitFor({ state: "detached" });
+    }
+    await phone
       .getByRole("combobox")
-      .filter({ hasText: control.limit.replace("{{limit}}", "8") });
-    await policy.tap();
+      .filter({ hasText: control.limit.replace("{{limit}}", "8") })
+      .tap();
+    await phone.getByRole("option", { name: control.unlimited }).tap();
+    await button(phone, control.apply).tap();
+    for (const page of pages)
+      await page
+        .getByRole("combobox")
+        .filter({ hasText: control.unlimited })
+        .waitFor();
+    await phone
+      .getByRole("combobox")
+      .filter({ hasText: control.unlimited })
+      .tap();
     await phone.getByRole("option", { name: control.off }).tap();
     await button(phone, control.disable).tap();
     for (const page of pages) {

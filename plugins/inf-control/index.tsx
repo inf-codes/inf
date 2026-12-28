@@ -28,6 +28,7 @@ function Policy({
   const channel = useChannel(context, target);
   const device = useComputers()(target.nodeId);
   const [next, setNext] = useState(target.limit);
+  const choices = limits(target.supportsUnlimited);
   const { status, submit, dismiss } = useMutation();
   const id = useId();
   return (
@@ -44,12 +45,23 @@ function Policy({
         value={String(next)}
         disabled={!target.online || !!status}
         className="h-10 w-full sm:h-8 sm:w-48"
-        items={limits.map((value) => ({
+        items={choices.map((value) => ({
           value: String(value),
-          label: value ? t("limit", { limit: value }) : t("off"),
+          label:
+            value === "unlimited"
+              ? t("unlimited")
+              : value === 0
+                ? t("off")
+                : t("limit", { limit: value }),
         }))}
-        onValueChange={(value) => setNext(Number(value))}
+        onValueChange={(value) => {
+          const choice = choices.find((item) => String(item) === value);
+          if (choice !== undefined) setNext(choice);
+        }}
       />
+      {!target.supportsUnlimited && (
+        <p className="ui-hint w-full">{t("updateHost")}</p>
+      )}
       {next !== target.limit && (
         <div className="grid w-full min-w-0 gap-2">
           <p className="ui-hint [overflow-wrap:anywhere]">
@@ -82,12 +94,15 @@ function Policy({
                   return (
                     isObject(result) &&
                     result.limit === next &&
-                    result.epoch === target.epoch + 1
+                    result.epoch === target.epoch + 1 &&
+                    typeof result.revision === "number" &&
+                    Number.isSafeInteger(result.revision) &&
+                    result.revision > target.revision
                   );
                 })
               }
             >
-              {t(next ? "apply" : "disable")}
+              {t(next === 0 ? "disable" : "apply")}
             </Button>
           </div>
           {(status === "failed" || status === "unknown") && (

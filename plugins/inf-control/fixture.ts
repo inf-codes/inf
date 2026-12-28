@@ -191,6 +191,33 @@ function finish(answer: string) {
 async function respond() {
   if (text === copy.introduction) return copy.initialAnswer;
   if (text === copy.verify) return copy.verified;
+  if (text === copy.exchange) {
+    await once({
+      action: "start",
+      title: copy.exchangeTitle,
+      message: `${copy.askSection} 1`,
+    });
+    return copy.exchangeStarted;
+  }
+  for (let section = 1; section <= 12; section++) {
+    if (text === `${copy.askSection} ${section}`) {
+      await once({
+        action: "reply",
+        message: `${copy.checkedSection} ${section}`,
+      });
+      return copy.verified;
+    }
+    if (text === `${copy.checkedSection} ${section}`) {
+      await once({
+        action: "reply",
+        message:
+          section < 12
+            ? `${copy.askSection} ${section + 1}`
+            : copy.waitingMessage,
+      });
+      return section < 12 ? copy.nextSection : copy.waitingAnswer;
+    }
+  }
   if (text === copy.queue) {
     await once({
       action: "start",
@@ -399,9 +426,18 @@ async function respond() {
       marker + JSON.stringify({ action: "reply", message: "done fallback" })
     );
   }
+  if (text === "fill queue") {
+    // The coordinator is busy, and this turn occupies one of 64 slots.
+    for (let id = 1; id < 64; id++)
+      await once({ action: "reply", message: `queued ${id}` });
+    const overflow = await call({ action: "reply", message: "overflow" });
+    if (!overflow.error?.includes("busy")) throw Error("Queue limit lost");
+    return "Queue full";
+  }
   if (text.startsWith("cycle ")) {
     const n = Number(text.slice(6));
-    if (n > 16) throw new Error("Unbounded cycle");
+    if (!Number.isInteger(n) || n < 0 || n > 24) throw Error("Unbounded cycle");
+    if (n === 24) return "Complete";
     const denied = await call({
       action: "start",
       title: "Unexpected",
@@ -413,7 +449,9 @@ async function respond() {
     const retry = await call(reply);
     if (JSON.stringify(first) !== JSON.stringify(retry))
       throw new Error("Replay changed the result");
-    return first.error ? "Limit reached" : "Sent";
+    return first.error
+      ? "Limit reached"
+      : JSON.stringify({ inputBytes: Buffer.byteLength(wire) });
   }
   if (text.startsWith("report ")) {
     if (
