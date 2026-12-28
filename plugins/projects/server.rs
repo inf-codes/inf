@@ -13,6 +13,7 @@ use std::{
 mod files;
 #[path = "worktrees.rs"]
 mod git;
+pub(crate) use git::Checkout;
 #[path = "../worktrees/server.rs"]
 pub(crate) mod worktrees;
 

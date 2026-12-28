@@ -355,6 +355,7 @@ async function respond() {
     for (const cmd of scenario.commands ?? [])
       replies.push(await call(cmd, scenario.overrides, scenario.early));
     if (scenario.failAfter) process.exit(1);
+    if (scenario.hold) await next();
     if (scenario.wait) await Bun.sleep(scenario.wait);
     return JSON.stringify({
       tools,

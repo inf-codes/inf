@@ -7,7 +7,7 @@ impl Owner {
                "nodeId":self.view("node")["id"], "scope":self.view("settings")["scope"]})
     }
 
-    fn inbox(&self, chat: &str) -> Vec<Value> {
+    pub(super) fn inbox(&self, chat: &str) -> Vec<Value> {
         self.call(ID, "inbox", self.address(chat)).unwrap()["items"]
             .as_array()
             .unwrap()

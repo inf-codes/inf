@@ -16,17 +16,24 @@ pub(super) struct Endpoint {
     project: Option<String>,
     pub agent: Agent,
     anchor: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checkout: Option<crate::projects::Checkout>,
 }
 
 impl Endpoint {
-    fn new(chat: &Chat, agent: Agent) -> Self {
-        Self {
+    fn new(store: &Store, chat: &Chat, agent: Agent) -> Result<Self, ActionError> {
+        let checkout = match &chat.project_id {
+            Some(project) => crate::projects::Checkout::project(store, project)?,
+            None => None,
+        };
+        Ok(Self {
             id: chat.id.clone(),
             title: chat.title.clone(),
             project: chat.project_id.clone(),
             agent,
             anchor: chat.message_count,
-        }
+            checkout,
+        })
     }
 
     pub fn check(&self, chat: &Chat, agent: Option<&Agent>) -> Result<(), ActionError> {
@@ -156,7 +163,10 @@ impl Ticket {
         if self.to == self.task.worker.id
             && let Some(tree) = &self.task.workspace
         {
-            tree.check_checkout(host)?;
+            return tree.check_checkout(host);
+        }
+        if let Some(checkout) = &self.task.other(&self.from)?.checkout {
+            checkout.check()?;
         }
         Ok(())
     }
@@ -372,8 +382,8 @@ impl Runtime {
                 root: source.root.clone(),
                 began: source.began,
                 grant: source.grant.clone(),
-                owner: Endpoint::new(sender, source.agent.clone()),
-                worker: Endpoint::new(&plan.chat, agent),
+                owner: Endpoint::new(&self.store, sender, source.agent.clone())?,
+                worker: Endpoint::new(&self.store, &plan.chat, agent)?,
                 workspace: plan.worktree.clone().map(Box::new),
             }
         };
@@ -480,9 +490,18 @@ impl Runtime {
         if state.busy(&ticket.to) {
             return Ok(None);
         }
-        let first=self.store.with_connection(|db|db.query_row(
-            "SELECT id FROM inf_control_mail WHERE destination=?1 AND status='pending' ORDER BY seq LIMIT 1",
-            [&ticket.to],|row|row.get::<_,String>(0)).optional()).map_err(failed)?;
+        let first = self
+            .store
+            .with_connection(|db| {
+                db.query_row(
+                    "SELECT id FROM inf_control_mail WHERE destination=?1 AND status='pending'
+                 ORDER BY seq LIMIT 1",
+                    [&ticket.to],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()
+            })
+            .map_err(failed)?;
         if first.as_deref() != Some(&ticket.id) {
             return Ok(None);
         }

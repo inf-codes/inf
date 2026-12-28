@@ -35,42 +35,95 @@ pub(crate) struct Plan {
     common: String,
 }
 
-// A queued task can outlive a checkout. Recheck the selected folder and
-// branch immediately before launch without starting Git under the provider
-// lock. New commits on an attached branch are normal during a conversation.
-impl Plan {
-    pub(super) fn check_checkout(&self) -> Result<()> {
-        let folder = Path::new(&self.path);
-        if directory(&self.path).as_deref() != Some(folder) {
-            return Err(INVALID);
-        }
+// Capture the branch of either endpoint when a task starts. Revalidate it at
+// admission and launch, using bounded metadata reads only. An attached HEAD
+// names a branch and can advance, while a detached HEAD pins one commit.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Checkout {
+    folder: PathBuf,
+    git_dir: PathBuf,
+    common: Option<PathBuf>,
+    head: String,
+}
+
+impl Checkout {
+    pub(crate) fn project(store: &Store, id: &str) -> Result<Option<Self>> {
+        Self::read(resolve(store, id)?)
+    }
+
+    fn read(folder: PathBuf) -> Result<Option<Self>> {
         let marker = folder.join(".git");
-        let common = Path::new(&self.common);
-        let git_dir = if marker == common {
-            marker
+        let meta = match marker.symlink_metadata() {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(_) => return Err(INVALID),
+        };
+        let git_dir = if meta.is_dir() {
+            marker.clone()
         } else {
             let raw = git_line(&marker)?;
             let target = raw.strip_prefix("gitdir: ").ok_or(INVALID)?;
-            let actual = folder.join(target).canonicalize().map_err(|_| INVALID)?;
-            if actual != common && actual.parent() != Some(common.join("worktrees").as_path()) {
+            folder.join(target).canonicalize().map_err(|_| INVALID)?
+        };
+        let parent = git_dir.join("commondir");
+        let common = if parent.try_exists().map_err(|_| INVALID)? {
+            let common = git_dir
+                .join(git_line(&parent)?)
+                .canonicalize()
+                .map_err(|_| INVALID)?;
+            let back = git_dir.join(git_line(&git_dir.join("gitdir"))?);
+            if git_dir.parent() != Some(common.join("worktrees").as_path())
+                || back.canonicalize().map_err(|_| INVALID)? != marker
+            {
                 return Err(INVALID);
             }
-            if actual != common {
-                let back = actual.join(git_line(&actual.join("gitdir"))?);
-                if back.canonicalize().map_err(|_| INVALID)? != marker {
-                    return Err(INVALID);
-                }
-            }
-            actual
+            Some(common)
+        } else {
+            None
         };
+        let head = git_line(&git_dir.join("HEAD"))?;
+        let attached = head
+            .strip_prefix("ref: refs/heads/")
+            .is_some_and(|name| !name.is_empty() && !name.chars().any(char::is_control));
+        let detached = matches!(head.len(), 40 | 64) && head.bytes().all(|c| c.is_ascii_hexdigit());
+        if !attached && !detached {
+            return Err(INVALID);
+        }
+        Ok(Some(Self {
+            folder,
+            git_dir,
+            common,
+            head,
+        }))
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        let path = self.folder.to_str().ok_or(INVALID)?;
+        if directory(path).as_deref() != Some(self.folder.as_path())
+            || Self::read(self.folder.clone())?.as_ref() != Some(self)
+        {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+}
+
+impl Plan {
+    pub(super) fn check_checkout(&self) -> Result<()> {
+        let folder = directory(&self.path)
+            .filter(|path| path == Path::new(&self.path))
+            .ok_or(INVALID)?;
+        let checkout = Checkout::read(folder)?.ok_or(INVALID)?;
+        let common = Path::new(&self.common);
+        if checkout.common.as_ref().unwrap_or(&checkout.git_dir) != common {
+            return Err(INVALID);
+        }
         let expected = if self.branch == "HEAD" {
             self.base.clone()
         } else {
             format!("ref: refs/heads/{}", self.branch)
         };
-        if git_dir.canonicalize().map_err(|_| INVALID)? != git_dir
-            || git_line(&git_dir.join("HEAD"))? != expected
-        {
+        if checkout.head != expected {
             return Err(INVALID);
         }
         Ok(())

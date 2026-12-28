@@ -217,6 +217,128 @@ async fn worktree_follow_ups_accept_new_commits_but_never_a_different_branch() {
     assert_eq!(git(&root, &["branch", "--show-current"]), "main");
 }
 
+async fn incoming(owner: &Owner, chat: &str, waiting: bool) -> Value {
+    let mut updates = owner.0.host.subscribe();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            updates.borrow_and_update();
+            if let Some(row) = owner
+                .inbox(chat)
+                .into_iter()
+                .find(|row| row["incoming"] == true)
+            {
+                let active = matches!(row["status"].as_str(), Some("pending" | "admitted"));
+                if active == waiting {
+                    return row;
+                }
+            }
+            updates.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("delivery did not reach the expected state")
+}
+
+async fn queued_checkout(reply: bool, switch: bool) {
+    let owner = Owner::with("bridge");
+    let root = repository("atlas");
+    let project = register(&owner, &root);
+    let access = crate::projects::worktrees::Access::read(&owner.0.host).unwrap();
+    let plan = owner
+        .call(
+            "worktrees",
+            "preview",
+            json!({
+                "address":access, "projectId":project, "title":"Isolated", "choice":"new:review"
+            }),
+        )
+        .unwrap();
+    let approved = owner
+        .call(
+            "worktrees",
+            "confirm",
+            json!({
+                "address":access,"projectId":project,"proof":plan["proof"]
+            }),
+        )
+        .unwrap();
+    let chat = approved["chatId"].as_str().unwrap();
+    let other = owner.chat("Other", None);
+    let turn = if reply {
+        let scenario = json!({
+            "commands":[{"action":"send","chat":"Other","message":"report details"}],
+            "hold":true
+        });
+        owner.send(chat, "codex", &format!("test:{scenario}"))
+    } else {
+        let busy = owner.send(chat, "codex", "wait");
+        let response = owner
+            .commands(
+                &other,
+                "codex",
+                json!([
+                    {"action":"send", "chat":"Isolated", "message":"workspace"}
+                ]),
+            )
+            .await;
+        assert!(response["replies"][0]["taskId"].is_string());
+        busy
+    };
+    let pending = incoming(&owner, chat, true).await;
+    assert_eq!(pending["status"], "pending");
+    assert_eq!(pending["targetId"], other);
+    assert_eq!(
+        pending["text"],
+        if reply { "done details" } else { "workspace" }
+    );
+    let folder = root.with_file_name("atlas-inf-review");
+    let commit = git(&folder, &["rev-parse", "HEAD"]);
+    if switch {
+        git(&folder, &["branch", "another"]);
+        git(&folder, &["symbolic-ref", "HEAD", "refs/heads/another"]);
+        assert_eq!(git(&folder, &["rev-parse", "HEAD"]), commit);
+    } else {
+        git(&folder, &["commit", "--allow-empty", "-m", "Advance"]);
+        assert_ne!(git(&folder, &["rev-parse", "HEAD"]), commit);
+    }
+    owner
+        .call("providers", "cancel", json!({"id":chat,"turnId":turn}))
+        .unwrap();
+    let result = incoming(&owner, chat, false).await;
+    assert_eq!(result["messageId"], pending["messageId"]);
+    let messages = owner.messages(chat);
+    if switch {
+        assert_eq!(result["status"], "failed");
+        assert!(result["turnId"].is_null());
+        assert_eq!(messages.len(), 1);
+    } else {
+        assert_eq!(result["status"], "completed");
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1]["text"], pending["text"]);
+        assert_eq!(
+            messages[2]["text"],
+            if reply {
+                "Received done details"
+            } else {
+                "atlas-inf-review"
+            }
+        );
+    }
+    assert_eq!(git(&root, &["branch", "--show-current"]), "main");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn queued_send_to_an_existing_worktree_tracks_its_branch() {
+    queued_checkout(false, false).await;
+    queued_checkout(false, true).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn queued_reply_to_a_worktree_coordinator_tracks_its_branch() {
+    queued_checkout(true, false).await;
+    queued_checkout(true, true).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn no_cross_repository_checkout_path_collision_filter_or_stale_commit() {
     let owner = Owner::with("bridge");
