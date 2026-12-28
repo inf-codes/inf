@@ -1,7 +1,21 @@
 import { expect, mock, test } from "bun:test";
 import type { Json, NetworkView } from "@inf.codes/plugin-sdk";
-import { changeTheme, type Entry, namedThemes, readLibrary } from "./library";
-import { contrast, palette, presets, roles, validTheme } from "./palette";
+import {
+  changeTheme,
+  type Entry,
+  namedThemes,
+  readLibrary,
+  sameTheme,
+} from "./library";
+import {
+  type Colors,
+  contrast,
+  optionalRoles,
+  palette,
+  presets,
+  roles,
+  validTheme,
+} from "./palette";
 import { createThemeStore } from "./theme";
 
 const scope = "a".repeat(64);
@@ -49,9 +63,10 @@ test("theme records allow only exact opaque colors and known fields", () => {
     null,
     "var(--a)",
   ]) {
-    expect(
-      validTheme({ ...theme, colors: { ...theme.colors, card: field } }),
-    ).toBe(false);
+    for (const role of ["card", ...optionalRoles])
+      expect(
+        validTheme({ ...theme, colors: { ...theme.colors, [role]: field } }),
+      ).toBe(false);
   }
   expect(validTheme({ ...theme, extra: "#000000" })).toBe(false);
   expect(
@@ -66,6 +81,50 @@ test("theme records allow only exact opaque colors and known fields", () => {
       },
     }).entries.size,
   ).toBe(0);
+});
+
+test("optional strokes stay linked until overridden and participate in equality and save checks", async () => {
+  const { border, ...missing } = theme.colors;
+  expect(
+    validTheme({ ...theme, colors: { ...missing, control: border } }),
+  ).toBe(false);
+  for (const role of optionalRoles) {
+    const extended = {
+      ...theme,
+      colors: { ...theme.colors, [role]: "#abccde" },
+    };
+    expect(validTheme(extended)).toBe(true);
+    expect(sameTheme(theme, extended)).toBe(false);
+    expect(
+      sameTheme(extended, {
+        ...theme,
+        colors: { ...theme.colors, [role]: "#ABCCDE" },
+      }),
+    ).toBe(true);
+    const dispatch = mock(async () => ({ id, entry: first }));
+    await expect(
+      changeTheme(dispatch, readLibrary(view(first)), extended),
+    ).rejects.toBe("outcome_unknown");
+    expect(dispatch).toHaveBeenCalledTimes(1);
+  }
+  const colors = { ...presets.dark, border: "#383838", primary: "#3ECF8E" };
+  const base = palette(colors).variables;
+  expect(base["--input"]).toBe(colors.border);
+  expect(base["--separator"]).toBe(colors.border);
+  expect(base["--ring"]).toBe(base["--primary"]);
+  expect(contrast(base["--input"], base["--card"])).toBeLessThan(1.6);
+  const overrides = {
+    control: "#444444",
+    separator: "#282828",
+    focus: "#ffdddd",
+  };
+  const custom = palette({ ...colors, ...overrides }).variables;
+  expect(custom).toEqual({
+    ...base,
+    "--input": overrides.control,
+    "--separator": overrides.separator,
+    "--ring": overrides.focus,
+  });
 });
 
 test("per-theme versions prefer a live current writer, never an older host or another group", async () => {
@@ -160,7 +219,7 @@ test("device choice survives a missing snapshot and restart, stays local and res
 });
 
 test("extreme and mixed palettes keep text, focus, selection and button states legible", () => {
-  const inputs = Object.values(presets);
+  const inputs: Colors[] = Object.values(presets);
   for (const shade of [
     "#000000",
     "#ffffff",
@@ -175,6 +234,7 @@ test("extreme and mixed palettes keep text, focus, selection and button states l
       foreground: shade,
       secondary: shade,
       primary: shade,
+      focus: shade,
       selection: shade,
       sidebar: shade,
       card: "#000000",
@@ -201,8 +261,10 @@ test("extreme and mixed palettes keep text, focus, selection and button states l
         v["--primary"],
       ])
         expect(contrast(surface, label)).toBeGreaterThanOrEqual(4.5);
-      for (const outline of [v["--input"], v["--ring"]])
-        expect(contrast(surface, outline)).toBeGreaterThanOrEqual(3);
+      expect(contrast(surface, v["--ring"])).toBeGreaterThanOrEqual(3);
+      expect(contrast(surface, v["--scrollbar-thumb"])).toBeGreaterThanOrEqual(
+        3,
+      );
     }
     for (const fill of [v["--primary"], v["--primary-hover"]])
       expect(contrast(fill, v["--primary-foreground"])).toBeGreaterThanOrEqual(

@@ -10,10 +10,92 @@
 :root[data-custom-frame] [data-slot="button"].bg-primary:hover {
   background-color: var(--primary-hover);
 }
+
+/* Menus in portals and dialogs are panels, even when shadcn uses an
+   input border or a shadow ring for their outer edge. */
+:root[data-custom-frame] .bg-popover.border-input {
+  border-color: var(--border);
+}
+:root[data-custom-frame] [data-slot="dialog-content"] {
+  --tw-ring-color: var(--border);
+}
+:root[data-custom-frame] [data-slot$="-separator"].bg-border {
+  background-color: var(--separator);
+}
+
+/* Single edges and row dividers inherit the separator. Keep explicit
+   utility colors and interactive states higher in the cascade. */
+@layer base {
+  [data-theme-preview] {
+    --separator: var(--border);
+  }
+  :is([data-custom-frame], [data-theme-preview])
+    :where(.border-t, .border-b, .border-l, .border-r) {
+    border-color: var(--separator);
+  }
+  [data-custom-frame] :where(.ui-group, .divide-y) > :not(:last-child) {
+    border-bottom-color: var(--separator);
+  }
+}
+
+/* A checkbox needs a visible boundary even without its checkmark. */
+:root[data-custom-frame] [data-slot="checkbox"]:not([data-checked]) {
+  border-color: var(--muted-foreground);
+}
+@media (prefers-contrast: more) {
+  :root[data-custom-frame] body {
+    --border: var(--muted-foreground);
+    --sidebar-border: var(--border);
+    --input: var(--border);
+    --separator: var(--border);
+    --ring: var(--foreground);
+    --scrollbar-thumb: var(--muted-foreground);
+    --sidebar-ring: var(--ring);
+  }
+}
+
 :root[data-custom-frame]
-  :is(button, input, textarea, select, [role="combobox"]):focus-visible {
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    summary,
+    a,
+    [role="combobox"],
+    [role="tab"],
+    [role^="menuitem"],
+    [role="option"],
+    [role="checkbox"]
+  ):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+  box-shadow: none;
+}
+:root[data-custom-frame]
+  .border-input:focus-visible:not([aria-invalid="true"]) {
+  border-color: var(--input);
+}
+:root[data-custom-frame]
+  :is(.ui-segment, .border-transparent):focus-visible:not(
+    [aria-invalid="true"]
+  ) {
+  border-color: transparent;
+}
+
+/* The prompt has one rounded frame. Keep the buttons inside it separately
+   focusable without drawing a second rectangle around the text area. */
+:root[data-custom-frame] [data-chat-composer] form:has([data-prompt-body]) {
+  &:focus-within {
+    border-color: var(--input);
+  }
+  &:has([data-prompt-body] :is(textarea, [role="textbox"]):focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -1px;
+  }
+  & [data-prompt-body] :is(textarea, [role="textbox"]):focus-visible {
+    outline: none;
+  }
 }
 
 html,
@@ -37,7 +119,7 @@ body,
 body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  scrollbar-color: var(--input) transparent;
+  scrollbar-color: var(--scrollbar-thumb, var(--input)) transparent;
   scrollbar-width: thin;
 }
 .workbench {
@@ -98,7 +180,7 @@ body {
   padding-left: 90px;
 }
 .workbench[data-sidebar="true"] .workspace-navigation {
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--separator, var(--border));
 }
 .workspace-body {
   display: flex;
@@ -149,7 +231,7 @@ body {
   content: "";
   width: 1px;
   height: 1rem;
-  background: var(--border);
+  background: var(--separator, var(--border));
 }
 [data-agent-panel] [data-context-meter] button[aria-expanded="false"] {
   height: 100%;
@@ -195,7 +277,7 @@ body {
   width: var(--list);
   flex: none;
   background: var(--sidebar);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--separator, var(--border));
 }
 .workspace-sidebar:has(> .sidebar-grip) {
   position: relative;
@@ -240,7 +322,7 @@ body {
   .workspace-titlebar {
     height: 48px;
     padding: 0 4px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--separator, var(--border));
   }
   /* Keep the native traffic lights centered in 44px above the divider. */
   [data-mac-window] .workspace-titlebar {
@@ -258,7 +340,7 @@ body {
     flex-direction: row;
     width: auto;
     justify-content: space-around;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--separator, var(--border));
     gap: 2px;
     padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
   }
@@ -388,6 +470,6 @@ body {
   }
   [data-mobile-app] .workspace-titlebar {
     height: 50px;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--separator, var(--border));
   }
 }

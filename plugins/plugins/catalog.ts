@@ -97,6 +97,7 @@ const tools = new Set([
   "providers",
   "push-notifications",
   "secrets",
+  "storage",
   "terminal",
   "voice",
 ]);

@@ -9,7 +9,7 @@
   min-width: 0;
   color: var(--muted-foreground);
   background: var(--background);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--separator, var(--border));
 }
 .terminal-panel[data-open="true"] {
   max-height: min(72%, max(140px, 100% - 132px));
@@ -60,7 +60,7 @@
 }
 .terminal-panel[data-open="true"] .terminal-toolbar {
   padding-block: 5px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--separator, var(--border));
 }
 .terminal-toolbar button {
   font-size: var(--text-ui);
@@ -105,7 +105,7 @@
   flex: 1;
   gap: 4px;
   padding-left: 8px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--separator, var(--border));
 }
 .terminal-tab {
   gap: 0;
@@ -230,7 +230,7 @@
     overflow-x: auto;
     overscroll-behavior: contain;
     scrollbar-width: none;
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--separator, var(--border));
     padding: 3px 5px;
     gap: 2px;
   }
