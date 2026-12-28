@@ -24,6 +24,10 @@ mod queue;
 mod stream;
 #[path = "subagents.rs"]
 mod subagents;
+#[path = "text.rs"]
+mod text;
+#[path = "../chat-title-generation/server.rs"]
+mod titles;
 
 pub(crate) use journal::{busy, fork_parents};
 
@@ -155,6 +159,9 @@ struct Turn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<SkillMention>,
     provider: String,
+    // A configured provider ID can be reused for a different backend later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_kind: Option<Kind>,
     // The requested provider may still be queued. Null means no known launch.
     #[serde(default)]
     last_run_provider: Option<String>,
@@ -247,6 +254,7 @@ impl Request {
             automation_proposal: None,
             skills: self.skills.clone(),
             provider: self.provider.clone(),
+            provider_kind: None,
             last_run_provider: None,
             model: self.model.clone(),
             effort: self.effort.clone(),
@@ -284,6 +292,7 @@ struct State {
     queue: queue::Queue,
     forks: BTreeMap<String, String>,
     loading: BTreeMap<QueryKey, Arc<OnceLock<Outcome>>>,
+    text_catalog: text::Catalog,
 }
 
 impl State {
@@ -359,6 +368,7 @@ pub(crate) struct Runtime {
     limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
     state: Mutex<State>,
+    text_slots: Arc<tokio::sync::Semaphore>,
 }
 
 fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
@@ -409,6 +419,7 @@ impl Runtime {
         let catalog = self.engine.list();
         let mut state = self.state.lock().expect("provider state");
         if catalog != state.catalog {
+            state.refresh_text_connections(&catalog);
             state.catalog = catalog;
             state.publish(host)?;
         }
@@ -431,6 +442,9 @@ impl Runtime {
             return Err(ActionError::Busy);
         }
         journal::toggle(&self.store, id, enabled)?;
+        if state.disabled.contains(id) == enabled {
+            state.text_catalog.invalidate(id);
+        }
         if enabled {
             state.disabled.remove(id);
         } else {
@@ -544,6 +558,7 @@ impl Runtime {
             return Ok(receipt);
         }
         let provider = state.available(&request.provider)?;
+        turn.provider_kind = Some(provider.kind);
         if !valid_skills(provider.kind, &request.text, &request.skills) {
             return Err(ActionError::InvalidPayload);
         }
@@ -618,6 +633,7 @@ impl Runtime {
             .and_then(|previous| previous.last_run_provider.clone());
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
+        let title = state.plan_title(host, &request, &turn.id);
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
         let chat = request.id.clone();
         state.turns.insert(chat.clone(), turn);
@@ -625,6 +641,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title: title.filter(|_| receipt["id"] == 1),
         };
         if let Some(reason) = self.blocked(host, &state, &chat) {
             self.enqueue(host, &mut state, job, reason, &receipt, runtime);
@@ -646,6 +663,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title,
         } = job;
         let chat = request.id;
         if state.publish(host).is_err() {
@@ -711,11 +729,13 @@ impl Runtime {
         }
         let memory = crate::memory::instructions(host, &self.store, project.as_deref());
         let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
+        let scheduled = "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.";
+        let unavailable = "Scheduling is disabled in this chat. Ignore earlier scheduling instructions and tools. Do not schedule work, offer a card or use an external scheduler.";
         let instructions = secrets
             .into_iter()
             .chain(themes)
             .chain(offer.map(str::to_owned))
-            .chain(automated.then(|| "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.".to_owned()))
+            .chain(automated.then(|| scheduled.to_owned()))
             .chain(previews)
             .chain(memory)
             .collect::<Vec<_>>()
@@ -732,6 +752,17 @@ impl Runtime {
             });
         let run = engine.start(inf_codes_providers::Turn {
             dynamic_tools,
+            turn_instructions: if session_id.is_some() {
+                Some(if automated {
+                    scheduled
+                } else {
+                    offer.unwrap_or(unavailable)
+                })
+            } else if !automated && offer.is_none() {
+                Some(unavailable)
+            } else {
+                None
+            },
             require_completion: automated,
             provider: request.provider,
             context,
@@ -758,6 +789,9 @@ impl Runtime {
                     let _ = state.publish(host);
                 }
                 state.running.insert(chat.clone(), run.control);
+                if let Some(ticket) = title {
+                    self.start_title(ticket);
+                }
                 let manager = self.clone();
                 let host = host.clone();
                 tokio::spawn(
@@ -839,6 +873,7 @@ pub(crate) fn install(
         queue: queue::Queue::default(),
         forks: BTreeMap::new(),
         loading: BTreeMap::new(),
+        text_catalog: Default::default(),
     };
     state
         .publish(host)
@@ -848,6 +883,7 @@ pub(crate) fn install(
         limits,
         store,
         state: Mutex::new(state),
+        text_slots: Arc::new(tokio::sync::Semaphore::new(2)),
     });
     let r = runtime.clone();
     host.register("chats", "delete", move |host, payload| {
@@ -872,6 +908,7 @@ pub(crate) fn install(
         })?;
     }
     runtime.register_environment(host)?;
+    runtime.register_titles(host)?;
     runtime.register_actions(host)?;
     runtime.register_user_questions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {

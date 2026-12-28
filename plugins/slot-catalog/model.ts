@@ -12,6 +12,7 @@ export function markers() {
 const internal = new Set([
   "root",
   "chat-list.footer",
+  "chats.settings",
   "chat-renderer.blocks",
   "chat-renderer.text",
   "workbench.right",

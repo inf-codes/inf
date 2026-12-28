@@ -98,6 +98,11 @@ fn options(entry: &ProviderConfig, turn: Option<&Turn>) -> Value {
         "providerOptions":provider_options(entry)
     });
     if let Some(turn) = turn {
+        if entry.kind == Kind::Codex
+            && let Some(instructions) = turn.turn_instructions
+        {
+            options["providerOptions"]["infTurnContext"] = crate::codex::turn_context(instructions);
+        }
         for (key, value) in [
             ("model", &turn.model),
             ("reasoningLevel", &turn.effort),
@@ -128,6 +133,9 @@ async fn rpc(client: &mut Client, method: &str, params: Value) -> Result<Value> 
         } else if message["id"] == id {
             if message["error"]["data"]["recovery"]["kind"] == "authRequired" {
                 bail!("auth_required");
+            }
+            if message["error"]["message"] == "codex_tools_unavailable" {
+                bail!("codex_tools_unavailable");
             }
             if method == "thread/resume" && message.get("error").is_some() {
                 bail!("resume_unavailable");

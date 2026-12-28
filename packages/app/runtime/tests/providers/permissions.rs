@@ -2,7 +2,7 @@ use super::*;
 
 // No real CLI. The mock reports the mode received by both the session and
 // the turn, and can fail a first attempt so retry exercises thread/resume.
-const MODES: &str = r#"
+pub(super) const MODES: &str = r#"
 policy() {
     case "$1" in
         *'"permissionMode":"full"'*) echo full ;;
@@ -26,6 +26,9 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"providerThreadId":"'"$native"'"}}'
 read -r turn || exit 5
 [ "$selected" = "$(policy "$turn")" ] || exit 6
 case "$kind/$turn" in
+    first/*computer-events*)
+       echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.open","key":{"providerItemId":"ui"},"item":{"type":"mcpToolCall","tool":"computer_use"}},{"kind":"item.progress","key":{"providerItemId":"ui"},"message":"Inspecting a synthetic window","item":{"type":"mcpToolCall","tool":"computer_use"}}]}}'
+       echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"item.close","key":{"providerItemId":"ui"},"item":{"type":"mcpToolCall","tool":"computer_use","result":"Synthetic window contents"}}]}}' ;;
     first/*fail-first*)
        echo '{"jsonrpc":"2.0","method":"thread/delta","params":{"deltas":[{"kind":"turn.boundary","status":"failed"}]}}'; exit ;;
 esac

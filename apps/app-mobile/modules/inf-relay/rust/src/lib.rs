@@ -1,6 +1,10 @@
-//! A phone is a relay peer, never a server. Only the native shell receives
-//! pairing links. The webview gets the same public views and actions as Tauri.
+//! Only the native shell receives pairing links or preview credentials.
+//! The workspace WebView gets the same public views and actions as Tauri.
+#[path = "../../../../../../plugins/browser/phone.rs"]
+mod browser;
 mod ffi;
+#[path = "../../../../../../plugins/browser/http.rs"]
+mod http;
 
 use inf_codes_sync::{Action, ActionError, Network, Outcome, View};
 use serde::Deserialize;
@@ -34,6 +38,15 @@ enum Control {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
+    OpenBrowser {
+        session: u32,
+        target: String,
+        grant: String,
+    },
+    CloseBrowser {
+        session: u32,
+        key: String,
+    },
     Next {
         session: u32,
     },
@@ -49,6 +62,7 @@ enum Request {
 struct Connection {
     network: Arc<Network>,
     views: AsyncMutex<watch::Receiver<View>>,
+    browser: AsyncMutex<Option<browser::Preview>>,
     stopped: watch::Receiver<()>,
 }
 
@@ -108,6 +122,7 @@ impl Phone {
                     client: Arc::new(Connection {
                         network,
                         views: AsyncMutex::new(views),
+                        browser: AsyncMutex::new(None),
                         stopped,
                     }),
                     _lifetime: lifetime,
@@ -133,6 +148,27 @@ impl Phone {
 }
 
 impl Connection {
+    async fn open_browser(&self, target: &str, grant: &str) -> Outcome {
+        let mut stopped = self.stopped.clone();
+        let mut current = self.browser.try_lock().map_err(|_| ActionError::Busy)?;
+        let preview = tokio::select! {
+            biased;
+            _ = stopped.changed() => return Err(ActionError::Offline),
+            result = browser::open(&self.network, target, grant) => result?,
+        };
+        let reply = json!({"uri":preview.uri,"key":preview.key,"url":preview.url});
+        *current = Some(preview);
+        Ok(reply)
+    }
+
+    async fn close_browser(&self, key: &str) -> Outcome {
+        let mut current = self.browser.lock().await;
+        if current.as_ref().is_some_and(|p| p.key == key) {
+            *current = None;
+        }
+        Ok(Value::Null)
+    }
+
     // At most one outstanding wait. Tokio watch coalesces intermediate snapshots
     // if the renderer is slower than the network. There is no timer or polling.
     async fn read(&self) -> Outcome {
@@ -172,6 +208,14 @@ fn exchange(input: &str) -> Outcome {
         return Err(ActionError::InvalidPayload);
     }
     match serde_json::from_str(input).map_err(|_| ActionError::InvalidPayload)? {
+        Request::OpenBrowser {
+            session,
+            target,
+            grant,
+        } => RUNTIME.block_on(client(session)?.open_browser(&target, &grant)),
+        Request::CloseBrowser { session, key } => {
+            RUNTIME.block_on(client(session)?.close_browser(&key))
+        }
         Request::Next { session } => RUNTIME.block_on(client(session)?.read()),
         Request::Dispatch {
             session,

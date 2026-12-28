@@ -29,6 +29,7 @@
     "chat-composer.steer": "Уточнение во время ответа",
     "chat-composer.submit": "Кнопка отправки во время работы агента",
     "chats.widgets": "Виджеты над полем сообщения",
+    "chats.settings": "Встроенные элементы раздела Настройки → Чаты",
     "chats.composer": "Редактор сообщения",
     "chats.renderer": "Лента сообщений",
     "chat-renderer.timeline": "Текущий ответ агента",

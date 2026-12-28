@@ -1,7 +1,8 @@
 use super::{
-    catalog::{self, MODELS, Model},
+    catalog::{self, MODELS, Model, Weights},
     download,
     local::Loaded,
+    tinyasr,
 };
 use anyhow::Result;
 use inf_codes_sync::{ActionError, Host, Outcome};
@@ -50,7 +51,10 @@ fn selection(payload: Value) -> Result<&'static Model, ActionError> {
 
 impl Models {
     pub fn path(&self, model: &Model) -> PathBuf {
-        self.dir.join(format!("{}.gguf", model.id))
+        match model.weights {
+            Weights::Gguf(_) => self.dir.join(format!("{}.gguf", model.id)),
+            Weights::TinyAsr { .. } => self.dir.join(model.id),
+        }
     }
 
     fn status(&self, model: &Model, state: &State) -> &'static str {
@@ -65,11 +69,21 @@ impl Models {
         }
         let path = self.path(model);
         if let Ok(meta) = path.symlink_metadata() {
-            if meta.is_file()
-                && !self.dir.is_symlink()
-                && meta.len() == model.bytes
-                && !state.corrupt.contains(model.id)
-            {
+            let complete = match model.weights {
+                Weights::Gguf(file) => meta.is_file() && meta.len() == file.bytes,
+                Weights::TinyAsr { .. } => {
+                    meta.is_dir()
+                        && model.files().is_some_and(|files| {
+                            files.iter().all(|file| {
+                                path.join(file.filename)
+                                    .symlink_metadata()
+                                    .is_ok_and(|m| m.is_file() && m.len() == file.bytes)
+                            })
+                        })
+                        && tinyasr::available()
+                }
+            };
+            if complete && !self.dir.is_symlink() && !state.corrupt.contains(model.id) {
                 return "ready";
             }
             return "invalid";
@@ -113,8 +127,10 @@ impl Models {
         // Another server sharing the home directory may have changed the files.
         // Host::publish suppresses identical snapshots.
         self.publish(host, &state);
+        let tinyasr = tinyasr::available();
         let models: Vec<_> = MODELS
             .iter()
+            .filter(|model| tinyasr || model.files().is_none())
             .map(|model| {
                 let received = state
                     .active
@@ -125,7 +141,7 @@ impl Models {
                     "id": model.id,
                     "name": model.name,
                     "licence": model.licence,
-                    "bytes": model.bytes,
+                    "bytes": model.download_bytes(),
                     "received": received,
                     "status": self.status(model, &state),
                 })
@@ -135,6 +151,9 @@ impl Models {
     }
 
     fn start(self: &Arc<Self>, host: &Host, model: &'static Model) -> Outcome {
+        if model.files().is_some() && !tinyasr::available() {
+            return Err(ActionError::Unavailable);
+        }
         let mut state = self.state.lock().expect("voice models");
         match self.status(model, &state) {
             "ready" | "downloading" => return Ok(Value::Null),
@@ -202,7 +221,7 @@ impl Models {
             if cache.as_ref().is_some_and(|entry| entry.matches(model.id)) {
                 *cache = None;
             }
-            download::move_to_trash(&path).map_err(|_| ActionError::Failed)?;
+            download::move_to_trash(&path, model).map_err(|_| ActionError::Failed)?;
         }
         state.failed.remove(model.id);
         state.corrupt.remove(model.id);
@@ -263,11 +282,12 @@ mod tests {
             json!({ "installed": [], "downloading": model.id })
         );
         assert_eq!(models.start(&host, model), Ok(Value::Null));
-        assert_eq!(models.start(&host, &MODELS[1]), Err(ActionError::Busy));
+        let other = catalog::find("whisper-tiny").unwrap();
+        assert_eq!(models.start(&host, other), Err(ActionError::Busy));
         assert_eq!(models.remove(&host, model), Err(ActionError::Busy));
         progress.store(99, Ordering::Relaxed);
         assert_eq!(models.list(&host)["models"][0]["received"], 99);
-        models.cancel(&MODELS[1]).unwrap();
+        models.cancel(other).unwrap();
         assert_eq!(models.list(&host)["models"][0]["status"], "downloading");
         models.cancel(model).unwrap();
         models.cancel(model).unwrap();

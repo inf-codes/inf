@@ -24,9 +24,25 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
+import {
+  type ReadingPosition,
+  useVirtualRows,
+} from "@inf.codes/ui/hooks/use-virtual-rows";
 import { cn } from "@inf.codes/ui/lib/utils";
-import { useId, useMemo, useState } from "react";
+import {
+  createContext,
+  memo,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { AgentMark } from "../chat-renderer/agent-status";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import { type ChatRow, chats } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
@@ -49,8 +65,6 @@ import {
 } from "./filters";
 import { FooterActions } from "./footer";
 import { ChatListHeader, emptyFilters } from "./header";
-import en from "./locales/en.json";
-import ru from "./locales/ru.json";
 import { SubagentRows } from "./subagents";
 
 export { chats, searchChats };
@@ -62,17 +76,21 @@ type Navigation = Pick<
   turnFor?: (row: ChatRow) => Turn | undefined;
   agents?: ReadonlyMap<string, ReadonlyMap<string, AgentInfo>>;
   unread?: ReadonlySet<string>;
-  dispatch?: PluginContext["dispatch"];
 };
 
-function LastAgent({ label, agent }: { label: string; agent?: AgentInfo }) {
+type GroupNavigation = Navigation & { agentFolds: Map<string, string> };
+
+const AgentIcon = createContext<ReactNode>(undefined);
+
+function LastAgent({ label }: { label: string }) {
+  const icon = useContext(AgentIcon);
   return (
     <Tooltip>
       <TooltipTrigger
         render={<span role="img" aria-label={label} />}
         className="inline-flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5"
       >
-        {agent?.icon ?? <Bot aria-hidden="true" />}
+        {icon ?? <Bot aria-hidden="true" />}
       </TooltipTrigger>
       <TooltipContent
         role="tooltip"
@@ -84,7 +102,126 @@ function LastAgent({ label, agent }: { label: string; agent?: AgentInfo }) {
   );
 }
 
+const ChatButton = memo(function ChatButton({
+  row,
+  project,
+  select,
+  active,
+  unread,
+  status,
+  statusLabel,
+  queued,
+  Device,
+  label,
+  fullName,
+  lastAgent,
+  branches,
+  time,
+}: {
+  row: ChatRow;
+  project?: string;
+  select: Navigation["select"];
+  active: boolean;
+  unread?: boolean;
+  status?: Exclude<Turn["status"], "completed" | "queued">;
+  statusLabel?: string;
+  queued: boolean;
+  Device: typeof Folder;
+  label: string;
+  fullName: string;
+  lastAgent?: string;
+  branches: boolean;
+  time: Intl.DateTimeFormat;
+}) {
+  const { t } = useTranslation("chat-list");
+  const { nodeId, item, online } = row;
+  return (
+    <ChatActions row={row} lastAgent={lastAgent}>
+      <Button
+        type="button"
+        aria-keyshortcuts="Shift+F10 ContextMenu"
+        variant="ghost"
+        aria-current={active ? "true" : undefined}
+        className={cn(
+          "relative isolate h-auto min-h-14 w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium whitespace-normal",
+          !active && "hover:bg-accent/65",
+        )}
+        onClick={() => select({ nodeId, id: item.id })}
+      >
+        {active && <Selection group="current-chat" />}
+        <span className="flex min-w-0 items-center gap-1.5 leading-5">
+          {unread && (
+            <>
+              <StatusDot active className="text-primary" />
+              <span className="sr-only">{t("unread")}</span>
+            </>
+          )}
+          <span dir="auto" className="truncate" title={item.title}>
+            {item.title}
+          </span>
+          {status && (
+            <span
+              className="shrink-0 text-muted-foreground"
+              role="img"
+              aria-label={statusLabel}
+              title={statusLabel}
+            >
+              <AgentMark
+                status={status === "cancelling" ? "running" : status}
+                online={online}
+              />
+            </span>
+          )}
+        </span>
+        <span
+          className={cn(
+            "@container/metadata flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground",
+            branches && "mr-14",
+          )}
+        >
+          <Device className="size-3" aria-hidden="true" />
+          <span className="@container/device flex min-w-0 flex-1 items-center gap-1.5">
+            {project && (
+              <>
+                <span
+                  className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
+                  title={project}
+                >
+                  {project}
+                </span>
+                <span aria-hidden="true" className="@max-[5rem]/device:hidden">
+                  ·
+                </span>
+              </>
+            )}
+            <span className="truncate" title={fullName}>
+              {label}
+            </span>
+          </span>
+          {online && queued && <span className="shrink-0">{t("queued")}</span>}
+          {!online && (
+            <span className="shrink-0 @max-[11rem]/metadata:sr-only">
+              {t("offline")}
+            </span>
+          )}
+          {lastAgent && <LastAgent label={lastAgent} />}
+          <time
+            className="shrink-0 tabular-nums"
+            dateTime={new Date(item.updatedAt).toISOString()}
+          >
+            {time.format(item.updatedAt)}
+          </time>
+        </span>
+      </Button>
+    </ChatActions>
+  );
+});
+
 function Group({
+  start,
+  window,
+  collapsed,
+  toggle,
   group,
   rows,
   names,
@@ -93,51 +230,72 @@ function Group({
   turnFor,
   agents,
   unread,
-  dispatch,
-}: Navigation & {
+  agentFolds,
+}: GroupNavigation & {
   group: "today" | "earlier";
+  start: number;
+  window: ReturnType<typeof useVirtualRows>;
+  collapsed: boolean;
+  toggle: () => void;
   rows: ChatRow[];
   names: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
   const { t: renderer } = useTranslation("chat-renderer");
   const computer = useComputers();
-  const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
-  if (!rows.length) return null;
-  const time = new Intl.DateTimeFormat(
-    i18n.language,
-    group === "today"
-      ? { timeStyle: "short" }
-      : { month: "short", day: "numeric" },
+  const time = useMemo(
+    () =>
+      new Intl.DateTimeFormat(
+        i18n.language,
+        group === "today"
+          ? { timeStyle: "short" }
+          : { month: "short", day: "numeric" },
+      ),
+    [i18n.language, group],
   );
+  if (!rows.length) return null;
+  const first = start + 1;
+  const slice = window.slice(first, first + (collapsed ? 0 : rows.length));
 
   return (
     <div>
-      <Button
-        variant="ghost"
-        aria-expanded={!collapsed}
-        aria-controls={listId}
-        className="h-8 w-full gap-2 rounded-md px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent"
-        onClick={() => setCollapsed(!collapsed)}
+      <div
+        ref={window.measure}
+        data-virtual-row={start}
+        className={start ? "pt-4" : undefined}
       >
-        {t(group)}
-        <span
-          aria-hidden="true"
-          className="mr-auto text-xs font-normal tabular-nums"
+        <Button
+          variant="ghost"
+          aria-expanded={!collapsed}
+          aria-controls={listId}
+          className="h-8 w-full gap-2 rounded-md px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent"
+          onClick={toggle}
         >
-          {rows.length}
-        </span>
-        <ChevronDown
-          aria-hidden="true"
-          className={cn(
-            "size-3.5 motion-safe:transition-transform ease-ui",
-            collapsed && "-rotate-90",
-          )}
-        />
-      </Button>
-      <ul id={listId} hidden={collapsed} className="ui-reveal space-y-0.5">
-        {rows.map((row) => {
+          {t(group)}
+          <span
+            aria-hidden="true"
+            className="mr-auto text-xs font-normal tabular-nums"
+          >
+            {rows.length}
+          </span>
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              "size-3.5 motion-safe:transition-transform ease-ui",
+              collapsed && "-rotate-90",
+            )}
+          />
+        </Button>
+      </div>
+      <ul
+        id={listId}
+        hidden={collapsed}
+        className="ui-reveal flow-root"
+        style={{ paddingBottom: slice.after }}
+      >
+        {slice.rows.map(({ index, before }) => {
+          const row = rows[index - first];
           const { nodeId, item, key, online } = row;
           const project = names.get(projectKey(row));
           const turn = turnFor?.(row);
@@ -158,104 +316,53 @@ function Group({
           const statusLabel = status
             ? renderer(turn?.question ? "status.question" : `status.${status}`)
             : undefined;
-          const active =
-            selected?.nodeId === nodeId &&
-            selected.id === item.id &&
-            !selected.subagent;
+          const current =
+            selected?.nodeId === nodeId && selected.id === item.id;
           const machine = computer(nodeId);
           const Device = online ? (project ? Folder : machine.Icon) : WifiOff;
           return (
-            <li key={key} className="relative min-w-0">
-              <ChatActions row={row} lastAgent={lastAgent}>
-                <Button
-                  type="button"
-                  aria-keyshortcuts="Shift+F10 ContextMenu"
-                  variant="ghost"
-                  aria-current={active ? "true" : undefined}
-                  className={cn(
-                    "relative isolate h-auto min-h-14 w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium whitespace-normal",
-                    !active && "hover:bg-accent/65",
-                  )}
-                  onClick={() => select({ nodeId, id: item.id })}
-                >
-                  {active && <Selection group="current-chat" />}
-                  <span className="flex min-w-0 items-center gap-1.5 leading-5">
-                    {unread?.has(key) && (
-                      <>
-                        <StatusDot active className="text-primary" />
-                        <span className="sr-only">{t("unread")}</span>
-                      </>
-                    )}
-                    <span dir="auto" className="truncate" title={item.title}>
-                      {item.title}
-                    </span>
-                    {status && (
-                      <span
-                        className="shrink-0 text-muted-foreground"
-                        role="img"
-                        aria-label={statusLabel}
-                        title={statusLabel}
-                      >
-                        <AgentMark
-                          status={status === "cancelling" ? "running" : status}
-                          online={online}
-                        />
-                      </span>
-                    )}
-                  </span>
-                  <span
-                    className={cn(
-                      "@container/metadata flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground",
-                      !!turn?.subagents?.length && "mr-14",
-                    )}
-                  >
-                    <Device className="size-3" aria-hidden="true" />
-                    <span className="@container/device flex min-w-0 flex-1 items-center gap-1.5">
-                      {project && (
-                        <>
-                          <span
-                            className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
-                            title={project}
-                          >
-                            {project}
-                          </span>
-                          <span
-                            aria-hidden="true"
-                            className="@max-[5rem]/device:hidden"
-                          >
-                            ·
-                          </span>
-                        </>
-                      )}
-                      <span className="truncate" title={machine.fullName}>
-                        {machine.label}
-                      </span>
-                    </span>
-                    {online && turn?.status === "queued" && (
-                      <span className="shrink-0">{t("queued")}</span>
-                    )}
-                    {!online && (
-                      <span className="shrink-0 @max-[11rem]/metadata:sr-only">
-                        {t("offline")}
-                      </span>
-                    )}
-                    {lastAgent && <LastAgent label={lastAgent} agent={agent} />}
-                    <time
-                      className="shrink-0 tabular-nums"
-                      dateTime={new Date(item.updatedAt).toISOString()}
-                    >
-                      {time.format(item.updatedAt)}
-                    </time>
-                  </span>
-                </Button>
-              </ChatActions>
+            <li
+              key={key}
+              ref={window.measure}
+              data-virtual-row={index}
+              style={{ marginTop: before }}
+              aria-posinset={index - first + 1}
+              aria-setsize={rows.length}
+              className={cn(
+                "relative min-w-0",
+                index < first + rows.length - 1 && "pb-0.5",
+              )}
+            >
+              <AgentIcon value={agent?.icon}>
+                <ChatButton
+                  row={row}
+                  project={project}
+                  select={select}
+                  active={current && !selected.subagent}
+                  unread={unread?.has(key)}
+                  status={status}
+                  statusLabel={statusLabel}
+                  queued={turn?.status === "queued"}
+                  Device={Device}
+                  label={machine.label}
+                  fullName={machine.fullName}
+                  lastAgent={lastAgent}
+                  branches={!!turn?.subagents?.length}
+                  time={time}
+                />
+              </AgentIcon>
               {!!turn?.subagents?.length && (
                 <SubagentRows
                   key={turn.id}
-                  dispatch={dispatch}
+                  folds={agentFolds}
                   row={row}
-                  turn={turn}
-                  selected={selected}
+                  turnId={turn.id}
+                  agents={turn.subagents}
+                  selectedId={
+                    current && selected.subagent?.turnId === turn.id
+                      ? selected.subagent.id
+                      : undefined
+                  }
                   select={select}
                 />
               )}
@@ -267,13 +374,105 @@ function Group({
   );
 }
 
+function ChatGroups({
+  position,
+  today,
+  earlier,
+  names,
+  select,
+  ...navigation
+}: GroupNavigation & {
+  position?: ReadingPosition;
+  today: ChatRow[];
+  earlier: ChatRow[];
+  names: ReadonlyMap<string, string>;
+}) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const [folded, setFolded] = useState({ today: false, earlier: false });
+  const { keys, boundary } = useMemo(() => {
+    const keys: string[] = [];
+    if (today.length) {
+      keys.push("today");
+      if (!folded.today) for (const row of today) keys.push(row.key);
+    }
+    const boundary = keys.length;
+    if (earlier.length) {
+      keys.push("earlier");
+      if (!folded.earlier) for (const row of earlier) keys.push(row.key);
+    }
+    return { keys, boundary };
+  }, [today, earlier, folded]);
+  const latest = useRef(select);
+  useLayoutEffect(() => {
+    latest.current = select;
+  }, [select]);
+  const choose = useCallback<Navigation["select"]>(
+    (row) => latest.current(row),
+    [],
+  );
+  const window = useVirtualRows({ keys, viewport, estimate: 56, position });
+
+  return (
+    <div
+      ref={viewport}
+      className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 [overflow-anchor:none]"
+    >
+      <div ref={window.root}>
+        <Group
+          group="today"
+          rows={today}
+          names={names}
+          {...navigation}
+          select={choose}
+          start={0}
+          window={window}
+          collapsed={folded.today}
+          toggle={() => setFolded({ ...folded, today: !folded.today })}
+        />
+        <Group
+          group="earlier"
+          rows={earlier}
+          names={names}
+          {...navigation}
+          select={choose}
+          start={boundary}
+          window={window}
+          collapsed={folded.earlier}
+          toggle={() => setFolded({ ...folded, earlier: !folded.earlier })}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface ListPosition {
+  main: ReadingPosition;
+  archive: ReadingPosition;
+  agentFolds: Map<string, string>;
+}
+
+// The drawer unmounts between visits, and a bridge can serve several groups.
+// Only committed visits update the cache. Never retain menus or draft titles.
+const listPositions = new WeakMap<
+  PluginContext["dispatch"],
+  Map<string, ListPosition>
+>();
+
 export function Sidebar({
   list,
   nodes,
   projects: allProjects = [],
   newChat,
+  dispatch,
+  scope = "",
   ...navigation
-}: Navigation & { list: ChatRow[]; nodes: string[]; projects?: ProjectRow[] }) {
+}: Navigation & {
+  list: ChatRow[];
+  nodes: string[];
+  projects?: ProjectRow[];
+  dispatch?: PluginContext["dispatch"];
+  scope?: string;
+}) {
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
   const [filters, setFilters] = useState(emptyFilters);
@@ -291,15 +490,52 @@ export function Sidebar({
   const chosen = available.find(({ key }) => key === project);
   const projectFilter =
     chosen?.key ?? (project === unassigned ? unassigned : "");
-  const filtered = searchChats(list, query, target, {
-    archived,
-    project: projectFilter,
-    names,
-    computerName: (id) => computer(id).label,
-  });
   const midnight = new Date().setHours(0, 0, 0, 0);
-  const today = filtered.filter(({ item }) => item.updatedAt >= midnight);
-  const earlier = filtered.filter(({ item }) => item.updatedAt < midnight);
+  const searchNames = query.trim() || projectFilter ? names : undefined;
+  const searchDevice = query.trim() ? computer : undefined;
+  const { today, earlier } = useMemo(() => {
+    const filtered = searchChats(list, query, target, {
+      archived,
+      project: projectFilter,
+      names: searchNames,
+      computerName: searchDevice && ((id) => searchDevice(id).label),
+    });
+    const today: ChatRow[] = [];
+    const earlier: ChatRow[] = [];
+    for (const row of filtered)
+      (row.item.updatedAt >= midnight ? today : earlier).push(row);
+    return { today, earlier };
+  }, [
+    list,
+    query,
+    target,
+    archived,
+    projectFilter,
+    midnight,
+    searchNames,
+    searchDevice,
+  ]);
+  const positions = useMemo<ListPosition>(
+    () =>
+      (dispatch && listPositions.get(dispatch)?.get(scope)) ?? {
+        main: {},
+        archive: {},
+        agentFolds: new Map(),
+      },
+    [dispatch, scope],
+  );
+  useLayoutEffect(() => {
+    if (!dispatch) return;
+    const groups =
+      listPositions.get(dispatch) ?? new Map<string, ListPosition>();
+    groups.delete(scope);
+    groups.set(scope, positions);
+    if (groups.size > 6) {
+      const oldest = groups.keys().next();
+      if (!oldest.done) groups.delete(oldest.value);
+    }
+    listPositions.set(dispatch, groups);
+  }, [dispatch, scope, positions]);
   const hasFilters = !!(query.trim() || target || projectFilter);
 
   return (
@@ -323,8 +559,8 @@ export function Sidebar({
           else navigation.select(null);
         }}
       />
-      <div className="min-h-14 flex-1 space-y-4 overflow-y-auto overscroll-contain px-2 pb-3">
-        {!filtered.length && (
+      {!today.length && !earlier.length ? (
+        <div className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
           <div className="ui-empty mx-1 text-(length:--text-ui)">
             <MessagesSquare aria-hidden="true" className="size-5" />
             <p role="status">
@@ -354,10 +590,24 @@ export function Sidebar({
               </Button>
             )}
           </div>
-        )}
-        <Group group="today" rows={today} names={names} {...navigation} />
-        <Group group="earlier" rows={earlier} names={names} {...navigation} />
-      </div>
+        </div>
+      ) : (
+        <ChatGroups
+          key={JSON.stringify([archived, query, target, projectFilter])}
+          agentFolds={positions.agentFolds}
+          position={
+            hasFilters
+              ? undefined
+              : archived
+                ? positions.archive
+                : positions.main
+          }
+          today={today}
+          earlier={earlier}
+          names={names}
+          {...navigation}
+        />
+      )}
       <PluginSlot name="footer" builtinActions={FooterActions} />
     </section>
   );
@@ -366,6 +616,9 @@ export function Sidebar({
 function ChatList({ state, dispatch }: PluginContext) {
   const { selected, select, newChat } = useWorkbench();
   const service = useChatService();
+  // Use the same group as the transcript, including a consensus from peers
+  // on phones and legacy computers without a local scope.
+  const { scope } = chatIdentity(state, state.local ?? "", undefined);
   const agents = useMemo(
     () =>
       new Map(
@@ -387,7 +640,46 @@ function ChatList({ state, dispatch }: PluginContext) {
     }
     return keys;
   }, [state]);
-  const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
+  // A fresh snapshot can carry thousands of unchanged chat summaries. Share
+  // only equal rows from this dispatcher, never a call bound to another owner.
+  const previous = useRef<{
+    dispatch: PluginContext["dispatch"];
+    scope: string;
+    list: ChatRow[];
+  }>(null);
+  const list = useMemo(() => {
+    const next = chats({ state, dispatch });
+    const old = previous.current;
+    if (!old || old.dispatch !== dispatch || old.scope !== scope) return next;
+    let changed = next.length !== old.list.length;
+    let byKey: Map<string, ChatRow> | undefined;
+    for (let index = 0; index < next.length; index++) {
+      const row = next[index];
+      let prior: ChatRow | undefined = old.list[index];
+      // Most snapshots have the same ordering. Build the index only if
+      // a new message moves a chat past otherwise unchanged rows.
+      if (prior?.key !== row.key) {
+        changed = true;
+        byKey ??= new Map(old.list.map((entry) => [entry.key, entry]));
+        prior = byKey.get(row.key);
+      }
+      if (
+        prior &&
+        prior.online === row.online &&
+        prior.item.title === row.item.title &&
+        prior.item.projectId === row.item.projectId &&
+        prior.item.archived === row.item.archived &&
+        prior.item.updatedAt === row.item.updatedAt &&
+        prior.item.messageCount === row.item.messageCount
+      )
+        next[index] = prior;
+      else changed = true;
+    }
+    return changed ? next : old.list;
+  }, [state, dispatch, scope]);
+  useLayoutEffect(() => {
+    previous.current = { dispatch, scope, list };
+  }, [dispatch, scope, list]);
   const projectRows = useMemo(
     () => projects({ state, dispatch }),
     [state, dispatch],
@@ -395,6 +687,8 @@ function ChatList({ state, dispatch }: PluginContext) {
   const nodes = Object.keys(state.nodes).sort();
   return (
     <Sidebar
+      key={scope}
+      scope={scope}
       list={list}
       nodes={nodes}
       projects={projectRows}
@@ -437,13 +731,5 @@ export default {
   slot: "primarySidebar",
   optional: true,
   Component: ChatList,
-  settings: [
-    {
-      id: "chats",
-      order: 4,
-      title: { ru: ru.chats, en: en.chats },
-      icon: <MessagesSquare aria-hidden="true" />,
-      Component: ChatSettings,
-    },
-  ],
+  contributions: { "chats.settings": ChatSettings },
 } satisfies Plugin;

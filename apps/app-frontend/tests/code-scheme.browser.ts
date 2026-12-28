@@ -349,9 +349,18 @@ async function journal(page: Page, phone: boolean) {
         id: "turn",
         status: "running",
         provider: "demo",
-        subagents: [{ ...child, step: step() }],
+        subagents: [
+          { ...child, step: step() },
+          ...(revision > 6
+            ? [{ ...child, id: "agent-2", name: "check_other", step: step() }]
+            : []),
+        ],
         activityRevision: revision,
-        text: "~~~diff\n+++ b/example.ts\n+const answer = 42;\n~~~\n\n~~~ts\nconst visible = 1;\n~~~",
+        text:
+          "~~~diff\n+++ b/example.ts\n+const answer = 42;\n~~~\n\n~~~ts\nconst visible = 1;\n~~~" +
+          (revision > 6
+            ? "\n\n~~~patch\n+++ b/example.ts\n+const answer = 42;\n~~~"
+            : ""),
         activities: [
           ...(revision > 1
             ? [
@@ -423,10 +432,26 @@ async function journal(page: Page, phone: boolean) {
         return {
           ...turn(),
           activities: [
+            ...(revision > 5
+              ? [
+                  {
+                    ...row,
+                    step: { ...step(), id: 1 },
+                    blocks: [
+                      { kind: "diff", text: maze },
+                      { kind: "diff", text: maze },
+                    ],
+                  },
+                  // A repeated event for the same invocation updates its row.
+                  { ...edit, blocks: [{ kind: "diff", text: maze }] },
+                ]
+              : []),
             {
               ...edit,
               id: "agent-2",
-              blocks: [{ kind: "diff", text: "+private" }],
+              blocks: [
+                { kind: "diff", text: revision > 6 ? maze : "+private" },
+              ],
             },
             {
               ...edit,
@@ -514,6 +539,20 @@ for (const phone of [false, true]) {
       const editor = page.locator(".workspace-editor");
       const cards = editor.locator('[data-slot="file-diff"]');
       const headers = cards.locator("button[aria-expanded]");
+      const expanded = () =>
+        headers.evaluateAll((nodes) =>
+          nodes.map((node) => node.getAttribute("aria-expanded") === "true"),
+        );
+      const openChild = async () => {
+        await click(
+          editor.getByRole("button", { name: /Запущен подагент/ }).first(),
+        );
+        await editor.getByRole("heading", { name: "check_maze" }).waitFor();
+      };
+      const back = async () => {
+        await click(page.getByRole("button", { name: /Вернуться в чат/ }));
+        await headers.nth(3).waitFor();
+      };
       // Settings makes the workspace inert while its mounted code recolors.
       const mazeCard = cards.filter({ hasText: "maze.ts" });
       const header = mazeCard.locator("button[aria-expanded]");
@@ -528,11 +567,7 @@ for (const phone of [false, true]) {
         );
       await click(page.getByText("Maze", { exact: true }).first());
       await headers.nth(2).waitFor();
-      expect(
-        await headers.evaluateAll((nodes) =>
-          nodes.map((n) => n.getAttribute("aria-expanded")),
-        ),
-      ).toEqual(["false", "false", "false"]);
+      expect(await expanded()).toEqual([false, false, false]);
       expect(await cards.locator(viewport).count()).toBe(0);
       await check(editor.locator("pre code"), "const", dark);
       await editor
@@ -615,10 +650,7 @@ for (const phone of [false, true]) {
         "const",
         dark,
       );
-      await click(
-        editor.getByRole("button", { name: /Запущен подагент/ }).first(),
-      );
-      await editor.getByRole("heading", { name: "check_maze" }).waitFor();
+      await openChild();
       await check(editor.locator("pre code"), "const", dark);
       expect(await cards.count()).toBe(1);
       expect(await header.getAttribute("aria-expanded")).toBe("false");
@@ -660,6 +692,46 @@ for (const phone of [false, true]) {
       await editor.getByRole("region", { name: /maze\.ts/ }).waitFor();
       expect(await child.evaluate((el) => el.isConnected)).toBe(true);
       expect(await header.getAttribute("aria-expanded")).toBe("true");
+      await click(
+        mazeCard.getByRole("button", { name: "Скопировать изменения" }),
+      );
+      expect(await page.locator("body").getAttribute("data-clip")).toBe(
+        `${maze}+const active = true;\n+const exit = 3;\n+const solved = true;\n`,
+      );
+      await back();
+      expect(await expanded()).toEqual([false, false, true, true]);
+      await toggle(headers.last());
+      await openChild();
+      await header.waitFor();
+      expect(await expanded()).toEqual([true]);
+      await advance();
+      await headers.nth(2).waitFor();
+      expect(await expanded()).toEqual([false, false, true]);
+      await toggle(headers.nth(1));
+      await toggle(headers.nth(2));
+      await back();
+      expect(await expanded()).toEqual([false, false, true, false]);
+      await toggle(header);
+      await openChild();
+      await headers.nth(2).waitFor();
+      expect(await expanded()).toEqual([false, true, false]);
+      await back();
+      expect(await expanded()).toEqual([false, true, true, false]);
+      await advance();
+      await headers.nth(4).waitFor();
+      await toggle(headers.nth(3));
+      await click(
+        editor.getByRole("button", { name: /Запущен подагент.*check_other/ }),
+      );
+      await editor.getByRole("heading", { name: "check_other" }).waitFor();
+      await header.waitFor();
+      expect(await expanded()).toEqual([false]);
+      await toggle(header);
+      await back();
+      expect(await expanded()).toEqual([false, true, true, true, false]);
+      await openChild();
+      await headers.nth(2).waitFor();
+      expect(await expanded()).toEqual([false, true, false]);
       expect(errors).toEqual([]);
     } finally {
       await browser.close();

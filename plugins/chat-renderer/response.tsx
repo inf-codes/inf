@@ -1,16 +1,18 @@
 import { PluginSlot, Slot } from "@inf.codes/plugin-sdk";
+import { FileDiff } from "@inf.codes/ui/agents/file-diff";
 import type {
   ChatBlock,
+  ChatPatch,
   ResponseProps,
 } from "@inf.codes/ui/components/chat-blocks";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import type { InlinePart } from "@inf.codes/ui/lib/inline-markdown";
 import { createContext, memo, type ReactNode, useContext } from "react";
+import { ReplyIdentity, useDisclosure } from "./disclosure";
+
+export { ReplyIdentity };
 
 const BlockContext = createContext<ChatBlock | null>(null);
-export const ReplyIdentity = createContext<string | number | undefined>(
-  undefined,
-);
 
 export function useReplyBlock() {
   return useContext(BlockContext);
@@ -84,13 +86,45 @@ export const MessageText = memo(function MessageText(props: Text) {
   );
 });
 
+// Only the provider's final display hint is eligible. Never pass an ID,
+// command or arbitrary JSON from a response to an action handler.
+export function codexFooter(text: string) {
+  if (!text.includes("display_automation")) return;
+  const end = text.trimEnd();
+  const line = end.slice(end.lastIndexOf("\n") + 1);
+  if (line.length > 512) return;
+  const payload =
+    /^\ue200genui\ue202(.+)\ue201$/.exec(line)?.[1] ??
+    /^genui[ \t]+(.+)$/.exec(line)?.[1];
+  if (
+    payload &&
+    /^\{\s*"display_automation"\s*:\s*\{\s*"automation_id"\s*:\s*"Automation_[a-zA-Z0-9_-]+"\s*\}\s*\}$/.test(
+      payload,
+    )
+  ) {
+    return {
+      provider: "codex",
+      name: "automations",
+      line,
+      offset: end.length - line.length,
+    };
+  }
+}
+
+function ReplyPatch({ offset, ...props }: ChatPatch) {
+  const disclosure = useDisclosure(
+    offset === undefined ? undefined : `patch:${offset}`,
+  );
+  return <FileDiff {...props} {...disclosure} />;
+}
+
 export function AssistantResponse({
   replyId,
   ...props
-}: Omit<ResponseProps, "Block"> & { replyId?: string | number }) {
+}: Omit<ResponseProps, "Block" | "Patch"> & { replyId?: string | number }) {
   return (
     <ReplyIdentity value={replyId}>
-      <MessageText {...props} Block={ReplyBlock} />
+      <MessageText {...props} Block={ReplyBlock} Patch={ReplyPatch} />
     </ReplyIdentity>
   );
 }

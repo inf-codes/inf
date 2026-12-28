@@ -61,7 +61,18 @@ bun run build
 ```
 
 Use `bun run start` to run the desktop app directly. The first build needs an internet
-connection to fetch the agent adapters.
+connection to fetch the agent adapters and the pinned sources for the
+[standalone TinyASR filter](plugins/voice/engine/BUILD.md).
+
+Desktop and server builds include the filter, its GPL licence and corresponding
+source archive. Desktop tasks prepare the filter automatically, including
+for local debug builds. `bun run build:tinyasr --test` verifies the sources and
+builds the filter for `target/debug` and `target/release` with Rust.
+For a manual server build, run it before
+`cargo build --locked --release -p inf-codes-server` and keep
+`inf-codes-tinyasr` next to the server. Plain Cargo builds also work without
+the filter. The remaining speech models do not depend on it. Weights are
+downloaded only when someone selects **Download** in Voice input.
 
 - **iOS** requires Xcode, CocoaPods and the `aarch64-apple-ios` Rust target.
   Set `APPLE_DEVELOPMENT_TEAM` and configure signing in Xcode for `bun run build:ios`.
@@ -147,6 +158,38 @@ computer resolves the invocation and keeps skill paths and instructions local.
 </details>
 
 <details>
+<summary>Use a text-only provider in a built-in plugin</summary>
+
+The [text worker](plugins/providers/engine/src/text.rs) accepts one short request
+from the owning computer. It does not open a thread, start an agent, attach tools
+or inherit the workspace. It requires the packaged provider module. Custom CLI
+entries and ACP agents do not qualify.
+
+Register `models` with `Runtime::register_text_models(host, plugin_id)` and
+request it only when the user asks for models. The payload is `{ provider }`.
+The result contains `{ id, name }` rows or `{ error: "auth_required" }`.
+Codex uses its local model cache and sign-in. Claude (API) uses the Anthropic
+model list and an explicit `ANTHROPIC_API_KEY` in the node's Claude Code
+environment. A Claude Code subscription alone does not grant API access.
+
+Require `state.text_catalog.offered(id, model) == Some(true)` when saving a new
+selection. A missing catalog after restart is distinct from a missing model.
+Check the plugin installation, the connection revision from
+`state.text_connection(id)` and the user's selection before and after each
+request. Acquire a permit from `Runtime::text_slots` without waiting and call
+`Engine::text_worker(id)` outside storage transactions. Its `complete` method
+takes a model ID, fixed host instructions (up to 8 KiB), up to 120,000
+Unicode characters of text and an output limit of 1 to 256 characters.
+This context profile times out after 25 seconds. For short labels, call
+`brief(model, instructions, text)` instead. It enforces 512 bytes of instructions,
+400 input characters, a 64-character reply and a 12-second timeout. The worker
+reads at most 1 MiB of JSON from stdin. A model's token window may be smaller.
+Keep both methods private to the feature. Never expose a general completion RPC
+or retry a request with another model.
+
+</details>
+
+<details>
 <summary>Add another ACP agent</summary>
 
 On the computer that will run the agent, open a terminal in the root of this repository.
@@ -181,7 +224,8 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
 - [Follow a test run](https://docs.inf.codes/en/terminal). Start your tests in **Terminal** below the chat.
   On your phone, select the same computer and terminal tab to see the results.
 - [Preview a local site](https://docs.inf.codes/en/browser). Open the site in **Browser** and select **Send to phone**.
-  On your phone, tap the globe and choose the same computer.
+  Confirm the site and phone. On that phone, tap the globe, choose the computer and select **Open on phone**.
+  Update both apps first. The phone starts a separate session, so you may need to sign in to the site again.
 - [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
   in **Settings → Voice input**, then tap the microphone in chat.
 - [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
@@ -191,6 +235,46 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
   interactive previews on or off for all your devices.
 - [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
   agent to check a build in an hour, then confirm the proposed time and chat.
+
+<details>
+<summary>How the phone preview works and how to measure it</summary>
+
+The desktop grants one paired phone access to an entire loopback origin. The
+grant lives in memory. Only the selected phone sees its ID and URL. The native
+phone shell opens a separate WebView with no workspace bridge. A one-use header
+sets a private HttpOnly cookie on a temporary loopback listener. The site sees
+neither credential. The phone uses a fresh host on Android and a non-persistent
+website data store on iOS.
+
+The endpoints multiplex HTTP and upgraded WebSockets over an HTTP/2 stream
+inside the existing authenticated, encrypted Inf Relay link. The computer
+pins the destination, maps same-origin redirects and streams responses.
+Uploads are checked before forwarding and limited to 4 MiB. Reconnects require
+the same grant on a fresh snapshot and never replay pending requests. Only
+clients with matching preview support use the new records. Pairing, ordinary
+actions and the opaque relay service work across versions.
+
+With the pinned Bun, Cargo and Chrome installed, run from the repository root.
+The benchmark uses synthetic devices and a generated loopback site. The three
+arguments set round-trip delay in milliseconds, bytes per second per direction
+and interaction count.
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd apps/app-frontend build
+bun run --cwd apps/app-frontend build:mobile
+cargo build --locked -p inf-codes-runtime --example browser_stream
+bun apps/app-frontend/tests/browser-stream.bench.ts 120 1200000 8
+```
+
+The harness runs production UI bundles in Chrome and substitutes stdio for
+the native bridge. It uses the real Rust phone proxy, relay, runtime and a
+pipelined loopback traffic shaper. It reports animation callbacks, touch to
+DOM change at the next animation frame, separate HTTP and WebSocket latencies,
+concurrent traffic and recovery. These timings do not measure display scanout.
+Set `BROWSER_SHOTS` to an existing directory outside the checkout for screenshots.
+
+</details>
 
 <details>
 <summary>Set up a device group and use the CLI</summary>

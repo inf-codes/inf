@@ -54,6 +54,7 @@
     "invalid_model": "Unsupported model. Refresh the list and choose a different one.",
     "provider_disconnected": "The provider disconnected before finishing the reply. Check the result.",
     "image_input_unsupported": "This provider doesn’t support images. Choose a model with image input or remove the image.",
+    "codex_tools_unavailable": "Inf couldn't check the Codex scheduler, so your message wasn't sent to the model. Check Codex Apps on the computer running this chat, then send the message again.",
     "provider_failed": "The provider didn’t finish its reply. Check its settings.",
     "output_limit": "The reply reached the output limit.",
     "storage_failed": "Couldn’t save the reply. Check the chat history before sending again.",

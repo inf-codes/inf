@@ -110,6 +110,13 @@ This setting applies to this device. You can choose any [agent for chat replies]
   sends the recording to OpenAI for transcription.
 - **Off** hides the microphone.
 
+For **Telegram TinyASR**, choose a language pack before downloading.
+The English, Russian and Ukrainian pack is 39 MB including speech and
+language detection. **Auto** detects one language per recording. For a
+short command, set the language explicitly. You can switch languages in
+the same pack without downloading it again. If TinyASR is unavailable,
+update inf.codes on the computer hosting the chat.
+
 In Local mode, the computer downloads the model once from Hugging Face.
 If you dictate on a phone, the recording goes to that computer. The app
 never sends it to OpenAI, even if transcription fails. Removing a model
@@ -149,6 +156,34 @@ the path to its working folder below its name.
 
 To bring the project and its chats back together, add the same folder
 on the same computer again.
+
+## Automatic chat titles
+
+Open **Settings → Chats**. If your group has several computers, choose the
+one that runs the chat. Turn on **Automatic chat titles**, then choose a
+**Provider** and **Model**. Each computer saves its own choice. Generation
+is off by default. Your chat agent and its model stay the same.
+
+- **Codex** uses the sign-in and cached text models on that computer.
+  If the list is empty, refresh the models in Codex and reopen the picker.
+- **Claude (API)** needs an [environment variable](/en/agents#add-an-environment-variable)
+  named `ANTHROPIC_API_KEY` for Claude Code on that computer. Anthropic bills
+  API requests separately from a Claude Code subscription.
+
+Both require the bundled provider module and an enabled provider. Open
+**Model** or select **Refresh models** to request the list.
+
+For a new chat, the model gets up to the first 400 characters of your first
+message to an agent. This separate request may cost extra. It excludes
+attachments, history and project details. The model has no tools. The app
+skips notes, scheduled chats and messages with fenced code or imported text
+files. If the message or reply looks like it contains credentials, or the
+selected model is unavailable, the original name stays in place. That name
+can include the start of your message. Keep secrets out of chat.
+
+You can [rename a chat](/en/chats#create-or-rename-a-chat) at any time. Your
+choice takes priority. Turn off the switch for one computer or disable
+**Chat titles** in the [plugin catalog](/en/plugins) for the group.
 
 ## Concurrency limit
 
