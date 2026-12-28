@@ -10,15 +10,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
-import { Input } from "@inf.codes/ui/components/input";
 import {
   ArrowUpDown,
   ChevronDown,
-  type LucideIcon,
+  type IconComponent,
   Search,
   SlidersHorizontal,
   X,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
 import type { ReactNode, Ref } from "react";
 import { metadata, type Sort, sorting } from "./catalog";
 
@@ -44,7 +44,7 @@ function Menu<Value extends string>({
   choose,
   children,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   value: Value;
   items: { value: Value; label: string }[];

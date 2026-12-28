@@ -13,18 +13,18 @@ import {
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTitle,
-  PopoverTrigger,
-} from "@inf.codes/ui/components/popover";
-import {
   ChevronDown,
   Folder,
   LoaderCircle,
   Plus,
   RotateCw,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
@@ -92,11 +92,7 @@ function ProjectPicker({ state, dispatch }: PluginContext) {
       title={tooltip}
       aria-label={tooltip}
     >
-      <Folder
-        aria-hidden="true"
-        className="size-3.5 shrink-0"
-        strokeWidth={1.6}
-      />
+      <Folder aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="truncate @max-[36rem]/editor:hidden">{label}</span>
       {editable && (
         <ChevronDown

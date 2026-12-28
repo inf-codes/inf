@@ -20,7 +20,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import {
   type ComponentProps,
   type KeyboardEvent,

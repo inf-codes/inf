@@ -1,6 +1,9 @@
 "use client";
+
 // beui.dev/components/agents/tool-approval
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useId } from "react";
 import {
   Check,
   ChevronDown,
@@ -8,9 +11,7 @@ import {
   LoaderCircle,
   ShieldCheck,
   X,
-} from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId } from "react";
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useStatusOpen } from "../../lib/hooks/use-status-open";

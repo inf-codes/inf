@@ -3,7 +3,7 @@ import type { Dispatch } from "@inf.codes/plugin-sdk";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
-import { RotateCw } from "lucide-react";
+import { RotateCw } from "@inf.codes/ui/components/icons";
 import { useContext, useState } from "react";
 import { useVisibleDownload } from "../chat-renderer/attachments";
 import { ChatView, ReplyIdentity } from "../chat-renderer/disclosure";

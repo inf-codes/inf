@@ -8,11 +8,11 @@ import { Button } from "@inf.codes/ui/components/button";
 import {
   AppWindow,
   Braces,
-  type LucideIcon,
+  type IconComponent,
   Settings,
   ShieldCheck,
   Tag,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { PluginMenu } from "./actions";
 import { isBuiltin, metadata, search } from "./catalog";
@@ -72,7 +72,7 @@ export function Capabilities({
     manifest.settings ??
     (builtin ? pages.filter((page) => page.plugin === id) : []);
   const rows: {
-    icon: LucideIcon;
+    icon: IconComponent;
     label: string;
     value: ReactNode;
   }[] = [];

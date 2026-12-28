@@ -6,7 +6,16 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
+import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import { chromium, type Locator } from "playwright-core";
+
+test("packaged app documents include the icon license after minification", async () => {
+  const mobile: string = require("../dist-mobile/page.js");
+  expect(mobile).toContain(phosphorLicense);
+  const desktop = Bun.file(new URL("../dist/index.html", import.meta.url));
+  if (await desktop.exists())
+    expect(await desktop.text()).toContain(phosphorLicense);
+});
 
 // Use the exact document Expo embeds. Serving dist-mobile/index.html would
 // exercise Vite's normal chunks instead and miss failures in the inline copy.

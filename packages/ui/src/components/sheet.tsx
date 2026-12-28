@@ -1,8 +1,8 @@
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
 import { Button } from "@inf.codes/ui/components/button";
 import { cn } from "cn";
-import { XIcon } from "lucide-react";
 import type * as React from "react";
+import { X } from "./icons";
 
 function Sheet({ ...props }: SheetPrimitive.Root.Props) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />;
@@ -67,7 +67,7 @@ function SheetContent({
               />
             }
           >
-            <XIcon />
+            <X />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>
         )}

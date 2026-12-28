@@ -5,7 +5,7 @@ import {
   useChatService,
 } from "@inf.codes/plugin-sdk";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
-import { MessageCircleQuestionMark } from "lucide-react";
+import { MessageCircleQuestionMark } from "@inf.codes/ui/components/icons";
 import {
   QuestionPanel,
   useQuestionDrafts,

@@ -18,7 +18,7 @@ import {
   FileText,
   RotateCw,
   X,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import {
   createContext,
   type ReactNode,

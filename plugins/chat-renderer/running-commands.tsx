@@ -1,6 +1,11 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { RunningCommand } from "@inf.codes/plugin-sdk/chat";
-import { ChevronDown, LoaderCircle, Terminal, WifiOff } from "lucide-react";
+import {
+  ChevronDown,
+  LoaderCircle,
+  SquareTerminal,
+  WifiOff,
+} from "@inf.codes/ui/components/icons";
 import { useEffect, useState } from "react";
 import { type ChatView, useDetails } from "./disclosure";
 
@@ -48,7 +53,7 @@ export function RunningCommands({
         {...summary}
         className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden"
       >
-        <Terminal aria-hidden="true" className="size-3.5 shrink-0" />
+        <SquareTerminal aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85">
           {t("longCommands")} · {running.length}
         </span>

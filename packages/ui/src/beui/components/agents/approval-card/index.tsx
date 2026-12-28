@@ -1,15 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/chat-app
 
-import {
-  ArrowLeft,
-  ArrowRight,
-  Check,
-  CircleHelp,
-  LoaderCircle,
-  MessageSquareText,
-  X,
-} from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -24,6 +16,15 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CircleHelp,
+  LoaderCircle,
+  MessageSquareText,
+  X,
+} from "../../../../components/icons";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
 import { useMessages } from "../../../lib/i18n";

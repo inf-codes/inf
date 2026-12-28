@@ -1,6 +1,9 @@
 "use client";
+
 // beui.dev/components/agents/tool-result
 
+import { motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import {
   Ban,
   Braces,
@@ -13,9 +16,7 @@ import {
   RotateCcw,
   SquareTerminal,
   Wrench,
-} from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -287,7 +288,7 @@ export function ToolResult({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="shrink-0 text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+          className="shrink-0 text-muted-foreground/85 transition-colors group-hover:text-muted-foreground"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

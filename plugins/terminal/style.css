@@ -66,9 +66,6 @@
   font-size: var(--text-ui);
   font-weight: 500;
 }
-.terminal-toolbar button svg {
-  stroke-width: 1.65;
-}
 .terminal-launch {
   height: 100%;
   justify-content: flex-start;
@@ -85,16 +82,8 @@
   position: absolute;
   bottom: -1px;
   right: -2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
   box-shadow: 0 0 0 1.5px var(--sidebar);
   background: var(--sidebar);
-  border: 1px solid currentColor;
-}
-.terminal-dot[data-online="true"] {
-  background: var(--foreground);
-  border-color: var(--foreground);
 }
 .terminal-tabs {
   flex: 1;
