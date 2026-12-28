@@ -76,7 +76,9 @@ impl Offer {
         // A provider display hint may refer to a real external task. Keep the
         // answer intact, even if a draft was also returned during this turn.
         if answer.trim_end().lines().next_back().is_some_and(|line| {
-            (line.starts_with("genui ") || line.starts_with("\u{e200}genui\u{e202}"))
+            (line.starts_with("genui ")
+                || line.starts_with("genui\t")
+                || line.starts_with("\u{e200}genui\u{e202}"))
                 && line.contains("\"display_automation\"")
         }) {
             return None;

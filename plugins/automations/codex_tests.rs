@@ -148,6 +148,30 @@ async fn exercise(store: Arc<Store>, agent: Engine) {
 }
 
 #[tokio::test]
+async fn a_provider_display_hint_never_becomes_a_second_local_proposal() {
+    let owner = Node::memory();
+    let payload = json!({"display_automation":{"automation_id":"Automation_Synthetic"}});
+    for hint in [
+        format!("genui {payload}"),
+        format!("genui\t{payload}"),
+        format!("\u{e200}genui\u{e202}{payload}\u{e201}"),
+    ] {
+        let mut offer = agent::Offer::default();
+        offer
+            .instructions(&owner.host, "Review a greeting")
+            .unwrap();
+        let draft = offer.propose(&owner.host, greeting()).unwrap();
+        assert_eq!(draft["scheduled"], false);
+        assert!(offer.propose(&owner.host, greeting()).is_err());
+        let original = format!("Provider response.\n\n{hint}\n");
+        let mut answer = original.clone();
+        assert!(offer.finish(&owner.host, &mut answer).is_none());
+        assert_eq!(answer, original);
+    }
+    assert_eq!(owner.action("list", Value::Null), json!([]));
+}
+
+#[tokio::test]
 async fn scheduler_trace_requires_confirmation_and_preserves_destinations() {
     let fallback = format!("```automations\n{}\n```", greeting());
     let script = include_str!("fixtures/scheduler.sh")
