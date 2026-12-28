@@ -127,8 +127,9 @@ Update those copies before deploying changes to them.
 
 The service records `SITES_TAG` in `.env` only after both sites and search pass.
 If activation or a probe fails, it restores the previous pair of images or stops
-both containers on the first deployment. For a regression found later, revert
-the change in a new commit on `main`.
+both containers on the first deployment. If you find a regression later,
+open a pull request that reverts the change. Merge it into `main` after the
+required checks pass.
 
 From `/opt/inf-codes/sites`, compare both image tags in `docker compose ps`
 with the workflow SHA. Check `journalctl -u 'inf-sites-deploy@*' -n 40` for
