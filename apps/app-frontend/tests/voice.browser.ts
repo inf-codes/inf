@@ -653,11 +653,16 @@ test("TinyASR packs share a row, preserve Whisper and send the selected pack to 
       "Русский, английский, украинский",
     );
     expect(await calls()).toEqual([]);
-    await pack.focus();
-    await page.keyboard.press("Space");
-    await page.getByRole("option").first().waitFor();
+    await pack.press("Space");
+    const focused = page.locator(":focus");
+    await page.getByRole("option", { selected: true }).and(focused).waitFor();
     await page.keyboard.press("End");
+    await page
+      .getByRole("option", { name: /^Французский/ })
+      .and(focused)
+      .waitFor();
     await page.keyboard.press("Enter");
+    await pack.and(focused).waitFor();
     await button(/^Скачать Telegram TinyASR \(Французский/).press("Enter");
     await page.getByText("50%").waitFor();
     expect(await pack.isDisabled()).toBe(true);
@@ -681,6 +686,10 @@ test("TinyASR packs share a row, preserve Whisper and send the selected pack to 
     });
     await whisper.tap();
     await page.getByRole("option", { name: "Русский", exact: true }).tap();
+    await button(/^Выбрать Telegram TinyASR/).tap();
+    expect(await language.textContent()).toContain("Українська");
+    await button(/^Выбрать Whisper Tiny$/).tap();
+    expect(await whisper.textContent()).toContain("Русский");
     await button(/^Выбрать Telegram TinyASR/).tap();
     expect(await language.textContent()).toContain("Українська");
     await page.evaluate(() => {
