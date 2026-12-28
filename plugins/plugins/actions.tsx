@@ -15,7 +15,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
-import { Ellipsis, Settings, Trash2 } from "lucide-react";
+import { Ellipsis, Settings, Trash2 } from "@inf.codes/ui/components/icons";
 import { useRef, useState } from "react";
 import type { Result } from "./catalog";
 import type { Controls } from "./row";

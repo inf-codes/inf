@@ -405,6 +405,10 @@ impl Engine {
         self.launch(id).is_ok_and(|launch| launch.worker.is_some())
     }
 
+    pub fn text_worker(&self, id: &str) -> Option<crate::text::Worker> {
+        crate::text::Worker::new(self.launch(id).ok()?, self.direct_bridge)
+    }
+
     /// Check the current local launch configuration before journaling a turn.
     /// The actual start validates again against the launch it will use.
     pub fn supports_permission_mode(&self, id: &str, mode: PermissionMode) -> bool {

@@ -1,7 +1,14 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Check, Copy, Monitor, Pause, Play, Unplug } from "lucide-react";
+import {
+  Check,
+  Copy,
+  Monitor,
+  Pause,
+  Play,
+  Stop,
+} from "@inf.codes/ui/components/icons";
 import { useEffect, useState } from "react";
 import {
   call,
@@ -231,7 +238,7 @@ export function Access({
           disabled={disabled}
           onClick={() => void run("disconnect", { id, chatId })}
         >
-          <Unplug aria-hidden="true" />
+          <Stop aria-hidden="true" />
           {t("disconnect")}
         </Button>
         {(error || review === null) && (

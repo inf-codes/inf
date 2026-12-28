@@ -6,9 +6,14 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  ChevronRight,
+  FolderOpen,
+  HardDrive,
+  RotateCw,
+} from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { ChevronRight, FolderOpen, HardDrive, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useComputers } from "../devices/display";
 import en from "./locales/en.json";

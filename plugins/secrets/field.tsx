@@ -1,8 +1,8 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
+import { Eye, EyeOff } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { Eye, EyeOff } from "lucide-react";
 import { useId, useState } from "react";
 
 export interface Field {

@@ -9,7 +9,8 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { MonitorSmartphone } from "lucide-react";
+import { MonitorSmartphone } from "@inf.codes/ui/components/icons";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import { useEffect, useState } from "react";
 import { computerDisplay, phoneDisplay } from "./display";
 import { EditDevice } from "./edit-device";
@@ -112,11 +113,10 @@ function Machine({
           </p>
         </div>
         <Badge variant={online ? "secondary" : "outline"}>
-          <span
+          <StatusDot
+            active={online}
             className={
-              online
-                ? "size-1.5 rounded-full bg-[var(--online)]"
-                : "size-1.5 rounded-full border border-muted-foreground"
+              online ? "text-[var(--online)]" : "text-muted-foreground"
             }
           />
           {t(online ? "online" : "offline")}

@@ -33,7 +33,7 @@ symphonia = { version = "0.6.1", default-features = false, features = ["aac", "i
 symphonia-adapter-libopus = "0.3.0"
 tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
-tokio.workspace = true
+tokio = { workspace = true, features = ["io-util", "process"] }
 tokio-tungstenite.workspace = true
 transcribe-cpp = "0.6.0"
 url.workspace = true

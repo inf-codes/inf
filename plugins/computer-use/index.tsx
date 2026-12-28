@@ -7,9 +7,6 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
-import { Label } from "@inf.codes/ui/components/label";
-import { SelectField } from "@inf.codes/ui/components/select";
-import { Selection } from "@inf.codes/ui/components/selection";
 import {
   AppWindow,
   Check,
@@ -20,7 +17,10 @@ import {
   Monitor,
   RotateCw,
   ShieldCheck,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
 import { useState } from "react";
 import { chats, useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";

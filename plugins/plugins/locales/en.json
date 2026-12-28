@@ -221,6 +221,17 @@
         "Clear a field to remove the overall limit or restore the automatic limit for a computer."
       ]
     },
+    "chat-title-generation": {
+      "overview": "Use a separate model to name new chats on a computer. Generation is off by default.",
+      "features": [
+        "Only the first 400 characters of your first message to an agent go to the model. Attachments, history and project details stay out of the request.",
+        "Each title uses a separate request that may cost extra. Names you set yourself always take priority."
+      ],
+      "steps": [
+        "Open Settings → Chats and choose the computer that hosts your chats.",
+        "Turn on automatic titles and select a provider and a model."
+      ]
+    },
     "chat-list": {
       "overview": "The sidebar brings together chats from all your computers. Each chat shows where it lives. If a computer disconnects, its chats stay in the list with an offline indicator.",
       "features": [
@@ -465,6 +476,7 @@
     "ask-user-question": "Question above the message box",
     "chat-composer": "Message editor",
     "chat-list": "Sidebar",
+    "chat-title-generation": "Settings → Chats",
     "chat-renderer": "Chat history",
     "chats": "Chat area",
     "devices": "Toolbar",

@@ -15,6 +15,8 @@ use tokio::{net::TcpListener, task::JoinSet, time::timeout};
 mod ask_user_question;
 #[path = "providers/attachments.rs"]
 mod attachments;
+#[path = "providers/chat_titles.rs"]
+mod chat_titles;
 #[path = "providers/computer_use.rs"]
 mod computer_use;
 #[path = "providers/concurrency_limit.rs"]

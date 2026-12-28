@@ -1,7 +1,13 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { RunningCommand } from "@inf.codes/plugin-sdk/chat";
-import { ChevronDown, LoaderCircle, Terminal, WifiOff } from "lucide-react";
+import {
+  ChevronDown,
+  LoaderCircle,
+  SquareTerminal,
+  WifiOff,
+} from "@inf.codes/ui/components/icons";
 import { useEffect, useState } from "react";
+import { type ChatView, useDetails } from "./disclosure";
 
 const threshold = 5_000;
 
@@ -17,11 +23,16 @@ function elapsed(ms: number) {
 export function RunningCommands({
   commands,
   online,
+  turnId,
+  view,
 }: {
   commands: RunningCommand[];
   online: boolean;
+  turnId: string;
+  view?: ChatView;
 }) {
   const { t } = useTranslation("chat-renderer");
+  const { open, summary } = useDetails("running", { view, turnId });
   const [now, setNow] = useState(Date.now);
   // Only this widget ticks. A silent command needs no polling, and changing
   // chats or receiving another output delta never resets its start time.
@@ -34,9 +45,15 @@ export function RunningCommands({
   if (!running.length) return null;
   const first = running[0];
   return (
-    <details className="group/commands ui-card w-full text-(length:--text-ui) text-muted-foreground">
-      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
-        <Terminal aria-hidden="true" className="size-3.5 shrink-0" />
+    <details
+      open={open}
+      className="group/commands ui-card w-full text-(length:--text-ui) text-muted-foreground"
+    >
+      <summary
+        {...summary}
+        className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden"
+      >
+        <SquareTerminal aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85">
           {t("longCommands")} · {running.length}
         </span>

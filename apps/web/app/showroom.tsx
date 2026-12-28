@@ -1,12 +1,12 @@
 "use client";
 
 import {
-  ArrowTopRightIcon,
-  ChatBubbleIcon,
-  CodeIcon,
-  Cross1Icon,
-  MobileIcon,
-} from "@radix-ui/react-icons";
+  ArrowUpRight,
+  MessageSquare,
+  Smartphone,
+  SquareTerminal,
+  X,
+} from "@inf.codes/ui/components/icons";
 import Image from "next/image";
 import { useRef, useState } from "react";
 import chatDesktopEn from "./assets/chat-desktop-en.webp";
@@ -25,19 +25,19 @@ import { content, help, type Language } from "./content";
 
 const screens = {
   chat: {
-    Icon: ChatBubbleIcon,
+    Icon: MessageSquare,
     guide: "/chats",
     ru: { desktop: chatDesktopRu, mobile: chatPhoneRu },
     en: { desktop: chatDesktopEn, mobile: chatPhoneEn },
   },
   terminal: {
-    Icon: CodeIcon,
+    Icon: SquareTerminal,
     guide: "/terminal",
     ru: { desktop: terminalDesktopRu, mobile: terminalPhoneRu },
     en: { desktop: terminalDesktopEn, mobile: terminalPhoneEn },
   },
   devices: {
-    Icon: MobileIcon,
+    Icon: Smartphone,
     guide: "/mobile",
     ru: { desktop: devicesDesktopRu, mobile: devicesPhoneRu },
     en: { desktop: devicesDesktopEn, mobile: devicesPhoneEn },
@@ -104,7 +104,7 @@ export function Showroom({ lang }: { lang: Language }) {
         <p aria-live="polite">{label.description}</p>
         <a className="guide" href={guide}>
           {t.details}
-          <ArrowTopRightIcon aria-hidden="true" />
+          <ArrowUpRight size={15} aria-hidden="true" />
         </a>
       </div>
       <dialog
@@ -115,7 +115,7 @@ export function Showroom({ lang }: { lang: Language }) {
       >
         <form method="dialog">
           <button type="submit" aria-label={t.close}>
-            <Cross1Icon aria-hidden="true" />
+            <X aria-hidden="true" />
           </button>
         </form>
         <div className="viewer-scroll" key={device}>

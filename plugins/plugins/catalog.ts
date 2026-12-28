@@ -90,6 +90,7 @@ const tools = new Set([
   "automations",
   "browser",
   "chat-list",
+  "chat-title-generation",
   "computer-use",
   "concurrency-limit",
   "devices",

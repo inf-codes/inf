@@ -1,15 +1,15 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
 import {
   Check,
   Gauge,
+  type IconComponent,
   Layers,
   LoaderCircle,
-  type LucideIcon,
   Pencil,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
 import {
   type ReactNode,
   useEffect,
@@ -74,7 +74,7 @@ function LimitField({
 }: {
   hostId?: string;
   title: string;
-  icon: LucideIcon;
+  icon: IconComponent;
   hint: ReactNode;
   value: number | null;
   target?: string;

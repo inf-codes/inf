@@ -84,8 +84,8 @@ test("primary and secondary contributions get one named catalog icon each and no
   );
   expect(html?.match(/<button /g)).toHaveLength(2);
   expect(html?.match(/<svg /g)).toHaveLength(2);
-  expect(html).toContain("lucide-chart-pie");
-  expect(html).toContain("lucide-folder-open");
+  expect(html).toContain('data-icon="chart-pie-slice"');
+  expect(html).toContain('data-icon="folder-open"');
   expect(
     html?.match(
       /<button [^>]+><svg [^>]+aria-hidden="true"[^>]*>.*?<\/svg><\/button>/g,

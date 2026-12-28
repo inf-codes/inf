@@ -2,6 +2,13 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { ModelSelector } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  Bot,
+  ChevronDown,
+  TriangleAlert,
+  X,
+  Zap,
+} from "@inf.codes/ui/components/icons";
+import {
   Popover,
   PopoverContent,
   PopoverTitle,
@@ -14,7 +21,6 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
-import { Bot, ChevronDown, TriangleAlert, X, Zap } from "lucide-react";
 import {
   useCallback,
   useLayoutEffect,
@@ -72,7 +78,7 @@ export function ModelIndicators({
       {fast && (
         <Zap
           data-speed={tier}
-          className="size-3.5 data-[speed=ultrafast]:fill-current"
+          className="size-3.5 data-[speed=ultrafast]:[--icon-fill:0.72]"
         />
       )}
     </span>
