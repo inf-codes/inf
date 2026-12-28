@@ -462,12 +462,17 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await popup.getByText("mac/codex").waitFor();
     await popup.getByText("mac/claude").waitFor();
     expect(await calls()).toBe(expected);
+    // The group owns the entire sidebar, including its open popovers.
     await signal("switch-group");
+    await popup.waitFor({ state: "detached" });
+    await button("Лимиты").tap();
     await popup.getByText("next/mac/codex").waitFor();
     expect(await popup.getByText("mac/claude", { exact: true }).count()).toBe(
       0,
     );
     await signal("switch-group");
+    await popup.waitFor({ state: "detached" });
+    await button("Лимиты").tap();
     await popup.getByText("mac/codex", { exact: true }).waitFor();
     const afterSwitch = [expected, mac, mac].join(",");
     expect(await calls()).toBe(afterSwitch);

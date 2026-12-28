@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
-import { reportsFor } from "./reports";
+import { reconcileReports, reportsFor } from "./reports";
 
 test("a group switch retires queued usage reads even after switching back", async () => {
   const gate = Promise.withResolvers<void>();
@@ -25,6 +25,28 @@ test("a group switch retires queued usage reads even after switching back", asyn
   expect(restored.snapshot().reports.size).toBe(0);
   await restored.load();
   expect(restored.snapshot().reports.size).toBe(3);
+});
+
+test("old queues stop even for a server outside the active limits panel", async () => {
+  const gate = Promise.withResolvers<void>();
+  const calls: string[] = [];
+  const dispatch: Dispatch = async (node) => {
+    calls.push(node);
+    await gate.promise;
+    return { supported: false };
+  };
+  const visible = reportsFor(dispatch, "desktop", "codex", 1, "a");
+  const other = reportsFor(dispatch, "laptop", "codex,claude,other", 1, "a");
+  const pending = other.load();
+  reconcileReports(dispatch, (node) => (node === "desktop" ? "a" : "b"));
+  gate.resolve();
+  await pending;
+  expect(calls).toEqual(["laptop", "laptop"]);
+  expect(other.snapshot().reports.size).toBe(0);
+  expect(reportsFor(dispatch, "desktop", "codex", 1, "a")).toBe(visible);
+  expect(reportsFor(dispatch, "laptop", "codex,claude,other", 1, "a")).not.toBe(
+    other,
+  );
 });
 
 test("preload shares in-flight work, isolates failures and limits concurrent requests", async () => {

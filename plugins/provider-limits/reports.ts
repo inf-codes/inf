@@ -17,6 +17,7 @@ class Batch {
 
   constructor(
     readonly key: string,
+    readonly group: string,
     private dispatch: Dispatch,
     private node: string,
     private ids: string[],
@@ -78,6 +79,21 @@ class Batch {
 
 const connections = new WeakMap<Dispatch, Map<string, Batch>>();
 
+// A closed drawer can still have outstanding requests for another computer.
+// Retire them on a group change even if the user never reopens that server.
+export function reconcileReports(
+  dispatch: Dispatch,
+  groupOf: (node: string) => string | undefined,
+) {
+  const servers = connections.get(dispatch);
+  if (!servers) return;
+  for (const [node, batch] of servers) {
+    if (batch.group === groupOf(node)) continue;
+    servers.delete(node);
+    batch.retire();
+  }
+}
+
 export function reportsFor(
   dispatch: Dispatch,
   node: string,
@@ -94,7 +110,13 @@ export function reportsFor(
   const cached = servers.get(node);
   if (cached?.key === key) return cached;
   cached?.retire();
-  const batch = new Batch(key, dispatch, node, ids ? ids.split(",") : []);
+  const batch = new Batch(
+    key,
+    group,
+    dispatch,
+    node,
+    ids ? ids.split(",") : [],
+  );
   servers.set(node, batch);
   return batch;
 }

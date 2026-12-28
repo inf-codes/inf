@@ -15,7 +15,7 @@ import { groupScopes } from "../groups";
 import { ProviderIcon } from "../providers/icons";
 import { type Provider, readProviders, ready } from "../providers/model";
 import { useChatNavigation } from "../workbench/context";
-import { type Report, reportsFor } from "./reports";
+import { type Report, reconcileReports, reportsFor } from "./reports";
 import { Limits } from "./usage";
 
 function useServer(state: AppState, target?: string) {
@@ -44,12 +44,18 @@ function useServer(state: AppState, target?: string) {
     ids,
     revision,
     group: groupOf(node),
+    groupOf,
   };
 }
 
 // The narrow layout mounts the chat list only when the drawer opens.
 function Preload({ state, dispatch }: PluginContext) {
-  const { node, ids, revision, group } = useServer(state);
+  const { node, ids, revision, group, groupOf } = useServer(state);
+  useLayoutEffect(() => {
+    reconcileReports(dispatch, (id) =>
+      state.nodes[id]?.online ? groupOf(id) : undefined,
+    );
+  }, [dispatch, state, groupOf]);
   const enabled = state.catalog.get("chat-list")?.status === "enabled";
   useEffect(() => {
     if (!enabled || !node) return;
