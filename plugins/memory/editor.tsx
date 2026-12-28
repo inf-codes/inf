@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { History, Trash2 } from "@inf.codes/ui/components/icons";
+import { ChevronRight, History, Trash2 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
@@ -70,8 +70,12 @@ function Versions({
   return (
     <div className="grid gap-2 text-sm">
       {data.entries.map((entry) => (
-        <details key={entry.version} className="border-b pb-2">
-          <summary className="cursor-pointer text-xs text-muted-foreground">
+        <details key={entry.version} className="group/version border-b pb-2">
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              aria-hidden="true"
+              className="size-3.5 shrink-0 group-open/version:rotate-90 motion-safe:transition-transform"
+            />
             {t("version", { version: entry.version })} ·{" "}
             {new Date(entry.updatedAt).toLocaleString(i18n.language)}
           </summary>

@@ -2,6 +2,7 @@ import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, navigateTo } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  ChevronRight,
   CircleAlert,
   CircleCheck,
   Clock,
@@ -254,10 +255,14 @@ export function Detail({
       </div>
       <Controls row={row} edit={edit} refresh={refresh} dispatch={dispatch} />
       <details
-        className="border-t pt-4"
+        className="group/steps border-t pt-4"
         open={!runs.some((run) => run.id === inspection)}
       >
-        <summary className="cursor-pointer font-medium">
+        <summary className="flex cursor-pointer list-none items-center gap-1 font-medium [&::-webkit-details-marker]:hidden">
+          <ChevronRight
+            aria-hidden="true"
+            className="size-3.5 shrink-0 group-open/steps:rotate-90 motion-safe:transition-transform"
+          />
           {t(plan.steps.length > 1 ? "steps" : "instructions")}
         </summary>
         <ol
