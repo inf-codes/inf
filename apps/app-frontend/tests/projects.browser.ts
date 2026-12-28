@@ -268,7 +268,12 @@ test("reusing project and chat IDs in another group clears local paths, filters 
       window.dispatchEvent(new Event("fixture-release-list")),
     );
     expect(await page.getByText("/work/local").count()).toBe(0);
+    await menu.locator('[role="menuitemradio"]:focus').waitFor();
     await page.keyboard.press("End");
+    await menu
+      .getByRole("menuitem", { name: "Add project" })
+      .and(page.locator(":focus"))
+      .waitFor();
     await page.keyboard.press("Enter");
     await dialog.getByRole("textbox").first().fill("/other/private");
     await changeGroup();
@@ -277,8 +282,14 @@ test("reusing project and chat IDs in another group clears local paths, filters 
     await button("Chat filters").click();
     const filter = page.getByRole("combobox", { name: "Filter by project" });
     await filter.press("Enter");
-    await page.getByRole("listbox").waitFor();
+    const list = page.getByRole("listbox");
+    await list.waitFor();
+    await list.locator('[role="option"]:focus').waitFor();
     await page.keyboard.press("End");
+    await list
+      .getByRole("option", { name: "Zulu · server" })
+      .and(page.locator(":focus"))
+      .waitFor();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox", { name: "Search chats" });
