@@ -14,36 +14,50 @@ import { Editor } from "./editor";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { Manager } from "./manager";
-import { plugin, revision, showTasks } from "./model";
+import { plugin, revision, showTasks, viewer } from "./model";
 import { ProposalBlock } from "./proposal";
 
 function QuickCreate(context: PluginContext) {
-  const { t } = useTranslation(plugin);
   const { selected } = useWorkbench();
-  const service = useChatService();
-  const [open, setOpen] = useState(false);
   if (!selected || selected.subagent) return null;
   const { nodeId, id } = selected;
-  if (
-    revision(context.state, nodeId) === undefined ||
-    !context.state.nodes[nodeId]?.online ||
-    service?.turn(context.state, nodeId, id)?.status !== "completed"
-  )
-    return null;
+  return (
+    <ChatAction
+      key={JSON.stringify([viewer(context.state), nodeId, id])}
+      {...context}
+      nodeId={nodeId}
+      chatId={id}
+    />
+  );
+}
+
+function ChatAction({
+  nodeId,
+  chatId,
+  ...context
+}: PluginContext & { nodeId: string; chatId: string }) {
+  const { t } = useTranslation(plugin);
+  const service = useChatService();
+  const [open, setOpen] = useState(false);
+  const ready =
+    revision(context.state, nodeId) !== undefined &&
+    context.state.nodes[nodeId]?.online &&
+    service?.turn(context.state, nodeId, chatId)?.status === "completed";
   return (
     <>
-      <ActivityButton
-        compact
-        label={t("quick")}
-        icon={CalendarPlus}
-        onClick={() => setOpen(true)}
-      />
+      {ready && (
+        <ActivityButton
+          compact
+          label={t("quick")}
+          icon={CalendarPlus}
+          onClick={() => setOpen(true)}
+        />
+      )}
       {open && (
         <Editor
           {...context}
-          key={JSON.stringify([nodeId, id])}
           nodeId={nodeId}
-          source={id}
+          source={chatId}
           close={(saved) => {
             setOpen(false);
             if (saved) showTasks();
@@ -52,6 +66,10 @@ function QuickCreate(context: PluginContext) {
       )}
     </>
   );
+}
+
+function Page(context: PluginContext) {
+  return <Manager key={viewer(context.state)} {...context} />;
 }
 
 function Launcher() {
@@ -96,7 +114,7 @@ export default {
   Component: Launcher,
   contributions: {
     "title.automations": Title,
-    "page.automations": Manager,
+    "page.automations": Page,
     "workbench.tools": QuickCreate,
     "chat-renderer.blocks": ProposalBlock,
   },

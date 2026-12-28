@@ -117,21 +117,23 @@ export function History({
           </p>
         ) : (
           <ol className="grid min-w-0 gap-3 rounded-lg bg-muted/50 p-3">
-            {items.map((item, index) => (
-              <li className="grid gap-1" key={`${run.id}-${index}`}>
-                <strong className="text-xs font-medium">
-                  <Outcome status={item.status} />
-                  {t("step", { number: index + 1 })} ·{" "}
-                  {t(`status.${item.status}`)}
-                </strong>
-                <span dir="auto" className="whitespace-pre-wrap">
-                  {item.text}
-                </span>
-                {index === run.step && reason && (
-                  <p className="ui-hint">{reason}</p>
-                )}
-              </li>
-            ))}
+            {items.map((item, index) => {
+              const state = item.status === "running" ? status : item.status;
+              return (
+                <li className="grid gap-1" key={`${run.id}-${index}`}>
+                  <strong className="text-xs font-medium">
+                    <Outcome status={state} />
+                    {t("step", { number: index + 1 })} · {t(`status.${state}`)}
+                  </strong>
+                  <span dir="auto" className="whitespace-pre-wrap">
+                    {item.text}
+                  </span>
+                  {index === run.step && reason && (
+                    <p className="ui-hint">{reason}</p>
+                  )}
+                </li>
+              );
+            })}
           </ol>
         ))}
     </div>

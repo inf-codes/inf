@@ -83,6 +83,15 @@ export function useTasks(context: PluginContext) {
   const { state, dispatch } = context;
   const service = useChatService();
   const [results, set] = useState<Sources>(new Map());
+  useEffect(() => {
+    // Keep an offline owner's rows only while it belongs to this view.
+    if ([...results.keys()].some((id) => !Object.hasOwn(state.nodes, id))) {
+      set(
+        (rows) =>
+          new Map([...rows].filter(([id]) => Object.hasOwn(state.nodes, id))),
+      );
+    }
+  }, [state.nodes, results]);
   const [refresh, reload] = useState(0);
   const nodes = Object.keys(state.nodes).sort();
   const sourceChats = chats(context);

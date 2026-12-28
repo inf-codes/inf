@@ -16,6 +16,7 @@ import {
   revision,
   save,
   showTasks,
+  viewer,
 } from "./model";
 import { NextRun, usePreview } from "./timing";
 
@@ -186,7 +187,12 @@ export function ProposalBlock(context: PluginContext) {
     block.status === "closed"
       ? block.body
       : undefined;
-  const [proposal, setProposal] = useState<Proposal | null>();
+  const key = JSON.stringify([viewer(state), nodeId, id, turn]);
+  const [verified, setVerified] = useState<{
+    key: string;
+    body: string;
+    proposal?: Proposal;
+  }>();
   useEffect(() => {
     if (
       !online ||
@@ -200,22 +206,32 @@ export function ProposalBlock(context: PluginContext) {
     let live = true;
     void invoke(dispatch, nodeId, "proposal", { source: id, turnId: turn })
       .then((data) => {
-        if (live) setProposal(readProposal(data, id, turn, body) ?? null);
+        if (live)
+          setVerified({
+            key,
+            body,
+            proposal: readProposal(data, id, turn, body),
+          });
       })
       .catch(() => {
-        if (live) setProposal(null);
+        if (live) setVerified(undefined);
       });
     return () => {
       live = false;
     };
-  }, [nodeId, id, turn, version, online, dispatch, body]);
-  if (proposal && proposal.turnId === turn && proposal.source === id) {
+  }, [key, nodeId, id, turn, version, online, dispatch, body]);
+  if (
+    version !== undefined &&
+    verified?.key === key &&
+    verified.body === body &&
+    verified.proposal
+  ) {
     return (
       <Card
-        key={JSON.stringify([nodeId, id, turn])}
+        key={key}
         {...context}
         nodeId={nodeId}
-        proposal={proposal}
+        proposal={verified.proposal}
       />
     );
   }

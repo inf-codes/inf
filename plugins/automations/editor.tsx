@@ -167,9 +167,6 @@ export function Editor({
   const [data, setData] = useState<Plan>(
     () => task?.plan ?? proposal?.plan ?? initialPlan(),
   );
-  const [sourceId, setSource] = useState(
-    task?.source ?? proposal?.source ?? source,
-  );
   const [requestId] = useState(() => crypto.randomUUID());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
@@ -179,26 +176,42 @@ export function Editor({
   const footerHint = useId();
   const online = state.nodes[nodeId]?.online === true;
   const preview = usePreview(dispatch, nodeId, online, data);
-  const candidates = chats(context).filter(
-    (row) => row.nodeId === nodeId && !row.item.archived,
+  const candidates = chats(context).filter(({ item }) => !item.archived);
+  function available(owner: string) {
+    return candidates.flatMap(({ nodeId, item }) => {
+      if (nodeId !== owner) return [];
+      const turn = service?.turn(state, owner, item.id);
+      return turn?.status === "completed"
+        ? [
+            {
+              value: item.id,
+              label: item.title,
+              origin: { source: item.id, turnId: turn.id, agent: turn.choice },
+            },
+          ]
+        : [];
+    });
+  }
+  const choices = available(nodeId);
+  // Keep the user's choice stable if another device changes the chat,
+  // switches providers or leaves a different single chat in the list.
+  const [choice, setChoice] = useState<Origin | undefined>(() =>
+    source
+      ? choices.find(({ value }) => value === source)?.origin
+      : choices.length === 1
+        ? choices[0].origin
+        : undefined,
   );
-  const choices = candidates.flatMap(({ item }) => {
-    const turn = service?.turn(state, nodeId, item.id);
-    return turn?.status === "completed"
-      ? [
-          {
-            value: item.id,
-            label: item.title,
-            origin: { source: item.id, turnId: turn.id, agent: turn.choice },
-          },
-        ]
-      : [];
-  });
-  const selected =
-    sourceId ?? (choices.length === 1 ? choices[0].value : undefined);
-  const chat = candidates.find(({ item }) => item.id === selected)?.item;
-  const origin: Origin | undefined =
-    proposal ?? choices.find(({ value }) => value === selected)?.origin;
+  const selected = task?.source ?? proposal?.source ?? choice?.source;
+  const chat = candidates.find(
+    (row) => row.nodeId === nodeId && row.item.id === selected,
+  )?.item;
+  const origin =
+    proposal ??
+    choices.find(
+      ({ value, origin }) =>
+        value === choice?.source && origin.turnId === choice.turnId,
+    )?.origin;
   const agent = task?.agent ?? origin?.agent;
   const project = projects(context).find(
     (row) => row.nodeId === nodeId && row.item.id === chat?.projectId,
@@ -281,7 +294,10 @@ export function Editor({
                   value={nodeId}
                   onValueChange={(id) => {
                     setNodeId(id);
-                    setSource(undefined);
+                    const options = available(id);
+                    setChoice(
+                      options.length === 1 ? options[0].origin : undefined,
+                    );
                     setError(undefined);
                   }}
                 />
@@ -318,7 +334,9 @@ export function Editor({
                       value={origin?.source ?? null}
                       className="h-10 w-full sm:h-9"
                       onValueChange={(id) => {
-                        setSource(id);
+                        setChoice(
+                          choices.find(({ value }) => value === id)?.origin,
+                        );
                         setError(undefined);
                       }}
                     />
