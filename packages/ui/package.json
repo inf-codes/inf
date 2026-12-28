@@ -43,6 +43,8 @@
     "@inf.codes/tsconfig": "workspace:*",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
-    "typescript": "catalog:"
+    "micromark-util-types": "2.0.3",
+    "typescript": "catalog:",
+    "unified": "11.0.5"
   }
 }

@@ -24,6 +24,8 @@
     "@tauri-apps/plugin-notification": "2.8.1",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
+    "katex": "0.19.4",
+    "mdast-util-from-markdown": "2.1.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-grab": "0.2.0"
@@ -31,6 +33,7 @@
   "devDependencies": {
     "@inf.codes/tsconfig": "workspace:*",
     "@types/bun": "catalog:",
+    "@types/mdast": "4.0.4",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "typescript": "catalog:"

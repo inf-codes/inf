@@ -6,6 +6,7 @@ import {
 } from "react";
 import type { ExtraProps } from "react-markdown";
 import type { FileDiffProps } from "../beui/components/agents/file-diff";
+import type { InlinePart } from "../lib/inline-markdown";
 
 export type ChatPatch = FileDiffProps & { offset?: number };
 
@@ -24,6 +25,8 @@ export interface ResponseProps {
   text: string;
   /** Start of this Markdown fragment in the complete reply. */
   textStart?: number;
+  /** Source ranges in this fragment, owned by a trusted message renderer. */
+  inline?: (text: string) => readonly InlinePart[];
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
   /** An exact, standalone footer from the originating provider. */
@@ -40,7 +43,9 @@ export interface ResponseProps {
   ) => ReactNode;
 }
 
-export const ResponseContext = createContext<ResponseProps>({ text: "" });
+export const ResponseContext = createContext<
+  ResponseProps & { parts?: ReadonlyMap<number, InlinePart> }
+>({ text: "" });
 
 // Use the Markdown parser's exact source range. Its code text alone cannot
 // distinguish a final closing fence from an interrupted model response.

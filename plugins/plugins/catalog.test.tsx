@@ -94,6 +94,51 @@ test("installed includes disabled and required plugins but not available ones", 
   ]);
 });
 
+test("LaTeX is available after upgrade and respects a later group choice", () => {
+  const entry = mergeState({ local: "mac", nodes: {} }, official).catalog.get(
+    "latex",
+  );
+  if (!entry) throw new Error("Missing LaTeX plugin");
+  expect(entry).toMatchObject({
+    manifest: {
+      title: "LaTeX",
+      methods: [],
+      calls: [],
+      slot: "chat-renderer.text",
+    },
+    required: false,
+    status: "enabled",
+    digest: null,
+  });
+  for (const [locale, query] of [
+    ["ru", "формулы"],
+    ["en", "equations"],
+  ]) {
+    expect(search([entry], locale, query, true)[0]?.title).toBe("LaTeX");
+  }
+  const { id, title, version, slot } = entry.manifest;
+  function node(revision: number, status: string) {
+    const latex = {
+      manifest: { id, title, version, slot, api: 1, methods: [], calls: [] },
+      writer: "mac",
+      required: false,
+      digest: null,
+      status,
+      revision,
+    };
+    return {
+      online: true,
+      snapshot: { revision, plugins: { plugins: { latex } } },
+    };
+  }
+  const current = (nodes: Record<string, ReturnType<typeof node>>) =>
+    mergeState({ local: "mac", nodes }, official).catalog.get("latex")?.status;
+  expect(current({ mac: node(0, "disabled") })).toBe("enabled");
+  const mac = node(1, "disabled");
+  expect(current({ mac, laptop: node(0, "enabled") })).toBe("disabled");
+  expect(current({ mac, laptop: node(2, "enabled") })).toBe("enabled");
+});
+
 test("category and sort use localized names across sections and include disabled installations", () => {
   const entries = [
     { ...item, status: "disabled" },
