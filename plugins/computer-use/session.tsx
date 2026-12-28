@@ -33,6 +33,26 @@ import {
   useAction,
 } from "./model";
 
+const shortViewport =
+  typeof window !== "undefined"
+    ? window.matchMedia("(max-height: 610px)")
+    : null;
+
+function useShortReview(pending: boolean) {
+  const [short, setShort] = useState(() => !!shortViewport?.matches);
+  useEffect(() => {
+    if (!pending || !shortViewport) return;
+    // Keep the inspection step for this ticket if opening it hides the keyboard.
+    const check = () => {
+      if (shortViewport.matches) setShort(true);
+    };
+    check();
+    shortViewport.addEventListener("change", check);
+    return () => shortViewport.removeEventListener("change", check);
+  }, [pending]);
+  return pending && short;
+}
+
 function Pairing({ code }: { code?: string }) {
   const { t } = useTranslation(plugin);
   const [message, setMessage] = useState("");
@@ -169,6 +189,7 @@ export function Access({
   const pairing = session.status === "pairing";
   const pending = !!ticket && !paused;
   const compact = !openChat;
+  const short = useShortReview(compact && pending);
   const disabled = !status.online || !!busy;
   const time = new Date(session.expiresAt).toLocaleTimeString(i18n.language, {
     hour: "2-digit",
@@ -207,7 +228,8 @@ export function Access({
   const inspect =
     compact &&
     !!review?.tool &&
-    (review.typing ||
+    (short ||
+      review.typing ||
       review.label.length > 12 ||
       computer.length + provider.length + review.target.length > 56);
   const fields = review?.tool && (
@@ -244,7 +266,7 @@ export function Access({
   );
   const deny = (
     <Button
-      className="min-h-10"
+      className={short ? "min-h-10 px-1.5" : "min-h-10"}
       variant="outline"
       disabled={disabled}
       onClick={() => decide(false)}
@@ -276,7 +298,7 @@ export function Access({
   return (
     <section
       aria-label={t("active")}
-      className={`ui-card grid min-w-0 text-sm [overflow-wrap:anywhere] ${compact ? "gap-1.5 px-3 pt-1.5 pb-3" : "gap-3 p-3 sm:p-4"}`}
+      className={`ui-card grid min-w-0 text-sm [overflow-wrap:anywhere] ${short ? "gap-1 p-1" : compact ? "gap-1.5 px-3 pt-1.5 pb-3" : "gap-3 p-3 sm:p-4"}`}
     >
       {!pairing && (
         <Review
@@ -287,7 +309,7 @@ export function Access({
           onResult={setReview}
         />
       )}
-      <div>
+      <div className={short ? "sr-only" : undefined}>
         <div className="flex items-center justify-between gap-2">
           <div
             role="status"
@@ -303,7 +325,7 @@ export function Access({
               t("access", { status: state })
             )}
           </div>
-          {compact && (
+          {compact && !short && (
             <div className="flex shrink-0 items-center gap-1">{controls}</div>
           )}
         </div>
@@ -334,9 +356,11 @@ export function Access({
           {review?.tool && (
             <div
               className={
-                compact
-                  ? "flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1"
-                  : "grid gap-1"
+                short
+                  ? "sr-only"
+                  : compact
+                    ? "flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1"
+                    : "grid gap-1"
               }
               role="alert"
             >
@@ -346,12 +370,24 @@ export function Access({
               {!inspect && fields}
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div
+            className={
+              short
+                ? "flex flex-wrap items-center justify-between gap-1"
+                : "flex flex-wrap gap-2"
+            }
+          >
             {inspect ? (
               <Dialog>
                 <DialogTrigger
-                  render={<Button className="min-h-10" disabled={disabled} />}
+                  render={
+                    <Button
+                      className={short ? "min-h-10 gap-1 px-1.5" : "min-h-10"}
+                      disabled={disabled}
+                    />
+                  }
                 >
+                  {short && <Monitor aria-hidden="true" />}
                   {t("inspect")}
                 </DialogTrigger>
                 <DialogContent
@@ -381,6 +417,7 @@ export function Access({
               allow
             )}
             {deny}
+            {short && controls}
           </div>
         </fieldset>
       )}

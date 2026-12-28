@@ -68,7 +68,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                       },
                     ]
                   : []),
-                { id: "sample", title, updatedAt: clock, messageCount: 1 },
+                { id: "sample", title, updatedAt: clock, messageCount: 100 },
               ],
               providers: {
                 items: [
@@ -153,8 +153,25 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       });
       function run(target: string, action: Action): Json {
         if (action.plugin !== plugin) {
-          if (action.action === "messages")
-            return { messages: [], hasMore: false };
+          if (action.action === "messages") {
+            const before = (action.payload as { before?: number })?.before;
+            const end = (before ?? 101) - 1;
+            const first = Math.max(1, end - 19);
+            const messages = Array.from(
+              { length: end - first + 1 },
+              (_, index) => {
+                const id = first + index;
+                return {
+                  id,
+                  createdAt: clock + id,
+                  role: id % 2 ? "user" : "assistant",
+                  turnId: String(Math.ceil(id / 2)),
+                  text: `Synthetic message ${id}`,
+                };
+              },
+            );
+            return { messages, hasMore: first > 1 };
+          }
           return null;
         }
         const payload = action.payload as Record<string, Json>;

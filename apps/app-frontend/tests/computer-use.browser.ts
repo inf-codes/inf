@@ -202,41 +202,12 @@ for (const width of [1280, 390, 320]) {
     `chat at ${width}px keeps a reviewed action and all four controls in reach`,
     async () =>
       withPage(width, async (page) => {
-        const { button, box, use, pick } = ui(page, touch);
-        await change(page, "ready");
-        await pick(ru.chat, copy.chat);
-        await pick(ru.provider, "Codex");
-        await use(button(ru.show));
-        await pick(ru.chooseWindow, "Calculator");
-        await use(box(ru.tool.read));
-        await use(box(ru.tool.click));
-        await use(box(ru.tool.type));
-        await use(button(ru.connect));
-        await use(button(ru.openChat));
+        const { card, control, expectControlsVisible, use } =
+          await openReviewedChat(page, touch);
         await change(page, "approval");
-
-        const card = page.getByRole("region", { name: ru.active });
-        const control = (name: string) =>
-          card.getByRole("button", { name, exact: true });
         await card.getByText(ru.action.click).waitFor();
         expect(await card.innerText()).toContain("Codex · Calculator");
         expect(await control(ru.allow).isEnabled()).toBe(true);
-        async function expectControlsVisible(names: string[]) {
-          for (const name of names) {
-            const fits = await control(name).evaluate((b) => {
-              const r = b.getBoundingClientRect();
-              const x = r.x + r.width / 2;
-              return (
-                r.height >= 40 &&
-                r.width >= 40 &&
-                [r.top + 2, r.bottom - 2].every((y) =>
-                  b.contains(document.elementFromPoint(x, y)),
-                )
-              );
-            });
-            expect(fits).toBe(true);
-          }
-        }
         await expectControlsVisible([
           ru.allow,
           ru.reject,
@@ -333,6 +304,119 @@ for (const width of [1280, 390, 320]) {
         ).toBe(true);
         expect(actions[0].payload.allow).toBe(true);
         expect(actions[1].payload.allow).toBe(false);
+      }),
+    20000,
+  );
+}
+
+async function openReviewedChat(page: Page, touch: boolean) {
+  const { button, box, use, pick } = ui(page, touch);
+  await change(page, "ready");
+  await pick(ru.chat, copy.chat);
+  await pick(ru.provider, "Codex");
+  await use(button(ru.show));
+  await pick(ru.chooseWindow, "Calculator");
+  await use(box(ru.tool.read));
+  await use(box(ru.tool.click));
+  await use(box(ru.tool.type));
+  await use(button(ru.connect));
+  await use(button(ru.openChat));
+
+  const card = page.getByRole("region", { name: ru.active });
+  const control = (name: string) =>
+    card.getByRole("button", { name, exact: true });
+  async function expectControlsVisible(names: string[]) {
+    for (const name of names) {
+      const fits = await control(name).evaluate((b) => {
+        const r = b.getBoundingClientRect();
+        const x = r.x + r.width / 2;
+        return (
+          r.height >= 40 &&
+          r.width >= 40 &&
+          [r.top + 2, r.bottom - 2].every((y) =>
+            b.contains(document.elementFromPoint(x, y)),
+          )
+        );
+      });
+      expect(fits).toBe(true);
+    }
+  }
+
+  return { card, control, expectControlsVisible, use };
+}
+for (const height of [390, 470]) {
+  test(
+    `the 320×${height} keyboard viewport keeps decisions and the full input available`,
+    async () =>
+      withPage(320, async (page) => {
+        const { card, control, expectControlsVisible } = await openReviewedChat(
+          page,
+          true,
+        );
+        const input = page.locator("[data-chat-composer] textarea");
+        const draft = Array.from(
+          { length: 5 },
+          (_, i) => `Unsent draft ${i}`,
+        ).join("\n");
+        await page
+          .locator("li[aria-setsize]")
+          .last()
+          .waitFor({ state: "attached" });
+        await input.tap();
+        await input.fill(draft);
+        await page.setViewportSize({ width: 320, height });
+        await change(page, "typing");
+        const inspect = control(ru.inspect);
+        await inspect.waitFor();
+        expect(
+          await card.boundingBox().then((box) => box?.height),
+        ).toBeLessThanOrEqual(56);
+        await expectControlsVisible([
+          ru.inspect,
+          ru.reject,
+          ru.pause,
+          ru.disconnect,
+        ]);
+        expect(await control(ru.allow).count()).toBe(0);
+        await inspect.tap();
+        const dialog = page.getByRole("dialog", { name: ru.action.type });
+        await dialog.getByText("Note", { exact: true }).waitFor();
+        expect(
+          await dialog.getByText("abcdef", { exact: false }).textContent(),
+        ).toBe("abcdef ".repeat(70));
+        expect(
+          await dialog.evaluate(
+            (el) => el.scrollWidth <= el.clientWidth && el.scrollTop === 0,
+          ),
+        ).toBe(true);
+        const deny = dialog.getByRole("button", {
+          name: ru.reject,
+          exact: true,
+        });
+        await deny.scrollIntoViewIfNeeded();
+        expect(await dialog.evaluate((el) => el.scrollTop > 0)).toBe(true);
+
+        // A replacement ticket must close the old review, even with the same window and session.
+        await change(page, "approval");
+        await dialog.waitFor({ state: "detached" });
+        expect(await page.getByText("abcdef", { exact: false }).count()).toBe(
+          0,
+        );
+        await control(ru.inspect).tap();
+        const replacement = page.getByRole("dialog", { name: ru.action.click });
+        await replacement.getByText("7", { exact: true }).waitFor();
+        // Hiding the keyboard cannot turn review into inline approval.
+        await page.setViewportSize({ width: 320, height: 640 });
+        await replacement
+          .getByRole("button", { name: ru.reject, exact: true })
+          .tap();
+        await replacement.waitFor({ state: "detached" });
+        expect(
+          (await calls(page))
+            .filter((r) => r.action === "decide")
+            .map((r) => [r.payload.ticket, r.payload.allow]),
+        ).toEqual([["one", false]]);
+        expect(await input.inputValue()).toBe(draft);
       }),
     20000,
   );
