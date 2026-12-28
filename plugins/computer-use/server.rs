@@ -144,7 +144,6 @@ pub(crate) struct ComputerUse {
     shutdown: tokio::sync::watch::Sender<bool>,
     owner: String,
     scope: String,
-    root: Option<PathBuf>,
     state: Mutex<State>,
 }
 
@@ -227,6 +226,10 @@ fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
 struct Empty {}
 
 impl ComputerUse {
+    fn root(&self) -> Result<PathBuf, ActionError> {
+        Ok(verified_node(&self.store)?.join(PLUGIN))
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().expect("computer use")
     }
@@ -292,9 +295,11 @@ impl ComputerUse {
             "install" | "check" => self.setup(host, generation, method == "install"),
             "windows" => self.windows(host, &generation),
             "extension" => {
-                let root = verified_node(&self.store)?.join(PLUGIN);
-                let folder = browser::export(&root, || self.active(host, &generation))
-                    .map_err(|_| ActionError::Failed)?;
+                let root = self.root()?;
+                let folder = browser::export(&root, || {
+                    self.active(host, &generation) && verified_node(&self.store).is_ok()
+                })
+                .map_err(|_| ActionError::Failed)?;
                 let mut state = self.state();
                 verified_node(&self.store)?;
                 if state.stopped || self.installation(host)? != generation {
@@ -315,7 +320,7 @@ impl ComputerUse {
 
     fn setup(self: &Arc<Self>, host: &Host, generation: Installation, install: bool) -> Outcome {
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
-        let root = self.root.clone().ok_or(ActionError::Unavailable)?;
+        let root = self.root()?;
         let release = installer::current().ok_or(ActionError::Unavailable)?;
         let mut state = self.state();
         if state.busy() {
@@ -368,7 +373,9 @@ impl ComputerUse {
                         generation.clone(),
                     );
                     tokio::task::spawn_blocking(move || {
-                        release.install(&path, &bytes, || node.active(&owner, &original))
+                        release.install(&path, &bytes, || {
+                            node.active(&owner, &original) && verified_node(&node.store).is_ok()
+                        })
                     })
                     .await
                     .map_err(|_| Problem::Storage)??;
@@ -380,7 +387,9 @@ impl ComputerUse {
                         .map_err(|_| Problem::Storage)?;
                 }
                 driver::bounded(async {
-                    let mut driver = Driver::start(&root, &live).await?;
+                    let mut driver =
+                        Driver::start(&root, &|| live() && verified_node(&target.store).is_ok())
+                            .await?;
                     driver.handshake(&live).await
                 })
                 .await
@@ -421,7 +430,7 @@ impl ComputerUse {
     // Only the explicit picker query returns window labels. They never enter
     // the replicated snapshot, a provider prompt, or permanent storage.
     fn windows(&self, host: &Host, generation: &Installation) -> Outcome {
-        let root = self.root.as_ref().ok_or(ActionError::Unavailable)?;
+        let root = self.root()?;
         {
             let mut state = self.state();
             if state.busy() {
@@ -433,7 +442,7 @@ impl ComputerUse {
             state.listing = true;
             state.windows.clear();
         }
-        let live = || self.active(host, generation);
+        let live = || self.active(host, generation) && verified_node(&self.store).is_ok();
         let result = std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("computer-use-windows".into())
@@ -443,7 +452,7 @@ impl ComputerUse {
                         .build()
                         .map_err(|_| Problem::Driver)?;
                     runtime.block_on(driver::bounded(async {
-                        let mut driver = Driver::start(root, &live).await?;
+                        let mut driver = Driver::start(&root, &live).await?;
                         if !driver.handshake(&live).await?.ready() {
                             return Err(Problem::Permission);
                         }
@@ -484,7 +493,7 @@ impl ComputerUse {
 
 pub(crate) fn register(host: &mut Host, store: &Arc<Store>) -> anyhow::Result<Arc<ComputerUse>> {
     routes::prepare(store)?;
-    let root = store.node().map(|(path, _)| path.join(PLUGIN));
+    let root = verified_node(store).ok().map(|path| path.join(PLUGIN));
     let owner = host
         .subscribe()
         .borrow()
@@ -510,7 +519,6 @@ pub(crate) fn register(host: &mut Host, store: &Arc<Store>) -> anyhow::Result<Ar
         shutdown: tokio::sync::watch::channel(false).0,
         owner,
         scope: random_id().map_err(|_| anyhow::anyhow!("Computer Use identity unavailable"))?,
-        root,
         state: Mutex::new(State {
             phase,
             installed,
@@ -524,6 +532,11 @@ pub(crate) fn register(host: &mut Host, store: &Arc<Store>) -> anyhow::Result<Ar
             stopped: false,
         }),
     });
+    // A standalone provider host has no device identity or computer to share.
+    // Keep its snapshots stable and do not register privileged actions on it.
+    if plugin.owner.is_empty() {
+        return Ok(plugin);
+    }
     plugin
         .publish(host, &plugin.state())
         .map_err(|_| anyhow::anyhow!("Invalid Computer Use metadata"))?;
@@ -563,6 +576,22 @@ pub(crate) fn is_tool(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_provider_host_without_a_node_never_advertises_computer_access() {
+        let mut host = Host::default();
+        let before = host.snapshot();
+        register(&mut host, &Arc::new(Store::memory().unwrap())).unwrap();
+        assert_eq!(host.snapshot(), before);
+        assert!(
+            host.dispatch(inf_codes_sync::Action {
+                plugin: PLUGIN.into(),
+                action: "status".into(),
+                payload: json!({}),
+            })
+            .is_err()
+        );
+    }
 
     #[tokio::test]
     async fn owner_startup_stays_idle_and_rechecks_incomplete_copies_before_launch() {

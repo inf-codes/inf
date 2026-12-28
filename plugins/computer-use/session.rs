@@ -6,6 +6,7 @@ use super::{
     driver::{self, Driver, Window},
     parse, random_id,
     tools::{self, Element, Invocation, Tool},
+    verified_node,
 };
 use inf_codes_providers::{Control, DynamicTool};
 use inf_codes_sync::{ActionError, Host, Outcome};
@@ -437,9 +438,11 @@ impl ComputerUse {
         let live = || self.live(host, id, None);
         let mut connection = match target {
             Target::Window(window) => {
-                let root = self.root.as_ref().ok_or(Problem::Storage)?;
+                let root = self.root().map_err(|_| Problem::Storage)?;
                 driver::bounded(async {
-                    let mut driver = Driver::start(root, &live).await?;
+                    let mut driver =
+                        Driver::start(&root, &|| live() && verified_node(&self.store).is_ok())
+                            .await?;
                     let health = driver.handshake(&live).await?;
                     if !health.ready() {
                         return Err(Problem::Permission);
@@ -501,7 +504,11 @@ impl ComputerUse {
             let result = driver::bounded(async {
                 match &mut connection {
                     Connection::Window(driver, window) => {
-                        driver.execute(window, &invocation, &executing).await
+                        driver
+                            .execute(window, &invocation, &|| {
+                                executing() && verified_node(&self.store).is_ok()
+                            })
+                            .await
                     }
                     Connection::Tab(tab) => tab.execute(&invocation, &executing).await,
                 }
