@@ -145,6 +145,11 @@ impl Source {
             || data
                 .get("secrets")
                 .is_some_and(|requests| !requests[chat].is_null())
+            || data.get("computer-use").is_some_and(|access| {
+                let session = &access["session"];
+                session["chatId"] == chat
+                    && (session["ticket"].is_string() || session["status"] == "executing")
+            })
         {
             return Ok(None);
         }

@@ -418,6 +418,10 @@ esac
         }
 
         fn with_port(store: Arc<Store>, port: u16) -> Self {
+            Self::with_worker(store, port, WORKER.into())
+        }
+
+        fn with_worker(store: Arc<Store>, port: u16, worker: String) -> Self {
             let config = Config::local();
             let mut host = node::identity(&config.id).unwrap();
             chats::install(&mut host, store.clone()).unwrap();
@@ -430,12 +434,7 @@ esac
                     kind: Kind::Codex,
                     name: "Synthetic".into(),
                     command: "/bin/bash".into(),
-                    args: vec![
-                        "-c".into(),
-                        WORKER.into(),
-                        "fixture".into(),
-                        port.to_string(),
-                    ],
+                    args: vec!["-c".into(), worker, "fixture".into(), port.to_string()],
                     env: [("CODEX_HOME".into(), "/synthetic".into())].into(),
                     ..Default::default()
                 }],
@@ -575,6 +574,38 @@ esac
             })
             .await
             .unwrap()
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_limits_apply_before_the_owner_accepts_a_separate_model() {
+        const LIMIT: usize = 48 * 1024;
+        for (count, bytes, valid) in [
+            (100, LIMIT, true),
+            (101, LIMIT, false),
+            (100, LIMIT + 1, false),
+        ] {
+            // Pad a valid ASCII catalog with JSON whitespace to isolate the
+            // transport limit from the independent entry and name limits.
+            let models = (1..=count)
+                .map(|i| json!({"id":format!("option-{i}"), "name":"A".repeat(96)}))
+                .collect::<Vec<_>>();
+            let worker = format!(
+                r#"IFS= read -r input || :
+                   [ "$input" = '{{"provider":"codex"}}' ] || exit 1
+                   printf '%-{bytes}s' '{}'"#,
+                json!(models)
+            );
+            let node = Node::with_worker(Arc::new(Store::memory().unwrap()), 0, worker);
+            let result = node.call("models", json!({"provider":"codex"}));
+            if valid {
+                assert_eq!(result.unwrap(), json!(models));
+            } else {
+                assert_eq!(result, Err(ActionError::Unavailable));
+            }
+            let mut config = node.config(true);
+            config["selection"] = json!({"provider":"codex","model":"option-100"});
+            assert_eq!(node.call("configure", config).is_ok(), valid);
         }
     }
 
@@ -801,6 +832,16 @@ esac
             assert!(node.call("show", json!({"id":chat})).is_err());
         }
         node.host.publish("settings", groups).unwrap();
+        for session in [
+            json!({"chatId":chat,"status":"connected","ticket":"review"}),
+            json!({"chatId":chat,"status":"executing"}),
+        ] {
+            node.host
+                .publish("computer-use", json!({"session":session}))
+                .unwrap();
+            assert_eq!(node.ensure(&chat)["status"], "idle");
+        }
+        node.host.publish("computer-use", Value::Null).unwrap();
         {
             let mut state = node.runtime.state.lock().unwrap();
             state.turns.get_mut(&chat).unwrap().provider_kind = Some(Kind::Claude);
