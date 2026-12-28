@@ -7,7 +7,10 @@ fn main() {
     let target = env::var("TARGET").unwrap();
     let stamp = engine.join(format!("dist/{target}.sha256"));
     let version = engine.join("version.txt");
-    println!("cargo:rerun-if-changed={}", stamp.display());
+    // A missing rerun-if-changed file makes every Cargo invocation dirty.
+    // Watch its existing ancestor until the optional filter is first built.
+    let watch = if stamp.is_file() { &stamp } else { engine };
+    println!("cargo:rerun-if-changed={}", watch.display());
     println!("cargo:rerun-if-changed={}", version.display());
     let version = fs::read_to_string(version).expect("speech filter version");
     let stamp = fs::read_to_string(stamp).unwrap_or_default();

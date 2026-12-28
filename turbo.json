@@ -13,7 +13,10 @@
       "cache": false
     },
     "app-desktop#dev": {
-      "dependsOn": ["@inf.codes/plugins#build:providers"],
+      "dependsOn": [
+        "@inf.codes/plugins#build:providers",
+        "@inf.codes/plugins#build:tinyasr"
+      ],
       "with": ["app-frontend#dev"],
       "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
       "cache": false,

@@ -91,6 +91,12 @@ function run(cmd: string[]) {
   return result.stdout.toString().trim();
 }
 
+async function checksum(path: string) {
+  return new Bun.CryptoHasher("sha256")
+    .update(await Bun.file(path).bytes())
+    .digest("hex");
+}
+
 async function build() {
   const version = (
     await Bun.file(join(import.meta.dir, "version.txt")).text()
@@ -139,16 +145,22 @@ async function build() {
   ]);
   if (run([staged, "--version"]) !== version)
     throw Error("Unexpected TinyASR version");
-  const hash = new Bun.CryptoHasher("sha256")
-    .update(await Bun.file(staged).bytes())
-    .digest("hex");
-  const target = join(import.meta.dir, "../../../target/release");
-  await mkdir(target, { recursive: true });
-  const next = join(target, `${bin}.${process.pid}.next`);
-  await copyFile(staged, next);
-  await rename(next, join(target, bin + suffix));
+  const hash = await checksum(staged);
+  // Unbundled Tauri and server executables both look beside their own binary.
+  for (const profile of ["debug", "release"]) {
+    const target = join(import.meta.dir, "../../../target", profile);
+    await mkdir(target, { recursive: true });
+    const next = join(target, `${bin}.${process.pid}.next`);
+    await copyFile(staged, next);
+    if ((await checksum(next)) !== hash)
+      throw Error(`Invalid TinyASR copy for ${profile}`);
+    await rename(next, join(target, bin + suffix));
+  }
   await rename(staged, join(dist, `${bin}-${triple}${suffix}`));
-  await Bun.write(join(dist, `${triple}.sha256`), `${version}\n${hash}\n`);
+  const stamp = Bun.file(join(dist, `${triple}.sha256`));
+  const contents = `${version}\n${hash}\n`;
+  if (!(await stamp.exists()) || (await stamp.text()) !== contents)
+    await Bun.write(stamp, contents);
   console.log(`Verified ${version} (${triple})`);
 }
 

@@ -65,8 +65,10 @@ connection to fetch the agent adapters and the pinned sources for the
 [standalone TinyASR filter](plugins/voice/engine/BUILD.md).
 
 Desktop and server builds include the filter, its GPL licence and corresponding
-source archive. `bun run build:tinyasr --test` verifies the sources and builds
-the filter separately with Rust. For a manual server build, run it before
+source archive. Desktop tasks prepare the filter automatically, including
+for local debug builds. `bun run build:tinyasr --test` verifies the sources and
+builds the filter for `target/debug` and `target/release` with Rust.
+For a manual server build, run it before
 `cargo build --locked --release -p inf-codes-server` and keep
 `inf-codes-tinyasr` next to the server. Plain Cargo builds also work without
 the filter. The remaining speech models do not depend on it. Weights are

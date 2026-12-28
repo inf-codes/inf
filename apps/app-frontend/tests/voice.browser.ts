@@ -22,6 +22,7 @@ async function open(page: Page, syntheticStream = false) {
   );
   await page.addInitScript((syntheticStream) => {
     let revision = 0;
+    let modelQueries = 0;
     let fail = false;
     let uncertain = false;
     const calls: Json[] = [];
@@ -89,6 +90,7 @@ async function open(page: Page, syntheticStream = false) {
         },
       });
     }
+    window.addEventListener("fixture-view", publish);
     window.addEventListener("fixture-installed", () => {
       for (const model of models) {
         if (model.status === "downloading") model.status = "ready";
@@ -177,7 +179,10 @@ async function open(page: Page, syntheticStream = false) {
           return reply(null);
         }
         if (target !== "mac") throw Error("Unexpected voice target");
-        if (action.action === "models") return reply({ models });
+        if (action.action === "models") {
+          document.body.dataset.modelQueries = String(++modelQueries);
+          return reply({ models });
+        }
         calls.push({ action: action.action, payload: action.payload ?? null });
         document.body.dataset.calls = JSON.stringify(calls);
         if (action.action === "transcribe" && document.body.dataset.hold)
@@ -676,7 +681,15 @@ test("TinyASR packs share a row, preserve Whisper and send the selected pack to 
     await installed(/^Повторить загрузку Telegram TinyASR/);
     await button(/^Выбрана Telegram TinyASR/).waitFor();
     expect(await language.textContent()).toContain("Авто");
+    const queries = () =>
+      page.locator("body").getAttribute("data-model-queries");
+    const before = await queries();
+    expect(before).not.toBeNull();
+    // Unrelated view revisions must not trigger native model and binary checks.
+    await event("fixture-view");
+    await event("fixture-view");
     await language.tap();
+    expect(await queries()).toBe(before);
     await page.getByRole("option", { name: "Українська" }).tap();
     expect(await fits()).toBe(true);
     await installed(/^Скачать Whisper Tiny$/);
