@@ -12,8 +12,10 @@ import {
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   activeSnapshot,
+  automationSnapshot,
   controlSnapshot,
   deviceSnapshot,
+  groupSnapshot,
   replySnapshot,
   summarySnapshot,
 } from "../binding";
@@ -158,6 +160,60 @@ test("live replies follow exactly one node and turn, while controls still see st
   publish(turn, turn, false);
   expect(devices().nodes.mac.online).toBe(false);
   expect(controls().nodes.mac.online).toBe(false);
+});
+
+test("task and chat bindings see group identity even with identical owner revisions", () => {
+  for (const owner of [true, false]) {
+    const source = createStateSource();
+    const publish = (group: string, value: Json, version = 1) => {
+      const settings = { scope: group.repeat(64) };
+      source.publish({
+        local: null,
+        phoneId: "phone",
+        nodes: {
+          mac: {
+            online: true,
+            snapshot: {
+              revision: 1,
+              plugins: {
+                settings: owner ? settings : null,
+                providers: { items: [local], turns: { "42": value } },
+                automations: { revision: version },
+              },
+            },
+          },
+          peer: {
+            online: true,
+            snapshot: { revision: 1, plugins: { settings } },
+          },
+        },
+      });
+    };
+    const tasks = automationSnapshot(source);
+    const groups = groupSnapshot(source);
+    const active = activeSnapshot(source, "mac", "42");
+    const summary = summarySnapshot(source);
+    publish("a", turn);
+    const first = source.getSnapshot();
+    for (const read of [tasks, groups, active, summary])
+      expect(read()).toBe(first);
+    publish("a", { ...turn, text: "Next", usage: { input: 20, output: 1 } });
+    for (const read of [tasks, groups, active, summary])
+      expect(read()).toBe(first);
+    publish("b", turn);
+    for (const read of [tasks, groups, active, summary])
+      expect(read()).toBe(source.getSnapshot());
+    const next = groups();
+    const completed = { ...turn, status: "completed" };
+    for (const value of [completed, { ...completed, model: "another" }]) {
+      publish("b", value);
+      expect(tasks()).toBe(source.getSnapshot());
+      expect(groups()).toBe(next);
+    }
+    publish("b", { ...completed, model: "another" }, 2);
+    expect(tasks()).toBe(source.getSnapshot());
+    expect(groups()).toBe(next);
+  }
 });
 
 test("background usage and command output do not rebind the active composer", () => {

@@ -154,6 +154,16 @@ function sameScope(a: AppState, b: AppState, node: string) {
   return left === right || publishedScope(left) === publishedScope(right);
 }
 
+function sameGroups(a: AppState, b: AppState) {
+  return (
+    a.catalog === b.catalog &&
+    a.phoneId === b.phoneId &&
+    Object.keys(a.nodes).every((node) => sameScope(a, b, node))
+  );
+}
+
+export const groupSnapshot = shared(sameGroups, controlSnapshot);
+
 function summaryTurn(_: string, a: Json, b: Json) {
   if (!isObject(a) || !isObject(b)) return false;
   // Legacy hosts infer the last launch from status, usage and activity.
@@ -214,6 +224,12 @@ const secrets = watch("secrets");
 
 function reader(id: string, slot?: string) {
   if (id === "workbench" && slot === "root") return shell;
+  if (id === "automations")
+    return slot === "page.automations" ||
+      slot === "workbench.tools" ||
+      slot === "chat-renderer.blocks"
+      ? automationSnapshot
+      : shell;
   if (id === "plugins") return shell;
   if (id === "devices") return deviceDetails;
   if (id === "browser" && slot === "workbench.tools") return shell;
@@ -263,6 +279,36 @@ const deliveryFields = [
   "sessionOptions",
 ];
 
+function sameDelivery(a: Json, b: Json) {
+  return (
+    isObject(a) &&
+    isObject(b) &&
+    deliveryFields.every((key) => a[key] === b[key])
+  );
+}
+
+// Task creation can target any completed chat. Keep its origin and choice
+// current without formatting a task list for every token or usage sample.
+export const automationSnapshot = shared(
+  (a, b) =>
+    sameGroups(a, b) &&
+    Object.keys(a.nodes).every((node) => {
+      const left = a.nodes[node].snapshot?.plugins;
+      const right = b.nodes[node].snapshot?.plugins;
+      if (left === right) return true;
+      const first = providers(a, node);
+      const second = providers(b, node);
+      return (
+        left?.automations === right?.automations &&
+        left?.chats === right?.chats &&
+        left?.projects === right?.projects &&
+        first?.items === second?.items &&
+        sameFields(first?.turns, second?.turns, (_, a, b) => sameDelivery(a, b))
+      );
+    }),
+  controlSnapshot,
+);
+
 // Runtime and editor slots are scoped to one owner and conversation.
 // The answer footer gets its usage totals from LiveReply.
 export function activeSnapshot(
@@ -274,7 +320,7 @@ export function activeSnapshot(
   const current = (data?: Record<string, Json>) =>
     chat && isObject(data?.turns) ? data.turns[chat] : undefined;
   return snapshot(controlSnapshot(source), (a, b) => {
-    if (a.catalog !== b.catalog) return false;
+    if (!sameGroups(a, b)) return false;
     const left = providers(a, node);
     const right = providers(b, node);
     if (left === right) return true;
@@ -282,9 +328,9 @@ export function activeSnapshot(
     const first = current(left);
     const second = current(right);
     if (first === second) return true;
-    if (!isObject(first) || !isObject(second)) return false;
+    if (first === undefined || second === undefined) return false;
     return delivery
-      ? deliveryFields.every((key) => first[key] === second[key])
+      ? sameDelivery(first, second)
       : sameTurn(first, second, true);
   });
 }
