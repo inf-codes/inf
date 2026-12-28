@@ -148,10 +148,27 @@ export function Rename({ chat, close }: { chat: ChatRow; close: () => void }) {
   );
 }
 
+function RenameButton({ chat }: { chat: ChatRow }) {
+  const { t } = useTranslation("chats");
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <ActivityButton
+        compact
+        icon={PencilLine}
+        label={t("rename")}
+        disabled={!chat.online}
+        onClick={() => setEditing(true)}
+      />
+      {editing && <Rename chat={chat} close={() => setEditing(false)} />}
+    </>
+  );
+}
+
 function Toolbar({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("chats");
   const { selected, select } = useChatNavigation();
-  const [editing, setEditing] = useState<string>();
+  const groupOf = useMemo(() => draftGroups(state), [state]);
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   const service = useChatService();
@@ -195,12 +212,9 @@ function Toolbar({ state, dispatch }: PluginContext) {
         {title}
       </h1>
       {chat && !chat.item.archived && (
-        <ActivityButton
-          compact
-          icon={PencilLine}
-          label={t("rename")}
-          disabled={!chat.online}
-          onClick={() => setEditing(chat.key)}
+        <RenameButton
+          key={draftKey(selected, groupOf(chat.nodeId))}
+          chat={chat}
         />
       )}
       <span className="flex-1" data-tauri-drag-region="" />
@@ -210,9 +224,6 @@ function Toolbar({ state, dispatch }: PluginContext) {
         label={t("newChat")}
         onClick={() => select(null)}
       />
-      {chat && editing === chat.key && (
-        <Rename chat={chat} close={() => setEditing(undefined)} />
-      )}
     </div>
   );
 }

@@ -140,11 +140,18 @@ async function verifyGroupSwitch(scopedOwner: boolean) {
     }, scopedOwner);
     await page.goto(appOrigin);
     const change = (group: string) =>
-      page.evaluate(
-        (detail) =>
-          window.dispatchEvent(new CustomEvent("change-group", { detail })),
-        group,
-      );
+      page.evaluate(async (detail) => {
+        window.dispatchEvent(new CustomEvent("change-group", { detail }));
+        await new Promise(requestAnimationFrame);
+        const pane = document.querySelector("[data-chat-composer]");
+        return {
+          text: pane?.querySelector("textarea")?.value,
+          rendered: pane?.textContent,
+          rename:
+            document.querySelector('[data-slot="dialog-content"] input') !==
+            null,
+        };
+      }, group);
     const composer = page.locator("[data-chat-composer]");
     const text = composer.locator("textarea");
     const picker = composer.getByRole("button", { name: /^Choose model/ });
@@ -176,6 +183,16 @@ async function verifyGroupSwitch(scopedOwner: boolean) {
     await change("a");
     expect(await text.inputValue()).toBe("First new draft");
     await page.locator(".workspace-sidebar").getByText("Conversation").tap();
+    const rename = page
+      .locator("header")
+      .getByRole("button", { name: "Rename chat" });
+    const title = page.locator('[data-slot="dialog-content"] input');
+    await rename.tap();
+    await title.fill("Group A only");
+    expect((await change("b")).rename).toBe(false);
+    await rename.tap();
+    expect(await title.inputValue()).toBe("Conversation");
+    expect((await change("a")).rename).toBe(false);
     await text.fill("Original");
     await choose("a");
     await composer.locator("input[multiple]").setInputFiles({
@@ -184,14 +201,20 @@ async function verifyGroupSwitch(scopedOwner: boolean) {
       buffer: Buffer.from("test"),
     });
     await rich.waitFor();
-    await change("b");
+    const firstB = await change("b");
+    expect(firstB.text).toBe("");
+    expect(firstB.rendered).not.toContain("Original");
+    expect(firstB.rendered).not.toContain("note.txt");
     expect(await text.inputValue()).toBe("");
     expect(await composer.locator("[data-prompt-token]").count()).toBe(0);
     await choose("b");
     await text.fill("Independent");
     const previous = await text.elementHandle();
     await text.dispatchEvent("compositionstart");
-    await change("a");
+    const firstA = await change("a");
+    expect(firstA.text).toBeUndefined();
+    expect(firstA.rendered).not.toContain("Independent");
+    expect(await previous?.evaluate((input) => input.isConnected)).toBe(false);
     await rich.waitFor();
     await previous?.evaluate((input) =>
       input.dispatchEvent(

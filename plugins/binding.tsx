@@ -165,13 +165,22 @@ function summaryTurn(_: string, a: Json, b: Json) {
 export const summarySnapshot = shared(
   (a, b) =>
     a.catalog === b.catalog &&
+    a.phoneId === b.phoneId &&
     Object.keys(a.nodes).every((node) => {
       const left = a.nodes[node].snapshot?.plugins;
       const right = b.nodes[node].snapshot?.plugins;
       if (left === right) return true;
+      // Older chat owners may depend on the scope published by a peer.
+      const oldScope = isObject(left?.settings)
+        ? left.settings.scope
+        : undefined;
+      const newScope = isObject(right?.settings)
+        ? right.settings.scope
+        : undefined;
       const first = providers(a, node);
       const second = providers(b, node);
       return (
+        oldScope === newScope &&
         left?.chats === right?.chats &&
         left?.projects === right?.projects &&
         left?.["push-notifications"] === right?.["push-notifications"] &&
