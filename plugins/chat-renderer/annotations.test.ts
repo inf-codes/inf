@@ -1,13 +1,15 @@
 import { expect, test } from "bun:test";
-import { editFiles } from "../chat-composer/inline-files";
+import { editFiles, removeFile } from "../chat-composer/inline-files";
 import {
+  fileScopeMismatch,
   inlineFile,
   type LocalFile,
   maxBytes,
   maxFiles,
   messageText,
 } from "../chats/attachments";
-import { blankDraft, type Draft } from "../chats/model";
+import { blankDraft, type Draft, submitDraft } from "../chats/model";
+import { skillScope, submittedSkills } from "../chats/skills";
 import { drawNotes, rasterSize } from "./annotation-export";
 import {
   annotatedDraft,
@@ -143,4 +145,58 @@ test("annotation capacity uses wire length, aggregate bytes, count and ambiguous
     "annotations.tooLong",
   );
   expect(() => annotatedDraft(blankDraft, copy, "x", [])).toThrow();
+});
+
+test("removing the project source keeps the copy scoped and the skill offset correct", async () => {
+  const project = {
+    nodeId: "host",
+    projectId: "atlas",
+    path: "design/chart.png",
+  };
+  const source = { ...copy, id: "original", name: "chart.png", project };
+  const draft: Draft = {
+    ...blankDraft,
+    text: `${inlineFile} $review`,
+    files: [source],
+    skills: {
+      scope: skillScope("host", "atlas", "codex"),
+      items: [{ name: "review", start: 2 }],
+    },
+  };
+  const next = annotatedDraft(draft, copy, source.name, notes, source);
+  expect(next.files?.[0]).toBe(source);
+  expect(next.files?.[1].project).toEqual({
+    nodeId: "host",
+    projectId: "atlas",
+  });
+  expect(submittedSkills(next)).toEqual([
+    { name: "review", start: "[Image #1] ".length },
+  ]);
+  const remaining = removeFile(next, 0);
+  expect(submittedSkills(remaining)).toEqual([{ name: "review", start: 1 }]);
+  expect(() =>
+    annotatedDraft(remaining, copy, source.name, notes, source),
+  ).toThrow("annotations.changed");
+  expect(fileScopeMismatch(remaining.files, "host", "atlas")).toBe(false);
+
+  // The attachment alone must block the wrong destination, even without a skill.
+  const isolated = { ...remaining, skills: undefined };
+  for (const [node, projectId] of [
+    ["other", "atlas"],
+    ["host", "elsewhere"],
+  ]) {
+    expect(fileScopeMismatch(isolated.files, node, projectId)).toBe(true);
+    const result = await submitDraft(
+      async () => {
+        throw Error("Unexpected dispatch");
+      },
+      node,
+      null,
+      isolated,
+      () => {},
+      undefined,
+      projectId,
+    );
+    expect(result).toBe(isolated);
+  }
 });

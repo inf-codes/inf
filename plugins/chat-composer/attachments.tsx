@@ -3,7 +3,6 @@ import type { PromptEditorHandle } from "@inf.codes/ui/agents/prompt-editor";
 import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
 import {
   type RefObject,
-  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -13,7 +12,7 @@ import {
 } from "react";
 import { AttachmentPreview } from "../chat-renderer/image-preview";
 import { imageUrl, inlineFile, type LocalFile } from "../chats/attachments";
-import { type ChatSurface, type Draft, SurfaceContext } from "../chats/model";
+import type { ChatSurface, Draft } from "../chats/model";
 import { droppedFiles, type FileError, prepareFiles } from "./files";
 import { editFiles, insertFiles, removeFile } from "./inline-files";
 
@@ -33,6 +32,7 @@ function Thumbnail({
   return (
     <li className="relative shrink-0">
       <AttachmentPreview
+        source={file}
         name={file.project?.path ?? file.name}
         image={url}
         text={file.bytes}
@@ -85,11 +85,6 @@ export function useAttachments(
   const processing = useRef(false);
   const queue = useRef<File[]>([]);
   const [reading, setReading] = useState(false);
-  const setPreparingFiles = useContext(SurfaceContext)?.setPreparingFiles;
-  useLayoutEffect(() => {
-    setPreparingFiles?.(reading);
-    return () => setPreparingFiles?.(false);
-  }, [reading, setPreparingFiles]);
   const [error, setError] = useState<FileError>();
   const [over, setOver] = useState(false);
   const files = draft.files ?? [];
@@ -282,7 +277,7 @@ export function useAttachments(
         id: file.id,
         image: file.mimeType !== "text/plain",
         label: file.project
-          ? `#${i + 1} ${files.some((other) => other !== file && other.name === file.name) ? file.project.path : file.name}`
+          ? `#${i + 1} ${file.project.path && files.some((other) => other !== file && other.name === file.name) ? file.project.path : file.name}`
           : t(file.mimeType === "text/plain" ? "fileToken" : "imageToken", {
               number: i + 1,
             }),

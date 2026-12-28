@@ -101,15 +101,27 @@ export function annotatedDraft(
   copy: LocalFile,
   heading: string,
   notes: Note[],
+  source?: LocalFile,
 ): Draft {
   const limit = annotationLimit(draft, heading, notes);
   if (limit) throw Error(limit);
   if (!notes.length || copy.size > remainingBytes(draft))
     throw Error("annotations.full");
+  if (source && !draft.files?.includes(source))
+    throw Error("annotations.changed");
+  // The copy must stay scoped even when the user removes the original.
+  // Never send the source directory in the filename or editable notes.
+  const project = source?.project;
+  const file = project
+    ? {
+        ...copy,
+        project: { nodeId: project.nodeId, projectId: project.projectId },
+      }
+    : copy;
   return {
     ...draft,
     status: "idle",
-    files: [...(draft.files ?? []), copy],
+    files: [...(draft.files ?? []), file],
     text: withNotes(
       draft,
       heading,

@@ -26,8 +26,8 @@ export type Attachment = {
 export type LocalFile = Attachment & {
   bytes: Uint8Array;
   resized?: boolean;
-  /** Draft-only relative path for disambiguating project files. */
-  project?: { nodeId: string; projectId: string; path: string };
+  /** Draft-only scope. A rendered copy belongs to its source project but has no file on disk. */
+  project?: { nodeId: string; projectId: string; path?: string };
 };
 
 export function fileScopeMismatch(

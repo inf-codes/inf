@@ -29,8 +29,9 @@ import {
   useRef,
   useState,
 } from "react";
+import type { LocalFile } from "../chats/attachments";
 import { renderImage } from "./annotation-export";
-import { AnnotationPanel } from "./annotation-panel";
+import { AnnotationPanel, annotationAction } from "./annotation-panel";
 import type { Point } from "./annotations";
 import { useImageDownload } from "./image-download";
 import { ImageStage, type Zoom } from "./image-stage";
@@ -40,6 +41,7 @@ type Preview = {
   src: string;
   name: string;
   dimensions?: string;
+  source?: LocalFile;
   children?: ReactNode;
   className?: string;
 };
@@ -52,6 +54,7 @@ function Viewer({
   src,
   name,
   dimensions,
+  source,
   close,
   annotating,
   start,
@@ -77,8 +80,9 @@ function Viewer({
   const scaleLabel = t(zoom ? "fitImage" : "zoomImage");
   const ZoomIcon = zoom ? ZoomOut : ZoomIn;
   const state = useAnnotations(
-    dimensions === undefined || !link ? name : link.download,
+    source?.name ?? (dimensions === undefined || !link ? name : link.download),
     close,
+    source,
   );
   const ready = loaded === "ready";
   const finish = () => void state.finish(image.current);
@@ -195,7 +199,7 @@ function Viewer({
           {dimensions || name}
         </DialogDescription>
         <div
-          className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${state.editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-11rem)]" : ""}`}
+          className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${state.editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-12rem)]" : ""}`}
         >
           <div className="relative flex max-h-[100cqh] min-h-0 min-w-0 max-w-(--image-width) flex-col items-center gap-3">
             <ImageStage
@@ -250,7 +254,7 @@ function Viewer({
               <Button
                 type="button"
                 variant={annotating ? "default" : "ghost"}
-                className={`h-9 max-md:h-10 pointer-coarse:h-10 max-sm:px-2 ${annotating ? "bg-(--mark) text-white hover:bg-(--mark)/90" : ""}`}
+                className={`h-9 max-md:h-10 pointer-coarse:h-10 max-sm:px-2 ${annotating ? annotationAction : ""}`}
                 disabled={
                   !ready ||
                   state.saving ||
@@ -372,10 +376,14 @@ export function ImagePreview(props: Preview) {
   );
 }
 
-export function AttachmentPreview(props: ComponentProps<typeof FilePreview>) {
+export function AttachmentPreview({
+  source,
+  ...props
+}: ComponentProps<typeof FilePreview> & { source?: LocalFile }) {
   return props.image ? (
     <ImagePreview
       src={props.image}
+      source={source}
       name={props.name}
       className={props.className}
     >

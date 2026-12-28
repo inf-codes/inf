@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function open(page: Page) {
+async function open(page: Page, projectMode = false) {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "annotations")
     .replace(localeMarker, "ru");
@@ -20,7 +20,25 @@ async function open(page: Page) {
       ? route.fulfill({ contentType: "text/html", body: html })
       : route.abort(),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((projectMode) => {
+    const project = { id: "atlas", name: "Atlas" };
+    const agent = {
+      id: "codex",
+      name: "Codex",
+      kind: "codex",
+      enabled: true,
+      available: true,
+      bridge: true,
+    };
+    if (projectMode)
+      localStorage.setItem(
+        "inf.codes.providers.host.default",
+        JSON.stringify({
+          provider: agent.id,
+          model: "test",
+          modelName: agent.name,
+        }),
+      );
     const canvas = document.createElement("canvas");
     canvas.width = 1000;
     canvas.height = 600;
@@ -52,6 +70,10 @@ async function open(page: Page) {
                   snapshot: {
                     revision: 1,
                     plugins: {
+                      ...(projectMode && {
+                        projects: [project],
+                        providers: { items: [agent], turns: {} },
+                      }),
                       "push-notifications": {
                         settings: {
                           desktopEnabled: false,
@@ -81,6 +103,41 @@ async function open(page: Page) {
         let Ok: Json = null;
         const payload = action.payload as Record<string, string>;
         switch (action.action) {
+          case "models":
+            Ok = [
+              {
+                id: "test",
+                name: agent.name,
+                default: true,
+                efforts: [],
+                serviceTiers: [],
+              },
+            ];
+            break;
+          case "list":
+            Ok = [{ ...project, path: "/work/atlas" }];
+            break;
+          case "search":
+            Ok = { paths: ["design/Chart.png"] };
+            break;
+          case "file":
+            if (
+              target !== "host" ||
+              payload.projectId !== project.id ||
+              payload.path !== "design/Chart.png"
+            )
+              throw Error("Wrong source");
+            Ok = { data, size: file.size, version: "a".repeat(64) };
+            break;
+          case "skills":
+            if (payload.id !== agent.id || payload.projectId !== project.id)
+              throw Error("Wrong skill scope");
+            Ok = {
+              supported: true,
+              multiple: true,
+              skills: [{ name: "review", description: "Review code" }],
+            };
+            break;
           case "messages":
             Ok = {
               hasMore: false,
@@ -99,6 +156,11 @@ async function open(page: Page) {
             Ok = { data };
             break;
           case "create":
+            if (
+              projectMode &&
+              (target !== "host" || payload.projectId !== project.id)
+            )
+              throw Error("Wrong destination");
             Ok = { id: "created" };
             break;
           case "upload": {
@@ -134,7 +196,7 @@ async function open(page: Page) {
         window.__infReceive?.({ type: "response", id, result: { Ok } });
       },
     };
-  });
+  }, projectMode);
   await page.goto(appOrigin);
   const composer = page.locator("[data-chat-composer]");
   await composer.waitFor();
@@ -572,6 +634,73 @@ test("a near-full draft compresses the rendered copy or keeps the note when no e
       expect(errors).toEqual([]);
       await page.close();
     }
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test("a project image and its marked copy preserve the selected skill in the phone send payload", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    const { composer, errors, original, dialog, button, image, input } =
+      await open(page, true);
+    await composer.getByRole("button", { name: /Выбрать проект/ }).tap();
+    await page.getByRole("menuitemradio", { name: /Atlas/ }).tap();
+    await composer
+      .getByRole("button", { name: /Выбрать проект.*Atlas/ })
+      .waitFor();
+    await page
+      .getByRole("menuitemradio", { name: /Atlas/ })
+      .waitFor({ state: "hidden" });
+    await composer.locator("textarea").tap();
+    await composer.locator("textarea").fill("Проверь @Chart");
+    await composer.getByRole("option", { name: /Chart/ }).tap();
+    const rich = composer.locator(".ProseMirror");
+    await rich.waitFor();
+    await page.keyboard.insertText(" $");
+    await composer.getByRole("option", { name: /review/ }).tap();
+    await composer
+      .getByRole("button", { name: "design/Chart.png", exact: true })
+      .tap();
+    await button("Разметить").tap();
+    const rect = await image.boundingBox();
+    if (!rect) throw Error();
+    await page.touchscreen.tap(
+      rect.x + rect.width / 2,
+      rect.y + rect.height / 2,
+    );
+    await input.fill("Point");
+    await button("Добавить").tap();
+    await button("Готово").tap();
+    await dialog.waitFor({ state: "hidden" });
+    expect(await rich.locator("[data-prompt-token]").allTextContents()).toEqual(
+      ["#1 Chart.png", "#2 annotated-Chart.png"],
+    );
+    expect(await page.locator("body[data-sent]").count()).toBe(0);
+    await composer.locator('button[type="submit"]').tap();
+    const result = await page
+      .locator("body[data-sent]")
+      .getAttribute("data-sent");
+    if (!result) throw Error();
+    const { target, payload, uploads } = JSON.parse(result);
+    expect(target).toBe("host");
+    expect(payload.text).toBe(
+      'Проверь [Image #1] $review \n[Image #2]\n\nЗаметки к файлу "Chart.png"\n1. Point',
+    );
+    expect(payload.skills).toEqual([
+      { name: "review", start: payload.text.indexOf("$review") },
+    ]);
+    expect(payload.attachments).toEqual([uploads[0].id, uploads[1].id]);
+    expect(uploads[0].data).toBe(original);
+    expect(uploads[1].name).toBe("annotated-Chart.png");
+    expect(uploads[1].data === original).toBe(false);
+    expect(errors).toEqual([]);
   } finally {
     await browser.close();
   }

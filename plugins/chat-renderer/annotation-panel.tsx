@@ -5,6 +5,11 @@ import { CornerDownLeft, Pencil, Trash2, Undo2, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import type { Annotations } from "./use-annotations";
 
+// Match the raster marks in the default theme and use the theme's own
+// primary button colors when the user has chosen a custom palette.
+export const annotationAction =
+  "in-[:root:not([data-custom-frame])]:bg-(--mark) in-[:root:not([data-custom-frame])]:text-white in-[:root:not([data-custom-frame])]:hover:bg-(--mark)/90";
+
 const iconSize = "size-9 md:size-7 pointer-coarse:size-10";
 const badge =
   "mt-px grid size-5 shrink-0 place-items-center rounded-full bg-(--mark) text-xs font-medium text-white tabular-nums";
@@ -28,9 +33,9 @@ export function AnnotationPanel({
   return (
     <aside
       aria-label={t("annotations.notes")}
-      className={`flex max-h-[43cqh] w-full shrink-0 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-floating ring-1 ring-foreground/10 md:max-h-[100cqh] md:w-(--notes-width) ${editor ? "max-md:[@media(max-height:580px)]:max-h-[min(100cqh,10rem)] max-md:[@media(max-height:580px)]:[&_:is(header,footer,li:not(:has(textarea)))]:hidden" : ""}`}
+      className={`flex max-h-[43cqh] w-full shrink-0 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-floating ring-1 ring-foreground/10 md:max-h-[100cqh] md:w-(--notes-width) ${editor ? "max-md:[@media(max-height:580px)]:max-h-[min(100cqh,11rem)] max-md:[@media(max-height:580px)]:[&_:is(header,footer,li:not(:has(textarea)))]:hidden" : ""}`}
     >
-      <header className="flex shrink-0 items-center gap-1 border-b border-foreground/10 px-2 py-1 md:py-2">
+      <header className="flex shrink-0 items-center gap-1 border-b px-2 py-1 md:py-2">
         <h2 className="mr-auto pl-2 font-semibold tabular-nums">
           {t("annotations.notes")}{" "}
           <span className="ml-1 font-normal text-muted-foreground tabular-nums">
@@ -82,7 +87,7 @@ export function AnnotationPanel({
             <li
               key={i}
               ref={active}
-              className="rounded-xl p-2 ring-2 ring-(--mark)"
+              className="rounded-xl p-2 ring-2 ring-(--mark) in-data-[custom-frame]:ring-1 in-data-[custom-frame]:ring-border"
             >
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className={badge}>{i + 1}</span>
@@ -95,7 +100,7 @@ export function AnnotationPanel({
                 dir="auto"
                 rows={2}
                 placeholder={t("annotations.placeholder")}
-                className="max-h-28 min-h-14 max-md:[@media(max-height:580px)]:max-h-14 resize-none border-0 bg-transparent px-0 focus-visible:ring-0 dark:bg-transparent"
+                className="max-h-28 min-h-14 max-md:[@media(max-height:580px)]:max-h-14 resize-none border-0 bg-transparent px-0 focus-visible:ring-0 dark:bg-transparent in-data-[custom-frame]:my-2 in-data-[custom-frame]:px-2"
                 onChange={(event) =>
                   state.edit({
                     index: i,
@@ -130,7 +135,7 @@ export function AnnotationPanel({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-9 bg-(--mark) text-white hover:bg-(--mark)/90 md:h-7"
+                  className={`h-9 md:h-7 ${annotationAction}`}
                   disabled={!note.text.trim()}
                   onClick={state.save}
                 >
@@ -194,7 +199,7 @@ export function AnnotationPanel({
           ),
         )}
       </ol>
-      <footer className="shrink-0 border-t border-foreground/10 px-4 py-3 text-xs leading-4 text-muted-foreground not-[:has([role=alert])]:[@media(max-height:580px)]:hidden">
+      <footer className="shrink-0 border-t px-4 py-3 text-xs leading-4 text-muted-foreground not-[:has([role=alert])]:[@media(max-height:580px)]:hidden">
         {state.limit || state.error ? (
           <p role="alert" className="font-medium text-foreground">
             {t(state.limit ?? state.error ?? "")}

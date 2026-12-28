@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
+import type { LocalFile } from "../chats/attachments";
 import { ComposerContext, draftKey, SurfaceContext } from "../chats/model";
 import { exportNotes } from "./annotation-export";
 import {
@@ -12,7 +13,11 @@ import {
 
 type Editor = { index: number; note: Note };
 
-export function useAnnotations(name: string, close: () => void) {
+export function useAnnotations(
+  name: string,
+  close: () => void,
+  source?: LocalFile,
+) {
   const { t } = useTranslation("provider-activity");
   const surface = useContext(SurfaceContext);
   const scope = useContext(ComposerContext);
@@ -38,7 +43,7 @@ export function useAnnotations(name: string, close: () => void) {
     !scope?.nodeId ||
     scope.locked ||
     surface.recording ||
-    surface.preparingFiles ||
+    surface.annotationsBlocked ||
     key !== origin
       ? "annotations.unavailable"
       : annotationLimit(surface.draft, heading, notes);
@@ -108,7 +113,7 @@ export function useAnnotations(name: string, close: () => void) {
     try {
       const file = await exportNotes(image, name, notes, remainingBytes(draft));
       if (!live.current) throw Error("annotations.changed");
-      const next = annotatedDraft(draft, file, heading, notes);
+      const next = annotatedDraft(draft, file, heading, notes, source);
       update((previous) => (previous === draft ? next : previous));
       setAppended(file.id);
     } catch (reason) {

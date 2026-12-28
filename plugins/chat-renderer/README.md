@@ -15,6 +15,12 @@ With no editor open, **Done** or **Esc** adds a marked image and an editable
 numbered list to the active draft. An empty list adds nothing. The original
 and chat history stay unchanged. Select **Send** separately.
 
+If you selected a project image with `@`, both files stay bound to the same
+project and node, even after you remove the original. The copy and list use
+only the source filename. Existing text and selected skills such as `$review`
+keep their positions. To free space, clear the notes and close the viewer,
+then remove unnecessary attachments before annotating again.
+
 ## Implementation and verification
 
 The viewer measures points relative to the displayed, oriented image.
