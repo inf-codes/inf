@@ -42,6 +42,40 @@ The `plugins` commands require a running local node. The CLI uses `desktop`
 by default. To select a different node, run `bun run cli --node mac plugins list`.
 You can manage sources with `marketplace` even when the node is offline.
 
+## Composer Predictions
+
+[Composer Predictions](../plugins/composer-predictions) contributes to
+`chat-composer.actions`. Its settings start with generation disabled on
+each computer. The composer exposes an empty input through a React context
+and keeps control of editing, selection and submission. Only the visible
+chat can register interest. The client sends the owner a chat ID, turn ID,
+settings scope and revision, and a unique request ID. The owner constructs
+the input from stored messages. Clients cannot supply a prompt or tools.
+
+Use the existing CLI with the chat's owning node. `show` reads the cached
+result. To dismiss or regenerate, pass the exact `generation` from that
+result. A stale generation is rejected. Regeneration can incur a charge.
+
+```sh
+bun run cli --node desktop composer-predictions show '{"id":"chat-id"}'
+bun run cli --node desktop composer-predictions dismiss '{"id":"chat-id","generation":"generation-from-show"}'
+bun run cli --node desktop composer-predictions regenerate '{"id":"chat-id","generation":"generation-from-show"}'
+```
+
+The `ensure` and `cancel` operations track each interested editor independently.
+The host reserves a private cache entry before contacting the text worker.
+Reopening a chat does not replay an interrupted request. A snapshot carries
+the configuration, a change counter and an opaque generation ID. Clients
+read results for their open chat only. The handler checks installation,
+connection, settings and chat state. Sandboxed plugins cannot call these
+methods.
+
+The [optional skill](../plugins/composer-predictions/skills/composer-predictions/SKILL.md)
+requires the repository CLI. To make it available to a compatible agent,
+install its folder in that agent's [skill search path](../README.md#choose-project-files-and-agent-skills).
+Inf never installs the skill automatically or supplies it to the prediction
+model.
+
 ## Create a local catalog
 
 Create a directory called `my-store` next to the repository and add the three

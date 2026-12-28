@@ -67,6 +67,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "automations"
                     | "browser"
                     | "chat-list"
+                    | "composer-predictions"
                     | "concurrency-limit"
                     | "inline-vis"
                     | "memory"
@@ -388,6 +389,13 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "providers.answer",
         "ask-user-question.configure",
         "ask-user-question.dismiss",
+        "composer-predictions.configure",
+        "composer-predictions.models",
+        "composer-predictions.show",
+        "composer-predictions.ensure",
+        "composer-predictions.cancel",
+        "composer-predictions.regenerate",
+        "composer-predictions.dismiss",
         "providers.retry",
         "providers.fork",
         "providers.steer",

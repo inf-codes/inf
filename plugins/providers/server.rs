@@ -8,6 +8,8 @@ mod ask_user_question;
 mod automation_turns;
 #[path = "commands.rs"]
 mod commands;
+#[path = "../composer-predictions/server.rs"]
+mod composer_predictions;
 #[path = "environment.rs"]
 mod environment;
 #[path = "history.rs"]
@@ -874,6 +876,7 @@ pub(crate) fn install(
     runtime.register_environment(host)?;
     runtime.register_actions(host)?;
     runtime.register_user_questions(host)?;
+    runtime.register_composer_predictions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {
         let r = runtime.clone();
         host.register("providers", name, move |host, payload| {

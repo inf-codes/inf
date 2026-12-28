@@ -7,6 +7,14 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
+import activity from "../../../plugins/chat-renderer/locales/activity.ru.json";
+import copy from "../../../plugins/composer-predictions/locales/ru.json";
+import voice from "../../../plugins/voice/locales/ru.json";
+import {
+  hasDesktop,
+  predictions,
+  reply,
+} from "./fixtures/composer-predictions";
 
 test.each([false, true])(
   "project files and agent skills in the packaged composer (touch %s)",
@@ -265,4 +273,657 @@ test.each([false, true])(
     }
   },
   20000,
+);
+
+test("prediction settings and dismissed replies stay with their device group across late responses", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 720 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const { hint, input, feed, calls, release, errors } = await predictions(
+      page,
+      true,
+    );
+    const a = "a".repeat(64);
+    const b = "b".repeat(64);
+    const settings = () =>
+      page.evaluate(() => {
+        location.hash = "/settings/composer-predictions/predictions";
+      });
+    const chat = () =>
+      page.evaluate(() => {
+        location.hash = "/";
+      });
+    const provider = page.getByRole("combobox", { name: copy.provider });
+    const model = page.getByRole("combobox", { name: copy.separate });
+    const limit = page.getByRole("spinbutton", { name: copy.limit });
+    const save = page.getByRole("button", { name: copy.save });
+    const option = (name: string) =>
+      page.getByRole("option", { name, exact: true });
+    const chooseProvider = async () => {
+      await provider.tap();
+      await option("Codex").tap();
+    };
+    await settings();
+    await provider.waitFor();
+    await feed({ holdModels: true });
+    await chooseProvider();
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("models"),
+    );
+    await feed({ scope: b, holdModels: false, holdSettings: true });
+    await model.waitFor({ state: "hidden" });
+    await chooseProvider();
+    await release();
+    await model.tap();
+    await option("Other group").waitFor();
+    expect(await option("Small").count()).toBe(0);
+    await option("Other group").tap();
+    await limit.fill("8000");
+    await save.tap();
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("configure"),
+    );
+    await feed({ scope: a, holdSettings: false });
+    await model.waitFor({ state: "hidden" });
+    await release();
+    expect(await limit.inputValue()).toBe("48000");
+    expect(await provider.innerText()).toContain(copy.current);
+    await chooseProvider();
+    await model.tap();
+    await option("Small").waitFor();
+    expect(await option("Other group").count()).toBe(0);
+    await option("Small").tap();
+    await save.tap();
+    await save.waitFor({ state: "hidden" });
+    expect(
+      (await calls())
+        .filter((e) => e.action === "configure")
+        .map((e) => e.payload),
+    ).toMatchObject([
+      {
+        scope: b,
+        contextCharacters: 8000,
+        selection: { provider: "codex", model: "other" },
+      },
+      {
+        scope: a,
+        contextCharacters: 48000,
+        selection: { provider: "codex", model: "small" },
+      },
+    ]);
+
+    await chat();
+    await hint.waitFor();
+    expect(await hint.innerText()).toContain(reply);
+    await input.press("Escape");
+    await hint.waitFor({ state: "hidden" });
+    await feed({ scope: b, result: "Second group only" });
+    await hint.waitFor();
+    expect(await hint.innerText()).toContain("Second group only");
+    await feed({ scope: a, result: reply });
+    await hint.waitFor({ state: "hidden" });
+    await page.waitForTimeout(540);
+    expect(await hint.count()).toBe(0);
+    expect(await input.inputValue()).toBe("");
+    await feed({ scope: b, result: "Second group only" });
+    await hint.waitFor();
+    await settings();
+    await model.waitFor();
+    expect(await limit.inputValue()).toBe("8000");
+    expect(await model.innerText()).toContain("other");
+    await page.getByRole("switch", { name: copy.enable }).tap();
+    await page
+      .getByRole("switch", { name: copy.enable, checked: false })
+      .waitFor();
+    const before = (await calls()).length;
+    await chat();
+    await feed({ turn: "next", change: 5 });
+    await page.waitForTimeout(570);
+    expect(await hint.count()).toBe(0);
+    expect(await calls()).toHaveLength(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test("prediction requests follow the foreground editor and each tab cancels its own interest", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const mobile = await browser.newPage({
+      viewport: { width: 390, height: 780 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    const phone = await predictions(mobile, true, false);
+    await mobile.evaluate(() => {
+      location.hash = "/settings/composer-predictions/predictions";
+    });
+    await mobile.getByRole("switch", { name: copy.enable }).waitFor();
+    await phone.feed({ enabled: true, hold: true });
+    await mobile.waitForTimeout(500);
+    expect(await phone.calls()).toEqual([]);
+    const visibility = (hidden: boolean) =>
+      mobile.evaluate((value) => {
+        Object.defineProperty(document, "hidden", {
+          value,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await visibility(true);
+    await mobile.evaluate(() => {
+      location.hash = "/";
+    });
+    await phone.input.waitFor();
+    await mobile.waitForTimeout(510);
+    expect(await phone.calls()).toEqual([]);
+    await visibility(false);
+    await mobile.locator("body[data-calls]").waitFor({ state: "attached" });
+    const computer = await browser.newPage({
+      viewport: { width: 1180, height: 800 },
+      reducedMotion: "reduce",
+    });
+    const desktop = await predictions(computer, !hasDesktop);
+    await desktop.feed({ generating: true });
+    await computer.locator("body[data-calls]").waitFor({ state: "attached" });
+    const phoneRequest = (await phone.calls())[0].payload as Record<
+      string,
+      string
+    >;
+    const desktopRequest = (await desktop.calls())[0].payload as Record<
+      string,
+      string
+    >;
+    expect(phoneRequest.id).toBe(desktopRequest.id);
+    expect(phoneRequest.requestId).not.toBe(desktopRequest.requestId);
+    await mobile.evaluate(() =>
+      window.dispatchEvent(new PageTransitionEvent("pagehide")),
+    );
+    expect((await phone.calls()).at(-1)).toMatchObject({
+      action: "cancel",
+      payload: { id: "source", requestId: phoneRequest.requestId },
+    });
+    await mobile.close();
+    expect(await desktop.hint.count()).toBe(0);
+    await desktop.feed({
+      generating: false,
+      change: 1,
+      changedGeneration: `${desktopRequest.scope}-first`,
+    });
+    await desktop.hint.waitFor();
+    expect(await desktop.input.inputValue()).toBe("");
+    expect((await desktop.calls()).map((e) => e.action)).toEqual([
+      "ensure",
+      "show",
+    ]);
+    const previous = await desktop.hint.elementHandle();
+    await desktop.feed({ change: 2, changedGeneration: "another-chat" });
+    await computer.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(resolve)),
+    );
+    expect(await previous?.evaluate((el) => el.isConnected)).toBe(true);
+    expect((await desktop.calls()).map((e) => e.action)).toEqual([
+      "ensure",
+      "show",
+    ]);
+    await desktop.feed({ change: 4, changedGeneration: "another-chat" });
+    await computer.waitForFunction(
+      () => JSON.parse(document.body.dataset.calls ?? "[]").length === 3,
+    );
+    await desktop.hint.waitFor();
+    expect((await desktop.calls()).map((e) => e.action)).toEqual([
+      "ensure",
+      "show",
+      "show",
+    ]);
+    await computer.mouse.wheel(0, 200);
+    await desktop.input.click();
+    expect(await desktop.input.inputValue()).toBe("");
+    await computer
+      .getByRole("button", { name: copy.dismiss, exact: true })
+      .click();
+    await desktop.hint.waitFor({ state: "hidden" });
+    expect((await desktop.calls()).at(-1)?.action).toBe("dismiss");
+    expect(await computer.locator("body[data-sent]").count()).toBe(0);
+    expect([...phone.errors, ...desktop.errors]).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 18000);
+
+test("prediction yields to IME, annotation, voice, file drag, ProseMirror and skill choices", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1180, height: 800 },
+      reducedMotion: "reduce",
+    });
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "mediaDevices", {
+        value: {
+          async getUserMedia() {
+            return { getTracks: () => [{ stop() {} }] };
+          },
+        },
+      });
+      Object.defineProperty(window, "AudioContext", { value: undefined });
+      Object.defineProperty(window, "MediaRecorder", {
+        value: class {
+          static isTypeSupported() {
+            return true;
+          }
+          state = "inactive";
+          mimeType = "audio/webm";
+          onstop?: () => void;
+          ondataavailable?: (event: { data: Blob }) => void;
+          start() {
+            this.state = "recording";
+          }
+          stop() {
+            this.state = "inactive";
+            this.ondataavailable?.({
+              data: new Blob(["test"], { type: this.mimeType }),
+            });
+            queueMicrotask(() => this.onstop?.());
+          }
+        },
+      });
+    });
+    const { composer, input, hint, calls, errors } = await predictions(
+      page,
+      !hasDesktop,
+    );
+    await hint.waitFor();
+    await input.focus();
+    await input.dispatchEvent("compositionstart");
+    await hint.waitFor({ state: "hidden" });
+    await input.dispatchEvent("keydown", { key: "Tab", isComposing: true });
+    await input.dispatchEvent("compositionend");
+    await hint.waitFor();
+    await page
+      .getByText("Two draft invitations.", { exact: true })
+      .first()
+      .evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      });
+    expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(
+      false,
+    );
+    await input.dispatchEvent("keydown", { key: "ArrowRight" });
+    expect(await input.inputValue()).toBe("");
+    await page.evaluate(() => window.getSelection()?.removeAllRanges());
+    await page.getByRole("button", { name: "test.png", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog
+      .getByRole("button", { name: activity.annotations.start })
+      .click();
+    expect(await hint.count()).toBe(0);
+    await dialog
+      .locator("img")
+      .click({ position: { x: 5, y: 5 }, force: true });
+    const note = dialog.locator("textarea");
+    await note.fill("Note");
+    await note.press("ArrowRight");
+    expect(await input.inputValue()).toBe("");
+    await note.press("Escape");
+    await page.keyboard.press("Escape");
+    if (await dialog.isVisible()) await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await hint.waitFor();
+    const voiceButton = (label: string) =>
+      composer.getByRole("button", { name: new RegExp(label.split("{{")[0]) });
+    await voiceButton(voice.start).click();
+    await voiceButton(voice.stop).waitFor();
+    expect(await hint.count()).toBe(0);
+    await voiceButton(voice.stop).click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLTextAreaElement>(
+          "[data-chat-composer] textarea",
+        )?.value === "From voice",
+    );
+    expect(await hint.count()).toBe(0);
+    await input.fill("");
+    await hint.waitFor();
+    await input.evaluate((el) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(
+        new File(["test"], "demo.txt", { type: "text/plain" }),
+      );
+      el.dispatchEvent(
+        new DragEvent("dragenter", {
+          dataTransfer,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await hint.waitFor({ state: "hidden" });
+    await input.press("ArrowRight");
+    expect(await input.inputValue()).toBe("");
+    await page.evaluate(() => window.dispatchEvent(new Event("dragend")));
+    await hint.waitFor();
+    await input.fill("@head");
+    const option = (name: string) => composer.getByRole("option", { name });
+    await option("src/header.tsx").waitFor();
+    await input.press("Tab");
+    const rich = composer.locator(".ProseMirror");
+    await rich.waitFor();
+    await page.keyboard.insertText(" $");
+    await option("$review").waitFor();
+    await page.keyboard.press("Tab");
+    await composer.getByRole("listbox").waitFor({ state: "hidden" });
+    await page.keyboard.press("ArrowRight");
+    expect(await rich.innerText()).toContain("$review");
+    expect(await rich.innerText()).not.toContain(reply);
+    expect(await rich.locator("[data-prompt-token]").count()).toBe(1);
+    expect(await hint.count()).toBe(0);
+    expect((await calls()).some((e) => e.action === "dismiss")).toBe(false);
+    expect(await page.locator("body[data-sent]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test("prediction settings require opt-in and an explicit available model", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 640 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    const { hint, calls, errors } = await predictions(page, true, false);
+    await page.waitForTimeout(540);
+    expect(await calls()).toEqual([]);
+    await page.evaluate(() => {
+      location.hash = "/settings/composer-predictions/predictions";
+    });
+    const toggle = page.getByRole("switch", { name: copy.enable });
+    const limit = page.getByRole("spinbutton", { name: copy.limit });
+    const select = async (label: string, value: string) => {
+      await page.getByRole("combobox", { name: label }).tap();
+      await page.getByRole("option", { name: value, exact: true }).tap();
+    };
+    await toggle.waitFor();
+    expect(await toggle.isChecked()).toBe(false);
+    expect(await calls()).toEqual([]);
+    await limit.fill("3999");
+    expect(await toggle.isDisabled()).toBe(true);
+    await limit.fill("120001");
+    expect(await toggle.isDisabled()).toBe(true);
+    await limit.fill("4000");
+    await select(copy.provider, "Claude (API)");
+    expect(await calls()).toEqual([]);
+    await page.getByText(copy.before).waitFor();
+    await toggle.tap();
+    await page
+      .getByRole("switch", { name: copy.enable, checked: true })
+      .waitFor();
+    await page.getByText(copy.confirm).waitFor();
+    await page.getByText(copy.authClaude).waitFor();
+    const save = page.getByRole("button", { name: copy.save });
+    expect(await save.isDisabled()).toBe(true);
+    await select(copy.provider, "Codex");
+    expect(await save.isDisabled()).toBe(true);
+    await select(copy.separate, "Small");
+    expect(
+      await page
+        .getByRole("main")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await save.tap();
+    await save.waitFor({ state: "hidden" });
+    expect(await calls()).toMatchObject([
+      { action: "models", payload: { provider: "claude-code" } },
+      { action: "models", payload: { provider: "codex" } },
+      {
+        action: "configure",
+        payload: {
+          enabled: true,
+          contextCharacters: 4000,
+          selection: { provider: "codex", model: "small" },
+        },
+      },
+    ]);
+    await toggle.tap();
+    await page
+      .getByRole("switch", { name: copy.enable, checked: false })
+      .waitFor();
+    await select(copy.provider, copy.current);
+    await toggle.tap();
+    await page
+      .getByRole("switch", { name: copy.enable, checked: true })
+      .waitFor();
+    expect((await calls()).at(-1)).toMatchObject({
+      action: "configure",
+      payload: { enabled: true, selection: null },
+    });
+    await page.evaluate(() => {
+      location.hash = "/";
+    });
+    await hint.waitFor();
+    expect((await calls()).at(-1)).toMatchObject({
+      action: "ensure",
+      payload: { revision: 4 },
+    });
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
+test("prediction ignores late replies while typing, after a group change and during pending interactions", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 800 },
+      reducedMotion: "reduce",
+    });
+    const { input, hint, feed, calls, release, errors } = await predictions(
+      page,
+      !hasDesktop,
+    );
+    await feed({ hold: true, result: "Older group" });
+    await page.locator("body[data-calls]").waitFor({ state: "attached" });
+    await feed({ scope: "b".repeat(64), hold: false, result: "Current group" });
+    await hint.waitFor();
+    await release();
+    expect(await hint.innerText()).toContain("Current group");
+    expect((await calls()).map((e) => e.action)).toEqual([
+      "ensure",
+      "cancel",
+      "ensure",
+    ]);
+    await feed({
+      turn: "late",
+      hold: true,
+      result: "This must not replace typing",
+    });
+    await hint.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("late"),
+    );
+    await input.fill("Already typed");
+    await release();
+    await input.press("ArrowRight");
+    expect(await input.inputValue()).toBe("Already typed");
+    expect(await hint.count()).toBe(0);
+    expect((await calls()).at(-1)?.action).toBe("cancel");
+    await feed({ hold: false, permission: true });
+    await input.fill("");
+    const before = (await calls()).length;
+    for (const state of [
+      { permission: true },
+      { permission: false, question: true },
+      { question: false, secret: true },
+      { secret: false, active: true },
+      { active: false, status: "running" },
+      { status: "completed", pause: "global" as const },
+      { pause: "host" as const },
+      { pause: null, online: false },
+    ]) {
+      await feed(state);
+      await page.waitForTimeout(500);
+      expect(await hint.count()).toBe(0);
+      expect(await calls()).toHaveLength(before);
+    }
+    await feed({ online: true, turn: "uncertain", unknown: true });
+    await page.waitForFunction(() =>
+      document.body.dataset.calls?.includes("uncertain"),
+    );
+    await input.fill("Draft");
+    await feed({ unknown: false, result: "Saved result" });
+    await input.fill("");
+    await hint.waitFor();
+    expect((await calls()).at(-1)?.action).toBe("show");
+    expect(await hint.innerText()).toContain("Saved result");
+    expect(await page.locator("body[data-sent]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
+test.each(hasDesktop ? [false, true] : [true])(
+  "prediction inserts an editable draft only on an explicit gesture (mobile %s)",
+  async (mobile) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const page = await browser.newPage({
+        viewport: mobile
+          ? { width: 320, height: 640 }
+          : { width: 1180, height: 800 },
+        hasTouch: mobile,
+        isMobile: mobile,
+        reducedMotion: "reduce",
+      });
+      const { composer, input, hint, feed, calls, errors } = await predictions(
+        page,
+        mobile,
+      );
+      // Exercise both the character limit and the editor's UTF-16 offsets.
+      const full = "🦊".repeat(240);
+      await feed({ result: full });
+      const height = () => composer.evaluate((el) => el.clientHeight);
+      const original = await height();
+      await hint.waitFor();
+      expect(await height()).toBe(original);
+      expect(await input.inputValue()).toBe("");
+      expect(await input.getAttribute("placeholder")).toBe("");
+      expect(await input.getAttribute("aria-keyshortcuts")).toContain("Tab");
+      expect(
+        await hint
+          .locator("span[dir]")
+          .evaluate((el) => el.scrollWidth > el.clientWidth),
+      ).toBe(true);
+      expect(
+        await hint.evaluate(
+          (el) => el.getBoundingClientRect().right <= innerWidth,
+        ),
+      ).toBe(true);
+      expect(await calls()).toMatchObject([
+        {
+          action: "ensure",
+          payload: {
+            id: "source",
+            scope: "a".repeat(64),
+            turnId: "first",
+            revision: 1,
+          },
+        },
+      ]);
+      await feed({});
+      await input.click();
+      await input.press("Shift+ArrowRight");
+      await input.dispatchEvent("keydown", { key: "Tab", isComposing: true });
+      await input.dispatchEvent("keydown", { key: "ArrowRight", repeat: true });
+      expect(await input.inputValue()).toBe("");
+      if (mobile) {
+        // A resized WebView while the software keyboard occupies the lower screen.
+        await page.setViewportSize({ width: 320, height: 385 });
+        await input.tap();
+        const cdp = await page.context().newCDPSession(page);
+        const box = await input.boundingBox();
+        if (!box) throw Error("Missing editor");
+        const y = Math.round(box.y + box.height / 2);
+        const swipe = async (
+          x: number,
+          dx: number,
+          dy = 0,
+          multiple = false,
+        ) => {
+          const points = (x: number, y: number) =>
+            multiple
+              ? [
+                  { x, y, id: 1 },
+                  { x: x + 16, y, id: 2 },
+                ]
+              : [{ x, y, id: 1 }];
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: points(x, y),
+          });
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: points(x + dx, y + dy),
+          });
+          await cdp.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          });
+        };
+        await swipe(110, -65);
+        await swipe(70, 32);
+        await swipe(70, 62, -60);
+        await swipe(70, 70, 0, true);
+        expect(await input.inputValue()).toBe("");
+        await swipe(70, 84);
+      } else {
+        await input.press("Tab");
+      }
+      await hint.waitFor({ state: "hidden" });
+      expect(await input.inputValue()).toBe(full);
+      expect(
+        await input.evaluate(
+          (el) => (el as HTMLTextAreaElement).selectionStart,
+        ),
+      ).toBe(full.length);
+      await input.press("Control+z");
+      expect(await input.inputValue()).toBe("");
+      expect(
+        (await calls()).filter((e) => e.action === "dismiss"),
+      ).toHaveLength(1);
+      await feed({ turn: "next", result: reply });
+      await hint.waitFor();
+      await input.press("ArrowRight");
+      await page.keyboard.insertText(" Please.");
+      expect(await input.inputValue()).toBe(`${reply} Please.`);
+      await input.fill("");
+      await feed({ turn: "third" });
+      await hint.waitFor();
+      await input.press("Escape");
+      await hint.waitFor({ state: "hidden" });
+      await feed({ change: 1 });
+      await page.waitForTimeout(510);
+      expect(await hint.count()).toBe(0);
+      expect(await page.locator("body[data-sent]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  18000,
 );

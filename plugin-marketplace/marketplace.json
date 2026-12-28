@@ -396,6 +396,36 @@
       }
     },
     {
+      "id": "composer-predictions",
+      "source": "builtin:composer-predictions",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-composer.actions",
+      "methods": [
+        "configure",
+        "models",
+        "show",
+        "ensure",
+        "cancel",
+        "dismiss",
+        "regenerate"
+      ],
+      "calls": [],
+      "title": "Подсказки сообщений",
+      "description": "Получайте вариант следующей реплики в пустом поле ввода. Включите генерацию в настройках и выберите модель.",
+      "category": "Чаты",
+      "tags": ["подсказки", "черновик", "сообщения", "автодополнение"],
+      "locales": {
+        "en": {
+          "title": "Composer Predictions",
+          "description": "See a suggested reply in the empty message box. Turn on generation in Settings and choose a model.",
+          "category": "Chats",
+          "tags": ["predictions", "draft", "messages", "autocomplete"]
+        }
+      }
+    },
+    {
       "id": "inline-vis",
       "source": "builtin:inline-vis",
       "version": "1.0.0",

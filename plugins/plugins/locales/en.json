@@ -338,6 +338,19 @@
         "Check the selected model and press Send. On a computer you can also press Enter."
       ]
     },
+    "composer-predictions": {
+      "overview": "After an agent replies, you can get one suggested follow-up in the empty message box. Suggestions are off by default.",
+      "features": [
+        "Use the model that answered or choose a separate model on the chat's computer.",
+        "Limit how much recent message text goes to the provider. Each new prediction counts toward your usage.",
+        "Type to hide the suggestion. Clear the draft to see it again."
+      ],
+      "steps": [
+        "Open Settings → Composer Predictions and enable generation on the computer that owns the chat.",
+        "Press Tab or the right arrow, or swipe right in the message box to insert an editable draft.",
+        "Edit the draft and send it yourself, or press Escape to dismiss the suggestion."
+      ]
+    },
     "inline-vis": {
       "overview": "An agent can show a chart, prototype or report in a reply. Files are read on the computer that owns the chat.",
       "features": [
@@ -450,6 +463,7 @@
     "provider-limits": "Chat sidebar footer",
     "ask-user-question": "Question above the message box",
     "chat-composer": "Message editor",
+    "composer-predictions": "Suggestion in an empty message box",
     "chat-list": "Sidebar",
     "chat-renderer": "Chat history",
     "chats": "Chat area",
