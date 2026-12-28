@@ -95,6 +95,21 @@ async fn compiled_inf_control_adapters() {
             let receipt = owner.call(ID, "confirm", action).unwrap();
             assert_eq!(receipt["chat"]["title"], "Old catalog");
             eprintln!("codex resumed with an old tool catalog and a live fallback");
+
+            owner.set_archive(true);
+            for mode in ["tool", "fallback"] {
+                let chat = owner.chat("Coordinator", None);
+                owner.send(&chat, id, &format!("Assign {mode}"));
+                owner.archived(&format!("Worker {mode}")).await;
+                let rows = owner.settled(&chat, 2).await;
+                assert_eq!(rows[0]["final"], true);
+                assert_eq!(rows[0]["text"], format!("Result {mode}"));
+                assert_eq!(
+                    owner.messages(&chat).last().unwrap()["text"],
+                    "Report received"
+                );
+                eprintln!("codex archived the worker after a final {mode} report");
+            }
         }
     }
     assert!(failures.is_empty(), "adapter failures: {failures:?}");

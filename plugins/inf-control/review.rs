@@ -383,6 +383,9 @@ impl Runtime {
             }
             if let Some(ticket) = &ticket {
                 ticket.stage(tx)?;
+                if matches!(plan.change, Change::Start(_)) {
+                    ticket.track_worker(tx, host, &source.turn)?;
+                }
             }
             Ok(())
         };

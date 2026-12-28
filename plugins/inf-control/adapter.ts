@@ -30,6 +30,21 @@ const renameCommand = (title: string) => ({
   chat: "current",
   title,
 });
+
+type Tool = {
+  name: string;
+  inputSchema: {
+    properties: { final?: { type: string } };
+    required?: string[];
+  };
+};
+
+function assertReportSchema(tools: Tool[]) {
+  const tool = tools.find((entry) => entry.name === "inf_control");
+  assert.equal(tool?.inputSchema.properties.final?.type, "boolean");
+  assert(!tool?.inputSchema.required?.includes("final"));
+}
+
 const lines = process.env.TEST_INF_ADAPTER
   ? createInterface({ input: process.stdin })[Symbol.asyncIterator]()
   : undefined;
@@ -48,6 +63,7 @@ const turn = crypto.randomUUID();
 async function codex() {
   let advertised = false;
   let resumed = false;
+  let instructions = "";
   while (true) {
     const row = await read();
     if (row.id === undefined) continue;
@@ -70,10 +86,12 @@ async function codex() {
         },
       });
     else if (method === "thread/start" || method === "thread/resume") {
+      instructions = params.developerInstructions ?? "";
       advertised =
         params.dynamicTools?.some(
           (tool: { name: string }) => tool.name === "inf_control",
         ) ?? false;
+      if (advertised) assertReportSchema(params.dynamicTools);
       resumed = method === "thread/resume";
       if (resumed) assert.equal(params.threadId, session);
       rpc({
@@ -101,18 +119,44 @@ async function codex() {
       });
       const title = params.input.at(-1)?.text;
       let text = "Done";
+      const context: string | undefined = resumed
+        ? params.additionalContext?.inf_scheduling?.value
+        : instructions;
+      const dispatch = title === "Assign tool" || title === "Assign fallback";
+      const report = title === "Worker tool" || title === "Worker fallback";
+      if (report) assert(context?.includes("final=true"));
       if (title === "Before update") {
         assert(!advertised && !resumed);
-      } else if (title === "Old catalog") {
-        // Simulate a resumed session that cannot see the newly offered tool.
-        assert(resumed);
-        const context = params.additionalContext?.inf_scheduling?.value;
-        const marker = context?.match(/INF_CONTROL [0-9a-f]{32} /)?.[0];
+      } else if (title === "Result tool" || title === "Result fallback") {
+        assert(
+          resumed &&
+            context?.includes("worker marked this as its final report"),
+        );
+        text = "Report received";
+      } else if (title === "Old catalog" || title === "Worker fallback") {
+        // Simulate a client that cannot see the newly offered tool.
+        assert.equal(resumed, title === "Old catalog");
+        const marker: string | undefined = context?.match(
+          /INF_CONTROL [0-9a-f]{32} /,
+        )?.[0];
         assert(marker);
-        text = marker + JSON.stringify(renameCommand(title));
+        text =
+          marker +
+          JSON.stringify(
+            report
+              ? { action: "reply", message: "Result fallback", final: true }
+              : renameCommand(title),
+          );
       } else {
         assert(advertised);
         assert.equal(resumed, title === "Resumed");
+        const worker =
+          title === "Assign tool" ? "Worker tool" : "Worker fallback";
+        const command = dispatch
+          ? { action: "start", title: worker, message: worker }
+          : report
+            ? { action: "reply", message: "Result tool", final: true }
+            : renameCommand(title);
         rpc({
           id: 900,
           method: "item/tool/call",
@@ -121,7 +165,7 @@ async function codex() {
             turnId: turn,
             tool: "inf_control",
             callId: "call-1",
-            arguments: renameCommand(title),
+            arguments: command,
           },
         });
         // The adapter can ask for its background model catalog concurrently.
@@ -139,7 +183,10 @@ async function codex() {
         assert.equal(result.id, 900);
         assert(result.result?.success);
         const receipt = JSON.parse(result.result.contentItems[0].text);
-        assert.equal(receipt.chat.title, title);
+        if (dispatch || report) {
+          assert.equal(receipt.status, "accepted");
+          assert(receipt.taskId);
+        } else assert.equal(receipt.chat.title, title);
         assert(receipt.chat.id);
       }
       const item = {
@@ -186,10 +233,8 @@ type Request = (
 ) => Promise<Record<string, unknown>>;
 async function rename(request: Request, title: string) {
   const listing = await request("tools/list", {});
-  const offered =
-    Array.isArray(listing?.tools) &&
-    listing.tools.some((tool) => tool.name === "inf_control");
-  assert(offered);
+  assert(Array.isArray(listing?.tools));
+  assertReportSchema(listing.tools);
   const result = await request("tools/call", {
     name: "inf_control",
     arguments: renameCommand(title),
@@ -369,7 +414,7 @@ async function pi() {
     throw Error("Expected an isolated extension channel");
   }
   const tools = await Bun.file(definitions).json();
-  assert(tools.some((t: { name: string }) => t.name === "inf_control"));
+  assertReportSchema(tools);
   const index = process.argv.indexOf("--session");
   const file = process.argv[index + 1];
   if (index < 0 || !file.startsWith(`${home}/`))

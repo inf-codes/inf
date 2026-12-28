@@ -94,6 +94,9 @@ pub(super) enum Command {
     Reply {
         task: Option<String>,
         message: String,
+        // Keep pre-upgrade request keys stable for ordinary replies.
+        #[serde(default, rename = "final", skip_serializing_if = "std::ops::Not::not")]
+        final_report: bool,
     },
 }
 
@@ -122,6 +125,8 @@ pub(super) enum Change {
     Send {
         message: String,
         task: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        final_report: bool,
     },
 }
 
@@ -554,18 +559,29 @@ impl<'a> Index<'a> {
                     .agent(row)
                     .or_else(|| (row.message_count == 0).then(|| source.agent.clone()))
                     .ok_or(NO_MODEL)?;
-                self.delivery(current, row, agent, message(text)?, None)
+                self.delivery(current, row, agent, message(text)?, None, false)
             }
             Reply {
                 task,
                 message: text,
+                final_report,
             } => {
+                if *final_report && (source.task.is_none() || source.coordinator) {
+                    return Err(INVALID);
+                }
                 let (task, recipient) = runtime.destination(source, task.as_deref())?;
                 let row = self.chat(&recipient.id)?;
                 recipient
                     .check(row, self.agent(row).as_ref())
                     .map_err(|_| STALE)?;
-                self.delivery(current, row, recipient.agent, message(text)?, Some(task))
+                self.delivery(
+                    current,
+                    row,
+                    recipient.agent,
+                    message(text)?,
+                    Some(task),
+                    *final_report,
+                )
             }
             Tasks { offset } => read(runtime.control_tasks(source, *offset)?),
             Open { chat } => Ok(Prepared::Open(target(chat)?.clone())),
@@ -584,6 +600,7 @@ impl<'a> Index<'a> {
         agent: Agent,
         text: String,
         task: Option<String>,
+        final_report: bool,
     ) -> ToolResult<Prepared> {
         if row.id == current.id
             || row.archived
@@ -604,6 +621,7 @@ impl<'a> Index<'a> {
             change: Change::Send {
                 message: text,
                 task,
+                final_report,
             },
         })))
     }

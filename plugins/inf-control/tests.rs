@@ -16,6 +16,9 @@ mod transport;
 #[path = "adapter_tests.rs"]
 mod adapters;
 
+#[path = "archive_tests.rs"]
+mod archive;
+
 const BRIDGES: &[(&str, Kind)] = &[
     ("codex", Kind::Codex),
     ("claude-code", Kind::Claude),
