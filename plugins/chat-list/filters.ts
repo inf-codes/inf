@@ -1,11 +1,18 @@
 import type { Sourced } from "@inf.codes/plugin-sdk";
 import type { ChatRow } from "../chats/model";
+import type { DeviceDisplay } from "../devices/display";
 import type { Project } from "../projects/model";
 
 export type ProjectRow = Sourced<Project>;
 export type ProjectChoice = ProjectRow & { label: string };
 export const unassigned = "unassigned";
 export const pinned = "pinned";
+
+// Equal display names include the routing ID at the end of the label.
+// In the narrow list show that ID before truncation hides the distinction.
+export function shortComputer({ id, label, fullName }: DeviceDisplay) {
+  return label === fullName ? id : label;
+}
 
 export function projectKey({ nodeId, item }: ChatRow) {
   return item.projectId ? JSON.stringify([nodeId, item.projectId]) : unassigned;

@@ -34,7 +34,7 @@ import {
   useState,
 } from "react";
 import { useComputers } from "../devices/display";
-import { type ProjectChoice, unassigned } from "./filters";
+import { type ProjectChoice, shortComputer, unassigned } from "./filters";
 
 export const emptyFilters = { device: "", project: "", query: "" };
 
@@ -68,10 +68,7 @@ function ActiveFilter({
         }
       >
         <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-(length:--text-ui) group-hover/button:bg-accent">
-          <Icon
-            className="size-3.5 text-muted-foreground @max-[16rem]/filters:hidden"
-            aria-hidden="true"
-          />
+          <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
           <span dir="auto" className="truncate">
             {value}
           </span>
@@ -271,6 +268,23 @@ export function ChatListHeader({
               name={name}
               onChange={onChange}
             />
+            {(project || device || query.trim()) && (
+              <Button
+                type="button"
+                variant="ghost"
+                className={cn(
+                  selectStyle,
+                  "justify-start text-muted-foreground",
+                )}
+                onClick={() => {
+                  onChange(emptyFilters);
+                  setOpen(false);
+                }}
+              >
+                <FunnelX aria-hidden="true" />
+                {t("clear")}
+              </Button>
+            )}
           </PopoverContent>
         </Popover>
         {project && (
@@ -384,7 +398,7 @@ export function ChatListHeader({
         <div className="flex min-w-0 shrink-0 items-center gap-1">
           <ActiveFilter
             icon={machine.Icon}
-            value={machine.label}
+            value={shortComputer(machine)}
             label={t("clearDevice", { name: machine.label })}
             clear={() => clear({ ...filters, device: "" })}
           />

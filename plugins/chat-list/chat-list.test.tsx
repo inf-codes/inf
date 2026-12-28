@@ -10,6 +10,7 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
 import { targets } from "../chats/model";
+import { computers } from "../devices/display";
 import { projects } from "../projects/model";
 import { NavigationContext } from "../workbench/context";
 import { changeChat, requestDeletion } from "./actions";
@@ -20,6 +21,7 @@ import {
   projectChoices,
   projectIndex,
   projectKey,
+  shortComputer,
   unassigned,
 } from "./filters";
 import chatList, { chats, searchChats } from "./index";
@@ -124,6 +126,22 @@ test("a sidebar renders escaped titles and offline state and selects the right o
   expect(html).toContain(i18n.t("archiveTab", { ns: "chat-list" }));
   expect(html).not.toContain("bad type");
   expect(ctx.dispatch).not.toHaveBeenCalled();
+});
+
+test("narrow groups keep the owner ID visible for matching computer names", () => {
+  const node = (name: string) => ({
+    online: true,
+    snapshot: { revision: 1, plugins: { devices: { computer: { name } } } },
+  });
+  const computer = computers({
+    studio: node("Development laptop"),
+    lab: node("Development laptop"),
+    spare: node("Testing"),
+  });
+  expect(shortComputer(computer("studio"))).toBe("studio");
+  expect(shortComputer(computer("lab"))).toBe("lab");
+  expect(shortComputer(computer("spare"))).toBe("Testing");
+  expect(computer("lab").fullName).toBe("Development laptop · lab");
 });
 
 test("one global pin group and project groups keep independent owner and worktree IDs in activity order", () => {

@@ -40,7 +40,10 @@ export class BranchReader {
   private projects = new Map<string, Item>();
   private scheduled = new Set<string>();
 
-  constructor(readonly access: Channel) {}
+  constructor(
+    readonly access: Channel,
+    private readonly panel?: RefObject<HTMLElement | null>,
+  ) {}
 
   watch(project: string, listener: Listener, refresh = false) {
     const item = this.projects.get(project) ?? {
@@ -70,6 +73,12 @@ export class BranchReader {
         const ids = [...this.scheduled].filter((id) => this.projects.has(id));
         this.scheduled.clear();
         if (typeof document !== "undefined" && document.hidden) return;
+        // A focus or timer event may arrive in the same frame the panel is
+        // hidden, before IntersectionObserver removes the subscriptions.
+        if (this.panel) {
+          const element = this.panel.current;
+          if (!element?.isConnected || element.closest("[hidden]")) return;
+        }
         for (let i = 0; i < ids.length; i += 64)
           void this.read(ids.slice(i, i + 64));
       };
@@ -220,9 +229,11 @@ function ShortName({ value }: { value: string }) {
 
 export function Branches({
   context,
+  panel,
   children,
 }: {
   context: PluginContext;
+  panel: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const { state, dispatch } = context;
@@ -239,10 +250,10 @@ export function Branches({
     for (const id of Object.keys(value.nodes)) {
       const target = owner(value, id, source.connection?.(id)?.generation);
       if (target)
-        map.set(id, new BranchReader(channel(source, dispatch, target)));
+        map.set(id, new BranchReader(channel(source, dispatch, target), panel));
     }
     return map;
-  }, [source, identity, dispatch]);
+  }, [source, identity, dispatch, panel]);
 
   useEffect(() => {
     if (!readers.size) return;

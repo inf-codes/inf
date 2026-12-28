@@ -231,6 +231,41 @@ test("project groups, Git search and existing pins stay in sync on desktop and p
     await change(pc, copy.renamed, ru.pin);
     for (const page of pages) await checkPin(page, copy.renamed);
     await group(pc, copy.project).click();
+    for (const page of pages) {
+      await group(page, ru.search).click();
+      await sidebar(page).getByRole("searchbox").fill(copy.project);
+      await group(page, copy.project).click();
+      await group(page, copy.designProject).click();
+      await checkPin(page, copy.renamed);
+      expect(await chat(page, profile).count()).toBe(0);
+    }
+    await change(phone, copy.renamed, ru.unpin);
+    for (const page of pages) {
+      await sidebar(page).getByText(ru.pinned).waitFor({ state: "hidden" });
+      await chat(page, copy.renamed).waitFor();
+      expect(await chat(page, copy.renamed).count()).toBe(1);
+      expect(
+        await group(page, copy.project).getAttribute("aria-expanded"),
+      ).toBe("true");
+      expect(
+        await group(page, copy.designProject).getAttribute("aria-expanded"),
+      ).toBe("false");
+      await capture(
+        page,
+        page === pc ? "desktop-238-search-unpin" : "phone-320-search-unpin",
+      );
+    }
+    await change(pc, copy.renamed, ru.pin);
+    for (const page of pages) {
+      await checkPin(page, copy.renamed);
+      await sidebar(page).getByRole("searchbox").press("Escape");
+      expect(
+        await group(page, copy.project).getAttribute("aria-expanded"),
+      ).toBe(page === pc ? "false" : "true");
+      expect(
+        await group(page, copy.designProject).getAttribute("aria-expanded"),
+      ).toBe("true");
+    }
     await group(pc, ru.search).click();
     const input = sidebar(pc).getByRole("searchbox");
     await input.and(pc.locator(":focus")).waitFor();
@@ -329,8 +364,12 @@ test("a cold search reaches unseen copies without polling on keystrokes or a hid
     page.setDefaultTimeout(7500);
     // Keep the phone's drawer closed while seeding its owner.
     const phone = await browser.newPage({
-      viewport: { width: 390, height: 844 },
+      viewport: { width: 320, height: 680 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
     });
+    phone.setDefaultTimeout(7500);
     await host.attach(phone, "phone");
     const { call, id, add } = await testOwner(host);
     await call("chats", "pin", { id, pinned: true });
@@ -365,10 +404,15 @@ test("a cold search reaches unseen copies without polling on keystrokes or a hid
     await settle(page);
     expect(host.stats.projects).toEqual([1, 2]);
     await capture(page, "desktop-238-cold-search");
-    await button(page, workbench.hide).click();
+    const calls = host.stats.desktop;
+    await button(page, workbench.hide).evaluate((button) => {
+      if (!(button instanceof HTMLButtonElement))
+        throw Error("Missing sidebar toggle");
+      button.click();
+      queueMicrotask(() => window.dispatchEvent(new Event("focus")));
+    });
     await sidebar(page).waitFor({ state: "hidden" });
     await settle(page);
-    const calls = host.stats.desktop;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await settle(page);
     expect(host.stats.desktop).toBe(calls);
@@ -432,6 +476,45 @@ test("a cold search reaches unseen copies without polling on keystrokes or a hid
     await viewport.locator("button:focus").waitFor();
     await change(page, "Макет 40", ru.archive);
     await chat(page, "Макет 39").and(page.locator(":focus")).waitFor();
+
+    await button(phone, workbench.open).tap();
+    await sidebar(phone)
+      .getByRole("button", { name: new RegExp(ru.filters) })
+      .tap();
+    await phone.getByRole("combobox", { name: ru.computer }).tap();
+    await phone.getByRole("option", { name: copy.computer, exact: true }).tap();
+    await button(phone, ru.closeFilters).tap();
+    await phone.evaluate(
+      () => (document.documentElement.style.fontSize = "21px"),
+    );
+    const mobileList = sidebar(phone).locator("[data-chat-viewport]");
+    await settle(phone);
+    await mobileList.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    async function checkLast() {
+      await chat(phone, title).getByTitle(branch, { exact: true }).waitFor();
+      await settle(phone);
+      expect(
+        await mobileList.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+      ).toBeLessThan(12);
+      await group(
+        phone,
+        ru.clearDevice.replace("{{name}}", copy.computer),
+      ).waitFor();
+    }
+    await checkLast();
+    await group(phone, ru.archiveTab).tap();
+    await chat(phone, "Макет 40").waitFor();
+    await group(phone, ru.archiveTab).tap();
+    await checkLast();
+    await button(phone, workbench.close).tap();
+    await sidebar(phone).waitFor({ state: "hidden" });
+    await button(phone, workbench.open).tap();
+    await checkLast();
+    await capture(phone, "phone-320-large-text-end");
   } finally {
     await host.close();
     await browser.close();

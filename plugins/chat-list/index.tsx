@@ -38,6 +38,7 @@ import {
   createContext,
   memo,
   type ReactNode,
+  type RefObject,
   useCallback,
   useContext,
   useId,
@@ -49,7 +50,7 @@ import {
 import { AgentMark } from "../chat-renderer/agent-status";
 import { chatIdentity } from "../chat-renderer/disclosure";
 import { type ChatRow, chats } from "../chats/model";
-import { useComputers } from "../devices/display";
+import { type DeviceDisplay, useComputers } from "../devices/display";
 import { projects } from "../projects/model";
 import {
   notices,
@@ -71,6 +72,7 @@ import {
   projectIndex,
   projectKey,
   searchChats,
+  shortComputer,
   unassigned,
 } from "./filters";
 import { FooterActions } from "./footer";
@@ -268,7 +270,7 @@ function GroupHeading({
 }: {
   group: string;
   project?: string;
-  computer?: string;
+  computer?: DeviceDisplay;
   collapsed: boolean;
   toggle: () => void;
 }) {
@@ -290,6 +292,7 @@ function GroupHeading({
       type="button"
       variant="ghost"
       aria-expanded={!collapsed}
+      aria-label={computer && `${title} · ${computer.label}`}
       className={cn(
         style,
         "h-auto justify-start border-0 py-1 text-start aria-expanded:bg-transparent aria-expanded:text-foreground/75 aria-expanded:hover:bg-foreground/[0.065]",
@@ -301,8 +304,12 @@ function GroupHeading({
         {title}
       </span>
       {computer && (
-        <span className="max-w-[42%] truncate" dir="auto" title={computer}>
-          {computer}
+        <span
+          className="max-w-[42%] truncate"
+          dir="auto"
+          title={computer.fullName}
+        >
+          {shortComputer(computer)}
         </span>
       )}
       <ChevronDown
@@ -343,13 +350,29 @@ function ChatGroups({
   const computer = useComputers();
   const [searchFolds, setSearchFolds] = useState(() => new Set<string>());
   const folded = position ? savedFolds : searchFolds;
+  const updateFolds = position ? setFolds : setSearchFolds;
   function toggle(group: string) {
     const next = new Set(folded);
     if (next.has(group)) next.delete(group);
     else next.add(group);
-    if (position) setFolds(next);
-    else setSearchFolds(next);
+    updateFolds(next);
   }
+
+  // An unpin can arrive from another device. Reveal only the destination
+  // in this view, without changing saved folds while searching.
+  const lastPins = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    const previous = lastPins.current;
+    const pins = sections[0]?.[0] === pinned ? sections[0][1] : [];
+    lastPins.current = new Set(pins.map((row) => row.key));
+    if (!folded.size || !previous.size) return;
+    const next = new Set(folded);
+    for (const [group, rows] of sections) {
+      if (next.has(group) && rows.some((row) => previous.has(row.key)))
+        next.delete(group);
+    }
+    if (next.size !== folded.size) updateFolds(next);
+  }, [sections, folded, updateFolds]);
   const viewport = useRef<HTMLDivElement>(null);
   const time = useMemo(
     () =>
@@ -415,9 +438,7 @@ function ChatGroups({
                     group={group}
                     project={root?.label}
                     computer={
-                      root && showComputer
-                        ? computer(root.nodeId).label
-                        : undefined
+                      root && showComputer ? computer(root.nodeId) : undefined
                     }
                     collapsed={folded.has(group)}
                     toggle={() => toggle(group)}
@@ -465,7 +486,7 @@ function ChatGroups({
                     statusLabel={statusLabel}
                     queued={turn?.status === "queued"}
                     Device={online ? machine.Icon : WifiOff}
-                    label={machine.label}
+                    label={shortComputer(machine)}
                     fullName={machine.fullName}
                     showComputer={showComputer}
                     lastAgent={lastAgent}
@@ -496,12 +517,15 @@ function ChatGroups({
   );
 }
 
-interface ListPosition {
+interface ListReading {
   main: ReadingPosition;
   archive: ReadingPosition;
+}
+
+interface ListPosition extends ListReading {
   agentFolds: Map<string, string>;
   folded: Set<string>;
-  filters: typeof emptyFilters;
+  filtered?: ListReading & Pick<typeof emptyFilters, "device" | "project">;
 }
 
 // The drawer unmounts between visits, and a bridge can serve several groups.
@@ -514,6 +538,7 @@ const listPositions = new WeakMap<
 
 export function Sidebar({
   list,
+  panel,
   nodes,
   projects: allProjects = [],
   newChat,
@@ -522,6 +547,7 @@ export function Sidebar({
   ...navigation
 }: Navigation & {
   list: ChatRow[];
+  panel: RefObject<HTMLElement | null>;
   nodes: string[];
   projects?: ProjectRow[];
   dispatch?: PluginContext["dispatch"];
@@ -529,7 +555,6 @@ export function Sidebar({
 }) {
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
-  const panel = useRef<HTMLElement>(null);
   const archive = useRef<HTMLButtonElement>(null);
   const focused = useRef<{ button: HTMLElement; top: number }>(null);
   const positions = useMemo<ListPosition>(
@@ -539,7 +564,6 @@ export function Sidebar({
         archive: {},
         agentFolds: new Map(),
         folded: new Set(),
-        filters: emptyFilters,
       },
     [dispatch, scope],
   );
@@ -555,7 +579,11 @@ export function Sidebar({
     }
     listPositions.set(dispatch, groups);
   }, [dispatch, scope, positions]);
-  const [filters, setFilters] = useState(positions.filters);
+  const [filters, setFilters] = useState(() => ({
+    device: positions.filtered?.device ?? "",
+    project: positions.filtered?.project ?? "",
+    query: "",
+  }));
   const [folded, setFolded] = useState(positions.folded);
   const { query, device, project } = filters;
   const [archived, setArchived] = useState(false);
@@ -625,38 +653,24 @@ export function Sidebar({
     });
   }, [sections]);
 
+  // Keep the unfiltered lists and just the current device/project pair.
+  // Search results always have their own transient scroll position.
+  const selection = useMemo(() => {
+    if (!device && !project) return;
+    const saved = positions.filtered;
+    return saved?.device === device && saved.project === project
+      ? saved
+      : { device, project, main: {}, archive: {} };
+  }, [positions, device, project]);
+  const reading =
+    selection && (target || projectFilter) ? selection : positions;
   useLayoutEffect(() => {
     positions.folded = folded;
-    positions.filters = { device, project, query: "" };
-  }, [positions, folded, device, project]);
+    positions.filtered = selection;
+  }, [positions, folded, selection]);
 
-  // A pin can be removed from a second device. Reopen just its destination,
-  // even when that project had no other visible chats.
-  const previous = useRef<ReadonlySet<string>>(new Set());
-  useLayoutEffect(() => {
-    const pins = new Set<string>();
-    const open = new Set<string>();
-    for (const row of list) {
-      if (row.item.pinned) pins.add(row.key);
-      else if (previous.current.has(row.key)) {
-        const group = index.groups.get(projectKey(row))?.key ?? unassigned;
-        if (folded.has(group)) open.add(group);
-      }
-    }
-    previous.current = pins;
-    if (open.size)
-      setFolded(new Set([...folded].filter((id) => !open.has(id))));
-  }, [list, index, folded]);
   const hasFilters = !!(match || target || projectFilter);
-  const position = useMemo<ReadingPosition>(
-    () =>
-      target || projectFilter
-        ? {}
-        : archived
-          ? positions.archive
-          : positions.main,
-    [positions, target, projectFilter, archived],
-  );
+  const position = archived ? reading.archive : reading.main;
 
   return (
     <section
@@ -765,6 +779,7 @@ export function Sidebar({
 
 function ChatList({ state, dispatch }: PluginContext) {
   const { selected, select, newChat } = useChatNavigation();
+  const panel = useRef<HTMLElement>(null);
   const service = useChatService();
   // Use the same group as the transcript, including a consensus from peers
   // on phones and legacy computers without a local scope.
@@ -837,9 +852,10 @@ function ChatList({ state, dispatch }: PluginContext) {
   );
   const nodes = Object.keys(state.nodes).sort();
   return (
-    <Branches context={{ state, dispatch }}>
+    <Branches context={{ state, dispatch }} panel={panel}>
       <Sidebar
         key={scope}
+        panel={panel}
         scope={scope}
         list={list}
         nodes={nodes}
