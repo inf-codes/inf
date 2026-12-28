@@ -2,6 +2,7 @@ name: Relay and sites
 
 on:
   push:
+    branches: [main]
     paths: &paths
       - ".github/workflows/relay.yml"
       - "deployment/relay/**"
@@ -36,6 +37,7 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -75,7 +77,9 @@ jobs:
               echo "$output=true" >> "$GITHUB_OUTPUT"
             fi
           }
-          changed workflow .github/workflows/relay.yml
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            changed workflow .github/workflows/relay.yml
+          fi
           changed relay deployment/relay apps/relay packages/relay/protocol Cargo.lock \
             ':(glob)**/Cargo.toml' ':(exclude,glob)**/*.md'
           changed sites deployment/sites apps/web apps/docs packages/ui packages/tsconfig \

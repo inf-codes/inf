@@ -1,0 +1,93 @@
+import { $ } from "bun";
+
+export function checksFor(files: string[]) {
+  function changed(...patterns: string[]) {
+    return patterns.some((pattern) => {
+      const glob = new Bun.Glob(pattern);
+      return files.some((file) => glob.match(file));
+    });
+  }
+
+  const ci = changed(".github/quick-checks*.ts", ".github/workflows/ci.yml");
+  // Shared code also has consumers outside the declared workspace graph:
+  // the CLI bundles plugins, Expo imports their models and tests use examples.
+  const shared =
+    ci ||
+    changed(
+      "package.json",
+      "bun.lock",
+      "biome.json",
+      "turbo.json",
+      "packages/{ui,tsconfig,i18n}/**",
+      "packages/app/{plugin-sdk,mobile-bridge}/**",
+      "examples/**",
+      "plugin-marketplace/**",
+      "plugins/**/*.{ts,tsx,json,css}",
+      "plugins/*/{server,desktop}.rs",
+    );
+  const apps = [
+    "app-frontend",
+    "app-mobile",
+    "app-desktop",
+    "cli",
+    "web",
+    "docs",
+  ];
+  const workspaces = apps.filter((name) => changed(`apps/${name}/**`));
+  const tests = workspaces.map((name) => `./apps/${name}`);
+  if (
+    changed("packages/relay/pairing/**", "packages/relay/production-url.txt")
+  ) {
+    workspaces.push("@inf.codes/pairing");
+    tests.push("./packages/relay/pairing");
+  }
+
+  // Relay and sync already run in relay.yml for relay, protocol and Cargo changes.
+  const cargo = changed("Cargo.toml", "Cargo.lock", ".cargo/**");
+  const crates: string[] = [];
+  if (cargo || changed("plugins/providers/engine/**")) crates.push("providers");
+  if (cargo || changed("apps/app-mobile/**/rust/**", "packages/app/bridge/**"))
+    crates.push("mobile", "bridge");
+  if (changed("packages/relay/sync/**", "packages/relay/production-url.txt"))
+    crates.push("sync", "relay");
+  if (
+    cargo ||
+    changed(
+      "apps/server/**",
+      "packages/app/runtime/**",
+      "plugin-marketplace/marketplace.json",
+      "plugins/*/*.rs",
+      "plugins/*/instructions.md",
+      "plugins/*/schema.*",
+      "plugins/voice/fixtures/**",
+    )
+  )
+    crates.push("runtime", "server");
+
+  const rust =
+    ci ||
+    crates.length > 0 ||
+    changed("**/*.rs", "**/Cargo.toml", "apps/app-desktop/src-tauri/**");
+  return { ci, shared, workspaces, tests, rust, crates };
+}
+
+if (import.meta.main) {
+  const checks = checksFor((await Bun.stdin.text()).split("\0"));
+  console.log(checks);
+
+  if (checks.ci) await $`bun test ./.github/quick-checks.test.ts`;
+  if (checks.shared || checks.workspaces.length) {
+    await $`bun install --frozen-lockfile`;
+    const filters = checks.workspaces.map((name) => `--filter=${name}`);
+    await $`bun run check ${checks.shared ? [] : filters}`;
+    await $`bun test ${checks.shared ? [] : checks.tests}`;
+  }
+  if (checks.rust) {
+    await $`cargo fmt --all -- --check`;
+    await $`cargo metadata --locked --format-version 1 --no-deps > /dev/null`;
+    if (checks.crates.length) {
+      const args = checks.crates.flatMap((name) => ["-p", `inf-codes-${name}`]);
+      await $`cargo test --locked ${args}`;
+    }
+  }
+}
