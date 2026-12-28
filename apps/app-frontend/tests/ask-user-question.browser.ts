@@ -76,6 +76,7 @@ async function openChat(page: Page) {
     let timeoutMinutes = 30;
     let enabled = true;
     let online = true;
+    let group = "a";
     let mode = "ask";
     const writes: Json[] = [];
     function turn(): Json {
@@ -90,6 +91,10 @@ async function openChat(page: Page) {
             : mode === "done"
               ? "running"
               : "waiting",
+        permissions:
+          mode === "native"
+            ? [{ id: "request", tool: "Edit", description: `Edit ${group}` }]
+            : [],
         question:
           mode === "done"
             ? null
@@ -150,6 +155,7 @@ async function openChat(page: Page) {
                 plugins: {
                   chats,
                   providers,
+                  settings: { scope: group.repeat(64), themes: {} },
                   plugins: { [plugin]: entry },
                   [plugin]: { timeoutMinutes },
                 },
@@ -165,6 +171,7 @@ async function openChat(page: Page) {
         online = change === "online";
       else if (change === "disable" || change === "enable")
         enabled = change === "enable";
+      else if (change === "switch-group") group = group === "a" ? "b" : "a";
       else mode = change;
       publish();
     });
@@ -201,6 +208,14 @@ async function openChat(page: Page) {
             payload: action.payload ?? null,
           });
           document.body.dataset.writes = JSON.stringify(writes);
+          if (action.action === "respond") {
+            window.__infReceive?.({
+              type: "response",
+              id,
+              result: { Err: "outcome_unknown" },
+            });
+            return;
+          }
           if (action.action === "configure") {
             timeoutMinutes = (action.payload as { timeoutMinutes: number })
               .timeoutMinutes;
@@ -382,10 +397,23 @@ test("questions stay above the composer and keep their own answers across device
     await panel.waitFor({ state: "detached" });
     await sidebar.getByText("Календарь", { exact: true }).click();
     expect(await note.inputValue()).toBe("Unsent answer");
+    const decision = page.getByRole("group", { name: /Разрешить действие/ });
+    const deny = decision.getByRole("button", { name: "Отклонить" });
+    await deny.click();
+    await decision.getByRole("alert").waitFor();
+    await change("switch-group");
+    await decision.getByText("Edit b").waitFor();
+    expect(await note.inputValue()).toBe("");
+    expect(await deny.isEnabled()).toBe(true);
+    await note.fill("Second answer");
     await change("done");
     await panel.waitFor({ state: "detached" });
     await change("native");
     expect(await note.inputValue()).toBe("");
+    await change("switch-group");
+    await decision.getByRole("alert").waitFor();
+    expect(await writes()).toHaveLength(5);
+    expect((await writes()).at(-1).action).toBe("respond");
     await change("enable");
     await page.evaluate(() => {
       location.hash = "/settings/ask-user-question/questions";
@@ -400,7 +428,7 @@ test("questions stay above the composer and keep their own answers across device
       action: "configure",
       payload: { timeoutMinutes: 240 },
     });
-    expect(await writes()).toHaveLength(5);
+    expect(await writes()).toHaveLength(6);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

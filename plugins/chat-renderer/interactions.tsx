@@ -16,7 +16,7 @@ import { ToolApproval } from "@inf.codes/ui/agents/tool-approval";
 import { Button } from "@inf.codes/ui/components/button";
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import { type ReactNode, useEffect, useState } from "react";
-import { chatViewKey } from "./disclosure";
+import { chatIdentity } from "./disclosure";
 import en from "./locales/interactions.en.json";
 import ru from "./locales/interactions.ru.json";
 
@@ -245,7 +245,7 @@ function questionKey(
   question: Question,
 ) {
   return JSON.stringify([
-    chatViewKey(state, nodeId, chatId),
+    chatIdentity(state, nodeId, chatId).key,
     turnId,
     "question",
     question.plugin?.id,
@@ -480,14 +480,15 @@ export function QuestionPanel({
 }
 
 export function Permissions(props: Props) {
+  const state = useNetworkView();
   const { turn, nodeId, chatId } = props;
   if (turn.status !== "waiting") return null;
+  const chat = chatIdentity(state, nodeId, chatId);
   return (
     <>
       {turn.permissions.map((permission) => {
         const requestKey = JSON.stringify([
-          nodeId,
-          chatId,
+          chat.key,
           turn.id,
           "permission",
           permission.id,

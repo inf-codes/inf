@@ -21,6 +21,10 @@ legacy rows with no unique identity are distinguishable only by their order.
 Markdown previews and fenced patches use absolute UTF-16 offsets within the
 reply.
 
+The timeline, composer and subagent view share a journal reader for the
+active device group. Changing groups retires the reader, including queued
+requests and late replies, even if the bridge and local IDs are reused.
+
 Question widgets separately keep up to 32 unsent answers each while mounted.
 Resolving the question, changing turns or disabling the widget clears its
 draft. Secret fields and the contents of embedded frames stay outside both

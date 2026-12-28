@@ -34,7 +34,7 @@ import {
 } from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
-import { ReplyIdentity, useDisclosure } from "./disclosure";
+import { ChatView, ReplyIdentity, useDisclosure } from "./disclosure";
 import { generation } from "./images";
 import { Permissions } from "./interactions";
 import { AgentPanel } from "./subagents";
@@ -170,6 +170,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
   const lastReply = useContext(LastReply);
   const saved = useContext(SavedReply);
+  const view = useContext(ChatView);
   const selected = useContext(SurfaceContext)?.delivery?.selector?.choice;
   const service = useChatService();
   const latest = useMemo(
@@ -181,7 +182,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const busy = active(current);
   const visible = saved || turnId !== lastReply;
   const { ref, details, preview } = useTurnDetails(
-    dispatch,
+    view?.readJournal ?? dispatch,
     nodeId,
     id,
     visible ? turnId : undefined,

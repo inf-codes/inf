@@ -12,9 +12,11 @@ import {
   useMemo,
   useState,
 } from "react";
+import { journalReader } from "./details";
 
 export interface ChatView {
   dispatch: Dispatch;
+  readJournal: Dispatch;
   key: string;
 }
 
@@ -24,7 +26,7 @@ export const ReplyIdentity = createContext<
   string | number | ChildStep | undefined
 >(undefined);
 
-export function chatViewKey(
+export function chatIdentity(
   state: NetworkView | undefined,
   nodeId: string,
   chatId: string | undefined,
@@ -38,7 +40,11 @@ export function chatViewKey(
     /^[a-f0-9]{64}$/.test(settings.scope)
       ? settings.scope
       : undefined;
-  return JSON.stringify([group, state?.local, state?.phoneId, nodeId, chatId]);
+  const device = [group, state?.local, state?.phoneId];
+  return {
+    scope: JSON.stringify(device),
+    key: JSON.stringify([...device, nodeId, chatId]),
+  };
 }
 
 export function useChatView(
@@ -46,11 +52,11 @@ export function useChatView(
   nodeId: string,
   chatId: string | undefined,
 ) {
-  const key = chatViewKey(state, nodeId, chatId);
-  return useMemo(
-    () => (chatId ? { dispatch, key } : undefined),
-    [dispatch, key, chatId],
-  );
+  const { scope, key } = chatIdentity(state, nodeId, chatId);
+  return useMemo(() => {
+    const readJournal = journalReader(dispatch, scope);
+    return chatId ? { dispatch, key, readJournal } : undefined;
+  }, [dispatch, key, scope, chatId]);
 }
 
 // Only explicit gestures enter the cache. Neither the browser's persistent

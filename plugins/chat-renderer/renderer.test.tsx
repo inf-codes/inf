@@ -17,8 +17,9 @@ import {
   SavedReply,
   SurfaceContext,
 } from "../chats/model";
-import { parseDetails } from "../providers/details";
+import { fetchDetails, parseDetails } from "../providers/details";
 import { readTurnValue } from "../providers/model";
+import { journalReader } from "./details";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { AgentPanel, TurnWidgets, useTurnAgents } from "./subagents";
@@ -118,6 +119,24 @@ function render(current: Turn | undefined, savedText?: string) {
   expect(dispatch).not.toHaveBeenCalled();
   return html;
 }
+
+test("replacing a device group retires both queued reads and late replies on the same bridge", async () => {
+  const late = Promise.withResolvers<Json>();
+  const dispatch = mock(() => late.promise);
+  const first = journalReader(dispatch, "a");
+  const pending = ["0", "1", "2", "3"].map((id) =>
+    fetchDetails(first, "mac", "chat", id),
+  );
+  await Promise.resolve();
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  const second = journalReader(dispatch, "b");
+  expect(journalReader(dispatch, "b")).toBe(second);
+  expect(journalReader(dispatch, "a")).not.toBe(first);
+  late.resolve({ id: "0", provider: "codex", status: "completed" });
+  const results = await Promise.all(pending);
+  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(results.every((value) => value === undefined)).toBe(true);
+});
 
 test("queued turns explain the local position and distinguish pauses and offline coordination", () => {
   const raw = { provider: "example", id: "turn", status: "queued" };

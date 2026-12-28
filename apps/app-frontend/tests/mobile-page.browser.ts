@@ -592,6 +592,7 @@ test("manual disclosures survive the live window, history insertion and chat swi
       const now = Date.now();
       let phase = 0;
       let group = "a";
+      let delayJournal = false;
       let clipped = false;
       let revision = 0;
       const position = (order: number) => ({ offset: 0, order });
@@ -630,6 +631,9 @@ test("manual disclosures survive the live window, history insertion and chat swi
           provider: "codex",
           status,
           thinking: "Reviewing",
+          subagents: full
+            ? [{ id: "agent-1", name: `Inspector ${group}`, status }]
+            : [],
           tools: (phase ? [10, 11, 14] : [10, 14]).map((order) => ({
             id: String(order),
             name: "Read",
@@ -660,7 +664,7 @@ test("manual disclosures survive the live window, history insertion and chat swi
             {
               kind: "result",
               id: "read",
-              title: "Result",
+              title: group === "a" ? "Result" : "Separate group result",
               text: "Contents",
               position: position(7),
             },
@@ -686,6 +690,12 @@ test("manual disclosures survive the live window, history insertion and chat swi
               kind: "citation",
               url: "https://example.test/guide",
               title: "Guide",
+            },
+            {
+              kind: "subagent",
+              id: "agent-1",
+              status,
+              step: { id: 1, kind: "read", label: `log-${group}.ts`, status },
             },
           ],
         };
@@ -737,6 +747,9 @@ test("manual disclosures survive the live window, history insertion and chat swi
         group = group === "a" ? "b" : "a";
         publish();
       });
+      window.addEventListener("delay-journal", () => {
+        delayJournal = true;
+      });
       window.addEventListener("clip", () => {
         clipped = !clipped;
         publish();
@@ -779,6 +792,12 @@ test("manual disclosures survive the live window, history insertion and chat swi
           }
           const reply = () =>
             window.__infReceive?.({ type: "response", id, result: { Ok } });
+          if (action.action === "details" && delayJournal) {
+            delayJournal = false;
+            document.body.dataset.pending = group;
+            window.addEventListener("release-journal", reply, { once: true });
+            return;
+          }
           if (target === "laptop" && action.action === "messages" && !phase)
             window.addEventListener("release", reply, { once: true });
           else reply();
@@ -897,10 +916,41 @@ test("manual disclosures survive the live window, history insertion and chat swi
     expect(await expanded(plan)).toBe("false");
     await select("Original");
     await verify();
+    const strip = page.locator("[data-chat-composer] [data-agent-panel]");
+    const agents = strip.getByRole("button", { name: /Subagents/ });
+    await agents.press("Enter");
+    await strip.getByText("Inspector a").waitFor();
     await signal("switch-group");
+    expect(await expanded(button(/Separate group result/))).toBe("false");
+    expect(await result.count()).toBe(0);
     expect(await expanded(group)).toBe("false");
+    expect(await expanded(agents)).toBe("false");
+    await agents.press("Enter");
+    await strip.getByText("Inspector b").click();
+    const main = page.locator("main");
+    await main.getByText(/log-b\.ts/).waitFor();
     await signal("switch-group");
+    await main.getByText(/log-a\.ts/).waitFor();
+    expect(await main.getByText(/log-b\.ts/).count()).toBe(0);
+    await page.getByRole("button", { name: /Back to chat/ }).click();
     await verify();
+
+    // Both the composer and timeline must ignore a late archive even if the
+    // bridge, node, chat, turn, agent and step IDs have all stayed the same.
+    await signal("delay-journal");
+    await signal("switch-group");
+    await page.locator('body[data-pending="b"]').waitFor();
+    expect(await strip.count()).toBe(0);
+    await signal("switch-group");
+    await strip.getByText("Inspector a").waitFor();
+    await signal("release-journal");
+    await verify();
+    expect(await strip.getByText("Inspector b").count()).toBe(0);
+    await strip.getByText("Inspector a").click();
+    await main.getByText(/log-a\.ts/).waitFor();
+    expect(await main.getByText(/log-b\.ts/).count()).toBe(0);
+    await page.getByRole("button", { name: /Back to chat/ }).click();
+    await agents.press("Enter");
     await group.press("Space");
     await select("Other");
     await select("Original");

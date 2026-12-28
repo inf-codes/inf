@@ -6,6 +6,24 @@ import {
 } from "@inf.codes/plugin-sdk/chat";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+// The provider deduplicates journal reads by dispatch, node, chat and turn.
+// A bridge can outlive its device group. Share one reader across the timeline,
+// composer and child view, but retire its archive cache when the group changes.
+const readers = new WeakMap<Dispatch, { scope: string; read: Dispatch }>();
+
+export function journalReader(dispatch: Dispatch, scope: string) {
+  const current = readers.get(dispatch);
+  if (current?.scope === scope) return current.read;
+  const read: Dispatch = async (target, action) => {
+    // The provider may still have queued work or a response in flight.
+    if (readers.get(dispatch)?.read !== read) return null;
+    const result = await dispatch(target, action);
+    return readers.get(dispatch)?.read === read ? result : null;
+  };
+  readers.set(dispatch, { scope, read });
+  return read;
+}
+
 export function useTurnDetails(
   dispatch: Dispatch,
   nodeId: string,

@@ -200,7 +200,7 @@ export function useTurnAgents({ state, dispatch }: PluginContext) {
   const service = useChatService();
   const turn = service?.turn(state, nodeId, id);
   const { details } = useTurnDetails(
-    dispatch,
+    view?.readJournal ?? dispatch,
     nodeId,
     id,
     !active(turn) ? turn?.id : undefined,

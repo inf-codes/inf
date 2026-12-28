@@ -35,7 +35,7 @@ function ChatRenderer({ state, dispatch }: PluginContext) {
             chat={chat}
             child={selected.subagent}
             state={state}
-            dispatch={dispatch}
+            dispatch={view?.readJournal ?? dispatch}
           />
         ) : chat ? (
           <History
