@@ -43,7 +43,7 @@ pub fn validate_attachments(attachments: &[Attachment]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
+pub fn raster_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR")
         && bytes.len() >= 45
         && bytes[16..20] != [0; 4]
@@ -101,11 +101,21 @@ impl Format {
 
 impl Turn {
     pub(crate) fn input(&self, format: Format) -> Result<Value> {
+        let command = self
+            .skills
+            .first()
+            .filter(|_| matches!(format, Format::Claude))
+            .map(|skill| skill.command(&self.prompt))
+            .transpose()?;
+        let prompt = command.as_deref().unwrap_or(&self.prompt);
         if matches!(format, Format::Claude) && self.attachments.is_empty() && self.context.is_none()
         {
-            return Ok(json!(self.prompt));
+            return Ok(json!(prompt));
         }
         let mut parts = Vec::with_capacity(self.attachments.len() + 1);
+        if command.is_some() {
+            parts.push(format.text(prompt));
+        }
         if matches!(format, Format::Acp | Format::BridgeAcp | Format::Claude)
             && let Some(context) = &self.context
         {
@@ -114,8 +124,17 @@ impl Turn {
                 context.instructions
             )));
         }
-        if !self.prompt.trim().is_empty() {
-            parts.push(format.text(&self.prompt));
+        if command.is_none() && !prompt.trim().is_empty() {
+            let mut part = format.text(prompt);
+            if matches!(format, Format::Bridge) && !self.skills.is_empty() {
+                part["mentions"] = Value::Array(
+                    self.skills
+                        .iter()
+                        .map(crate::SkillMention::bridge)
+                        .collect(),
+                );
+            }
+            parts.push(part);
         }
         for file in &self.attachments {
             parts.push(if file.mime_type == "text/plain" {

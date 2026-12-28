@@ -20,7 +20,7 @@ function ReplyBlock(block: ChatBlock) {
     <BlockContext value={block}>
       <PluginSlot
         name="blocks"
-        builtin={block.name}
+        builtin={block.name === "inf-theme" ? "settings" : block.name}
         fallback={block.fallback}
       />
     </BlockContext>

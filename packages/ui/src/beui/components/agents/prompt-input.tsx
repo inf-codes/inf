@@ -108,6 +108,14 @@ export interface PromptCommand {
   icon?: ReactNode;
 }
 
+export interface PromptSuggestions {
+  key: string;
+  label: string;
+  status?: string;
+  items: PromptCommand[];
+  pick: (value: string) => void;
+}
+
 export interface PromptInputProps
   extends Omit<
     TextareaHTMLAttributes<HTMLTextAreaElement>,
@@ -133,6 +141,9 @@ export interface PromptInputProps
   onAction?: (action: string) => void;
   /** Slash commands. Typing `/` at the start of a word lists them above the input. Hidden when empty. */
   commands?: PromptCommand[];
+  /** A host can provide context-sensitive choices for the collapsed caret. */
+  onCaretChange?: (position: number | null) => void;
+  suggestions?: PromptSuggestions;
   /** Called with the command's value when a slash command is picked. */
   onCommand?: (command: string) => void;
   /** Called with the trimmed prompt and selected model on Enter or the send button. */
@@ -182,6 +193,8 @@ export function PromptInput({
   hasAttachments = !!attachments?.tokens.length,
   onAction,
   commands = NO_COMMANDS,
+  suggestions,
+  onCaretChange,
   onCommand,
   onSubmit,
   loading = false,
@@ -244,40 +257,62 @@ export function PromptInput({
 
   // Slash commands: the word before the caret, when it starts with `/`.
   const [caret, setCaret] = useState(currentValue.length);
+  const [composing, setComposing] = useState(false);
+  function selection(start: number, end = start) {
+    setCaret(start);
+    if (!composing) onCaretChange?.(start === end && start >= 0 ? start : null);
+  }
   // Escape closes the list for the slash it was opened by, until another one.
   const [dismissedAt, setDismissedAt] = useState(-1);
   const baseId = useId();
-  const slash = commands.length
-    ? /(?:^|\s)\/([\w.:-]*)$/.exec(currentValue.slice(0, caret))
-    : null;
+  const slash =
+    caret >= 0 && commands.length
+      ? /(?:^|\s)\/([\w.:-]*)$/.exec(currentValue.slice(0, caret))
+      : null;
   const query = slash ? slash[1].toLowerCase() : "";
   const slashAt = slash ? caret - slash[1].length - 1 : -1;
-  const matches = slash
-    ? commands.filter(
-        (command) =>
-          command.value.toLowerCase().includes(query) ||
-          command.label.toLowerCase().includes(query),
-      )
-    : NO_COMMANDS;
-  const slashOpen =
-    !recording && matches.length > 0 && slashAt !== dismissedAt && !disabled;
+  const matches =
+    suggestions?.items ??
+    (slash
+      ? commands.filter(
+          (command) =>
+            command.value.toLowerCase().includes(query) ||
+            command.label.toLowerCase().includes(query),
+        )
+      : NO_COMMANDS);
+  const listOpen =
+    !recording &&
+    !disabled &&
+    !composing &&
+    !textareaProps.readOnly &&
+    (!!suggestions || (matches.length > 0 && slashAt !== dismissedAt));
   const commandRows = matches.map((command) => ({ id: command.value }));
-  const { activeIndex, moveTo, moveActive } = useRowCursor(commandRows, query);
-  const activeCommand = slashOpen ? matches[activeIndex] : undefined;
+  const { activeIndex, moveTo, moveActive } = useRowCursor(
+    commandRows,
+    suggestions?.key ?? query,
+  );
+  const activeCommand = listOpen ? matches[activeIndex] : undefined;
   const listId = `${baseId}-commands`;
-  const optionId = (value: string) => `${baseId}-command-${value}`;
+  const optionId = (value: string) =>
+    `${baseId}-command-${encodeURIComponent(value)}`;
   // Pointer moves glide the highlight; arrow keys jump it, a spring would
   // only trail behind fast arrowing.
   const [glide, setGlide] = useState(false);
 
   useLayoutEffect(() => {
-    if (!slashOpen || glide || !activeCommand) return;
+    if (!listOpen || glide || !activeCommand) return;
     document
-      .getElementById(`${baseId}-command-${activeCommand.value}`)
+      .getElementById(
+        `${baseId}-command-${encodeURIComponent(activeCommand.value)}`,
+      )
       ?.scrollIntoView({ block: "nearest" });
-  }, [activeCommand?.value, slashOpen, glide, baseId]);
+  }, [activeCommand?.value, listOpen, glide, baseId]);
 
   const pickCommand = (command: PromptCommand) => {
+    if (suggestions) {
+      suggestions.pick(command.value);
+      return;
+    }
     const inserted = command.run ? "" : `/${command.value} `;
     const next =
       currentValue.slice(0, slashAt) + inserted + currentValue.slice(caret);
@@ -372,21 +407,26 @@ export function PromptInput({
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (slashOpen && !event.defaultPrevented && !event.isComposing) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (listOpen && !event.defaultPrevented) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
         setGlide(false);
         moveActive(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
-      if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
+      if (
+        (event.key === "Enter" && !event.shiftKey) ||
+        (event.key === "Tab" && !event.shiftKey && activeCommand)
+      ) {
         event.preventDefault();
-        if (activeCommand) pickCommand(activeCommand);
+        if (activeCommand && !event.repeat) pickCommand(activeCommand);
         return;
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        setDismissedAt(slashAt);
+        if (suggestions) onCaretChange?.(null);
+        else setDismissedAt(slashAt);
         return;
       }
     }
@@ -422,6 +462,17 @@ export function PromptInput({
     >
       <div
         data-prompt-body=""
+        onBlurCapture={() => onCaretChange?.(null)}
+        onCompositionStart={() => {
+          setComposing(true);
+          onCaretChange?.(null);
+        }}
+        onCompositionEnd={() => {
+          setComposing(false);
+          const input = editor();
+          if (input && input.selectionStart === input.selectionEnd)
+            onCaretChange?.(input.selectionStart);
+        }}
         inert={recording}
         className={cn(
           "min-h-0 min-w-0 transition-opacity duration-150 ease-out motion-reduce:transition-none",
@@ -444,9 +495,9 @@ export function PromptInput({
           bottom, above the input), leaving rows fade and the rest slide into
           place, instead of the edge and rows jumping. */}
         <AnimatePresence>
-          {slashOpen ? (
+          {listOpen ? (
             <motion.div
-              key="commands"
+              key={suggestions ? "suggestions" : "commands"}
               initial={
                 reduce ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
               }
@@ -469,10 +520,14 @@ export function PromptInput({
                 <div
                   id={listId}
                   role="listbox"
-                  aria-label={t("commands")}
+                  aria-label={suggestions?.label ?? t("commands")}
                   className="relative max-h-[min(15rem,38dvh)] overflow-y-auto overscroll-contain"
                 >
-                  <AnimatePresence initial={false} mode="popLayout">
+                  <AnimatePresence
+                    key={suggestions?.key}
+                    initial={false}
+                    mode="popLayout"
+                  >
                     {matches.map((command, index) => {
                       const active = index === activeIndex;
                       return (
@@ -486,10 +541,16 @@ export function PromptInput({
                           id={optionId(command.value)}
                           type="button"
                           role="option"
+                          title={
+                            suggestions &&
+                            typeof command.description === "string"
+                              ? command.description
+                              : undefined
+                          }
                           aria-selected={active}
                           tabIndex={-1}
-                          onPointerMove={() => {
-                            if (active) return;
+                          onPointerMove={(event) => {
+                            if (active || event.pointerType === "touch") return;
                             setGlide(true);
                             moveTo(command.value);
                           }}
@@ -515,20 +576,43 @@ export function PromptInput({
                               {command.icon}
                             </span>
                           ) : null}
-                          <span className="shrink-0">{command.label}</span>
-                          {command.description ? (
-                            <span className="min-w-0 truncate text-xs text-muted-foreground">
-                              {command.description}
+                          {suggestions ? (
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-medium">
+                                {command.label}
+                              </span>
+                              {command.description && (
+                                <span className="block truncate text-xs text-muted-foreground">
+                                  {command.description}
+                                </span>
+                              )}
                             </span>
-                          ) : null}
-                          <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
-                            /{command.value}
-                          </span>
+                          ) : (
+                            <>
+                              <span className="shrink-0">{command.label}</span>
+                              {command.description ? (
+                                <span className="min-w-0 truncate text-xs text-muted-foreground">
+                                  {command.description}
+                                </span>
+                              ) : null}
+                              <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground/70">
+                                /{command.value}
+                              </span>
+                            </>
+                          )}
                         </motion.button>
                       );
                     })}
                   </AnimatePresence>
                 </div>
+                {suggestions?.status && (
+                  <div
+                    role="status"
+                    className="px-3 py-2 text-xs text-muted-foreground"
+                  >
+                    {suggestions.status}
+                  </div>
+                )}
               </ClipResizeFrame>
             </motion.div>
           ) : null}
@@ -545,7 +629,7 @@ export function PromptInput({
               "aria-label": ariaLabel ?? t("label"),
               "aria-readonly": String(!!(disabled || textareaProps.readOnly)),
               ...(textareaProps["aria-invalid"] && { "aria-invalid": "true" }),
-              ...(slashOpen && {
+              ...(listOpen && {
                 "aria-controls": listId,
                 "aria-autocomplete": "list",
               }),
@@ -556,7 +640,7 @@ export function PromptInput({
             maxRows={maxRows}
             minRows={minRows}
             tokens={attachments.tokens}
-            onCaret={setCaret}
+            onCaret={selection}
             onKey={handleKeyDown}
             onEdit={(text, ids) => {
               setDismissedAt(-1);
@@ -572,17 +656,22 @@ export function PromptInput({
             aria-label={ariaLabel ?? t("label")}
             rows={minRows}
             {...textareaProps}
-            aria-autocomplete={commands.length ? "list" : undefined}
-            aria-controls={slashOpen ? listId : undefined}
+            aria-autocomplete={commands.length || listOpen ? "list" : undefined}
+            aria-controls={listOpen ? listId : undefined}
             aria-activedescendant={
               activeCommand ? optionId(activeCommand.value) : undefined
             }
             onChange={(event) => {
               setDismissedAt(-1);
               setValue(event.target.value);
-              setCaret(event.target.selectionStart);
+              selection(event.target.selectionStart, event.target.selectionEnd);
             }}
-            onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
+            onSelect={(event) =>
+              selection(
+                event.currentTarget.selectionStart,
+                event.currentTarget.selectionEnd,
+              )
+            }
             onKeyDown={(event) => {
               onKeyDown?.(event);
               if (!event.defaultPrevented) handleKeyDown(event.nativeEvent);

@@ -7,7 +7,7 @@ mod cli;
 mod tools;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use inf_codes_providers::{
-    Attachment, Config, Engine, Event, Kind, PermissionMode, ProviderConfig, Turn,
+    Attachment, Config, Engine, Event, Kind, PermissionMode, ProviderConfig, SkillMention, Turn,
 };
 use serde_json::{Value, json};
 use std::{
@@ -45,7 +45,10 @@ const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
 
 fn attachments(mode: &str) -> Vec<Attachment> {
-    if !matches!(mode, "attachments" | "image-only" | "unsupported-image") {
+    if !matches!(
+        mode,
+        "attachments" | "image-only" | "unsupported-image" | "skill"
+    ) {
         return vec![];
     }
     let mut files = vec![Attachment {
@@ -53,7 +56,7 @@ fn attachments(mode: &str) -> Vec<Attachment> {
         mime_type: "image/png".into(),
         data: STANDARD.decode(PNG).unwrap(),
     }];
-    if mode == "attachments" {
+    if matches!(mode, "attachments" | "skill") {
         files.push(Attachment {
             name: "пример.txt".into(),
             mime_type: "text/plain".into(),
@@ -64,6 +67,37 @@ fn attachments(mode: &str) -> Vec<Attachment> {
 }
 
 fn assert_input(id: &str, mode: &str, input: &Value) {
+    if mode == "skill" {
+        match id {
+            "claude-code" => {
+                assert_eq!(input[0]["text"], "/team:check 🔍  here");
+                assert!(input[1]["text"].as_str().unwrap().contains("Extra context"));
+                assert_eq!(input[2]["type"], "image");
+                assert!(input[3]["text"].as_str().unwrap().contains("пример.txt"));
+            }
+            "codex" => {
+                assert_eq!(input[0]["text"], "🔍 $team:check here");
+                assert_eq!(
+                    input[3],
+                    json!({"type":"skill","name":"team:check","path":"/configured/SKILL.md"})
+                );
+            }
+            "bridge" => {
+                assert_eq!(input[1]["type"], "image");
+                assert!(input[2]["text"].as_str().unwrap().contains("пример.txt"));
+                assert_eq!(input[0]["text"], "🔍 $team:check here");
+                assert_eq!(
+                    input[0]["mentions"],
+                    json!([{"start":3,"end":14,"resource":{
+                        "kind":"command","trigger":"$","source":"skill","origin":"user",
+                        "name":"team:check","label":"team:check","argumentHint":null
+                    }}])
+                );
+            }
+            _ => panic!("unexpected skill provider"),
+        }
+        return;
+    }
     if id == "claude-code" && !matches!(mode, "attachments" | "image-only") {
         assert_eq!(input, "--version\nпример");
         return;
@@ -267,10 +301,20 @@ async fn check(id: &str, kind: Kind, mode: &str) {
     let mut run = engine
         .start(Turn {
             provider: id.into(),
-            prompt: if mode == "image-only" {
+            prompt: if mode == "skill" {
+                "🔍 $team:check here".into()
+            } else if mode == "image-only" {
                 String::new()
             } else {
                 "--version\nпример".into()
+            },
+            skills: if mode == "skill" {
+                vec![SkillMention {
+                    name: "team:check".into(),
+                    start: 3,
+                }]
+            } else {
+                vec![]
             },
             attachments: attachments(mode),
             session_id: matches!(mode, "resume" | "auto" | "full").then(|| "saved".into()),
@@ -278,7 +322,8 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             effort: Some("high".into()),
             service_tier: Some("fast".into()),
             thread_id: Some("local".into()),
-            context: None,
+            context: (mode == "skill")
+                .then(|| engine.agent_context("test", "turn", "Extra context".into())),
             permission_mode: match mode {
                 "accept-edits" => Some(PermissionMode::AcceptEdits),
                 "auto" => Some(PermissionMode::Auto),
@@ -497,6 +542,29 @@ fn main() {
         .build()
         .unwrap();
     runtime.block_on(async {
+        for (id, kind) in [
+            ("codex", Kind::Codex),
+            ("claude-code", Kind::Claude),
+            ("acp", Kind::Acp),
+        ] {
+            let engine = engine(id, kind, "skills", 0);
+            let result = engine.skills(id).await.unwrap();
+            if kind != Kind::Codex {
+                assert_eq!(result, json!({"supported": false}));
+            } else {
+                assert_eq!(
+                    result,
+                    json!({"supported":true,"multiple":kind==Kind::Codex,
+                    "skills":[{"name":"team:check","description":"Review code"}]})
+                );
+            }
+            if kind != Kind::Acp {
+                check(id, kind, "skill").await;
+            }
+        }
+        for kind in [Kind::Codex, Kind::Claude, Kind::Pi] {
+            check("bridge", kind, "skill").await;
+        }
         for kind in [Kind::Codex, Kind::Claude, Kind::Acp] {
             // Resume the same provider thread without an explicit mode
             // immediately after full access. The next policy must be scoped.

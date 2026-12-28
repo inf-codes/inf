@@ -4,7 +4,7 @@ import {
   type PluginContext,
   PluginSlot,
 } from "@inf.codes/plugin-sdk";
-import { useTheme } from "@inf.codes/plugins/theme";
+import { useAppearance } from "@inf.codes/plugins/theme";
 import { Button } from "@inf.codes/ui/components/button";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchApp, handleRequest, positions, publicNodes } from "./permissions";
@@ -84,7 +84,7 @@ function Surface({
   title,
 }: Props & { digest: string; title: string }) {
   const { t, i18n } = useTranslation("workbench");
-  const theme = useTheme();
+  const theme = useAppearance();
   const { settings, save } = usePreferences(id);
   const [attempt, retry] = useState(0);
   const [failure, setFailure] = useState(false);
@@ -106,7 +106,8 @@ function Surface({
       local: state.local,
       page,
       locale: i18n.language === "ru" ? "ru" : "en",
-      theme,
+      theme: typeof theme === "string" ? theme : theme.mode,
+      colors: typeof theme === "string" ? undefined : theme.variables,
       settings,
       nodes: publicNodes(state),
     }),

@@ -3,6 +3,7 @@ import "@inf.codes/plugins/style.css";
 import type { ResourceLanguage } from "@inf.codes/i18n";
 import type { Plugin } from "@inf.codes/plugin-sdk";
 import { official, registerBuiltins } from "@inf.codes/plugins";
+import { syncThemes } from "@inf.codes/plugins/theme";
 import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -34,6 +35,7 @@ const plugins = registerBuiltins(
 const app = createRoot(root);
 
 void connect((view) => {
+  syncThemes(view);
   app.render(
     <StrictMode>
       <App

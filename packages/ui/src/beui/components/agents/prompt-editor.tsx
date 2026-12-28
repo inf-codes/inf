@@ -35,8 +35,9 @@ const schema = new Schema({
         "span",
         {
           "data-prompt-token": attrs.id,
+          title: String(attrs.label),
           class:
-            "mr-1.5 inline-flex max-w-full items-center gap-1 align-middle rounded-full border border-foreground/10 bg-foreground/5 px-1.5 py-px text-xs leading-4 text-muted-foreground select-none",
+            "mr-1.5 inline-flex max-w-[calc(100%-0.5rem)] items-center gap-1 align-middle rounded-full border border-foreground/10 bg-foreground/5 px-1.5 py-px text-xs leading-4 text-muted-foreground select-none",
           contenteditable: "false",
         },
         [
@@ -60,7 +61,7 @@ const schema = new Schema({
             },
           ],
         ],
-        ["span", { class: "truncate" }, String(attrs.label)],
+        ["span", { class: "min-w-0 truncate" }, String(attrs.label)],
       ],
     },
   },
@@ -94,7 +95,7 @@ interface EditorProps {
 }
 
 // Mount only when a draft contains inline file references. Never parse markup
-// from a clipboard, and never serialize attachment bytes or paths to the DOM.
+// from a clipboard, and never serialize attachment bytes or absolute paths to the DOM.
 export function PromptEditor({ ref, ...props }: EditorProps) {
   const container = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -123,14 +124,21 @@ export function PromptEditor({ ref, ...props }: EditorProps) {
           current.current.onEdit(state.doc.textContent, ids);
         }
         if (tr.docChanged || tr.selectionSet)
-          current.current.onCaret(state.selection.head);
+          current.current.onCaret(
+            state.selection.empty ? state.selection.head : -1,
+          );
       },
       handleDOMEvents: {
         keydown(view, event) {
+          if (
+            view.composing ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            !view.editable
+          )
+            return false;
           current.current.onKey(event);
           if (event.defaultPrevented) return true;
-          if (view.composing || event.isComposing || !view.editable)
-            return false;
           if (
             (event.ctrlKey || event.metaKey) &&
             event.key.toLowerCase() === "z"

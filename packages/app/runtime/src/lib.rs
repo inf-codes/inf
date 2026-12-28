@@ -24,6 +24,8 @@ mod push_notifications;
 mod rpc;
 #[path = "../../../../plugins/secrets/server.rs"]
 mod secrets;
+#[path = "../../../../plugins/settings/server.rs"]
+mod settings;
 mod storage;
 #[path = "../../../../plugins/storage/server.rs"]
 mod storage_usage;
@@ -46,6 +48,7 @@ pub struct Server {
     pub plugins: Plugins,
     pub storage: StorageFolder,
     limits: Arc<concurrency_limit::Limits>,
+    themes: settings::Themes,
     notifications: Arc<push_notifications::Hub>,
 }
 
@@ -89,6 +92,7 @@ impl Server {
         memory::install(&mut host, store.clone())?;
         storage_usage::install(&mut host, store.clone())?;
         let limits = concurrency_limit::install(&mut host, store.clone())?;
+        let themes = settings::install(&mut host, store.clone(), &config)?;
         providers::install(&mut host, store.clone(), providers, limits.clone())?;
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store.clone(), &config.id);
@@ -103,6 +107,7 @@ impl Server {
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {
+            themes,
             notifications,
             limits,
             host,
@@ -114,6 +119,7 @@ impl Server {
 
     pub async fn replicate(&self) {
         tokio::join!(
+            self.themes.replicate(&self.network, &self.host),
             self.plugins.replicate(&self.network, &self.host),
             self.limits.replicate(&self.host),
             self.notifications.run(&self.host)

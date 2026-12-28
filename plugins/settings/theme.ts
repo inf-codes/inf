@@ -1,4 +1,7 @@
+import type { NetworkView } from "@inf.codes/plugin-sdk";
 import { useSyncExternalStore } from "react";
+import { compare, type Entry, readLibrary } from "./library";
+import { type Palette, palette } from "./palette";
 
 export const themes = ["dark", "light", "oled"] as const;
 export type Theme = (typeof themes)[number];
@@ -11,6 +14,7 @@ interface ThemeWindow {
   readonly document: {
     documentElement: {
       dataset: DOMStringMap;
+      style?: Pick<CSSStyleDeclaration, "setProperty" | "removeProperty">;
       classList: Pick<DOMTokenList, "toggle">;
     };
   };
@@ -20,10 +24,11 @@ function isTheme(value: unknown): value is Theme {
   return themes.some((theme) => theme === value);
 }
 
-function readTheme(browser?: ThemeWindow): Theme {
+function readTheme(browser?: ThemeWindow): string {
   try {
     const saved = browser?.localStorage.getItem(preference);
-    if (isTheme(saved)) return saved;
+    if (isTheme(saved) || (saved && /^[a-f0-9]{64}\.[a-f0-9]{32}$/.test(saved)))
+      return saved;
   } catch {
     // Embedded webviews may deny access to storage.
   }
@@ -31,7 +36,11 @@ function readTheme(browser?: ThemeWindow): Theme {
 }
 
 export function createThemeStore(browser?: ThemeWindow) {
-  let current = readTheme(browser);
+  let selected = readTheme(browser);
+  let current: Theme | Palette = isTheme(selected) ? selected : defaultTheme;
+  let active: Entry | undefined;
+  let draft: Palette | undefined;
+  let previous: Palette | undefined;
   const listeners = new Set<() => void>();
 
   function apply(changing = false) {
@@ -45,24 +54,78 @@ export function createThemeStore(browser?: ThemeWindow) {
         });
       });
     }
-    root.dataset.theme = current;
-    root.classList.toggle("dark", current !== "light");
+    const displayed = draft ?? current;
+    const custom = isTheme(displayed) ? undefined : displayed;
+    if (previous && !custom) {
+      for (const key of Object.keys(previous.variables))
+        root.style?.removeProperty(key);
+      delete root.dataset.customFrame;
+    }
+    if (custom) {
+      for (const [key, color] of Object.entries(custom.variables))
+        root.style?.setProperty(key, color);
+      root.dataset.customFrame = custom.variables["--frame"];
+    }
+    previous = custom;
+    const mode = isTheme(displayed) ? displayed : displayed.mode;
+    root.dataset.theme = mode;
+    root.classList.toggle("dark", mode !== "light");
   }
 
+  function notify() {
+    apply(true);
+    for (const listener of listeners) listener();
+  }
+
+  function persist(value: string) {
+    selected = value;
+    try {
+      browser?.localStorage.setItem(preference, value);
+    } catch {
+      // Keep the new setting for this session even if persistence fails.
+    }
+  }
+
+  function resolve(entry?: Entry) {
+    if (entry && active && compare(entry, active) <= 0) return;
+    if (!active && !entry) return;
+    active = entry;
+    if (entry?.theme) current = palette(entry.theme.colors);
+    else {
+      current = defaultTheme;
+      // Missing snapshots can be temporary. Only a tombstone clears the preference.
+      if (entry) persist(defaultTheme);
+    }
+    notify();
+  }
   apply();
 
   return {
-    getTheme: (): Theme => current,
+    getTheme: () => draft ?? current,
+    getSelection: () => (isTheme(current) ? current : selected.split(".")[1]),
     setTheme(theme: Theme) {
-      if (!isTheme(theme) || theme === current) return;
+      if (!isTheme(theme) || theme === selected) return;
+      persist(theme);
+      active = undefined;
       current = theme;
-      apply(true);
-      try {
-        browser?.localStorage.setItem(preference, current);
-      } catch {
-        // Keep the new setting for this session even if persistence fails.
+      notify();
+    },
+    selectCustom(scope: string, id: string, entry: Entry) {
+      if (entry.theme) {
+        persist(`${scope}.${id}`);
+        active = undefined;
+        resolve(entry);
       }
-      for (const listener of listeners) listener();
+    },
+    syncThemes(view: NetworkView) {
+      if (isTheme(selected)) return;
+      const [scope, id] = selected.split(".");
+      const library = readLibrary(view);
+      resolve(scope === library.scope ? library.entries.get(id) : undefined);
+    },
+    previewTheme(value?: Palette) {
+      draft = value;
+      notify();
     },
     subscribe(listener: () => void) {
       listeners.add(listener);
@@ -79,8 +142,22 @@ const store = createThemeStore(
     : undefined,
 );
 
-export const { getTheme, setTheme } = store;
+export const { getTheme, setTheme, selectCustom, syncThemes, previewTheme } =
+  store;
 
-export function useTheme(): Theme {
+export function useSelection() {
+  return useSyncExternalStore(
+    store.subscribe,
+    store.getSelection,
+    () => defaultTheme,
+  );
+}
+
+export function useAppearance() {
   return useSyncExternalStore(store.subscribe, getTheme, () => defaultTheme);
+}
+
+export function useTheme() {
+  const appearance = useAppearance();
+  return isTheme(appearance) ? appearance : appearance.mode;
 }

@@ -1,5 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
-import { ComposerActions, PluginSlot } from "@inf.codes/plugin-sdk";
+import {
+  ComposerActions,
+  type Dispatch,
+  PluginSlot,
+} from "@inf.codes/plugin-sdk";
 import {
   type PromptCommand,
   PromptInput,
@@ -29,10 +33,12 @@ import {
   type Delivery,
   type Draft,
 } from "../chats/model";
+import { editDraft } from "../chats/skills";
 import { useComputers } from "../devices/display";
 import { useAttachments } from "./attachments";
 import { ModelButton } from "./model-button";
 import { PermissionMenu } from "./permission-menu";
+import { useSuggestions } from "./use-suggestions";
 
 // Load slash commands on demand. A plugin sees only the request for a catalog,
 // never the unsent draft. Ignore replies from a previously selected machine.
@@ -83,6 +89,9 @@ export function insertTextFile(
 }
 
 interface ComposerProps {
+  dispatch?: Dispatch;
+  chatId?: string;
+  projectId?: string;
   agentPanel?: ReactNode;
   selector?: Delivery["selector"];
   commands?: Delivery["commands"];
@@ -98,6 +107,9 @@ interface ComposerProps {
 }
 
 export function Composer({
+  dispatch,
+  chatId,
+  projectId,
   agentPanel,
   selector,
   commands,
@@ -197,7 +209,21 @@ export function Composer({
   const sending = status === "sending";
   const length = Array.from(messageText(draft)).length;
   const unknown = status === "unknownSend" || status === "unknownCreate";
+  const picker = useSuggestions({
+    dispatch,
+    chatId,
+    projectId,
+    nodeId,
+    draft,
+    update,
+    select: attachments.select,
+    provider: selector?.choice?.provider,
+    model: selector?.choice?.model,
+    enabled: online && attachments.available && !attachments.reading,
+  });
   const allowed =
+    !picker.reading &&
+    !picker.mismatch &&
     !recording &&
     !attachments.reading &&
     mode === "send" &&
@@ -223,8 +249,10 @@ export function Composer({
   function change(text: string) {
     if (sending) return;
     update((previous) => ({
-      ...previous,
-      text: previous.files?.length ? text : text.replaceAll(inlineFile, ""),
+      ...editDraft(
+        previous,
+        previous.files?.length ? text : text.replaceAll(inlineFile, ""),
+      ),
       status: unknown ? status : "idle",
     }));
   }
@@ -291,6 +319,11 @@ export function Composer({
             {t("fileError")}
           </p>
         )}
+        {picker.mismatch && (
+          <p role="alert" className="mb-2 text-xs text-destructive">
+            {t(picker.mismatch)}
+          </p>
+        )}
         {attachments.input}
         <input
           ref={input}
@@ -326,6 +359,8 @@ export function Composer({
           submitDisabled={!allowed}
           loading={mode === "busy"}
           className="pointer-events-auto border-input bg-card shadow-sm supports-backdrop-filter:bg-card/70 supports-backdrop-filter:backdrop-blur-lg focus-within:border-foreground/45 @max-[38rem]/editor:has-[[data-context-meter]]:mt-10"
+          suggestions={picker.suggestions}
+          onCaretChange={picker.onCaretChange}
           commands={sending || unknown ? undefined : availableCommands}
           actions={[
             {

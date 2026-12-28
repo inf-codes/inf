@@ -10,10 +10,34 @@ pub fn interrupted() {
         .unwrap();
 }
 
+fn codex_skills() {
+    let list = receive("skills/list");
+    let cwd = env::current_dir().unwrap();
+    assert_eq!(list["params"], json!({"cwds":[cwd],"forceReload":true}));
+    reply(
+        &list,
+        json!({"data":[
+            {"cwd":"/unrelated","skills":[{"enabled":true,"name":"wrong"}]},
+            {"cwd":cwd,"skills":[
+                {"enabled":false,"name":"disabled"},
+                {"name":"unspecified","path":"/configured/SKILL.md"},
+                {"enabled":true,"name":"without-path"},
+                {"name":"team:check","enabled":true,"path":"/configured/SKILL.md",
+                 "interface":{"shortDescription":"Review code"},"dependencies":{"private":"value"}},
+                {"name":"team:check","enabled":true,"path":"/other/SKILL.md"},
+                {"enabled":true,"name":"not a name"}
+            ]}
+        ]}),
+    );
+}
+
 pub fn codex(mode: &str) {
     assert_eq!(env::args().nth(4).as_deref(), Some("app-server"));
     rpc("initialize", json!({"userAgent":"fake"}));
     receive("initialized");
+    if mode == "skills" {
+        return codex_skills();
+    }
     if mode == "models" {
         rpc(
             "model/list",
@@ -38,6 +62,9 @@ pub fn codex(mode: &str) {
     assert_eq!(open["params"]["sandbox"], "read-only");
     assert_eq!(open["params"]["approvalPolicy"], "on-request");
     reply(&open, json!({"thread":{"id":"saved"}}));
+    if mode == "skill" {
+        codex_skills();
+    }
     let turn = receive("turn/start");
     let params = &turn["params"];
     assert_eq!(params["threadId"], "saved");

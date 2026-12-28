@@ -162,6 +162,8 @@ impl Turn {
 
     pub(super) fn snapshot(&self, settled_bytes: &mut usize) -> Value {
         let mut snapshot = json!(self);
+        // Skill offsets belong to the journal for a retry, never to the live view.
+        snapshot.as_object_mut().expect("turn").remove("skills");
         if self.status.active() {
             self.running_commands.project(&mut snapshot);
         }

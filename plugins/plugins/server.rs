@@ -114,7 +114,7 @@ pub(crate) fn allowed_call(id: &str, method: &str) -> bool {
         && valid_id(method)
         && match id {
             "browser" | "inline-vis" => false,
-            "concurrency-limit" => false,
+            "concurrency-limit" | "settings" => false,
             "plugins" | "voice" | "projects" | "terminal" | "memory" => false,
             "secrets" | "devices" | "storage" => false,
             "providers" => method == "list",

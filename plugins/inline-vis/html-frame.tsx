@@ -3,7 +3,7 @@ import { Button } from "@inf.codes/ui/components/button";
 import { externalUrl } from "@inf.codes/ui/components/chat-response";
 import { ExternalLink, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useTheme } from "../settings/theme";
+import { useAppearance } from "../settings/theme";
 import { frameTheme } from "./theme";
 
 declare const __INF_VIS_FRAME__: { script: string; hash: string } | undefined;
@@ -48,7 +48,7 @@ export function HtmlFrame(props: Props) {
 
 function Frame({ html, limit, title }: Props) {
   const { t } = useTranslation("inline-vis");
-  const theme = useTheme();
+  const theme = useAppearance();
   const port = useRef<MessagePort | null>(null);
   const [height, setHeight] = useState(224);
   const [link, setLink] = useState<string>();
