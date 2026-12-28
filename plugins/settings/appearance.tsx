@@ -8,6 +8,7 @@ import { Button } from "@inf.codes/ui/components/button";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Check, Languages } from "lucide-react";
 import { useId } from "react";
+import { CodeSchemePicker } from "./code-scheme";
 import { ThemeLibrary } from "./editor";
 import { Preview } from "./preview";
 import { setTheme, themes, useSelection } from "./theme";
@@ -55,6 +56,7 @@ export function Appearance(context: PluginContext) {
       <p className="ui-hint md:-mt-3">{t("hint")}</p>
       <ThemePicker />
       <ThemeLibrary {...context} />
+      <CodeSchemePicker />
       <div className="ui-group @container">
         <div className="ui-row">
           <span
