@@ -94,6 +94,7 @@ test("the packaged phone shows download size, progress, system permission and in
       size: 63.5 * 1024 * 1024,
     });
     await panel.getByText(/Доступна версия/).waitFor();
+    expect(await page.getByText(/Доступна версия/).count()).toBe(1);
     expect(await fits()).toBeTrue();
     await panel.getByRole("button", { name: "Скачать (64 МБ)" }).click();
     await show({ status: "progress", percent: 45 });
@@ -109,6 +110,15 @@ test("the packaged phone shows download size, progress, system permission and in
       name: "Установить",
       exact: true,
     });
+    await install.waitFor();
+    expect(await page.getByText(/готова к установке/).count()).toBe(1);
+    await page.evaluate(() => {
+      location.hash = "#/settings/settings/appearance";
+    });
+    await panel.waitFor({ state: "hidden" });
+    await page
+      .getByRole("button", { name: "Версия 0.1.1 готова к установке" })
+      .click();
     await install.waitFor();
     expect(
       await panel

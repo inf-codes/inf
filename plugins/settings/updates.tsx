@@ -171,16 +171,19 @@ function watch() {
 
 export function UpdateIndicator() {
   const { snapshot, android } = useUpdates();
-  const { openSettings } = useSettings();
+  const { active, openSettings } = useSettings();
+  const showingUpdate =
+    !!android && active?.plugin === "settings" && active.id === "general";
   const { t, i18n } = useTranslation("settings");
   const ready = snapshot?.ready ?? android?.available;
   const title = t(android?.available ? "updates.newVersion" : "updates.ready", {
     version: ready,
   });
+  const notice = ready && (android?.available ? `available-${ready}` : ready);
   const notified = useRef<string | null>(null);
   useEffect(watch, []);
   useEffect(() => {
-    if (snapshot?.status === "installFailed") {
+    if (snapshot?.status === "installFailed" && !showingUpdate) {
       toast.add({
         id: "desktop-update-error",
         type: "error",
@@ -189,16 +192,19 @@ export function UpdateIndicator() {
     } else {
       toast.close("desktop-update-error");
     }
-  }, [snapshot?.status, t]);
+  }, [snapshot?.status, showingUpdate, t]);
   useEffect(() => {
-    if (ready && notified.current !== ready) {
-      notified.current = ready;
+    if (!notice || showingUpdate) {
+      toast.close("desktop-update");
+      if (notice) notified.current = notice;
+    } else if (notified.current !== notice) {
+      notified.current = notice;
       toast.add({
         id: "desktop-update",
         title,
       });
     }
-  }, [ready, title]);
+  }, [notice, showingUpdate, title]);
   if (!ready || !snapshot) return null;
   return (
     <ActivityButton
@@ -255,11 +261,18 @@ export function UpdateSettings() {
             aria-live={status === "progress" ? "off" : "polite"}
             className="text-muted-foreground text-(length:--text-ui)"
           >
-            {status !== "idle" && t(`updates.${status}`, { version, percent })}
+            {status !== "idle" &&
+              t(
+                status === "available" && !automatic
+                  ? "updates.newVersion"
+                  : `updates.${status}`,
+                { version, percent },
+              )}
           </p>
         </div>
         <Button
           variant={version ? "default" : "outline"}
+          className={android ? "min-h-11" : undefined}
           disabled={busy(snapshot)}
           onClick={act}
         >
