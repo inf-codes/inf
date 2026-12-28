@@ -140,6 +140,20 @@ async fn main() -> Result<()> {
         let id = request["id"].as_u64().context("missing request id")?;
         match request["op"].as_str() {
             Some("reset") => disconnect.send(())?,
+            Some("openLocalSite") => {
+                let offer = serde_json::from_value(request["offer"].take())?;
+                let url = request["url"].as_str().context("missing site")?;
+                let result = browser::open_direct(&phone, "mac", url, offer).await.map(
+                    |(value, grant)| {
+                        let result =
+                            json!({"uri":value.uri,"key":value.key,"url":value.url,"grant":grant});
+                        preview = Some(value);
+                        result
+                    },
+                );
+                println!("{}", json!({"id":id,"result":result}));
+                continue;
+            }
             Some("openBrowser") => {
                 let grant = request["grant"].as_str().context("missing grant")?;
                 let result = browser::open(&phone, "mac", grant).await.map(|value| {

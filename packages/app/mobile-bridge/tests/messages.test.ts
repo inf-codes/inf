@@ -139,7 +139,7 @@ test("only the top-level local page with the current channel can dispatch", () =
   }
 });
 
-test("the workspace may request a preview by grant, never a URL, key or local approval", () => {
+test("general browser dispatch only accepts the desktop preview grant", () => {
   const parse = (action: string, payload: unknown, origin = appOrigin) =>
     readMessage(
       JSON.stringify({
@@ -153,7 +153,15 @@ test("the workspace may request a preview by grant, never a URL, key or local ap
   const grant = "a".repeat(32);
   expect(parse("preview", grant)?.type).toBe("dispatch");
   expect(parse("preview", grant, "http://127.0.0.1:1234/")).toBeNull();
-  for (const op of ["share", "revoke", "input", "frame", "open", "close"])
+  for (const op of [
+    "share",
+    "revoke",
+    "input",
+    "frame",
+    "open",
+    "close",
+    "openLocalSite",
+  ])
     expect(parse(op, grant)).toBeNull();
   for (const payload of [null, { grant }, "http://localhost", "a".repeat(64)])
     expect(parse("preview", payload)).toBeNull();
@@ -279,4 +287,74 @@ test("bridge limits pending actions and never resends after a transport failure"
     page.receive({ type: "response", id, result: { Ok: id } });
   expect(await Promise.all(requests)).toHaveLength(32);
   expect(posted).toHaveLength(33);
+});
+
+test("opening a site needs the private main-page channel and a bounded typed offer", () => {
+  const offer = {
+    ticket: `open:${"f".repeat(32)}`,
+    scope: "a".repeat(64),
+    revision: 1,
+    writer: "mac",
+  };
+  const request: PageMessage = {
+    type: "openLocalSite",
+    id: 5,
+    target: "mac",
+    url: "http://localhost:3000/orders?x=1#item",
+    offer,
+  };
+  const parse = (patch: object = {}, source = appOrigin) =>
+    readMessage(
+      JSON.stringify({ ...request, channel: "instance", ...patch }),
+      source,
+      "instance",
+    );
+  expect(parse()).toEqual(request);
+  for (const source of [
+    "http://127.0.0.1:3000/",
+    "about:srcdoc",
+    "https://mobile.inf.invalid/other",
+  ])
+    expect(parse({}, source)).toBeNull();
+  for (const patch of [
+    { channel: "other" },
+    { id: 0 },
+    { id: 1.5 },
+    { target: "../mac" },
+    { phone: "other" },
+    { session: 2 },
+    { key: "key" },
+    { offer: null },
+    { offer: { ...offer, ticket: "old" } },
+    { offer: { ...offer, scope: "invalid" } },
+    { offer: { ...offer, revision: -1 } },
+    { offer: { ...offer, phone: "phone" } },
+  ])
+    expect(parse(patch)).toBeNull();
+  for (const url of [
+    "https://example.test/",
+    "https://localhost:90000/",
+    "http://127.0.0.1:0/",
+    "http://localhost:3000//example.test",
+    "http://guest@localhost/",
+    "https://localhost/\n",
+    "https://localhost/\\",
+    "http://127.1/",
+  ])
+    expect(parse({ url })).toBeNull();
+  const cancel: PageMessage = { type: "cancelLocalSite", id: 5 };
+  expect(
+    readMessage(
+      JSON.stringify({ ...cancel, channel: "instance" }),
+      appOrigin,
+      "instance",
+    ),
+  ).toEqual(cancel);
+  expect(
+    readMessage(
+      JSON.stringify({ ...cancel, channel: "instance", session: 3 }),
+      appOrigin,
+      "instance",
+    ),
+  ).toBeNull();
 });

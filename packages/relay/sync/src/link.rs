@@ -99,7 +99,13 @@ impl Remote {
                 .as_ref()
                 .and_then(|snapshot| snapshot.plugins.get(plugin))
                 .ok_or(ActionError::Unavailable)?;
-            if view["proxyVersion"] != 1 || view["share"]["id"].as_str() != Some(grant) {
+            // A one-shot opening must also match the current owner offer.
+            // Its resulting session is bound to this stream, never resumable.
+            let shared =
+                view["share"]["direct"] != true && view["share"]["id"].as_str() == Some(grant);
+            let offered =
+                plugin == "browser" && grant.starts_with("open:") && view["open"] == grant;
+            if view["proxyVersion"] != 1 || !(shared || offered) {
                 return Err(ActionError::Forbidden);
             }
             outbox

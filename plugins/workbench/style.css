@@ -240,6 +240,28 @@ body {
   max-width: none;
   border-left: none;
 }
+/* Keep the address and status in reach above the phone keyboard. */
+@container phone-browser (height < 16rem) {
+  [data-browser-help] {
+    max-width: none;
+    padding: 0.375rem 0.75rem;
+    gap: 0.25rem;
+  }
+  [data-browser-help] > svg,
+  [data-browser-note] {
+    display: none;
+  }
+}
+@container phone-browser (height < 8rem) {
+  [data-browser] form {
+    padding-block: 0.125rem;
+  }
+  [data-browser] [role="alert"],
+  [data-browser-help] {
+    padding-block: 0.125rem;
+    line-height: 1rem;
+  }
+}
 /* Use the final width immediately. Fade only the sidebar content so the
    grip can still overlap the editor outside the sidebar's stacking context. */
 @media (prefers-reduced-motion: no-preference) {
