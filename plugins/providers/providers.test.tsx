@@ -46,6 +46,7 @@ import {
   sendAction,
   turnAction,
 } from "./model";
+import { agentList } from "./presentation";
 import { ProviderSettings } from "./settings";
 
 registerTranslations("chat-renderer", { en: rendererEn, ru: rendererRu });
@@ -140,6 +141,20 @@ test("live replies follow exactly one node and turn, while controls still see st
   const resumed = replySnapshot(source, "mac", "42");
   expect(resumed()).toBe(source.getSnapshot());
 
+  expect(readTurn(open(), "mac", "42")?.responseFormat).toBeUndefined();
+  expect(agentList(readProviders(open(), "mac"))[0].responseFormat).toBe(
+    "codex",
+  );
+  expect(agentList(readProviders(open(), "server"))[0].responseFormat).toBe(
+    "standard",
+  );
+  for (const providerKind of ["codex", "acp"] as const) {
+    publish({ ...streamed, providerKind });
+    expect(controls()).toBe(source.getSnapshot());
+    expect(readTurn(open(), "mac", "42")?.responseFormat).toBe(
+      providerKind === "codex" ? "codex" : "standard",
+    );
+  }
   const changes: Record<string, Json>[] = [
     { status: "running" },
     { tools: [] },
@@ -189,6 +204,7 @@ test("task and chat bindings see group identity even with identical owner revisi
         },
       });
     };
+    const controls = controlSnapshot(source);
     const tasks = automationSnapshot(source);
     const groups = groupSnapshot(source);
     const active = activeSnapshot(source, "mac", "42");
@@ -197,11 +213,14 @@ test("task and chat bindings see group identity even with identical owner revisi
     const first = source.getSnapshot();
     for (const read of [tasks, groups, active, summary])
       expect(read()).toBe(first);
-    publish("a", { ...turn, text: "Next", usage: { input: 20, output: 1 } });
+    expect(controls()).toBe(first);
+    const data = { ...turn, text: "Next", usage: { input: 20, output: 1 } };
+    publish("a", data);
     for (const read of [tasks, groups, active, summary])
       expect(read()).toBe(first);
-    publish("b", turn);
-    for (const read of [tasks, groups, active, summary])
+    expect(controls()).toBe(source.getSnapshot());
+    publish("b", data);
+    for (const read of [controls, tasks, groups, active, summary])
       expect(read()).toBe(source.getSnapshot());
     const next = groups();
     const completed = { ...turn, status: "completed" };
