@@ -789,6 +789,35 @@ for (const width of [1280, 390]) {
   );
 
   test.skipIf(!touch && !hasDesktop)(
+    `a Computer Use action at ${width}px checks the latest owner and ticket before React commits`,
+    async () =>
+      withPage(width, async (page) => {
+        const { control } = await openReviewedChat(page, touch);
+        const allow = page.getByRole("button", {
+          name: ru.allow,
+          exact: true,
+          disabled: false,
+        });
+        const activate = async (changeTo: string) => {
+          await change(page, "approval");
+          await allow.evaluate((button, detail) => {
+            window.dispatchEvent(new CustomEvent("fixture-state", { detail }));
+            (button as HTMLButtonElement).click();
+          }, changeTo);
+          return (await calls(page)).filter((row) => row.action === "decide");
+        };
+        // Background usage leaves the review valid. A different ticket or
+        // device group invalidates it even when the owner ID is unchanged.
+        expect(await activate("background")).toHaveLength(1);
+        await control(ru.reject).waitFor({ state: "detached" });
+        expect(await activate("typing")).toHaveLength(1);
+        await control(ru.inspect).waitFor();
+        expect(await activate("otherGroup")).toHaveLength(1);
+      }),
+    20000,
+  );
+
+  test.skipIf(!touch && !hasDesktop)(
     `coalesced Computer Use reconnects at ${width}px retire inline and dialog approvals`,
     async () =>
       withPage(width, async (page) => {

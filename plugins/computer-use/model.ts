@@ -207,8 +207,27 @@ export function useStatus(state: AppState, node: string) {
     ...current,
     identity,
     connection,
-    connected: () =>
-      !source?.connection || source.connection(node) === connection,
+    isCurrent() {
+      // The old button can still receive an event before React commits the
+      // new group or ticket. Unrelated text and usage revisions are safe.
+      if (source?.connection && source.connection(node) !== connection)
+        return false;
+      const view = source?.getSnapshot() ?? state;
+      const owner = view.nodes[node];
+      if (!owner?.online) return false;
+      const manual = checked?.get(owner);
+      const next =
+        manual?.session === session
+          ? manual.result
+          : readStatus(owner.snapshot?.plugins[plugin], node);
+      if (!next || ownerKey(view, node, next.scope) !== identity) return false;
+      if (!current.session || !next.session)
+        return current.session === next.session;
+      return (
+        reviewKey(identity, current.session) ===
+        reviewKey(identity, next.session)
+      );
+    },
     online: owner.online,
     beginRefresh() {
       // Capture at dispatch, since the binding skips text and usage updates.
@@ -275,7 +294,8 @@ export function call(
   action: string,
   payload: Record<string, Json> = {},
 ) {
-  if (!status.online || !status.connected()) throw Error("offline");
+  if (!status.online || !status.isCurrent())
+    return Promise.reject(Error("offline"));
   return dispatch(status.node, {
     plugin,
     action,
