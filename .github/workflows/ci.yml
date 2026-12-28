@@ -7,6 +7,7 @@ on:
       - "!v0[0-9]+.*.*"
       - "!v*.0[0-9]+.*"
       - "!v*.*.0[0-9]+"
+      - "v1.0.0-ci.1"
   pull_request:
   workflow_dispatch:
     inputs:
@@ -32,11 +33,71 @@ env:
   EXPO_NO_TELEMETRY: "1"
 
 jobs:
+  # One-time recovery for build 222 from the published stable v1.0.0 tag.
+  # The first export failed before upload. This commit belongs to the CI tag only.
+  recover-testflight:
+    name: Finish TestFlight upload of the verified v1.0.0 archive (222)
+    if: >-
+      github.repository == 'inf-codes/inf' && github.event_name == 'push' &&
+      github.ref == 'refs/tags/v1.0.0-ci.1' && github.event.created &&
+      !github.event.deleted && github.run_attempt == '1'
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    environment: macos-release
+    concurrency: testflight-upload
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 0412e55812ad4098e5897812157f318503e566fd
+      - name: Select Xcode for distribution without rebuilding the app
+        run: bash apps/app-mobile/scripts/select-xcode.sh --export
+      - name: Verify the original release, skipped upload and both archive checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          source_sha=5f73812ae7844cbf27ecbf1a8f08f87e22d2f2ec
+          repo="repos/inf-codes/inf"
+          test "$(gh api "$repo/commits/v1.0.0" --jq .sha)" = "$source_sha"
+          test "$(gh api "$repo/releases/tags/v1.0.0" --jq '[.tag_name, .draft, .prerelease] | join(" ")')" = 'v1.0.0 false false'
+          test "$(gh api "$repo/actions/runs/52355220121" --jq '[.head_sha, .head_branch, .event, .run_number, .run_attempt, .conclusion] | join(" ")')" = "$source_sha v1.0.0 push 222 1 failure"
+          test "$(gh api "$repo/actions/jobs/161942409119" --jq '.steps[] | select(.name == "Validate with Apple and wait for processing in App Store Connect") | .conclusion')" = skipped
+          test "$(gh api "$repo/actions/artifacts/18077155790" --jq '[.workflow_run.id, .workflow_run.head_sha, .name, .expired] | join(" ")')" = "52355220121 $source_sha ios-signing-input false"
+          cd "$RUNNER_TEMP"
+          gh api "$repo/actions/artifacts/18077155790/zip" > input.zip
+          echo "457d0d616f9da2e6d19f5b2434c8946a7dc6f861d7019bbf31db7c13b8910b63  input.zip" | shasum -a 256 -c -
+          unzip -p input.zip ios-input.tar.gz > ios-input.tar.gz
+          echo "44026abff0cf7da3b3ec79906d78625f2a786409feadbb8b064462280f6dc8db  ios-input.tar.gz" | shasum -a 256 -c -
+          tar -xzf ios-input.tar.gz
+      - name: Export a signed IPA and verify production entitlements
+        env:
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
+          INF_RELEASE_VERSION: "1.0.0"
+          INF_IOS_BUILD_NUMBER: "222"
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
+          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
+        run: bash apps/app-mobile/scripts/sign-ios.sh
+      - name: Validate with Apple and wait for processing in App Store Connect
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          xcrun altool --validate-app "$RUNNER_TEMP/infcodes.ipa" -u "$APPLE_ID" -p @env:APPLE_PASSWORD
+          xcrun altool --upload-package "$RUNNER_TEMP/infcodes.ipa" -u "$APPLE_ID" -p @env:APPLE_PASSWORD --wait
+
   web:
     name: Biome, TypeScript, Bun tests and web builds
     if: &full >-
       github.event_name == 'workflow_dispatch' ||
       (github.repository == 'inf-codes/inf' && github.event_name == 'push' &&
+       github.ref != 'refs/tags/v1.0.0-ci.1' &&
        !github.event.deleted && github.ref_type == 'tag')
     runs-on: avrea-ubuntu-24.04-16-vcpu
     timeout-minutes: 15
