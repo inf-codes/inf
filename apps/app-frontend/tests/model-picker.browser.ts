@@ -265,6 +265,7 @@ async function titleSettings(page: Page, mobile: boolean) {
       let disabled = "";
       let bridge = true;
       let group = "a";
+      let large = false;
       let hold = "";
       let release: (() => void) | undefined;
       const agent = { enabled: true, available: true, permissionModes: [] };
@@ -274,7 +275,10 @@ async function titleSettings(page: Page, mobile: boolean) {
           revision,
           plugins: {
             devices: { computer: { name, icon: "laptop" } },
-            settings: { scope: group.repeat(64), themes: {} },
+            settings:
+              mobile && id === "home"
+                ? { themes: {} }
+                : { scope: group.repeat(64), themes: {} },
             chats: [],
             providers: {
               items: [
@@ -334,6 +338,7 @@ async function titleSettings(page: Page, mobile: boolean) {
         if (mode === "connect") remote = !remote;
         else if (mode === "home") home = !home;
         else if (mode === "bridge") bridge = !bridge;
+        else if (mode === "large") large = true;
         else if (mode === "a" || mode === "b") group = mode;
         else if (mode.startsWith("hold-")) {
           hold = mode.slice(5);
@@ -371,6 +376,11 @@ async function titleSettings(page: Page, mobile: boolean) {
         calls.push(`${target}/${payload.provider}`);
         sessionStorage.setItem("calls", JSON.stringify(calls));
         if (group === "b") return [{ id: "b-only", name: "Only B" }];
+        if (large)
+          return Array.from({ length: 100 }, (_, i) => ({
+            id: `model-${i}`,
+            name: i === 99 ? "Zulu" : `Atlas ${i}`,
+          }));
         if (payload.provider === "claude-code") {
           if (calls.length === 2) return { error: "auth_required" };
           return [{ id: "claude-test", name: "Claude Demo" }];
@@ -604,6 +614,43 @@ for (const mobile of [false, true]) {
         });
         await simulate("a");
         await model.getByText("home-small").waitFor();
+        const previous = await calls();
+        await simulate("large");
+        expect(await calls()).toEqual(previous);
+        await act(model);
+        const rows = page.locator(
+          '[data-slot="select-item"][aria-setsize="100"]',
+        );
+        await rows.first().waitFor();
+        expect(await rows.count()).toBeLessThan(40);
+        await page
+          .locator('[data-slot="select-content"]:focus-within')
+          .waitFor();
+        await page.keyboard.press("End");
+        const last = rows.filter({ hasText: "Zulu" });
+        await last.and(page.locator(":focus")).waitFor();
+        expect(await last.innerText()).toContain("model-99");
+        expect(await last.getAttribute("aria-posinset")).toBe("100");
+        await page.keyboard.press("Escape");
+        await model.and(page.locator(":focus")).waitFor();
+        await model.getByText("home-small").waitFor();
+        if (mobile) {
+          await model.tap();
+          await page
+            .locator('[data-slot="select-content"]:focus-within')
+            .waitFor();
+          await page.keyboard.press("End");
+          await last.tap();
+        } else {
+          await model.press("z");
+        }
+        await model.getByText("model-99").waitFor();
+        expect(await calls()).toEqual([...previous, "home/codex"]);
+        await act(model);
+        await last.waitFor();
+        await simulate("b");
+        await rows.first().waitFor({ state: "hidden" });
+        expect(await page.getByText("model-99").count()).toBe(0);
         expect(
           await page
             .getByRole("main")

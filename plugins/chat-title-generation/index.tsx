@@ -14,6 +14,11 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import {
+  MenuRows,
+  menuWindowThreshold,
+  useMenuTypeahead,
+} from "@inf.codes/ui/components/menu-rows";
+import {
   Select,
   SelectContent,
   SelectField,
@@ -22,7 +27,8 @@ import {
   SelectValue,
 } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import { chatIdentity } from "../chat-renderer/disclosure";
 import { useComputers } from "../devices/display";
 import { ProviderIcon } from "../providers/icons";
 import {
@@ -120,10 +126,12 @@ function ModelPicker({
 
   const missing = models && !models.some((item) => item.id === value) && value;
   const message = error ?? (missing ? "missingModel" : undefined);
-  const items = (models ?? []).map(({ id, name }) => ({
-    value: id,
-    label: name,
-  }));
+  const items = useMemo(
+    () => (models ?? []).map(({ id, name }) => ({ value: id, label: name })),
+    [models],
+  );
+  const typeahead = useMenuTypeahead();
+  const windowed = items.length > menuWindowThreshold;
   const Icon = loading ? LoaderCircle : RotateCw;
   return (
     <div className="grid min-w-0 content-start gap-2">
@@ -154,6 +162,19 @@ function ModelPicker({
             onBlur={() => {
               if (loading) setOpen(false);
             }}
+            onKeyDownCapture={(event) => {
+              if (!windowed || open || loading || disabled) return;
+              const index = typeahead(
+                event.nativeEvent,
+                items.findIndex((item) => item.value === value),
+                items.length,
+                (i) => items[i].label,
+              );
+              if (index === undefined) return;
+              event.preventDefault();
+              event.stopPropagation();
+              if (index >= 0) choose(items[index].value);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") setOpen(false);
             }}
@@ -164,19 +185,33 @@ function ModelPicker({
               </span>
             </SelectValue>
           </SelectTrigger>
-          <SelectContent>
-            {items.map(({ value, label }) => (
-              <SelectItem key={value} value={value} label={label}>
-                <span className="min-w-0">
-                  {label}
-                  {value !== label && (
-                    <span className="block text-xs text-muted-foreground">
-                      {value}
-                    </span>
-                  )}
-                </span>
-              </SelectItem>
-            ))}
+          <SelectContent
+            className={
+              windowed
+                ? "w-[min(max(var(--anchor-width),20rem),var(--available-width))]"
+                : undefined
+            }
+          >
+            <MenuRows
+              items={items}
+              id="value"
+              selected={value ?? undefined}
+              estimate={46}
+              label={(item) => item.label}
+            >
+              {({ value, label }, row) => (
+                <SelectItem key={value} value={value} label={label} {...row}>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {label}
+                    {value !== label && (
+                      <span className="block text-xs text-muted-foreground">
+                        {value}
+                      </span>
+                    )}
+                  </span>
+                </SelectItem>
+              )}
+            </MenuRows>
           </SelectContent>
         </Select>
         <Button
@@ -369,9 +404,7 @@ function TitleSettings({ state, dispatch }: PluginContext) {
   const owner = state.nodes[node];
   // Two groups can both have an online node called "desktop". Discard its
   // pending saves and model picker when ownership changes, even on A → B → A.
-  const group = owner?.snapshot?.plugins.settings;
-  const scope =
-    isObject(group) && typeof group.scope === "string" ? group.scope : null;
+  const { scope } = chatIdentity(state, node, undefined);
   const catalog = owner?.snapshot?.plugins.plugins;
   const entry = isObject(catalog) ? catalog[plugin] : null;
   const saved =
