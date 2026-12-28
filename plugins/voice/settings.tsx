@@ -1,12 +1,12 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { PluginContext } from "@inf.codes/plugin-sdk";
+import { Cloud, Laptop, MicOff } from "@inf.codes/ui/components/icons";
 import {
   Tabs,
   TabsContent,
   TabsList,
   TabsTrigger,
 } from "@inf.codes/ui/components/tabs";
-import { Cloud, Laptop, MicOff } from "lucide-react";
 import { LocalModels } from "./model-list";
 import { useVoice, voice } from "./preferences";
 

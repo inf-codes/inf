@@ -1,13 +1,14 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { isObject, type PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { RotateCw } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { RotateCw } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
+import { readModels } from "../providers/model";
 import {
   budget,
   type Configuration,
@@ -85,13 +86,9 @@ function Machine({
         setItems([]);
         return;
       }
-      const models = Array.isArray(result)
-        ? result.flatMap((item) =>
-            isObject(item) && modelId(item.id) && typeof item.name === "string"
-              ? [{ value: item.id, label: item.name || item.id }]
-              : [],
-          )
-        : [];
+      const models = readModels(result)
+        .filter((item) => modelId(item.id))
+        .map((item) => ({ value: item.id, label: item.name }));
       setItems(models);
       if (!models.length) setError("unavailable");
     } catch {

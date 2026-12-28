@@ -129,6 +129,16 @@ export function Checkbox({
               aria-hidden
             >
               <title>{t(indeterminate ? "indeterminate" : "checked")}</title>
+              <path
+                d={
+                  indeterminate
+                    ? "M4 9H20V15H4Z"
+                    : "M1 13L5 9L9 13L19 3L23 7L9 21Z"
+                }
+                fill="currentColor"
+                fillOpacity="0.34"
+                stroke="none"
+              />
               <motion.path
                 d={path}
                 initial={reduce ? { pathLength: 1 } : { pathLength: 0 }}

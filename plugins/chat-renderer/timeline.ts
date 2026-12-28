@@ -1,7 +1,12 @@
 import type { TurnPosition } from "@inf.codes/plugin-sdk/chat";
 
 type Positioned = { position?: TurnPosition };
-export type ReplyText = { kind: "text"; key: string; body: string };
+export type ReplyText = {
+  kind: "text";
+  key: string;
+  start: number;
+  body: string;
+};
 
 // Interleave only visible, already merged calls. A late output delta must
 // neither split Markdown nor move the command to the end of the response.
@@ -16,7 +21,12 @@ export function interleave<T extends Positioned>(
     if (end <= cursor) return;
     const body = answer.slice(cursor, end);
     if (body.trim())
-      rows.push({ kind: "text", key: `text-${start + cursor}`, body });
+      rows.push({
+        kind: "text",
+        key: `text-${start + cursor}`,
+        start: start + cursor,
+        body,
+      });
     cursor = end;
   };
   // Old transcripts have no positions. Stable sorting keeps their existing

@@ -67,6 +67,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "automations"
                     | "browser"
                     | "chat-list"
+                    | "chat-title-generation"
                     | "composer-predictions"
                     | "concurrency-limit"
                     | "inline-vis"
@@ -308,6 +309,8 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
     let host = &server.host;
     for call in [
         "plugins.install",
+        "chat-title-generation.models",
+        "chat-title-generation.update",
         "node.view",
         "inline-vis.preview",
         "projects.list",

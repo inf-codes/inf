@@ -1,7 +1,8 @@
-use inf_codes_providers::redact_message;
-use regex::RegexSet;
+use inf_codes_providers::text::safe_for_label;
+use regex::{Regex, RegexSet};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 pub(super) const INSTRUCTIONS: &str = include_str!("instructions.md");
@@ -17,7 +18,7 @@ static EXCLUDE: LazyLock<RegexSet> = LazyLock::new(|| {
         r"(?i)(?:\bbearer\s|\bbasic\s|gh[pousr]_|gitlab_pat_|glpat-|xox[a-z]-|xapp-|base64|ssh-|-----begin)",
         r"(?i)\b(?:hf_|npm_|pypi-|ya29\.|AIza|ASIA[A-Z0-9]{16}|[spr]k_(?:test|live)_|whsec_|inf[_-]codes[_-])",
         r"\beyJ[\w-]*\.[\w-]+\.[\w-]+|\b\d{6,12}:[a-zA-Z0-9_-]{30,}",
-        r"(?i)\b[a-f0-9]{32,}\b",
+        r"(?i)\b[a-f0-9]{32,}\b|\[redacted\]",
         r"[\p{Cf}\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\ufffc]",
         r"(?i)\b(?:[a-z][a-z0-9+.-]*://)\S*[@?#]",
         r"\b[\w.-]+:[^\s/@]+@[\w.-]+",
@@ -27,7 +28,22 @@ static EXCLUDE: LazyLock<RegexSet> = LazyLock::new(|| {
 });
 
 fn safe(text: &str) -> bool {
-    !text.is_empty() && !EXCLUDE.is_match(text) && redact_message(text, text.len()) == text
+    !text.is_empty() && !EXCLUDE.is_match(text) && safe_for_label(text)
+}
+
+static ATTACHMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[(?:File|Image) #[0-9]+\]").expect("attachment marker"));
+
+fn message<'a>(role: &str, text: &'a str) -> Option<Cow<'a, str>> {
+    // The composer can import a file as a fenced block with its name on
+    // the preceding line. Do not infer where a user's own words end.
+    let prefix = text.split("```").next()?.split("~~~").next()?;
+    if role == "user" && prefix.len() != text.len() {
+        return None;
+    }
+    // A reply may include code or logs. Quote only the prose before them.
+    let plain = ATTACHMENT.replace_all(prefix, " ");
+    safe(plain.trim()).then_some(plain)
 }
 
 static UNSUITABLE: LazyLock<RegexSet> = LazyLock::new(|| {
@@ -45,6 +61,7 @@ pub(super) fn usable(text: &str) -> bool {
         && text.chars().count() <= usize::from(MAX_REPLY)
         && !text.chars().any(char::is_control)
         && !UNSUITABLE.is_match(text)
+        && !ATTACHMENT.is_match(text)
         && safe(text)
 }
 
@@ -146,20 +163,20 @@ impl History {
         let mut user = false;
         for (role, text) in self.messages {
             let max = if role == "user" { 16_000 } else { 20_000 };
-            if !safe(&text) {
+            let Some(text) = message(role, &text) else {
                 // Do not invent a reply to an older turn if the latest exchange
                 // was unsafe to quote.
                 if records.is_empty() || (role == "user" && !user) {
                     return None;
                 }
                 continue;
-            }
+            };
             let budget = if records.is_empty() {
                 limit * 3 / 4
             } else {
                 remaining
             };
-            let Some(line) = record(role, &text, budget.min(max)) else {
+            let Some(line) = record(role, text.trim(), budget.min(max)) else {
                 break;
             };
             remaining -= line.chars().count();

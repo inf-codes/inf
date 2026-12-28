@@ -6,7 +6,7 @@ import {
   type PluginContext,
   useChatService,
 } from "@inf.codes/plugin-sdk";
-import { MessageSquareText, X } from "lucide-react";
+import { MessageSquareText, X } from "@inf.codes/ui/components/icons";
 import {
   memo,
   useContext,

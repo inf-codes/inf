@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/context-meter
 
-import { ChevronDown, LoaderCircle, Shrink, TriangleAlert } from "lucide-react";
 import {
   AnimatePresence,
   animate,
@@ -21,6 +21,12 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  ChevronDown,
+  LoaderCircle,
+  Shrink,
+  TriangleAlert,
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { type DismissReason, useDismiss } from "../../lib/hooks/use-dismiss";

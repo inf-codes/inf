@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { tasks } from "../../turbo.json";
 import {
   androidAsset,
   assertNewer,
@@ -7,6 +8,17 @@ import {
   releaseFiles,
   stableVersion,
 } from "./release";
+
+test("local and packaged desktop entry points prepare the speech filter", () => {
+  for (const task of [
+    "app-desktop#dev",
+    "app-desktop#start",
+    "app-desktop#build",
+    "server#build",
+  ] as const) {
+    expect(tasks[task].dependsOn).toContain("@inf.codes/plugins#build:tinyasr");
+  }
+});
 
 test("the Android entry pins the tagged APK and hashes its exact bytes", async () => {
   const apk = new Blob(["a", "bc"]);

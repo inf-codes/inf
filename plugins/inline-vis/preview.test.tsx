@@ -10,6 +10,7 @@ import {
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AssistantResponse } from "../chat-renderer/response";
+import { interleave } from "../chat-renderer/timeline";
 import { chunkBytes, encodeChunk } from "../chats/attachments";
 import { ComposerContext } from "../chats/model";
 import { official } from "../index";
@@ -84,6 +85,42 @@ function render(
   expect(html).not.toContain("Unrelated");
   return html;
 }
+
+test("preview offsets survive a clipped stream and later Markdown segmentation", () => {
+  const prefix = "📊 Report\n\n";
+  const pair = `${directive}\n\n${fence}\n\n`;
+  const all = prefix + pair + pair;
+  const offsets = (text: string, textStart: number) => {
+    const result: number[] = [];
+    renderToStaticMarkup(
+      <ChatResponse
+        text={text}
+        textStart={textStart}
+        Block={({ offset }) => {
+          result.push(offset);
+          return null;
+        }}
+      />,
+    );
+    return result;
+  };
+  const expected = offsets(all, 0);
+  expect(expected).toEqual([
+    all.indexOf(directive),
+    all.indexOf(fence),
+    all.lastIndexOf(directive),
+    all.lastIndexOf(fence),
+  ]);
+  const split = prefix.length + pair.length;
+  expect(offsets(all.slice(split), split)).toEqual(expected.slice(2));
+  const rows = interleave(
+    [{ kind: "call", position: { offset: split, order: 1 } }],
+    all,
+  );
+  expect(
+    rows.flatMap((row) => ("body" in row ? offsets(row.body, row.start) : [])),
+  ).toEqual(expected);
+});
 
 test("only completed nonempty inline-vis fences get an opaque frame in assistant replies", () => {
   for (const text of [

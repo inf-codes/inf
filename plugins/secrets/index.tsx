@@ -8,8 +8,8 @@ import {
   useRoute,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { LockKeyhole } from "@inf.codes/ui/components/icons";
 import { toast } from "@inf.codes/ui/components/toast";
-import { LockKeyhole } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { useChatSurface } from "../chats/model";
 import { useComputers } from "../devices/display";

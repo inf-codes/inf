@@ -163,7 +163,7 @@ async function open(page: Page) {
           if (phase >= 2)
             messages.push({
               id: 2,
-              text: content,
+              text: phase > 2 ? `${content}\n\n${content}` : content,
               role: "assistant",
               createdAt: now,
               turnId: "turn",
@@ -250,12 +250,14 @@ test("inline previews follow streaming, history and the shared plugin switch in 
     await frame.locator("body[data-isolated=yes]").waitFor();
     expect(await page.getAttribute("body", "data-leaked")).toBeNull();
     expect(await inline.getAttribute("sandbox")).toBe("allow-scripts");
-    await frame.getByRole("button", { name: "Следующий этап" }).click();
-    await frame.getByText("70%").waitFor();
+    // Let the first size report settle before targeting the button inside
+    // the frame. Resizing the preview also repositions the conversation.
     await page.waitForFunction(() => {
       const iframe = document.querySelector("iframe");
       return iframe && iframe.offsetHeight >= 80 && iframe.offsetHeight < 200;
     });
+    await frame.getByRole("button", { name: "Следующий этап" }).click();
+    await frame.getByText("70%").waitFor();
     await page.getByRole("button", { name: "Показать HTML" }).click();
     const source = page.locator('[data-slot="inline-vis"] pre');
     await source.locator("code span[style*='color']").first().waitFor();
@@ -332,6 +334,28 @@ test("inline previews follow streaming, history and the shared plugin switch in 
     await page.locator('body[data-toggle="enable"]').waitFor();
     await page.getByRole("button", { name: "Назад", exact: true }).click();
     await frame.getByText("35%").waitFor();
+    await page.setViewportSize({ width: 1100, height: 880 });
+    await report.getByRole("button", { name: "Показать HTML" }).click();
+    await markdown.getByRole("button", { name: "Показать полностью" }).click();
+    await signal("advance");
+    const side = page.locator(".workspace-sidebar");
+    await side.getByText("Новый чат", { exact: true }).click();
+    await markdown.waitFor({ state: "detached" });
+    await side.getByText("Тест диаграмм", { exact: true }).click();
+    await markdown.nth(1).scrollIntoViewIfNeeded();
+    await markdown.first().getByRole("button", { name: "Свернуть" }).waitFor();
+    await markdown
+      .nth(1)
+      .getByRole("button", { name: "Показать полностью" })
+      .waitFor();
+    await report.first().getByRole("button", { name: "Скрыть HTML" }).waitFor();
+    await report
+      .nth(1)
+      .getByRole("button", { name: "Показать HTML" })
+      .waitFor();
+    expect(
+      await page.getByRole("button", { name: "Скрыть HTML" }).count(),
+    ).toBe(1);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

@@ -1,4 +1,5 @@
 import { type AppState, isObject, type Json } from "@inf.codes/plugin-sdk";
+import { readProviders, ready } from "../providers/model";
 
 export const plugin = "composer-predictions";
 export const providers = {
@@ -81,19 +82,14 @@ export function configuration(
 }
 
 export function connected(state: AppState, nodeId: string, provider: string) {
-  const value = state.nodes[nodeId]?.snapshot?.plugins.providers;
   return (
     supported(provider) &&
-    isObject(value) &&
-    Array.isArray(value.items) &&
-    value.items.some(
+    readProviders(state, nodeId).some(
       (item) =>
-        isObject(item) &&
         item.id === provider &&
         item.kind === (provider === "codex" ? "codex" : "claude") &&
-        item.enabled === true &&
-        item.available === true &&
-        item.bridge === true,
+        ready(item) &&
+        item.bridge,
     )
   );
 }

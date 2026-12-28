@@ -61,7 +61,18 @@ bun run build
 ```
 
 Use `bun run start` to run the desktop app directly. The first build needs an internet
-connection to fetch the agent adapters.
+connection to fetch the agent adapters and the pinned sources for the
+[standalone TinyASR filter](plugins/voice/engine/BUILD.md).
+
+Desktop and server builds include the filter, its GPL licence and corresponding
+source archive. Desktop tasks prepare the filter automatically, including
+for local debug builds. `bun run build:tinyasr --test` verifies the sources and
+builds the filter for `target/debug` and `target/release` with Rust.
+For a manual server build, run it before
+`cargo build --locked --release -p inf-codes-server` and keep
+`inf-codes-tinyasr` next to the server. Plain Cargo builds also work without
+the filter. The remaining speech models do not depend on it. Weights are
+downloaded only when someone selects **Download** in Voice input.
 
 - **iOS** requires Xcode, CocoaPods and the `aarch64-apple-ios` Rust target.
   Set `APPLE_DEVELOPMENT_TEAM` and configure signing in Xcode for `bun run build:ios`.
@@ -72,6 +83,15 @@ connection to fetch the agent adapters.
 
 Before committing, run `bun run check` and `bun run test`. Build the website and help center
 separately with `bun run build:web` and `bun run build:docs`.
+
+Import interface icons by name from `@inf.codes/ui/components/icons`. Both layers
+inherit `currentColor` so selection, status and disabled colors come from the control.
+Keep the accessible name on the button, or label a standalone status icon directly.
+To add an icon, import its individual `@iconify-icons/ph/<name>-duotone` module in
+`packages/ui/src/components/icons.tsx` and follow the existing pure `duotone` exports.
+Run `bun test ./packages/ui` to check the SVG layers. Keep brand marks separate.
+The app documents include the [Phosphor MIT notice](packages/ui/src/lib/icon-license.ts).
+The website serves the Phosphor and Radix notices at `/icon-licenses.txt`.
 
 See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
 and [release workflow](.github/workflows/ci.yml).
@@ -134,6 +154,38 @@ attachment path accepts PNG, JPEG, WebP and UTF-8 text, up to 16 files and
 installs or runs a skill. The optional `skills` array on `providers.send` records
 each selected name and UTF-16 start offset in the submitted text. The owning
 computer resolves the invocation and keeps skill paths and instructions local.
+
+</details>
+
+<details>
+<summary>Use a text-only provider in a built-in plugin</summary>
+
+The [text worker](plugins/providers/engine/src/text.rs) accepts one short request
+from the owning computer. It does not open a thread, start an agent, attach tools
+or inherit the workspace. It requires the packaged provider module. Custom CLI
+entries and ACP agents do not qualify.
+
+Register `models` with `Runtime::register_text_models(host, plugin_id)` and
+request it only when the user asks for models. The payload is `{ provider }`.
+The result contains `{ id, name }` rows or `{ error: "auth_required" }`.
+Codex uses its local model cache and sign-in. Claude (API) uses the Anthropic
+model list and an explicit `ANTHROPIC_API_KEY` in the node's Claude Code
+environment. A Claude Code subscription alone does not grant API access.
+
+Require `state.text_catalog.offered(id, model) == Some(true)` when saving a new
+selection. A missing catalog after restart is distinct from a missing model.
+Check the plugin installation, the connection revision from
+`state.text_connection(id)` and the user's selection before and after each
+request. Acquire a permit from `Runtime::text_slots` without waiting and call
+`Engine::text_worker(id)` outside storage transactions. Its `complete` method
+takes a model ID, fixed host instructions (up to 8 KiB), up to 120,000
+Unicode characters of text and an output limit of 1 to 256 characters.
+This context profile times out after 25 seconds. For short labels, call
+`brief(model, instructions, text)` instead. It enforces 512 bytes of instructions,
+400 input characters, a 64-character reply and a 12-second timeout. The worker
+reads at most 1 MiB of JSON from stdin. A model's token window may be smaller.
+Keep both methods private to the feature. Never expose a general completion RPC
+or retry a request with another model.
 
 </details>
 

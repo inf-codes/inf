@@ -21,6 +21,13 @@ Under **Plugin development**, you can enable each tool independently.
 - **Slot highlights** outlines available slots in teal and internal slots in
   purple. The frame icon on the toolbar toggles labels in the current window.
 
+The internal `chats.settings` slot hosts deletion confirmation from `chat-list`
+and opt-in automatic titles from `chat-title-generation`. Each control appears
+only while its plugin is enabled. Title settings and model discovery belong
+to the chat's computer. The `models` and `update` methods are unavailable to
+external plugins. See the [text worker contract](../README.md) for the
+separate built-in provider path.
+
 The internal `chat-list.footer` slot accepts actions from enabled built-ins
 only. Set `slot` to `chat-list.footer` or add a component under that key in
 `contributions`. The chat sidebar renders one icon button per contribution

@@ -9,8 +9,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import {
+  CircleAlert,
+  CircleCheck,
+  FolderPlus,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { CircleAlert, CircleCheck, FolderPlus, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Capabilities } from "./details";
 

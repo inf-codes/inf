@@ -118,6 +118,48 @@ fn context_is_bounded_by_events_and_characters_and_quotes_only_chat_messages() {
             assert!(clipped.contains("Final question?"));
             assert!(clipped.contains("Give another example."));
             assert!(clipped.chars().count() <= 4_000);
+            for (offset, fenced) in [
+                "Use the following\n\ndraft.txt\n```\nconfidential example\n```",
+                "~~~\nconfidential example\n~~~",
+                "[File #1][Image #2]",
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let id = 416 + offset as i64 * 2;
+                add("test", id, "user", fenced);
+                add(
+                    "test",
+                    id + 1,
+                    "assistant",
+                    "Would you like an alternative?",
+                );
+                assert!(collect("reply", 4_000).is_none());
+            }
+            add(
+                "test",
+                422,
+                "user",
+                "[File #1]Shorten the invitation.[Image #2]",
+            );
+            add(
+                "test",
+                423,
+                "assistant",
+                "Choose a version.\n```text\nraw command output\n```",
+            );
+            let safe = collect("reply", 48_000).unwrap();
+            assert!(safe.contains("Shorten the invitation."));
+            assert!(safe.contains("Choose a version."));
+            for excluded in [
+                "[File #",
+                "[Image #",
+                "draft.txt",
+                "confidential example",
+                "raw command output",
+            ] {
+                assert!(!safe.contains(excluded));
+            }
             Ok(())
         })
         .unwrap();
@@ -211,6 +253,8 @@ fn predictions_are_one_plain_line_and_cannot_trigger_editor_commands() {
         "hello\u{fffc}",
         "a\u{202e}b",
         "token=example",
+        "Review [File #1]",
+        "Enter [redacted]",
         &"🦊".repeat(241),
     ] {
         assert!(!context::usable(item));
@@ -541,7 +585,9 @@ esac
             node.call("ensure", node.request(&a, "desktop")).unwrap(),
             first
         );
+        assert_eq!(node.runtime.text_slots.available_permits(), 1);
         node.ensure(&b);
+        assert_eq!(node.runtime.text_slots.available_permits(), 0);
         assert_eq!(
             node.call("ensure", node.request(&c, "more")),
             Err(ActionError::Busy)
@@ -753,9 +799,26 @@ esac
         bad["selection"] = json!({"provider":"codex","model":"unlisted"});
         assert_eq!(node.call("configure", bad), Err(ActionError::Unavailable));
         let mut separate = node.config(true);
-        node.call("models", json!({"provider":"codex"})).unwrap();
         separate["selection"] = json!({"provider":"codex","model":"demo"});
+        assert_eq!(
+            node.call("configure", separate.clone()),
+            Err(ActionError::Unavailable)
+        );
+        node.call("models", json!({"provider":"codex"})).unwrap();
         node.call("configure", separate).unwrap();
+        // Another built-in feature may be using the shared text workers.
+        let reservations = node
+            .runtime
+            .text_slots
+            .clone()
+            .try_acquire_many_owned(2)
+            .unwrap();
+        assert_eq!(
+            node.call("ensure", node.request(&chat, "busy")),
+            Err(ActionError::Busy)
+        );
+        assert_eq!(node.show(&chat)["status"], "idle");
+        drop(reservations);
         for (field, value) in [
             ("scope", json!("unrelated")),
             ("revision", json!(0)),

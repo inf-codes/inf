@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/prompt-input
 
-import { ArrowUp, ChevronDown, Plus, Square } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ArrowUp, ChevronDown, Plus, Stop } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useRowCursor } from "../../lib/hooks/use-row-cursor";
@@ -875,7 +876,7 @@ export function PromptInput({
                         className="grid place-items-center"
                       >
                         {loading ? (
-                          <Square className="size-3 fill-current" />
+                          <Stop className="size-3 [--icon-fill:0.72]" />
                         ) : (
                           <ArrowUp className="size-4" />
                         )}

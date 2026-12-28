@@ -1,9 +1,14 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  PencilLine,
+  Plus,
+  RotateCw,
+  Trash2,
+} from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { toast } from "@inf.codes/ui/components/toast";
-import { PencilLine, Plus, RotateCw, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { AddProject } from "./add-project";

@@ -13,20 +13,56 @@ import {
   MessageHeader,
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
-import { Check, CircleStop } from "lucide-react";
-import { useContext, useMemo } from "react";
+import { Check, CircleStop } from "@inf.codes/ui/components/icons";
+import {
+  type ComponentProps,
+  type ReactNode,
+  useContext,
+  useMemo,
+} from "react";
 import {
   LastReply,
   SavedReply,
   SurfaceContext,
   useChatComposer,
 } from "../chats/model";
-import { citationSources, TurnActivity, unmatchedTools } from "./activity";
+import {
+  citationSources,
+  TurnActivity,
+  toolKey,
+  unmatchedTools,
+} from "./activity";
 import { NextAction } from "./controls";
 import { useTurnDetails } from "./details";
+import { ChatView, ReplyIdentity, useDisclosure } from "./disclosure";
 import { generation } from "./images";
 import { Permissions } from "./interactions";
 import { AgentPanel } from "./subagents";
+
+function ReplyContent({
+  turnId,
+  children,
+}: {
+  turnId: string;
+  children: ReactNode;
+}) {
+  return (
+    <ReplyIdentity value={turnId}>
+      <MessageContent>{children}</MessageContent>
+    </ReplyIdentity>
+  );
+}
+
+function ReplyResponse(props: ComponentProps<typeof StreamingResponse>) {
+  const sources = useDisclosure("sources");
+  return (
+    <StreamingResponse
+      {...props}
+      sourcesOpen={sources.open}
+      onSourcesOpenChange={sources.onOpenChange}
+    />
+  );
+}
 
 function Reasoning({
   thinking,
@@ -38,6 +74,12 @@ function Reasoning({
   working: boolean;
 }) {
   const { t } = useTranslation("chat-renderer");
+  const disclosure = useDisclosure(
+    thinking || !tools.length
+      ? "reasoning"
+      : tools.map((tool) => toolKey(tool.id)),
+    { defaultOpen: working },
+  );
   const items = useMemo<AgentActivityItem[]>(
     () => [
       ...(thinking
@@ -82,6 +124,7 @@ function Reasoning({
   return (
     <AgentActivity
       items={items}
+      {...disclosure}
       status={working ? "working" : "complete"}
       summary={summary}
       maxHeight={220}
@@ -127,6 +170,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const { nodeId, id, online } = useChatComposer();
   const lastReply = useContext(LastReply);
   const saved = useContext(SavedReply);
+  const view = useContext(ChatView);
   const selected = useContext(SurfaceContext)?.delivery?.selector?.choice;
   const service = useChatService();
   const latest = useMemo(
@@ -138,7 +182,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
   const busy = active(current);
   const visible = saved || turnId !== lastReply;
   const { ref, details, preview } = useTurnDetails(
-    dispatch,
+    view ? view.readJournal : dispatch,
     nodeId,
     id,
     visible ? turnId : undefined,
@@ -221,7 +265,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
       animateIn={!saved && busy}
       className="[overflow-wrap:anywhere]"
     >
-      <MessageContent>
+      <ReplyContent turnId={turnId}>
         <MessageHeader className="max-w-full">
           <span className="truncate font-medium text-foreground/80">
             {label}
@@ -272,7 +316,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
             </p>
           )}
           {(content || text) && (
-            <StreamingResponse
+            <ReplyResponse
               status={busy ? "streaming" : error ? "error" : "complete"}
               copyText={text}
               sources={sources}
@@ -320,7 +364,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
                 }
                 showSources={!text}
               />
-            </StreamingResponse>
+            </ReplyResponse>
           )}
           {working &&
             !text &&
@@ -355,7 +399,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
             <p role="alert">{t("interrupted")}</p>
           )}
         </div>
-      </MessageContent>
+      </ReplyContent>
     </Message>
   );
 }

@@ -10,16 +10,12 @@ mod codex;
 mod process;
 mod sidecar;
 mod skills;
+pub mod text;
 pub use skills::{SkillMention, valid_skills};
 pub mod voice;
 pub mod workspace;
 
 pub use activity::images::{GeneratedImage, ImageStatus, MAX_IMAGE_BYTES, MAX_IMAGES};
-
-/// Reuse the timeline's credential and path filtering before quoting a message.
-pub fn redact_message(text: &str, max_bytes: usize) -> String {
-    activity::redact(text, max_bytes)
-}
 pub use attachment::{
     Attachment, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS, raster_mime, validate_attachments,
 };

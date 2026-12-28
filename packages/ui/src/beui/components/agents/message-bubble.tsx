@@ -1,6 +1,5 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
 import {
   animate,
   type HTMLMotionProps,
@@ -23,6 +22,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { ChevronDown } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";

@@ -127,14 +127,18 @@ test("compact model indicators reflect supported effort and speed without preten
   ).toEqual([0, 1, 2, 3, 4, 5, 6, undefined]);
   const view = (tier: string, effort: string) =>
     renderToStaticMarkup(<ModelIndicators effort={effort} tier={tier} />);
-  expect(view("fast", "medium").match(/lucide-zap/g)).toHaveLength(1);
-  expect(view("ultrafast", "xhigh").match(/lucide-zap/g)).toHaveLength(1);
+  expect(view("fast", "medium").match(/data-icon="lightning"/g)).toHaveLength(
+    1,
+  );
+  expect(
+    view("ultrafast", "xhigh").match(/data-icon="lightning"/g),
+  ).toHaveLength(1);
   expect(view("ultrafast", "ultra")).toContain('data-effort-bars="6"');
   expect(view("fast", "")).toContain('data-effort-bars="auto"');
-  expect(view("ultrafast", "ultra")).not.toContain("lucide-brain");
+  expect(view("ultrafast", "ultra")).not.toContain('data-icon="brain"');
   expect(view("ultrafast", "xhigh")).toContain('data-effort-bars="4"');
   expect(view("default", "other")).not.toContain("data-effort-bars");
-  expect(view("default", "high")).not.toContain("lucide-zap");
+  expect(view("default", "high")).not.toContain('data-icon="lightning"');
 });
 
 test("the first render of a warmed picker already contains model names and controls without dispatch", () => {

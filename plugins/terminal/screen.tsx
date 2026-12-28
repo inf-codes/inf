@@ -1,7 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import type { Terminal } from "@xterm/xterm";
 import {
   ArrowDown,
   ArrowLeft,
@@ -9,7 +8,8 @@ import {
   ArrowUp,
   Keyboard,
   RotateCw,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import type { Terminal } from "@xterm/xterm";
 import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { decode, type Size, writer } from "./model";

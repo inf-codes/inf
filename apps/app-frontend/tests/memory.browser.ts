@@ -226,6 +226,8 @@ test("memory settings keep node and project, guard stale writes, and follow the 
     await signal("fixture-network");
     await button("Назад").click();
     await button("Плагины").click();
+    // The catalog preview only shows the first six tools.
+    await search.fill("memory");
     const toggle = page.getByRole("switch", { name: "Память", exact: true });
     expect(await toggle.getAttribute("aria-checked")).toBe("true");
     await toggle.click();

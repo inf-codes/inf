@@ -1,4 +1,5 @@
 ---
+
 name: composer-predictions
 description: Inspect, dismiss or refresh a suggested next message in an Inf chat when the user explicitly asks.
 ---
