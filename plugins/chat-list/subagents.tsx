@@ -60,7 +60,7 @@ export function SubagentRows({
         aria-expanded={!collapsed}
         aria-label={toggleLabel}
         title={toggleLabel}
-        className="absolute top-6.5 right-11 flex h-6 w-14 items-center justify-end gap-1 rounded-md px-1 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:bottom-0 pointer-coarse:before:h-11 md:pointer-fine:right-8"
+        className="absolute top-6.5 right-1.5 flex h-6 w-14 items-center justify-end gap-1 rounded-md px-1 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:bottom-0 pointer-coarse:before:h-11"
         onClick={toggle}
       >
         <GitFork className="size-3.5" strokeWidth={1.6} aria-hidden="true" />

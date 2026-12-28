@@ -5,16 +5,22 @@ import {
   PluginSlot,
   useChatService,
 } from "@inf.codes/plugin-sdk";
-import type { Turn } from "@inf.codes/plugin-sdk/chat";
+import type { AgentInfo, Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
 import { Switch } from "@inf.codes/ui/components/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inf.codes/ui/components/tooltip";
 import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Archive,
+  Bot,
   ChevronDown,
   Folder,
   Folders,
@@ -26,9 +32,14 @@ import {
   WifiOff,
 } from "lucide-react";
 import { useId, useMemo, useState } from "react";
+import { AgentMark } from "../chat-renderer/agent-status";
 import { type ChatRow, chats } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";
+import {
+  notices,
+  pluginId as notifications,
+} from "../push-notifications/model";
 import {
   useWorkbench,
   type Navigation as WorkbenchNavigation,
@@ -54,8 +65,31 @@ type Navigation = Pick<
   "selected" | "select" | "newChat"
 > & {
   turnFor?: (row: ChatRow) => Turn | undefined;
+  agents?: ReadonlyMap<string, ReadonlyMap<string, AgentInfo>>;
+  unread?: ReadonlySet<string>;
   dispatch?: PluginContext["dispatch"];
 };
+
+function LastAgent({ id, agent }: { id: string; agent?: AgentInfo }) {
+  const { t } = useTranslation("chat-list");
+  const label = t("lastAgent", { name: agent?.name.trim() || id });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span role="img" aria-label={label} />}
+        className="inline-flex size-3.5 shrink-0 items-center justify-center [&_svg]:size-3.5"
+      >
+        {agent?.icon ?? <Bot aria-hidden="true" />}
+      </TooltipTrigger>
+      <TooltipContent
+        role="tooltip"
+        className="max-w-[min(18rem,90vw)] [overflow-wrap:anywhere]"
+      >
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 function Group({
   group,
@@ -64,6 +98,8 @@ function Group({
   selected,
   select,
   turnFor,
+  agents,
+  unread,
   dispatch,
 }: Navigation & {
   group: "today" | "earlier";
@@ -71,6 +107,7 @@ function Group({
   names: ReadonlyMap<string, string>;
 }) {
   const { t, i18n } = useTranslation("chat-list");
+  const { t: renderer } = useTranslation("chat-renderer");
   const computer = useComputers();
   const [collapsed, setCollapsed] = useState(false);
   const listId = useId();
@@ -112,6 +149,17 @@ function Group({
           const { nodeId, item, key, online } = row;
           const project = names.get(projectKey(row));
           const turn = turnFor?.(row);
+          const provider = turn?.lastRunProvider;
+          const status =
+            online &&
+            turn &&
+            turn.status !== "completed" &&
+            turn.status !== "queued"
+              ? turn.status
+              : undefined;
+          const statusLabel = status
+            ? renderer(turn?.question ? "status.question" : `status.${status}`)
+            : undefined;
           const active =
             selected?.nodeId === nodeId &&
             selected.id === item.id &&
@@ -123,19 +171,41 @@ function Group({
               <ChatActions row={row}>
                 <Button
                   type="button"
-                  aria-keyshortcuts="Shift+F10"
+                  aria-keyshortcuts="Shift+F10 ContextMenu"
                   variant="ghost"
                   aria-current={active ? "true" : undefined}
                   className={cn(
-                    "relative isolate h-auto min-h-14 w-full flex-col-reverse items-stretch gap-0.5 rounded-lg pl-2.5 pr-11 md:pointer-fine:pr-9 py-2 text-left text-sm font-medium whitespace-normal",
+                    "relative isolate h-auto min-h-14 w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium whitespace-normal",
                     !active && "hover:bg-accent/65",
                   )}
                   onClick={() => select({ nodeId, id: item.id })}
                 >
                   {active && <Selection group="current-chat" />}
+                  <span className="flex min-w-0 items-center gap-1.5 leading-5">
+                    {unread?.has(key) && (
+                      <span className="size-1.5 shrink-0 rounded-full bg-primary">
+                        <span className="sr-only">{t("unread")}</span>
+                      </span>
+                    )}
+                    <span dir="auto" className="truncate" title={item.title}>
+                      {item.title}
+                    </span>
+                    {status && (
+                      <span
+                        className="shrink-0 text-muted-foreground"
+                        title={statusLabel}
+                      >
+                        <span className="sr-only">{statusLabel}</span>
+                        <AgentMark
+                          status={status === "cancelling" ? "running" : status}
+                          online={online}
+                        />
+                      </span>
+                    )}
+                  </span>
                   <span
                     className={cn(
-                      "flex items-center gap-1.5 text-xs font-normal text-muted-foreground",
+                      "@container/metadata flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground",
                       !!turn?.subagents?.length && "mr-14",
                     )}
                   >
@@ -144,36 +214,47 @@ function Group({
                       strokeWidth={1.6}
                       aria-hidden="true"
                     />
-                    {project && (
-                      <>
-                        <span className="max-w-[44%] truncate" title={project}>
-                          {project}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                      </>
-                    )}
-                    <span className="truncate" title={machine.fullName}>
-                      {machine.label}
+                    <span className="@container/device flex min-w-0 flex-1 items-center gap-1.5">
+                      {project && (
+                        <>
+                          <span
+                            className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
+                            title={project}
+                          >
+                            {project}
+                          </span>
+                          <span
+                            aria-hidden="true"
+                            className="@max-[5rem]/device:hidden"
+                          >
+                            ·
+                          </span>
+                        </>
+                      )}
+                      <span className="truncate" title={machine.fullName}>
+                        {machine.label}
+                      </span>
                     </span>
                     {online && turn?.status === "queued" && (
                       <span className="shrink-0">{t("queued")}</span>
                     )}
                     {!online && (
-                      <span className="shrink-0">{t("offline")}</span>
+                      <span className="shrink-0 @max-[11rem]/metadata:sr-only">
+                        {t("offline")}
+                      </span>
+                    )}
+                    {provider && (
+                      <LastAgent
+                        id={provider}
+                        agent={agents?.get(nodeId)?.get(provider)}
+                      />
                     )}
                     <time
-                      className="ml-auto shrink-0 tabular-nums"
+                      className="shrink-0 tabular-nums"
                       dateTime={new Date(item.updatedAt).toISOString()}
                     >
                       {time.format(item.updatedAt)}
                     </time>
-                  </span>
-                  <span
-                    dir="auto"
-                    className="truncate leading-5"
-                    title={item.title}
-                  >
-                    {item.title}
                   </span>
                 </Button>
               </ChatActions>
@@ -388,6 +469,27 @@ export function Sidebar({
 function ChatList({ state, dispatch }: PluginContext) {
   const { selected, select, newChat } = useWorkbench();
   const service = useChatService();
+  const agents = useMemo(
+    () =>
+      new Map(
+        Object.keys(state.nodes).map((id) => [
+          id,
+          new Map(service?.agents(state, id).map((agent) => [agent.id, agent])),
+        ]),
+      ),
+    [service, state],
+  );
+  const unread = useMemo(() => {
+    const keys = new Set<string>();
+    if (state.catalog.get(notifications)?.status === "enabled") {
+      for (const { nodeId, value } of state.plugins.get(notifications) ?? []) {
+        for (const { chatId } of notices(value)) {
+          if (chatId) keys.add(JSON.stringify([nodeId, chatId]));
+        }
+      }
+    }
+    return keys;
+  }, [state]);
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const projectRows = useMemo(
     () => projects({ state, dispatch }),
@@ -403,6 +505,8 @@ function ChatList({ state, dispatch }: PluginContext) {
       select={select}
       newChat={newChat}
       dispatch={dispatch}
+      agents={agents}
+      unread={unread}
       turnFor={({ nodeId, item }) => service?.turn(state, nodeId, item.id)}
     />
   );

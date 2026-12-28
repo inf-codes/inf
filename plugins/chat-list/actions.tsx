@@ -10,7 +10,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@inf.codes/ui/components/alert-dialog";
-import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
   ContextMenu,
@@ -19,18 +18,10 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@inf.codes/ui/components/context-menu";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@inf.codes/ui/components/dropdown-menu";
 import { Label } from "@inf.codes/ui/components/label";
 import {
   Archive,
   ArchiveRestore,
-  Ellipsis,
   LoaderCircle,
   PencilLine,
   Trash2,
@@ -100,14 +91,13 @@ export function ChatActions({
   children: ReactNode;
 }) {
   const { t } = useTranslation("chat-list");
-  const trigger = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const focusTarget = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
   const [dialog, setDialog] = useState<"delete" | "rename">();
   const confirm = dialog === "delete";
-  const [menu, setMenu] = useState<"context" | "dropdown">();
+  const [menu, setMenu] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<Failure>();
   const [skip, setSkip] = useState(false);
@@ -138,59 +128,36 @@ export function ChatActions({
     if (!failure) setDialog(undefined);
   }
 
-  function items(context: boolean) {
-    const Item = context ? ContextMenuItem : DropdownMenuItem;
-    const Separator = context ? ContextMenuSeparator : DropdownMenuSeparator;
-    return (
-      <>
-        <Item
-          disabled={disabled}
-          className={itemClass}
-          onClick={() => {
-            setError(undefined);
-            setDialog("rename");
-          }}
-        >
-          <PencilLine aria-hidden="true" />
-          {t("rename")}
-        </Item>
-        <Item
-          disabled={disabled}
-          className={itemClass}
-          onClick={() => void run(archived ? "restore" : "archive")}
-        >
-          <ArchiveIcon aria-hidden="true" />
-          {t(archived ? "restore" : "archive")}
-        </Item>
-        <Separator />
-        <Item
-          disabled={disabled}
-          className={itemClass}
-          variant="destructive"
-          onClick={() => void run("delete")}
-        >
-          <Trash2 aria-hidden="true" />
-          {t(ask ? "delete" : "deleteForever")}
-        </Item>
-      </>
+  function openAtRow() {
+    const trigger = area.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    // Base UI anchors a context menu to the event coordinates. Use the
+    // focused row for keyboard and assistive technology activation.
+    trigger.dispatchEvent(
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        clientX: rect.left + 12,
+        clientY: rect.bottom,
+      }),
     );
   }
 
   return (
     <>
       <ContextMenu
-        open={menu === "context"}
+        open={menu}
         onOpenChange={(open) => {
           if (open)
             focusTarget.current = area.current?.querySelector("button") ?? null;
-          setMenu((current) =>
-            open ? "context" : current === "context" ? undefined : current,
-          );
+          setMenu(open);
         }}
       >
         <ContextMenuTrigger
           ref={area}
-          className="group relative min-w-0"
+          className="min-w-0"
+          aria-busy={pending || undefined}
           onKeyDown={(event) => {
             if (
               event.key !== "ContextMenu" &&
@@ -199,73 +166,66 @@ export function ChatActions({
               return;
             event.preventDefault();
             event.stopPropagation();
-            if (!disabled) {
-              focusTarget.current = event.target as HTMLElement;
-              setMenu("dropdown");
-            }
+            openAtRow();
+          }}
+          onTouchEndCapture={(event) => {
+            // After a long press, WebViews can synthesize a click at the
+            // release point, now occupied by the menu or a different row.
+            if (menu && event.cancelable) event.preventDefault();
           }}
           onClickCapture={(event) => {
-            if (menu === "context") {
+            if (menu) {
               event.preventDefault();
               event.stopPropagation();
             }
           }}
         >
           {children}
-          <DropdownMenu
-            modal={false}
-            open={menu === "dropdown"}
-            onOpenChange={(open) => {
-              if (open) focusTarget.current = trigger.current;
-              setMenu((current) =>
-                open
-                  ? "dropdown"
-                  : current === "dropdown"
-                    ? undefined
-                    : current,
-              );
-            }}
-          >
-            <DropdownMenuTrigger
-              disabled={pending || !row.online}
-              render={
-                <Button
-                  ref={trigger}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="absolute right-1 top-7 size-10 -translate-y-1/2 text-muted-foreground hover:text-foreground aria-expanded:opacity-100 focus-visible:opacity-100 md:pointer-fine:size-7 md:pointer-fine:opacity-0 md:pointer-fine:group-hover:opacity-100 md:pointer-fine:group-focus-within:opacity-100"
-                  aria-label={label}
-                  title={label}
-                />
-              }
-            >
-              {pending ? (
-                <LoaderCircle
-                  aria-hidden="true"
-                  className="size-4 animate-spin"
-                />
-              ) : (
-                <Ellipsis aria-hidden="true" className="size-4" />
-              )}
-            </DropdownMenuTrigger>
-
-            <DropdownMenuContent
-              aria-label={label}
-              align="end"
-              className={menuClass}
-              finalFocus={dialog ? false : focusTarget}
-            >
-              {items(false)}
-            </DropdownMenuContent>
-          </DropdownMenu>
         </ContextMenuTrigger>
+        <button
+          type="button"
+          className="sr-only"
+          tabIndex={-1}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={menu}
+          disabled={disabled}
+          onClick={openAtRow}
+        />
         <ContextMenuContent
           aria-label={label}
           className={menuClass}
           finalFocus={dialog ? false : focusTarget}
         >
-          {items(true)}
+          <ContextMenuItem
+            disabled={disabled}
+            className={itemClass}
+            onClick={() => {
+              setError(undefined);
+              setDialog("rename");
+            }}
+          >
+            <PencilLine aria-hidden="true" />
+            {t("rename")}
+          </ContextMenuItem>
+          <ContextMenuItem
+            disabled={disabled}
+            className={itemClass}
+            onClick={() => void run(archived ? "restore" : "archive")}
+          >
+            <ArchiveIcon aria-hidden="true" />
+            {t(archived ? "restore" : "archive")}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={disabled}
+            className={itemClass}
+            variant="destructive"
+            onClick={() => void run("delete")}
+          >
+            <Trash2 aria-hidden="true" />
+            {t(ask ? "delete" : "deleteForever")}
+          </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
       {error && !confirm && (

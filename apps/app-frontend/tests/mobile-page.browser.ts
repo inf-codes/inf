@@ -407,6 +407,166 @@ test.each(["messages", "details"])(
   25000,
 );
 
+test("chat rows keep the last launched agent and open actions without navigating", async () => {
+  const html = (require("../dist-mobile/page.js") as string)
+    .replace(channelMarker, "chat-list")
+    .replace(localeMarker, "en");
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1100, height: 720 },
+      isMobile: true,
+      hasTouch: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4000);
+    await page.route("**/*", (route) =>
+      route.request().url() === appOrigin
+        ? route.fulfill({ contentType: "text/html", body: html })
+        : route.abort(),
+    );
+    await page.addInitScript(() => {
+      const now = Date.now();
+      const items = ["Codex", "Claude"].map((name) => ({
+        id: name.toLowerCase(),
+        kind: name.toLowerCase(),
+        name,
+        enabled: true,
+        available: true,
+      }));
+      let revision = 0;
+      function publish() {
+        const node = (title: string, turn: Json, online = true) => ({
+          online,
+          snapshot: {
+            revision,
+            plugins: {
+              chats: [{ id: "shared", title, updatedAt: now }],
+              providers: { items, turns: { shared: turn } },
+            },
+          },
+        });
+        window.__infReceive?.({
+          type: "view",
+          view: {
+            local: null,
+            nodes: {
+              laptop: node(
+                "Primary",
+                revision === 1
+                  ? { id: "a", status: "completed", provider: "codex" }
+                  : {
+                      id: "b",
+                      status: revision === 2 ? "queued" : "running",
+                      provider: "claude",
+                      lastRunProvider: revision === 2 ? "codex" : "claude",
+                    },
+              ),
+              remote: node("Remote", {
+                id: "r",
+                status: "completed",
+                provider: "claude",
+              }),
+              server: node("Notes", null, false),
+            },
+          },
+        });
+      }
+      const update = () => {
+        revision++;
+        publish();
+      };
+      window.addEventListener("advance", update);
+      window.ReactNativeWebView = {
+        postMessage(raw) {
+          const message: PageMessage = JSON.parse(raw);
+          if (message.type === "ready") return update();
+          if (message.type !== "dispatch") return;
+          const { id, action, target } = message;
+          let Ok: Json = null;
+          if (action.action === "models") Ok = [{ id: "demo", name: "Demo" }];
+          if (action.action === "messages" || action.action === "details") {
+            document.body.dataset.history = target;
+            Ok = { messages: [], hasMore: false };
+          }
+          window.__infReceive?.({ type: "response", id, result: { Ok } });
+        },
+      };
+    });
+    await page.goto(appOrigin);
+    const list = page.getByRole("region", { name: "Chats", exact: true });
+    const primary = list.getByRole("button", { name: /^Primary/ });
+    const remote = list.getByRole("button", { name: /^Remote/ });
+    const menu = page.getByRole("menu", {
+      name: /Actions for "Remote" on remote/,
+    });
+    const codex = primary.getByRole("img", { name: /Last agent .*Codex/ });
+    await codex.waitFor();
+    await remote.getByRole("img", { name: /Claude/ }).waitFor();
+    expect(await list.getByRole("img").count()).toBe(2);
+    expect(await page.locator("body").getAttribute("data-history")).toBeNull();
+    await primary.tap();
+    const picker = page.getByRole("button", { name: /^Choose model/ });
+    await picker.click();
+    await page.getByRole("button", { name: "Show models for Claude" }).click();
+    await page.getByRole("button", { name: "Demo", exact: true }).click();
+    await page.locator("[data-chat-composer] textarea").fill("Unsent draft");
+    expect(await codex.isVisible()).toBe(true);
+
+    async function dismiss() {
+      await menu.getByRole("menuitem", { name: "Rename" }).waitFor();
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await page.waitForFunction(() =>
+        document.activeElement?.textContent?.startsWith("Remote"),
+      );
+      expect(await primary.getAttribute("aria-current")).toBe("true");
+      expect(await page.locator("body").getAttribute("data-history")).toBe(
+        "laptop",
+      );
+    }
+    for (const key of ["Shift+F10", "ContextMenu"]) {
+      await remote.press(key);
+      await menu.waitFor();
+      await page.keyboard.press("ArrowDown");
+      await dismiss();
+    }
+    await remote.click({ button: "right" });
+    await dismiss();
+    await list
+      .getByRole("button", { name: /^Actions for "Remote"/ })
+      .dispatchEvent("click");
+    await dismiss();
+    await page.evaluate(() => window.dispatchEvent(new Event("advance")));
+    await primary.getByText("Queued").waitFor();
+    expect(await codex.isVisible()).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("advance")));
+    await primary.getByRole("img", { name: /Claude/ }).waitFor();
+
+    await page.setViewportSize({ width: 390, height: 680 });
+    await page.getByRole("button", { name: "Chats", exact: true }).tap();
+    await remote.tap({ trial: true });
+    const box = await remote.boundingBox();
+    if (!box) throw Error("Missing remote chat");
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x: box.x + 20, y: box.y + 16 }],
+    });
+    await menu.waitFor();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await dismiss();
+    await remote.tap();
+    await list.waitFor({ state: "hidden" });
+    await page.waitForSelector('body[data-history="remote"]');
+  } finally {
+    await browser.close();
+  }
+}, 20000);
+
 test("nested subagents fold in place and show only the selected journal without losing a draft", async () => {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "agents")

@@ -436,9 +436,21 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
   const status = statuses.find((name) => name === raw.status);
   if (!choice || !status) return;
   const { tools, permissions, usage } = raw;
+  // Legacy owners exposed only the requested provider. A queued, cancelled
+  // or interrupted request alone cannot establish that it was launched.
+  const lastRunProvider = providerId(raw.lastRunProvider)
+    ? raw.lastRunProvider
+    : raw.lastRunProvider === undefined &&
+        (status === "running" ||
+          status === "waiting" ||
+          status === "cancelling" ||
+          status === "completed")
+      ? choice.provider
+      : undefined;
   return {
     id: raw.id,
     choice,
+    lastRunProvider,
     permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,
     queue: status === "queued" ? readQueue(raw.queue) : undefined,

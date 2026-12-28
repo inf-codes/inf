@@ -144,6 +144,8 @@ export function readTurnPosition(
 export interface Turn {
   id: string;
   choice: Choice;
+  /** Last provider actually started on the chat owner, independent of the queue. */
+  lastRunProvider?: string;
   status: (typeof statuses)[number];
   /** Position in the queue on the computer that owns this chat. */
   queue?: { position: number } & (

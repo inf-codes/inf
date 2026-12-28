@@ -74,7 +74,15 @@ pub(super) fn restore(store: &Store) -> Result<(BTreeMap<String, Turn>, BTreeSet
     })?;
     let turns = turns
         .into_iter()
-        .map(|(chat, json)| Ok((chat, Turn::from_record(&json)?)))
+        .map(|(chat, json)| {
+            let mut turn = Turn::from_record(&json)?;
+            // Older journals did not distinguish an interrupted queue entry
+            // from an interrupted run. Only backfill a proven launch.
+            if turn.last_run_provider.is_none() && turn.status == TurnStatus::Completed {
+                turn.last_run_provider = Some(turn.provider.clone());
+            }
+            Ok((chat, turn))
+        })
         .collect::<Result<_>>()?;
     Ok((turns, disabled))
 }
@@ -311,6 +319,23 @@ pub(super) fn begin(
     )
 }
 
+// Keep the launch through a restart even before the first stream event.
+pub(super) fn record_launch(store: &Store, turn: &str) -> Result<(), ActionError> {
+    let updated = store
+        .with_connection(|db| {
+            db.execute(
+                "UPDATE provider_turns SET state=json_set(state,'$.lastRunProvider',provider)
+                 WHERE turn_id=?1 AND active=1",
+                [turn],
+            )
+        })
+        .map_err(|_| ActionError::Failed)?;
+    if updated != 1 {
+        return Err(ActionError::Failed);
+    }
+    Ok(())
+}
+
 pub(super) fn finish(
     store: &Store,
     host: &Host,
@@ -424,6 +449,33 @@ mod tests {
         assert_eq!(images.next().unwrap()["status"], "completed");
         assert!(images.next().is_none());
         assert_eq!(read("image", &restored)["data"], "c3RvcmVk");
+    }
+
+    #[test]
+    fn recovery_distinguishes_a_queued_request_from_a_launch_before_the_first_event() {
+        let store = Arc::new(Store::memory().unwrap());
+        let host = open(&store);
+        let (_, mut request) = request(&host);
+        let mut queued = request.new_turn().unwrap();
+        queued.last_run_provider = Some("previous".into());
+        begin(&store, &host, &request, &queued).unwrap();
+        drop(host);
+
+        let host = open(&store);
+        let row = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(row["status"], "interrupted");
+        assert_eq!(row["lastRunProvider"], "previous");
+        request.request_id = "next".into();
+        let turn = request.new_turn().unwrap();
+        begin(&store, &host, &request, &turn).unwrap();
+        record_launch(&store, &turn.id).unwrap();
+        drop(host);
+
+        let host = open(&store);
+        let row = &host.snapshot().plugins["providers"]["turns"][&request.id];
+        assert_eq!(row["status"], "interrupted");
+        assert_eq!(row["lastRunProvider"], "local");
+        assert_eq!(record_launch(&store, &turn.id), Err(ActionError::Failed));
     }
 
     #[test]
