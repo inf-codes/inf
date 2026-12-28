@@ -1,6 +1,6 @@
 import { type Dispatch, isObject, type Json } from "@inf.codes/plugin-sdk";
 import { type AudioEnvironment, VoiceLevel } from "./level";
-import type { Language } from "./preferences";
+import { type Language, languagesFor } from "./preferences";
 
 export type VoiceTarget =
   { mode: "codex" } | { mode: "local"; model: string; language: Language };
@@ -25,6 +25,7 @@ const remoteErrors = [
   "model_missing",
   "model_invalid",
   "model_load",
+  "language_mismatch",
   "busy",
 ] as const;
 type RemoteError = (typeof remoteErrors)[number];
@@ -319,7 +320,7 @@ export class VoiceSession {
       const payload: Record<string, Json> = { audio, mimeType };
       if (target.mode === "local") {
         payload.model = target.model;
-        if (target.model.startsWith("whisper-") && target.language !== "auto")
+        if (languagesFor(target.model).includes(target.language))
           payload.language = target.language;
       }
       const reply = await this.dispatch(this.nodeId, {
