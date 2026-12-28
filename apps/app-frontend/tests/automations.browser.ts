@@ -1192,6 +1192,33 @@ test.each(desktop ? [false, true] : [true])(
       await page.keyboard.press("Escape");
       expect(await source.textContent()).toContain("Source 2000");
       await source.and(page.locator(":focus")).waitFor();
+      // Keep a prefix during an update, then clear it on blur and on reopen.
+      await source.press("a");
+      await source.getByText("Atlas", { exact: true }).waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("test-agent")));
+      await source.press("q");
+      await source.getByText("Aqua", { exact: true }).waitFor();
+      await target.focus();
+      await source.press("q");
+      await source.getByText("Quartz", { exact: true }).waitFor();
+      const focus = (name: string) =>
+        page
+          .getByRole("option", { name, exact: true })
+          .and(page.locator(":focus"))
+          .waitFor();
+      for (const [letter, name] of [
+        ["a", "Atlas"],
+        ["q", "Quartz"],
+      ]) {
+        await source.press("Enter");
+        await page
+          .locator('[data-slot="select-content"]:focus-within')
+          .waitFor();
+        await page.keyboard.press(letter);
+        await focus(name);
+        await page.keyboard.press("Escape");
+        await source.and(page.locator(":focus")).waitFor();
+      }
       await source.click();
       await rows.first().waitFor();
       await page.evaluate(() => window.dispatchEvent(new Event("test-scope")));

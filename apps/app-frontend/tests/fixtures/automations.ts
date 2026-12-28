@@ -108,7 +108,7 @@ export async function openFixture(
         (_, index) => ({
           ...chat,
           id: `source-${index + 3}`,
-          title: `Source ${index + 3}`,
+          title: ["Atlas", "Aqua", "Quartz"][index] ?? `Source ${index + 3}`,
           updatedAt: result.updatedAt - index - 1,
         }),
       );

@@ -379,7 +379,14 @@ async function titleSettings(page: Page, mobile: boolean) {
         if (large)
           return Array.from({ length: 100 }, (_, i) => ({
             id: `model-${i}`,
-            name: i === 99 ? "Zulu" : `Atlas ${i}`,
+            name:
+              i === 99
+                ? "Zulu"
+                : i === 98
+                  ? "Quartz"
+                  : i === 97
+                    ? "Aqua"
+                    : `Atlas ${i}`,
           }));
         if (payload.provider === "claude-code") {
           if (calls.length === 2) return { error: "auth_required" };
@@ -617,6 +624,17 @@ for (const mobile of [false, true]) {
         const previous = await calls();
         await simulate("large");
         expect(await calls()).toEqual(previous);
+        // Discovery may finish after the user has left the trigger.
+        await simulate("hold-models");
+        await model.press("Enter");
+        await model.and(page.locator('[aria-busy="true"]')).waitFor();
+        await provider.focus();
+        await simulate("release");
+        await model.and(page.locator('[aria-busy="false"]')).waitFor();
+        expect(await model.getAttribute("aria-expanded")).toBe("false");
+        expect(
+          await provider.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
         await act(model);
         const rows = page.locator(
           '[data-slot="select-item"][aria-setsize="100"]',
@@ -642,6 +660,13 @@ for (const mobile of [false, true]) {
           await page.keyboard.press("End");
           await last.tap();
         } else {
+          // Search survives snapshots, but leaving the trigger starts a new prefix.
+          await model.press("a");
+          await model.getByText("model-0", { exact: true }).waitFor();
+          await simulate("a");
+          await model.press("q");
+          await model.getByText("model-97", { exact: true }).waitFor();
+          await provider.focus();
           await model.press("z");
         }
         await model.getByText("model-99").waitFor();
