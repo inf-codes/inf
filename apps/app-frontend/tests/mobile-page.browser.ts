@@ -335,6 +335,37 @@ test.each(["messages", "details"])(
       const compact = slow === "messages";
       if (compact) await page.setViewportSize({ width: 390, height: 760 });
       else await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => {
+        document.addEventListener("transitionrun", (event) => {
+          if (
+            event.target instanceof HTMLElement &&
+            event.target.dataset.slot === "dialog-content" &&
+            event.propertyName === "opacity"
+          )
+            event.target.dataset.entered = "true";
+        });
+      });
+      await page
+        .locator("header")
+        .getByRole("button", {
+          name: "Переименовать чат",
+        })
+        .click();
+      const dialog = page.locator('[data-slot="dialog-content"]');
+      await dialog.locator("input:focus").waitFor();
+      if (compact) {
+        expect(await dialog.getAttribute("data-entered")).toBeNull();
+        expect(
+          await dialog.evaluate((node) => getComputedStyle(node).opacity),
+        ).toBe("1");
+      } else {
+        await page
+          .locator('[data-slot="dialog-content"][data-entered]')
+          .waitFor();
+      }
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      expect(await input.inputValue()).toBe("Keep my draft");
       await button("Открыть браузер").click();
       const browserPanel = page.locator("[data-right-panel] [data-browser]");
       const entrance = () =>

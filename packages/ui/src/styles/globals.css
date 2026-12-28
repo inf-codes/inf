@@ -143,6 +143,19 @@
     transition-duration: 120ms;
   }
   @media (prefers-reduced-motion: no-preference) {
+    /* A dialog mounted already open has no initial Base UI transition state.
+       Let the browser animate its first style without delaying focus. */
+    @starting-style {
+      [data-slot="dialog-content"],
+      [data-slot="alert-dialog-content"] {
+        opacity: 0;
+        scale: 0.96;
+      }
+      [data-slot="dialog-overlay"],
+      [data-slot="alert-dialog-overlay"] {
+        opacity: 0;
+      }
+    }
     .ui-popup[data-starting-style] {
       scale: 0.96;
     }
