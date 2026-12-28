@@ -486,13 +486,14 @@ body {
 }
 .chat-history:has(~ [data-chat-composer]) .chat-viewport {
   --edge: calc(100% - var(--message-overlap));
+  --fade-edge: var(--edge);
   --fade: max(1.25rem, var(--message-spacing, 2.5rem));
   --message-fade: linear-gradient(
     to bottom,
-    black calc(var(--edge) - var(--fade)),
-    rgb(0 0 0 / 82%) calc(var(--edge) - var(--fade) * 0.5),
-    rgb(0 0 0 / 15%) var(--edge),
-    transparent calc(var(--edge) + 0.5rem)
+    black calc(var(--fade-edge) - var(--fade)),
+    rgb(0 0 0 / 82%) calc(var(--fade-edge) - var(--fade) * 0.5),
+    rgb(0 0 0 / 15%) var(--fade-edge),
+    transparent calc(var(--fade-edge) + 0.5rem)
   );
   mask-image: var(--message-fade);
   /* Exclude invisible links from hit testing. Keep both empty gutters
@@ -510,9 +511,10 @@ body {
     0 100%
   );
 }
-/* Clear the area around the jump button without cutting off an entire
-   line of text or changing the scroll extent as the control appears. */
+/* Fade the whole line behind the jump button. Keep the extra fade out
+   of short panes where the keyboard and terminal leave only a few lines. */
 .chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
+  --fade-edge: calc(var(--edge) - clamp(0px, var(--edge) - 5rem, 1.75rem));
   mask-image:
     var(--message-fade),
     radial-gradient(

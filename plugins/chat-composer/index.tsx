@@ -108,7 +108,10 @@ function measureComposer(composer: HTMLDivElement | null) {
       pane.style.setProperty("--composer-height", inset);
   });
   observer.observe(composer, { box: "border-box" });
-  return () => observer.disconnect();
+  return () => {
+    observer.disconnect();
+    pane.style.removeProperty("--composer-height");
+  };
 }
 
 function ChatComposer(context: PluginContext) {

@@ -723,7 +723,16 @@ export function MessageScroller({
             <Tooltip content={t("jumpToLatest")} side="top">
               <button
                 type="button"
-                onClick={jumpToLatest}
+                // Preserve the draft caret on a pointer click. When activated
+                // from the keyboard, return focus before the button exits.
+                onMouseDown={(event) => {
+                  if (event.button === 0) event.preventDefault();
+                }}
+                onClick={(event) => {
+                  if (event.detail === 0)
+                    viewportRef.current?.focus({ preventScroll: true });
+                  jumpToLatest();
+                }}
                 aria-label={t("jumpToLatest")}
                 // Card fill and the strong border: it floats over messages
                 // that share the background, and must read as a control.

@@ -1030,6 +1030,25 @@ test.each(hasDesktop ? [false, true] : [true])(
           ),
         ),
       ).toBe(true);
+      const lineWheel = (deltaY: number) =>
+        cell.evaluate((el, dy) => {
+          const wrap = el.closest("table")?.parentElement;
+          if (!wrap) throw Error("Missing table scroller");
+          el.dispatchEvent(
+            new WheelEvent("wheel", {
+              bubbles: true,
+              cancelable: true,
+              deltaMode: WheelEvent.DOM_DELTA_LINE,
+              deltaX: 0.25,
+              deltaY: dy,
+            }),
+          );
+          return Number.parseFloat(getComputedStyle(wrap).lineHeight);
+        }, deltaY);
+      const height = await lineWheel(2);
+      expect((await read()).y).toBe(origin.y - 2 * height);
+      await lineWheel(-2);
+      expect((await read()).y).toBe(origin.y);
       await cell.hover();
       await page.mouse.wheel(4, 36);
       expect(await read()).toMatchObject({ y: origin.y - 36, x: 0 });
@@ -1105,7 +1124,9 @@ test.each(hasDesktop ? [false, true] : [true])(
       await viewport.getByText("Streaming", { exact: true }).waitFor();
       expect((await read()).y).toBe(origin.y);
 
-      await jump.click();
+      await input.focus();
+      if (mobile) await jump.tap();
+      else await jump.click();
       const remaining = async () => {
         await settle();
         return viewport.evaluate(
@@ -1113,6 +1134,9 @@ test.each(hasDesktop ? [false, true] : [true])(
         );
       };
       expect(await remaining()).toBe(0);
+      expect(await input.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
       await feed({ output: `Streaming\n\n${"More text. ".repeat(100)}` });
       expect(await remaining()).toBe(0);
       await viewport.evaluate((el) => {
@@ -1132,6 +1156,11 @@ test.each(hasDesktop ? [false, true] : [true])(
       expect(await remaining()).toBe(1);
       await page.setViewportSize(size);
       expect(await remaining()).toBe(201);
+      await jump.press("Enter");
+      expect(await remaining()).toBe(0);
+      expect(
+        await viewport.evaluate((el) => document.activeElement === el),
+      ).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await browser.close();
