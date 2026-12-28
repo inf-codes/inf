@@ -36,7 +36,7 @@ export function messageText({
   files,
 }: {
   text: string;
-  files?: readonly LocalFile[];
+  files?: readonly Pick<LocalFile, "mimeType">[];
 }) {
   if (!files?.length) return text;
   if (!text.replaceAll(inlineFile, "").trim()) return "";

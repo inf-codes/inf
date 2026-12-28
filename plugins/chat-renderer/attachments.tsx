@@ -1,6 +1,5 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
-import { FilePreview } from "@inf.codes/ui/components/file-preview";
 import {
   FileText,
   Image as ImageIcon,
@@ -21,6 +20,7 @@ import {
   imageUrl,
 } from "../chats/attachments";
 import type { ChatRow, Message } from "../chats/model";
+import { AttachmentPreview } from "./image-preview";
 
 // Keep capacity free on the relay for a live turn and stops/approvals.
 // A queued preview checks its abort signal before requesting its first byte.
@@ -124,7 +124,7 @@ function HistoryFile({
   return (
     <li ref={ref} className="min-w-0 max-w-full">
       {content ? (
-        <FilePreview
+        <AttachmentPreview
           className={style}
           name={name}
           closeLabel={t("closePreview")}
@@ -149,7 +149,7 @@ function HistoryFile({
               <span className="truncate">{name}</span>
             </span>
           )}
-        </FilePreview>
+        </AttachmentPreview>
       ) : (
         <button
           type="button"

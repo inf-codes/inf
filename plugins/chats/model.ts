@@ -72,6 +72,8 @@ export interface ChatSurface {
   selected: Selection | null;
   nodes: string[];
   recording: boolean;
+  preparingFiles?: boolean;
+  setPreparingFiles?: (busy: boolean) => void;
   draft: Draft;
   delivery?: Delivery;
   update: (draft: Draft | ((previous: Draft) => Draft)) => void;
