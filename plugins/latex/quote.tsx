@@ -1,6 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { Button } from "@inf.codes/ui/components/button";
-import { Quote } from "lucide-react";
+import { Quote } from "@inf.codes/ui/components/icons";
 import { memo, type Ref, useEffect, useRef, useState } from "react";
 import { inlineFile, messageText } from "../chats/attachments";
 import { useChatComposer, useChatSurface } from "../chats/model";

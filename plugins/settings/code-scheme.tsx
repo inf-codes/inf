@@ -4,8 +4,8 @@ import {
   type CodeTheme,
   CodeThemeContext,
 } from "@inf.codes/ui/agents/agent-code";
+import { CircleHalf, Moon, Sun } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { Moon, Sun, SunMoon } from "lucide-react";
 import {
   createContext,
   type ReactNode,
@@ -92,7 +92,7 @@ export function CodeSchemePicker() {
             {
               value: "auto",
               label: t("codeAuto"),
-              icon: <SunMoon aria-hidden="true" />,
+              icon: <CircleHalf aria-hidden="true" />,
             },
             ...schemes.map(({ value, label, Icon }) => ({
               value,

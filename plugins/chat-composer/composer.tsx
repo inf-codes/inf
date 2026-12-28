@@ -9,7 +9,6 @@ import {
   PromptInput,
 } from "@inf.codes/ui/agents/prompt-input";
 import { Button } from "@inf.codes/ui/components/button";
-import { SelectField } from "@inf.codes/ui/components/select";
 import {
   Bot,
   FileText,
@@ -18,7 +17,9 @@ import {
   Paperclip,
   Settings2,
   Slash,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import {
   type ReactNode,
   useEffect,
@@ -241,9 +242,10 @@ export function Composer({
         aria-hidden="true"
         className="relative inline-flex size-4 shrink-0 items-center justify-center"
       >
-        <Icon className="size-3.5" strokeWidth={1.6} />
-        <span
-          className={`absolute -right-0.5 bottom-0 size-1.5 rounded-full ring-2 ring-card ${available ? "bg-foreground" : "border border-muted-foreground bg-background"}`}
+        <Icon className="size-3.5" />
+        <StatusDot
+          active={available}
+          className={`absolute -right-0.5 bottom-0 ring-2 ring-card ${available ? "bg-card text-foreground" : "bg-background text-muted-foreground"}`}
         />
       </span>
     );

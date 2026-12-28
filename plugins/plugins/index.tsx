@@ -7,7 +7,13 @@ import {
   useRoute,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Blocks, CodeXml, Layers, Plug, SearchX } from "lucide-react";
+import {
+  Blocks,
+  CodeXml,
+  Layers,
+  Plug,
+  SearchX,
+} from "@inf.codes/ui/components/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityButton } from "../workbench/activity";
 import {

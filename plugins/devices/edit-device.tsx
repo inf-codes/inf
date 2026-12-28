@@ -10,9 +10,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
+import { Check, PencilLine, RotateCcw } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { Check, PencilLine, RotateCcw } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import {
   type DeviceDisplay,
@@ -203,7 +203,6 @@ export function EditDevice({
                       {icon === key && (
                         <Check
                           className="absolute top-0.5 right-0.5 size-2.5"
-                          strokeWidth={3}
                           aria-hidden="true"
                         />
                       )}

@@ -1,13 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { channelMarker, localeMarker } from "@inf.codes/mobile-bridge";
+import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
+const mathNotices = readFileSync(
+  new URL("../../plugins/latex/THIRD_PARTY_NOTICES.md", import.meta.url),
+  "utf8",
+);
+const notices = `<!--\n${phosphorLicense}\n\n${mathNotices}\n-->`;
 const extension = fileURLToPath(
   new URL("./src/extensions/frame.tsx", import.meta.url),
 );
@@ -147,6 +154,7 @@ function mobilePage(): Plugin {
   <meta http-equiv="Content-Security-Policy" content="${csp}">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
   <title>inf.codes</title>
+  ${notices}
   <style>${css.source}</style>
 </head>
 <body><div id="root"></div><script type="module">${entry.script}</script></body>
@@ -169,6 +177,10 @@ export default defineConfig(({ mode }) => ({
     mode === "mobile"
       ? mobilePage()
       : [
+          {
+            name: "inf-third-party-notices",
+            transformIndexHtml: (html) => `${html}\n${notices}`,
+          },
           pluginFrame(extension, "inf-plugin-frame.js"),
           pluginFrame(preview, "inf-vis-frame.js"),
         ],

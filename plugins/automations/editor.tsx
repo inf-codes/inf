@@ -7,12 +7,17 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import {
+  ArrowDown,
+  ArrowUp,
+  Plus,
+  Trash2,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { Segmented } from "@inf.codes/ui/components/segmented";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { chats } from "../chats/model";
 import { projects } from "../projects/model";

@@ -2,11 +2,11 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch } from "@inf.codes/plugin-sdk";
 import {
   FileText,
-  Image as ImageIcon,
+  ImageIcon,
   LoaderCircle,
   RotateCw,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import {
   type ReactNode,
   useEffect,

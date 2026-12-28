@@ -6,7 +6,22 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
+import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import { chromium } from "playwright-core";
+
+test("packaged app documents include third-party notices after minification", async () => {
+  const mobile: string = require("../dist-mobile/page.js");
+  const desktop = Bun.file(new URL("../dist/index.html", import.meta.url));
+  const notices = await Bun.file(
+    new URL("../../../plugins/latex/THIRD_PARTY_NOTICES.md", import.meta.url),
+  ).text();
+  const pages = [mobile];
+  if (await desktop.exists()) pages.push(await desktop.text());
+  for (const page of pages) {
+    expect(page).toContain(phosphorLicense);
+    expect(page).toContain(notices);
+  }
+});
 
 // Use the exact document Expo embeds. Serving dist-mobile/index.html would
 // exercise Vite's normal chunks instead and miss failures in the inline copy.

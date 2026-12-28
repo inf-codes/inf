@@ -1,15 +1,16 @@
 "use client";
+
 // beui.dev/components/agents/file-diff
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Check,
   ChevronDown,
   Copy,
   FileCode2,
   LoaderCircle,
-} from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useLayoutEffect, useMemo, useRef } from "react";
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -351,7 +352,7 @@ export function FileDiff({
           />
           <DiffStat additions={additions} deletions={deletions} />
         </span>
-        <span className="grid size-4 shrink-0 place-items-center text-muted-foreground/60">
+        <span className="grid size-4 shrink-0 place-items-center text-muted-foreground/85">
           <IconSwap id={streaming ? "applying" : "applied"}>
             {streaming ? (
               <LoaderCircle
@@ -367,7 +368,7 @@ export function FileDiff({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="shrink-0 text-muted-foreground/45 transition-colors group-hover:text-muted-foreground"
+          className="shrink-0 text-muted-foreground/85 transition-colors group-hover:text-muted-foreground"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

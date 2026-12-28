@@ -107,7 +107,7 @@ test("a sidebar renders escaped titles and offline state and selects the right o
     html.match(/aria-keyshortcuts="Shift\+F10 ContextMenu"/g),
   ).toHaveLength(3);
   expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(3);
-  expect(html).not.toContain("lucide-ellipsis");
+  expect(html).not.toContain('data-icon="dots-three-outline"');
   expect(html).not.toContain("dropdown-menu-trigger");
   expect(html).not.toContain("<select");
   expect(html).not.toContain('role="alertdialog"');

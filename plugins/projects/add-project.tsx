@@ -9,9 +9,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
+import { FolderOpen, LoaderCircle } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { FolderOpen, LoaderCircle } from "lucide-react";
 import {
   type RefObject,
   useId,

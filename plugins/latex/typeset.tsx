@@ -4,7 +4,6 @@ import { useTranslation } from "@inf.codes/i18n";
 import { render } from "katex";
 import css from "katex/dist/katex.min.css?inline";
 import { memo, useCallback, useState } from "react";
-import notices from "./THIRD_PARTY_NOTICES.md?raw";
 import { canonical } from "./tex";
 
 interface Props {
@@ -16,7 +15,7 @@ interface Props {
 
 // Keep visual and MathML text out of browser selections. A single shared
 // stylesheet handles the entire chat, including long streamed replies.
-const styles = `/*! ${notices} */\n${css}\n.katex-display{margin:0}.katex{font-size:inherit}`;
+const styles = `${css}\n.katex-display{margin:0}.katex{font-size:inherit}`;
 let sheet: CSSStyleSheet | undefined;
 
 function mount(host: HTMLElement, math: HTMLElement) {

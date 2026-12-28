@@ -1,8 +1,12 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  CornerDownLeft,
+  Delete,
+  SendHorizontal,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
-import { CornerDownLeft, Delete, SendHorizontal } from "lucide-react";
 import { type RefObject, useEffect, useLayoutEffect, useRef } from "react";
 
 type Send = (event: Json) => void;

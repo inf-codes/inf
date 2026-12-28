@@ -1,7 +1,7 @@
 import { useTranslation } from "@inf.codes/i18n";
 import { type Dispatch, isObject, type Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "@inf.codes/ui/components/icons";
 import { useEffect, useState } from "react";
 import { dateTime, invoke, plugin, type Run } from "./model";
 import { Outcome } from "./outcome";

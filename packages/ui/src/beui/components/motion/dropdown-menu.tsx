@@ -1,6 +1,5 @@
 "use client";
 
-import { Check, ChevronRight } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   cloneElement,
@@ -20,6 +19,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Check, ChevronRight } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { SPRING_PANEL } from "../../lib/ease";
 import { type DismissReason, useDismiss } from "../../lib/hooks/use-dismiss";
@@ -339,7 +339,7 @@ export function DropdownMenuCheckboxItem({
               transition={root.reduce ? { duration: 0.1 } : SPRING_PANEL}
               className="flex"
             >
-              <Check className="size-3.5 text-foreground" strokeWidth={2.4} />
+              <Check className="size-3.5 text-foreground" />
             </motion.span>
           ) : null}
         </AnimatePresence>
@@ -430,7 +430,7 @@ export function DropdownMenuRadioItem({
           transition={root.reduce ? { duration: 0.1 } : SPRING_PANEL}
           className="flex"
         >
-          <Check className="size-3.5 text-foreground" strokeWidth={2.4} />
+          <Check className="size-3.5 text-foreground" />
         </motion.span>
       </span>
     </ItemBase>
