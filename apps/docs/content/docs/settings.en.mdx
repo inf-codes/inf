@@ -150,6 +150,32 @@ the path to its working folder below its name.
 To bring the project and its chats back together, add the same folder
 on the same computer again.
 
+## Automatic chat titles
+
+Open **Settings → Chats**. If your group has several computers, choose the
+one that runs the chat. Turn on **Automatic chat titles**, then choose a
+**Provider** and **Model**. Each computer saves its own choice. Generation
+is off by default. Your chat agent and its model stay the same.
+
+- **Codex** uses the sign-in and cached text models on that computer.
+  If the list is empty, refresh the models in Codex and reopen the picker.
+- **Claude (API)** needs an [environment variable](/en/agents#add-an-environment-variable)
+  named `ANTHROPIC_API_KEY` for Claude Code on that computer. Anthropic bills
+  API requests separately from a Claude Code subscription.
+
+Both require the bundled provider module and an enabled provider. Open
+**Model** or select **Refresh models** to request the list.
+
+For a new chat, the model gets up to the first 400 characters of your first
+message to an agent. This separate request may cost extra. It excludes
+attachments, history and project details. The model has no tools. The app
+skips notes, scheduled chats and messages with fenced code or imported text
+files. If the selected model is unavailable, the original name stays in place.
+
+You can [rename a chat](/en/chats#create-or-rename-a-chat) at any time. Your
+choice takes priority. Turn off the switch for one computer or disable
+**Chat titles** in the [plugin catalog](/en/plugins) for the group.
+
 ## Concurrency limit
 
 Open **Settings → Concurrency limit**. By default, the group has no overall
