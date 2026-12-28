@@ -498,7 +498,7 @@ test("local dictation configures the chat computer, handles downloads and edits 
     const mode = async (label: string) => {
       await button("Настройки").tap();
       if (page.viewportSize()?.width === 320)
-        await select("Раздел настроек", "Голосовой ввод");
+        await button("Голосовой ввод").tap();
       else await button("Голосовой ввод").click();
       await page.waitForURL("**/#/settings/voice/dictation");
       await page.getByRole("tab", { name: label, exact: true }).tap();

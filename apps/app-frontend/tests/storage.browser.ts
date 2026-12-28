@@ -253,8 +253,7 @@ for (const phone of [true, false]) {
         const folder = button("Открыть папку данных");
         await page.goto(`${origin}#/settings`);
         if (phone) {
-          await page.getByRole("combobox", { name: "Раздел настроек" }).tap();
-          await page.getByRole("option", { name: "Хранилище" }).tap();
+          await button("Хранилище").tap();
         } else {
           await button("Хранилище").click();
         }

@@ -30,19 +30,22 @@ export function VoiceSettings(context: PluginContext) {
       }}
       className="min-w-0 gap-3"
     >
-      <div className="ui-card flex flex-wrap items-center justify-between gap-3 p-4">
+      <div className="ui-card @container flex flex-wrap items-center justify-between gap-3 p-[clamp(12px,1rem,16px)]">
         <h3 className="text-sm font-medium">{t("service")}</h3>
         <TabsList
           aria-label={t("service")}
-          className="w-full group-data-horizontal/tabs:h-11 sm:w-[22rem] sm:group-data-horizontal/tabs:h-9"
+          className="w-full max-w-[22rem] group-data-horizontal/tabs:h-auto @max-[16rem]:flex-col @max-[16rem]:items-stretch"
         >
           {choices.map(({ id, icon: Icon }) => (
             <TabsTrigger
               key={id}
               value={id}
-              className="text-(length:--text-ui)"
+              className="h-auto min-h-9 px-1 text-(length:--text-ui) whitespace-normal [overflow-wrap:anywhere] pointer-coarse:min-h-[44px] @max-[16rem]:flex-none @max-[16rem]:py-1"
             >
-              <Icon className="size-3.5 max-sm:hidden" aria-hidden="true" />
+              <Icon
+                className="size-3.5 @max-[22rem]:hidden"
+                aria-hidden="true"
+              />
               {t(id)}
             </TabsTrigger>
           ))}

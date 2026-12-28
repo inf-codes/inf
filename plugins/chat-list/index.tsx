@@ -894,14 +894,14 @@ function ChatSettings() {
   const askId = useId();
   const ask = useDeleteConfirmation();
   return (
-    <div className="ui-group">
+    <div className="ui-group @container">
       <Label
         htmlFor={askId}
-        className="ui-row cursor-pointer flex-nowrap leading-5"
+        className="ui-row cursor-pointer flex-nowrap py-1.5 leading-5 @max-[14rem]:flex-col @max-[14rem]:items-start"
       >
         <span className="flex min-w-0 items-center gap-2.5">
           <Trash2
-            className="size-4 shrink-0 text-muted-foreground"
+            className="size-4 shrink-0 text-muted-foreground @max-[14rem]:hidden"
             aria-hidden="true"
           />
           {t("confirmDelete")}

@@ -490,8 +490,7 @@ test("long project settings keep the phone viewport, edit focus and node ownersh
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
     await button("Settings").tap();
-    await page.getByRole("combobox", { name: "Settings section" }).tap();
-    await page.getByRole("option", { name: "Projects" }).tap();
+    await button("Projects").tap();
     await page.getByText("/work/local").waitFor();
     const list = page.getByRole("main").getByRole("list");
     expect(await list.getByRole("listitem").count()).toBeLessThan(80);
@@ -662,8 +661,7 @@ test("settings manage projects on the chosen computer and preserve the draft", a
     const draft = page.locator("[data-chat-composer] textarea");
     await draft.fill("Keep me");
     await button("Настройки").tap();
-    await page.getByRole("combobox", { name: "Раздел настроек" }).tap();
-    await page.getByRole("option", { name: "Проекты" }).tap();
+    await button("Проекты").tap();
     await page.getByText("/work/local").waitFor();
     await page.getByRole("combobox", { name: "Компьютер" }).tap();
     await page.getByRole("option", { name: "server" }).tap();

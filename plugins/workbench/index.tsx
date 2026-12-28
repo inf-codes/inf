@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import {
+  navigateBack,
   navigateTo,
   type Plugin,
   type PluginContext,
@@ -130,29 +131,6 @@ function Workbench({ state }: PluginContext) {
     : route === "/plugins" || pluginDetail
       ? "plugins"
       : standalone;
-  const back = pluginDetail ? "/plugins" : "/";
-  useEffect(() => {
-    if (!page && state.catalog.get(route.slice(1))?.status === "disabled") {
-      navigateTo("/", true);
-    }
-  }, [page, route, state.catalog]);
-  useEffect(() => {
-    if (page) setDrawer(false);
-    const leavePage = (event: KeyboardEvent) => {
-      if (
-        page &&
-        event.key === "Escape" &&
-        !event.defaultPrevented &&
-        !event.isComposing &&
-        !document.querySelector('[role="dialog"]')
-      ) {
-        event.preventDefault();
-        navigateTo(back);
-      }
-    };
-    window.addEventListener("keydown", leavePage);
-    return () => window.removeEventListener("keydown", leavePage);
-  }, [page, back]);
   const [{ open: rightPanel, retained }, showPanel] = useReducer(
     panelState,
     {},
@@ -169,6 +147,33 @@ function Workbench({ state }: PluginContext) {
   );
   const small = viewport === "small";
   const narrow = viewport !== "wide";
+  const back = pluginDetail
+    ? "/plugins"
+    : small && settings && route !== "/settings"
+      ? "/settings"
+      : "/";
+  useEffect(() => {
+    if (!page && state.catalog.get(route.slice(1))?.status === "disabled") {
+      navigateTo("/", true);
+    }
+  }, [page, route, state.catalog]);
+  useEffect(() => {
+    if (page) setDrawer(false);
+    const leavePage = (event: KeyboardEvent) => {
+      if (
+        page &&
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !event.isComposing &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        event.preventDefault();
+        navigateBack(back);
+      }
+    };
+    window.addEventListener("keydown", leavePage);
+    return () => window.removeEventListener("keydown", leavePage);
+  }, [page, back]);
   useEffect(() => {
     if (rightPanel && state.catalog.get(rightPanel)?.status !== "enabled")
       showPanel(undefined);
@@ -217,6 +222,7 @@ function Workbench({ state }: PluginContext) {
   const value = useMemo<Navigation>(
     () => ({
       ...actions,
+      small,
       selected,
       destination,
       composerNode,
@@ -224,7 +230,15 @@ function Workbench({ state }: PluginContext) {
       rightPanel: activePanel,
       chatVisible,
     }),
-    [actions, selected, destination, activePanel, chatVisible, composerNode],
+    [
+      actions,
+      small,
+      selected,
+      destination,
+      activePanel,
+      chatVisible,
+      composerNode,
+    ],
   );
   const toggle = useCallback(() => {
     if (narrow) setDrawer((prev) => !prev);
@@ -280,11 +294,12 @@ function Workbench({ state }: PluginContext) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => navigateTo(back)}
-                  className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
+                  onClick={() => navigateBack(back)}
+                  aria-label={t("back")}
+                  className="min-h-11 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:min-h-9"
                 >
                   <ArrowLeft aria-hidden="true" />
-                  {t("back")}
+                  <span>{t("back")}</span>
                 </Button>
               )}
               {!page && !narrow && (

@@ -7,6 +7,7 @@ export interface Selection {
 }
 
 export interface Navigation {
+  small?: boolean;
   selected: Selection | null;
   /** False when a page, drawer or full-width panel covers the chat. */
   chatVisible?: boolean;

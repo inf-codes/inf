@@ -1,20 +1,23 @@
 import { useTranslation } from "@inf.codes/i18n";
 import {
+  navigateTo,
   type Plugin,
   SettingsContent,
+  useRoute,
   useSettings,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Blocks,
+  ChevronRight,
   Settings as Gear,
   Palette,
   SlidersHorizontal,
 } from "@inf.codes/ui/components/icons";
-import { SelectField } from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { ActivityButton } from "../workbench/activity";
+import { useWorkbench } from "../workbench/context";
 import { Appearance } from "./appearance";
 import { General } from "./general";
 import en from "./locales/en.json";
@@ -25,10 +28,12 @@ import { UpdateIndicator } from "./updates";
 function SettingsButton() {
   const { t } = useTranslation("settings");
   const { active, pages, openSettings } = useSettings();
+  const { small } = useWorkbench();
   const first = pages[0];
   const open = useCallback(() => {
-    if (first) openSettings(first.plugin, first.id);
-  }, [first, openSettings]);
+    if (small) navigateTo("/settings");
+    else if (first) openSettings(first.plugin, first.id);
+  }, [first, openSettings, small]);
 
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -77,63 +82,107 @@ function Settings() {
   const { t, i18n } = useTranslation("settings");
   const lang = i18n.language === "ru" ? "ru" : "en";
   const { active, pages, openSettings } = useSettings();
+  const { small } = useWorkbench();
+  const route = useRoute();
+  const list = small && route === "/settings";
+  const nav = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const last = useRef<string | null>(null);
+  const fromList = useRef(false);
+
+  // The list stays mounted so Back preserves the exact scroll position.
+  // Return keyboard focus to the originating row, also for deep links.
+  useLayoutEffect(() => {
+    if (!active) return;
+    if (list) {
+      fromList.current = true;
+      const row = Array.from(
+        nav.current?.querySelectorAll("button") ?? [],
+      ).find((button) => button.dataset.page === last.current);
+      if (row) {
+        row.focus({ preventScroll: true });
+        row.scrollIntoView({ block: "nearest" });
+      }
+    } else {
+      // A width change alone must not interrupt a field or an open picker.
+      if (small && (fromList.current || last.current !== active.key))
+        title.current?.focus({ preventScroll: true });
+      fromList.current = false;
+      last.current = active.key;
+    }
+  }, [active, list, small]);
+
   if (!active) return null;
   return (
     <>
       <nav
+        ref={nav}
         aria-label={t("section")}
-        className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
+        hidden={!!small && !list}
+        className={
+          small
+            ? "@container min-h-0 flex-1 overflow-y-auto bg-canvas p-[12px]"
+            : "workspace-sidebar gap-1 overflow-y-auto p-3"
+        }
       >
-        {pages.map((page, index) => (
-          <div key={page.key}>
-            {!page.order && !!pages[index - 1]?.order && (
-              <h3 className="mt-5 mb-2 px-3 text-xs font-semibold text-muted-foreground">
-                {t("pluginPages")}
-              </h3>
-            )}
-            <Button
-              className="relative isolate h-10 w-full justify-start gap-3 px-3 text-sm font-normal text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-              aria-current={page.key === active.key ? "page" : undefined}
-              onClick={() => openSettings(page.plugin, page.id)}
-              variant="ghost"
-            >
-              {page.key === active.key && <Selection group="settings-page" />}
-              {page.icon ?? <Blocks className="size-4" aria-hidden="true" />}
-              <span className="truncate">{page.title[lang]}</span>
-            </Button>
-          </div>
-        ))}
+        {pages.map((page, index) => {
+          const selected = !list && page.key === active.key;
+          return (
+            <div key={page.key}>
+              {!page.order && !!pages[index - 1]?.order && (
+                <h3 className="mt-5 mb-2 px-3 text-xs font-medium text-muted-foreground">
+                  {t("pluginPages")}
+                </h3>
+              )}
+              <Button
+                data-page={page.key}
+                className="relative isolate h-auto min-h-10 w-full justify-start gap-2 rounded-lg px-3 py-2 text-left text-sm font-normal whitespace-normal text-muted-foreground aria-[current=page]:font-semibold aria-[current=page]:text-highlight max-md:my-1 max-md:min-h-[48px] max-md:bg-card max-md:px-[12px] max-md:text-foreground max-md:hover:bg-muted max-md:[&_svg]:size-[18px] max-md:gap-[8px]"
+                aria-current={selected ? "page" : undefined}
+                onClick={() => openSettings(page.plugin, page.id)}
+                variant="ghost"
+              >
+                {selected && (
+                  <Selection group="settings-page" className="bg-selection" />
+                )}
+                {page.icon ?? <Blocks className="size-4" aria-hidden="true" />}
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                  {page.title[lang]}
+                </span>
+                {small && (
+                  <ChevronRight
+                    className="size-[18px] text-muted-foreground @max-[16rem]:hidden"
+                    aria-hidden="true"
+                  />
+                )}
+              </Button>
+            </div>
+          );
+        })}
       </nav>
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
-        <div className="border-b p-3 md:hidden">
-          <SelectField
-            aria-label={t("section")}
-            value={active.key}
-            className="h-10 w-full"
-            onValueChange={(value) => {
-              const item = pages.find((page) => page.key === value);
-              if (item) openSettings(item.plugin, item.id);
-            }}
-            items={pages.map((page) => ({
-              value: page.key,
-              label: page.title[lang],
-              icon: page.icon,
-            }))}
-          />
-        </div>
-        <div
-          key={active.key}
-          data-list-viewport=""
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain has-[[data-virtual-row]]:[overflow-anchor:none]"
+      {!list && (
+        <main
+          className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas"
+          aria-labelledby="settings-title"
         >
-          {/* Keep 8px of the bottom spacing outside the reveal. Its 6px
-              translation would otherwise change scrollHeight without a resize. */}
-          <div className="ui-reveal mx-auto mb-2 flex w-full max-w-3xl flex-col gap-5 p-4 pb-8 text-sm [overflow-wrap:anywhere] sm:p-6 sm:pb-4 md:gap-6 lg:p-10 lg:pb-8">
-            <h2 className="ui-title max-md:sr-only">{active.title[lang]}</h2>
-            <SettingsContent fallback={<p role="alert">{t("failed")}</p>} />
+          <div
+            key={active.key}
+            data-list-viewport=""
+            className="min-h-0 flex-1 scroll-py-3 overflow-y-auto overscroll-contain has-[[data-virtual-row]]:[overflow-anchor:none]"
+          >
+            <div className="ui-reveal mx-auto flex w-full max-w-3xl flex-col gap-5 p-[12px] pb-8 text-sm [overflow-wrap:anywhere] sm:p-6 md:gap-6 lg:p-10">
+              <h2
+                id="settings-title"
+                ref={title}
+                tabIndex={-1}
+                className="ui-title outline-none"
+              >
+                {active.title[lang]}
+              </h2>
+              <SettingsContent fallback={<p role="alert">{t("failed")}</p>} />
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      )}
     </>
   );
 }

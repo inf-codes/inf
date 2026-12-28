@@ -136,7 +136,7 @@ function ModelPicker({
   return (
     <div className="grid min-w-0 content-start gap-2">
       <Label htmlFor={id}>{t("model")}</Label>
-      <div className="flex min-w-0 items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1 @max-[14rem]:flex-wrap">
         <Select<string>
           items={items}
           value={value}
@@ -155,7 +155,7 @@ function ModelPicker({
         >
           <SelectTrigger
             id={id}
-            className="h-9 w-full flex-1"
+            className="h-9 w-full flex-1 @max-[14rem]:h-auto @max-[14rem]:min-h-11 @max-[14rem]:basis-full @max-[14rem]:[&_[data-slot=select-value]]:whitespace-normal"
             aria-label={t("model")}
             aria-busy={loading}
             aria-describedby={message ? `${id}-hint` : undefined}
@@ -181,7 +181,7 @@ function ModelPicker({
             }}
           >
             <SelectValue placeholder={t("chooseModel")}>
-              <span className="truncate">
+              <span className="truncate @max-[14rem]:whitespace-normal @max-[14rem]:[overflow-wrap:anywhere]">
                 {loading ? t("loading") : (value ?? t("chooseModel"))}
               </span>
             </SelectValue>
@@ -218,7 +218,7 @@ function ModelPicker({
         <Button
           variant="ghost"
           size="icon"
-          className="size-9 shrink-0 pointer-coarse:size-10"
+          className="size-9 shrink-0 pointer-coarse:size-[44px]"
           disabled={disabled || loading}
           aria-label={t("refresh")}
           onClick={() => void load()}
@@ -315,11 +315,11 @@ function Machine({
       <div className="py-3">
         <Label
           htmlFor={id}
-          className="flex min-h-8 cursor-pointer items-center justify-between gap-4 leading-5"
+          className="flex min-h-8 cursor-pointer items-center justify-between gap-3 leading-5 @max-[14rem]:flex-col @max-[14rem]:items-start"
         >
           <span className="flex min-w-0 items-center gap-2.5">
             <Sparkles
-              className="size-4 shrink-0 text-muted-foreground"
+              className="size-4 shrink-0 text-muted-foreground @max-[14rem]:hidden"
               aria-hidden="true"
             />
             {t("title")}

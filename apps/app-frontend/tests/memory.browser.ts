@@ -178,8 +178,7 @@ test("the memory filter and editor reach distant scopes without losing input", a
     const option = (name: string) =>
       page.getByRole("option", { name, exact: true });
     await page.getByRole("button", { name: "Настройки" }).tap();
-    await combo("Раздел настроек").tap();
-    await option("Память").tap();
+    await page.getByRole("button", { name: "Память", exact: true }).tap();
     const search = page.getByRole("searchbox");
     await search.fill("планы");
     const scope = combo("Область действия");
@@ -287,7 +286,7 @@ test("memory settings keep node and project, guard stale writes, and follow the 
     const fits = (el: Element) => el.scrollWidth <= el.clientWidth;
     await draft.fill("Keep me");
     await button("Настройки").tap();
-    await select("Раздел настроек", "Память");
+    await button("Память").tap();
     await select("Компьютер", "server");
     await select("Область действия", "Remote");
     await button("Добавить запись").tap();

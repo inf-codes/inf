@@ -23,7 +23,7 @@ export {
   useNetworkView,
   useSettings,
 } from "./host";
-export { navigateTo, useRoute } from "./navigation";
+export { navigateBack, navigateTo, useRoute } from "./navigation";
 export {
   type Action,
   type AppState,
