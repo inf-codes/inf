@@ -122,6 +122,15 @@ fn check_session(node: Value, invitation: &str) {
         })
     };
     wait(&client, "From desktop");
+    // Older owners do not advertise a preview. Reject it locally so a new
+    // binary packet never reaches them and ordinary chat still works.
+    assert_eq!(
+        exchange(
+            &json!({"op":"openBrowser","session":session,"target":"mac","grant":"a".repeat(32)})
+                .to_string()
+        ),
+        Err(ActionError::Forbidden)
+    );
     let send = json!({
         "op":"dispatch", "session": session, "target":"mac",
         "action":{"plugin":"chats","action":"send","payload":"С iPhone"}

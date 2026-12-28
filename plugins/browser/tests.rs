@@ -1,6 +1,35 @@
+#[path = "phone.rs"]
+mod phone;
+
 use super::*;
 use crate::Server;
-use inf_codes_sync::{Action, Config};
+use axum::{
+    Router,
+    body::{Body, Bytes},
+    extract::Request,
+    http::{Response, StatusCode, header},
+};
+use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
+use futures_util::{SinkExt, StreamExt};
+use inf_codes_relay::Relay;
+use inf_codes_sync::{Action, Config, Endpoint};
+use reqwest::{Client, redirect::Policy};
+use std::{
+    convert::Infallible,
+    net::{Ipv4Addr, SocketAddr},
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    task::JoinSet,
+    time::timeout,
+};
+use tokio_tungstenite::{
+    accept_async, client_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
 
 fn action(method: &str, payload: Value) -> Action {
     Action {
@@ -10,16 +39,26 @@ fn action(method: &str, payload: Value) -> Action {
     }
 }
 
-#[test]
-fn validate_addresses_events_and_permissions_on_host() {
+#[tokio::test]
+async fn only_the_local_owner_can_approve_a_connected_phone_and_a_loopback_site() {
     let server = Server::in_memory(Config::local()).unwrap();
-    let host = &server.host;
+    let local = server.network.subscribe().borrow().local.clone().unwrap();
     for url in [
         "https://localhost:3000/path#ok",
         "http://127.0.0.1:8080",
         "http://[::1]/",
     ] {
         assert!(local_url(url).is_some());
+        assert_eq!(
+            server
+                .network
+                .dispatch(
+                    &local,
+                    action("share", json!({"phone":"missing","url":url}))
+                )
+                .await,
+            Err(ActionError::Offline)
+        );
     }
     for url in [
         "file:///tmp/test",
@@ -30,395 +69,706 @@ fn validate_addresses_events_and_permissions_on_host() {
         "http://[::]",
         "https://localhost:0",
         "javascript:void(0)",
+        "http://localhost//outside.test",
+        "http://localhost/\\host",
+        "http://localhost/\n",
     ] {
         assert_eq!(
-            host.dispatch(action("open", json!({"url":url}))),
-            Err(ActionError::InvalidPayload)
-        );
-        assert_eq!(
-            host.dispatch(action(
-                "input",
-                json!({"id":"x","event":{"type":"navigate","url":url}})
-            )),
+            server
+                .network
+                .dispatch(&local, action("share", json!({"phone":"phone","url":url})))
+                .await,
             Err(ActionError::InvalidPayload)
         );
     }
-    for event in [
-        json!({"type":"click","x":2,"y":0}),
-        json!({"type":"text","text":"x".repeat(8193)}),
-        json!({"type":"key","key":"F12"}),
-        json!({"type":"viewport","narrow":false,"ratio":0}),
-        json!({"type":"evaluate","script":"x"}),
+    for method in [
+        "open", "input", "close", "frame", "share", "revoke", "preview",
     ] {
         assert_eq!(
-            host.dispatch(action("input", json!({"id":"x","event":event}))),
-            Err(ActionError::InvalidPayload)
-        );
-    }
-    host.dispatch(Action {
-        plugin: "plugins".into(),
-        action: "disable".into(),
-        payload: json!({"id":"browser"}),
-    })
-    .unwrap();
-    for method in ["open", "input", "close", "frame"] {
-        assert_eq!(
-            host.dispatch(action(method, Value::Null)),
+            server.host.dispatch(action(method, Value::Null)),
             Err(ActionError::Unavailable)
         );
     }
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires installed Chrome or Chromium"]
-async fn desktop_and_phone_share_a_live_local_page() {
-    use axum::{Router, response::Html, routing::get};
-    use base64::prelude::{BASE64_URL_SAFE_NO_PAD, Engine as _};
-    use inf_codes_relay::Relay;
-    use inf_codes_sync::Network;
-    use tokio::{
-        net::TcpListener,
-        task::JoinSet,
-        time::{sleep, timeout},
-    };
-
-    let mut tasks = JoinSet::new();
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    const PAGE: &str = r#"<style>*{margin:0}body{height:3000px}input,button{display:block;width:300px;height:100px}</style>
-    <input onkeydown="if(event.key==='Enter')location.hash=this.value">
-    <button onclick="location.hash='clicked'">Click</button>
-    <script>onscroll=()=>location.hash='scrolled'</script>"#;
-    let app = Router::new()
-        .route("/", get(|| async { Html(PAGE) }))
-        .route(
-            "/motion",
-            get(|| async {
-                Html(
-                    r#"<canvas width="380" height="700"></canvas><script>
-        const c = document.querySelector("canvas").getContext("2d");
-        function draw(t) {
-            c.clearRect(0,0,380,700);
-            c.fillStyle = 'blue';
-            c.fillRect(0, Math.round(t/3)%600, 380, 100);
-            c.fillText(String(t), 24, 30);
-            requestAnimationFrame(draw);
-        }
-        requestAnimationFrame(draw);
-        </script>"#,
-                )
-            }),
-        )
-        .route(
-            "/away",
-            get(|| async { axum::response::Redirect::temporary("http://example.invalid/") }),
-        );
-    tasks.spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
-    let router =
-        Relay::new(&json!([{"left":"1".repeat(64),"right":"2".repeat(64)}]).to_string()).unwrap();
-    tasks.spawn(async move { router.serve(listener).await.unwrap() });
-    let config = |id: &str, kind: &str, other: &str, peer: &str, token: &str| {
-        json!({
-            "id":id,"kind":kind,"group":"a".repeat(32),"relay":relay,
-            "peers":[{"id":other,"kind":peer,"token":token.repeat(64),"key":"b".repeat(64)}]
-        })
-    };
-    let server = Server::in_memory(
-        serde_json::from_value(config("mac", "server", "phone", "phone", "1")).unwrap(),
-    )
-    .unwrap();
-    let link =
-        BASE64_URL_SAFE_NO_PAD.encode(config("phone", "phone", "mac", "server", "2").to_string());
-    let phone = Arc::new(
-        Network::mobile(&Url::parse(&format!("inf.codes://pair#{link}")).unwrap()).unwrap(),
-    );
-    tasks.spawn(server.network.clone().run());
-    tasks.spawn(phone.clone().run());
-    let host = &server.host;
-    let id = host
-        .dispatch(action("open", json!({"url":url,"narrow":true})))
-        .unwrap()["id"]
-        .clone();
-    assert_eq!(
-        host.dispatch(action("open", json!({"url":url}))),
-        Err(ActionError::Busy)
-    );
-    timeout(
-        Duration::from_secs(5),
-        phone.subscribe().wait_for(|view| {
-            view.nodes["mac"]
-                .snapshot
-                .as_ref()
-                .is_some_and(|s| s.plugins["browser"]["id"] == id)
-        }),
-    )
-    .await
-    .unwrap()
-    .unwrap();
-    let wait = |suffix: &'static str| {
-        let id = id.clone();
-        let phone = phone.clone();
-        async move {
-            for _ in 0..50 {
-                let frame = phone
-                    .dispatch("mac", action("frame", json!({"id":id})))
-                    .await
-                    .unwrap();
-                if frame["url"].as_str().is_some_and(|v| v.ends_with(suffix)) {
-                    assert!(frame["image"].as_str().unwrap().starts_with("/9j/"));
-                    return frame;
-                }
-                sleep(Duration::from_millis(50)).await;
-            }
-            panic!("page did not reach {suffix}");
-        }
-    };
-    let frame = wait("/").await;
-    assert!(frame["narrow"].as_bool().unwrap());
-    assert!(
-        host.dispatch(action("frame", json!({"id":id,"previous":frame["digest"]})))
-            .unwrap()["image"]
-            .is_null()
-    );
-    let input =
-        |event: Value| phone.dispatch("mac", action("input", json!({"id":id,"event":event})));
-    input(json!({"type":"click","x":0.2,"y":0.2}))
-        .await
-        .unwrap();
-    wait("#clicked").await;
-    input(json!({"type":"click","x":0.2,"y":0.05}))
-        .await
-        .unwrap();
-    input(json!({"type":"text","text":"phone42"}))
-        .await
-        .unwrap();
-    input(json!({"type":"key","key":"Enter"})).await.unwrap();
-    wait("#phone42").await;
-    input(json!({"type":"back"})).await.unwrap();
-    wait("#clicked").await;
-    input(json!({"type":"forward"})).await.unwrap();
-    wait("#phone42").await;
-    input(json!({"type":"scroll","x":0.5,"y":0.5,"dx":0,"dy":300}))
-        .await
-        .unwrap();
-    wait("#scrolled").await;
-    input(json!({"type":"viewport","narrow":false}))
-        .await
-        .unwrap();
-    assert_eq!(wait("#scrolled").await["narrow"], false);
-    let batch = |after: u64| phone.dispatch("mac", action("frame", json!({"id":id,"after":after})));
-    let first = batch(0).await.unwrap();
-    assert!(first["images"][0].as_str().unwrap().starts_with("/9j/"));
-    let cursor = first["cursor"].as_u64().unwrap();
-    let (fresh, resized) = tokio::join!(
-        batch(cursor),
-        input(json!({"type":"viewport","narrow":false,"ratio":536.0/500.0}))
-    );
-    resized.unwrap();
-    let mut latest = fresh.unwrap();
-    for _ in 0..4 {
-        if latest["height"] == 1194 && latest["images"][0].is_string() {
-            break;
-        }
-        latest = batch(0).await.unwrap();
-    }
-    assert_eq!(latest["width"], 1280);
-    assert_eq!(latest["height"], 1194);
-    assert!(latest["images"][0].is_string());
-    assert!(latest["cursor"].as_u64().unwrap() > cursor);
-    input(json!({"type":"viewport","narrow":true,"ratio":382.0/495.0}))
-        .await
-        .unwrap();
-    let portrait = batch(0).await.unwrap();
-    let jpeg = base64::prelude::BASE64_STANDARD
-        .decode(portrait["images"][0].as_str().unwrap())
-        .unwrap();
-    let sof = jpeg
-        .windows(9)
-        .find(|part| part[0] == 255 && matches!(part[1], 0xc0 | 0xc2))
-        .unwrap();
-    let pixels = (
-        u16::from_be_bytes([sof[7], sof[8]]),
-        u16::from_be_bytes([sof[5], sof[6]]),
-    );
-    println!("portrait stream {pixels:?}, {} bytes", jpeg.len());
-    assert_eq!(pixels, (1170, 1515));
-    assert_eq!(
-        host.snapshot().plugins["browser"],
-        json!({"id":id,"controller":"phone"})
-    );
-    let control = |phone: bool| {
-        host.dispatch(action(
-            "input",
-            json!({"id":id,"event":{"type":"control","phone":phone}}),
-        ))
-    };
-    assert_eq!(
-        host.dispatch(action("input", json!({"id":id,"event":{"type":"reload"}}))),
-        Err(ActionError::Forbidden)
-    );
-    control(false).unwrap();
-    assert_eq!(
-        input(json!({"type":"control","phone":true})).await,
-        Err(ActionError::Forbidden)
-    );
-    assert_eq!(
-        input(json!({"type":"reload"})).await,
-        Err(ActionError::Forbidden)
-    );
-    assert_eq!(
-        phone
-            .dispatch("mac", action("close", json!({"id":id})))
+    assert!(matches!(
+        server
+            .network
+            .open_tunnel(&local, "browser", "unused")
             .await,
         Err(ActionError::Forbidden)
-    );
-    assert_eq!(batch(0).await.unwrap()["narrow"], true);
-    control(true).unwrap();
-    input(json!({"type":"navigate","url":format!("{url}away")}))
-        .await
+    ));
+}
+
+struct Pair {
+    server: Server,
+    primary: Arc<Network>,
+    sibling: Arc<Network>,
+    tasks: JoinSet<()>,
+}
+
+impl Pair {
+    async fn new() -> Self {
+        let mut tasks = JoinSet::new();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+        let router = Relay::new(
+            &json!([
+                {"left":"1".repeat(64),"right":"2".repeat(64)},
+                {"left":"3".repeat(64),"right":"4".repeat(64)}
+            ])
+            .to_string(),
+        )
         .unwrap();
-    let blocked = host.dispatch(action("frame", json!({"id":id}))).unwrap();
-    assert_eq!(blocked["blocked"], true);
-    host.dispatch(action("close", json!({"id":id}))).unwrap();
-    assert_eq!(
-        input(json!({"type":"reload"})).await,
-        Err(ActionError::Unavailable)
-    );
-    assert!(host.snapshot().plugins["browser"]["id"].is_null());
-    if std::env::var_os("INF_BROWSER_BENCH").is_some() {
-        let motion = host
-            .dispatch(action(
-                "open",
-                json!({"url": format!("{url}motion"), "narrow": true}),
+        tasks.spawn(async move { router.serve(listener).await.unwrap() });
+        let config = |id: &str, kind: &str, peers: Value| {
+            json!({
+                "id":id,"kind":kind,"group":"a".repeat(32),"relay":relay,"peers":peers
+            })
+        };
+        let server = Server::in_memory(
+            serde_json::from_value(config(
+                "mac",
+                "server",
+                json!([
+                    {"id":"phone","kind":"phone","token":"1".repeat(64),"key":"b".repeat(64)},
+                    {"id":"other","kind":"phone","token":"3".repeat(64),"key":"c".repeat(64)}
+                ]),
             ))
-            .unwrap();
-        let start = tokio::time::Instant::now();
-        let mut frames = 0;
-        let mut prev = Value::Null;
-        while start.elapsed() < Duration::from_secs(3) {
-            let frame = phone
-                .dispatch(
-                    "mac",
-                    action("frame", json!({"id":motion["id"], "previous":prev})),
-                )
+            .unwrap(),
+        )
+        .unwrap();
+        let phone = |id, token: &str, key: &str| {
+            let peers =
+                json!([{"id":"mac","kind":"server","token":token.repeat(64),"key":key.repeat(64)}]);
+            let link = BASE64_URL_SAFE_NO_PAD.encode(config(id, "phone", peers).to_string());
+            Arc::new(
+                Network::mobile(&Url::parse(&format!("inf.codes://pair#{link}")).unwrap()).unwrap(),
+            )
+        };
+        let primary = phone("phone", "2", "b");
+        let sibling = phone("other", "4", "c");
+        tasks.spawn(server.network.clone().run());
+        tasks.spawn(primary.clone().run());
+        tasks.spawn(sibling.clone().run());
+        drop(
+            server
+                .network
+                .subscribe()
+                .wait_for(|view| view.connected_devices().count() == 2)
                 .await
-                .unwrap();
-            prev = frame["digest"].clone();
-            frames += usize::from(frame["image"].is_string());
-            sleep(Duration::from_millis(110)).await;
-        }
-        println!(
-            "legacy localhost relay {:.1} fps",
-            frames as f64 / start.elapsed().as_secs_f64()
+                .unwrap(),
         );
-        let start = tokio::time::Instant::now();
-        let mut frames = 0;
-        let mut after = 0;
-        while start.elapsed() < Duration::from_secs(4) {
-            let batch = phone
-                .dispatch(
-                    "mac",
-                    action("frame", json!({"id":motion["id"], "after":after})),
-                )
-                .await
-                .unwrap();
-            after = batch["cursor"].as_u64().unwrap();
-            frames += batch["images"].as_array().unwrap().len();
-            sleep(Duration::from_millis(70)).await;
+        Self {
+            server,
+            primary,
+            sibling,
+            tasks,
         }
-        println!(
-            "stream localhost relay + 70 ms {:.1} fps, produced {after}",
-            frames as f64 / start.elapsed().as_secs_f64()
-        );
-        host.dispatch(action("close", motion)).unwrap();
     }
-    let next = host.dispatch(action("open", json!({"url":url}))).unwrap();
-    assert_ne!(next["id"], id);
-    assert_eq!(
-        input(json!({"type":"reload"})).await,
-        Err(ActionError::Unavailable)
-    );
-    host.dispatch(Action {
-        plugin: "plugins".into(),
-        action: "disable".into(),
-        payload: json!({"id":"browser"}),
+
+    async fn share(&self, url: &str, replace: Option<&str>) -> String {
+        let reply = self
+            .server
+            .network
+            .dispatch(
+                "mac",
+                action(
+                    "share",
+                    json!({"phone":"phone","url":url,"replace":replace}),
+                ),
+            )
+            .await
+            .unwrap();
+        let id = reply["id"].as_str().unwrap();
+        let revision = self.server.host.snapshot().revision;
+        for (peer, selected) in [(&self.primary, true), (&self.sibling, false)] {
+            let mut view = peer.subscribe();
+            let state = view
+                .wait_for(|v| {
+                    v.nodes["mac"]
+                        .snapshot
+                        .as_ref()
+                        .is_some_and(|s| s.revision >= revision)
+                })
+                .await
+                .unwrap();
+            let current = &state.nodes["mac"].snapshot.as_ref().unwrap().plugins["browser"];
+            assert_eq!(current["proxyVersion"], 1);
+            if selected {
+                assert_eq!(current["share"], json!({"id":id, "url":url}));
+            } else {
+                assert!(current["share"].is_null());
+            }
+        }
+        id.to_owned()
+    }
+
+    async fn revoke(&self, id: &str) {
+        self.server
+            .network
+            .dispatch("mac", action("revoke", json!(id)))
+            .await
+            .unwrap();
+    }
+
+    async fn site(&mut self, requests: Arc<AtomicUsize>) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let base = origin.clone();
+        let app = Router::new().fallback(move |req: Request| {
+            requests.fetch_add(1, Ordering::SeqCst);
+            let base = base.clone();
+            async move {
+                let response = Response::builder();
+                match req.uri().path() {
+                    "/redirect" => response
+                        .status(307)
+                        .header("location", format!("{base}/next?q=1#part"))
+                        .body(Body::empty())
+                        .unwrap(),
+                    "/away" => response
+                        .status(302)
+                        .header("location", "//other.invalid/path")
+                        .body(Body::empty())
+                        .unwrap(),
+                    "/range" => {
+                        assert_eq!(req.headers()[header::RANGE], "bytes=4-7");
+                        assert_eq!(req.headers()[header::IF_RANGE], "\"revision\"");
+                        response
+                            .status(206)
+                            .header(header::CONTENT_TYPE, "application/octet-stream")
+                            .header(header::CONTENT_RANGE, "bytes 4-7/12")
+                            .header(header::ETAG, "\"revision\"")
+                            .body(Body::from(vec![0, 127, 128, 255]))
+                            .unwrap()
+                    }
+                    "/pending" => {
+                        let head = futures_util::stream::once(async {
+                            Ok::<_, Infallible>(Bytes::from_static(b"first"))
+                        });
+                        response
+                            .body(Body::from_stream(
+                                head.chain(futures_util::stream::pending()),
+                            ))
+                            .unwrap()
+                    }
+                    _ => {
+                        let (parts, body) = req.into_parts();
+                        let bytes = axum::body::to_bytes(body, http::UPLOAD_LIMIT)
+                            .await
+                            .unwrap();
+                        let headers = parts.headers;
+                        let echo = json!({
+                            "host":headers[header::HOST].to_str().unwrap(),
+                            "origin":headers.get(header::ORIGIN).map(|h| h.to_str().unwrap()),
+                            "referer":headers.get(header::REFERER).map(|h| h.to_str().unwrap()),
+                            "cookie":headers.get(header::COOKIE).map(|h| h.to_str().unwrap()),
+                            "secret":headers.contains_key("x-inf-preview"),
+                            "forwarded":headers.contains_key("x-forwarded-host"),
+                            "method":parts.method.as_str(), "path":parts.uri.to_string(),
+                            "bytes":bytes.len()
+                        });
+                        response
+                            .header("set-cookie", "site=1; Domain=localhost; Path=/")
+                            .header("set-cookie", "__inf_preview=forged; Path=/")
+                            .header("access-control-allow-origin", "*")
+                            .body(Body::from(echo.to_string()))
+                            .unwrap()
+                    }
+                }
+            }
+        });
+        self.tasks
+            .spawn(async move { axum::serve(listener, app).await.unwrap() });
+        origin
+    }
+}
+
+struct Browser {
+    _preview: phone::Preview,
+    client: Client,
+    addr: SocketAddr,
+    origin: String,
+    cookie: String,
+}
+
+impl Browser {
+    async fn open(pair: &Pair, id: &str) -> Self {
+        // The simulated WebView can build its client before the owner has
+        // received the tunnel request. Do not rely on another test's TLS setup.
+        #[expect(deprecated, reason = "Use the same rustls provider as the relay")]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let preview = phone::open(&pair.primary, "mac", id).await.unwrap();
+        assert!(preview.url.ends_with("/app?q=1#here"));
+        let entry = Url::parse(&preview.uri).unwrap();
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, entry.port().unwrap()));
+        let origin = entry.origin().ascii_serialization();
+        let client = Client::builder()
+            .no_proxy()
+            .redirect(Policy::none())
+            .resolve(entry.host_str().unwrap(), addr)
+            .build()
+            .unwrap();
+        let launch = |key: &str| client.get(&preview.uri).header("x-inf-preview", key).send();
+        assert_eq!(
+            launch("wrong").await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let start = launch(&preview.key).await.unwrap();
+        assert_eq!(start.status(), StatusCode::SEE_OTHER);
+        assert_eq!(start.headers()[header::LOCATION], "/app?q=1#here");
+        assert_eq!(
+            launch(&preview.key).await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let header = start.headers()[header::SET_COOKIE].to_str().unwrap();
+        assert!(header.contains("HttpOnly; SameSite=Strict"));
+        let cookie = header.split(';').next().unwrap().to_string();
+        Self {
+            _preview: preview,
+            client,
+            addr,
+            origin,
+            cookie,
+        }
+    }
+
+    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .get(format!("{}{path}", self.origin))
+            .header(header::COOKIE, &self.cookie)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_https_connection_never_retries_the_site_as_plaintext() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let url = format!("{base}/app?q=1#here");
+        let tls = url.replacen("http://", "https://", 1);
+        let id = pair.share(&tls, None).await;
+        let browser = Browser::open(&pair, &id).await;
+        let failed = browser
+            .client
+            .post(format!("{}/submit", browser.origin))
+            .header(header::COOKIE, &browser.cookie)
+            .body("test")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(failed.status(), StatusCode::BAD_GATEWAY);
+        assert_eq!(failed.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(failed.bytes().await.unwrap(), "502 Bad Gateway");
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+
+        // The same server only accepts a request after explicit re-approval.
+        let next = pair.share(&url, Some(&id)).await;
+        let fresh = Browser::open(&pair, &next).await;
+        assert_eq!(
+            fresh.get("/").send().await.unwrap().status(),
+            StatusCode::OK
+        );
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
     })
-    .unwrap();
-    timeout(
-        Duration::from_secs(5),
-        host.subscribe()
-            .wait_for(|state| state.plugins["browser"]["id"].is_null()),
-    )
     .await
-    .unwrap()
     .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires installed Chrome or Chromium"]
-async fn cookies_survive_reopening_the_shared_profile() {
-    use axum::{Router, response::Html, routing::get};
-    use tokio::{net::TcpListener, time::sleep};
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/", listener.local_addr().unwrap());
-    let app = Router::new().route(
-        "/",
-        get(|| async {
-            Html(
-                r#"<script>
-          location.hash = document.cookie.includes("remember=yes") ? "retained" : "clean";
-          document.cookie = "remember=yes; Max-Age=120; SameSite=Lax; Path=/";
-        </script>"#,
-            )
-        }),
-    );
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let path = tempfile::Builder::new()
-        .prefix("inf-browser-test-")
-        .disable_cleanup(true)
-        .tempdir()
-        .unwrap()
-        .keep();
-    let mut host = Host::default();
-    host.publish(
-        "plugins",
-        json!({"browser":{"status":"enabled","writer":"test","revision":0}}),
-    )
-    .unwrap();
-    install(&mut host, Some(path.clone())).unwrap();
-    for suffix in ["#clean", "#retained"] {
-        let session = host
-            .dispatch(action("open", json!({"url":url,"narrow":true})))
+async fn localhost_keeps_its_host_headers_and_byte_ranges_without_accepting_other_origins() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair
+            .site(requests.clone())
+            .await
+            .replace("127.0.0.1", "localhost");
+        let grant = pair.share(&format!("{base}/app?q=1#here"), None).await;
+        let browser = Browser::open(&pair, &grant).await;
+        let mut socket = TcpStream::connect(browser.addr).await.unwrap();
+        let host = browser.origin.trim_start_matches("http://");
+        let request = format!(
+            "GET / HTTP/1.1\r\nHost: {host}\r\nCookie: {}\r\nX-Large: {}\r\n\r\n",
+            browser.cookie,
+            "a".repeat(http::HEAD_LIMIT as usize)
+        );
+        socket.write_all(request.as_bytes()).await.unwrap();
+        let mut status = [0; 12];
+        socket.read_exact(&mut status).await.unwrap();
+        assert_eq!(&status, b"HTTP/1.1 431");
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        let reply = browser
+            .get("/test")
+            .header(header::ORIGIN, &browser.origin)
+            .header(header::REFERER, format!("{}/app?q=1", browser.origin))
+            .send()
+            .await
             .unwrap();
-        let mut matched = false;
-        for _ in 0..15 {
-            let frame = host.dispatch(action("frame", session.clone())).unwrap();
-            if frame["url"]
-                .as_str()
-                .is_some_and(|url| url.ends_with(suffix))
-            {
-                matched = true;
-                break;
-            }
-            sleep(Duration::from_millis(50)).await;
-        }
-        host.dispatch(action("close", session)).unwrap();
-        assert!(matched, "expected {suffix} after opening profile");
-    }
-    server.abort();
-    let lock = std::fs::OpenOptions::new()
-        .write(true)
-        .open(path.join("inf.lock"))
-        .unwrap();
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while lock.try_lock().is_err() {
-            sleep(Duration::from_millis(50)).await;
-        }
+        let echo: Value = serde_json::from_slice(&reply.bytes().await.unwrap()).unwrap();
+        assert_eq!(echo["host"], base.trim_start_matches("http://"));
+        assert_eq!(echo["origin"], base);
+        assert_eq!(echo["referer"], format!("{base}/app?q=1"));
+        // The same port on 127.0.0.1 is still a different origin.
+        assert_eq!(
+            browser.get("/redirect").send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let part = browser
+            .get("/range")
+            .header(header::RANGE, "bytes=4-7")
+            .header(header::IF_RANGE, "\"revision\"")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 4-7/12");
+        assert_eq!(part.headers()[header::ETAG], "\"revision\"");
+        assert_eq!(part.bytes().await.unwrap().as_ref(), &[0, 127, 128, 255]);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
     })
     .await
     .unwrap();
-    drop(lock);
-    crate::storage::move_to_trash(&path).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn forgetting_a_managed_phone_invalidates_its_site_grant() {
+    timeout(Duration::from_secs(8), async {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let relay = format!("ws://{}/v1/state", listener.local_addr().unwrap());
+        let mut tasks = JoinSet::new();
+        let router =
+            Relay::new(&json!([{"left":"1".repeat(64),"right":"2".repeat(64)}]).to_string())
+                .unwrap();
+        tasks.spawn(async move { router.serve(listener).await.unwrap() });
+        let server = Server::in_memory(Config::local()).unwrap();
+        let mut owner = Network::server(server.host.clone(), Config::local()).unwrap();
+        install_local(&mut owner, server.host.clone()).unwrap();
+        let endpoint = Endpoint::new(&relay, &"1".repeat(64), &"b".repeat(64)).unwrap();
+        let devices = owner
+            .register_phones([("mobile".to_owned(), endpoint)].into())
+            .unwrap();
+        let link = BASE64_URL_SAFE_NO_PAD.encode(json!({
+            "id":"mobile","kind":"phone","group":"a".repeat(32),"relay":relay,
+            "peers":[{"id":"desktop","kind":"server","token":"2".repeat(64),"key":"b".repeat(64)}]
+        }).to_string());
+        let phone = Arc::new(
+            Network::mobile(&Url::parse(&format!("inf.codes://pair#{link}")).unwrap()).unwrap(),
+        );
+        let owner = Arc::new(owner);
+        tasks.spawn(owner.clone().run());
+        tasks.spawn(phone.clone().run());
+        drop(
+            owner
+                .subscribe()
+                .wait_for(|v| v.connected_devices().count() == 1)
+                .await
+                .unwrap(),
+        );
+        let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", site.local_addr().unwrap());
+        let result = owner
+            .dispatch(
+                "desktop",
+                action(
+                    "share",
+                    json!({
+                        "phone":"mobile","url":url
+                    }),
+                ),
+            )
+            .await
+            .unwrap();
+        let grant = result["id"].as_str().unwrap();
+        let mut views = phone.subscribe();
+        drop(
+            views
+                .wait_for(|v| {
+                    v.nodes["desktop"]
+                        .snapshot
+                        .as_ref()
+                        .is_some_and(|s| s.plugins["browser"]["share"]["id"] == grant)
+                })
+                .await
+                .unwrap(),
+        );
+        let _preview = phone::open(&phone, "desktop", grant).await.unwrap();
+        devices.revoke("mobile", || true).unwrap();
+        drop(
+            server
+                .host
+                .subscribe()
+                .wait_for(|s| s.plugins["browser"]["share"].is_null())
+                .await
+                .unwrap(),
+        );
+        drop(
+            views
+                .wait_for(|v| !v.nodes["desktop"].online)
+                .await
+                .unwrap(),
+        );
+        assert!(phone::open(&phone, "desktop", grant).await.is_err());
+        assert!(owner.subscribe().borrow().devices.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn bounded_incomplete_uploads_do_not_reach_the_site_or_block_reads() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let grant = pair.share(&format!("{base}/app?q=1#here"), None).await;
+        let browser = Browser::open(&pair, &grant).await;
+        let host = browser.origin.trim_start_matches("http://");
+        let request = format!(
+            "POST /submit HTTP/1.1\r\nHost: {host}\r\nCookie: {}\r\nContent-Length: {}\r\nExpect: 100-continue\r\n\r\n",
+            browser.cookie, http::UPLOAD_LIMIT
+        );
+        let mut held = Vec::new();
+        for _ in 0..http::UPLOAD_BUDGET / http::UPLOAD_LIMIT {
+            let mut socket = TcpStream::connect(browser.addr).await.unwrap();
+            socket.write_all(request.as_bytes()).await.unwrap();
+            let mut line = [0; 12];
+            socket.read_exact(&mut line).await.unwrap();
+            assert_eq!(&line, b"HTTP/1.1 100");
+            held.push(socket);
+        }
+        let response = browser.client.post(format!("{}/submit", browser.origin))
+            .header(header::COOKIE, &browser.cookie)
+            .body("small").send().await.unwrap();
+        assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        assert_eq!(browser.get("/live").send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+        pair.revoke(&grant).await;
+        for mut socket in held {
+            let mut rest = Vec::new();
+            let _ = socket.read_to_end(&mut rest).await;
+        }
+        assert_eq!(requests.load(Ordering::SeqCst), 1);
+    }).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_http_is_scoped_to_one_phone_one_origin_and_one_lifetime() {
+    timeout(Duration::from_secs(12), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair.site(requests.clone()).await;
+        let url = format!("{base}/app?q=1#here");
+        assert!(
+            pair.primary
+                .dispatch("mac", action("share", json!({"phone":"phone","url":url})))
+                .await
+                .is_err()
+        );
+        let id = pair.share(&url, None).await;
+        assert!(approved(&pair.server.host.snapshot(), "other", &id).is_none());
+        assert!(matches!(
+            pair.sibling.open_tunnel("mac", "browser", &id).await,
+            Err(ActionError::Forbidden)
+        ));
+        assert!(phone::open(&pair.primary, "mac", "wrong").await.is_err());
+        assert!(
+            pair.primary
+                .dispatch("mac", action("revoke", json!(id)))
+                .await
+                .is_err()
+        );
+        let browser = Browser::open(&pair, &id).await;
+        for denied in [
+            browser.client.get(&browser.origin),
+            browser.get("/").header(header::HOST, "other.invalid"),
+            browser
+                .get("/")
+                .header(header::ORIGIN, "http://other.invalid"),
+            browser
+                .get("/")
+                .header(header::REFERER, format!("{}1/", browser.origin)),
+            browser.get("/").header("sec-fetch-site", "cross-site"),
+            browser.get("/").header("service-worker", "script"),
+            browser.get("//other.invalid"),
+        ] {
+            assert!(denied.send().await.unwrap().status().is_client_error());
+        }
+        let mut raw = TcpStream::connect(browser.addr).await.unwrap();
+        let host = browser.origin.trim_start_matches("http://");
+        let request = format!(
+            "POST / HTTP/1.1\r\nHost: {host}\r\nCookie: {}\r\nContent-Length: {}\r\n\r\n",
+            browser.cookie,
+            http::UPLOAD_LIMIT + 1
+        );
+        raw.write_all(request.as_bytes()).await.unwrap();
+        let mut line = [0; 12];
+        raw.read_exact(&mut line).await.unwrap();
+        assert_eq!(&line, b"HTTP/1.1 413");
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        let response = browser
+            .client
+            .post(format!("{}/submit?q=yes", browser.origin))
+            .header(header::COOKIE, format!("{}; site=1", browser.cookie))
+            .header(header::ORIGIN, &browser.origin)
+            .header("x-inf-preview", "private")
+            .header("x-forwarded-host", "elsewhere")
+            .body(vec![42; 256 * 1024 + 9])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(headers.get_all(header::SET_COOKIE).iter().count(), 1);
+        assert_eq!(headers[header::SET_COOKIE], "site=1; Path=/");
+        assert!(!headers.contains_key("access-control-allow-origin"));
+        assert!(headers.contains_key(header::CONTENT_SECURITY_POLICY));
+        let echo: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert_eq!(
+            echo,
+            json!({
+                "method":"POST", "host":base.trim_start_matches("http://"),
+                "path":"/submit?q=yes","origin":base,"referer":null,"cookie":"site=1","secret":false,
+                "forwarded":false,"bytes":256*1024+9
+            })
+        );
+        let redirect = browser.get("/redirect").send().await.unwrap();
+        assert_eq!(redirect.status(), StatusCode::TEMPORARY_REDIRECT);
+        assert_eq!(redirect.headers()[header::LOCATION], "/next?q=1#part");
+        assert_eq!(
+            browser.get("/away").send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let mut stream = browser.get("/pending").send().await.unwrap();
+        assert_eq!(stream.chunk().await.unwrap().unwrap(), "first");
+        assert!(
+            browser
+                .get("/parallel")
+                .send()
+                .await
+                .unwrap()
+                .status()
+                .is_success()
+        );
+        assert_eq!(
+            pair.server
+                .network
+                .dispatch("mac", action("share", json!({"phone":"phone","url":url})))
+                .await,
+            Err(ActionError::Busy)
+        );
+        let other = pair.site(requests.clone()).await;
+        let next = pair
+            .share(&format!("{other}/app?q=1#here"), Some(&id))
+            .await;
+        assert!(!matches!(stream.chunk().await, Ok(Some(_))));
+        assert!(
+            pair.server
+                .network
+                .dispatch("mac", action("revoke", json!(id)))
+                .await
+                .is_err()
+        );
+        assert!(phone::open(&pair.primary, "mac", &id).await.is_err());
+        let fresh = Browser::open(&pair, &next).await;
+        let unauthorized = fresh
+            .client
+            .get(&fresh.origin)
+            .header(header::COOKIE, browser.cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauthorized.status(), StatusCode::FORBIDDEN);
+        let mut stream = fresh.get("/pending").send().await.unwrap();
+        assert_eq!(stream.chunk().await.unwrap().unwrap(), "first");
+        pair.revoke(&next).await;
+        assert!(!matches!(stream.chunk().await, Ok(Some(_))));
+        assert!(
+            pair.primary
+                .dispatch(
+                    "mac",
+                    Action {
+                        plugin: "node".into(),
+                        action: "ping".into(),
+                        payload: Value::Null
+                    }
+                )
+                .await
+                .is_ok()
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn upgraded_websockets_close_when_access_or_the_plugin_is_revoked() {
+    timeout(Duration::from_secs(10), async {
+        let pair = Pair::new().await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/app?q=1#here", listener.local_addr().unwrap());
+        for disable in [false, true] {
+            let grant = pair.share(&url, None).await;
+            let browser = Browser::open(&pair, &grant).await;
+            let socket = format!("ws://{}/hmr", browser.origin.trim_start_matches("http://"));
+            let mut req = socket.into_client_request().unwrap();
+            req.headers_mut()
+                .insert(header::ORIGIN, browser.origin.parse().unwrap());
+            req.headers_mut()
+                .insert(header::COOKIE, browser.cookie.parse().unwrap());
+            let stream = TcpStream::connect(browser.addr).await.unwrap();
+            let accepted = async {
+                accept_async(listener.accept().await.unwrap().0)
+                    .await
+                    .unwrap()
+            };
+            let (mut site, client) = tokio::join!(accepted, client_async(req, stream));
+            let (mut client, _) = client.unwrap();
+            client.send(Message::text("hello")).await.unwrap();
+            assert_eq!(site.next().await.unwrap().unwrap(), Message::text("hello"));
+            site.send(Message::binary(vec![1, 2, 3])).await.unwrap();
+            assert_eq!(
+                client.next().await.unwrap().unwrap(),
+                Message::binary(vec![1, 2, 3])
+            );
+            if disable {
+                pair.server
+                    .host
+                    .dispatch(Action {
+                        plugin: "plugins".into(),
+                        action: "disable".into(),
+                        payload: json!({"id":"browser"}),
+                    })
+                    .unwrap();
+            } else {
+                pair.revoke(&grant).await;
+            }
+            assert!(!matches!(
+                site.next().await,
+                Some(Ok(Message::Text(_) | Message::Binary(_)))
+            ));
+            assert!(!matches!(
+                client.next().await,
+                Some(Ok(Message::Text(_) | Message::Binary(_)))
+            ));
+        }
+        drop(
+            pair.server
+                .host
+                .subscribe()
+                .wait_for(|s| s.plugins["browser"]["share"].is_null())
+                .await
+                .unwrap(),
+        );
+        assert_eq!(
+            pair.server
+                .network
+                .dispatch("mac", action("share", json!({"phone":"phone","url":url})))
+                .await,
+            Err(ActionError::Unavailable)
+        );
+    })
+    .await
+    .unwrap();
 }

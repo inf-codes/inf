@@ -139,6 +139,26 @@ test("only the top-level local page with the current channel can dispatch", () =
   }
 });
 
+test("the workspace may request a preview by grant, never a URL, key or local approval", () => {
+  const parse = (action: string, payload: unknown, origin = appOrigin) =>
+    readMessage(
+      JSON.stringify({
+        ...msg,
+        channel: "instance",
+        action: { plugin: "browser", action, payload },
+      }),
+      origin,
+      "instance",
+    );
+  const grant = "a".repeat(32);
+  expect(parse("preview", grant)?.type).toBe("dispatch");
+  expect(parse("preview", grant, "http://127.0.0.1:1234/")).toBeNull();
+  for (const op of ["share", "revoke", "input", "frame", "open", "close"])
+    expect(parse(op, grant)).toBeNull();
+  for (const payload of [null, { grant }, "http://localhost", "a".repeat(64)])
+    expect(parse("preview", payload)).toBeNull();
+});
+
 test("only native code registers a token and a tap can only pass a destination", () => {
   for (const action of [
     "subscribe",

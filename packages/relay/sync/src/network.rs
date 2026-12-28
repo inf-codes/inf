@@ -312,6 +312,24 @@ impl Network {
         self.state.subscribe()
     }
 
+    /// Only the mobile shell can request an owner's advertised stream.
+    /// This is deliberately separate from dispatch and all plugin RPCs.
+    pub async fn open_tunnel(
+        &self,
+        target: &str,
+        plugin: &str,
+        grant: &str,
+    ) -> Result<tokio::io::DuplexStream, ActionError> {
+        if self.host.is_some() {
+            return Err(ActionError::Forbidden);
+        }
+        self.remotes
+            .get(target)
+            .ok_or(ActionError::Unavailable)?
+            .open_tunnel(plugin, grant)
+            .await
+    }
+
     pub fn register_phones(&mut self, saved: BTreeMap<String, Endpoint>) -> Result<LocalPhones> {
         let (local, _) = self.host.as_ref().context("Expected a local server")?;
         ensure!(
