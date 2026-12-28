@@ -2,6 +2,9 @@ use super::*;
 use inf_codes_providers::Engine;
 use inf_codes_sync::Action;
 
+#[path = "files_tests.rs"]
+mod files;
+
 fn open(store: &Arc<Store>) -> Host {
     let mut host = Host::default();
     install(&mut host, store.clone()).unwrap();

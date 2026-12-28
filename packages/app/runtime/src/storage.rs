@@ -49,7 +49,7 @@ pub fn move_to_trash(path: &Path) -> Result<()> {
 
 pub struct Store {
     connection: Mutex<Connection>,
-    _lease: Option<fs::File>,
+    node: Option<(PathBuf, fs::File)>,
 }
 
 impl Store {
@@ -67,21 +67,30 @@ impl Store {
         lease
             .try_lock()
             .map_err(|_| anyhow::anyhow!("Node storage in use"))?;
-        Self::init(Connection::open(path.join("state.sqlite3"))?, Some(lease))
+        Self::init(
+            Connection::open(path.join("state.sqlite3"))?,
+            Some((path, lease)),
+        )
     }
 
     pub fn memory() -> Result<Self> {
         Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(connection: Connection, lease: Option<fs::File>) -> Result<Self> {
+    pub(crate) fn node(&self) -> Option<(&Path, &fs::File)> {
+        self.node
+            .as_ref()
+            .map(|(path, lease)| (path.as_path(), lease))
+    }
+
+    fn init(connection: Connection, node: Option<(PathBuf, fs::File)>) -> Result<Self> {
         connection.execute_batch(
             "CREATE TABLE IF NOT EXISTS state (plugin TEXT PRIMARY KEY, value TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS bundles (digest TEXT PRIMARY KEY, content TEXT NOT NULL);",
         )?;
         Ok(Self {
             connection: Mutex::new(connection),
-            _lease: lease,
+            node,
         })
     }
 

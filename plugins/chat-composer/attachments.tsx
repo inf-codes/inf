@@ -33,7 +33,7 @@ function Thumbnail({
   return (
     <li className="relative shrink-0">
       <AttachmentPreview
-        name={file.name}
+        name={file.project?.path ?? file.name}
         image={url}
         text={file.bytes}
         closeLabel={t("closePreview")}
@@ -60,7 +60,7 @@ function Thumbnail({
         type="button"
         disabled={disabled}
         className="absolute -top-2 -right-2 grid size-6 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring after:absolute after:-inset-1"
-        aria-label={t("removeFile", { name: file.name })}
+        aria-label={t("removeFile", { name: file.project?.path ?? file.name })}
         onClick={remove}
       >
         <span className="grid size-4.5 place-items-center rounded-full border border-foreground/10 bg-background text-muted-foreground hover:text-foreground">
@@ -240,6 +240,7 @@ export function useAttachments(
 
   return {
     reading,
+    select,
     editor,
     available,
     open: () => input.current?.click(),
@@ -280,9 +281,11 @@ export function useAttachments(
       tokens: files.map((file, i) => ({
         id: file.id,
         image: file.mimeType !== "text/plain",
-        label: t(file.mimeType === "text/plain" ? "fileToken" : "imageToken", {
-          number: i + 1,
-        }),
+        label: file.project
+          ? `#${i + 1} ${files.some((other) => other !== file && other.name === file.name) ? file.project.path : file.name}`
+          : t(file.mimeType === "text/plain" ? "fileToken" : "imageToken", {
+              number: i + 1,
+            }),
       })),
       onEdit: (text: string, ids: string[]) => {
         if (locked) return;

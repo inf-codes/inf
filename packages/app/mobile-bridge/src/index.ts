@@ -29,7 +29,7 @@ export type PageMessage =
   | { type: "ready" }
   | { type: "update"; command: AndroidCommand }
   | { type: "settings" }
-  | { type: "appearance"; theme: Theme; locale: "en" | "ru" }
+  | { type: "appearance"; theme: Theme; frame?: string; locale: "en" | "ru" }
   | { type: "dispatch"; id: number; target: string; action: Action };
 
 export type Reply = { Ok: Json } | { Err: string };
@@ -110,11 +110,18 @@ export function readMessage(
     case "ready":
     case "settings":
       return { type };
-    case "appearance":
+    case "appearance": {
+      const { frame } = value;
+      if (
+        frame !== undefined &&
+        (typeof frame !== "string" || !/^#[a-f0-9]{6}$/i.test(frame))
+      )
+        return null;
       return (theme === "light" || theme === "dark" || theme === "oled") &&
         (locale === "en" || locale === "ru")
-        ? { type, theme, locale }
+        ? { type, theme, locale, ...(frame && { frame }) }
         : null;
+    }
     case "dispatch":
       if (
         typeof id !== "number" ||

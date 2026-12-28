@@ -48,6 +48,28 @@
       }
     },
     {
+      "id": "storage",
+      "source": "builtin:storage",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": null,
+      "methods": ["usage"],
+      "calls": [],
+      "title": "Хранилище",
+      "description": "Узнайте, сколько места на каждом компьютере занимают чаты, вложения и созданные файлы.",
+      "category": "Система",
+      "tags": ["место", "диск", "вложения", "файлы"],
+      "locales": {
+        "en": {
+          "title": "Storage",
+          "description": "See how much space chats, attachments and generated files use on each computer.",
+          "category": "System",
+          "tags": ["usage", "disk", "attachments", "files"]
+        }
+      }
+    },
+    {
       "id": "memory",
       "source": "builtin:memory",
       "version": "1.0.0",
@@ -298,6 +320,7 @@
         "retry",
         "fork",
         "commands",
+        "skills",
         "usage",
         "env",
         "set-env",
@@ -325,7 +348,7 @@
       "required": true,
       "slot": "chats.composer",
       "methods": [],
-      "calls": [],
+      "calls": ["projects.search", "projects.file", "providers.skills"],
       "title": "Поле ввода",
       "description": "Сообщения, команды, выбор модели и компьютера. Поддерживает голосовой ввод.",
       "category": "Чаты",
@@ -390,7 +413,7 @@
       "api": 1,
       "required": true,
       "slot": "chat-composer.project",
-      "methods": ["list", "create", "rename", "delete"],
+      "methods": ["list", "create", "rename", "delete", "search", "file"],
       "calls": [],
       "title": "Проекты",
       "description": "Выбирайте рабочую папку для агента на каждом компьютере и группируйте чаты по проектам.",
@@ -583,7 +606,7 @@
       "api": 1,
       "required": true,
       "slot": "activityBar.footer",
-      "methods": [],
+      "methods": ["theme"],
       "calls": [],
       "title": "Настройки",
       "description": "Язык и оформление приложения, параметры подключённых плагинов.",

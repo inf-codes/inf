@@ -165,6 +165,21 @@ verification, independently of the [sites](../sites/README.md). Pull requests
 and README-only changes here never deploy. For a manual run on `main`, choose
 `relay` for the relay alone, `sites` for the sites or `all` for both.
 
+For automatic runs the [service checks](../../.github/service_inputs.py)
+compare both Git revisions. Cargo parses every workspace manifest, but changes
+to app dependencies can skip relay verification and deployment when only
+edges between existing packages change outside the relay and sync dependency
+graph. Changes to package identities, build targets or ambiguous inputs keep
+verification enabled.
+
+The host rejects older releases when any Cargo manifest or lockfile changes.
+Before skipping such a push on `main`, CI also compares the new revision with
+the latest `relay-production` deployment recorded by GitHub Actions. If that
+deployment is unconfirmed or an earlier relay change still needs to ship, the
+new push runs verification and deployment. Pull requests do not query deployment
+history. Run `python3 -B .github/service_inputs_test.py -b` from the repository
+root with Python 3.11 or later. No package install is needed.
+
 The production host uses the public Compose configuration. Before enabling
 the [deployment service](host/inf-relay-deploy@.service), install the reviewed
 `compose.yaml` in `/opt/inf-codes/relay`, initialize a bare `source.git` there and

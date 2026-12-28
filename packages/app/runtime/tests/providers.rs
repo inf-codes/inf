@@ -27,6 +27,8 @@ mod permissions;
 mod projects;
 #[path = "providers/secrets.rs"]
 mod secrets;
+#[path = "providers/themes.rs"]
+mod themes;
 
 // Fixed local test process. No input is executed. A permission request keeps
 // the turn open while the test exercises other RPC and replicated state.

@@ -382,6 +382,17 @@ pub(crate) async fn query(launch: Launch, cwd: &Path, query: bridge::Query<'_>) 
     result
 }
 
+pub(crate) async fn codex_skills(entry: ProviderConfig, cwd: &Path) -> Result<Vec<Value>> {
+    // Start from the application directory, not in an untrusted repository.
+    // The target workspace is a parameter of skills/list. Never start a thread.
+    let (tx, _) = mpsc::channel(1);
+    let mut client = Client::open(&entry, None, &env::current_dir()?, None, tx, control().0)?;
+    let cwd = cwd.to_str().context("invalid workspace")?;
+    let result = setup(codex::skills(&mut client, Some(cwd))).await;
+    client.stop(false).await;
+    result
+}
+
 pub(crate) async fn models(launch: Launch, cwd: PathBuf) -> Result<Vec<Model>> {
     let Launch { entry, worker } = launch;
     let is_bridge = worker.is_some();

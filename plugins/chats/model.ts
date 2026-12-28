@@ -12,12 +12,19 @@ import { createContext, useContext } from "react";
 import type { Selection } from "../workbench/context";
 import {
   type Attachment,
+  fileScopeMismatch,
   inlineFile,
   type LocalFile,
   messageText,
   readAttachments,
   uploadAttachments,
 } from "./attachments";
+import {
+  type DraftSkills,
+  type SkillMention,
+  skillScope,
+  submittedSkills,
+} from "./skills";
 
 interface Chat {
   archived?: boolean;
@@ -31,6 +38,7 @@ interface Chat {
 export type ChatRow = Sourced<Chat>;
 
 export interface Draft {
+  skills?: DraftSkills;
   files?: LocalFile[];
   text: string;
   status:
@@ -50,7 +58,7 @@ export interface Delivery {
   commands?: () => Promise<
     { value: string; label: string; description?: string }[]
   >;
-  action?: (id: string, text: string) => Action;
+  action?: (id: string, text: string, skills?: SkillMention[]) => Action;
   created?: (id: string) => void;
 }
 
@@ -137,6 +145,15 @@ export async function submitDraft(
     selected?.subagent ||
     (delivery && delivery.mode !== "send") ||
     !canSend(draft, !!target) ||
+    fileScopeMismatch(draft.files, target, projectId) ||
+    (draft.skills &&
+      (!delivery?.action ||
+        draft.skills.scope !==
+          skillScope(
+            target,
+            projectId,
+            delivery.selector?.choice?.provider,
+          ))) ||
     (selected && target !== selected.nodeId)
   )
     return draft;
@@ -175,7 +192,7 @@ export async function submitDraft(
     created({ id, nodeId: target });
     delivery?.created?.(id);
   }
-  const message = delivery?.action?.(id, text) ?? {
+  const message = delivery?.action?.(id, text, submittedSkills(draft)) ?? {
     plugin: "chats",
     action: "send",
     payload: { id, text },
@@ -245,7 +262,8 @@ export async function steerDraft(
   draft: Draft,
   action: (text: string) => Action,
 ): Promise<Draft> {
-  if (draft.files?.length || !canSend(draft, !!nodeId)) return draft;
+  if (draft.files?.length || draft.skills || !canSend(draft, !!nodeId))
+    return draft;
   try {
     const result = await dispatch(nodeId, action(draft.text));
     return result === true

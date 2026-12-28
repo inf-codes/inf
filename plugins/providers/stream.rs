@@ -153,6 +153,20 @@ impl Runtime {
                     id,
                     name,
                     arguments,
+                } if name == crate::settings::agent::TOOL => {
+                    let active = turn.status == TurnStatus::Running;
+                    state.running[&chat].run_tool(&id, || {
+                        if !active {
+                            return Err("The turn is no longer active.");
+                        }
+                        crate::settings::agent::create(&host, arguments)
+                    });
+                    continue;
+                }
+                Event::ToolCall {
+                    id,
+                    name,
+                    arguments,
                 } => {
                     self.ask_user(&mut state, &host, &chat, id, &name, arguments);
                     continue;

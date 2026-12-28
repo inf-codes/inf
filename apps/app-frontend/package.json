@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "bun run typecheck && vite build",
     "build:mobile": "bun run typecheck && vite build --mode mobile",
-    "test:mobile": "bun test ./tests/android-updates.browser.ts ./tests/mobile-page.browser.ts ./tests/model-picker.browser.ts ./tests/appearance.browser.ts ./tests/device-profiles.browser.ts ./tests/ask-user-question.browser.ts ./tests/image-generation.browser.ts ./tests/image-annotations.browser.ts ./tests/inline-vis.browser.ts ./tests/plugins.browser.ts ./tests/concurrency-limit.browser.ts ./tests/provider-limits.browser.ts ./tests/projects.browser.ts ./tests/memory.browser.ts ./tests/secrets.browser.ts ./tests/browser.browser.ts ./tests/terminal.browser.ts ./tests/voice.browser.ts",
+    "test:mobile": "bun test ./tests/android-updates.browser.ts ./tests/mobile-page.browser.ts ./tests/composer.browser.ts ./tests/model-picker.browser.ts ./tests/appearance.browser.ts ./tests/themes.browser.ts ./tests/device-profiles.browser.ts ./tests/ask-user-question.browser.ts ./tests/image-generation.browser.ts ./tests/image-annotations.browser.ts ./tests/inline-vis.browser.ts ./tests/plugins.browser.ts ./tests/concurrency-limit.browser.ts ./tests/provider-limits.browser.ts ./tests/projects.browser.ts ./tests/memory.browser.ts ./tests/storage.browser.ts ./tests/secrets.browser.ts ./tests/browser.browser.ts ./tests/terminal.browser.ts ./tests/voice.browser.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

@@ -460,6 +460,14 @@ impl Engine {
         process::models(launch, self.cwd.clone()).await
     }
 
+    pub async fn skills(&self, id: &str) -> Result<Value> {
+        let launch = self.launch(id)?;
+        if self.direct_bridge || launch.entry.kind == Kind::Acp {
+            return Ok(serde_json::json!({"supported":false}));
+        }
+        crate::skills::list(launch.entry, &self.cwd).await
+    }
+
     pub async fn commands(&self, id: &str) -> Result<Value> {
         process::query(self.launch(id)?, &self.cwd, bridge::Query::Commands).await
     }
@@ -491,6 +499,10 @@ impl Engine {
 
     pub fn start(&self, turn: Turn) -> Result<Run> {
         let launch = self.launch(&turn.provider)?;
+        ensure!(
+            crate::valid_skills(launch.entry.kind, &turn.prompt, &turn.skills),
+            "invalid skill selection"
+        );
         if let Some(mode) = turn.permission_mode {
             ensure!(
                 launch.supports_permission_mode(mode),

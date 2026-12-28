@@ -74,6 +74,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                     | "secrets"
                     | "slot-catalog"
                     | "slot-overlay"
+                    | "storage"
                     | "terminal"
             )
         );
@@ -308,8 +309,11 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "node.view",
         "inline-vis.preview",
         "projects.list",
+        "projects.search",
+        "projects.file",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
+        "settings.theme",
         "push-notifications.configure",
         "push-notifications.subscription",
         "push-notifications.subscribe",
@@ -334,6 +338,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "memory.forget",
         "memory.history",
         "memory.list",
+        "storage.usage",
         "browser.open",
         "browser.input",
         "browser.frame",
@@ -381,6 +386,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "providers.disable",
         "providers.models",
         "providers.commands",
+        "providers.skills",
         "providers.usage",
         "providers.env",
         "providers.set-env",

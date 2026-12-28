@@ -63,7 +63,7 @@ interface Props {
   systemLocale: Locale;
   link: string;
   onSettings(): void;
-  onAppearance(theme: Theme, locale: Locale): void;
+  onAppearance(theme: Theme, locale: Locale, frame?: string): void;
   onError(): void;
   background: string;
 }
@@ -231,7 +231,7 @@ export function Workspace({
                 break;
               case "appearance":
                 notifications.language(message.locale);
-                onAppearance(message.theme, message.locale);
+                onAppearance(message.theme, message.locale, message.frame);
                 break;
               case "settings":
                 onSettings();

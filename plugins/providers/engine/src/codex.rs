@@ -71,6 +71,29 @@ fn model(row: &Value) -> Option<Model> {
     })
 }
 
+pub(crate) async fn skills(client: &mut Client, workspace: Option<&str>) -> Result<Vec<Value>> {
+    if workspace.is_some() {
+        initialize(client).await?;
+    }
+    let cwd = workspace.unwrap_or(&client.cwd).to_owned();
+    let response = rpc(
+        client,
+        "skills/list",
+        json!({"cwds":[cwd],"forceReload":true}),
+    )
+    .await?;
+    let group = items(&response["data"])
+        .iter()
+        .find(|row| row["cwd"] == cwd)
+        .context("missing skill workspace")?;
+    let skills = group["skills"].as_array().context("missing skill list")?;
+    Ok(skills
+        .iter()
+        .filter(|row| row["enabled"] == true && text(row, "path").is_some_and(|p| !p.is_empty()))
+        .cloned()
+        .collect())
+}
+
 pub(crate) async fn models(client: &mut Client) -> Result<Vec<Model>> {
     initialize(client).await?;
     let mut rows = Vec::new();
@@ -117,8 +140,24 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
         "session_mismatch"
     );
     client.session(&thread).await?;
-    let mut params =
-        json!({"threadId":thread,"input":turn.input(crate::attachment::Format::Codex)?});
+    let mut input = turn.input(crate::attachment::Format::Codex)?;
+    if !turn.skills.is_empty() {
+        let available = skills(client, None).await?;
+        let mut seen = BTreeSet::new();
+        for skill in &turn.skills {
+            if seen.insert(&skill.name) {
+                let path = available
+                    .iter()
+                    .find(|row| row["name"] == skill.name)
+                    .and_then(|row| text(row, "path"))
+                    .context("skill unavailable")?;
+                input.as_array_mut().expect("Codex input").push(json!({
+                    "type":"skill", "name":skill.name, "path":path
+                }));
+            }
+        }
+    }
+    let mut params = json!({"threadId":thread,"input":input});
     if let Some(model) = &turn.model {
         params["model"] = json!(model);
     }

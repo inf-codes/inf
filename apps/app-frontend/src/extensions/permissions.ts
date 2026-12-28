@@ -67,12 +67,14 @@ export async function handleRequest(
     plugin === "plugins" ||
     plugin === "ask-user-question" ||
     plugin === "concurrency-limit" ||
+    plugin === "settings" ||
     plugin === "voice" ||
     plugin === "secrets" ||
     plugin === "devices" ||
     plugin === "inline-vis" ||
     plugin === "projects" ||
     plugin === "memory" ||
+    plugin === "storage" ||
     plugin === "browser" ||
     plugin === "terminal" ||
     (plugin === "push-notifications" && method !== "send") ||
