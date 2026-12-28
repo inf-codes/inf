@@ -2,6 +2,7 @@
 # Run on a fresh signing runner. Do not run project build phases with these secrets.
 set -euo pipefail
 umask 077
+source "$(dirname "$0")/ios-entitlements.sh"
 : "${RUNNER_TEMP:?}" "${APPLE_TEAM_ID:?}" "${IOS_CERTIFICATE:?}" "${IOS_CERTIFICATE_PASSWORD:?}"
 : "${IOS_PROFILE:?}" "${INF_RELEASE_VERSION:?}" "${INF_IOS_BUILD_NUMBER:?}"
 [[ "$APPLE_TEAM_ID" =~ ^[A-Z0-9]{10}$ && "$IOS_CERTIFICATE_PASSWORD" =~ ^[0-9a-f]{64}$ ]]
@@ -22,6 +23,7 @@ verify_version() {
 }
 verify_version "$app"
 work=$(mktemp -d "$RUNNER_TEMP/ios-sign.XXXXXXXX")
+prepare_ios_push "$app" "$work"
 cd "$work"
 printf '%s' "$IOS_PROFILE" | base64 --decode > distribution.mobileprovision
 printf '%s' "$IOS_CERTIFICATE" | base64 --decode > distribution.p12
@@ -29,11 +31,11 @@ unset IOS_PROFILE IOS_CERTIFICATE
 security cms -D -i distribution.mobileprovision > profile.plist
 uuid=$(plutil -extract UUID raw profile.plist)
 [[ "$uuid" =~ ^[0-9a-fA-F-]{36}$ ]]
-test "$(plutil -extract Entitlements.application-identifier raw profile.plist)" = "$APPLE_TEAM_ID.$bundle"
-test "$(plutil -extract Entitlements.get-task-allow raw profile.plist)" = false
-test "$(plutil -extract Entitlements.beta-reports-active raw profile.plist)" = true
+require_entitlement profile.plist Entitlements.application-identifier "$APPLE_TEAM_ID.$bundle"
+require_entitlement profile.plist Entitlements.get-task-allow false
+require_entitlement profile.plist Entitlements.beta-reports-active true
 if [[ -n "${EXPO_PROJECT_ID:-}" ]]; then
-  test "$(plutil -extract Entitlements.aps-environment raw profile.plist)" = production
+  require_entitlement profile.plist Entitlements.aps-environment production
 fi
 identity=$(plutil -extract DeveloperCertificates.0 raw profile.plist | base64 --decode | shasum -a 1 | awk '{print toupper($1)}')
 profiles="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
@@ -79,11 +81,11 @@ signed=unpacked/Payload/infcodes.app
 verify_version "$signed"
 codesign --verify --deep --strict -R="anchor apple generic and certificate leaf = H\"$identity\"" "$signed"
 codesign --display --entitlements - --xml "$signed" > entitlements.plist
-test "$(plutil -extract application-identifier raw entitlements.plist)" = "$APPLE_TEAM_ID.$bundle"
-test "$(plutil -extract get-task-allow raw entitlements.plist)" = false
-test "$(plutil -extract beta-reports-active raw entitlements.plist)" = true
+require_entitlement entitlements.plist application-identifier "$APPLE_TEAM_ID.$bundle"
+require_entitlement entitlements.plist get-task-allow false
+require_entitlement entitlements.plist beta-reports-active true
 if [[ -n "${EXPO_PROJECT_ID:-}" ]]; then
-  test "$(plutil -extract aps-environment raw entitlements.plist)" = production
+  require_entitlement entitlements.plist aps-environment production
 fi
 cmp "$app/main.jsbundle" "$signed/main.jsbundle"
 cp export/infcodes.ipa "$RUNNER_TEMP/infcodes.ipa"

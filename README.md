@@ -133,6 +133,13 @@ The iOS transfer and all downloadable packages stay on GitHub. Signing runs
 in fresh jobs with no compiler cache steps. No extra tokens or cache settings
 are needed locally.
 
+For TestFlight builds with push enabled, the signing runner checks the embedded
+Expo project and gives the unsigned archive an ad hoc signature requesting
+production APNs. Xcode carries this capability into the distribution signature.
+Both the profile and exported IPA must allow production push. On a Mac with
+Xcode, run `bash apps/app-mobile/tests/ios-entitlements.sh` to test this
+preparation without signing credentials.
+
 Run `bun test ./.github`, `python3 -B .github/service_inputs_test.py` and
 `actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml` after
 editing the workflows. To reproduce the browser suite, build the desktop
