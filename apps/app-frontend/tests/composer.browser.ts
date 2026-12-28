@@ -27,7 +27,7 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
   );
   await page.addInitScript((scopedOwner) => {
     let group = "a";
-    let conflict = false;
+    let peer = "";
     const writes: string[] = [];
     const projects = [{ id: "shared", name: "Shared project" }];
     const created: {
@@ -80,7 +80,7 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
               snapshot: {
                 revision: 1,
                 plugins: {
-                  settings: { scope: (conflict ? "c" : group).repeat(64) },
+                  settings: { scope: (peer || group).repeat(64) },
                 },
               },
             },
@@ -102,8 +102,7 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
       });
     }
     window.addEventListener("change-group", (event) => {
-      group = (event as CustomEvent<string>).detail;
-      conflict = false;
+      [group, peer = ""] = (event as CustomEvent<string>).detail.split(":");
       publish();
     });
     window.addEventListener("created", () => {
@@ -114,10 +113,6 @@ async function groupFixture(browser: Browser, scopedOwner: boolean) {
         updatedAt: now,
         messageCount: 0,
       });
-      publish();
-    });
-    window.addEventListener("conflicting-peer", () => {
-      conflict = true;
       publish();
     });
     window.ReactNativeWebView = {
@@ -222,9 +217,7 @@ test.each([true, false])(
       await change("a");
       expect(await text.inputValue()).toBe("First new draft");
       expect(await picker.getAttribute("aria-label")).toContain("Model a");
-      await page.evaluate(() =>
-        window.dispatchEvent(new Event("conflicting-peer")),
-      );
+      await change("a:c");
       expect(await text.inputValue()).toBe(
         scopedOwner ? "First new draft" : "",
       );
@@ -245,6 +238,15 @@ test.each([true, false])(
       await rename.tap();
       expect(await title.inputValue()).toBe("Conversation");
       expect((await change("a")).rename).toBe(false);
+      if (!scopedOwner) {
+        await change("a:c");
+        await rename.tap();
+        await title.fill("Only in this network");
+        expect((await change("c:a")).rename).toBe(true);
+        expect(await title.inputValue()).toBe("Only in this network");
+        expect((await change("b:c")).rename).toBe(false);
+        await change("a");
+      }
       await text.fill("Original");
       await choose("a");
       await composer.locator("input[multiple]").setInputFiles({

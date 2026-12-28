@@ -7,8 +7,15 @@ export function publishedScope(settings: Json | undefined) {
     : undefined;
 }
 
-/** Resolve a group once per node, including offline owners with a snapshot. */
-export function groupScopes(view: NetworkView) {
+const identities = new WeakMap<
+  NetworkView,
+  (node: string) => string | undefined
+>();
+
+/** One lookup per immutable view, including offline owners with a snapshot. */
+export function groupKeys(view: NetworkView) {
+  const cached = identities.get(view);
+  if (cached) return cached;
   const owners = new Map<string, string>();
   for (const [node, source] of Object.entries(view.nodes)) {
     const scope = publishedScope(source.snapshot?.plugins.settings);
@@ -21,8 +28,17 @@ export function groupScopes(view: NetworkView) {
   const fallback =
     groups.length === 1
       ? groups[0]
-      : groups.length || view.phoneId
+      : groups.length
         ? JSON.stringify([view.local, view.phoneId, ...groups.sort()])
-        : "";
-  return (nodeId: string) => owners.get(nodeId) ?? fallback;
+        : undefined;
+  const key = (node: string) => owners.get(node) ?? fallback;
+  identities.set(view, key);
+  return key;
+}
+
+export function groupScopes(view: NetworkView) {
+  const key = groupKeys(view);
+  // Keep the legacy desktop preference and isolate unscoped phone drafts.
+  const legacy = view.phoneId ? JSON.stringify([view.local, view.phoneId]) : "";
+  return (node: string) => key(node) ?? legacy;
 }

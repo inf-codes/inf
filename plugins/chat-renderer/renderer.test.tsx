@@ -121,24 +121,32 @@ function render(current: Turn | undefined, savedText?: string) {
   return html;
 }
 
-test("legacy owners use a shared group hint only when publishing peers agree", () => {
+function legacyIdentity(owner?: string, first?: string, second?: string) {
   const node = (scope?: string) => ({
     online: true,
     snapshot: { revision: 1, plugins: { settings: scope ? { scope } : null } },
   });
+  return chatIdentity(
+    {
+      local: null,
+      nodes: { mac: node(owner), one: node(first), two: node(second) },
+    },
+    "mac",
+    "chat",
+  );
+}
+
+test("legacy owners use a shared group hint only when publishing peers agree", () => {
   const key = (owner?: string, first?: string, second?: string) =>
-    chatIdentity(
-      {
-        local: null,
-        nodes: { mac: node(owner), one: node(first), two: node(second) },
-      },
-      "mac",
-      "chat",
-    ).key;
+    legacyIdentity(owner, first, second).key;
   const a = "a".repeat(64);
   const b = "b".repeat(64);
   expect(key(undefined, a, a)).toBe(key(a));
-  expect(key(undefined, a, b)).toBe(key());
+  const c = "c".repeat(64);
+  expect(key(undefined, a, b)).not.toBe(key());
+  expect(key(undefined, a, c)).not.toBe(key(undefined, b, c));
+  expect(key(undefined, a, c)).toBe(key(undefined, c, a));
+  expect(key()).toBe(JSON.stringify([null, null, null, "mac", "chat"]));
   expect(key(a, b, b)).toBe(key(a));
   expect(key(undefined, "invalid", b)).toBe(key(b));
   expect(key(a)).not.toBe(key(b));
@@ -180,15 +188,25 @@ test("rendering a different group without committing it leaves the visible journ
 test("replacing a device group retires both queued reads and late replies on the same bridge", async () => {
   const late = Promise.withResolvers<Json>();
   const dispatch = mock(() => late.promise);
-  const first = journalReader(dispatch, "a");
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const c = "c".repeat(64);
+  const first = journalReader(dispatch, legacyIdentity(undefined, a, c).scope);
   const pending = ["0", "1", "2", "3"].map((id) =>
     fetchDetails(first.read, "mac", "chat", id),
   );
   await Promise.resolve();
   expect(dispatch).toHaveBeenCalledTimes(3);
-  const second = journalReader(dispatch, "b");
-  expect(journalReader(dispatch, "b")).toBe(second);
-  expect(journalReader(dispatch, "a")).not.toBe(first);
+  expect(journalReader(dispatch, legacyIdentity(undefined, c, a).scope)).toBe(
+    first,
+  );
+  const second = journalReader(dispatch, legacyIdentity(undefined, b, c).scope);
+  expect(journalReader(dispatch, legacyIdentity(undefined, b, c).scope)).toBe(
+    second,
+  );
+  expect(
+    journalReader(dispatch, legacyIdentity(undefined, a, c).scope),
+  ).not.toBe(first);
   late.resolve({ id: "0", provider: "codex", status: "completed" });
   const results = await Promise.all(pending);
   expect(dispatch).toHaveBeenCalledTimes(3);
