@@ -273,7 +273,8 @@ function reader(id: string, slot?: string) {
   if (
     (id === "chat-list" && slot === "primarySidebar") ||
     (id === "ask-user-question" && slot === "chats.widgets") ||
-    (id === "chats" && slot === "editor.toolbar")
+    (id === "chats" &&
+      (slot === "editor.toolbar" || slot === "workbench.tools"))
   )
     return summarySnapshot;
   if (id === "settings") {

@@ -1,7 +1,7 @@
 "use client";
 // beui.dev/components/agents/message
 
-import { motion } from "motion/react";
+import { motion, useIsPresent } from "motion/react";
 import {
   type ComponentPropsWithRef,
   createContext,
@@ -73,13 +73,9 @@ export interface MessageTypingProps extends ComponentPropsWithRef<"span"> {
   label?: string;
 }
 
-// A sent row should rise from the live edge without changing measured layout.
-const MESSAGE_POP_UP = {
-  type: "spring",
-  stiffness: 480,
-  damping: 32,
-  mass: 0.62,
-} as const;
+// Avoid transforms on the reading surface. The viewport can disappear
+// between frames when another panel opens or a motion preference changes.
+const MESSAGE_IN = { duration: 0.165, ease: EASE_OUT } as const;
 
 export function Message({
   from,
@@ -96,6 +92,7 @@ export function Message({
 }: MessageProps) {
   const reduce = useReducedMotion();
   const t = useMessages("message", messageMessages, labels);
+  const present = useIsPresent();
 
   return (
     <MessageSideContext.Provider value={from === "user" ? "end" : "start"}>
@@ -105,39 +102,13 @@ export function Message({
           data-from={from}
           aria-label={props["aria-label"] ?? t(from)}
           initial={
-            initial ??
-            (animateIn && !reduce
-              ? {
-                  opacity: 0,
-                  transform: "translateY(8px) scale(0.95)",
-                }
-              : false)
+            initial ?? (animateIn && !reduce ? { opacity: 0.65 } : false)
           }
-          animate={
-            animate ??
-            (animateIn && !reduce
-              ? {
-                  opacity: 1,
-                  transform: "translateY(0px) scale(1)",
-                }
-              : { opacity: 1 })
-          }
-          exit={
-            exit ??
-            (reduce
-              ? { opacity: 0 }
-              : {
-                  opacity: 0,
-                  transform: "translateY(-3px) scale(0.99)",
-                })
-          }
-          transition={
-            transition ?? (reduce ? { duration: 0.12 } : MESSAGE_POP_UP)
-          }
-          style={{
-            transformOrigin: from === "user" ? "100% 100%" : "0% 100%",
-            ...style,
-          }}
+          animate={animate ?? { opacity: 1 }}
+          exit={exit ?? { opacity: 0 }}
+          transition={reduce ? { duration: 0 } : (transition ?? MESSAGE_IN)}
+          inert={!present}
+          style={style}
           className={cn(
             "group/message flex w-full items-start gap-2",
             from === "user" ? "flex-row-reverse" : "flex-row",

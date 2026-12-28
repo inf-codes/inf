@@ -35,7 +35,7 @@ export const Mascot = memo(function Mascot({
       compact={compact}
       className={
         compact
-          ? "pointer-events-none mr-1 h-[18px] shrink-0"
+          ? "pointer-events-none mr-1 h-[17px] shrink-0 text-highlight max-[375px]:hidden"
           : "absolute top-0 left-0 h-full"
       }
     />

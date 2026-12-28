@@ -38,6 +38,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ActivityButton } from "./activity";
+import { ChatTools } from "./chat-tools";
 import {
   initialHistory,
   type Navigation,
@@ -331,14 +332,14 @@ function Workbench({ state }: PluginContext) {
               )}
             </fieldset>
             <div
-              className="flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 md:px-3"
+              className="workspace-caption flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 md:px-4"
               data-tauri-drag-region=""
             >
               <Slot
                 name={page ? `title.${page}` : "editor.toolbar"}
                 builtin={standalone}
               />
-              {!page && <PluginSlot name="tools" />}
+              {!page && <ChatTools compact={small} />}
             </div>
           </header>
           <div className="workspace-body">

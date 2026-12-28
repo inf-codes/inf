@@ -172,14 +172,19 @@ function RenameButton({ chat }: { chat: ChatRow }) {
   );
 }
 
-function Toolbar({ state, dispatch }: PluginContext) {
+function useToolbar({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("chats");
   const { selected, select } = useChatNavigation();
-  const groupOf = useMemo(() => groupScopes(state), [state]);
   const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
   const chat = useMemo(() => activeChat(list, selected), [list, selected]);
-  const service = useChatService();
   const title = chat?.item.title ?? t(selected ? "loading" : "newChat");
+  return { t, selected, select, chat, title };
+}
+
+function Toolbar(context: PluginContext) {
+  const { state } = context;
+  const { t, selected, select, chat, title } = useToolbar(context);
+  const service = useChatService();
   if (selected?.subagent) {
     return (
       <Button
@@ -211,27 +216,45 @@ function Toolbar({ state, dispatch }: PluginContext) {
         />
       )}
       <h1
-        className="truncate text-sm font-medium"
+        className="line-clamp-2 text-(length:--text-message) leading-tight font-medium [overflow-wrap:anywhere] md:block md:truncate"
         title={title}
         dir="auto"
         data-tauri-drag-region=""
       >
         {title}
       </h1>
+    </div>
+  );
+}
+
+function ChatActions(context: PluginContext) {
+  const { t, selected, select, chat, title } = useToolbar(context);
+  const groupOf = useMemo(() => groupScopes(context.state), [context.state]);
+  if (selected?.subagent) return null;
+  return (
+    <>
+      {chat && (
+        <p
+          dir="auto"
+          aria-hidden="true"
+          className="order-first px-3 py-2 text-(length:--text-ui) text-muted-foreground [overflow-wrap:anywhere] md:hidden"
+        >
+          {title}
+        </p>
+      )}
       {chat && !chat.item.archived && (
         <RenameButton
           key={draftKey(selected, groupOf(chat.nodeId))}
           chat={chat}
         />
       )}
-      <span className="flex-1" data-tauri-drag-region="" />
       <ActivityButton
         compact
         icon={Plus}
         label={t("newChat")}
         onClick={() => select(null)}
       />
-    </div>
+    </>
   );
 }
 
@@ -584,7 +607,7 @@ export default {
   id: "chats",
   slot: "editor.content",
   Component: Editor,
-  contributions: { "editor.toolbar": Toolbar },
+  contributions: { "editor.toolbar": Toolbar, "workbench.tools": ChatActions },
   settings: [
     {
       id: "chats",

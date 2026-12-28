@@ -8,6 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { phosphorLicense } from "@inf.codes/ui/lib/icon-license";
 import { chromium, type Locator } from "playwright-core";
+import { revealChatActions } from "./fixtures/toolbar";
 
 test("packaged app documents include third-party notices after minification", async () => {
   const mobile: string = require("../dist-mobile/page.js");
@@ -360,6 +361,35 @@ test.each(["messages", "details"])(
             event.target.dataset.entered = "true";
         });
       });
+      if (compact) {
+        await page.setViewportSize({ width: 320, height: 660 });
+        const tools = button("Действия чата");
+        await tools.waitFor();
+        await page.evaluate(() => document.fonts.ready);
+        const title = page.locator("header h1");
+        expect(await title.innerText()).toBe("Проверка");
+        expect(
+          await title.evaluate(
+            (el) =>
+              el.scrollWidth <= el.clientWidth &&
+              el.scrollHeight <= el.clientHeight + 1,
+          ),
+        ).toBe(true);
+        await tools.focus();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Tab");
+        expect(
+          await page
+            .getByRole("group", { name: "Действия чата" })
+            .evaluate((el) => el.contains(document.activeElement)),
+        ).toBe(true);
+        await page.keyboard.press("Escape");
+        expect(
+          await tools.evaluate((el) => el === document.activeElement),
+        ).toBe(true);
+        expect(await tools.getAttribute("aria-expanded")).toBe("false");
+      }
+      await revealChatActions(page);
       await page
         .locator("header")
         .getByRole("button", {
@@ -381,6 +411,11 @@ test.each(["messages", "details"])(
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
       expect(await input.inputValue()).toBe("Keep my draft");
+      if (compact) {
+        await page.locator("[data-chat-tools-trigger]:focus").waitFor();
+        await page.setViewportSize({ width: 390, height: 760 });
+      }
+      await revealChatActions(page);
       await button("Открыть браузер").click();
       const browserPanel = page.locator("[data-right-panel] [data-browser]");
       const entrance = () =>
@@ -399,6 +434,7 @@ test.each(["messages", "details"])(
         await page.evaluate(() => new Promise(requestAnimationFrame));
       }
       expect(await main.textContent()).not.toContain("шаг");
+      if (compact) await revealChatActions(page);
       await button(
         compact ? "Скрыть браузер" : "Вернуть браузер в панель",
       ).click();
@@ -1288,6 +1324,7 @@ test("nested subagents fold in place and show only the selected journal without 
       await page.setViewportSize({ width, height: 660 });
       if (width < 768) {
         const gutter = width === 669 ? "40px" : "12px";
+        const trailing = width === 669 ? gutter : "24px";
         const padding = await main
           .locator(".chat-viewport, [data-chat-composer]")
           .evaluateAll((els) =>
@@ -1297,8 +1334,8 @@ test("nested subagents fold in place and show only the selected journal without 
             }),
           );
         expect(padding).toEqual([
-          [gutter, gutter],
-          [gutter, gutter],
+          [gutter, trailing],
+          [gutter, trailing],
         ]);
       }
       const edges = await main

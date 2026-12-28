@@ -21,8 +21,9 @@ import {
 } from "@inf.codes/ui/components/dropdown-menu";
 import { Bell, BellOff, Settings2 } from "@inf.codes/ui/components/icons";
 import { toast } from "@inf.codes/ui/components/toast";
-import { useEffect, useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { groupScopes } from "../groups";
+import { ToolMenu } from "../workbench/activity";
 import { useChatNavigation } from "../workbench/context";
 import { Delivery } from "./delivery";
 import en from "./locales/en.json";
@@ -67,6 +68,7 @@ function Menu({
 }) {
   const { t } = useTranslation(pluginId);
   const { openSettings } = useSettings();
+  const compact = useContext(ToolMenu) !== null;
   const [rule, setRule] = useState<ReturnType<typeof ruleOf>>();
   const [saving, save] = useState(false);
   const [error, fail] = useState(false);
@@ -126,10 +128,15 @@ function Menu({
             aria-label={label}
             title={`${label} · ${current}`}
             variant="ghost"
-            size="icon"
-            className="size-9 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-7"
+            size={compact ? "default" : "icon"}
+            className={
+              compact
+                ? "h-auto min-h-11 w-full justify-start gap-3 px-3 py-2 text-left whitespace-normal [overflow-wrap:anywhere]"
+                : "size-8 shrink-0 text-muted-foreground enabled:hover:text-foreground pointer-coarse:size-11"
+            }
           >
             <Icon aria-hidden="true" className="size-4" />
+            {compact && label}
           </Button>
         }
       />

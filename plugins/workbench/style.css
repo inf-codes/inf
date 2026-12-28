@@ -161,7 +161,7 @@ body {
   --list: 0px;
   --panel-border: 0px;
   --footer-height: 36px;
-  --chat-gutter: 24px;
+  --chat-gutter: 12px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -200,10 +200,17 @@ body {
   -webkit-user-select: none;
 }
 .workspace-titlebar {
-  height: 44px;
+  position: relative;
+  z-index: 20;
+  height: 60px;
   flex: none;
   padding-right: 8px;
   container: titlebar / inline-size;
+}
+.workspace-caption {
+  margin-top: 8px;
+  border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  background: var(--canvas);
 }
 .workspace-navigation {
   width: calc(var(--rail) + var(--list) + var(--panel-border));
@@ -213,12 +220,14 @@ body {
 }
 [data-mac-window] .workspace-navigation {
   padding-left: 90px;
+  align-self: flex-start;
+  height: 44px;
 }
 .workspace-body {
   display: flex;
   flex: 1;
   min-height: 0;
-  padding: 0 10px 10px 0;
+  padding: 0 8px 8px 0;
 }
 .workspace-rail {
   flex: none;
@@ -248,7 +257,7 @@ body {
   min-height: 0;
   overflow: hidden;
   border: var(--panel-border) solid var(--sidebar-border);
-  border-radius: var(--radius-2xl);
+  border-radius: 0 0 var(--radius-2xl) var(--radius-2xl);
   background: var(--surface, var(--background));
 
   /* Match the rail's bottom action and keep the collapsed terminal divider
@@ -287,6 +296,17 @@ body {
   border-left: none;
 }
 /* Keep the address and status in reach above the phone keyboard. */
+@media (height < 300px) and (width < 768px) {
+  .workbench:has([data-right-panel].contents > [data-browser]) {
+    .workspace-titlebar {
+      min-height: 44px;
+    }
+    .workspace-rail,
+    [data-browser] > div:first-of-type {
+      padding-block: 0;
+    }
+  }
+}
 @container phone-browser (height < 16rem) {
   [data-browser-help] {
     max-width: none;
@@ -522,6 +542,12 @@ body {
   inset: 0;
   padding-bottom: var(--message-overlap);
 }
+/* Reserve a separate hit area for the rail, even before long messages arrive.
+   Keep the reading edge and the controls below it aligned at every width. */
+.chat-history .chat-viewport,
+[data-chat-composer]:not([data-new-chat]) {
+  padding-right: max(24px, var(--chat-gutter));
+}
 .chat-history .chat-viewport {
   --message-tail: var(--message-spacing, 1.5rem);
   height: calc(100% + var(--message-overlap, 0px));
@@ -543,13 +569,14 @@ body {
   /* Exclude invisible links from hit testing. Keep both empty gutters
      scrollable alongside the composer, including beside its footer. */
   --side: max(var(--chat-gutter), (100% - var(--measure)) / 2);
+  --trailing: max(var(--side), 24px);
   --end: calc(var(--edge) + 0.5rem);
   clip-path: polygon(
     0 0,
     100% 0,
     100% 100%,
-    calc(100% - var(--side)) 100%,
-    calc(100% - var(--side)) var(--end),
+    calc(100% - var(--trailing)) 100%,
+    calc(100% - var(--trailing)) var(--end),
     var(--side) var(--end),
     var(--side) 100%,
     0 100%
@@ -656,13 +683,18 @@ body {
     padding: 0 2px;
   }
   .workspace-titlebar {
-    height: max(48px, 1.75rem);
+    min-height: max(52px, 1.75rem);
+    height: auto;
     padding: 0 4px;
     background: var(--canvas);
   }
+  .workspace-caption {
+    margin-top: 0;
+    border-radius: 0;
+  }
   /* Keep the native traffic lights centered in 44px above the divider. */
   [data-mac-window] .workspace-titlebar {
-    height: 45px;
+    min-height: 45px;
   }
   .workspace-body {
     flex-direction: column-reverse;
@@ -821,6 +853,8 @@ body {
   }
   [data-mobile-app] .workspace-titlebar {
     height: 50px;
-    border-bottom: 1px solid var(--separator, var(--border));
+  }
+  [data-mobile-app] .workspace-caption {
+    margin-top: 0;
   }
 }

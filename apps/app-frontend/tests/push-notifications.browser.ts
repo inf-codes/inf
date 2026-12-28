@@ -8,6 +8,7 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
 import { chromium, type Page } from "playwright-core";
+import { revealChatActions } from "./fixtures/toolbar";
 
 const route = "#/settings/push-notifications/notifications";
 
@@ -336,11 +337,13 @@ test("phone opts in explicitly, tests only itself and opens the correct chat on 
     await fixture(page, { tap: "office" });
     await fixture(page, { node: "office", online: true });
     await chat().waitFor();
+    await revealChatActions(page);
     await button("Уведомления чата").click();
     const muted = page.getByRole("menuitemradio", { name: "Без уведомлений" });
     await muted.waitFor();
     await fixture(page, { group: "a" });
     await muted.waitFor({ state: "hidden" });
+    await revealChatActions(page);
     await button("Уведомления чата").click();
     await muted.click();
     await page.getByTitle("Уведомления чата · Без уведомлений").waitFor();
@@ -351,6 +354,7 @@ test("phone opts in explicitly, tests only itself and opens the correct chat on 
       { target: "desk", operation: "disable" },
       { target: "office", chatId: "shared", level: "muted" },
     ]);
+    await revealChatActions(page);
     await button("Уведомления чата").click();
     await page.getByRole("menuitem", { name: "Настройки уведомлений" }).click();
     await button("Разрешить").waitFor();

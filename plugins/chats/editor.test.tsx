@@ -238,6 +238,7 @@ test("the editor provides a working composer and title even when the sidebar is 
     Component: () => (
       <>
         <Slot name="editor.toolbar" />
+        <Slot name="workbench.tools" />
         <Slot name="editor.content" />
       </>
     ),

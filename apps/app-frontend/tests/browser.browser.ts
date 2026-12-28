@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium } from "playwright-core";
+import { revealChatActions } from "./fixtures/toolbar";
 
 test("the mobile panel opens an authorized native session without remote input or changes to chat", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
@@ -86,6 +87,7 @@ test("the mobile panel opens an authorized native session without remote input o
       page.getByRole("button", { name, exact: true });
     const draft = page.locator("[data-chat-composer] textarea");
     await draft.fill("Keep me");
+    await revealChatActions(page);
     await btn("Open browser").click();
     const panel = page.locator("[data-browser]");
     const main = page.locator("main").first();
@@ -112,6 +114,7 @@ test("the mobile panel opens an authorized native session without remote input o
     await open.tap();
     await btn("Collapse browser panel").tap();
     expect(await draft.inputValue()).toBe("Keep me");
+    await revealChatActions(page);
     await btn("Open browser").tap();
     await open.waitFor();
     const toggle = () =>
@@ -321,6 +324,7 @@ test("trusted mobile address and chat actions use the displayed owner, preserve 
     await composer.getByRole("combobox", { name: /^Computer/ }).tap();
     await page.getByRole("option", { name: "studio", exact: true }).tap();
     await draft.fill("Keep the new draft");
+    await revealChatActions(page);
     await btn("Open browser").tap();
     const panel = page.locator("[data-browser]");
     const machine = panel.getByRole("combobox");
@@ -444,6 +448,7 @@ test("trusted mobile address and chat actions use the displayed owner, preserve 
     await links.first().waitFor();
     expect(await links.count()).toBe(6);
     await draft.fill("Keep the chat draft");
+    await revealChatActions(page);
     await btn("Open browser").tap();
     await machine.selectOption("studio");
     await btn("Collapse browser panel").tap();
@@ -486,6 +491,7 @@ test("trusted mobile address and chat actions use the displayed owner, preserve 
     expect(await links.last().getAttribute("target")).toBe("_blank");
     expect(await draft.inputValue()).toBe("Keep the chat draft");
     const previous = await links.first().elementHandle();
+    await revealChatActions(page);
     await btn("Open browser").tap();
     expect(await machine.inputValue()).toBe("studio");
     await address.fill("localhost:3100/pending");
@@ -514,6 +520,7 @@ test("trusted mobile address and chat actions use the displayed owner, preserve 
     expect(await writes()).toHaveLength(10);
     // Missing native replies to cancelled requests must not fill up the
     // workspace queue or prevent the next explicit navigation.
+    await revealChatActions(page);
     await btn("Open browser").tap();
     await address.fill("localhost:3000/pending");
     for (let i = 0; i < 33; i++) {

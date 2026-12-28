@@ -5,7 +5,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { memo } from "react";
+import { createContext, memo, useContext } from "react";
+
+// The same contributions stay mounted when the header folds into a disclosure.
+export const ToolMenu = createContext<(() => void) | null>(null);
 
 export interface ActivityProps {
   label: string;
@@ -24,6 +27,25 @@ export const ActivityButton = memo(function ActivityButton({
   disabled,
   compact,
 }: ActivityProps) {
+  const dismiss = useContext(ToolMenu);
+  if (dismiss) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        className="h-auto min-h-11 w-full justify-start gap-3 px-3 py-2 text-left whitespace-normal [overflow-wrap:anywhere] aria-pressed:bg-selection aria-pressed:text-highlight"
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={() => {
+          dismiss();
+          onClick();
+        }}
+      >
+        <Icon aria-hidden="true" className="size-4 shrink-0" />
+        {label}
+      </Button>
+    );
+  }
   return (
     <Tooltip>
       <TooltipTrigger
@@ -36,7 +58,7 @@ export const ActivityButton = memo(function ActivityButton({
             size="icon"
             className={
               compact
-                ? "size-9 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-7"
+                ? "size-11 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-8 pointer-coarse:size-11"
                 : "relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-highlight aria-pressed:hover:text-highlight md:size-10"
             }
             disabled={disabled}

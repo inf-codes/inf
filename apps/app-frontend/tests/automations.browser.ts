@@ -7,6 +7,7 @@ import renderer from "../../../plugins/chat-renderer/locales/ru.json";
 import { contrast, palette, presets } from "../../../plugins/settings/palette";
 import { day, desktop, openFixture, plan } from "./fixtures/automations";
 import copy from "./fixtures/automations.ru.json";
+import { revealChatActions } from "./fixtures/toolbar";
 
 async function capture(page: Page, name: string) {
   if (!process.env.INF_AUTOMATIONS_PREVIEW_DIR) return;
@@ -576,6 +577,7 @@ for (const mobile of [false, true]) {
           if (list) await row.waitFor();
           else {
             await button(ru.confirm).waitFor();
+            await revealChatActions(page);
             await button(ru.quick).click();
             await editor.getByLabel(ru.name).fill(copy.audit);
             await event("test-scope");
@@ -863,6 +865,7 @@ for (const mobile of [false, true]) {
         ).toBe(true);
         await button(ru.cancel).click();
         await button(copy.back).click();
+        await revealChatActions(page);
         await button(ru.quick).click();
         await oneOff.getByLabel(ru.instructions).fill(copy.step);
         await page.evaluate(() =>
@@ -915,6 +918,7 @@ for (const mobile of [false, true]) {
         await button(ru.save).click();
         await button(ru.openChat).click();
         await page.getByText(copy.resultText, { exact: true }).waitFor();
+        await revealChatActions(page);
         await button(ru.quick).click();
         await page.getByRole("dialog", { name: ru.newTask }).waitFor();
         await button(ru.cancel).click();
@@ -948,6 +952,7 @@ for (const mobile of [false, true]) {
         expect(await toggle.isChecked()).toBe(false);
         await button(copy.back).click();
         expect(await button(ru.title).count()).toBe(0);
+        await revealChatActions(page);
         expect(await button(ru.quick).count()).toBe(0);
         expect(errors).toEqual([]);
       } catch (e) {
@@ -1124,6 +1129,7 @@ for (const mobile of [false, true]) {
         await edit.waitFor({ state: "hidden" });
         await button(ru.title).waitFor({ state: "hidden" });
         await page.waitForURL(/#\/$/);
+        await revealChatActions(page);
         expect(await button(ru.quick).count()).toBe(0);
         expect(errors).toEqual([]);
       } catch (e) {
