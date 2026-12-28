@@ -17,6 +17,8 @@ mod ask_user_question;
 mod attachments;
 #[path = "providers/chat_titles.rs"]
 mod chat_titles;
+#[path = "providers/computer_use.rs"]
+mod computer_use;
 #[path = "providers/concurrency_limit.rs"]
 mod concurrency_limit;
 #[path = "providers/environment.rs"]

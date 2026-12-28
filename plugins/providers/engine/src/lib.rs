@@ -24,7 +24,10 @@ pub use process::DynamicTool;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub use sidecar::build_plugin;
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::BTreeSet,
+    sync::{Arc, Mutex, OnceLock},
+};
 use tokio::sync::{mpsc, oneshot, watch};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -178,11 +181,18 @@ enum Interaction {
 #[derive(Clone)]
 pub struct Control {
     cancel: watch::Sender<bool>,
+    offered: Arc<OnceLock<BTreeSet<&'static str>>>,
     pending: Arc<Mutex<Option<Pending>>>,
     steer: Arc<Mutex<Option<mpsc::Sender<String>>>>,
 }
 
 impl Control {
+    /// Advisory catalog only. Native capabilities can suppress a requested
+    /// tool. Its presence does not authorize any future call.
+    pub fn offered_tool(&self, name: &str) -> bool {
+        self.offered.get().is_some_and(|tools| tools.contains(name))
+    }
+
     pub fn cancel(&self) {
         self.cancel.send_replace(true);
         self.pending.lock().expect("pending approval").take();
@@ -207,6 +217,26 @@ impl Control {
         self.resolve(id, process::tool_result(result), |kind, _| {
             matches!(kind, Interaction::Tool)
         })
+    }
+
+    /// Recheck a pending tool after a separate, asynchronous user decision.
+    pub fn tool_live(&self, id: &str) -> bool {
+        self.pending
+            .lock()
+            .expect("pending tool")
+            .as_ref()
+            .is_some_and(|p| {
+                p.id == id
+                    && matches!(p.kind, Interaction::Tool)
+                    && !p.reply.is_closed()
+                    && !*self.cancel.borrow()
+            })
+    }
+
+    /// Keep a reviewed image in the live provider transport, outside chat state.
+    pub fn tool_image(&self, id: &str, data_url: String) -> bool {
+        let result = serde_json::json!({"success":true,"contentItems":[{"type":"inputImage","imageUrl":data_url}]});
+        self.resolve(id, result, |kind, _| matches!(kind, Interaction::Tool))
     }
 
     fn resolve(

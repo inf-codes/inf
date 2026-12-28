@@ -268,7 +268,12 @@ test("reusing project and chat IDs in another group clears local paths, filters 
       window.dispatchEvent(new Event("fixture-release-list")),
     );
     expect(await page.getByText("/work/local").count()).toBe(0);
+    await menu.locator('[role="menuitemradio"]:focus').waitFor();
     await page.keyboard.press("End");
+    await menu
+      .getByRole("menuitem", { name: "Add project" })
+      .and(page.locator(":focus"))
+      .waitFor();
     await page.keyboard.press("Enter");
     await dialog.getByRole("textbox").first().fill("/other/private");
     await changeGroup();
@@ -277,8 +282,14 @@ test("reusing project and chat IDs in another group clears local paths, filters 
     await button("Chat filters").click();
     const filter = page.getByRole("combobox", { name: "Filter by project" });
     await filter.press("Enter");
-    await page.getByRole("listbox").waitFor();
+    const list = page.getByRole("listbox");
+    await list.waitFor();
+    await list.locator('[role="option"]:focus').waitFor();
     await page.keyboard.press("End");
+    await list
+      .getByRole("option", { name: "Zulu · server" })
+      .and(page.locator(":focus"))
+      .waitFor();
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     const search = page.getByRole("searchbox", { name: "Search chats" });
@@ -326,6 +337,57 @@ test("reusing project and chat IDs in another group clears local paths, filters 
     await browser.close();
   }
 }, 20000);
+
+test("project search keeps a prefix across updates but forgets it on dismissal or blur", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 760 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await fixture(page, "en", 2000);
+    await page.getByRole("button", { name: "Chat filters" }).click();
+    const project = page.getByRole("combobox", { name: "Filter by project" });
+    const device = page.getByRole("combobox", { name: "Filter by device" });
+    const list = page.getByRole("listbox");
+    const focused = list.locator('[role="option"]:focus');
+
+    await project.press("Enter");
+    await focused.waitFor();
+    await page.keyboard.type("dashboard 1");
+    await focused.filter({ hasText: "Dashboard 1000" }).waitFor();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-rename")),
+    );
+    await page.keyboard.type("234");
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.press("Enter");
+    await project.and(page.locator(":focus")).waitFor();
+
+    await project.click();
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.type("zulu");
+    await focused.filter({ hasText: "Zulu" }).waitFor();
+    await page.keyboard.press("Escape");
+    await project.and(page.locator(":focus")).waitFor();
+    await project.click();
+    await focused.filter({ hasText: "Dashboard 1234" }).waitFor();
+    await page.keyboard.type("reporting");
+    await focused.filter({ hasText: "Reporting" }).waitFor();
+    await page.keyboard.press("Escape");
+    await project.and(page.locator(":focus")).waitFor();
+
+    await page.keyboard.type("reporting");
+    expect(await project.innerText()).toContain("Reporting");
+    await device.focus();
+    await project.focus();
+    await page.keyboard.type("zulu");
+    expect(await project.innerText()).toContain("Zulu");
+  } finally {
+    await browser.close();
+  }
+}, 15000);
 
 test("the project menu and device filter navigate beyond the mounted rows", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

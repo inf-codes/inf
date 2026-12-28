@@ -27,6 +27,7 @@ rquickjs = "0.15.0"
 rubato = { version = "0.16.2", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+same-file = "1.0.6"
 inf-codes-providers.workspace = true
 inf-codes-sync.workspace = true
 serde.workspace = true
@@ -34,14 +35,22 @@ serde_json.workspace = true
 sha2 = "0.11.3"
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mkv", "ogg"] }
 symphonia-adapter-libopus = "0.3.0"
+tar = { version = "0.4.46", default-features = false }
 tempfile = "3.27.0"
 tokio = { workspace = true, features = ["io-util", "process"] }
 tokio-tungstenite.workspace = true
 transcribe-cpp = "0.6.0"
 url.workspace = true
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]
 trash = { version = "5.4.2", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop"] }
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
+libc = "0.2.192"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1.1.6", features = ["fs"] }
