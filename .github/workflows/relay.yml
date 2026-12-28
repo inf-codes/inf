@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths: &paths
       - ".github/workflows/relay.yml"
+      - ".github/service_inputs*.py"
       - "deployment/relay/**"
       - "Cargo.lock"
       - "**/Cargo.toml"
@@ -38,6 +39,9 @@ permissions:
 jobs:
   changes:
     if: github.event_name != 'push' || !github.event.deleted
+    permissions:
+      contents: read
+      deployments: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -54,6 +58,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           TARGET: ${{ inputs.target }}
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -64,26 +69,8 @@ jobs:
             esac
             exit 0
           fi
-          if [[ "$BASE" =~ ^0{40}$ ]]; then
-            BASE=$(git hash-object -t tree /dev/null)
-          fi
-          changed() {
-            local output=$1
-            shift
-            if git diff --quiet "$BASE" "$GITHUB_SHA" -- "$@"; then
-              echo "$output=false" >> "$GITHUB_OUTPUT"
-            else
-              [[ $? == 1 ]] || exit 1
-              echo "$output=true" >> "$GITHUB_OUTPUT"
-            fi
-          }
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            changed workflow .github/workflows/relay.yml
-          fi
-          changed relay deployment/relay apps/relay packages/relay/protocol Cargo.lock \
-            ':(glob)**/Cargo.toml' ':(exclude,glob)**/*.md'
-          changed sites deployment/sites apps/web apps/docs packages/ui packages/tsconfig \
-            package.json bun.lock ':(exclude,glob)deployment/sites/**/*.md'
+          python3 -B .github/service_inputs_test.py -b
+          python3 -I .github/service_inputs.py >> "$GITHUB_OUTPUT"
 
   verify:
     needs: changes
