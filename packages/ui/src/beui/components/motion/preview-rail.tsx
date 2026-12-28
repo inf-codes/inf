@@ -109,7 +109,11 @@ const RailTick = memo(function RailTick({
   );
 });
 
-function DefaultPreview({ item }: { item: PreviewRailItem }) {
+export function PreviewRailCard({
+  item,
+}: {
+  item: Pick<PreviewRailItem, "label" | "description">;
+}) {
   return (
     <div
       data-slot="preview-rail-card"
@@ -571,7 +575,7 @@ export function PreviewRail({
                         {renderPreview ? (
                           renderPreview(item)
                         ) : (
-                          <DefaultPreview item={item} />
+                          <PreviewRailCard item={item} />
                         )}
                       </motion.div>
                     </AnimatePresence>

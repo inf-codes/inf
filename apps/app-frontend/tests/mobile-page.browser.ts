@@ -878,6 +878,10 @@ test.each([390, 1180])(
             },
           });
         }
+        window.addEventListener("token", () => {
+          text += " more";
+          publish();
+        });
         window.addEventListener("stream", () => {
           text += " more words".repeat(80);
           publish();
@@ -1013,6 +1017,17 @@ test.each([390, 1180])(
       await previous.waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
+      // An open preview follows text mutations without waiting for a resize.
+      const liveTick = page.locator("[data-slot=preview-rail-item]").last();
+      if (compact) await liveTick.tap();
+      else await liveTick.hover();
+      const preview = page.locator("[data-slot=preview-rail-title]");
+      await preview.waitFor();
+      expect(await preview.textContent()).toContain("Streaming");
+      await signal("token");
+      await preview.filter({ hasText: "Streaming more" }).waitFor();
+      if (compact) await view.tap();
+      else await page.mouse.move(0, 0);
       const first = view.getByText(/^atlas-100\b/);
       await view.evaluate((box) => {
         box.scrollTop = 0;
