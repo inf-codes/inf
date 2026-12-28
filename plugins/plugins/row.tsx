@@ -8,6 +8,7 @@ import {
   Blocks,
   Bot,
   Brain,
+  CalendarClock,
   ChartNoAxesCombined,
   ChartPie,
   Download,
@@ -36,6 +37,7 @@ import { actions, isBuiltin, type Operation, type Result } from "./catalog";
 
 const icons = new Map([
   ["ask-user-question", MessageCircleQuestionMark],
+  ["automations", CalendarClock],
   ["browser", Globe],
   ["chat-composer", Send],
   ["chat-list", PanelLeft],

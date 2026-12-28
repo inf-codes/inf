@@ -109,6 +109,19 @@
   "settings": "Settings",
   "related": "More from {{name}}",
   "guides": {
+    "automations": {
+      "overview": "Ask an agent to follow up later or schedule a task with the calendar button in the chat header. The agent can only propose a task. You confirm each proposal.",
+      "features": [
+        "Run once after a delay, at a local time or on a five-field cron schedule.",
+        "Continue the original chat or start a fresh chat for each run. Each step waits for the previous one to finish.",
+        "Turning the plugin off keeps your tasks and skips missed runs."
+      ],
+      "steps": [
+        "Choose the source chat and enter the instructions.",
+        "Check the time zone, next run and destination, then select Schedule.",
+        "Keep the Inf server on the source computer running. Open Automations to pause a task or review recent runs."
+      ]
+    },
     "push-notifications": {
       "overview": "When an agent needs your input or finishes work, tap the notification to open the chat.",
       "features": [
@@ -418,6 +431,7 @@
     }
   },
   "slots": {
+    "automations": "Automations page, chat calendar and cards in agent replies",
     "push-notifications": "Bell in the chat header",
     "browser": "Right of the chat",
     "slot-catalog": "Map on the toolbar",

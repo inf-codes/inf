@@ -1,0 +1,93 @@
+# Automations
+
+This optional built-in runs on the Inf server that owns the source chat.
+The React plugin contributes the group page, chat shortcut, proposal card
+and settings link. A client can disconnect as soon as the server confirms
+a save. A server must be running to execute an instruction.
+
+## Agent contract
+
+The host offers [propose_automation](schema.json) on supported native and
+bridge transports. It also supplies [instructions](instructions.md) with
+a single fenced reply format to interactive agents, including ACP. A tool
+call only prepares a draft. The fallback accepts a complete, validated
+assistant reply. The original, successfully completed turn stores the
+catalog generation that authorized it. A card resolves against that
+turn and its private assistant message on the owning node. User messages,
+forked transcripts, partial streams and stale generations cannot confirm
+a proposal. The user can edit the plan before saving it.
+
+Only the trusted Inf UI calls these handlers, with the destination node
+selected separately. Local CLI RPC and sandboxed extensions cannot access
+the handlers.
+
+| Method | Behavior |
+| --- | --- |
+| `proposal` | Read a draft by source chat and turn ID. |
+| `preview` | Return the owner's clock and the next instant, or a validation error. |
+| `create` | Confirm a proposal once, or create a manual plan using a client-generated request ID. |
+| `list` | Read this node's tasks and compact summaries of the five latest runs. |
+| `history` | Retrieve the original instructions and status of each step by task and run ID. |
+| `edit`, `pause`, `resume`, `delete` | Require the current task version. Pause requests cancellation of an active run. |
+| `restart` | Review a finished or missed one-time task and explicitly schedule a new run from step one. |
+
+Only a revision counter enters the plugin's replicated snapshot. The page
+joins results by node and local ID, labels offline data and refreshes from
+the owner. SQLite keeps a request digest and ID even after deletion so a
+stale confirmation cannot resurrect a task. A conflicting request fails.
+After an unknown mutation outcome refresh the owner's list before acting.
+
+Each node accepts up to 24 tasks. Each plan is bounded to 12 KiB of JSON,
+an 80-character title and up to eight ordinary prompts. These bounds keep
+the owner's list within the transport budget. Deleting a task leaves its
+chat history intact.
+
+## Timing and recovery
+
+Delays are 1 to 525600 minutes from the owner's commit time. A one-time
+local date must be in the future and unambiguous in its IANA time zone.
+Cron uses five fields, minute through weekday. Lists, ranges, wildcards,
+steps on ranges and wildcards, three-letter month and weekday names and
+Sunday 0 or 7 are supported. Restricted month-day and weekday fields
+match either day. Missing local minutes are skipped and a folded minute
+fires on its first occurrence only.
+
+The owning process holds the normal store lease. A serialized service loop
+claims one run per task. It coalesces missed occurrences into one overdue
+run and calculates the next occurrence after completion. The catalog
+generation invalidates outstanding grants, cards and queued launches on
+disable. Offline nodes learn of a change when they reconnect. Re-enabling
+keeps tasks, skips elapsed occurrences and pauses missed one-time tasks.
+
+The server resolves the project and agent from the source journal. It
+preserves the provider, model and validated inference options. Each step
+uses normal provider admission, concurrency limits and history with the
+provider's default policy. Explicit elevated permissions, attachments,
+selected skills and proposal tools are never copied. Commands go to the
+agent as prompts. Same-chat runs require the existing provider session.
+A fresh chat gets the same project and needs self-contained instructions.
+
+A step's turn ID, provider receipt, prompt and optional new chat commit
+together. A claim without a receipt has never submitted a turn. A recorded
+receipt is reconciled instead of resubmitted. Only a completed receipt
+with unchanged chat context allows a subsequent step. After an interrupted
+or missing receipt, a busy or unavailable target, an approval request or
+an agent failure, the task pauses for review. Cancelling a process cannot
+undo effects it already produced. Exactly-once external side effects
+depend on the agent and its tools.
+
+## Verification
+
+Run the following from the repository root with the pinned Bun version
+and the locked Rust workspace. Fixtures use synthetic agents and simulated
+time. Set `INF_AUTOMATIONS_FIXTURE_DIR` to an isolated test directory to
+also exercise closing and reopening a file-backed database. Set
+`INF_AUTOMATIONS_PREVIEW_DIR` outside the repository to keep Russian
+production UI screenshots from the browser suite.
+
+```sh
+cargo test --locked -p inf-codes-runtime --lib automations
+bun run --cwd apps/app-frontend build:mobile
+bun run --cwd apps/app-frontend build --emptyOutDir=false
+bun test ./apps/app-frontend/tests/automations.browser.ts
+```

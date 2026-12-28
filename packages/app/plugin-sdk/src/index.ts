@@ -14,6 +14,7 @@ export {
   SettingsContent,
   Slot,
   settingsPages,
+  useBuiltinPages,
   useChatService,
   useInsertDraft,
   useNetworkView,

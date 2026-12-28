@@ -125,7 +125,9 @@ test("catalog sections never duplicate entries or promote a third-party listing 
   expect(ids.sort()).toEqual(
     official.map(({ manifest }) => manifest.id).sort(),
   );
-  expect(groups.tools[0].entry.manifest.id).toBe("chat-list");
+  expect(
+    groups.tools.slice(0, 2).map(({ entry }) => entry.manifest.id),
+  ).toEqual(["automations", "chat-list"]);
   expect(
     groups.development.map(({ entry }) => entry.manifest.id).sort(),
   ).toEqual(["slot-catalog", "slot-overlay"]);

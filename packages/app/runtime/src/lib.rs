@@ -1,3 +1,5 @@
+#[path = "../../../../plugins/automations/server.rs"]
+mod automations;
 #[path = "../../../../plugins/browser/server.rs"]
 mod browser;
 #[path = "../../../../plugins/chats/server.rs"]
@@ -43,6 +45,7 @@ pub struct Server {
     pub network: Arc<Network>,
     pub host: Arc<Host>,
     pub plugins: Plugins,
+    automations: automations::Scheduler,
     limits: Arc<concurrency_limit::Limits>,
     themes: settings::Themes,
     notifications: Arc<push_notifications::Hub>,
@@ -88,7 +91,9 @@ impl Server {
         memory::install(&mut host, store.clone())?;
         let limits = concurrency_limit::install(&mut host, store.clone())?;
         let themes = settings::install(&mut host, store.clone(), &config)?;
-        providers::install(&mut host, store.clone(), providers, limits.clone())?;
+        let runtime = providers::install(&mut host, store.clone(), providers, limits.clone())?;
+        automations::install(&mut host, store.clone())?;
+        let automations = automations::Scheduler::new(store.clone(), runtime);
         voice::install(&mut host, voice_home)?;
         let plugins = Plugins::new(store.clone(), &config.id);
         plugins.register(&mut host)?;
@@ -101,6 +106,7 @@ impl Server {
         let network = Arc::new(network);
         limits.connect(&host, &network);
         Ok(Self {
+            automations,
             themes,
             notifications,
             limits,
@@ -112,6 +118,7 @@ impl Server {
 
     pub async fn replicate(&self) {
         tokio::join!(
+            self.automations.run(&self.host),
             self.themes.replicate(&self.network, &self.host),
             self.plugins.replicate(&self.network, &self.host),
             self.limits.replicate(&self.host),

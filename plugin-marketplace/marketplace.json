@@ -48,6 +48,39 @@
       }
     },
     {
+      "id": "automations",
+      "source": "builtin:automations",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "activityBar",
+      "methods": [
+        "list",
+        "history",
+        "preview",
+        "proposal",
+        "create",
+        "edit",
+        "restart",
+        "pause",
+        "resume",
+        "delete"
+      ],
+      "calls": [],
+      "title": "Автоматизации",
+      "description": "Планируйте задачи для агента в текущем или новом чате. Запускайте несколько шагов по порядку.",
+      "category": "Чаты",
+      "tags": ["расписание", "задача", "агент", "cron"],
+      "locales": {
+        "en": {
+          "title": "Automations",
+          "description": "Schedule agent tasks in the current chat or a new one. Run several steps in order.",
+          "category": "Chats",
+          "tags": ["schedule", "task", "agent", "cron"]
+        }
+      }
+    },
+    {
       "id": "memory",
       "source": "builtin:memory",
       "version": "1.0.0",

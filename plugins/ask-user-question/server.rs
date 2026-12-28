@@ -244,6 +244,7 @@ impl Runtime {
                 session_options: turn.session_options.clone(),
                 attachments: vec![],
                 skills: vec![],
+                automation: None,
                 permission_mode: None,
                 retry_of: None,
             };

@@ -333,6 +333,7 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             prompt_mode: (id == "bridge").then(|| "plan".into()),
             session_options: (id == "bridge").then(|| json!({"thinking":true})),
             dynamic_tools: tools::definitions(mode),
+            require_completion: false,
         })
         .unwrap();
     let mut transcript = String::new();

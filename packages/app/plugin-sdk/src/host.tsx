@@ -62,6 +62,22 @@ export function useChatService() {
   return useContext(RegistryContext)?.chat;
 }
 
+/** Only an enabled built-in can own a top-level page under its own ID. */
+export function useBuiltinPages() {
+  const registry = useContext(RegistryContext);
+  if (!registry) return [];
+  return Array.from(registry.slots.keys()).flatMap((slot) => {
+    if (!slot.startsWith("page.")) return [];
+    const id = slot.slice(5);
+    const entry = registry.context.state.catalog.get(id);
+    return entry?.status === "enabled" &&
+      entry.digest === null &&
+      registry.slots.get(slot)?.some((plugin) => plugin.id === id)
+      ? [id]
+      : [];
+  });
+}
+
 /** Nested controls in trusted builtins share the same view as their plugin. */
 export function useNetworkView(): NetworkView | undefined {
   return useContext(RegistryContext)?.context.state;
