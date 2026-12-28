@@ -85,6 +85,7 @@ for (api of [false, true]) {
   for (mode of ["success", "wrong-model", "disconnected", "incomplete"]) {
     const count = calls;
     const result = await handleText(connection, {
+      profile: "brief",
       provider: "codex",
       model,
       instructions: "Return a short label.",

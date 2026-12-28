@@ -1,7 +1,7 @@
 //! Single-use text transport. It never inherits a chat's working directory,
 //! command, agent context, arbitrary environment or permission settings.
 use crate::{Kind, process::Launch};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     env,
@@ -18,6 +18,13 @@ use tokio::{
 pub struct Worker {
     command: Command,
     provider: String,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Profile {
+    Brief,
+    Context,
 }
 
 #[derive(Deserialize)]
@@ -141,8 +148,19 @@ impl Worker {
         ))
     }
 
-    /// One request with fixed instructions. Only trusted host code can call
-    /// this API. Each plugin must separately enforce consent and limits.
+    /// A short label. Keep these limits independent of longer text features.
+    pub async fn brief(
+        self,
+        model: &str,
+        instructions: &'static str,
+        text: &str,
+    ) -> Option<String> {
+        self.generate(Profile::Brief, model, instructions, text, 64)
+            .await
+    }
+
+    /// A bounded context and a single-line reply. Only trusted host code can
+    /// call this API. Each feature must separately enforce user consent.
     pub async fn complete(
         self,
         model: &str,
@@ -150,24 +168,35 @@ impl Worker {
         text: &str,
         max_chars: u16,
     ) -> Option<String> {
+        self.generate(Profile::Context, model, instructions, text, max_chars)
+            .await
+    }
+
+    async fn generate(
+        self,
+        profile: Profile,
+        model: &str,
+        instructions: &'static str,
+        text: &str,
+        max_chars: u16,
+    ) -> Option<String> {
+        let (max_instructions, max_text, max_reply, seconds) = match profile {
+            Profile::Brief => (512, 400, 64, 12),
+            Profile::Context => (8192, 120_000, 256, 25),
+        };
         if !valid_model(model)
             || instructions.trim().is_empty()
-            || instructions.len() > 8192
+            || instructions.len() > max_instructions
             || text.trim().is_empty()
-            || text.chars().count() > 120_000
-            || !(1..=256).contains(&max_chars)
+            || text.chars().count() > max_text
+            || !(1..=max_reply).contains(&max_chars)
         {
             return None;
         }
         let input = json!({
-            "provider": self.provider, "model": model,
+            "profile": profile, "provider": self.provider, "model": model,
             "instructions": instructions, "text": text, "maxChars": max_chars,
         });
-        let seconds = if text.len() > 4096 || max_chars > 64 {
-            25
-        } else {
-            12
-        };
         let result = self.request(input, 2048, seconds).await?;
         let text = result["text"].as_str()?.trim();
         if result.as_object()?.len() != 1

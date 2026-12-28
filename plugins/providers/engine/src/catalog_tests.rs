@@ -51,6 +51,7 @@ async fn large_text_uses_bounded_stdin_and_never_appears_in_arguments() {
                 r#"
                 [ "$#" = 2 ] && [ "$1" = --plain-text ] && [ "$2" = codex ] || exit 1
                 size=$(/usr/bin/wc -c)
+                if [ "$size" -lt 4096 ]; then printf '{"text":"brief"}'; exit; fi
                 [ "$size" -gt 120000 ] && [ "$size" -lt 1048576 ] || exit 2
                 printf '{"text":"received"}'
             "#
@@ -64,6 +65,19 @@ async fn large_text_uses_bounded_stdin_and_never_appears_in_arguments() {
     })
     .unwrap();
     let worker = || engine.text_worker("codex").unwrap();
+    assert_eq!(
+        worker()
+            .brief("demo", "Title", &"🟣".repeat(400))
+            .await
+            .as_deref(),
+        Some("brief")
+    );
+    assert!(
+        worker()
+            .brief("demo", "Title", &"🟣".repeat(401))
+            .await
+            .is_none()
+    );
     for symbol in ["🟣", "\0"] {
         let text = symbol.repeat(120_000);
         assert_eq!(

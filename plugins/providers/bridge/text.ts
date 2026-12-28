@@ -116,24 +116,26 @@ function reply(text: unknown, limit: number) {
 
 export async function handleText(connection: Codex | Claude, input: unknown) {
   if (!object(input) || input.provider !== connection.id) return failed;
-  const { model, text, instructions, maxChars } = input;
+  const { profile, model, text, instructions, maxChars } = input;
   const listing = Object.keys(input).length === 1;
   let prompt = "";
   if (!listing) {
+    const brief = profile === "brief";
     if (
-      Object.keys(input).length !== 5 ||
+      Object.keys(input).length !== 6 ||
+      (!brief && profile !== "context") ||
       typeof instructions !== "string" ||
       !instructions.trim() ||
-      Buffer.byteLength(instructions) > 8192 ||
+      Buffer.byteLength(instructions) > (brief ? 512 : 8192) ||
       typeof maxChars !== "number" ||
       !Number.isInteger(maxChars) ||
       maxChars < 1 ||
-      maxChars > 256 ||
+      maxChars > (brief ? 64 : 256) ||
       typeof model !== "string" ||
       !validId.test(model) ||
       typeof text !== "string" ||
       !text.trim() ||
-      Array.from(text).length > 120_000
+      Array.from(text).length > (brief ? 400 : 120_000)
     )
       return failed;
     prompt = [
@@ -145,9 +147,7 @@ export async function handleText(connection: Codex | Claude, input: unknown) {
   }
 
   const limit = typeof maxChars === "number" ? maxChars : 0;
-  const long =
-    limit > 64 || (typeof text === "string" && Buffer.byteLength(text) > 4096);
-  const timeoutMs = long ? 23_000 : 10_000;
+  const timeoutMs = profile === "context" ? 23_000 : 10_000;
   const signal = AbortSignal.timeout(timeoutMs);
   try {
     if (connection.id === "codex") {

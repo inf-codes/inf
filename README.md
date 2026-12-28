@@ -160,10 +160,11 @@ request. Acquire a permit from `Runtime::text_slots` without waiting and call
 `Engine::text_worker(id)` outside storage transactions. Its `complete` method
 takes a model ID, fixed host instructions (up to 8 KiB), up to 120,000
 Unicode characters of text and an output limit of 1 to 256 characters.
-Use a smaller budget whenever possible. The worker reads at most 1 MiB of
-JSON from stdin. A model's token window may be smaller. The timeout
-is 12 seconds, or 25 seconds for text over 4 KiB or output over 64 characters.
-Keep that method private to the feature. Never expose a general completion RPC
+This context profile times out after 25 seconds. For short labels, call
+`brief(model, instructions, text)` instead. It enforces 512 bytes of instructions,
+400 input characters, a 64-character reply and a 12-second timeout. The worker
+reads at most 1 MiB of JSON from stdin. A model's token window may be smaller.
+Keep both methods private to the feature. Never expose a general completion RPC
 or retry a request with another model.
 
 </details>

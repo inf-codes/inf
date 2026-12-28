@@ -38,6 +38,7 @@ test.skipIf(!existsSync(source) || !existsSync(bundle))(
 );
 
 const input = {
+  profile: "brief",
   provider: "codex",
   model: "demo",
   text: "Summarize these notes",
@@ -55,6 +56,7 @@ const sample = {
 test("the private pipe accepts a full Unicode budget and rejects oversized JSON", async () => {
   const request = {
     ...input,
+    profile: "context",
     instructions: "a".repeat(8192),
     text: "🟣".repeat(120_000),
     maxChars: 240,
@@ -145,9 +147,11 @@ test("Codex offers only usable local models and invokes just the text handler wi
       maxChars: 64,
     },
   ]);
+  await handleText(connection, { ...input, profile: "context" });
+  expect(calls.at(-1)).toMatchObject({ timeoutMs: 23_000, maxChars: 64 });
   connection.catalog = async () => ({ models: [] });
   expect(await handleText(connection, input)).toEqual({ error: "failed" });
-  expect(calls).toHaveLength(1);
+  expect(calls).toHaveLength(2);
 });
 
 test("no extra metadata, alternate provider, empty or unbounded prompt reaches a worker", async () => {
@@ -166,8 +170,12 @@ test("no extra metadata, alternate provider, empty or unbounded prompt reaches a
     { ...input, model: "--flag" },
     { ...input, instructions: "" },
     { ...input, text: " " },
-    { ...input, text: "x".repeat(120_001) },
-    { ...input, instructions: "x".repeat(8193) },
+    { ...input, profile: "unknown" },
+    { ...input, text: "x".repeat(401) },
+    { ...input, instructions: "x".repeat(513) },
+    { ...input, maxChars: 65 },
+    { ...input, profile: "context", text: "x".repeat(120_001) },
+    { ...input, profile: "context", instructions: "x".repeat(8193) },
     { ...input, maxChars: 0 },
     { ...input, maxChars: 257 },
     { ...input, attachments: [] },
