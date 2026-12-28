@@ -101,6 +101,10 @@ fn check_session(node: Value, invitation: &str) {
         .unwrap()
         .client(session.as_u64().unwrap() as u32)
         .unwrap();
+    assert_eq!(
+        exchange(&json!({"op":"dispatch","target":"mac","session":session,"action":{"plugin":"browser","action":"openLocalSite","payload":null}}).to_string()),
+        Err(ActionError::Forbidden)
+    );
     let wait = |client: &Connection, expected: &str| {
         RUNTIME.block_on(async {
             timeout(Duration::from_secs(20), async {
@@ -126,10 +130,30 @@ fn check_session(node: Value, invitation: &str) {
     // binary packet never reaches them and ordinary chat still works.
     assert_eq!(
         exchange(
-            &json!({"op":"openBrowser","session":session,"target":"mac","grant":"a".repeat(32)})
+            &json!({"op":"openBrowser","session":session,"attempt":1,"target":"mac","grant":"a".repeat(32)})
                 .to_string()
         ),
         Err(ActionError::Forbidden)
+    );
+    let mut address = json!({"op":"openLocalSite","session":session,"attempt":2,"target":"mac",
+        "url":"http://localhost:3000/orders?x=1#item",
+        "offer":{"ticket":format!("open:{}", "a".repeat(32)), "scope":"c".repeat(64),"revision":1,"writer":"mac"}
+    });
+    assert_eq!(exchange(&address.to_string()), Err(ActionError::Forbidden));
+    for attempt in [3, 1] {
+        assert_eq!(
+            control(&json!({"op":"cancelOpen","session":session,"attempt":attempt}).to_string()),
+            Ok(Value::Null)
+        );
+    }
+    address["attempt"] = json!(3);
+    assert_eq!(exchange(&address.to_string()), Err(ActionError::Offline));
+    address["attempt"] = json!(4);
+    assert_eq!(exchange(&address.to_string()), Err(ActionError::Forbidden));
+    address["phone"] = json!("another");
+    assert_eq!(
+        exchange(&address.to_string()),
+        Err(ActionError::InvalidPayload)
     );
     let send = json!({
         "op":"dispatch", "session": session, "target":"mac",

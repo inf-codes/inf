@@ -1,6 +1,6 @@
 ---
 title: Browser
-description: Preview a local site on your computer or in a separate session on one paired phone.
+description: Open localhost on a paired phone or next to your chat on the computer.
 ---
 
 ## Open a site next to the chat
@@ -14,39 +14,59 @@ open. For **React Grab**, select the pointer, click an element and review
 its markup. Select **Copy context** to paste it into chat. Component details
 appear when the site provides React metadata.
 
-## Open the site on a phone
+## Open a site from your phone
 
-Update inf.codes on both devices, [pair the phone](/en/mobile) in **Inf Devices**
-and keep the app open. Chats and pairing still work with an older version on
-either device. Phone previews require both apps to support this feature.
+Update inf.codes on the phone and on the computer running the site. If you
+already [paired the phone](/en/mobile) in **Inf Devices**, keep that connection.
 
-1. On the computer, enter the address and select **Send to phone**. This also
-   works if the site blocks embedding in the desktop panel.
-2. Check the phone and the full origin (scheme, host and port). **Allow access**
-   lets that phone read and change data on the whole site, including its API.
-   Only share sites you trust.
-3. On the phone, tap the globe, select the computer and tap **Open on phone**.
+1. Tap the globe in a new or existing chat. In **Browser**, check the computer
+   name or select a different computer.
+2. Enter a port such as `3000` or paste an address such as
+   `localhost:3000/orders?x=1#item` or `http://127.0.0.1:8080/`.
+3. Tap **Go** or press Enter. The site opens immediately on the phone.
+   You can leave the computer's browser closed.
 
-The phone renders the site and handles scrolling, text input and animations
-locally. HTTP and WebSocket traffic travels over the encrypted Inf Relay
-connection. You can keep the site bound to loopback. The phone starts a new
-session with its own cookies. Sign in again if needed.
+In a message, tap a link or a plain address such as `127.0.0.1:3000`.
+Check the destination and computer name shown with the link. The phone
+loads the site from the computer that owns **that chat**, even if you
+selected another computer in **Browser**. Receiving a message never starts
+a preview. External links still open as usual.
 
-During a brief network outage, the page stays open. New requests can fail.
-After reconnecting, check the page before resubmitting a form. The site may
-need a reload if it does not reconnect its own WebSocket.
+The phone renders the site locally in a separate session with its own cookies.
+Sign in again if needed. HTTP and WebSocket traffic travels through your
+encrypted Inf Relay connection. The site can stay bound to loopback.
+Only open sites you trust. The phone can read and change data on the whole
+site, including its API, on the selected scheme, host and port.
+
+To change the address, tap **Close**, edit the address and tap **Go**.
+Closing the preview, sending the app to the background or losing the
+connection ends a phone-initiated session. After reconnecting, open it
+again and check the result of your last action before resubmitting a form.
+
+## Send a site from the computer
+
+1. In **Browser** on the computer, enter the address and select **Send to phone**.
+   This also works for sites that block embedding in the desktop panel.
+2. Check the phone, scheme, host and port, then select **Allow access**.
+3. On that phone, tap the globe, select the computer and tap **Open on phone**.
+
+This grant can survive a short disconnect. New requests may fail during the
+outage. Reload the page if the site's WebSocket does not reconnect. Opening
+an address directly on the same phone replaces its previous grant. A different
+phone cannot take over that grant.
+
+If only one device has been updated, you can still use **Send to phone** if
+both versions support it. Update the other device to open sites directly
+from your phone. You can keep your existing chats and pairing.
 
 ## End access
 
-Closing the phone preview or putting the app in the background ends that
-session. You can open a fresh one while the computer still grants access.
-
-On the computer, select **Revoke access** to close active connections and
-prevent reopening. Sharing a different port or selecting another phone
-replaces the previous grant. Restarting inf.codes on the computer, forgetting
-the phone or disabling **Browser** in the [plugin catalog](/en/plugins) also
-ends access. Reloading cannot restore revoked access. Grant access again on
-the computer first.
+On the computer, select **Revoke access** to close the current connections.
+The phone cannot resume that session. A paired phone can still start a new
+one with an explicit tap. To prevent future access, remove that phone in
+**Inf Devices** or disable **Browser** for the group in the
+[plugin catalog](/en/plugins). Restarting the computer app also clears its
+current grants.
 
 ## Site compatibility
 
@@ -59,5 +79,4 @@ unchanged. Each upload is limited to 4 MiB.
 If you see **502 Bad Gateway**, check that the site is running and that you
 shared the correct scheme and port. For HTTPS the computer must trust the
 site's certificate. A failed TLS connection never switches to HTTP. After
-fixing the site, reload the page. A different scheme or port requires a
-new approval on the computer.
+fixing the site, reload the page or close it and enter a different address.

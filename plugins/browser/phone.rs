@@ -3,7 +3,7 @@
 //! is sent through the relay, placed in a URL or exposed to the workspace.
 use super::http;
 
-use http::{HEAD_LIMIT, HEAD_TIMEOUT, STREAM_WINDOW, Scope, WINDOW};
+use http::{HEAD_LIMIT, HEAD_TIMEOUT, Offer, Open, STREAM_WINDOW, Scope, WINDOW};
 use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
 use hyper::{
     HeaderMap, Method, Request, Response, StatusCode, Version,
@@ -72,8 +72,82 @@ pub async fn open(
     target: &str,
     grant: &str,
 ) -> Result<Preview, ActionError> {
+    let site =
+        approved(&network.subscribe().borrow(), target, grant).ok_or(ActionError::Forbidden)?;
+    let first = connect(network, target, grant).await?;
+    launch(network, target, grant, site, first, None).await
+}
+
+fn offered(view: &View, target: &str) -> Option<Offer> {
+    let node = view.nodes.get(target)?;
+    if view.phone_id.is_none() || !node.online {
+        return None;
+    }
+    Offer::current(node.snapshot.as_ref()?, target)
+}
+
+fn active(view: &View, target: &str, grant: &str, offer: &Offer) -> bool {
+    let Some(current) = offered(view, target) else {
+        return false;
+    };
+    let share = &view.nodes[target].snapshot.as_ref().unwrap().plugins["browser"]["share"];
+    share["direct"] == true
+        && share["id"] == grant
+        && current.revision == offer.revision
+        && current.writer == offer.writer
+        && current.scope == offer.scope
+}
+
+/// One explicit action on this phone. Never retry a negotiation or resume it
+/// on a replacement connection. The owner accepts only an origin, not a path.
+pub async fn open_direct(
+    network: &Arc<Network>,
+    target: &str,
+    url: &str,
+    offer: Offer,
+) -> Result<(Preview, String), ActionError> {
+    let site = http::phone_url(url).ok_or(ActionError::InvalidPayload)?;
     let mut views = network.subscribe();
-    let site = approved(&views.borrow(), target, grant).ok_or(ActionError::Forbidden)?;
+    if offered(&views.borrow(), target).as_ref() != Some(&offer) {
+        return Err(ActionError::Forbidden);
+    }
+    let open = Open {
+        owner: target.to_owned(),
+        offer,
+        origin: format!("{}/", site.origin().ascii_serialization()),
+    };
+    timeout(http::OPEN_TIMEOUT, async {
+        let mut io = network
+            .open_tunnel(target, "browser", &open.offer.ticket)
+            .await?;
+        http::send(&mut io, &open).await?;
+        let grant = http::receive::<Result<String, ActionError>>(&mut io).await??;
+        // The acknowledgement can cross the projected snapshot. Wait for
+        // the owner to publish the same session before issuing credentials.
+        let ready = views
+            .wait_for(|view| offered(view, target).as_ref() != Some(&open.offer))
+            .await
+            .is_ok_and(|view| active(&view, target, &grant, &open.offer));
+        if !ready {
+            return Err(ActionError::Forbidden);
+        }
+        let first = link(io).await?;
+        let preview = launch(network, target, &grant, site, first, Some(open.offer)).await?;
+        Ok((preview, grant))
+    })
+    .await
+    .map_err(|_| ActionError::OutcomeUnknown)?
+}
+
+async fn launch(
+    network: &Arc<Network>,
+    target: &str,
+    grant: &str,
+    site: Url,
+    first: Link,
+    direct: Option<Offer>,
+) -> Result<Preview, ActionError> {
+    let mut views = network.subscribe();
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|_| ActionError::Failed)?;
@@ -91,7 +165,6 @@ pub async fn open(
     let key = random::<32>()?;
     let uri = format!("{origin}{START}");
     let url = site.to_string();
-    let first = connect(network, target, grant).await?;
     let (channel, link) = watch::channel(Some(first.route.clone()));
     let access = Arc::new(Access {
         site,
@@ -107,6 +180,15 @@ pub async fn open(
     let target = target.to_owned();
     let network = network.clone();
     let task = tokio::spawn(async move {
+        if let Some(offer) = direct {
+            tokio::select! {
+                biased;
+                _ = views.wait_for(|v| !active(v, &target, &grant, &offer)) => {},
+                _ = first.connection => {},
+                _ = accept(listener, access.clone()) => {},
+            }
+            return;
+        }
         // Keep the WebView, its loopback origin and its DOM across a brief
         // network loss. Each HTTP request belongs to exactly one connection.
         let reconnect = async {
@@ -166,6 +248,10 @@ struct Link {
 
 async fn connect(network: &Network, target: &str, grant: &str) -> Result<Link, ActionError> {
     let io = network.open_tunnel(target, "browser", grant).await?;
+    link(io).await
+}
+
+async fn link(io: DuplexStream) -> Result<Link, ActionError> {
     let (owner, scope) = Scope::new();
     let (sender, connection) = http2::Builder::new(scope.clone())
         .initial_connection_window_size(WINDOW)

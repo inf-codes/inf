@@ -33,12 +33,21 @@ enum Control {
     Preview { link: String },
     Open { link: String },
     Close { session: u32 },
+    CancelOpen { session: u32, attempt: u64 },
 }
 
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Request {
+    OpenLocalSite {
+        attempt: u64,
+        session: u32,
+        target: String,
+        url: String,
+        offer: http::Offer,
+    },
     OpenBrowser {
+        attempt: u64,
         session: u32,
         target: String,
         grant: String,
@@ -57,13 +66,19 @@ enum Request {
     },
 }
 
+enum Site {
+    Address { url: String, offer: http::Offer },
+    Shared(String),
+}
+
 // Closing the shell cancels pending reads, even with no incoming network
 // traffic. An old request can never be redirected to a newly paired computer.
 struct Connection {
     network: Arc<Network>,
     views: AsyncMutex<watch::Receiver<View>>,
-    browser: AsyncMutex<Option<browser::Preview>>,
+    browser: AsyncMutex<Option<(u64, browser::Preview)>>,
     stopped: watch::Receiver<()>,
+    cancelled: watch::Sender<u64>,
 }
 
 struct Session {
@@ -123,11 +138,30 @@ impl Phone {
                         network,
                         views: AsyncMutex::new(views),
                         browser: AsyncMutex::new(None),
+                        cancelled: watch::Sender::new(0),
                         stopped,
                     }),
                     _lifetime: lifetime,
                 });
                 Ok(json!(self.generation))
+            }
+            Control::CancelOpen { session, attempt } => {
+                // A synchronous cancellation can beat the queued native call.
+                let client = self.client(session)?;
+                client.cancelled.send_if_modified(|last| {
+                    let newer = attempt > *last;
+                    *last = (*last).max(attempt);
+                    newer
+                });
+                // It can also arrive after launch but before the shell gets
+                // the key. Retire only that listener, even if a reply is lost.
+                RUNTIME.spawn(async move {
+                    let mut current = client.browser.lock().await;
+                    if current.as_ref().is_some_and(|(id, _)| *id == attempt) {
+                        *current = None;
+                    }
+                });
+                Ok(Value::Null)
             }
             Control::Close { session } => {
                 if self.generation == session {
@@ -148,22 +182,29 @@ impl Phone {
 }
 
 impl Connection {
-    async fn open_browser(&self, target: &str, grant: &str) -> Outcome {
+    async fn open_browser(&self, target: &str, attempt: u64, site: Site) -> Outcome {
         let mut stopped = self.stopped.clone();
-        let mut current = self.browser.try_lock().map_err(|_| ActionError::Busy)?;
-        let preview = tokio::select! {
+        let mut cancelled = self.cancelled.subscribe();
+        tokio::select! {
             biased;
-            _ = stopped.changed() => return Err(ActionError::Offline),
-            result = browser::open(&self.network, target, grant) => result?,
-        };
-        let reply = json!({"uri":preview.uri,"key":preview.key,"url":preview.url});
-        *current = Some(preview);
-        Ok(reply)
+            _ = stopped.changed() => Err(ActionError::Offline),
+            _ = cancelled.wait_for(|last| *last >= attempt) => Err(ActionError::Offline),
+            result = async {
+                let mut current = self.browser.lock().await;
+                let (preview, grant) = match site {
+                    Site::Address { url, offer } => browser::open_direct(&self.network, target, &url, offer).await?,
+                    Site::Shared(grant) => (browser::open(&self.network, target, &grant).await?, grant),
+                };
+                let reply = json!({"uri":preview.uri,"key":preview.key,"url":preview.url,"grant":grant});
+                *current = Some((attempt, preview));
+                Ok(reply)
+            } => result,
+        }
     }
 
     async fn close_browser(&self, key: &str) -> Outcome {
         let mut current = self.browser.lock().await;
-        if current.as_ref().is_some_and(|p| p.key == key) {
+        if current.as_ref().is_some_and(|(_, p)| p.key == key) {
             *current = None;
         }
         Ok(Value::Null)
@@ -185,6 +226,9 @@ impl Connection {
     }
 
     async fn dispatch(&self, target: &str, action: Action) -> Outcome {
+        if action.plugin == "browser" {
+            return Err(ActionError::Forbidden);
+        }
         let mut stopped = self.stopped.clone();
         tokio::select! {
             biased;
@@ -208,11 +252,23 @@ fn exchange(input: &str) -> Outcome {
         return Err(ActionError::InvalidPayload);
     }
     match serde_json::from_str(input).map_err(|_| ActionError::InvalidPayload)? {
+        Request::OpenLocalSite {
+            session,
+            attempt,
+            target,
+            url,
+            offer,
+        } => RUNTIME.block_on(client(session)?.open_browser(
+            &target,
+            attempt,
+            Site::Address { url, offer },
+        )),
         Request::OpenBrowser {
             session,
+            attempt,
             target,
             grant,
-        } => RUNTIME.block_on(client(session)?.open_browser(&target, &grant)),
+        } => RUNTIME.block_on(client(session)?.open_browser(&target, attempt, Site::Shared(grant))),
         Request::CloseBrowser { session, key } => {
             RUNTIME.block_on(client(session)?.close_browser(&key))
         }

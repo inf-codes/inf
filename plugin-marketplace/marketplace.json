@@ -238,13 +238,13 @@
       "methods": ["share", "revoke", "preview"],
       "calls": [],
       "title": "Браузер",
-      "description": "Откройте локальный сайт на компьютере или в отдельной сессии на одном телефоне. Обновите оба приложения. Может понадобиться повторный вход.",
+      "description": "Откройте localhost на компьютере или с подключённого телефона. Обновите оба приложения. Сайт откроется на телефоне в отдельной сессии.",
       "category": "Инструменты",
       "tags": ["браузер", "localhost", "предпросмотр"],
       "locales": {
         "en": {
           "title": "Browser",
-          "description": "Open a local site on your computer or in a separate session on one phone. Update both apps. You may need to sign in again.",
+          "description": "Open localhost on your computer or directly from a paired phone. Update both apps. The phone starts a separate session.",
           "category": "Tools",
           "tags": ["browser", "localhost", "preview"]
         }
