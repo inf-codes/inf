@@ -293,6 +293,10 @@ struct Browser {
 
 impl Browser {
     async fn open(pair: &Pair, id: &str) -> Self {
+        // The simulated WebView can build its client before the owner has
+        // received the tunnel request. Do not rely on another test's TLS setup.
+        #[expect(deprecated, reason = "Use the same rustls provider as the relay")]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let preview = phone::open(&pair.primary, "mac", id).await.unwrap();
         assert!(preview.url.ends_with("/app?q=1#here"));
         let entry = Url::parse(&preview.uri).unwrap();
