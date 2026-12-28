@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "codex_tests.rs"]
+mod codex;
+
 #[tokio::test]
 async fn native_codex_skill_turn_offers_a_card_and_resumes_with_safe_launch_options() {
     let draft = plan("source", &["check now"]);

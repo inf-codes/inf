@@ -18,6 +18,45 @@ turn and its private assistant message on the owning node. User messages,
 forked transcripts, partial streams and stale generations cannot confirm
 a proposal. The user can edit the plan before saving it.
 
+### Codex sessions
+
+The direct app-server client and the pinned bridge request an always-listed
+Inf proposal tool on new interactive threads. Codex persists the initial tool
+set on resume. Inf supplies fresh turn instructions, keeps the same session
+and accepts the validated fenced fallback if the original tool was absent.
+Disabling the plugin or running a scheduled step removes the tool from the
+host allowlist, including calls to stale definitions in resumed threads.
+
+Inf disables local Codex scheduling per thread. On supported Apps protocols
+it reads the installed snapshot and applies per-tool overrides for the hosted
+scheduler's create and update methods. It preserves unrelated tools, explicit
+disables and the default Apps policy. A cold snapshot uses a scoped Apps
+refresh on Codex 0.158 and paginated server selection starting with 0.159.
+Inf checks the thread snapshot again before submitting a prompt. Ambiguous
+identifiers, discovery failures or a newly visible scheduler stop submission.
+The user can check Codex Apps and send a new request. Inf never writes
+Codex configuration or retries a failed or uncertain turn automatically.
+Older protocols without supported discovery receive the local feature
+override and instructions only. They cannot guarantee hosted tool isolation.
+
+A Codex display hint is an external reference. Inf keeps the original text
+available for copying and never imports or executes the referenced task.
+
+The regular runtime tests replay a local app-server trace. On macOS, the
+optional transport tests also exercise an installed Codex executable and
+the compiled provider. Use absolute paths to a trusted binary and a private
+empty fixture directory. The harness creates isolated homes and databases,
+uses synthetic identities and restricts child traffic to loopback.
+
+```sh
+bun run build:providers
+INF_AUTOMATIONS_TEST_CODEX="$(command -v codex)" \
+INF_AUTOMATIONS_FIXTURE_DIR="$(mktemp -d)" \
+  cargo test --locked -p inf-codes-runtime --lib installed_codex_ -- --ignored --test-threads=1
+```
+
+### Plugin handlers
+
 Only the trusted Inf UI calls these handlers, with the destination node
 selected separately. Local CLI RPC and sandboxed extensions cannot access
 the handlers.
