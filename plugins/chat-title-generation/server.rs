@@ -86,7 +86,8 @@ impl Ticket {
 
 impl State {
     pub(super) fn plan_title(&self, host: &Host, request: &Request, turn: &str) -> Option<Ticket> {
-        if request.retry_of.is_some()
+        if request.automation.is_some()
+            || request.retry_of.is_some()
             || request.from_question
             || self.turns.contains_key(&request.id)
         {

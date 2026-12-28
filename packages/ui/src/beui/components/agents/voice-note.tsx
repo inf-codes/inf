@@ -54,11 +54,12 @@ export interface VoiceNoteProps
   phase?:
     | "idle"
     | "requesting"
+    | "preparing"
     | "recording"
     | "ready"
     | "stopping"
     | "transcribing";
-  /** Monotonic start time, measured after microphone access is granted. */
+  /** Monotonic start time, measured when audio input is ready. */
   startedAt?: number;
   /** Description of the current non-recording stage. */
   statusLabel?: string;
@@ -217,9 +218,8 @@ export function VoiceNote({
     else onDiscard?.();
   }
 
-  // Permission dialogs can remain open for a long time. Start the waveform
-  // and clock only after the recorder itself is running.
-  useEffect(() => {
+  // Reset before the first paint, even on a quick restart after a long note.
+  useLayoutEffect(() => {
     if (!recording) return;
     clockStart.current = startedAt ?? performance.now();
     setElapsed(0);

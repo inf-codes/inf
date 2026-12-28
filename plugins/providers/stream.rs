@@ -23,9 +23,12 @@ impl Runtime {
         chat: &str,
         status: TurnStatus,
         error: Option<String>,
-        answer: String,
+        mut answer: String,
     ) {
         let turn = state.turns.get_mut(chat).expect("live turn");
+        if status == TurnStatus::Completed && !turn.automated {
+            turn.automation_proposal = turn.offer.finish(host, &mut answer);
+        }
         turn.status = status;
         turn.queue = None;
         turn.settle_subagents();
@@ -63,10 +66,12 @@ impl Runtime {
         host: Host,
         chat: String,
         mut events: Receiver<Event>,
+        automated: bool,
     ) {
         let mut answer = String::new();
         let mut encoded_size = 0;
         let mut dirty = false;
+        let mut blocked = None;
         let mut secret_call: Option<secrets::Call> = None;
         let mut tick = time::interval(Duration::from_millis(50));
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -102,6 +107,25 @@ impl Runtime {
                 }
                 next = events.recv() => next,
             };
+            // A background turn cannot answer an interaction or keep a
+            // permission open indefinitely. Wait for process shutdown before
+            // settling its receipt, even if a completion raced cancellation.
+            if automated
+                && let Some(
+                    Event::Permission { .. } | Event::Question { .. } | Event::ToolCall { .. },
+                ) = &event
+            {
+                blocked = Some(if matches!(event, Some(Event::Permission { .. })) {
+                    "permission_required"
+                } else {
+                    "input_required"
+                });
+                let mut state = self.state.lock().expect("provider state");
+                state.running[&chat].cancel();
+                state.turns.get_mut(&chat).expect("live turn").status = TurnStatus::Cancelling;
+                let _ = state.publish(&host);
+                continue;
+            }
             if let Some(Event::ToolCall {
                 id,
                 name,
@@ -149,6 +173,21 @@ impl Runtime {
                 Event::Failed { message } => terminal = Some((TurnStatus::Failed, Some(message))),
                 Event::Cancelled => terminal = Some((TurnStatus::Cancelled, None)),
                 _ if turn.status == TurnStatus::Cancelling => continue,
+                Event::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } if name == crate::automations::agent::TOOL => {
+                    let State { turns, running, .. } = &mut *state;
+                    let turn = turns.get_mut(&chat).expect("live turn");
+                    running[&chat].run_tool(&id, || {
+                        if turn.status != TurnStatus::Running {
+                            return Err("The turn is no longer active.");
+                        }
+                        turn.offer.propose(&host, arguments)
+                    });
+                    continue;
+                }
                 Event::ToolCall {
                     id,
                     name,
@@ -292,6 +331,12 @@ impl Runtime {
             }
             if publish_now && turn.checkpoint(&self.store).is_err() {
                 terminal = Some((TurnStatus::Failed, Some("storage_failed".into())));
+            }
+            if automated && terminal.is_some() && turn.status == TurnStatus::Cancelling {
+                terminal = Some(match blocked {
+                    Some(reason) => (TurnStatus::Failed, Some(reason.into())),
+                    None => (TurnStatus::Cancelled, None),
+                });
             }
             if let Some((status, error)) = terminal {
                 self.finish(&mut state, &host, &chat, status, error, answer);

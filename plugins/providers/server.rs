@@ -4,6 +4,8 @@ mod actions;
 mod activity;
 #[path = "../ask-user-question/server.rs"]
 mod ask_user_question;
+#[path = "../automations/turns.rs"]
+mod automation_turns;
 #[path = "commands.rs"]
 mod commands;
 #[path = "environment.rs"]
@@ -89,6 +91,8 @@ struct Request {
     retry_of: Option<String>,
     #[serde(skip)]
     from_question: bool,
+    #[serde(skip)]
+    automation: Option<crate::automations::Ticket>,
 }
 
 #[derive(Deserialize)]
@@ -146,6 +150,12 @@ struct Usage {
 #[serde(rename_all = "camelCase")]
 struct Turn {
     id: String,
+    #[serde(skip)]
+    automated: bool,
+    #[serde(skip)]
+    offer: crate::automations::agent::Offer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    automation_proposal: Option<(u64, String)>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<SkillMention>,
     provider: String,
@@ -217,6 +227,7 @@ impl Request {
             || !chats::attachments::valid_ids(&self.attachments)
             || !chats::prompt_fits(&self.text, self.from_question)
             || !valid(&self.request_id, 128)
+            || self.request_id.starts_with("automation:") != self.automation.is_some()
             || !valid(&self.id, 128)
             || !valid(&self.provider, 64)
             || self.model.as_ref().is_some_and(|s| !valid(s, 256))
@@ -235,6 +246,9 @@ impl Request {
         }
         Ok(Turn {
             id: random_id()?,
+            automated: self.automation.is_some(),
+            offer: Default::default(),
+            automation_proposal: None,
             skills: self.skills.clone(),
             provider: self.provider.clone(),
             last_run_provider: None,
@@ -345,7 +359,7 @@ impl State {
     }
 }
 
-struct Runtime {
+pub(crate) struct Runtime {
     engine: Engine,
     limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
@@ -586,9 +600,19 @@ impl Runtime {
         }
 
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
-        let project = chats::project_id(&self.store, &request.id)?;
+        let fresh = request
+            .automation
+            .as_ref()
+            .filter(|ticket| ticket.create.is_some());
+        let project = match fresh {
+            Some(ticket) => ticket.project.clone(),
+            None => chats::project_id(&self.store, &request.id)?,
+        };
         let engine = self.project_engine(project.as_deref(), true)?;
         let session_id = journal::session(&self.store, &request.id, &request.provider)?;
+        if request.automation.is_some() && (fresh.is_some() == session_id.is_some()) {
+            return Err(ActionError::Unavailable);
+        }
         // Until this turn reports a new reading, keep the last known context
         // of the same resumed session. Never carry it to another model.
         if session_id.is_some()
@@ -649,18 +673,52 @@ impl Runtime {
             return;
         }
 
-        let themes = crate::settings::agent::instructions(host);
+        if let Some(ticket) = &request.automation
+            && !ticket.authorized(&self.store, host, &state.turns[&chat].id)
+        {
+            self.finish(
+                state,
+                host,
+                &chat,
+                TurnStatus::Cancelled,
+                None,
+                String::new(),
+            );
+            return;
+        }
+        let automated = request.automation.is_some();
+        let offer = (!automated)
+            .then(|| {
+                state
+                    .turns
+                    .get_mut(&chat)
+                    .expect("live turn")
+                    .offer
+                    .instructions(host, &request.text)
+            })
+            .flatten();
+        let themes = (!automated)
+            .then(|| crate::settings::agent::instructions(host))
+            .flatten();
         let mut dynamic_tools = state
             .available(&request.provider)
             .map(|provider| {
+                if automated {
+                    return Vec::new();
+                }
                 let mut tools = ask_user_question::tools(host, provider.kind);
+                if offer.is_some() && (provider.kind == Kind::Codex || provider.bridge) {
+                    tools.push(crate::automations::agent::definition());
+                }
                 if provider.kind == inf_codes_providers::Kind::Codex && themes.is_some() {
                     tools.push(crate::settings::agent::definition());
                 }
                 tools
             })
             .unwrap_or_default();
-        let secrets = crate::secrets::agent::instructions(host);
+        let secrets = (!automated)
+            .then(|| crate::secrets::agent::instructions(host))
+            .flatten();
         if secrets.is_some() {
             dynamic_tools.push(crate::secrets::agent::definition());
         }
@@ -669,6 +727,8 @@ impl Runtime {
         let instructions = secrets
             .into_iter()
             .chain(themes)
+            .chain(offer.map(str::to_owned))
+            .chain(automated.then(|| "This is a scheduled inf.codes step. Carry out only the supplied instruction. Never schedule another task or request additional privileges.".to_owned()))
             .chain(previews)
             .chain(memory)
             .collect::<Vec<_>>()
@@ -685,6 +745,7 @@ impl Runtime {
             });
         let run = engine.start(inf_codes_providers::Turn {
             dynamic_tools,
+            require_completion: automated,
             provider: request.provider,
             context,
             prompt: request.text,
@@ -715,7 +776,9 @@ impl Runtime {
                 }
                 let manager = self.clone();
                 let host = host.clone();
-                tokio::spawn(async move { manager.stream(host, chat, run.events).await });
+                tokio::spawn(
+                    async move { manager.stream(host, chat, run.events, automated).await },
+                );
             }
             Err(_) => self.finish(
                 state,
@@ -781,7 +844,7 @@ pub(crate) fn install(
     store: Arc<Store>,
     engine: Engine,
     limits: Arc<concurrency_limit::Limits>,
-) -> Result<()> {
+) -> Result<Arc<Runtime>> {
     let (turns, disabled) = journal::restore(&store)?;
     let engine = environment::configure(engine, store.clone())?;
     let state = State {
@@ -844,8 +907,9 @@ pub(crate) fn install(
     host.register("providers", "cancel", move |host, payload| {
         r.cancel(host, parse(payload)?)
     })?;
+    let r = runtime.clone();
     host.register("providers", "respond", move |host, payload| {
-        runtime.respond(host, parse(payload)?)
+        r.respond(host, parse(payload)?)
     })?;
-    Ok(())
+    Ok(runtime)
 }

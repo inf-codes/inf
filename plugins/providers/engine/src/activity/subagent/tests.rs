@@ -2,6 +2,119 @@
 use super::*;
 
 #[test]
+fn child_patches_require_the_linked_active_turn_and_never_include_tool_payloads() {
+    let mut agents = Subagents::default();
+    for (parent, turn) in [("launch-a", "one"), ("launch-b", "two")] {
+        let agent = agents.resolve(Some(parent), Some(turn), None).unwrap();
+        agent.update(Some("running"), None, None, None);
+        agents
+            .child_turn(&json!({"kind":"turn.open","providerTurnId":turn,"parentRef":parent}))
+            .unwrap();
+    }
+    let patch = "--- /dev/null\n+++ b/maze.ts\n@@ -0,0 +1 @@\n+const width = 24;\n";
+    let mut diff = json!({"kind":"turn.diff","providerTurnId":"one","diff":patch,
+        "key":{"parentRef":"launch-b"},"result":"private","thinking":"private"});
+    assert!(agents.child_turn(&diff).unwrap().is_empty());
+    diff["key"]["parentRef"] = json!("launch-a");
+    diff["parentRef"] = json!("launch-b");
+    assert!(agents.child_turn(&diff).unwrap().is_empty());
+    diff["parentRef"] = json!("launch-a");
+    assert_eq!(
+        agents.child_turn(&diff).unwrap(),
+        [json!({
+            "kind":"subagent","id":"agent-1","status":"running",
+            "step":{"id":1,"kind":"edit","status":"completed"},
+            "blocks":[{"kind":"diff","text":patch}]
+        })]
+    );
+    let mut file = json!({"kind":"item.close","key":{"parentRef":"launch-b"},"item":{
+    "id":"internal","type":"fileChange","output":"private","changes":[
+        {"path":"src/two files.ts","language":"ts","diff":"+ok\n+token=private\n","extra":"private"},
+        {"path":"../private","diff":"-removed\n"}
+    ]}});
+    let rows = agents.bridge(Kind::Codex, &file).unwrap();
+    assert_eq!(rows[0]["id"], "agent-2");
+    assert_eq!(
+        rows[0]["blocks"],
+        json!([
+            {"kind":"diff","text":"+ok\n[redacted]\n","path":"two files.ts","language":"ts"},
+            {"kind":"diff","text":"-removed\n"}
+        ])
+    );
+    assert!(!format!("{rows:?}").contains("private"));
+    file["item"] = json!({"id":"tool","type":"tool","tool":"Inspect",
+        "args":{"code":"private"},"result":{"text":"private"}});
+    let rows = agents.bridge(Kind::Codex, &file).unwrap();
+    assert!(rows[0].get("blocks").is_none());
+    assert!(!format!("{rows:?}").contains("private"));
+    agents.child_turn(&json!({"kind":"turn.boundary","providerTurnId":"one","status":"completed"}));
+    assert!(agents.child_turn(&diff).is_none());
+    assert!(agents.bridge(Kind::Codex, &diff).unwrap().is_empty());
+}
+
+#[test]
+fn child_turn_diff_ids_survive_interleaved_calls_and_the_tracking_limit() {
+    let mut agents = Subagents::default();
+    let agent = agents.resolve(Some("launch"), Some("one"), None).unwrap();
+    agent.update(Some("running"), None, None, None);
+    let a = json!({"turnId":"private-a","diff":"+first"});
+    let b = json!({"providerTurnId":"private-b","diff":"+second"});
+    assert_eq!(agent.turn_diff(&a)[0]["step"]["id"], 1);
+    assert_eq!(agent.turn_diff(&b)[0]["step"]["id"], 2);
+    for i in 2..LIMIT {
+        let rows = agent.tool_step(Some(&format!("item-{i}")), Some("command"), None, "running");
+        assert_eq!(rows.len(), 1);
+    }
+    assert!(
+        agent
+            .tool_step(Some("extra"), Some("command"), None, "running")
+            .is_empty()
+    );
+    assert!(
+        agent
+            .turn_diff(&json!({"turnId":"private-c","diff":"+third"}))
+            .is_empty()
+    );
+    for (n, mut diff) in [(2, b), (1, a)] {
+        diff["diff"] = json!("+updated");
+        let rows = agent.turn_diff(&diff);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["step"]["id"], n);
+        assert_eq!(rows[0]["blocks"][0]["text"], "+updated");
+        assert!(!format!("{rows:?}").contains("private"));
+    }
+}
+
+#[test]
+fn a_child_edit_bounds_all_files_together_and_redacts_before_publication() {
+    let mut agents = Subagents::default();
+    let agent = agents.resolve(Some("launch"), Some("one"), None).unwrap();
+    agent.update(Some("running"), None, None, None);
+    let patch = "+🍏\n".repeat(4096);
+    let rows = agent.item_step(
+        Some("call"),
+        &json!({"type":"fileChange","changes":[
+            {"path":"src/file.rs","diff":patch},
+            {"path":"next.ts","diff":"+not in the budget"}
+        ]}),
+        true,
+        None,
+    );
+    let blocks = rows[0]["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    let body = blocks[0]["text"].as_str().unwrap();
+    assert!(body.len() <= 8192 && patch.starts_with(body));
+    let rows = agent.item_step(
+        Some("many"),
+        &json!({"type":"fileChange",
+        "changes":vec![json!({"diff":"+ok"}); 30]}),
+        true,
+        None,
+    );
+    assert_eq!(rows[0]["blocks"].as_array().unwrap().len(), 16);
+}
+
+#[test]
 fn codex_links_a_placeholder_tool_to_the_child_and_wait_result() {
     let mut agents = Subagents::default();
     let mut delta = json!({"kind":"item.open","key":{"providerItemId":"call"},"item":{

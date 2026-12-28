@@ -9,18 +9,16 @@ export class VoiceLevel {
   private source?: MediaStreamAudioSourceNode;
   private analyser?: AnalyserNode;
   private context?: AudioContext;
-  private samples?: Uint8Array<ArrayBuffer>;
+  private samples?: Float32Array<ArrayBuffer>;
 
-  connect(stream: MediaStream, browser: AudioEnvironment) {
+  // Resume inside the user gesture. Waiting for the permission prompt first
+  // can leave Web Audio suspended in WebKit. There is no input source yet.
+  open(browser: AudioEnvironment) {
     try {
       const Context = browser.AudioContext ?? browser.webkitAudioContext;
       if (!Context) return;
       const context = new Context();
       this.context = context;
-      this.source = context.createMediaStreamSource(stream);
-      this.analyser = context.createAnalyser();
-      this.samples = new Uint8Array(this.analyser.fftSize);
-      this.source.connect(this.analyser);
       if (context.state === "suspended") {
         void context.resume().catch(() => this.close());
       }
@@ -30,23 +28,34 @@ export class VoiceLevel {
     }
   }
 
+  connect(stream: MediaStream) {
+    const { context } = this;
+    if (!context) return;
+    try {
+      this.source = context.createMediaStreamSource(stream);
+      this.analyser = context.createAnalyser();
+      this.samples = new Float32Array(this.analyser.fftSize);
+      this.source.connect(this.analyser);
+    } catch {
+      this.close();
+    }
+  }
+
+  // Distinguish a missing meter from digital silence. Byte samples would
+  // quantize quiet input to zero, including the leading edge of a word.
   read() {
     const { analyser, samples } = this;
-    if (!analyser || !samples?.length) return 0;
+    if (!analyser || !samples?.length) return;
     try {
       if (this.context?.state !== "running") return 0;
-      analyser.getByteTimeDomainData(samples);
+      analyser.getFloatTimeDomainData(samples);
       let energy = 0;
-      for (const sample of samples) {
-        const amplitude = (sample - 128) / 128;
-        energy += amplitude * amplitude;
-      }
+      for (const sample of samples) energy += sample * sample;
       // A square-root response keeps quiet speech visible while silence
       // remains exactly zero. RMS is already normalized to the input range.
       return Math.sqrt(Math.sqrt(energy / samples.length));
     } catch {
       this.close();
-      return 0;
     }
   }
 
