@@ -310,6 +310,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.list",
         "concurrency-limit.configuration",
         "concurrency-limit.update",
+        "settings.theme",
         "push-notifications.configure",
         "push-notifications.subscription",
         "push-notifications.subscribe",

@@ -34,8 +34,10 @@ export function App() {
   );
   const [locale, setLocale] = useState(systemLocale);
   const copy = messages[locale];
+  const [frame, setFrame] = useState<string>();
   const background =
-    theme === "light" ? "#f5f5f5" : theme === "oled" ? "#000000" : "#111111";
+    frame ??
+    (theme === "light" ? "#f5f5f5" : theme === "oled" ? "#000000" : "#111111");
   const [opening, setOpening] = useState(true);
   const [link, setLink] = useState<string>();
   const [candidate, setCandidate] = useState<Invite>();
@@ -105,6 +107,7 @@ export function App() {
         ]);
       }
       setLink(next);
+      setFrame(undefined);
       setVersion((current) => current + 1);
       setFailed(false);
       cancel();
@@ -166,8 +169,9 @@ export function App() {
             link={link}
             systemLocale={systemLocale}
             onSettings={() => setManaging(true)}
-            onAppearance={(mode, language) => {
+            onAppearance={(mode, language, frame) => {
               setTheme(mode);
+              setFrame(frame);
               setLocale(language);
             }}
             onError={reportFailure}

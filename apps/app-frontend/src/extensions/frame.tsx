@@ -125,8 +125,15 @@ async function start(port: MessagePort, { code, css, props }: Boot) {
   }
 
   let state = props;
+  let lastColors: Record<string, string> = {};
   let App: React.ComponentType<AppProps> | undefined;
-  function render({ theme, ...next }: ViewProps) {
+  function render({ theme, colors, ...next }: ViewProps) {
+    const html = document.documentElement;
+    for (const key of Object.keys(lastColors)) html.style.removeProperty(key);
+    lastColors = colors ?? {};
+    for (const [key, value] of Object.entries(lastColors))
+      html.style.setProperty(key, value);
+    html.toggleAttribute("data-custom-frame", !!colors);
     document.documentElement.dataset.theme = theme;
     document.documentElement.classList.toggle("dark", theme !== "light");
     document.documentElement.lang = next.locale;

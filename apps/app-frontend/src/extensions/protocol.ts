@@ -3,6 +3,7 @@ import type { AppProps } from "@inf.codes/plugin-sdk/app";
 
 export type ViewProps = Omit<AppProps, "Slot" | "saveSettings" | "call"> & {
   theme: string;
+  colors?: Record<string, string>;
 };
 
 export interface Position {

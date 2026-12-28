@@ -617,9 +617,16 @@ impl Runtime {
             return;
         }
 
+        let themes = crate::settings::agent::instructions(host);
         let mut dynamic_tools = state
             .available(&request.provider)
-            .map(|provider| ask_user_question::tools(host, provider.kind))
+            .map(|provider| {
+                let mut tools = ask_user_question::tools(host, provider.kind);
+                if provider.kind == inf_codes_providers::Kind::Codex && themes.is_some() {
+                    tools.push(crate::settings::agent::definition());
+                }
+                tools
+            })
             .unwrap_or_default();
         let secrets = crate::secrets::agent::instructions(host);
         if secrets.is_some() {
@@ -629,6 +636,7 @@ impl Runtime {
         let (previews, thread_storage) = crate::inline_vis::instructions(host, &self.store, &chat);
         let instructions = secrets
             .into_iter()
+            .chain(themes)
             .chain(previews)
             .chain(memory)
             .collect::<Vec<_>>()
