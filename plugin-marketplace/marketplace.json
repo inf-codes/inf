@@ -54,7 +54,15 @@
       "api": 1,
       "required": false,
       "slot": "chats.widgets",
-      "methods": ["review", "confirm", "decline", "inbox", "stop", "configure"],
+      "methods": [
+        "review",
+        "confirm",
+        "decline",
+        "inbox",
+        "graph",
+        "stop",
+        "configure"
+      ],
       "calls": [
         "chats.list",
         "chats.create",

@@ -40,6 +40,7 @@ export type Target = { id: string; title: string };
 export type Address = { nodeId: string; scope: string; chatId: string };
 export type Owner = {
   key: string;
+  installation: [number, string];
   nodeId: string;
   scope: string;
   online: boolean;
@@ -47,6 +48,7 @@ export type Owner = {
   epoch: number;
   limit: Limit;
   supportsUnlimited: boolean;
+  supportsGraph: boolean;
   autoArchive?: boolean;
 };
 
@@ -105,14 +107,25 @@ export function owner(
     !isLimit(settings.limit, settings.supportsUnlimited === true)
   )
     return;
+  // Built-in methods come from this owner's binary. The merged catalog may
+  // advertise a newer method on another computer in the same group.
+  const manifest = entry.manifest;
+  const supportsGraph =
+    isObject(manifest) &&
+    manifest.id === plugin &&
+    manifest.api === 1 &&
+    Array.isArray(manifest.methods) &&
+    manifest.methods.includes("graph");
   return {
     nodeId,
     scope,
+    installation: [entry.revision, entry.writer],
     online: local.online,
     epoch: settings.epoch,
     revision: settings.revision,
     limit: settings.limit,
     supportsUnlimited: settings.supportsUnlimited === true,
+    supportsGraph,
     // Older owners support the limit, but cannot apply archive preferences.
     autoArchive:
       typeof settings.autoArchive === "boolean"
@@ -129,6 +142,7 @@ export function owner(
       settings.epoch,
       settings.limit,
       settings.supportsUnlimited === true,
+      supportsGraph,
     ]),
   };
 }

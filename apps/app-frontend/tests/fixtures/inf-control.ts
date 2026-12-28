@@ -67,7 +67,7 @@ type Adapter = {
 const root = join(import.meta.dir, "../../../..");
 const desktop = "https://tauri.localhost";
 
-export function pair() {
+export function pair(fixture: "default" | "graph" | "graph-live" = "default") {
   const child = Bun.spawn(
     [
       "cargo",
@@ -77,7 +77,11 @@ export function pair() {
       "-p",
       "inf-codes-runtime",
       "--lib",
-      "inf_control::tests::transport::browser_fixture",
+      fixture === "graph-live"
+        ? "inf_control::tests::transport::graph_fixture::stream"
+        : fixture === "graph"
+          ? "inf_control::tests::transport::graph_fixture::owners"
+          : "inf_control::tests::transport::browser_fixture",
       "--",
       "--ignored",
       "--nocapture",
@@ -92,6 +96,8 @@ export function pair() {
   const stats = {
     desktop: 0,
     phone: 0,
+    graph: { desktop: 0, phone: 0 },
+    sends: 0,
     confirmations: 0,
     lookups: 0,
     lastLookup: undefined as Action | undefined,
@@ -139,6 +145,10 @@ export function pair() {
 
   function request(device: Device, target: string, action: Action) {
     if (closed) throw Error("The runtime fixture has closed");
+    if (action.plugin === "inf-control" && action.action === "graph")
+      stats.graph[device]++;
+    if (action.plugin === "providers" && action.action === "send")
+      stats.sends++;
     if (action.plugin === "worktrees") {
       if (action.action === "confirm") stats.confirmations++;
       if (action.action === "result") {
@@ -160,11 +170,16 @@ export function pair() {
     });
   }
 
-  async function attach(page: Page, device: Device) {
+  async function attach(
+    page: Page,
+    device: Device,
+    language = "ru",
+    beforeReply?: (target: string, action: Action) => Promise<void>,
+  ) {
     const mobile = device === "phone";
     const html = (require("../../dist-mobile/page.js") as string)
       .replace(channelMarker, "control")
-      .replace(localeMarker, "ru");
+      .replace(localeMarker, language);
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (mobile && url.href === appOrigin)
@@ -195,8 +210,13 @@ export function pair() {
       const current = latest.get(device);
       if (current) publish(current);
     });
-    await page.exposeFunction("request", (target: string, action: Action) =>
-      request(device, target, action),
+    await page.exposeFunction(
+      "request",
+      async (target: string, action: Action) => {
+        const result = await request(device, target, action);
+        if (beforeReply) await beforeReply(target, action);
+        return result;
+      },
     );
     await page.addInitScript((mobile) => {
       const host = window as unknown as Adapter;

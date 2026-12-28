@@ -18,6 +18,9 @@ const NODE: &str = "studio";
 const PHONE: &str = "phone";
 const DESKTOP: &str = "desktop";
 
+#[path = "graph_fixture.rs"]
+mod graph_fixture;
+
 struct Pair {
     owner: Owner,
     phone: Arc<Network>,
@@ -556,6 +559,23 @@ fn publish(value: Value) {
 #[ignore = "Driven by apps/app-frontend/tests/inf-control.browser.ts"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn browser_fixture() {
+    let (link, changes) = watch::channel(Link::Online);
+    let mut pair = Pair::with_link(Some(changes)).await;
+    serve_fixture(
+        &pair.owner,
+        &pair.phone,
+        &mut pair.jobs,
+        Some((link, &pair.home)),
+    )
+    .await;
+}
+
+async fn serve_fixture(
+    desktop_owner: &Owner,
+    phone: &Arc<Network>,
+    jobs: &mut JoinSet<()>,
+    controls: Option<(watch::Sender<Link>, &std::path::Path)>,
+) {
     #[derive(Deserialize)]
     struct Request {
         id: u64,
@@ -563,11 +583,10 @@ async fn browser_fixture() {
         target: String,
         action: Action,
     }
-    let (link, changes) = watch::channel(Link::Online);
-    let mut pair = Pair::with_link(Some(changes)).await;
-    for (device, client) in [(DESKTOP, &pair.owner.0.network), (PHONE, &pair.phone)] {
+    let desktop = &desktop_owner.0.network;
+    for (device, client) in [(DESKTOP, desktop), (PHONE, phone)] {
         let mut updates = client.subscribe();
-        pair.jobs.spawn(async move {
+        jobs.spawn(async move {
             loop {
                 publish(json!({"device":device,"view":&*updates.borrow_and_update()}));
                 if updates.changed().await.is_err() {
@@ -582,7 +601,19 @@ async fn browser_fixture() {
             break;
         }
         let req: Request = serde_json::from_str(&line).unwrap();
+        if controls.is_none()
+            && req.device == DESKTOP
+            && req.target == NODE
+            && req.action.plugin == "test-graph"
+            && req.action.action == "advance"
+        {
+            let step = req.action.payload.as_u64().unwrap();
+            graph_fixture::advance(desktop_owner, step);
+            publish(json!({"id": req.id, "result":{"Ok":step}}));
+            continue;
+        }
         if req.device == DESKTOP && req.action.plugin == "test-link" {
+            let (link, _) = controls.as_ref().unwrap();
             let mode = match req.action.action.as_str() {
                 "hold" => Link::HoldReplies,
                 "drop" => Link::Offline,
@@ -593,7 +624,7 @@ async fn browser_fixture() {
             let online = mode != Link::Offline;
             timeout(
                 Duration::from_secs(10),
-                pair.phone
+                phone
                     .subscribe()
                     .wait_for(|view| view.nodes[NODE].online == online),
             )
@@ -604,7 +635,7 @@ async fn browser_fixture() {
             continue;
         }
         if req.device == DESKTOP && req.action.plugin == "test-worktrees" {
-            let repo = pair.home.with_file_name("atlas");
+            let repo = controls.as_ref().unwrap().1.with_file_name("atlas");
             let count = match req.action.action.as_str() {
                 "count" => crate::projects::worktrees::fixture::invocations(),
                 "switch" => {
@@ -618,16 +649,16 @@ async fn browser_fixture() {
             continue;
         }
         let client = match req.device.as_str() {
-            DESKTOP => pair.owner.0.network.clone(),
-            PHONE => pair.phone.clone(),
+            DESKTOP => desktop.clone(),
+            PHONE => phone.clone(),
             _ => panic!("invalid fixture client"),
         };
-        pair.jobs.spawn(async move {
+        jobs.spawn(async move {
             let allowed = matches!(
                 (req.action.plugin.as_str(), req.action.action.as_str()),
                 (
                     ID,
-                    "review" | "confirm" | "decline" | "stop" | "inbox" | "configure"
+                    "review" | "confirm" | "decline" | "stop" | "inbox" | "graph" | "configure"
                 ) | ("chats", "messages" | "rename" | "pin" | "list" | "archive")
                     | (
                         "providers",
@@ -647,8 +678,8 @@ async fn browser_fixture() {
                     )
                     | ("projects", "list")
             );
-            let result = if req.target == NODE && allowed {
-                client.dispatch(NODE, req.action).await
+            let result = if matches!(req.target.as_str(), NODE | graph_fixture::LAB) && allowed {
+                client.dispatch(&req.target, req.action).await
             } else {
                 Err(ActionError::Unavailable)
             };

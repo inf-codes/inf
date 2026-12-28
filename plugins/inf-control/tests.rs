@@ -4,6 +4,9 @@ use inf_codes_providers::{Config as Providers, Engine, Kind, ProviderConfig};
 use inf_codes_sync::{Action, Config};
 use std::time::Duration;
 
+#[path = "graph_tests.rs"]
+mod graph;
+
 #[path = "worktree_tests.rs"]
 mod worktrees;
 
