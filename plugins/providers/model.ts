@@ -461,6 +461,12 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
   return {
     id: raw.id,
     choice,
+    responseFormat:
+      raw.providerKind === undefined
+        ? undefined
+        : raw.providerKind === "codex"
+          ? "codex"
+          : "standard",
     lastRunProvider,
     permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,

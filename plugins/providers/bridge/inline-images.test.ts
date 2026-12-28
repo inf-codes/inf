@@ -84,6 +84,9 @@ test.skipIf(!hostIds.every((id) => existsSync(join(dist, `${id}-host.js`))))(
       if (id === "codex") {
         expect(generated).toContain('from "../codex-images"');
         expect(generated).toContain('method:"thread/images/read"');
+        expect(generated).toContain('from "../codex-automations"');
+        expect(generated).toContain("await infPolicy.verify?.(R)");
+        expect(generated).toContain("deferLoading:t.alwaysListed===true?false");
       } else {
         expect(generated).toContain('from "../inline-images"');
         expect(generated).toContain(

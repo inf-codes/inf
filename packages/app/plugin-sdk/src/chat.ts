@@ -151,6 +151,8 @@ export function readTurnPosition(
 export interface Turn {
   id: string;
   choice: Choice;
+  /** Format recorded by the chat owner. Older turns have no format. */
+  responseFormat?: "standard" | "codex";
   /** Last provider actually started on the chat owner, independent of the queue. */
   lastRunProvider?: string;
   status: (typeof statuses)[number];
@@ -195,6 +197,8 @@ export function active(turn?: Turn) {
 export interface AgentInfo {
   id: string;
   name: string;
+  /** Current display capability, independent of the configured provider ID. */
+  responseFormat?: Turn["responseFormat"];
   available: boolean;
   enabled: boolean;
   icon?: ReactNode;

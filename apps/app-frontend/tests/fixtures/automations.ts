@@ -24,7 +24,22 @@ export const plan: Plan = {
   steps: [copy.step],
 };
 
-export async function openFixture(page: Page, mobile: boolean, group = false) {
+export async function openFixture(
+  page: Page,
+  mobile: boolean,
+  group = false,
+  conversation?: {
+    prompt: string;
+    reply: string;
+    proposal?: Plan;
+    provider?: string;
+    providerKind?: string;
+    catalogKind?: string;
+    history?: boolean;
+    unknown?: boolean;
+    error?: string;
+  },
+) {
   const origin = mobile ? appOrigin : desktopOrigin;
   const html = (require("../../dist-mobile/page.js") as string)
     .replace(channelMarker, "automations")
@@ -46,23 +61,38 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
   const entry = official.find((p) => p.manifest.id === "automations");
   await page.clock.setFixedTime(day);
   await page.addInitScript(
-    ({ mobile, plan, entry, day, copy, group }) => {
+    ({ mobile, plan, entry, day, copy, group, conversation }) => {
       localStorage.setItem("inf.codes.language", "ru");
       let enabled = localStorage.getItem("test-enabled") !== "no";
       let confirmed = false;
       let otherGroup = false;
+      let changedScope = false;
+      let hold = false;
+      const pending: (() => void)[] = [];
       let revision = 1;
       let localVersion = 1;
       let remoteVersion = 1;
       let frame = 0;
       let streamed = "";
       let publishTo: (view: NetworkView) => void = () => {};
-      const agent = { provider: "codex", model: "gpt-5.4" };
-      const turn = { id: "turn", status: "completed", text: "", ...agent };
+      const agent = {
+        provider: conversation?.provider ?? "codex",
+        model: conversation ? "gpt-6.3-astra" : "gpt-5.4",
+      };
+      const turn = {
+        id: "turn",
+        status: conversation?.error ? "failed" : "completed",
+        text: "",
+        ...agent,
+        ...(conversation?.providerKind && {
+          providerKind: conversation.providerKind,
+        }),
+        ...(conversation?.error && { error: conversation.error }),
+      };
       const chat = {
         id: "source",
         title: copy.chat,
-        messageCount: 2,
+        messageCount: conversation?.error ? 1 : 2,
         projectId: "project",
         updatedAt: day,
       };
@@ -74,13 +104,62 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       };
       const local: Task[] = [];
       const remote: Task[] = [];
+      const delivery: Json[] = [];
       let remoteOnline = true;
       let queued = false;
       const writes: Action[] = [];
+      const retries: Action[] = [];
+      const original = { ...turn };
+      if (conversation?.history) {
+        for (let index = 1; index <= 19; index++) {
+          const turnId = `later-${index}`;
+          delivery.push(
+            {
+              id: index * 2 + 1,
+              turnId,
+              role: "user",
+              text: copy.check,
+              createdAt: day + index * 2,
+            },
+            {
+              id: index * 2 + 2,
+              turnId,
+              role: "assistant",
+              text: copy.otherResult,
+              createdAt: day + index * 2 + 1,
+            },
+          );
+          Object.assign(turn, {
+            id: turnId,
+            provider: "later",
+            providerKind: "acp",
+          });
+        }
+        chat.messageCount += delivery.length;
+      }
+      const proposalTurn = conversation?.error ? "retried" : original.id;
+      let recovered = false;
+      window.addEventListener("test-catalog-ready", () => {
+        recovered = true;
+        publish();
+      });
       const rule = { ...plan, timezone: "Europe/Moscow" };
       window.addEventListener("test-pairing", () => {
         otherGroup = !otherGroup;
         publish();
+      });
+      window.addEventListener("test-scope", () => {
+        changedScope = !changedScope;
+        publish(false, undefined, true);
+      });
+      window.addEventListener("test-hold", () => {
+        hold = true;
+        publish(false, "macbook");
+      });
+      window.addEventListener("test-release", () => {
+        hold = false;
+        for (const resolve of pending.splice(0)) resolve();
+        document.body.dataset.pending = "0";
       });
       window.addEventListener("test-agent", () => {
         turn.id = "new-turn";
@@ -93,6 +172,50 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
       window.addEventListener("test-enable", () => {
         enabled = true;
         publish();
+      });
+      window.addEventListener("test-disable", () => {
+        enabled = false;
+        publish();
+      });
+      window.addEventListener("test-greeting-result", () => {
+        const task = local[0];
+        const at = Date.now();
+        if (!confirmed || !task?.nextAt || at < task.nextAt) return;
+        const turnId = "scheduled";
+        delivery.push(
+          {
+            id: 3,
+            role: "user",
+            turnId,
+            text: task.plan.steps[0],
+            createdAt: at,
+          },
+          {
+            id: 4,
+            role: "assistant",
+            turnId,
+            text: copy.greetingResult,
+            createdAt: at,
+          },
+        );
+        task.nextAt = null;
+        task.recent = [
+          {
+            id: "greeting-run",
+            chatId: chat.id,
+            startedAt: at,
+            status: "completed",
+            step: 0,
+            total: 1,
+            timezone: task.plan.timezone,
+            error: null,
+          },
+        ];
+        task.version++;
+        chat.messageCount += delivery.length;
+        chat.updatedAt = at;
+        turn.id = turnId;
+        publish(false, "macbook");
       });
       if (group) {
         const base = {
@@ -232,10 +355,6 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           remote[0].version++;
           publish();
         });
-        window.addEventListener("test-disable", () => {
-          enabled = false;
-          publish();
-        });
         window.addEventListener("test-empty", () => {
           local.length = 0;
           remote.length = 0;
@@ -243,13 +362,14 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         });
       }
       const raw = ["```automations", JSON.stringify(plan), "```"].join("\n");
-      function publish(textOnly = false, owner?: string) {
+      function publish(textOnly = false, owner?: string, keepVersions = false) {
         ++frame;
-        if (!textOnly && !otherGroup) {
+        if (!textOnly && !otherGroup && !keepVersions) {
           if (!owner || owner === "macbook") ++localVersion;
           if (!owner || owner === "linux") ++remoteVersion;
           if (!owner) ++revision;
         }
+        const settings = { scope: (changedScope ? "b" : "a").repeat(64) };
         const current = {
           ...entry,
           status: enabled ? "enabled" : "disabled",
@@ -266,6 +386,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 snapshot: {
                   revision: frame,
                   plugins: {
+                    settings,
                     plugins: { automations: current } as unknown as Json,
                     automations: remoteVersion,
                     chats: [{ ...chat, title: copy.otherChat }, result],
@@ -291,6 +412,8 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
               snapshot: {
                 revision: frame,
                 plugins: {
+                  // In the two-node fixture only the newer peer publishes a scope.
+                  ...(!group && { settings }),
                   plugins: { automations: current } as unknown as Json,
                   automations: localVersion,
                   chats: [chat, result],
@@ -310,8 +433,10 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                     },
                     items: [
                       {
-                        id: "codex",
-                        kind: "codex",
+                        id: agent.provider,
+                        kind: changedScope
+                          ? "acp"
+                          : (conversation?.catalogKind ?? "codex"),
                         available: true,
                         enabled: true,
                         name: "Codex",
@@ -329,9 +454,51 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           throw Error("wrong node");
         const rows = target === "macbook" ? local : remote;
         const data = action.payload as Record<string, Json>;
+        if (action.plugin === "providers" && action.action === "retry") {
+          retries.push(action);
+          document.body.dataset.retries = JSON.stringify(retries);
+          if (
+            !recovered ||
+            retries.length !== 1 ||
+            data.turnId !== original.id ||
+            !conversation?.error
+          ) {
+            throw Error("unexpected retry");
+          }
+          Object.assign(turn, {
+            id: proposalTurn,
+            status: "completed",
+            retryOf: original.id,
+            error: null,
+          });
+          const prompt = {
+            id: 2,
+            turnId: turn.id,
+            role: "user",
+            text: conversation.prompt,
+            createdAt: day,
+          };
+          delivery.push(prompt, {
+            id: 3,
+            turnId: turn.id,
+            role: "assistant",
+            text: `${conversation.reply}\n\n${raw}`,
+            createdAt: day + 1,
+          });
+          chat.messageCount += delivery.length;
+          chat.updatedAt = day + 1;
+          publish();
+          return prompt;
+        }
         if (action.action === "messages") {
           const source = data.id === "source";
           const turnId = source ? "turn" : "other";
+          if (source && conversation?.history && !data.before)
+            return { hasMore: true, messages: delivery.slice(-20) };
+          if (source && conversation?.history && data.before !== 21)
+            throw Error("wrong history cursor");
+          // Reuse even the same marker for a different provider in group B.
+          const otherText = changedScope && !conversation?.history;
           return {
             hasMore: false,
             messages: [
@@ -339,24 +506,46 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 id: 1,
                 role: "user",
                 turnId,
-                text: source ? copy.prompt : copy.step,
+                text: otherText
+                  ? copy.check
+                  : source
+                    ? (conversation?.prompt ?? copy.prompt)
+                    : copy.step,
                 createdAt: day - 1000,
               },
-              {
-                id: 2,
-                role: "assistant",
-                turnId,
-                text: source
-                  ? `${copy.reply}\n\n${raw}`
-                  : target === "linux"
-                    ? copy.otherResult
-                    : copy.resultText,
-                createdAt: day,
-              },
+              ...(source && conversation?.error
+                ? []
+                : [
+                    {
+                      id: 2,
+                      role: "assistant",
+                      turnId,
+                      text: otherText
+                        ? copy.otherResult
+                        : source
+                          ? conversation && !conversation.proposal
+                            ? conversation.reply
+                            : `${conversation?.reply ?? copy.reply}\n\n${raw}`
+                          : target === "linux"
+                            ? copy.otherResult
+                            : copy.resultText,
+                      createdAt: day,
+                    },
+                  ]),
+              ...(source ? delivery.slice(0, 18) : []),
             ],
           };
         }
-        if (action.action === "details") return { ...turn, id: data.turnId };
+        if (action.action === "details") {
+          if (data.turnId === original.id) {
+            const counts = document.body.dataset;
+            counts.firstReads = String(Number(counts.firstReads || 0) + 1);
+            if (changedScope && original.providerKind)
+              return { ...original, providerKind: "acp" };
+            return original;
+          }
+          return { ...turn, id: data.turnId };
+        }
         if (action.action === "models")
           return [{ id: agent.model, name: agent.model, default: true }];
         if (action.plugin === "plugins") {
@@ -367,14 +556,21 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         }
         if (action.plugin !== "automations") return null;
         if (!enabled) throw Error("disabled action");
-        if (otherGroup) {
+        if (action.action === "proposal") {
+          const counts = document.body.dataset;
+          counts.proposals = String(Number(counts.proposals || 0) + 1);
+        }
+        if (otherGroup || changedScope) {
           if (action.action === "proposal") return null;
           if (action.action === "list") return [];
+          document.body.dataset.unexpected = action.action;
           throw Error("unexpected request in another group");
         }
         if (target === "linux" && !remoteOnline) throw Error("offline action");
         if (action.action === "proposal") {
-          if (data.source !== "source" || data.turnId !== "turn")
+          if (conversation && !conversation.proposal)
+            throw Error("unexpected proposal lookup");
+          if (data.source !== chat.id || data.turnId !== proposalTurn)
             throw Error("wrong proposal");
           return { agent, body: JSON.stringify(plan), confirmed };
         }
@@ -426,8 +622,9 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         document.body.dataset.target = target;
         document.body.dataset.writes = JSON.stringify(writes);
         if (action.action === "create") {
-          if (data.source !== chat.id || data.turnId !== "turn")
+          if (data.source !== chat.id || data.turnId !== proposalTurn)
             throw Error("wrong source");
+          if (conversation?.unknown) return true;
           if (data.proposal) confirmed = true;
           rows.unshift({
             id: `task-${writes.length}`,
@@ -440,10 +637,7 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
             notice: null,
             active: null,
             recent: [],
-            nextAt:
-              (data.plan as Plan).schedule.kind === "cron"
-                ? day + 21 * 3_600_000
-                : Date.now() + 3_600_000,
+            nextAt: nextAt((data.plan as Plan).schedule),
           });
         } else {
           const row = rows.find((row) => row.id === data.id);
@@ -455,7 +649,17 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
           row.version++;
         }
         publish(false, target);
+        if (action.action === "create") {
+          const { id, version, nextAt } = rows[0];
+          return { id, version, nextAt };
+        }
         return true;
+      }
+      function nextAt(schedule: Plan["schedule"]) {
+        if (schedule.kind === "delay")
+          return Date.now() + schedule.minutes * 60_000;
+        if (schedule.kind === "once") return Date.parse(`${schedule.at}+03:00`);
+        return day + 21 * 3_600_000;
       }
       window.addEventListener("test-runs", () => {
         local.unshift({
@@ -490,6 +694,21 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
         });
         publish();
       });
+      function dispatch(target: string, action: Action) {
+        const result = run(target, action);
+        if (
+          hold &&
+          !changedScope &&
+          action.plugin === "automations" &&
+          (action.action === "list" || action.action === "proposal")
+        ) {
+          return new Promise<Json>((resolve) => {
+            pending.push(() => resolve(result));
+            document.body.dataset.pending = String(pending.length);
+          });
+        }
+        return result;
+      }
       if (mobile) {
         publishTo = (view) => window.__infReceive?.({ type: "view", view });
         window.ReactNativeWebView = {
@@ -497,12 +716,15 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
             const message: PageMessage = JSON.parse(raw);
             if (message.type === "ready") publish();
             if (message.type === "dispatch") {
-              const Ok = run(message.target, message.action);
-              window.__infReceive?.({
-                type: "response",
-                id: message.id,
-                result: { Ok },
-              });
+              const respond = (Ok: Json) =>
+                window.__infReceive?.({
+                  type: "response",
+                  id: message.id,
+                  result: { Ok },
+                });
+              const result = dispatch(message.target, message.action);
+              if (result instanceof Promise) void result.then(respond);
+              else respond(result);
             }
           },
         };
@@ -523,14 +745,22 @@ export async function openFixture(page: Page, mobile: boolean, group = false) {
                 publishTo = (view) => args.onUpdate.onmessage(view);
                 publish();
               } else if (command === "dispatch")
-                return run(args.target, args.action);
+                return dispatch(args.target, args.action);
               return null;
             },
           },
         });
       }
     },
-    { mobile, plan, entry, day, copy, group },
+    {
+      mobile,
+      plan: conversation?.proposal ?? plan,
+      entry,
+      day,
+      copy,
+      group,
+      conversation,
+    },
   );
   await page.goto(origin);
   if (group) return;
