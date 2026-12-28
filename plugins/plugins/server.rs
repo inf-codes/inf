@@ -240,6 +240,11 @@ pub struct Plugins {
 }
 
 impl Plugins {
+    #[cfg(all(test, unix))]
+    pub(crate) fn storage_lease(&self) -> std::sync::Weak<Store> {
+        Arc::downgrade(&self.store)
+    }
+
     pub fn new(store: Arc<Store>, writer: &str) -> Self {
         Self {
             store,

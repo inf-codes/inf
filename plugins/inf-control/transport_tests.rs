@@ -22,8 +22,7 @@ struct Pair {
     home: std::path::PathBuf,
 }
 
-fn start(config: &Config, home: &std::path::Path) -> Owner {
-    let store = Store::open(home, config).unwrap();
+fn start(config: &Config, store: Store) -> Owner {
     Owner(Server::new(config.clone(), store, engine("bridge"), None, |_| Ok(())).unwrap())
 }
 
@@ -43,7 +42,7 @@ impl Pair {
         .unwrap();
         let repo = worktrees::repository("atlas");
         let home = repo.with_file_name("test-data");
-        let owner = start(&config, &home);
+        let owner = start(&config, Store::open(&home, &config).unwrap());
         let copy: Value = serde_json::from_str(include_str!("fixture.ru.json")).unwrap();
         owner
             .call(
@@ -346,10 +345,39 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
         chat,
         copy,
     } = pair;
+    let lease = owner.0.plugins.storage_lease();
+    assert!(
+        matches!(Store::open(&home, &config), Err(e) if e.to_string() == "Node storage in use")
+    );
     jobs.shutdown().await;
     drop(phone);
     drop(owner);
-    let reopened = start(&config, &home);
+    // Neither a delivery watcher nor a network endpoint may retain the
+    // database. Check this separately from the OS file descriptor below.
+    timeout(Duration::from_secs(2), async {
+        while lease.strong_count() > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("all tasks released the original owner store");
+    // On Linux a concurrent fixture child can briefly inherit the node's
+    // storage lease between fork and exec. Wait for this lock only, before
+    // starting the new owner or submitting a single additional request.
+    let storage = timeout(Duration::from_secs(2), async {
+        loop {
+            match Store::open(&home, &config) {
+                Ok(store) => break store,
+                Err(error) if error.to_string() == "Node storage in use" => {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                Err(error) => panic!("Failed to reopen the test owner: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("test owner released its lease");
+    let reopened = start(&config, storage);
     assert_eq!(
         reopened.call(ID, "confirm", stale),
         Err(ActionError::Forbidden)
