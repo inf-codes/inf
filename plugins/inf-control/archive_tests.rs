@@ -349,6 +349,29 @@ async fn a_follow_up_needs_a_new_final_and_sibling_reports_wait_for_the_entire_q
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn a_follow_up_rejected_by_the_message_limit_keeps_the_worker_open() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Coordinator", None);
+    owner
+        .call(ID, "configure", owner.configure_control("limit", json!(4)))
+        .unwrap();
+    owner.set_archive(true);
+    let ask = |question: &str| script(json!({"commands":[{"action":"reply","message":question}]}));
+    let next = worker(report(&ask("More work")));
+    let first = worker(report(&ask(&next)));
+    owner.assign(&chat, json!([start("Needs follow-up", &first)]));
+    let deliveries = owner.settled(&chat, 4).await;
+    assert!(deliveries.iter().all(|row| row["used"] == 4));
+    let messages = owner.messages(&chat);
+    let result: Value =
+        serde_json::from_str(messages.last().unwrap()["text"].as_str().unwrap()).unwrap();
+    assert_eq!(result["replies"][0]["error"], EXPIRED);
+    owner.assign(&chat, json!([start("Next", &worker(report("done")))]));
+    owner.archived("Next").await;
+    assert_eq!(owner.row("Needs follow-up")["archived"], false);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn toggling_the_preference_during_delivery_never_rearms_existing_work() {
     for initially_enabled in [false, true] {
         let owner = Owner::with("bridge");

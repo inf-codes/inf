@@ -349,8 +349,8 @@ impl Runtime {
             if let Some(project) = &plan.project {
                 project.check(tx)?;
             }
-            if let Some(agent) = &plan.agent {
-                if !host.subscribe().borrow().plugins["providers"]["items"]
+            if let Some(agent) = &plan.agent
+                && !host.subscribe().borrow().plugins["providers"]["items"]
                     .as_array()
                     .is_some_and(|items| {
                         items.iter().any(|p| {
@@ -359,9 +359,8 @@ impl Runtime {
                                 && p["available"] == true
                         })
                     })
-                {
-                    return Err(ActionError::Unavailable);
-                }
+            {
+                return Err(ActionError::Unavailable);
             }
             let task = ticket.as_ref().map(|t| &t.task.id);
             let changed = if approval.is_some_and(|p| p.plan.worktree.is_some()) {

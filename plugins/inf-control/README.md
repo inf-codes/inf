@@ -47,6 +47,8 @@ by the user's sending policy.
   entries interrupted. There is no replay of an uncertain provider call.
 - Only a worker replying to its assigned task can set `final: true`. The
   host binds that report to its sending turn. A follow-up supersedes it.
+  If the coordinator requests more work but the request is rejected, the
+  worker stays open for manual review.
   Delivery status alone cannot close a task. When auto-archive is enabled,
   `start` enrolls the new chat in a connection-local table. After the queue
   drains, the owner checks both turns and the latest delivery in the normal

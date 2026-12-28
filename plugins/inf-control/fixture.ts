@@ -1,5 +1,7 @@
 // A local protocol peer. Only explicit test scenarios are handled. Never
 // execute a prompt or use a credential, a network connection or an account.
+import { realpathSync } from "node:fs";
+import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import copy from "./fixture.ru.json";
 
@@ -423,9 +425,13 @@ async function respond() {
     if (scenario.failAfter) process.exit(1);
     if (scenario.gate) {
       // The test releases a real provider turn only after observing both
-      // endpoints. Keep the signal inside its private fixture repository.
+      // endpoints. Match worktrees::fixture::repository's canonical root.
+      const repo = process.cwd();
+      const root = dirname(repo);
       if (
-        !/^\/(private\/)?tmp\/inf-[a-f0-9]{12}\/archive$/.test(process.cwd()) ||
+        dirname(root) !== realpathSync("/tmp") ||
+        !/^inf-[a-f0-9]{12}$/.test(basename(root)) ||
+        basename(repo) !== "archive" ||
         !["worker", "owner", "sibling"].includes(scenario.gate)
       )
         throw Error("Unexpected test gate");

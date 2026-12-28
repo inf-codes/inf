@@ -74,6 +74,17 @@ impl Ticket {
 }
 
 impl Runtime {
+    // A coordinator requesting more work did not accept the report, even
+    // when the budget prevented a new delivery from reaching the queue.
+    pub(in super::super) fn keep_worker_open(&self, root: &str, task: &str) {
+        let _ = self.store.with_connection(|db| {
+            db.execute(
+                "DELETE FROM temp.inf_control_workers WHERE root=?1 AND task=?2",
+                params![root, task],
+            )
+        });
+    }
+
     pub(super) fn archive_workers(&self, host: &Host, task: &Task) {
         if !enabled(host) || task.grant.check(host).is_err() {
             return;

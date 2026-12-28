@@ -544,6 +544,7 @@ impl Runtime {
         let source = offer.source.clone();
         offer.direct |= call.is_some();
         let mut delivery_state = None;
+        let mut follow_up = None;
         let prepared = (|| {
             if args.to_string().len() > 24 * 1024 || !args.is_object() {
                 return Err(INVALID);
@@ -554,6 +555,15 @@ impl Runtime {
             // between preparation and delivery cannot invalidate this call.
             if matches!(command, Command::Reply { .. } | Command::Send { .. }) {
                 delivery_state = Some(self.state.lock().expect("provider state"));
+            }
+            if source.coordinator
+                && let Command::Reply {
+                    task,
+                    final_report: false,
+                    ..
+                } = &command
+            {
+                follow_up = task.clone().or_else(|| source.task.clone());
             }
             let key = offer.key(&command);
             let index = Index::read(host, &source.grant)?;
@@ -592,13 +602,20 @@ impl Runtime {
                 return Err(UNAVAILABLE);
             }
             source.grant.check(host).map_err(|_| UNAVAILABLE)?;
-            let (key, plan) = prepared?;
-            let change = matches!(plan, Prepared::Change(_));
-            let result = offer.apply(self, host, &key, plan, call.is_none())?;
-            if change {
-                offer.actions.insert(key, result.clone());
+            let result = prepared.and_then(|(key, plan)| {
+                let change = matches!(plan, Prepared::Change(_));
+                let result = offer.apply(self, host, &key, plan, call.is_none())?;
+                if change {
+                    offer.actions.insert(key, result.clone());
+                }
+                Ok(result)
+            });
+            if result.is_err()
+                && let Some(task) = follow_up
+            {
+                self.keep_worker_open(&source.root, &task);
             }
-            Ok(result)
+            result
         };
         if let Some(id) = call {
             control.run_tool(id, execute);

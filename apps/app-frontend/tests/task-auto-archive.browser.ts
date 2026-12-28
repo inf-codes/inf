@@ -64,6 +64,30 @@ test("the computer archives completed workers for both pages and honors a manual
       await toggle(page, false).waitFor();
       await text(page, control.archiveHint).waitFor();
     }
+    // Keep the phone's old snapshot while the PC makes two newer choices.
+    // The value matches again, but the delayed phone write must be rejected.
+    await host.link("hold");
+    await toggle(pc, false).click();
+    await toggle(pc, true).click();
+    await toggle(pc, false).waitFor();
+    await toggle(phone, false).tap();
+    await toggle(phone, false)
+      .and(phone.locator('[aria-busy="true"]'))
+      .waitFor();
+    await host.link("resume");
+    await text(phone, control.failed).waitFor();
+    for (const page of pages) await toggle(page, false).waitFor();
+    await button(phone, control.close).tap();
+    // Also deliver a successful phone response after the PC has superseded
+    // it. The switch must follow the latest owner snapshot.
+    await host.link("hold");
+    await toggle(phone, false).tap();
+    await toggle(pc, true).click();
+    await toggle(pc, false).waitFor();
+    await host.link("resume");
+    await toggle(phone, false)
+      .and(phone.locator('[aria-busy="false"]'))
+      .waitFor();
     await toggle(phone, false).tap();
     for (const page of pages) {
       await toggle(page, true).waitFor();
