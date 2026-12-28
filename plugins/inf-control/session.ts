@@ -14,7 +14,7 @@ import {
   plugin,
 } from "./model";
 
-type Method = "inbox" | "review" | "confirm" | "stop" | "configure";
+type Method = "inbox" | "review" | "confirm" | "decline" | "stop" | "configure";
 export type Channel = {
   address: Address;
   read: (id: string) => ReturnType<typeof header>;
@@ -94,6 +94,7 @@ export function useRequest<T>(
   id: string | number,
   parse: (result: Json, address: Address, id: string) => T,
   revision: unknown,
+  settled?: (value: T) => boolean,
 ) {
   const [response, setResponse] = useState<{
     id: string | number;
@@ -101,8 +102,10 @@ export function useRequest<T>(
     failed?: boolean;
   }>();
   const [reload, setReload] = useState(0);
+  const immutable = useRef<string | number | undefined>(undefined);
   // A refresh only reads state. It never retries a mutation after a lost reply.
   useEffect(() => {
+    if (immutable.current === id) return;
     let live = true;
     const input: Record<string, Json> =
       typeof id === "number"
@@ -113,11 +116,10 @@ export function useRequest<T>(
     void channel
       .invoke(method, input)
       .then((result) => {
-        if (live)
-          setResponse({
-            id,
-            value: parse(result, channel.address, String(id)),
-          });
+        if (!live) return;
+        const value = parse(result, channel.address, String(id));
+        if (settled?.(value)) immutable.current = id;
+        setResponse({ id, value });
       })
       .catch(() => {
         if (live) setResponse({ id, failed: true });
@@ -125,7 +127,7 @@ export function useRequest<T>(
     return () => {
       live = false;
     };
-  }, [channel, method, id, parse, revision, reload]);
+  }, [channel, method, id, parse, revision, reload, settled]);
   return {
     ...(response?.id === id ? response : {}),
     refresh: () => setReload((value) => value + 1),
@@ -149,5 +151,10 @@ export function useMutation() {
       setStatus(failure(error));
     }
   }
-  return { status, submit };
+  function dismiss() {
+    if (status === "saving") return;
+    pending.current = false;
+    setStatus(undefined);
+  }
+  return { status, submit, dismiss };
 }

@@ -269,12 +269,13 @@ pub(crate) fn materialize(
     host: &Host,
     project: &str,
     approved: &Plan,
+    reserve: impl FnOnce() -> Result<()>,
     allowed: impl Fn() -> Result<()>,
 ) -> Result<String> {
     if plan(store, project, &approved.key)? != *approved {
         return Err(INVALID);
     }
-    allowed()?;
+    reserve()?;
     let source = Path::new(&approved.source);
     if approved.create {
         read(

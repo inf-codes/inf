@@ -28,7 +28,7 @@ function Policy({
   const channel = useChannel(context, target);
   const device = useComputers()(target.nodeId);
   const [next, setNext] = useState(target.limit);
-  const { status, submit } = useMutation();
+  const { status, submit, dismiss } = useMutation();
   const id = useId();
   return (
     <div className="ui-row">
@@ -61,7 +61,10 @@ function Policy({
               className="min-h-10"
               variant="outline"
               disabled={status === "saving"}
-              onClick={() => setNext(target.limit)}
+              onClick={() => {
+                dismiss();
+                setNext(target.limit);
+              }}
             >
               {t("cancel")}
             </Button>

@@ -7,7 +7,7 @@ import {
   MessageSquare,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 import { type GroupSession, SavedReply } from "../chats/model";
 import { useComputers } from "../devices/display";
 import { useChatNavigation } from "../workbench/context";
@@ -85,12 +85,19 @@ function Review({
   const { agent, worktree, project, proof, expiresAt } = draft;
   const [expired, setExpired] = useState(() => expiresAt <= Date.now());
   useEffect(() => {
+    if (!proof) return;
     const timer = setTimeout(
       () => setExpired(true),
       Math.max(0, expiresAt - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [expiresAt]);
+  }, [expiresAt, proof]);
+  if (draft.declined)
+    return (
+      <p role="status" className="ui-hint">
+        {t("declined", { title: draft.newTitle ?? draft.title })}
+      </p>
+    );
   const problem =
     status === "unknown" || draft.uncertain
       ? "unknown"
@@ -100,7 +107,7 @@ function Review({
           ? "stale"
           : undefined;
   return (
-    <section className="grid min-w-0 gap-3 rounded-xl border bg-background p-3 text-sm [overflow-wrap:anywhere] sm:p-4">
+    <section className="grid w-full min-w-0 gap-2 rounded-xl border bg-background p-3 text-sm [overflow-wrap:anywhere] sm:gap-3 sm:p-4">
       <h3 className="flex items-center gap-2 font-semibold">
         {worktree ? (
           <GitFork className="size-4" aria-hidden="true" />
@@ -109,7 +116,10 @@ function Review({
         )}
         {t(`actions.${draft.action}`)}
       </h3>
-      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1.5 text-xs leading-5 [&>dt]:text-muted-foreground">
+      {!problem && !status && (
+        <p className="text-xs text-muted-foreground">{t("pending")}</p>
+      )}
+      <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs leading-4 sm:leading-5 [&>dt]:text-muted-foreground">
         <dt>{t("computer")}</dt>
         <dd>
           <bdi>{computer.fullName}</bdi>
@@ -118,7 +128,8 @@ function Review({
         <dd>
           {project ? (
             <>
-              <bdi>{project.name}</bdi> · <code>{project.id}</code>
+              <bdi>{project.name}</bdi> ·{" "}
+              <code title={project.id}>{project.id.slice(0, 8)}</code>
             </>
           ) : (
             t("noProject")
@@ -126,7 +137,8 @@ function Review({
         </dd>
         <dt>{t("chat")}</dt>
         <dd>
-          <bdi>{draft.title}</bdi> · <code>{draft.id}</code>
+          <bdi>{draft.title}</bdi> ·{" "}
+          <code title={draft.id}>{draft.id.slice(0, 8)}</code>
         </dd>
         {draft.newTitle && (
           <>
@@ -156,7 +168,7 @@ function Review({
             </dd>
             <dt>{t("commit")}</dt>
             <dd>
-              <code>{worktree.base}</code>
+              <code title={worktree.base}>{worktree.base.slice(0, 12)}</code>
             </dd>
             <dt>{t("folder")}</dt>
             <dd>
@@ -165,11 +177,38 @@ function Review({
           </>
         )}
       </dl>
+      <details className="text-xs text-muted-foreground">
+        <summary className="w-fit cursor-pointer leading-6">
+          {t("identifiers")}
+        </summary>
+        <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-2 gap-y-1 select-text">
+          {project && (
+            <>
+              <dt>{t("project")}</dt>
+              <dd>
+                <code>{project.id}</code>
+              </dd>
+            </>
+          )}
+          <dt>{t("chat")}</dt>
+          <dd>
+            <code>{draft.id}</code>
+          </dd>
+          {worktree && (
+            <>
+              <dt>{t("commit")}</dt>
+              <dd>
+                <code>{worktree.base}</code>
+              </dd>
+            </>
+          )}
+        </dl>
+      </details>
       {draft.message && (
         <>
           <p
             dir="auto"
-            className="max-h-48 overflow-auto rounded-lg bg-muted p-3 whitespace-pre-wrap"
+            className="max-h-48 overflow-auto rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap"
           >
             {draft.message}
           </p>
@@ -181,30 +220,51 @@ function Review({
           {t(problem)}
         </p>
       ) : (
-        <Button
-          size="sm"
-          className="min-h-10 w-fit max-w-full"
-          disabled={!!status}
-          onClick={() =>
-            void submit(async () => {
-              if (!proof || expiresAt <= Date.now()) throw Error("expired");
-              const result = await channel.invoke("confirm", { turnId, proof });
-              return (
-                isObject(result) &&
-                (result.status === "done" || result.status === "accepted")
-              );
-            }, refresh)
-          }
-        >
-          {t(
-            status ??
-              (draft.message
-                ? "confirmStart"
-                : worktree?.create
-                  ? "confirmBranch"
-                  : "confirm"),
-          )}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            className="min-h-10 w-fit max-w-full"
+            disabled={!!status}
+            onClick={() =>
+              void submit(async () => {
+                if (!proof || expiresAt <= Date.now()) throw Error("expired");
+                const result = await channel.invoke("confirm", {
+                  turnId,
+                  proof,
+                });
+                return (
+                  isObject(result) &&
+                  (result.status === "done" || result.status === "accepted")
+                );
+              }, refresh)
+            }
+          >
+            {t(
+              status ??
+                (draft.message
+                  ? "confirmStart"
+                  : worktree?.create
+                    ? "confirmBranch"
+                    : "confirm"),
+            )}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            className="min-h-10"
+            disabled={!!status}
+            onClick={() =>
+              void submit(
+                async () =>
+                  !!proof &&
+                  (await channel.invoke("decline", { turnId, proof })) === true,
+                refresh,
+              )
+            }
+          >
+            {t("decline")}
+          </Button>
+        </div>
       )}
     </section>
   );
@@ -240,6 +300,10 @@ function Result({ items }: { items: Record<string, Json>[] }) {
   );
 }
 
+function settled(value: ReturnType<typeof review>) {
+  return value.proposals.every((draft) => draft.declined);
+}
+
 function Response({
   context,
   target,
@@ -255,13 +319,18 @@ function Response({
 }) {
   const { t } = useTranslation(plugin);
   const channel = useChannel(context, target, chatId, session);
-  const chats = context.state.nodes[target.nodeId]?.snapshot?.plugins.chats;
+  const data = context.state.nodes[target.nodeId]?.snapshot?.plugins;
+  const revision = useMemo(
+    () => [data?.chats, data?.projects, target.revision],
+    [data?.chats, data?.projects, target.revision],
+  );
   const { value, failed, refresh } = useRequest(
     channel,
     "review",
     turnId,
     review,
-    chats,
+    revision,
+    settled,
   );
   if (failed)
     return (
@@ -271,7 +340,7 @@ function Response({
     );
   if (!value) return null;
   return (
-    <div className="my-2 grid min-w-0 justify-items-start gap-2">
+    <div className="my-2 grid w-full min-w-0 grid-cols-[minmax(0,1fr)] justify-items-start gap-2">
       {value.problem && (
         <p role="status" className="ui-hint">
           {t(value.problem)}

@@ -356,6 +356,7 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "automations.list",
         "inf-control.review",
         "inf-control.confirm",
+        "inf-control.decline",
         "inf-control.stop",
         "inf-control.inbox",
         "inf-control.configure",

@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
+import browserPlugin from "../../../plugins/browser/locales/ru.json";
 import composer from "../../../plugins/chat-composer/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
 import renderer from "../../../plugins/chat-renderer/locales/ru.json";
+import predictions from "../../../plugins/composer-predictions/locales/ru.json";
 import copy from "../../../plugins/inf-control/fixture.ru.json";
 import control from "../../../plugins/inf-control/locales/ru.json";
 import store from "../../../plugins/plugins/locales/ru.json";
@@ -165,9 +167,25 @@ test("a real desktop and paired phone see one model request, reports and a local
     await send(phone, copy.branch);
     for (const page of pages) {
       await button(page, control.confirmStart).waitFor();
+      await button(page, control.decline).waitFor();
       await text(page, "inf/release-links").waitFor();
+      await text(page, control.pending).waitFor();
+      expect(await tasks(page).innerText()).toContain(control.history);
       await capture(page, page === pc ? "desktop-worktree" : "phone-worktree");
     }
+    await selectChat(phone, copy.empty);
+    await selectChat(phone, copy.renamed);
+    await button(phone, control.decline).tap();
+    for (const page of pages) {
+      await text(
+        page,
+        control.declined.replace("{{title}}", copy.branchTitle),
+      ).waitFor();
+      expect(await button(page, control.confirmStart).count()).toBe(0);
+      expect(await link(page, copy.branchTitle).count()).toBe(0);
+    }
+    await send(phone, copy.branch);
+    await button(pc, control.confirmStart).waitFor();
     await button(phone, control.confirmStart).tap();
     for (const page of pages) {
       await link(page, copy.branchTitle).waitFor();
@@ -179,6 +197,10 @@ test("a real desktop and paired phone see one model request, reports and a local
     await selectChat(phone, copy.renamed);
     await send(phone, copy.waiting);
     await text(phone, copy.waitingAnswer).waitFor();
+    for (const page of pages) {
+      await tasks(page).filter({ hasText: copy.waitingTitle }).waitFor();
+      await capture(page, page === pc ? "desktop-active" : "phone-active");
+    }
     await tasks(phone).tap();
     const dialog = phone.getByRole("dialog");
     await dialog.getByText(copy.waitingMessage, { exact: true }).waitFor();
@@ -192,8 +214,32 @@ test("a real desktop and paired phone see one model request, reports and a local
     await dialog.waitFor({ state: "hidden" });
 
     for (const page of pages) {
+      await tasks(page).filter({ hasText: control.history }).waitFor();
+      await page.evaluate(() => {
+        location.hash = "/settings/inf-control/tasks";
+      });
+      await text(page, control.example.team).waitFor();
+      await capture(page, page === pc ? "desktop-policy" : "phone-policy");
+    }
+    const policy = phone
+      .getByRole("combobox")
+      .filter({ hasText: control.limit.replace("{{limit}}", "8") });
+    await policy.tap();
+    await phone.getByRole("option", { name: control.off }).tap();
+    await button(phone, control.disable).tap();
+    for (const page of pages) {
+      await page
+        .getByRole("combobox")
+        .filter({ hasText: control.off })
+        .waitFor();
       await button(page, store.title).click();
       const search = page.getByRole("searchbox");
+      for (const neighbor of [browserPlugin.title, predictions.title]) {
+        await search.fill(neighbor);
+        await page
+          .getByRole("switch", { name: neighbor, exact: true, checked: true })
+          .waitFor();
+      }
       await search.fill(control.title);
       await page.getByRole("switch", { name: control.title }).waitFor();
       await capture(page, page === pc ? "desktop-plugins" : "phone-plugins");
@@ -203,6 +249,16 @@ test("a real desktop and paired phone see one model request, reports and a local
       ).click();
       await text(page, store.guides["inf-control"].overview).waitFor();
       await capture(page, page === pc ? "desktop-help" : "phone-help");
+    }
+    for (const checked of [false, true]) {
+      await phone
+        .getByRole("switch", { name: control.title, exact: true })
+        .tap();
+      for (const page of pages) {
+        await page
+          .getByRole("switch", { name: control.title, exact: true, checked })
+          .waitFor();
+      }
     }
     expect(errors).toEqual([]);
   } catch (error) {

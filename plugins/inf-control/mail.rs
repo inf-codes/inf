@@ -90,19 +90,53 @@ impl Task {
     }
 
     fn check(&self, db: &Connection) -> Result<(), ActionError> {
-        if now() >= self.began + LIFETIME
-            || db
-                .query_row(
-                    "SELECT EXISTS(SELECT 1 FROM inf_control_stopped WHERE root=?1)",
-                    [&self.root],
-                    |r| r.get::<_, bool>(0),
-                )
-                .map_err(failed)?
-        {
-            return Err(ActionError::Forbidden);
-        }
-        Ok(())
+        check_chain(db, &self.root, self.began)
     }
+}
+
+pub(super) fn check_chain(db: &Connection, root: &str, began: u64) -> Result<(), ActionError> {
+    if now() >= began + LIFETIME
+        || db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM inf_control_stopped WHERE root=?1)",
+                [root],
+                |r| r.get::<_, bool>(0),
+            )
+            .map_err(failed)?
+    {
+        return Err(ActionError::Forbidden);
+    }
+    Ok(())
+}
+
+pub(super) fn check_capacity(
+    db: &Connection,
+    root: &str,
+    began: u64,
+    limit: u32,
+) -> Result<(), ActionError> {
+    check_chain(db, root, began)?;
+    let count: u32 = db
+        .query_row(
+            "SELECT count(*) FROM inf_control_mail WHERE root=?1",
+            [root],
+            |r| r.get(0),
+        )
+        .map_err(failed)?;
+    if count >= limit {
+        return Err(ActionError::Forbidden);
+    }
+    if db
+        .query_row(
+            "SELECT count(*)>=64 FROM inf_control_mail WHERE status IN ('pending','admitted')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )
+        .map_err(failed)?
+    {
+        return Err(ActionError::Busy);
+    }
+    Ok(())
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -120,30 +154,10 @@ impl Ticket {
     }
 
     pub(super) fn stage(&self, db: &Connection) -> Result<(), ActionError> {
-        self.task.check(db)?;
+        check_capacity(db, &self.task.root, self.task.began, self.task.grant.limit)?;
         self.task
             .other(&self.from)?
             .current(db, &self.task.root, None)?;
-        let count: u32 = db
-            .query_row(
-                "SELECT count(*) FROM inf_control_mail WHERE root=?1",
-                [&self.task.root],
-                |r| r.get(0),
-            )
-            .map_err(failed)?;
-        if count >= self.task.grant.limit {
-            return Err(ActionError::Forbidden);
-        }
-        if db
-            .query_row(
-                "SELECT count(*)>=64 FROM inf_control_mail WHERE status IN ('pending','admitted')",
-                [],
-                |r| r.get::<_, bool>(0),
-            )
-            .map_err(failed)?
-        {
-            return Err(ActionError::Busy);
-        }
         db.execute(
             "INSERT INTO inf_control_mail(id,root,task,source,destination,status,data)
             VALUES (?1,?2,?3,?4,?5,'pending',?6)",

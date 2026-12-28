@@ -3,7 +3,7 @@
 use super::{
     ActionError, Arc, Change, Chat, Connection, Edit, Grant, Host, ID, Index, OptionalExtension,
     Outcome, Plan, Runtime, Settings, Source, ToolResult, Transaction, Value, chats, digest,
-    failed, json, now, params, random_id, receipt,
+    failed, json, mail, now, params, random_id, receipt,
 };
 use crate::projects::worktrees;
 use serde::{Deserialize, Serialize};
@@ -67,8 +67,14 @@ impl Card {
 
     pub fn save(&self, db: &Connection, source: &Source, id: i64) -> Result<(), ActionError> {
         let mut card = self.clone();
-        let created:i64=db.query_row("SELECT created_at FROM chat_messages WHERE chat_id=?1 AND id=?2 AND role='assistant' AND turn_id=?3",
-            params![source.chat,id,source.turn],|r|r.get(0)).map_err(failed)?;
+        let created: i64 = db
+            .query_row(
+                "SELECT created_at FROM chat_messages
+                 WHERE chat_id=?1 AND id=?2 AND role='assistant' AND turn_id=?3",
+                params![source.chat, id, source.turn],
+                |r| r.get(0),
+            )
+            .map_err(failed)?;
         // The assistant row itself advances the current chat by one message.
         // No other change to the expected target is authorized by this write.
         for proposal in &mut card.proposals {
@@ -139,21 +145,20 @@ impl Runtime {
         let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
         let mut links = card.links;
         let mut drafts = Vec::new();
-        let live = self
-            .store
-            .with_connection(|db| Ok(source.check(host, db, true).is_ok()))
-            .map_err(failed)?;
         for proposal in card.proposals {
             let plan = &proposal.plan;
-            let spent = self
+            let (spent, live) = self
                 .store
                 .with_connection(|db| {
-                    db.query_row(
-                        "SELECT status FROM inf_control_receipts WHERE id=?1",
-                        [&proposal.key],
-                        |r| r.get::<_, String>(0),
-                    )
-                    .optional()
+                    let status = db
+                        .query_row(
+                            "SELECT status FROM inf_control_receipts WHERE id=?1",
+                            [&proposal.key],
+                            |r| r.get::<_, String>(0),
+                        )
+                        .optional()?;
+                    let live = status.is_none() && verify(host, db, &source, &proposal).is_ok();
+                    Ok((status, live))
                 })
                 .map_err(failed)?;
             if spent.as_deref() == Some("done") {
@@ -161,8 +166,6 @@ impl Runtime {
                 continue;
             }
             let valid = live
-                && spent.is_none()
-                && now() < proposal.expires
                 && (plan.fresh() || index.chat(&plan.chat.id) == Ok(&plan.chat))
                 && plan
                     .project
@@ -180,7 +183,9 @@ impl Runtime {
                 "proof":valid.then(||proposal.proof(host)), "expiresAt":proposal.expires,
                 "action":plan.action(),"id":plan.chat.id,"title":plan.chat.title,
                 "newTitle":title, "message":plan.message(), "agent":plan.agent,
-                "project":plan.project,"worktree":tree, "uncertain":spent.is_some()
+                "project":plan.project,"worktree":tree,
+                "uncertain":spent.as_deref()==Some("reserved"),
+                "declined":spent.as_deref()==Some("declined")
             }));
         }
         let links = links
@@ -195,6 +200,56 @@ impl Runtime {
             json!({"nodeId":req.node_id,"scope":req.scope,"chatId":req.chat_id,"turnId":req.turn_id,
             "proposals":drafts,"links":links,"result":card.result,"problem":card.problem}),
         )
+    }
+
+    // Both decisions consume the same unique key. A stale confirmation on
+    // another device cannot revive a declined action, even after a restart.
+    pub(super) fn decline(&self, host: &Host, req: Review) -> Outcome {
+        let proof = req.proof.as_ref().ok_or(ActionError::InvalidPayload)?;
+        let (source, card) = self.card(host, &req)?;
+        let proposal = card
+            .proposals
+            .iter()
+            .find(|p| p.proof(host) == *proof)
+            .ok_or(ActionError::Forbidden)?;
+        self.store
+            .update_with_tx(host, ID, |state: &mut Settings, tx| {
+                source.check(host, tx, true)?;
+                let inserted = tx
+                    .execute(
+                        "INSERT OR IGNORE INTO inf_control_receipts(id,source,target,status)
+                     VALUES (?1,?2,?3,'declined')",
+                        params![proposal.key, source.chat, proposal.plan.chat.id],
+                    )
+                    .map_err(failed)?;
+                if inserted == 1 {
+                    state.revision += 1;
+                } else {
+                    let declined: bool = tx
+                        .query_row(
+                            "SELECT status='declined' FROM inf_control_receipts
+                         WHERE id=?1 AND source=?2",
+                            params![proposal.key, source.chat],
+                            |row| row.get(0),
+                        )
+                        .map_err(failed)?;
+                    if !declined {
+                        return Err(ActionError::Busy);
+                    }
+                }
+                Ok(json!(true))
+            })
+    }
+
+    fn check_model(&self, plan: &Plan) -> Result<(), ActionError> {
+        if let Some(mut agent) = plan.agent.clone() {
+            self.validate_agent(&mut agent, plan.project.as_ref())
+                .map_err(|_| ActionError::Unavailable)?;
+            if Some(&agent) != plan.agent.as_ref() {
+                return Err(ActionError::Unavailable);
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn confirm(self: &Arc<Self>, host: &Host, req: Review) -> Outcome {
@@ -216,24 +271,27 @@ impl Runtime {
                 .map_err(failed)?
         };
         check()?;
+        self.check_model(&plan)?;
         if let Some(tree) = plan.worktree.take() {
             let project = plan.project.as_ref().ok_or(ActionError::Unavailable)?;
-            // Reserve before Git. If the process crashes here, the folder may
-            // exist. A repeat can inspect it but must never redo the checkout.
-            self.store
-                .with_connection(|db| {
-                    Ok(verify(host, db, &source, proposal).and_then(|_| {
-                        db.execute(
-                            "INSERT INTO inf_control_receipts(id,source,target,status)
+            // Reserve only after re-reading Git, immediately before the first
+            // side effect. Never redo a checkout with an uncertain outcome.
+            let reserve = || {
+                self.store
+                    .with_connection(|db| {
+                        Ok(verify(host, db, &source, proposal).and_then(|_| {
+                            db.execute(
+                                "INSERT INTO inf_control_receipts(id,source,target,status)
                         VALUES (?1,?2,?3,'reserved')",
-                            params![proposal.key, source.chat, plan.chat.id],
-                        )
-                        .map_err(|_| ActionError::Busy)?;
-                        Ok(())
-                    }))
-                })
-                .map_err(failed)??;
-            let id = worktrees::materialize(&self.store, host, &project.id, &tree, check)?;
+                                params![proposal.key, source.chat, plan.chat.id],
+                            )
+                            .map_err(|_| ActionError::Busy)?;
+                            Ok(())
+                        }))
+                    })
+                    .map_err(failed)?
+            };
+            let id = worktrees::materialize(&self.store, host, &project.id, &tree, reserve, check)?;
             let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
             plan.project = Some(
                 index
@@ -242,13 +300,7 @@ impl Runtime {
                     .clone(),
             );
             plan.chat.project_id = Some(id);
-        }
-        if let Some(mut agent) = plan.agent.clone() {
-            self.validate_agent(&mut agent, plan.project.as_ref())
-                .map_err(|_| ActionError::Unavailable)?;
-            if Some(&agent) != plan.agent.as_ref() {
-                return Err(ActionError::Unavailable);
-            }
+            self.check_model(&plan)?;
         }
         self.commit_control(host, &source, &proposal.key, &plan, Some(proposal))
     }
@@ -361,6 +413,11 @@ fn verify(
         return Err(ActionError::Unavailable);
     }
     source.check(host, db, true)?;
+    if proposal.plan.message().is_some() {
+        mail::check_capacity(db, &source.root, source.began, source.grant.limit)?;
+    } else if proposal.plan.worktree.is_some() {
+        mail::check_chain(db, &source.root, source.began)?;
+    }
     if let Some(project) = &proposal.plan.project {
         project.check(db)?;
     }

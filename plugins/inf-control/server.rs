@@ -426,6 +426,10 @@ impl Runtime {
             runtime.confirm(host, parse(input)?)
         })?;
         let runtime = self.clone();
+        host.register(ID, "decline", move |host, input| {
+            runtime.decline(host, parse(input)?)
+        })?;
+        let runtime = self.clone();
         host.register_query(ID, "inbox", move |host, input| {
             runtime.inbox(host, parse(input)?)
         })?;
@@ -594,6 +598,9 @@ impl Runtime {
         let Some((id, task, status)) = row else {
             return Ok(None);
         };
+        if status == "declined" {
+            return Err(ActionError::Forbidden);
+        }
         if status != "done" {
             return Err(ActionError::OutcomeUnknown);
         }

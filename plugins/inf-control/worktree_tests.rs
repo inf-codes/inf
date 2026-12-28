@@ -212,3 +212,49 @@ async fn no_cross_repository_checkout_path_collision_filter_or_stale_commit() {
     assert_eq!(git(&other, &["branch", "--list"]), "* main");
     assert_eq!(git(&root, &["status", "--porcelain"]), "");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn stale_paths_branches_and_stopped_chains_are_rejected_before_checkout() {
+    let owner = Owner::with("bridge");
+    let repo = repository("studio");
+    let project = register(&owner, &repo);
+    let chat = owner.chat("Owner", Some(&project));
+    let turn = owner.scenario(&chat, "codex", json!({"commands":[
+        {"action":"create","title":"Path","worktree":"new:path"},
+        {"action":"create","title":"Branch","worktree":"new:branch"},
+        {"action":"start","title":"Cancelled","worktree":"new:cancel","message":"workspace"},
+        {"action":"start","title":"Worker","message":"wait"}
+    ]})).await;
+    let card = owner.review(&chat, &turn);
+    let drafts = card["proposals"].as_array().unwrap();
+    assert_eq!(drafts.len(), 3);
+    let collision = repo.with_file_name("studio-inf-path");
+    fs::create_dir(&collision).unwrap();
+    git(&repo, &["branch", "inf/branch"]);
+    for draft in &drafts[..2] {
+        assert!(confirm(&owner, &chat, &turn, draft).is_err());
+    }
+    assert!(fs::read_dir(&collision).unwrap().next().is_none());
+    assert!(!repo.with_file_name("studio-inf-branch").exists());
+    let mut req = owner.address(&chat);
+    let row = owner.call(ID, "inbox", req.clone()).unwrap()["items"][0].clone();
+    owner
+        .wait(row["targetId"].as_str().unwrap(), |t| {
+            t["status"] == "running"
+        })
+        .await;
+    req["taskId"] = row["taskId"].clone();
+    req["proof"] = owner.call(ID, "inbox", req.clone()).unwrap()["stop"]["proof"].clone();
+    assert_eq!(owner.call(ID, "stop", req).unwrap(), true);
+    assert!(confirm(&owner, &chat, &turn, &drafts[2]).is_err());
+    assert!(owner.review(&chat, &turn)["proposals"][2]["proof"].is_null());
+    assert!(!repo.with_file_name("studio-inf-cancel").exists());
+    assert!(git(&repo, &["branch", "--list", "inf/cancel", "inf/path"]).is_empty());
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 2);
+    assert_eq!(owner.view("projects").as_array().unwrap().len(), 1);
+    owner
+        .wait(row["targetId"].as_str().unwrap(), |t| {
+            t["status"] == "cancelled"
+        })
+        .await;
+}

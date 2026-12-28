@@ -133,6 +133,7 @@ export type Proposal = {
   proof: string | null;
   expiresAt: number;
   uncertain: boolean;
+  declined: boolean;
 };
 
 function proposal(data: Json): data is Proposal {
@@ -143,7 +144,9 @@ function proposal(data: Json): data is Proposal {
     !oneOf(changes, data.action) ||
     !(data.proof === null || digest(data.proof)) ||
     !number(data.expiresAt) ||
-    typeof data.uncertain !== "boolean"
+    typeof data.uncertain !== "boolean" ||
+    typeof data.declined !== "boolean" ||
+    ((data.uncertain || data.declined) && data.proof !== null)
   )
     return false;
   const { agent, project, worktree, action, message, newTitle } = data;

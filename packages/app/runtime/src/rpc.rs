@@ -292,6 +292,7 @@ mod tests {
             "automations.list",
             "inf-control.review",
             "inf-control.confirm",
+            "inf-control.decline",
             "inf-control.stop",
             "inf-control.inbox",
             "inf-control.configure",

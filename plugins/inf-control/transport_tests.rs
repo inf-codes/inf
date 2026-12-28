@@ -302,10 +302,39 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
     assert!(proof.is_string());
     assert_ne!(*proof, pc["proposals"][0]["proof"]);
     payload["proof"] = proof.clone();
+    for action in ["confirm", "decline"] {
+        assert_eq!(
+            pair.owner.call(ID, action, payload.clone()),
+            Err(ActionError::Forbidden)
+        );
+    }
+    let mut stale = payload.clone();
+    stale["proof"] = pc["proposals"][0]["proof"].clone();
+    for _ in 0..2 {
+        assert_eq!(
+            pair.phone
+                .dispatch(
+                    NODE,
+                    Action {
+                        plugin: ID.into(),
+                        action: "decline".into(),
+                        payload: payload.clone(),
+                    }
+                )
+                .await
+                .unwrap(),
+            true
+        );
+    }
+    let declined = pair.owner.review(&pair.chat, &turn);
+    assert_eq!(declined["proposals"][0]["declined"], true);
+    assert!(declined["proposals"][0]["proof"].is_null());
     assert_eq!(
-        pair.owner.call(ID, "confirm", payload),
+        pair.owner.call(ID, "confirm", stale.clone()),
         Err(ActionError::Forbidden)
     );
+    let folder = pair.home.with_file_name("atlas-inf-release-links");
+    assert!(!folder.exists());
     // Drop both network endpoints, reopen the same owner database and replay
     // the original client request ID. No saved action may run on startup.
     let Pair {
@@ -321,6 +350,11 @@ async fn relay_delivers_model_actions_and_reports_to_both_clients_without_exposi
     drop(phone);
     drop(owner);
     let reopened = start(&config, &home);
+    assert_eq!(
+        reopened.call(ID, "confirm", stale),
+        Err(ActionError::Forbidden)
+    );
+    assert!(!folder.exists());
     let replay = reopened
         .call(
             "providers",
@@ -380,8 +414,10 @@ async fn browser_fixture() {
         pair.jobs.spawn(async move {
             let allowed = matches!(
                 (req.action.plugin.as_str(), req.action.action.as_str()),
-                (ID, "review" | "confirm" | "stop" | "inbox" | "configure")
-                    | ("chats", "messages" | "rename" | "pin" | "list" | "archive")
+                (
+                    ID,
+                    "review" | "confirm" | "decline" | "stop" | "inbox" | "configure"
+                ) | ("chats", "messages" | "rename" | "pin" | "list" | "archive")
                     | (
                         "providers",
                         "send"

@@ -13,7 +13,6 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronRight,
-  CircleCheck,
   CircleStop,
   MessagesSquare,
 } from "@inf.codes/ui/components/icons";
@@ -124,10 +123,14 @@ function Row({
   const { t } = useTranslation(plugin);
   const current = header(context.state, channel.address.nodeId, row.targetId);
   const Arrow = row.incoming ? ArrowDown : ArrowUp;
-  const status =
-    row.stopped && (row.status === "pending" || row.status === "admitted")
-      ? "stopped"
-      : row.status;
+  const active = row.status === "pending" || row.status === "admitted";
+  const status = row.stopped && active ? "stopped" : row.status;
+  const stopButton = !row.stopped && (
+    <Button size="sm" className="min-h-10" variant="ghost" onClick={stop}>
+      <CircleStop aria-hidden="true" />
+      {t("stop")}
+    </Button>
+  );
   return (
     <li className="grid min-w-0 gap-2 py-3 text-sm [overflow-wrap:anywhere] first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -165,16 +168,14 @@ function Row({
             <code>{row.messageId}</code>
           </dd>
         </dl>
+        {!active && stopButton}
       </details>
       <div className="flex flex-wrap items-center justify-between gap-1">
         {current && <OpenChat chat={current} channel={channel} close={close} />}
         {row.stopped ? (
           <span className="ui-hint">{t("closed")}</span>
         ) : (
-          <Button size="sm" className="min-h-10" variant="ghost" onClick={stop}>
-            <CircleStop aria-hidden="true" />
-            {t("stop")}
-          </Button>
+          active && stopButton
         )}
       </div>
     </li>
@@ -222,6 +223,10 @@ function Messages({
       (row) =>
         !row.stopped && (row.status === "pending" || row.status === "admitted"),
     ).length ?? 0;
+  const working = value?.items.find(
+    (row) =>
+      !row.stopped && (row.status === "pending" || row.status === "admitted"),
+  );
   return (
     <>
       <Button
@@ -233,19 +238,10 @@ function Messages({
         <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
         <span className="shrink-0">{t("tasks")}</span>
         <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
-          {first?.title}
+          {working?.title}
         </bdi>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">
-          {active
-            ? t("active", { count: active })
-            : first && (
-                <>
-                  {first.status === "completed" && (
-                    <CircleCheck className="size-3.5" aria-hidden="true" />
-                  )}
-                  {t(`status.${first.status}`)}
-                </>
-              )}
+          {active ? t("active", { count: active }) : t("history")}
         </span>
         <ChevronRight className="size-4" aria-hidden="true" />
       </Button>
