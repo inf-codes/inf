@@ -161,6 +161,32 @@ async fn changing_target_installation_or_source_invalidates_reviews() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn early_codex_calls_wait_for_a_matching_root_turn_or_expire() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    for early in [
+        "mismatch", "nested", "input", "withdraw", "boundary", "expire", "match",
+    ] {
+        let title = format!("Attempt {early}");
+        owner
+            .scenario(
+                &chat,
+                "codex",
+                json!({
+                    "early":early,
+                    "commands":[{"action":"rename","chat":"current","title":title}]
+                }),
+            )
+            .await;
+        assert_eq!(
+            owner.view("chats")[0]["title"],
+            if early == "match" { &title } else { "Origin" },
+            "{early}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wrong_turn_thread_parent_and_disabled_tool_calls_have_no_effect() {
     let owner = Owner::with("bridge");
     let chat = owner.chat("Origin", None);

@@ -13,6 +13,9 @@ mod security;
 #[path = "transport_tests.rs"]
 mod transport;
 
+#[path = "adapter_tests.rs"]
+mod adapters;
+
 const BRIDGES: &[(&str, Kind)] = &[
     ("codex", Kind::Codex),
     ("claude-code", Kind::Claude),

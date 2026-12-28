@@ -9,7 +9,10 @@ use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicU64, Ordering},
 };
-use tokio::sync::mpsc;
+use tokio::{
+    sync::mpsc,
+    time::{Duration, Instant, sleep_until},
+};
 
 // The bridge validates the request prefix, alphabet and exact suffix length.
 // IDs only correlate inputs on this process, they never authorize a request.
@@ -25,6 +28,12 @@ fn request_id() -> String {
     id
 }
 
+struct EarlyCall {
+    request: Value,
+    params: Value,
+    deadline: Instant,
+}
+
 struct Active {
     kind: Kind,
     images: crate::activity::images::Images,
@@ -32,6 +41,7 @@ struct Active {
     thread: String,
     native: String,
     provider_turn: Option<String>,
+    early: Option<EarlyCall>,
     options: Value,
     injecting: bool,
     require_turn_id: bool,
@@ -109,6 +119,7 @@ impl Active {
             thread,
             native: native.into(),
             provider_turn: None,
+            early: None,
             options,
             injecting: capabilities["steerMode"] == "inject",
             require_turn_id: entry.kind == Kind::Codex,
@@ -225,7 +236,11 @@ impl Active {
             {
                 return Ok(false);
             }
-            if self.provider_turn.is_none() && matches!(kind, "turn.open" | "input.accepted") {
+            if self.provider_turn.is_none()
+                && matches!(kind, "turn.open" | "input.accepted")
+                && d["key"]["parentRef"].is_null()
+                && text(d, "clientRequestId").is_none_or(|input| input == self.input_id)
+            {
                 self.provider_turn = Some(id.into());
                 self.interrupt(client);
             }
@@ -294,6 +309,15 @@ impl Active {
         Ok(false)
     }
 
+    fn live_tool(&self, params: &Value) -> bool {
+        params["threadId"] == self.thread
+            && params["providerThreadId"] == self.native
+            && match text(params, "turnId") {
+                Some(id) => self.provider_turn.as_deref() == Some(id),
+                None => !self.require_turn_id && params.get("turnId") == Some(&Value::Null),
+            }
+    }
+
     async fn message(
         &mut self,
         client: &mut Client,
@@ -317,11 +341,30 @@ impl Active {
                 && text(params, "turnId")
                     .is_none_or(|id| self.provider_turn.as_deref().is_none_or(|t| t == id));
             if method == "item/tool/call" {
-                let same_turn = match text(params, "turnId") {
-                    Some(turn) => self.provider_turn.as_deref() == Some(turn),
-                    None => !self.require_turn_id && params.get("turnId") == Some(&Value::Null),
-                };
-                let live = active && same_turn && params["threadId"] == self.thread;
+                // The compiled Codex host forwards a dynamic tool request
+                // synchronously, but batches turn.open in its delta stream.
+                // Hold one small call until the independent turn ID arrives.
+                // A request alone can never establish a live turn.
+                if self.kind == Kind::Codex
+                    && self.provider_turn.is_none()
+                    && self.early.is_none()
+                    && active
+                    && params["threadId"] == self.thread
+                    && params["tool"] == "inf_control"
+                    && text(params, "turnId").is_some()
+                    && message.to_string().len() <= 32 * 1024
+                {
+                    self.early = Some(EarlyCall {
+                        request: id.clone(),
+                        params: params.clone(),
+                        deadline: Instant::now() + Duration::from_secs(2),
+                    });
+                    return Ok(false);
+                }
+                if self.early.as_ref().is_some_and(|call| call.request == *id) {
+                    self.early = None;
+                }
+                let live = self.live_tool(params);
                 client.tool_call(id, params, live).await?;
             } else {
                 interaction::handle(client, id, method, params, active && !client.tool_pending())
@@ -333,12 +376,22 @@ impl Active {
             return Ok(false);
         }
         match method {
-            "notifications/cancelled" => client.withdraw_tool(&params["requestId"]).await?,
+            "notifications/cancelled" => {
+                self.early
+                    .take_if(|call| call.request == params["requestId"]);
+                client.withdraw_tool(&params["requestId"]).await?;
+            }
             "thread/delta" => {
                 for delta in items(&params["deltas"]) {
                     if self.delta(client, delta, steer).await? {
                         return Ok(true);
                     }
+                }
+                if self.provider_turn.is_some()
+                    && let Some(call) = self.early.take()
+                {
+                    let live = Instant::now() < call.deadline && self.live_tool(&call.params);
+                    client.tool_call(&call.request, &call.params, live).await?;
                 }
             }
             "thread/identity" | "session/replaced" => {
@@ -359,7 +412,12 @@ pub(crate) async fn run(client: &mut Client, entry: &ProviderConfig, turn: &Turn
     let mut state = setup(Active::begin(client, entry, turn)).await?;
     let (steer, mut requests) = mpsc::channel::<String>(4);
     loop {
+        let deadline = state.early.as_ref().map(|call| call.deadline);
         tokio::select! {
+            _ = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                let call = state.early.take().expect("early tool call");
+                client.tool_call(&call.request, &call.params, false).await?;
+            }
             message = client.read_or_reply() => {
                 if let Some(message) = message?
                     && state.message(client, &message, &steer).await?

@@ -73,7 +73,8 @@ async function begin() {
   const start = await next();
   if (start.method !== "turn/start") throw new Error("Missing turn");
   if (direct) write({ id: start.id, result: { turn: { id: active } } });
-  else delta({ kind: "turn.open", providerTurnId: active });
+  else if (!start.params.input.at(-1)?.text?.includes('"early":'))
+    delta({ kind: "turn.open", providerTurnId: active });
   return { open, start };
 }
 const { open, start } = await begin();
@@ -86,7 +87,11 @@ const tools = (open?.params.dynamicTools ?? []).map(
   (tool: { name: string }) => tool.name,
 );
 let sequence = 20;
-async function call(args: unknown, overrides: Record<string, unknown> = {}) {
+async function call(
+  args: unknown,
+  overrides: Record<string, unknown> = {},
+  early?: string,
+) {
   const id = ++sequence;
   write({
     id,
@@ -101,6 +106,28 @@ async function call(args: unknown, overrides: Record<string, unknown> = {}) {
       ...overrides,
     },
   });
+  if (early) {
+    if (early === "withdraw")
+      write({ method: "notifications/cancelled", params: { requestId: id } });
+    if (early === "nested")
+      delta({
+        kind: "turn.open",
+        providerTurnId: active,
+        key: { parentRef: "unrelated" },
+      });
+    if (early === "input")
+      delta({
+        kind: "turn.open",
+        providerTurnId: active,
+        clientRequestId: "another",
+      });
+    if (early !== "expire" && early !== "boundary")
+      delta({
+        kind: "turn.open",
+        providerTurnId: early === "match" ? active : "other",
+      });
+    if (early === "withdraw" || early === "boundary") return { ignored: true };
+  }
   const reply = await next();
   if (reply.id !== id) throw new Error("Mismatched reply");
   const result = reply.result;
@@ -326,7 +353,7 @@ async function respond() {
     if (scenario.beforeCalls) await Bun.sleep(scenario.beforeCalls);
     const replies = [];
     for (const cmd of scenario.commands ?? [])
-      replies.push(await call(cmd, scenario.overrides));
+      replies.push(await call(cmd, scenario.overrides, scenario.early));
     if (scenario.failAfter) process.exit(1);
     if (scenario.wait) await Bun.sleep(scenario.wait);
     return JSON.stringify({
