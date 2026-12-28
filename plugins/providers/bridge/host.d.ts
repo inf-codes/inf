@@ -13,6 +13,20 @@ declare module "*-host.js" {
   };
   const host: {
     handlers: {
+      "codex.ai.status"(
+        input: Record<string, never>,
+        context: { signal: AbortSignal },
+      ): Promise<{ ready: boolean; usesApiKey?: boolean }>;
+      "codex.ai.complete"(
+        input: {
+          model: string;
+          prompt: string;
+          effort: "none" | "minimal" | "low";
+          maxChars: number;
+          timeoutMs: number;
+        },
+        context: { signal: AbortSignal },
+      ): Promise<{ ok: true; text: string } | { ok: false; code: string }>;
       "codex.ai.transcribe"(
         input: {
           model: string;

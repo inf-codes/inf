@@ -29,6 +29,7 @@
     "chat-composer.steer": "Steer a running turn",
     "chat-composer.submit": "Send button during an active turn",
     "chats.widgets": "Widgets above the message field",
+    "chats.settings": "Built-in controls in Settings → Chats",
     "chats.composer": "Message editor",
     "chats.renderer": "Chat history",
     "chat-renderer.timeline": "Current agent response",
