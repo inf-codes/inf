@@ -172,7 +172,8 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
 - [Follow a test run](https://docs.inf.codes/en/terminal). Start your tests in **Terminal** below the chat.
   On your phone, select the same computer and terminal tab to see the results.
 - [Preview a local site](https://docs.inf.codes/en/browser). Open the site in **Browser** and select **Send to phone**.
-  On your phone, tap the globe and choose the same computer.
+  Confirm the site and phone. On that phone, tap the globe, choose the computer and select **Open on phone**.
+  Update both apps first. The phone starts a separate session, so you may need to sign in to the site again.
 - [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
   in **Settings → Voice input**, then tap the microphone in chat.
 - [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
@@ -180,6 +181,46 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
   in a chat to choose which events to receive.
 - [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
   interactive previews on or off for all your devices.
+
+<details>
+<summary>How the phone preview works and how to measure it</summary>
+
+The desktop grants one paired phone access to an entire loopback origin. The
+grant lives in memory. Only the selected phone sees its ID and URL. The native
+phone shell opens a separate WebView with no workspace bridge. A one-use header
+sets a private HttpOnly cookie on a temporary loopback listener. The site sees
+neither credential. The phone uses a fresh host on Android and a non-persistent
+website data store on iOS.
+
+The endpoints multiplex HTTP and upgraded WebSockets over an HTTP/2 stream
+inside the existing authenticated, encrypted Inf Relay link. The computer
+pins the destination, maps same-origin redirects and streams responses.
+Uploads are checked before forwarding and limited to 4 MiB. Reconnects require
+the same grant on a fresh snapshot and never replay pending requests. Only
+clients with matching preview support use the new records. Pairing, ordinary
+actions and the opaque relay service work across versions.
+
+With the pinned Bun, Cargo and Chrome installed, run from the repository root.
+The benchmark uses synthetic devices and a generated loopback site. The three
+arguments set round-trip delay in milliseconds, bytes per second per direction
+and interaction count.
+
+```sh
+bun install --frozen-lockfile
+bun run --cwd apps/app-frontend build
+bun run --cwd apps/app-frontend build:mobile
+cargo build --locked -p inf-codes-runtime --example browser_stream
+bun apps/app-frontend/tests/browser-stream.bench.ts 120 1200000 8
+```
+
+The harness runs production UI bundles in Chrome and substitutes stdio for
+the native bridge. It uses the real Rust phone proxy, relay, runtime and a
+pipelined loopback traffic shaper. It reports animation callbacks, touch to
+DOM change at the next animation frame, separate HTTP and WebSocket latencies,
+concurrent traffic and recovery. These timings do not measure display scanout.
+Set `BROWSER_SHOTS` to an existing directory outside the checkout for screenshots.
+
+</details>
 
 <details>
 <summary>Set up a device group and use the CLI</summary>
