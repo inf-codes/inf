@@ -18,6 +18,7 @@ import {
 } from "@inf.codes/ui/components/alert-dialog";
 import { Button } from "@inf.codes/ui/components/button";
 import { useEffect, useState } from "react";
+import { deviceSnapshot } from "../binding";
 import { phoneDisplay } from "../devices/display";
 import { messageError, pluginId } from "./model";
 
@@ -53,7 +54,8 @@ export function Phones({
   dispatch: Dispatch;
 }) {
   const { t } = useTranslation(pluginId);
-  const devices = useNetworkView()?.nodes[nodeId]?.snapshot?.plugins.devices;
+  const devices =
+    useNetworkView(deviceSnapshot)?.nodes[nodeId]?.snapshot?.plugins.devices;
   const [rows, setRows] = useState<ReturnType<typeof subscriptions>>([]);
   const [busy, setBusy] = useState(false);
   const [error, fail] = useState<string>();

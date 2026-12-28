@@ -1,7 +1,7 @@
 import "@inf.codes/ui/globals.css";
 import "@inf.codes/plugins/style.css";
 import type { ResourceLanguage } from "@inf.codes/i18n";
-import type { Plugin } from "@inf.codes/plugin-sdk";
+import { createStateSource, type Plugin } from "@inf.codes/plugin-sdk";
 import {
   CodeSchemeProvider,
   official,
@@ -37,16 +37,20 @@ const plugins = registerBuiltins(
   }),
 );
 const app = createRoot(root);
+const source = createStateSource(official);
+let mounted = false;
 
 void connect((view) => {
-  syncThemes(view);
+  source.publish(view);
+  syncThemes(source.getSnapshot());
+  if (mounted) return;
+  mounted = true;
   app.render(
     <StrictMode>
       <CodeSchemeProvider>
         <App
           plugins={plugins}
-          official={official}
-          view={view}
+          view={source}
           dispatch={dispatch}
           extension={Extension}
         />

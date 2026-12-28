@@ -55,6 +55,10 @@ export function mergeState(
   view: NetworkView,
   official: readonly Installation[] = [],
 ): AppState {
+  return index(view, installations(view, official));
+}
+
+function index(view: NetworkView, catalog: AppState["catalog"]): AppState {
   const plugins = new Map<string, Source[]>();
   for (const [nodeId, { online, snapshot }] of Object.entries(view.nodes)) {
     if (!snapshot) continue;
@@ -64,6 +68,10 @@ export function mergeState(
       plugins.set(name, sources);
     }
   }
+  return { ...view, plugins, catalog };
+}
+
+function installations(view: NetworkView, official: readonly Installation[]) {
   const catalog = mergeCatalog(view);
   for (const builtin of official) {
     const id = builtin.manifest.id;
@@ -85,7 +93,91 @@ export function mergeState(
         : builtin,
     );
   }
-  return { ...view, plugins, catalog };
+  return catalog;
+}
+
+// Each bridge deserializes a fresh JSON tree, even when only one turn changed.
+// Reuse equal branches without mutating either input. Preserve enumeration order
+// (notably the order of nodes) and stop sharing unusually deep extension data.
+function share<T>(previous: T, next: T, depth = 0): T {
+  if (
+    previous === next ||
+    !previous ||
+    !next ||
+    typeof previous !== "object" ||
+    typeof next !== "object" ||
+    depth >= 64
+  )
+    return next;
+
+  if (Array.isArray(next)) {
+    if (!Array.isArray(previous)) return next;
+    let copy: unknown[] | undefined =
+      previous.length === next.length ? undefined : next.slice();
+    for (let i = 0; i < next.length; i++) {
+      const item = share(previous[i], next[i], depth + 1);
+      if (!copy && item !== previous[i]) copy = previous.slice();
+      if (copy) copy[i] = item;
+    }
+    return (copy ?? previous) as T;
+  }
+  if (Array.isArray(previous)) return next;
+
+  const keys = Object.keys(next) as (keyof T)[];
+  const old = Object.keys(previous);
+  const sameKeys =
+    old.length === keys.length && keys.every((key, i) => old[i] === key);
+  let copy = sameKeys ? undefined : { ...next };
+  for (const key of keys) {
+    if (!sameKeys && !Object.hasOwn(previous, key)) continue;
+    const value = share(previous[key], next[key], depth + 1);
+    if (!copy && value !== previous[key]) copy = { ...previous };
+    if (copy) copy[key] = value;
+  }
+  return copy ?? previous;
+}
+
+export interface StateSource {
+  subscribe(listener: () => void): () => void;
+  getSnapshot(): AppState;
+}
+
+/** One source per bridge. A reconnect may replace even an equal or newer revision. */
+export function createStateSource(official: readonly Installation[] = []) {
+  let view: NetworkView = { local: null, nodes: {} };
+  let state = mergeState(view, official);
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    getSnapshot: () => state,
+    publish(incoming: NetworkView) {
+      const next = share(view, incoming);
+      if (next === view) return;
+
+      const ids = Object.keys(view.nodes);
+      const nodes = Object.keys(next.nodes);
+      const sameCatalog =
+        next.local === view.local &&
+        nodes.length === ids.length &&
+        nodes.every((id, i) => {
+          const a = view.nodes[id];
+          const b = next.nodes[id];
+          return (
+            ids[i] === id &&
+            a.online === b.online &&
+            a.snapshot?.plugins.plugins === b.snapshot?.plugins.plugins
+          );
+        });
+      view = next;
+      state = sameCatalog
+        ? index(next, state.catalog)
+        : mergeState(next, official);
+      for (const listener of listeners) listener();
+    },
+  };
 }
 
 export interface PluginContext {

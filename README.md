@@ -230,6 +230,14 @@ bun run cli --node mac plugins install chat-count
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
 [Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
 
+Desktop and mobile publish immutable network snapshots to one store per bridge.
+The host reuses unchanged JSON branches and indexes the latest revisions by
+node. Contributions receive the full snapshot by default. Trusted built-ins
+can subscribe to a narrower view in [the UI bindings](plugins/binding.tsx).
+Only the visible reply needs each text or thinking delta. Keep status,
+permissions and other controls live when adding a binding, and scope chat
+subscriptions by both node and chat ID.
+
 [Storage](plugins/storage) exposes a read-only `storage.usage` query with no
 payload. The selected node measures its own group directory. Sum `database`,
 `artifacts` and `browser` file sizes once. The optional `tables` breakdown

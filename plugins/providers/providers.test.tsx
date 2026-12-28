@@ -2,6 +2,7 @@ import { expect, mock, test } from "bun:test";
 import { i18n, registerTranslations } from "@inf.codes/i18n";
 import {
   type Action,
+  createStateSource,
   type Json,
   mergeState,
   PluginHost,
@@ -9,6 +10,7 @@ import {
   settingsPages,
 } from "@inf.codes/plugin-sdk";
 import { renderToStaticMarkup } from "react-dom/server";
+import { controlSnapshot, deviceSnapshot, replySnapshot } from "../binding";
 import { Submit } from "../chat-composer/controls";
 import composerEn from "../chat-composer/locales/en.json";
 import composerRu from "../chat-composer/locales/ru.json";
@@ -101,6 +103,58 @@ function fixture(value: Json = turn, online = true) {
     },
   });
 }
+
+test("live replies follow exactly one node and turn, while controls still see status changes", () => {
+  const source = createStateSource();
+  const publish = (mac: Json, server: Json = turn, online = true) =>
+    source.publish({
+      local: "mac",
+      nodes: {
+        mac: host(local, mac, online),
+        server: host(remote, server),
+      },
+    });
+  publish(turn);
+  const controls = controlSnapshot(source);
+  const devices = deviceSnapshot(source);
+  const open = replySnapshot(source, "mac", "42");
+  const saved = replySnapshot(source, "mac", "42", "old");
+  const hidden = replySnapshot(source, "mac", "42", undefined, false);
+  const first = controls();
+  for (const read of [devices, open, saved, hidden]) expect(read()).toBe(first);
+
+  const streamed = { ...turn, text: "partial", textStart: 2, thinking: "step" };
+  publish(turn, streamed);
+  expect(open()).toBe(first);
+  expect(controls()).toBe(first);
+  publish(streamed);
+  expect(readTurn(open(), "mac", "42")?.text).toBe("partial");
+  for (const read of [controls, devices, saved, hidden])
+    expect(read()).toBe(first);
+  const resumed = replySnapshot(source, "mac", "42");
+  expect(resumed()).toBe(source.getSnapshot());
+
+  const changes: Record<string, Json>[] = [
+    { status: "running" },
+    { tools: [] },
+    { permissions: [] },
+    { question: { id: "q" } },
+    { context: { used: 2, limit: 20 } },
+    { usage: { input: 20, output: 1 } },
+  ];
+  for (const change of changes) {
+    publish({ ...streamed, ...change });
+    expect(controls()).toBe(source.getSnapshot());
+    expect(open()).toBe(source.getSnapshot());
+    expect(saved()).toBe(first);
+    expect(devices()).toBe(first);
+  }
+  publish({ ...turn, id: "old" });
+  expect(saved()).toBe(source.getSnapshot());
+  publish(turn, turn, false);
+  expect(devices().nodes.mac.online).toBe(false);
+  expect(controls().nodes.mac.online).toBe(false);
+});
 
 test("the last launch is independent of queued choices and tolerates legacy snapshots", () => {
   const last = (fields: Record<string, Json>) =>

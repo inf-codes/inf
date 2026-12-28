@@ -6,6 +6,7 @@ export {
   type SettingsPage,
 } from "./catalog";
 export {
+  type BindingProps,
   type BuiltinAction,
   ComposerActions,
   type Plugin,
@@ -25,6 +26,7 @@ export {
   type Action,
   type AppState,
   collection,
+  createStateSource,
   type Dispatch,
   type Json,
   mergeState,
@@ -32,4 +34,5 @@ export {
   type PluginContext,
   type Snapshot,
   type Sourced,
+  type StateSource,
 } from "./state";

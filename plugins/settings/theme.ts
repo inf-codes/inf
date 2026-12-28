@@ -1,4 +1,4 @@
-import type { NetworkView } from "@inf.codes/plugin-sdk";
+import type { Json, NetworkView } from "@inf.codes/plugin-sdk";
 import { useSyncExternalStore } from "react";
 import { compare, type Entry, readLibrary } from "./library";
 import { type Palette, palette } from "./palette";
@@ -41,6 +41,9 @@ export function createThemeStore(browser?: ThemeWindow) {
   let active: Entry | undefined;
   let draft: Palette | undefined;
   let previous: Palette | undefined;
+  let sources:
+    | { local: string | null; settings: Map<string, Json | undefined> }
+    | undefined;
   const listeners = new Set<() => void>();
 
   function apply(changing = false) {
@@ -79,6 +82,7 @@ export function createThemeStore(browser?: ThemeWindow) {
 
   function persist(value: string) {
     selected = value;
+    sources = undefined;
     try {
       browser?.localStorage.setItem(preference, value);
     } catch {
@@ -119,6 +123,26 @@ export function createThemeStore(browser?: ThemeWindow) {
     },
     syncThemes(view: NetworkView) {
       if (isTheme(selected)) return;
+      // Theme resolution only uses the preferred node and the libraries.
+      // Keep those references without retaining a whole chat snapshot.
+      const nodes = Object.keys(view.nodes);
+      const settings = (id: string) =>
+        view.nodes[id].snapshot?.plugins.settings;
+      const last = sources;
+      if (
+        last &&
+        last.local === view.local &&
+        last.settings.size === nodes.length &&
+        nodes.every(
+          (id) =>
+            last.settings.has(id) && last.settings.get(id) === settings(id),
+        )
+      )
+        return;
+      sources = {
+        local: view.local,
+        settings: new Map(nodes.map((id) => [id, settings(id)])),
+      };
       const [scope, id] = selected.split(".");
       const library = readLibrary(view);
       resolve(scope === library.scope ? library.entries.get(id) : undefined);
