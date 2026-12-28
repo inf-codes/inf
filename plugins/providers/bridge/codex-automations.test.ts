@@ -160,6 +160,39 @@ test("unlabelled namespaces on older Apps clients keep unrelated create and upda
   ]);
 });
 
+test("treat empty connector names like absent names and honor a nonempty alias", async () => {
+  for (const meta of [
+    {},
+    { connector_name: "" },
+    { connectorName: "" },
+    { connector_name: "  ", connectorName: "automations" },
+    { connector_name: "", connectorName: "notes" },
+  ]) {
+    const tools = {
+      automations_create: { _meta: { connector_id: scheduler.id, ...meta } },
+    };
+    const { request } = transport(
+      { config: {} },
+      { apps: [] },
+      { data: [{ name: "codex_apps", tools }] },
+    );
+    const policy = await codexToolPolicy(request, "scoped", "project");
+    const methods = policy.config["apps.fixture-9.tools"] as Record<
+      string,
+      unknown
+    >;
+    if (meta.connectorName === "notes") {
+      expect(methods).toBeUndefined();
+      continue;
+    }
+    expect(methods.automations_create).toEqual({ enabled: false });
+    expect(methods.automations_update).toEqual({ enabled: false });
+    expect(methods.create).toEqual(
+      meta.connectorName === "automations" ? { enabled: false } : undefined,
+    );
+  }
+});
+
 test("reject ambiguous identifiers, partial pages, cycles and catalog failures without leaking details", async () => {
   for (const issue of [
     new Error("private catalog"),

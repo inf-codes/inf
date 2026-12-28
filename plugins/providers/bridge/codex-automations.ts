@@ -69,9 +69,10 @@ async function installed(
   };
   let incomplete = !apps.length;
   for (const app of apps) {
-    if (app.runtimeName?.toLowerCase() === "automations") {
+    const name = app.runtimeName?.trim();
+    if (name?.toLowerCase() === "automations") {
       ids.set(appId(app.id), "scheduler");
-    } else if (!app.runtimeName) {
+    } else if (!name) {
       // Old clients expose raw methods under an opaque namespace. Leave
       // unqualified create/update on unidentified apps alone.
       if (catalog === "installed") ids.set(appId(app.id), "prefixed");
@@ -82,8 +83,8 @@ async function installed(
 }
 
 function scheduler(name: string, meta: Tool["_meta"]) {
-  const app = meta?.connector_name ?? meta?.connectorName;
-  if (app != null && app.toLowerCase() !== "automations") return;
+  const app = meta?.connector_name?.trim() || meta?.connectorName?.trim();
+  if (app && app.toLowerCase() !== "automations") return;
   const id = meta?.connector_id ?? meta?.connectorId;
   const prefix = /^(.*?)(?:create|update|peek)$/.exec(name)?.[1];
   if (prefix == null) return;

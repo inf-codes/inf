@@ -63,7 +63,7 @@ async fn installed(client: &mut Client, params: Value, catalog: Catalog) -> Resu
     let mut ids = Apps::new();
     let mut incomplete = apps.is_empty();
     for app in apps {
-        let scope = match app["runtimeName"].as_str().unwrap_or_default() {
+        let scope = match app["runtimeName"].as_str().unwrap_or_default().trim() {
             name if name.eq_ignore_ascii_case("automations") => Scope::Scheduler,
             // Without a runtime name 0.158 publishes the raw methods in
             // an opaque namespace. Never hide unqualified create/update
@@ -82,9 +82,10 @@ async fn installed(client: &mut Client, params: Value, catalog: Catalog) -> Resu
 
 fn scheduler(name: &str, tool: &Value) -> Result<Option<(String, Scope)>> {
     let meta = &tool["_meta"];
-    let app = meta["connector_name"]
-        .as_str()
-        .or_else(|| meta["connectorName"].as_str());
+    let app = ["connector_name", "connectorName"]
+        .into_iter()
+        .filter_map(|key| meta[key].as_str().map(str::trim))
+        .find(|name| !name.is_empty());
     if app.is_some_and(|s| !s.eq_ignore_ascii_case("automations")) {
         return Ok(None);
     }

@@ -37,6 +37,10 @@ enum Catalog {
     SchedulerOff,
     NoScheduler,
     Unnamed,
+    BlankName,
+    BlankCamel,
+    PeekOff,
+    HelpOff,
     Empty,
 }
 
@@ -94,9 +98,18 @@ async fn apps(State(trace): State<Arc<Trace>>, Json(request): Json<Value>) -> Re
             if mode == Catalog::NoScheduler {
                 tools.retain(|t| t["_meta"]["connector_name"] == "notes");
             }
-            if mode == Catalog::Unnamed {
+            if matches!(
+                mode,
+                Catalog::Unnamed | Catalog::BlankName | Catalog::BlankCamel
+            ) {
                 for tool in &mut tools {
-                    tool["_meta"]["connector_name"] = Value::Null;
+                    let mut meta = json!({"connector_id":tool["_meta"]["connector_id"]});
+                    if mode == Catalog::BlankName {
+                        meta["connector_name"] = json!("");
+                    } else if mode == Catalog::BlankCamel {
+                        meta["connectorName"] = json!("");
+                    }
+                    tool["_meta"] = meta;
                 }
             }
             json!({"tools":tools})
@@ -122,7 +135,7 @@ async fn responses(
     let exec =
         |code: &str| json!({"type":"custom_tool_call","name":"exec","call_id":call,"input":code});
     let classic = body["model"] == ASTRA && body["tools"].is_array();
-    let blocked = |method: &str| {
+    let app_call = |method: &str| {
         json!({"type":"function_call","namespace":"mcp__codex_apps__automations",
         "name":method,"call_id":call,"arguments":"{}"})
     };
@@ -147,7 +160,7 @@ async fn responses(
                     .to_string()
                     .contains("mcp__codex_apps__automations")
             );
-            blocked("_create")
+            app_call("_create")
         }
         (Catalog::MissingId, 1) if classic => {
             assert!(last["output"].to_string().contains("unsupported call"));
@@ -187,7 +200,7 @@ async fn responses(
                         .to_string()
                         .contains("mcp__codex_apps__automations")
                 );
-                blocked("_create")
+                app_call("_create")
             }
             0 => {
                 assert_eq!(body["model"], ASTRA);
@@ -279,7 +292,7 @@ async fn responses(
                         && !result.contains("automations_update")
                 );
                 if classic {
-                    blocked("_update")
+                    app_call("_update")
                 } else {
                     exec("text(await tools.mcp__codex_apps__automations_update({}))")
                 }
@@ -312,7 +325,7 @@ async fn responses(
                 let methods = namespace["tools"].to_string();
                 assert!(methods.contains("_peek"));
                 assert!(!methods.contains("_create") && !methods.contains("_update"));
-                blocked("_update")
+                app_call("_update")
             }
             14 => {
                 assert!(last["output"].to_string().contains("unsupported call"));
@@ -335,25 +348,59 @@ async fn responses(
             }
             _ => panic!("unexpected model turn"),
         },
-        (Catalog::Unnamed, 0) if !classic => {
+        (
+            Catalog::Unnamed
+            | Catalog::BlankName
+            | Catalog::BlankCamel
+            | Catalog::PeekOff
+            | Catalog::HelpOff,
+            0,
+        ) if !classic => {
             exec("text(ALL_TOOLS.filter(t => t.name.startsWith('mcp__')).map(t => t.description))")
         }
-        (Catalog::Unnamed, 0 | 1) => {
+        (Catalog::PeekOff | Catalog::HelpOff, index) if index == if classic { 1 } else { 2 } => {
+            // CLI declines the elicitation, while the bridge cancels it.
+            // Neither can reach tools/call without the user's approval.
+            let output = last["output"].to_string();
+            assert!(
+                output.contains("rejected MCP tool call")
+                    || output.contains("cancelled MCP tool call"),
+                "missing approval prompt on {mode:?}"
+            );
+            message("Four")
+        }
+        (
+            Catalog::Unnamed
+            | Catalog::BlankName
+            | Catalog::BlankCamel
+            | Catalog::PeekOff
+            | Catalog::HelpOff,
+            0 | 1,
+        ) => {
             let tools = if classic {
                 &body["tools"]
             } else {
                 &last["output"]
             }
             .to_string();
-            assert!(
-                tools.contains("Synthetic notes_create")
-                    && tools.contains("Synthetic automations_help")
+            assert!(tools.contains("Synthetic notes_create"));
+            assert_eq!(
+                tools.contains("Synthetic automations_help"),
+                mode != Catalog::HelpOff
+            );
+            assert_eq!(
+                tools.contains("Synthetic automations_peek"),
+                mode != Catalog::PeekOff
             );
             assert!(
                 !tools.contains("Synthetic automations_create")
                     && !tools.contains("Synthetic automations_update")
             );
-            message("Four")
+            match mode {
+                Catalog::HelpOff => app_call("_peek"),
+                Catalog::PeekOff => app_call("_help"),
+                _ => message("Four"),
+            }
         }
         (Catalog::NoScheduler | Catalog::SchedulerOff, 0) if classic => {
             let names = body["tools"].to_string();
@@ -402,6 +449,21 @@ fn configure(root: &Path, base: &str, bridge: bool, mode: Catalog) -> Engine {
         Catalog::ServerOff => format!("[mcp_servers.codex_apps]\nurl = \"{base}/disabled\"\nenabled = false"),
         Catalog::DefaultOff => "[apps._default]\nenabled = false".into(),
         Catalog::SchedulerOff => "[apps.fixture_automations]\nenabled = false".into(),
+        Catalog::PeekOff | Catalog::HelpOff => {
+            let (denied, allowed) = if mode == Catalog::PeekOff {
+                ("peek", "help")
+            } else {
+                ("help", "peek")
+            };
+            format!(r#"
+[apps.fixture_automations]
+enabled = true
+[apps.fixture_automations.tools.automations_{denied}]
+enabled = false
+[apps.fixture_automations.tools.automations_{allowed}]
+enabled = true
+approval_mode = "prompt""#)
+        }
         _ => "[apps.fixture_automations.tools.automations_history]\nenabled = false\n[apps.fixture_notes.tools.notes_read]\nenabled = false".into(),
     };
     fs::write(
@@ -658,6 +720,10 @@ async fn installed_codex_ordinary_chat() {
             Catalog::Empty,
             Catalog::NoScheduler,
             Catalog::Unnamed,
+            Catalog::BlankName,
+            Catalog::BlankCamel,
+            Catalog::PeekOff,
+            Catalog::HelpOff,
             Catalog::SchedulerOff,
             Catalog::DefaultOff,
         ] {
