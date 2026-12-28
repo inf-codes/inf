@@ -26,7 +26,20 @@ export type Attachment = {
 export type LocalFile = Attachment & {
   bytes: Uint8Array;
   resized?: boolean;
+  /** Draft-only scope. A rendered copy belongs to its source project but has no file on disk. */
+  project?: { nodeId: string; projectId: string; path?: string };
 };
+
+export function fileScopeMismatch(
+  files: readonly LocalFile[] | undefined,
+  nodeId: string,
+  projectId?: string,
+) {
+  return files?.some(
+    ({ project }) =>
+      project && (project.nodeId !== nodeId || project.projectId !== projectId),
+  );
+}
 
 // An editing token is one UTF-16 unit, just like an inline node in the editor.
 // Convert it to a stable, legible reference for remote users and their agent.
@@ -36,7 +49,7 @@ export function messageText({
   files,
 }: {
   text: string;
-  files?: readonly LocalFile[];
+  files?: readonly Pick<LocalFile, "mimeType">[];
 }) {
   if (!files?.length) return text;
   if (!text.replaceAll(inlineFile, "").trim()) return "";

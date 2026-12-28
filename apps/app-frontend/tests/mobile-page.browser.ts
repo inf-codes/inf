@@ -169,6 +169,14 @@ test.each(["messages", "details"])(
           id: "t",
           provider: "codex",
           status: "completed",
+          tools: [
+            {
+              id: "web",
+              name: "https://example.test/brand-assets",
+              status: "completed",
+              position: { offset: text.length, order: 6 },
+            },
+          ],
           subagents: agents.map((agent) => ({ ...agent, status: "completed" })),
         };
         const archived = sessionStorage.getItem("saved") === "yes";
@@ -353,6 +361,29 @@ test.each(["messages", "details"])(
       await ordered(slow === "details");
       await advance("release");
       await ordered(true);
+      const summary = "Вызовы инструментов · 1";
+      const tools = main.getByRole("button", { name: summary });
+      await tools.press("Enter");
+      const trace = main.getByRole("region", { name: summary });
+      const done = trace.getByText("Готово", { exact: true });
+      await done.waitFor();
+      expect(
+        await done.evaluate((el) => {
+          const row = el.closest('[role="listitem"]');
+          return (
+            row &&
+            el.clientWidth < row.clientWidth / 2 &&
+            getComputedStyle(el).fontFamily === getComputedStyle(row).fontFamily
+          );
+        }),
+      ).toBe(true);
+      await page.setViewportSize({ width: 320, height: 740 });
+      expect(
+        await done.evaluate((el) => el.scrollWidth <= el.clientWidth),
+      ).toBe(true);
+      await tools.press("Space");
+      expect(await tools.getAttribute("aria-expanded")).toBe("false");
+      await page.setViewportSize({ width: 1100, height: 760 });
       await page.reload();
       await open();
       await page.setViewportSize({ width: 360, height: 740 });

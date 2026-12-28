@@ -8,7 +8,7 @@ export function markers() {
 }
 
 // External manifests only admit lowercase IDs. Some otherwise valid slots
-// select a single trusted builtin, or route external content elsewhere.
+// accept only trusted builtins or route external content elsewhere.
 const internal = new Set([
   "root",
   "chat-list.footer",

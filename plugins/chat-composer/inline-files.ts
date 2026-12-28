@@ -1,5 +1,6 @@
 import { inlineFile, type LocalFile } from "../chats/attachments";
 import type { Draft } from "../chats/model";
+import { editDraft } from "../chats/skills";
 
 type Selection = { start: number; end: number };
 
@@ -15,7 +16,7 @@ export function insertFiles(
   const after = text.slice(end);
   const count = (text: string) => text.split(inlineFile).length - 1;
   return {
-    text: before + inlineFile.repeat(incoming.length) + after,
+    ...editDraft(draft, before + inlineFile.repeat(incoming.length) + after),
     status: "idle",
     files: [
       ...files.slice(0, count(before)),
@@ -32,7 +33,7 @@ export function removeFile(draft: Draft, index: number): Draft {
     i++ === index ? "" : inlineFile,
   );
   return {
-    text,
+    ...editDraft(draft, text),
     status: "idle",
     files: draft.files.filter((_, i) => i !== index),
   };
@@ -49,5 +50,5 @@ export function editFiles(draft: Draft, text: string, ids: string[]): Draft {
     available.delete(file.id);
     return inlineFile;
   });
-  return { text: normalized, files, status: "idle" };
+  return { ...editDraft(draft, normalized), files, status: "idle" };
 }

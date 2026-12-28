@@ -13,7 +13,7 @@ import {
   MessageHeader,
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
-import { CircleStop } from "lucide-react";
+import { Check, CircleStop } from "lucide-react";
 import { useContext, useMemo } from "react";
 import {
   LastReply,
@@ -61,7 +61,14 @@ function Reasoning({
         id: `tool-${tool.id}`,
         kind: "run",
         label: tool.name,
-        detail: t(`tool.${tool.status}`, { defaultValue: tool.status }),
+        detail: (
+          <>
+            {tool.status === "completed" && (
+              <Check aria-hidden="true" className="size-3.5 shrink-0" />
+            )}
+            {t(`tool.${tool.status}`, { defaultValue: tool.status })}
+          </>
+        ),
       })),
     ],
     [t, thinking, tools],

@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function fixture(page: Page) {
+async function fixture(page: Page, locale = "ru") {
   const html: string = require("../dist-mobile/page.js");
   await page.route("**/*", (route) =>
     route.request().url() === appOrigin
@@ -16,7 +16,7 @@ async function fixture(page: Page) {
           contentType: "text/html",
           body: html
             .replace(channelMarker, "limits")
-            .replace(localeMarker, "ru"),
+            .replace(localeMarker, locale),
         })
       : route.abort(),
   );
@@ -122,6 +122,101 @@ async function fixture(page: Page) {
   await page.goto(appOrigin);
 }
 
+test("the sidebar owns one icon trigger with a stable hit area, tooltip and keyboard focus", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 1200, height: 780 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4000);
+    await fixture(page, "en");
+    const actions = page.locator("[data-chat-list-actions]");
+    const limits = actions.getByRole("button", { name: "Limits", exact: true });
+    const tooltip = page.getByRole("tooltip");
+    const popup = page.getByRole("dialog", { name: "Provider limits" });
+    const measure = () =>
+      limits.evaluate((button) => {
+        const bar = button.parentElement;
+        const gear = document.querySelector(
+          '.workspace-rail button[aria-label="Settings"] svg',
+        );
+        const icon = button.querySelector("svg");
+        if (!bar || !icon || !gear) throw Error("Missing sidebar controls");
+        const { top, bottom, width, height } = button.getBoundingClientRect();
+        const bounds = bar.getBoundingClientRect();
+        const center = (node: Element) => {
+          const box = node.getBoundingClientRect();
+          return box.top + box.height / 2;
+        };
+        return {
+          width,
+          height,
+          above: top - bounds.top - bar.clientTop,
+          below: bounds.bottom - bottom,
+          offset: center(icon) - center(gear),
+          iconSize: icon.getBoundingClientRect().width,
+          gearSize: gear.getBoundingClientRect().width,
+        };
+      });
+
+    await limits.waitFor();
+    expect(await actions.textContent()).toBe("");
+    expect(await actions.getByRole("button").count()).toBe(1);
+    expect(await actions.locator("svg").count()).toBe(1);
+    expect(await limits.locator('svg[aria-hidden="true"]').count()).toBe(1);
+    const idle = await measure();
+    expect(idle.width).toBe(idle.height);
+    expect(idle.width).toBeGreaterThanOrEqual(36);
+    expect(idle.above).toBeGreaterThanOrEqual(4);
+    expect(idle.above).toBe(idle.below);
+    expect(idle.offset).toBe(0);
+    expect(idle.iconSize).toBe(idle.gearSize);
+    await limits.hover();
+    await tooltip.waitFor();
+    expect(await tooltip.textContent()).toBe("Limits");
+    expect(await measure()).toEqual(idle);
+    await page.mouse.move(0, 0);
+    await tooltip.waitFor({ state: "hidden" });
+    await page.locator(".sidebar-grip").focus();
+    await page.keyboard.press("Shift+Tab");
+    await tooltip.waitFor();
+    expect(await limits.evaluate((el) => el.matches(":focus-visible"))).toBe(
+      true,
+    );
+    await page.keyboard.press("Enter");
+    await popup.waitFor();
+    await tooltip.waitFor({ state: "hidden" });
+    expect(await limits.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      await popup.evaluate((el) => el.contains(document.activeElement)),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
+    expect(await limits.evaluate((el) => el === document.activeElement)).toBe(
+      true,
+    );
+    await page.keyboard.press("Space");
+    await popup.waitFor();
+    await limits.click();
+    await popup.waitFor({ state: "hidden" });
+    await limits.click();
+    await popup.waitFor();
+    await page.getByRole("searchbox").click();
+    await popup.waitFor({ state: "hidden" });
+    expect(await limits.getAttribute("aria-expanded")).toBe("false");
+    await limits.click();
+    await popup.waitFor();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("disable-limits")),
+    );
+    await actions.waitFor({ state: "detached" });
+    await popup.waitFor({ state: "detached" });
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("the sidebar dividers meet the header and collapsed terminal on both sides of the mobile bar", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -160,11 +255,13 @@ test("the sidebar dividers meet the header and collapsed terminal on both sides 
       expect(await divider(".workspace-navigation")).toBe(
         await divider(".workspace-sidebar"),
       );
-      const limitsTop = await limits.evaluate(
-        (el) => el.parentElement?.getBoundingClientRect().top,
-      );
-      const terminal = await page.locator(".terminal-panel").boundingBox();
-      expect(limitsTop).toBe(terminal?.y);
+      const limitsTop = await page
+        .locator("[data-chat-list-actions]")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      const terminalTop = await page
+        .locator(".terminal-panel")
+        .evaluate((el) => el.getBoundingClientRect().top);
+      expect(limitsTop).toBe(terminalTop);
     }
     // Touch dragging must follow the finger, not jump to the end of a slider.
     const side = page.locator(".workspace-sidebar");
@@ -299,6 +396,9 @@ test("limits preload before opening the drawer, isolate servers and respect plug
       mac,
     );
     await page.locator(".workspace-navigation button").first().tap();
+    const target = await button("Лимиты").boundingBox();
+    expect(target?.height).toBe(44);
+    expect(target?.width).toBe(44);
     await button("Лимиты").tap();
     const popup = page.locator('[data-slot="popover-content"]');
     await popup.getByText("Загружаем…").waitFor();
@@ -332,6 +432,7 @@ test("limits preload before opening the drawer, isolate servers and respect plug
     await popup.waitFor({ state: "detached" });
     await signal("disable-limits");
     await button("Лимиты").waitFor({ state: "detached" });
+    expect(await page.locator("[data-chat-list-actions]").count()).toBe(0);
     await page.keyboard.press("Escape");
     await page.evaluate(() => {
       location.hash = "/settings/providers/models";

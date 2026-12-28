@@ -223,6 +223,7 @@ pub(super) fn replay(store: &Store, request: &Request) -> Result<Option<Value>, 
     let turn: Turn = serde_json::from_str(&state).map_err(|_| ActionError::Failed)?;
     if chat != request.id
         || text != request.text
+        || turn.skills != request.skills
         || !files.iter().map(|file| &file.id).eq(&request.attachments)
         || turn.provider != request.provider
         || turn.model != request.model

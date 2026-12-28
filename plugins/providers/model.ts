@@ -527,6 +527,7 @@ export function sendAction(
   id: string,
   text: string,
   permissionMode?: PermissionMode,
+  skills?: { name: string; start: number }[],
 ): Action {
   const { provider, model, effort, serviceTier, promptMode, sessionOptions } =
     choice;
@@ -541,6 +542,7 @@ export function sendAction(
       ...(promptMode && { promptMode }),
       ...(sessionOptions && { sessionOptions }),
       ...(permissionMode && { permissionMode }),
+      ...(skills?.length && { skills }),
       id,
       text,
       requestId: crypto.randomUUID(),
