@@ -550,7 +550,7 @@ function HistoryView({
     pin: live,
   });
   function toggle(id: string, trigger: HTMLButtonElement) {
-    window.preservePosition(trigger);
+    window.anchorToggle(trigger);
     const ids = new Set(expanded);
     if (!ids.delete(id)) ids.add(id);
     setOpened(ids.size ? { dispatch, deliveryScope, ids } : undefined);

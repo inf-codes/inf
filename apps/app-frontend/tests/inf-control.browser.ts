@@ -101,6 +101,20 @@ async function checkReport(page: Page, phone: boolean) {
   else await report.press("Space");
   expect(await topOf(report)).toBeCloseTo(before, 0);
   expect(await report.getAttribute("aria-expanded")).toBe("false");
+  const size = page.viewportSize();
+  if (!phone && size) {
+    // Two toggles in one frame can leave the row at its original height.
+    // The following resize should still track the end of the conversation.
+    await report.dblclick();
+    expect(await report.getAttribute("aria-expanded")).toBe("false");
+    await page.setViewportSize({ ...size, height: size.height - 64 });
+    await topOf(report);
+    const remaining = await page
+      .locator(".chat-viewport")
+      .evaluate((box) => box.scrollHeight - box.clientHeight - box.scrollTop);
+    expect(Math.abs(remaining)).toBeLessThanOrEqual(1);
+    await page.setViewportSize(size);
+  }
   return id;
 }
 

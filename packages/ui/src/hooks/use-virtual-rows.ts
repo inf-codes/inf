@@ -138,10 +138,10 @@ export function useVirtualRows({
   const observer = useRef<ResizeObserver | null>(null);
   const update = useRef<((index?: number) => void) | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
-  // An explicit disclosure should grow below its trigger, even at the live
-  // edge. Only the next measurement opts out of following the new end.
-  const preservePosition = useCallback((trigger: HTMLElement) => {
-    anchor.current = trigger;
+  // Keep the trigger in place for one measurement. Two toggles before
+  // ResizeObserver runs can cancel each other without causing a resize.
+  const anchorToggle = useCallback((trigger: HTMLElement) => {
+    anchor.current = anchor.current === trigger ? null : trigger;
   }, []);
   const measure = useCallback((node: HTMLElement | null) => {
     if (!node) return;
@@ -321,17 +321,13 @@ export function useVirtualRows({
         target = undefined;
         const start = layoutTop(trigger) - layoutTop(box) - box.clientTop;
         const style = getComputedStyle(trigger);
+        const above = Number.parseFloat(style.scrollMarginTop) || 0;
+        const below = Number.parseFloat(style.scrollMarginBottom) || 0;
         // A partly clipped header can grow to several lines when opened.
         // Respect its scroll margins, keeping the top visible if space is tight.
         next = Math.min(
-          start - Number.parseFloat(style.scrollMarginTop),
-          Math.max(
-            top,
-            start +
-              trigger.offsetHeight +
-              Number.parseFloat(style.scrollMarginBottom) -
-              height,
-          ),
+          start - above,
+          Math.max(top, start + trigger.offsetHeight + below - height),
         );
         atEnd = extent - Math.max(0, next) <= 2;
         position.following = follow && atEnd;
@@ -427,7 +423,7 @@ export function useVirtualRows({
   return {
     root,
     measure,
-    preservePosition,
+    anchorToggle,
     scrollTo,
     active: current.active,
     following: current.following,
