@@ -132,7 +132,11 @@ impl Server {
             }
             // Agent processes can access the CLI. Keep credentials and
             // authorization of recurring work in the built-in interface.
-            ("plugins", "install" | "enable") if payload["id"] == "computer-use" => {
+            // Serde accepts the catalog's one-field Selection as an object
+            // or a positional sequence. Protect both before routing to a peer.
+            ("plugins", "install" | "enable")
+                if payload["id"] == "computer-use" || payload[0] == "computer-use" =>
+            {
                 Err(ActionError::Forbidden)
             }
             ("computer-use", _)
@@ -244,15 +248,17 @@ mod tests {
     async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
         for method in ["plugins.install", "plugins.enable"] {
-            for target in [None, Some("other".to_string())] {
-                let params = Params {
-                    target,
-                    payload: json!({"id":"computer-use"}),
-                };
-                assert_eq!(
-                    server.call(method, params).await,
-                    Err(ActionError::Forbidden)
-                );
+            for payload in [json!({"id":"computer-use"}), json!(["computer-use"])] {
+                for target in [None, Some("other".to_string())] {
+                    let params = Params {
+                        target,
+                        payload: payload.clone(),
+                    };
+                    assert_eq!(
+                        server.call(method, params).await,
+                        Err(ActionError::Forbidden)
+                    );
+                }
             }
         }
         for method in [
