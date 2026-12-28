@@ -1,6 +1,27 @@
 import type { PluginContext } from "@inf.codes/plugin-sdk";
-import { useEffect, useState } from "react";
-import { type ProjectFolder, readFolders } from "./model";
+import { useEffect, useMemo, useState } from "react";
+import {
+  type Project,
+  type ProjectFolder,
+  readFolders,
+  readProject,
+} from "./model";
+
+// Single-computer pickers need neither other computers' projects nor a
+// dispatch closure per row. Keep collection's last-value-wins ID semantics.
+export function useNodeProjects(state: PluginContext["state"], nodeId: string) {
+  const source = state.nodes[nodeId]?.snapshot?.plugins.projects;
+  return useMemo(() => {
+    const items = new Map<string, Project>();
+    if (Array.isArray(source)) {
+      for (const raw of source) {
+        const project = readProject(raw);
+        if (project) items.set(project.id, project);
+      }
+    }
+    return [...items.values()];
+  }, [source]);
+}
 
 export function useFolders(
   { dispatch, state }: PluginContext,
@@ -11,9 +32,10 @@ export function useFolders(
   const [folders, setFolders] = useState<ProjectFolder[] | null>();
   const [request, reload] = useState(0);
   // Unrelated changes (notably streaming replies) also advance the revision.
-  const catalog = enabled
-    ? JSON.stringify(state.nodes[nodeId]?.snapshot?.plugins.projects)
+  const source = enabled
+    ? state.nodes[nodeId]?.snapshot?.plugins.projects
     : undefined;
+  const catalog = useMemo(() => JSON.stringify(source), [source]);
 
   useEffect(() => {
     if (!enabled) {
