@@ -10,7 +10,7 @@ import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
 import {
   setReducedMotion,
-  useReducedMotion,
+  useMotionPreference,
   useSystemReducedMotion,
 } from "@inf.codes/ui/hooks/use-reduced-motion";
 import { useId } from "react";
@@ -57,7 +57,7 @@ function DisplayPreferences() {
   const { t } = useTranslation("settings");
   const theme = useTheme();
   const automatic = useSelection() === "system";
-  const reduced = useReducedMotion();
+  const reduced = useMotionPreference();
   const required = useSystemReducedMotion();
   const automaticId = useId();
   const motionId = useId();

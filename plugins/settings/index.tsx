@@ -121,7 +121,7 @@ function Settings() {
         hidden={!!small && !list}
         className={
           small
-            ? "@container min-h-0 flex-1 overflow-y-auto bg-canvas p-[12px]"
+            ? "ui-page-back @container min-h-0 flex-1 overflow-y-auto bg-canvas p-[12px]"
             : "workspace-sidebar gap-1 overflow-y-auto p-3"
         }
       >
@@ -174,7 +174,7 @@ function Settings() {
                 id="settings-title"
                 ref={title}
                 tabIndex={-1}
-                className="ui-title outline-none"
+                className="ui-title ui-page-title outline-none"
               >
                 {active.title[lang]}
               </h2>

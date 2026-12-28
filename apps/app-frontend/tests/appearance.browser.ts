@@ -153,11 +153,17 @@ test("system appearance follows changes and motion never overrides an OS request
       .getByRole("button", { name: "Чаты", exact: true })
       .tap();
     const card = page.getByRole("main").locator(".ui-reveal");
-    expect(
-      await card.evaluate((el) => getComputedStyle(el).animationName),
-    ).toBe("none");
+    const transitions = () =>
+      card.evaluate((el) => ({
+        duration: getComputedStyle(el).transitionDuration,
+        running: el.getAnimations({ subtree: true }).length,
+      }));
+    expect(await transitions()).toEqual({ duration: "0s", running: 0 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.locator("html:not([data-reduced-motion])").waitFor();
+    // Changing the preference should enable future entrances, not replay
+    // transitions for an already visible page.
+    expect(await transitions()).toEqual({ duration: "0.165s", running: 0 });
   } finally {
     await browser.close();
   }

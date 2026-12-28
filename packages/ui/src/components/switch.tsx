@@ -16,7 +16,7 @@ export function Switch({ className, ...props }: SwitchPrimitive.Root.Props) {
       <span className="pointer-events-none flex h-[22px] w-[38px] items-center rounded-full bg-muted-foreground p-[3px] transition-colors duration-(--duration-press) group-data-checked/switch:bg-primary forced-colors:outline">
         <SwitchPrimitive.Thumb
           data-slot="switch-thumb"
-          className="size-[16px] rounded-full bg-background transition-[translate,background-color] duration-(--duration-reveal) ease-ui data-checked:translate-x-[16px] data-checked:bg-primary-foreground forced-colors:bg-[ButtonText] forced-colors:data-checked:bg-[Highlight]"
+          className="size-[16px] rounded-full bg-background transition-[translate,scale,background-color] duration-(--duration-reveal) ease-ui group-active/switch:scale-x-115 group-active/switch:scale-y-90 data-checked:translate-x-[16px] data-checked:bg-primary-foreground forced-colors:bg-[ButtonText] forced-colors:data-checked:bg-[Highlight]"
         />
       </span>
     </SwitchPrimitive.Root>

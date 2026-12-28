@@ -52,7 +52,7 @@ function TabsList({
     >
       {children}
       {variant === "default" && (
-        <TabsPrimitive.Indicator className="ui-indicator pointer-events-none absolute top-0 left-0 -z-10 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) motion-safe:transition-[translate,width,height] motion-safe:duration-200 ease-ui" />
+        <TabsPrimitive.Indicator className="ui-indicator pointer-events-none absolute top-0 left-0 -z-10 h-(--active-tab-height) w-(--active-tab-width) translate-x-(--active-tab-left) translate-y-(--active-tab-top) motion-safe:transition-[translate,width,height] motion-safe:duration-(--duration-move) ease-ui" />
       )}
     </TabsPrimitive.List>
   );

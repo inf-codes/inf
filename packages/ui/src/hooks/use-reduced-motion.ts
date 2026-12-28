@@ -13,9 +13,18 @@ function reduced() {
   return preference || !!system?.matches;
 }
 
+// A hidden WebView may not get another animation frame for minutes. Resolve
+// the current transition now and skip entrances while the page is hidden.
+function suspended() {
+  return reduced() || (initialized && document.hidden);
+}
+
 function notify() {
   if (initialized)
-    document.documentElement.toggleAttribute("data-reduced-motion", reduced());
+    document.documentElement.toggleAttribute(
+      "data-reduced-motion",
+      suspended(),
+    );
   for (const listener of listeners) listener();
 }
 
@@ -29,6 +38,7 @@ export function initializeMotion() {
     // WebViews can disable storage.
   }
   system?.addEventListener("change", notify);
+  document.addEventListener("visibilitychange", notify);
   notify();
 }
 
@@ -56,6 +66,10 @@ function subscribe(listener: () => void) {
 const server = () => false;
 
 export function useReducedMotion() {
+  return useSyncExternalStore(subscribe, suspended, server);
+}
+
+export function useMotionPreference() {
   return useSyncExternalStore(subscribe, reduced, server);
 }
 

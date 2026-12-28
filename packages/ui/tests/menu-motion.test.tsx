@@ -32,11 +32,11 @@ test("the popup follows the collision-adjusted side and the trigger's origin unt
     expect(opening.opacity).toBe(0);
     expect(open.transform).toBe("none");
     expect(open.opacity).toBe(1);
-    expect(open.transition).toContain("200ms");
+    expect(open.transition).toContain("var(--duration-reveal)");
     expect(closing.transform).toBe(
       `translate${axis}(${towards * 3}px) scale(0.97)`,
     );
-    expect(closing.transition).toContain("120ms");
+    expect(closing.transition).toContain("var(--duration-press)");
     expect(closing.opacity).toBe(0);
     expect(closing.pointerEvents).toBe("none");
   }

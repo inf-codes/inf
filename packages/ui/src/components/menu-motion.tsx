@@ -14,7 +14,7 @@ import { useReducedMotion } from "../hooks/use-reduced-motion";
 import { Button } from "./button";
 
 export const menuPanelClass =
-  "rounded-2xl border border-input bg-popover text-popover-foreground shadow-floating outline-none";
+  "rounded-2xl border border-field-edge bg-popover text-popover-foreground shadow-floating outline-none";
 
 interface PanelState {
   side: string;
@@ -47,7 +47,7 @@ export function menuPanelStyle(
     transition:
       immediate || opening
         ? "none"
-        : `transform ${closing ? 120 : 200}ms ${EASE_OUT_CSS}, opacity 120ms ${EASE_OUT_CSS}`,
+        : `transform var(--duration-${closing ? "press" : "reveal"}) ${EASE_OUT_CSS}, opacity var(--duration-press) ${EASE_OUT_CSS}`,
     ...(closing && { pointerEvents: "none" }),
   };
 }
@@ -68,7 +68,7 @@ function rowEasing() {
   return `linear(${stops.join(",")},1)`;
 }
 
-const glide = `transform 125ms ${rowEasing()}`;
+const glide = `transform var(--duration-press) ${rowEasing()}`;
 const rowSelector = '[role^="menuitem"],[role="option"],[data-menu-option]';
 
 // One non-interactive layer per scroll container. Scrolling moves the layer

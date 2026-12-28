@@ -332,12 +332,10 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .workspace-sidebar:not([hidden]) > section,
   .workspace-panels > [data-right-panel].contents > aside {
-    animation: workspace-panel-in 140ms var(--ease-ui);
-  }
-}
-@keyframes workspace-panel-in {
-  from {
-    opacity: 0.65;
+    transition: opacity var(--duration-reveal) var(--ease-ui);
+    @starting-style {
+      opacity: 0.55;
+    }
   }
 }
 .workspace-editor {
@@ -661,8 +659,8 @@ body {
 .workspace-sidebar:has(> .sidebar-grip) {
   position: relative;
   transition:
-    border-color 120ms ease-out,
-    box-shadow 120ms ease-out;
+    border-color var(--duration-press) var(--ease-ui),
+    box-shadow var(--duration-press) var(--ease-ui);
 }
 .sidebar-grip {
   position: absolute;

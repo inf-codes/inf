@@ -147,6 +147,16 @@
     transition-duration: var(--duration-press);
   }
   @media (prefers-reduced-motion: no-preference) {
+    /* The button, its focus ring and its hit box never move. */
+    :where([data-slot="button"], [data-slot="tooltip-trigger"]) > svg {
+      transition:
+        scale var(--duration-press) var(--ease-ui),
+        rotate var(--duration-reveal) var(--ease-ui);
+    }
+    :where([data-slot="button"], [data-slot="tooltip-trigger"]):enabled:active
+      > svg {
+      scale: 0.87;
+    }
     /* A dialog mounted already open has no initial Base UI transition state.
        Let the browser animate its first style without delaying focus. */
     @starting-style {
@@ -166,11 +176,36 @@
     .ui-popup[data-ending-style] {
       scale: 0.99;
     }
+    /* Starting styles run only when the element is shown. Turning motion
+       back on must not replay entrances across a mounted page. */
     .ui-reveal {
-      animation: ui-reveal var(--duration-reveal) var(--ease-ui);
+      transition: opacity var(--duration-reveal) var(--ease-ui);
+      @starting-style {
+        opacity: 0.5;
+      }
     }
     .ui-pop {
-      animation: ui-pop var(--duration-reveal) var(--ease-ui);
+      transition:
+        scale var(--duration-reveal) var(--ease-ui),
+        opacity var(--duration-press) var(--ease-ui);
+      @starting-style {
+        opacity: 0.35;
+        scale: 0.78;
+      }
+    }
+    /* Slide the heading or label, not controls or the scroll viewport. */
+    .ui-page-title,
+    .ui-page-back [data-page] > span {
+      transition:
+        translate var(--duration-move) var(--ease-ui),
+        opacity var(--duration-reveal) var(--ease-ui);
+      @starting-style {
+        translate: var(--page-offset, 14px) 0;
+        opacity: 0.4;
+      }
+    }
+    .ui-page-back {
+      --page-offset: -14px;
     }
     [data-slot="button"]:enabled:active:not(
       [aria-haspopup],
@@ -180,17 +215,6 @@
       .ui-card
     ) {
       filter: brightness(0.94);
-    }
-  }
-  @keyframes ui-reveal {
-    from {
-      opacity: 0.6;
-    }
-  }
-  @keyframes ui-pop {
-    from {
-      opacity: 0;
-      scale: 0.92;
     }
   }
 }

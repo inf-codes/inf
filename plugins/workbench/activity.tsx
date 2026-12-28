@@ -1,5 +1,6 @@
 import { Button } from "@inf.codes/ui/components/button";
 import type { IconComponent } from "@inf.codes/ui/components/icons";
+import { Selection } from "@inf.codes/ui/components/selection";
 import {
   Tooltip,
   TooltipContent,
@@ -58,24 +59,21 @@ export const ActivityButton = memo(function ActivityButton({
             size="icon"
             className={
               compact
-                ? "size-11 shrink-0 text-muted-foreground enabled:hover:text-foreground md:size-8 pointer-coarse:size-11"
+                ? "size-11 shrink-0 text-muted-foreground enabled:hover:text-foreground aria-pressed:bg-selection aria-pressed:text-highlight md:size-8 pointer-coarse:size-11"
                 : "relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-highlight aria-pressed:hover:text-highlight md:size-10"
             }
             disabled={disabled}
             onClick={onClick}
           >
-            {active && (
-              <span
-                aria-hidden="true"
-                className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-selection"
-              />
+            {active && !compact && (
+              <Selection group="workspace-page" className="bg-selection" />
             )}
             <Icon
               aria-hidden="true"
               className={
                 compact
                   ? "size-4"
-                  : "size-5 md:size-[18px] motion-safe:transition-transform ease-ui in-aria-pressed:scale-110"
+                  : "size-5 md:size-[18px] motion-safe:transition-transform duration-(--duration-reveal) ease-ui in-aria-pressed:scale-110"
               }
             />
           </Button>
