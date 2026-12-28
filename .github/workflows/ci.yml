@@ -82,7 +82,7 @@ jobs:
   desktop:
     name: Desktop for ${{ matrix.os }}
     needs: [web, rust]
-    if: &build-apps (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || needs.web.outputs.version != ''
+    if: (github.event_name != 'pull_request' && github.ref == 'refs/heads/main') || needs.web.outputs.version != ''
     strategy:
       fail-fast: false
       matrix:
@@ -296,11 +296,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" --verify-tag --latest --generate-notes --title "inf.codes $VERSION" release/*
 
+  ios-sdk:
+    name: Check the Avrea image for the iPhone Duo SDK
+    needs: web
+    if: &build-mobile (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))) || needs.web.outputs.version != ''
+    runs-on: avrea-macos-27-8-vcpu
+    timeout-minutes: 5
+    outputs:
+      available: ${{ steps.sdk.outputs.available }}
+    steps:
+      - *checkout
+      - id: sdk
+        run: |
+          if bash apps/app-mobile/scripts/select-xcode.sh --probe; then
+            echo 'available=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Using the GitHub Xcode 27 image for iOS SDK 27.2 or newer"
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+          fi
+
   ios:
     name: iPhone and iOS Simulator
-    needs: [web, rust]
-    if: *build-apps
-    runs-on: avrea-macos-27-8-vcpu
+    needs: [web, rust, ios-sdk]
+    if: *build-mobile
+    runs-on: &ios-runner ${{ needs.ios-sdk.outputs.available == 'true' && 'avrea-macos-27-8-vcpu' || 'xcode-27' }}
     timeout-minutes: 55
     steps:
       - *checkout
@@ -310,17 +329,8 @@ jobs:
         name: Select the newest stable Xcode available on the runner
         run: |
           set -euo pipefail
-          latest=$(find /Applications -maxdepth 1 -type d -name 'Xcode_[0-9]*.app' | sed -En '/\/Xcode_[0-9.]+\.app$/p' | sort -V | tail -1)
-          export DEVELOPER_DIR="${latest:-/Applications/Xcode.app}/Contents/Developer"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          bash apps/app-mobile/scripts/select-xcode.sh
           echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
-          xcodebuild -version
-          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK $sdk"
-          if [[ "$(printf '%s\n' 27.2 "$sdk" | sort -V | head -1)" != 27.2 ]]; then
-            echo "::error::iPhone Duo needs the vertical bar APIs from iOS SDK 27.2 or newer"
-            exit 1
-          fi
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - *rust-cache
       - run: bun install --frozen-lockfile
@@ -382,9 +392,9 @@ jobs:
 
   testflight:
     name: Sign, validate and upload the iOS app to TestFlight
-    needs: [web, ios]
+    needs: [web, ios, ios-sdk]
     if: needs.web.outputs.version != ''
-    runs-on: avrea-macos-27-8-vcpu
+    runs-on: *ios-runner
     timeout-minutes: 60
     # The existing tag-only Apple environment also holds the app-specific password.
     environment: macos-release
@@ -425,8 +435,7 @@ jobs:
   android:
     name: Android for arm64 and x86_64
     needs: [web, rust]
-    # Compile Kotlin and run the APK verifier before a release branch lands.
-    if: (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))) || needs.web.outputs.version != ''
+    if: *build-mobile
     runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 55
     steps:

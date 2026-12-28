@@ -204,7 +204,7 @@ Chrome открывает обе production-сборки с тестовыми �
   Apple Silicon не задерживала Windows, Linux и Android. Сборку и подпись
   приложений Apple проверяйте на arm64. После успешных проверок при push
   или ручном запуске на `main` идут сборки приложений. На ветках `release/*`
-  также собирается тестовый APK без доступа к ключу релиза.
+  также собираются тестовые пакеты Android и iOS без доступа к ключам релиза.
   Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
   14 дней для готовых пакетов. Только публикация [релиза приложений](updates.md)
   по стабильному тегу получает `contents: write`. У relay отдельный workflow.
@@ -220,8 +220,10 @@ Chrome открывает обе production-сборки с тестовыми �
   уже проверенного бинарника. Загрузка всех четырёх адаптеров и проверка SQLite
   проходят без входа в аккаунт и запросов к моделям.
   Для iOS проверьте два ZIP с `.app`, один для симулятора с локальной подписью
-  и один без подписи для устройства. В заданиях `ios` и `testflight` на
-  `avrea-macos-27-8-vcpu` сверяйте версию Xcode и iOS SDK в журнале. Нужна
+  и один без подписи для устройства. В заданиях `ios` и `testflight`
+  сверяйте версию Xcode и iOS SDK в журнале. Задание `ios-sdk` проверяет
+  `avrea-macos-27-8-vcpu`. Если подходящего SDK нет, для обеих операций
+  используется стандартный образ GitHub `xcode-27`. В каждом задании нужна
   последняя стабильная версия Xcode с iOS SDK от 27.2. Проверьте наличие
   `verticalBarEdge` в обоих исполняемых файлах. На Android проверьте тестовую подпись
   APK, встроенный JS и обе библиотеки JNI. Отдельно проверяйте выравнивание
@@ -242,6 +244,7 @@ bun test ./apps/app-frontend/tests/android-updates.browser.ts
 bash -n apps/app-desktop/signing-keychain.sh
 bash -n apps/app-desktop/notarize.sh
 bash -n apps/app-mobile/scripts/sign-ios.sh
+bash -n apps/app-mobile/scripts/select-xcode.sh
 actionlint .github/workflows/ci.yml
 ```
 
