@@ -119,7 +119,11 @@ impl Window {
     }
 
     pub fn label(&self) -> String {
-        format!("{} · {} (#{})", self.app, self.title, self.id)
+        if self.app == self.title {
+            format!("{} (#{})", self.app, self.id)
+        } else {
+            format!("{} · {} (#{})", self.app, self.title, self.id)
+        }
     }
 
     fn matches_result(&self, value: &Value) -> bool {
@@ -147,6 +151,10 @@ impl Driver {
     }
 
     fn spawn(root: &Path, path: &Path) -> Result<Self, Problem> {
+        // Cua resolves config, cache, package and state roots independently.
+        // Keep all of them private to this owner, even beside another Cua install.
+        let home = root.join("runtime");
+        installer::ensure_root(&home)?;
         let mut command = Command::new(path);
         command
             .args(["mcp", "--embedded", "--direct", "--legacy-mcp"])
@@ -155,13 +163,14 @@ impl Driver {
             .env("DO_NOT_TRACK", "1")
             .env("CUA_DRIVER_RS_TELEMETRY_ENABLED", "false")
             .env("CUA_DRIVER_RS_UPDATE_CHECK", "false")
-            .env("CUA_DRIVER_RS_HOME", root.join("runtime"))
+            .env("HOME", &home)
+            .env("USERPROFILE", &home)
+            .env("LOCALAPPDATA", &home)
+            .env("CUA_DRIVER_RS_HOME", &home)
             .env("CUA_DRIVER_PERMISSION_MODE", "standard");
         // Preserve the OS session without passing provider keys, search paths,
         // driver grants, loader overrides or unrelated driver configuration.
         for key in [
-            "HOME",
-            "USERPROFILE",
             "SystemRoot",
             "WINDIR",
             "TEMP",
@@ -318,7 +327,7 @@ impl Driver {
         let response = self.call("check_permissions", args, live).await?;
         let p = &response["structuredContent"];
         if p["secure_event_input_enabled"] == true {
-            return Err(Problem::Permission);
+            return Err(Problem::SecureInput);
         }
         Ok(match std::env::consts::OS {
             "macos" => BTreeMap::from([
@@ -432,7 +441,10 @@ impl Driver {
 }
 
 fn element(row: &Value) -> Option<Element> {
-    if row["is_password"] == true || row["in_web_content"] == true {
+    if row["is_password"] == true
+        || row["in_web_content"] == true
+        || row["subrole"] == "AXSecureTextField"
+    {
         return None;
     }
     // Normalize AX, UIA and AT-SPI names without forwarding arbitrary role
@@ -453,7 +465,10 @@ fn element(row: &Value) -> Option<Element> {
         "link" | "slider" | "switch" => &raw,
         _ => return None,
     };
-    let label = row["label"].as_str()?;
+    let label = ["label", "title", "placeholder"]
+        .iter()
+        .filter_map(|field| row[*field].as_str())
+        .find(|value| !value.trim().is_empty())?;
     if role == "textbox" && row["value"] == label {
         return None;
     }

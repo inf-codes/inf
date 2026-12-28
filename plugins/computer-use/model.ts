@@ -55,6 +55,7 @@ const problems = [
   "driver",
   "protocol",
   "permission",
+  "secureInput",
   "window",
   "expired",
   "tab",

@@ -45,8 +45,12 @@ Installation and plugin enablement grant no control over a desktop.
 describes the host permission model. The MCP client starts the verified
 executable directly with `mcp --embedded --direct --legacy-mcp`. It uses
 private stdio, Cua's standard policy, a restricted child environment and
-disabled telemetry and update checks. No shell, service registration, PATH
-change, elevation, OS permission mutation or shared Cua daemon is needed.
+disabled telemetry and update checks. Config, cache, state and package paths
+for the child stay in the node's private runtime directory. The child retains
+only the environment needed for its OS session. X11 sessions that need an
+authority file should provide `XAUTHORITY` in that session. No shell, service
+registration, PATH change, elevation, OS permission mutation or shared Cua
+daemon is needed.
 A check uses `initialize`, `tools/list` and a read-only `check_permissions`.
 The driver must report the pinned version and expected tools. Inf does
 not capture pixels to test access. Review [OS permissions](https://cua.ai/docs/cua-driver/guides/permissions)
@@ -84,7 +88,9 @@ Repair creates another copy and preserves existing files.
 | Pi bridge                                    | Pi extension tools routed through its private channel            |
 | Direct Claude Code or ACP without the bridge | Unavailable                                                      |
 
-Automatic mode respects `supportsNativeComputerUse` at negotiation. A native
+Automatic mode respects `supportsNativeComputerUse` at negotiation. The
+current bundled adapters do not advertise this flag and receive the selected
+Inf tools when a connection is active. A native
 tool remains subject to its provider's permissions. Explicit driver mode
 offers the selected tools without that preference. Neither route is a general
 provider sandbox. Scheduled work, model discovery and plain-text requests
@@ -98,7 +104,7 @@ A saved name cannot authorize an action in a later turn.
 
 ## Optional browser connection
 
-The packaged Manifest V3 extension uses Chrome's
+The packaged Manifest V3 extension requires Chromium 116 or later. It uses Chrome's
 [activeTab](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
 and [scripting](https://developer.chrome.com/docs/extensions/reference/api/scripting)
 permissions. It has no persistent site access, debugger or native messaging
@@ -128,7 +134,7 @@ cargo test --locked -p inf-codes-runtime --lib --test providers computer_use
 cargo test --locked -p inf-codes-runtime --lib rpc::tests
 cargo test --locked -p inf-codes-runtime --test plugins
 cargo test --locked -p inf-codes-providers --test wire
-bun test ./plugins/providers/bridge/build.test.ts ./apps/app-frontend/tests/extensions.test.ts
+bun test ./plugins/computer-use/model.test.ts ./plugins/providers/bridge/build.test.ts ./apps/app-frontend/tests/extensions.test.ts
 bun test ./apps/docs/tests/content.test.ts
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile

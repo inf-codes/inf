@@ -41,6 +41,7 @@ enum Problem {
     Driver,
     Protocol,
     Permission,
+    SecureInput,
     Window,
     Expired,
     Tab,

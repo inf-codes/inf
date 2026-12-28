@@ -9,6 +9,7 @@ fn fixture(mode: &str) -> Driver {
 [ "$DO_NOT_TRACK" = 1 ] && [ "$CUA_DRIVER_RS_TELEMETRY_ENABLED" = false ] || exit 11
 [ "$CUA_DRIVER_PERMISSION_MODE" = standard ] && [ "$CUA_DRIVER_RS_UPDATE_CHECK" = false ] || exit 12
 [ "${CUA_DRIVER_RS_HOME%/runtime}" -ef .. ] || exit 13
+[ -d "$HOME" ] && [ "$HOME" = "$CUA_DRIVER_RS_HOME" ] && [ "$USERPROFILE" = "$HOME" ] && [ "$LOCALAPPDATA" = "$HOME" ] || exit 14
 mode='%MODE%'
 seq=0
 while IFS= read -r request; do
@@ -24,6 +25,7 @@ while IFS= read -r request; do
     *'"name":"check_permissions"'*)
       case "$request" in *'"prompt":true'*|*'"probe_direct_capture":true'*) exit 1 ;; esac
       result='{"structuredContent":{"accessibility":true,"screen_recording":true,"x11":true,"atspi":true,"uia":true,"source":{"session_id":1},"dbus_session_bus_address":"hidden"}}'
+      if [ "$seq" -gt 3 ] && [ "$mode" = protected ]; then result='{"structuredContent":{"secure_event_input_enabled":true}}'; fi
       if [ "$seq" -gt 3 ] && [ "$mode" = revoked ]; then result='{"structuredContent":{"accessibility":false,"screen_recording":false,"atspi":false}}'; fi ;;
     *'"name":"list_windows"'*)
       case "$request" in *'"on_screen_only":true'*) ;; *) exit 2 ;; esac
@@ -61,6 +63,17 @@ done
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_link_to_another_driver_home_is_never_followed() {
+    let (root, path) = installer::tests::install_fixture(b"#!/bin/sh\nexit 1\n");
+    let other = root.parent().unwrap().join("foreign");
+    installer::create_directory(&other).unwrap();
+    std::os::unix::fs::symlink(&other, root.join("runtime")).unwrap();
+    assert!(matches!(Driver::spawn(&root, &path), Err(Problem::Storage)));
+    assert_eq!(std::fs::read_dir(other).unwrap().count(), 0);
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn the_controlled_mcp_process_receives_only_reviewed_targeted_actions() {
     bounded(exercise_controls()).await.unwrap();
 }
@@ -77,6 +90,9 @@ async fn exercise_controls() -> Result<(), Problem> {
     assert_eq!(windows.len(), 1);
     assert_eq!(windows[0].label(), "Calculator · Test (#33)");
     let window = &windows[0];
+    let mut same_name = window.clone();
+    same_name.title.clone_from(&window.app);
+    assert_eq!(same_name.label(), "Calculator (#33)");
     let read = Invocation::parse(Tool::Read, &json!({}), &[]).unwrap();
     let Output::Elements(rows) = driver.execute(window, &read, &live).await? else {
         panic!("missing controls")
@@ -126,6 +142,7 @@ async fn changed_version_window_permissions_or_live_approval_stop_delivery() {
     ));
     for (mode, expected) in [
         ("revoked", Problem::Permission),
+        ("protected", Problem::SecureInput),
         ("replaced", Problem::Window),
         ("stopped", Problem::Cancelled),
     ] {
@@ -158,6 +175,14 @@ fn no_generic_dispatch_coordinates_shortcuts_hidden_fields_or_foreign_targets() 
     }
     assert!(element(&json!({"role":"button","label":"Hidden","is_password":true})).is_none());
     assert!(element(&json!({"role":"edit","label":"Unverified"})).is_none());
+    assert!(
+        element(&json!({"role":"AXTextField","label":"Private","subrole":"AXSecureTextField"}))
+            .is_none()
+    );
+    let search =
+        element(&json!({"role":"AXTextField","subrole":"AXSearchField","placeholder":"Search"}))
+            .unwrap();
+    assert_eq!(json!(search)["label"], "Search");
     assert!(element(&json!({"role":"entry","label":"Private","value":"Private"})).is_none());
     for (role, expected) in [
         ("Edit", "textbox"),
@@ -165,7 +190,10 @@ fn no_generic_dispatch_coordinates_shortcuts_hidden_fields_or_foreign_targets() 
         ("push button", "button"),
         ("AXButton", "button"),
     ] {
-        let control=element(&json!({"role":role,"label":"Search","is_password":false,"element_token":"s00000001:5"})).unwrap();
+        let control = element(&json!({
+            "role": role, "label": "Search", "is_password": false, "element_token": "s00000001:5"
+        }))
+        .unwrap();
         assert_eq!(json!(control)["role"], expected);
         if expected == "textbox" {
             let id = json!(control)["id"].clone();

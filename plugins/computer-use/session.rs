@@ -346,7 +346,12 @@ impl ComputerUse {
             if state.session.as_ref().is_some_and(|session| session.id == id) {
                 state.session.take();
                 match error {
-                    Problem::Changed | Problem::Driver | Problem::Permission | Problem::Protocol => state.fail(error),
+                    Problem::Changed
+                    | Problem::Driver
+                    | Problem::Permission
+                    | Problem::SecureInput
+                    | Problem::Protocol
+                    | Problem::Storage => state.fail(error),
                     _ => state.error = Some(error),
                 }
                 let _ = plugin.publish(&host, &state);

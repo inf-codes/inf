@@ -146,6 +146,7 @@
     "driver": "Cua Driver did not start. Check the system requirements and retry.",
     "protocol": "The driver did not confirm the expected version or tools. Check again or update Inf.",
     "permission": "Check system permissions on this computer before reconnecting.",
+    "secureInput": "Secure input is active. Finish the protected step on this computer yourself, then check again.",
     "window": "The window changed or closed. Refresh the list and choose a window again.",
     "expired": "Access expired. Connect again for another request.",
     "tab": "Tab disconnected. Reconnect from the extension on the tab you want to share.",

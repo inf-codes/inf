@@ -39,11 +39,14 @@ The computer needs a signed-in graphical session.
 
 See [Cua's permission guide](https://cua.ai/docs/cua-driver/guides/permissions)
 for platform details. Inf checks permissions without taking a test screenshot.
+If secure input is active, complete the protected step yourself and check again.
+Keep secure input enabled.
 
 ## Share a browser tab
 
 The optional **Inf Browser Bridge** works independently of the driver. Use a
-Chromium browser that supports Manifest V3 and allows unpacked extensions.
+Chromium browser (version 116 or later) that supports Manifest V3 and allows
+unpacked extensions.
 
 1. Choose **Browser tab → Prepare extension**. On the selected computer open
    the browser's extensions page. In Chrome, go to `chrome://extensions`.
@@ -82,7 +85,9 @@ Results of approved actions go to the selected provider. Close private
 content before sharing. Never approve a request for a password, token,
 payment or unexpected system change.
 
-**Pause** rejects a pending request. **Resume** permits new requests.
+**Pause** rejects a pending request. **Resume** permits new requests. If you
+pause during an action, Inf disconnects. Check whether the action took effect
+before connecting again.
 **Disconnect** ends access. The connection expires at the end of one response
 or after 15 minutes, whichever comes first. Disabling **Computer Use** in
 [Plugins](/en/plugins) revokes Inf access and leaves the installed files in place.
