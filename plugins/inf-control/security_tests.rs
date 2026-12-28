@@ -38,6 +38,91 @@ impl Owner {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_link_cards_never_report_failure_after_creating_or_sending() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let mut commands = Vec::new();
+    for i in 0..16 {
+        let name = format!("Room {i}");
+        owner.chat(&name, None);
+        commands.push(json!({"action":"open","chat":name}));
+    }
+    commands.extend([
+        commands.last().unwrap().clone(),
+        json!({"action":"create","title":"Overflow"}),
+        json!({"action":"start","title":"Overflow task","message":"workspace"}),
+    ]);
+    let result = owner.commands(&chat, "codex", json!(commands)).await;
+    let replies = &result["replies"];
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 17);
+    assert!(owner.inbox(&chat).is_empty());
+    assert_eq!(replies[15]["status"], "link_ready");
+    assert_eq!(replies[16], replies[15]);
+    for i in [17, 18] {
+        assert_eq!(replies[i]["error"], "Too many links in one response.");
+    }
+    let turn = owner.view("providers")["turns"][&chat]["id"].clone();
+    let card = owner.review(&chat, turn.as_str().unwrap());
+    assert_eq!(card["links"].as_array().unwrap().len(), 16);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn an_active_delivery_precedes_both_history_pages_and_can_be_stopped() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    owner.call(ID, "configure", owner.settings(16)).unwrap();
+    let mut commands = vec![json!({"action":"start","title":"First","message":"wait"})];
+    commands
+        .extend((1..=12).map(
+            |id| json!({"action":"start","title":format!("Work {id}"),"message":"workspace"}),
+        ));
+    let result = owner.commands(&chat, "codex", json!(commands)).await;
+    let replies = result["replies"].as_array().unwrap();
+    for row in replies {
+        assert_eq!(row["status"], "accepted", "{row}");
+    }
+    let task = &replies[0]["taskId"];
+    for row in &replies[1..] {
+        let worker = row["chat"]["id"]
+            .as_str()
+            .unwrap()
+            .rsplit('/')
+            .next()
+            .unwrap();
+        owner.wait(worker, |t| t["status"] == "completed").await;
+    }
+    let first = owner.call(ID, "inbox", owner.address(&chat)).unwrap();
+    assert_eq!(first["activeCount"], 1);
+    assert_eq!(first["items"][0]["taskId"], *task);
+    assert_eq!(first["items"][0]["status"], "admitted");
+    assert_eq!(first["nextOffset"], 12);
+    let mut req = owner.address(&chat);
+    req["offset"] = json!(12);
+    let second = owner.call(ID, "inbox", req).unwrap();
+    assert_eq!(second["activeCount"], 1);
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert_eq!(second["items"][0]["taskId"], replies[1]["taskId"]);
+    assert!(second["nextOffset"].is_null());
+    let model = owner
+        .commands(&chat, "codex", json!([{"action":"tasks"}]))
+        .await;
+    let model = &model["replies"][0];
+    assert!(model.get("activeCount").is_none());
+    assert!(!model.to_string().contains("workspace"));
+    let mut stop = owner.address(&chat);
+    stop["taskId"] = task.clone();
+    let preview = owner.call(ID, "inbox", stop.clone()).unwrap();
+    stop["proof"] = preview["stop"]["proof"].clone();
+    owner.call(ID, "stop", stop).unwrap();
+    let worker = first["items"][0]["targetId"].as_str().unwrap();
+    owner.wait(worker, |t| t["status"] == "cancelled").await;
+    assert_eq!(
+        owner.call(ID, "inbox", owner.address(&chat)).unwrap()["activeCount"],
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn strict_host_contract_and_private_projection() {
     let owner = Owner::with("bridge");
     let chat = owner.chat("Origin", None);

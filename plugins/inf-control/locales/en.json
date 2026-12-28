@@ -60,6 +60,7 @@
   "history": "History",
   "budget": "All tasks from a request share a limit of {{limit}} messages",
   "active": "{{count}} active",
+  "showActive": "Show active tasks ({{count}})",
   "from": "From {{title}}",
   "to": "To {{title}}",
   "task": "Task {{id}}",

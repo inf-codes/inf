@@ -119,6 +119,8 @@ pub(super) fn check_chain(db: &Connection, root: &str, began: u64) -> Result<(),
     Ok(())
 }
 
+const MAX_ACTIVE: usize = 64;
+
 pub(super) fn check_capacity(
     db: &Connection,
     root: &str,
@@ -138,8 +140,8 @@ pub(super) fn check_capacity(
     }
     if db
         .query_row(
-            "SELECT count(*)>=64 FROM inf_control_mail WHERE status IN ('pending','admitted')",
-            [],
+            "SELECT count(*)>=?1 FROM inf_control_mail WHERE status IN ('pending','admitted')",
+            [MAX_ACTIVE as i64],
             |r| r.get::<_, bool>(0),
         )
         .map_err(failed)?
@@ -538,39 +540,77 @@ impl Runtime {
         full: bool,
     ) -> Outcome {
         let offset = offset.unwrap_or_default().min(i32::MAX as usize);
-        let rows = self
+        // Only the trusted inbox prioritizes live deliveries. They are bounded
+        // globally by check_capacity. Keep model pages in chronological order
+        // and never send a model the private bodies or UI counters.
+        let (rows, active_count) = self
             .store
             .with_connection(|db| {
                 let mut statement = db.prepare(
                     "SELECT m.data,m.status,m.turn_id,s.root IS NOT NULL,
-                   (SELECT count(*) FROM inf_control_mail other WHERE other.root=m.root)
-                 FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
-                 WHERE (m.source=?1 OR m.destination=?1) AND (?2 IS NULL OR m.task=?2)
-                  AND m.status<>'removed' AND (?4 IS NULL OR m.root=?4)
-                 ORDER BY m.seq DESC LIMIT 13 OFFSET ?3",
+                        (SELECT count(*) FROM inf_control_mail other WHERE other.root=m.root)
+                     FROM inf_control_mail m LEFT JOIN inf_control_stopped s ON m.root=s.root
+                     WHERE (m.source=?1 OR m.destination=?1) AND (?2 IS NULL OR m.task=?2)
+                       AND m.status<>'removed' AND (?3 IS NULL OR m.root=?3)
+                       AND json_extract(m.data,'$.task.grant.node')=?4
+                       AND json_extract(m.data,'$.task.grant.scope')=?5
+                       AND (?6 IS NULL OR (m.status IN ('pending','admitted'))=?6)
+                     ORDER BY m.seq DESC LIMIT ?7 OFFSET ?8",
                 )?;
-                statement
-                    .query_map(params![chat, only, offset as i64, root], |r| {
-                        Ok((
-                            r.get::<_, String>(0)?,
-                            r.get::<_, String>(1)?,
-                            r.get::<_, Option<String>>(2)?,
-                            r.get::<_, bool>(3)?,
-                            r.get::<_, u32>(4)?,
-                        ))
-                    })?
-                    .collect::<rusqlite::Result<Vec<_>>>()
+                let mut read = |active: Option<bool>, start: usize, limit: usize| {
+                    statement
+                        .query_map(
+                            params![
+                                chat,
+                                only,
+                                root,
+                                grant.node,
+                                grant.scope,
+                                active,
+                                limit as i64,
+                                start as i64
+                            ],
+                            |r| {
+                                let raw = r.get::<_, String>(0)?;
+                                let ticket: Ticket =
+                                    serde_json::from_str(&raw).map_err(|error| {
+                                        rusqlite::Error::FromSqlConversionFailure(
+                                            0,
+                                            rusqlite::types::Type::Text,
+                                            Box::new(error),
+                                        )
+                                    })?;
+                                let stopped = r.get::<_, bool>(3)?
+                                    || grant != &ticket.task.grant
+                                    || now() >= ticket.task.began + LIFETIME;
+                                Ok((
+                                    ticket,
+                                    r.get::<_, String>(1)?,
+                                    r.get::<_, Option<String>>(2)?,
+                                    stopped,
+                                    r.get::<_, u32>(4)?,
+                                ))
+                            },
+                        )?
+                        .collect::<rusqlite::Result<Vec<_>>>()
+                };
+                if !full {
+                    return Ok((read(None, offset, 13)?, 0));
+                }
+                let pending = read(Some(true), 0, MAX_ACTIVE)?;
+                let active_count = pending.iter().filter(|row| !row.3).count();
+                let start = offset.saturating_sub(pending.len());
+                let mut page: Vec<_> = pending.into_iter().skip(offset).take(13).collect();
+                if page.len() < 13 {
+                    page.extend(read(Some(false), start, 13 - page.len())?);
+                }
+                Ok((page, active_count))
             })
             .map_err(failed)?;
         let more = rows.len() > 12;
         let mut items = Vec::new();
-        for (raw, status, turn, mut stopped, count) in rows.into_iter().take(12) {
-            let ticket: Ticket = serde_json::from_str(&raw).map_err(|_| ActionError::Failed)?;
+        for (ticket, status, turn, stopped, count) in rows.into_iter().take(12) {
             let task = &ticket.task;
-            if task.grant.node != grant.node || task.grant.scope != grant.scope {
-                continue;
-            }
-            stopped |= grant != &task.grant || now() >= task.began + LIFETIME;
             let other = task.other(chat)?;
             let mut row = json!({
                 "taskId":task.id, "messageId":ticket.id, "incoming":ticket.to==chat,
@@ -591,6 +631,7 @@ impl Runtime {
             result["nodeId"] = json!(grant.node);
             result["scope"] = json!(grant.scope);
             result["chatId"] = json!(chat);
+            result["activeCount"] = json!(active_count);
         }
         Ok(result)
     }

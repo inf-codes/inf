@@ -122,14 +122,15 @@ struct Source {
 impl Source {
     fn check(&self, host: &Host, db: &Connection, reviewed: bool) -> Result<(), ActionError> {
         self.grant.check(host)?;
-        let valid:bool=db.query_row(
+        let valid: bool = db.query_row(
             "SELECT EXISTS(SELECT 1 FROM provider_turns t WHERE t.chat_id=?1 AND t.turn_id=?2
              AND json_extract(t.state,'$.forkOf') IS NULL AND
              ((?3=0 AND t.active=1) OR (?3=1 AND t.active=0 AND json_extract(t.state,'$.status')='completed'
              AND NOT EXISTS(SELECT 1 FROM chat_messages m WHERE m.chat_id=?1 AND m.id>t.prompt_id
                AND m.turn_id IS NOT ?2 AND NOT EXISTS(SELECT 1 FROM inf_control_mail p
                  WHERE p.turn_id=m.turn_id AND p.destination=?1 AND p.root=?4)))))",
-            params![self.chat,self.turn,reviewed,self.root],|r|r.get(0)
+            params![self.chat, self.turn, reviewed, self.root],
+            |r| r.get(0),
         ).map_err(failed)?;
         if !valid {
             return Err(ActionError::Unavailable);
@@ -318,6 +319,7 @@ impl Offer {
         let source = self.source.clone();
         let index = Index::read(host, &source.grant)?;
         match prepared {
+            Prepared::Replay(prior) => Ok(prior),
             Prepared::Read(mut result, observed) => {
                 for row in observed {
                     self.remember(row);
@@ -333,8 +335,9 @@ impl Offer {
                 if *current != chat {
                     return Err(STALE);
                 }
-                self.card.link(&chat.id)?;
-                Ok(json!({"status":"link_ready","chat":index.summary(&chat)}))
+                self.card.with_link(&chat.id, || {
+                    Ok(json!({"status":"link_ready","chat":index.summary(&chat)}))
+                })
             }
             Prepared::Change(plan) => {
                 if self.actions.len() >= 16 {
@@ -361,17 +364,17 @@ impl Offer {
                     self.card.offer(Proposal::new(key, *plan)?)?;
                     return Ok(json!({"status":"awaiting_confirmation","sent":false}));
                 }
-                let result = runtime
-                    .commit_control(host, &source, key, &plan, None)
-                    .map_err(reason)?;
-                self.remember(
-                    Index::read(host, &source.grant)?
-                        .chat(&plan.chat.id)?
-                        .clone(),
-                );
-                if plan.fresh() || fallback {
-                    self.card.link(&plan.chat.id)?;
-                }
+                let commit = || {
+                    runtime
+                        .commit_control(host, &source, key, &plan, None)
+                        .map_err(reason)
+                };
+                let (result, row) = if plan.fresh() || fallback {
+                    self.card.with_link(&plan.chat.id, commit)?
+                } else {
+                    commit()?
+                };
+                self.remember(row);
                 Ok(result)
             }
         }
@@ -482,13 +485,13 @@ impl Runtime {
             let key = offer.key(&command);
             let index = Index::read(host, &source.grant)?;
             if let Some(prior) = offer.actions.get(&key) {
-                return Ok((key, Ok(prior.clone())));
+                return Ok((key, Prepared::Replay(prior.clone())));
             }
             if let Some(prior) = self.receipt(&source, &key, &index).map_err(reason)? {
-                return Ok((key, Ok(prior)));
+                return Ok((key, Prepared::Replay(prior)));
             }
             let plan = index.prepare(self, host, &source, &command)?;
-            Ok((key, Err(plan)))
+            Ok((key, plan))
         })();
         // Catalog and Git discovery above may block. Do not hold a provider
         // mutex while waiting, and claim the live call only at the commit.
@@ -501,18 +504,13 @@ impl Runtime {
                 return Err(UNAVAILABLE);
             }
             source.grant.check(host).map_err(|_| UNAVAILABLE)?;
-            let (key, next) = prepared?;
-            match next {
-                Ok(prior) => Ok(prior),
-                Err(plan) => {
-                    let change = matches!(plan, Prepared::Change(_));
-                    let result = offer.apply(self, host, &key, plan, call.is_none())?;
-                    if change {
-                        offer.actions.insert(key, result.clone());
-                    }
-                    Ok(result)
-                }
+            let (key, plan) = prepared?;
+            let change = matches!(plan, Prepared::Change(_));
+            let result = offer.apply(self, host, &key, plan, call.is_none())?;
+            if change {
+                offer.actions.insert(key, result.clone());
             }
+            Ok(result)
         };
         if let Some(id) = call {
             control.run_tool(id, execute);

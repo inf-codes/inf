@@ -162,6 +162,7 @@ impl Plan {
 }
 
 pub(super) enum Prepared {
+    Replay(Value),
     Read(Value, Vec<Chat>),
     Open(Chat),
     Change(Box<Plan>),
@@ -240,9 +241,17 @@ impl<'a> Index<'a> {
             .filter(|item| item["enabled"] == true && item["available"] == true)
             .map(|item| json!({"id":item["id"], "name":item["name"], "kind":item["kind"]}))
             .collect();
-        let turns = providers["turns"].as_object().into_iter().flatten().map(|(id, row)| {
-            (id.clone(),json!({"provider":row["provider"], "model":row["model"],"status":row["status"]}))
-        }).collect();
+        let turns = providers["turns"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(id, row)| {
+                let status = json!({
+                    "provider": row["provider"], "model": row["model"], "status": row["status"]
+                });
+                (id.clone(), status)
+            })
+            .collect();
         Ok(Self {
             grant,
             chats: serde_json::from_value(data.get("chats").ok_or(UNAVAILABLE)?.clone())

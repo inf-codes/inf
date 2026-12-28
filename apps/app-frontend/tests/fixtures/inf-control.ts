@@ -99,6 +99,7 @@ export function pair() {
     stream: new Set<string>(),
   };
   const latest = new Map<Device, NetworkView>();
+  const ready = Promise.withResolvers<boolean>();
   const post = new Map<Device, (view: NetworkView) => void>();
   const pending = new Map<number, (value: Result) => void>();
   let seq = 0;
@@ -111,6 +112,7 @@ export function pair() {
       const event = JSON.parse(line.slice(offset + 9));
       if (event.view) {
         latest.set(event.device, event.view);
+        if (latest.size === 2) ready.resolve(true);
         if (event.device === "desktop") {
           const turns =
             event.view.nodes?.studio?.snapshot?.plugins.providers?.turns ?? {};
@@ -130,6 +132,7 @@ export function pair() {
     }
     for (const answer of pending.values()) answer({ Err: "offline" });
     pending.clear();
+    ready.resolve(false);
     closed = true;
   }
   const done = pump();
@@ -241,6 +244,9 @@ export function pair() {
         },
       });
     }, mobile);
+    // Compilation on a cold Rust target must not consume the page's UI timeout.
+    if (!(await ready.promise))
+      throw Error("The runtime fixture did not start");
     await page.goto(mobile ? appOrigin : desktop);
   }
 

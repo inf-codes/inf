@@ -47,14 +47,22 @@ impl Card {
             || self.problem.is_some()
     }
 
-    pub fn link(&mut self, chat: &str) -> ToolResult<()> {
-        if self.links.len() >= 16 {
+    // Reserve room before the host can create a chat or enqueue a model call.
+    // An existing link is reusable even when the response is full.
+    pub fn with_link<T>(
+        &mut self,
+        chat: &str,
+        accept: impl FnOnce() -> ToolResult<T>,
+    ) -> ToolResult<T> {
+        let new = !self.links.iter().any(|id| id == chat);
+        if new && self.links.len() >= 16 {
             return Err("Too many links in one response.");
         }
-        if !self.links.iter().any(|id| id == chat) {
+        let result = accept()?;
+        if new {
             self.links.push(chat.into());
         }
-        Ok(())
+        Ok(result)
     }
 
     pub fn offer(&mut self, proposal: Proposal) -> ToolResult<()> {
@@ -313,6 +321,7 @@ impl Runtime {
             tree.check_checkout(host)?;
         }
         self.commit_control(host, &source, &proposal.key, &plan, Some(proposal))
+            .map(|(receipt, _)| receipt)
     }
 
     pub(super) fn commit_control(
@@ -322,7 +331,7 @@ impl Runtime {
         key: &str,
         plan: &Plan,
         approval: Option<&Proposal>,
-    ) -> Outcome {
+    ) -> Result<(Value, Chat), ActionError> {
         let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
         let ticket = plan
             .message()
@@ -412,7 +421,7 @@ impl Runtime {
             self.wake_control(host);
             self.deliver(host, ticket);
         }
-        Ok(answer)
+        Ok((answer, row))
     }
 }
 

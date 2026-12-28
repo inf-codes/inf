@@ -186,6 +186,21 @@ function finish(answer: string) {
 
 async function respond() {
   if (text === copy.introduction) return copy.initialAnswer;
+  if (text === copy.verify) return copy.verified;
+  if (text === copy.queue) {
+    await once({
+      action: "start",
+      title: copy.waitingTitle,
+      message: copy.waitingMessage,
+    });
+    for (let section = 1; section <= 12; section++)
+      await once({
+        action: "start",
+        title: `${copy.section} ${section}`,
+        message: copy.verify,
+      });
+    return copy.queued;
+  }
   if (text === copy.stream) {
     const words = copy.streamAnswer.split(" ");
     const last = words.pop();

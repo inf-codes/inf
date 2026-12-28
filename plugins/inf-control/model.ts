@@ -256,12 +256,14 @@ export function inbox(data: Json, address: Address) {
   if (
     !matching(data, address) ||
     data.kind !== "tasks" ||
+    !number(data.activeCount) ||
     !Array.isArray(data.items) ||
+    data.items.length > 12 ||
     !data.items.every(delivery) ||
     !(data.nextOffset === null || number(data.nextOffset))
   )
     throw Error("invalid_inbox");
-  return { items: data.items, next: data.nextOffset };
+  return { items: data.items, next: data.nextOffset, active: data.activeCount };
 }
 
 export function stopPreview(data: Json, address: Address, taskId: string) {

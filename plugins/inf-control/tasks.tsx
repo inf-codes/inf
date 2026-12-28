@@ -16,7 +16,7 @@ import {
   CircleStop,
   MessagesSquare,
 } from "@inf.codes/ui/components/icons";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { GroupSession } from "../chats/model";
 import { useComputers } from "../devices/display";
 import {
@@ -199,6 +199,10 @@ function Messages({
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState(false);
   const [task, setTask] = useState<string>();
+  const popup = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (popup.current) popup.current.scrollTop = 0;
+  }, [offset, task, open]);
   const { value, failed, refresh } = useRequest(
     channel,
     "inbox",
@@ -218,11 +222,7 @@ function Messages({
         {t("reload")}
       </Button>
     ) : null;
-  const active =
-    value?.items.filter(
-      (row) =>
-        !row.stopped && (row.status === "pending" || row.status === "admitted"),
-    ).length ?? 0;
+  const active = value?.active ?? 0;
   const working = value?.items.find(
     (row) =>
       !row.stopped && (row.status === "pending" || row.status === "admitted"),
@@ -251,7 +251,11 @@ function Messages({
           if (!next) close();
         }}
       >
-        <DialogContent closeLabel={t("close")} className="sm:max-w-lg">
+        <DialogContent
+          ref={popup}
+          closeLabel={t("close")}
+          className="sm:max-w-lg"
+        >
           {task ? (
             <Stop
               key={task}
@@ -268,6 +272,15 @@ function Messages({
                   <bdi>{computer.fullName}</bdi> ·{" "}
                   {t("budget", { limit: target.limit })}
                 </DialogDescription>
+                {offset > 0 && active > 0 && (
+                  <Button
+                    className="min-h-10"
+                    variant="outline"
+                    onClick={() => setOffset(0)}
+                  >
+                    {t("showActive", { count: active })}
+                  </Button>
+                )}
               </DialogHeader>
               {failed && (
                 <Button variant="outline" onClick={refresh}>

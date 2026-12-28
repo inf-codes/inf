@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { isObject } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 import browserPlugin from "../../../plugins/browser/locales/ru.json";
 import list from "../../../plugins/chat-list/locales/ru.json";
@@ -26,6 +27,110 @@ const link = (page: Page, name: string) =>
   page.getByRole("button", {
     name: new RegExp(control.open.replace("{{title}}", name)),
   });
+
+test("the first active task stays easy to find and stop across both history pages", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  const host = pair();
+  const pc = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+  });
+  const phone = await browser.newPage({
+    locale: "ru-RU",
+    reducedMotion: "reduce",
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 844 },
+  });
+  const pages = [pc, phone];
+  try {
+    await Promise.all([
+      host.attach(pc, "desktop"),
+      host.attach(phone, "phone"),
+    ]);
+    for (const page of pages) {
+      page.setDefaultTimeout(9000);
+      await selectChat(page, copy.original);
+      await text(page, copy.initialAnswer).waitFor();
+    }
+    const snapshot = host.latest.get("desktop")?.nodes.studio.snapshot?.plugins;
+    const policy = snapshot?.["inf-control"];
+    if (!isObject(snapshot?.settings) || !isObject(policy))
+      throw Error("No control settings");
+    const response = await host.request("desktop", "studio", {
+      plugin: "inf-control",
+      action: "configure",
+      payload: {
+        nodeId: "studio",
+        scope: snapshot.settings.scope,
+        epoch: policy.epoch,
+        revision: policy.revision,
+        limit: 16,
+      },
+    });
+    expect(response).toHaveProperty("Ok");
+    await send(phone, copy.queue);
+    for (const page of pages) {
+      await text(page, copy.queued).waitFor();
+      await tasks(page)
+        .filter({ hasText: control.active.replace("{{count}}", "1") })
+        .filter({ hasText: copy.waitingTitle })
+        .waitFor();
+      await tasks(page).click();
+      const dialog = page.getByRole("dialog");
+      const rows = dialog.getByRole("listitem");
+      await rows
+        .first()
+        .getByText(copy.waitingMessage, { exact: true })
+        .waitFor();
+      expect(await rows.count()).toBe(12);
+      expect(
+        await dialog
+          .getByText(control.status.completed, { exact: true })
+          .count(),
+      ).toBe(11);
+      await capture(
+        page,
+        page === pc ? "desktop-first-task" : "phone-first-task",
+      );
+      await button(page, control.older).click();
+      const active = button(page, control.showActive.replace("{{count}}", "1"));
+      await active.waitFor();
+      expect(await rows.count()).toBe(1);
+      expect(await rows.first().innerText()).toContain(`${copy.section} 1`);
+      await capture(page, page === pc ? "desktop-history" : "phone-history");
+      await active.click();
+      await rows
+        .first()
+        .getByText(copy.waitingMessage, { exact: true })
+        .waitFor();
+      expect(await dialog.evaluate((node) => node.scrollTop)).toBe(0);
+    }
+    await phone
+      .getByRole("dialog")
+      .getByRole("button", { name: control.stop, exact: true })
+      .first()
+      .tap();
+    await button(phone, control.confirmStop).tap();
+    await phone.getByRole("dialog").waitFor({ state: "hidden" });
+    await pc
+      .getByRole("dialog")
+      .getByText(control.closed, { exact: true })
+      .first()
+      .waitFor();
+    await pc.keyboard.press("Escape");
+    for (const page of pages)
+      await tasks(page).filter({ hasText: control.history }).waitFor();
+  } catch (error) {
+    await capture(pc, "debug-queue-desktop");
+    await capture(phone, "debug-queue-phone");
+    console.log((await phone.locator("body").innerText()).slice(-900));
+    throw error;
+  } finally {
+    await host.close();
+    await browser.close();
+  }
+}, 60000);
 
 test("a real desktop and paired phone see one model request, reports and a local-only open action", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
