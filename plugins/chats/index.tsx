@@ -5,6 +5,7 @@ import {
   PluginSlot,
   useChatService,
 } from "@inf.codes/plugin-sdk";
+import { active as activeTurn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -147,11 +148,12 @@ export function Rename({ chat, close }: { chat: ChatRow; close: () => void }) {
   );
 }
 
-function Toolbar(context: PluginContext) {
+function Toolbar({ state, dispatch }: PluginContext) {
   const { t } = useTranslation("chats");
   const { selected, select } = useChatNavigation();
   const [editing, setEditing] = useState<string>();
-  const chat = activeChat(chats(context), selected);
+  const list = useMemo(() => chats({ state, dispatch }), [state, dispatch]);
+  const chat = useMemo(() => activeChat(list, selected), [list, selected]);
   const service = useChatService();
   const title = chat?.item.title ?? t(selected ? "loading" : "newChat");
   if (selected?.subagent) {
@@ -179,7 +181,7 @@ function Toolbar(context: PluginContext) {
           compact
           status={
             chat.online
-              ? service?.turn(context.state, chat.nodeId, chat.item.id)?.status
+              ? service?.turn(state, chat.nodeId, chat.item.id)?.status
               : undefined
           }
         />
@@ -219,6 +221,7 @@ type Target = { nodeId?: string; projectId?: string };
 
 function Editor({ state, dispatch }: PluginContext) {
   const { selected, select, destination, forget } = useChatNavigation();
+  const service = useChatService();
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [destinations, setDestinations] = useState<Record<string, Target>>({});
   const seenDestination = useRef(destination);
@@ -322,21 +325,25 @@ function Editor({ state, dispatch }: PluginContext) {
       session.live = false;
     };
   }, [session]);
+  const destinationScope = useMemo(
+    () => ({ session, nodeId, projectId, key }),
+    [session, nodeId, projectId, key],
+  );
   const [registered, setDelivery] = useState<{
-    session: typeof session;
+    scope: typeof destinationScope;
     current: Delivery;
   }>();
   const delivery =
-    registered?.session === session ? registered.current : undefined;
+    registered?.scope === destinationScope ? registered.current : undefined;
   const bind = useCallback(
     (current: Delivery) => {
-      setDelivery({ session, current });
+      setDelivery({ scope: destinationScope, current });
       return () =>
         setDelivery((previous) =>
           previous?.current === current ? undefined : previous,
         );
     },
-    [session],
+    [destinationScope],
   );
   const active = useRef({ key, draft });
   useLayoutEffect(() => {
@@ -379,6 +386,7 @@ function Editor({ state, dispatch }: PluginContext) {
   );
 
   async function send() {
+    if (registered && !delivery) return;
     if (recording || chat?.item.archived || selected?.subagent) return;
     if (!canSend(draft, online) || (delivery && delivery.mode !== "send"))
       return;
@@ -459,9 +467,29 @@ function Editor({ state, dispatch }: PluginContext) {
       setDestination,
     ],
   );
+  // On navigation the provider binds before paint. Until then use the
+  // destination's own turn for presentation, never the previous chat's calls.
+  const turn =
+    !delivery && selected
+      ? service?.turn(state, nodeId, selected.id)
+      : undefined;
+  const mode: Delivery["mode"] | undefined =
+    delivery?.mode ?? (turn ? (activeTurn(turn) ? "busy" : "send") : undefined);
+  const hasSelector = !!delivery?.selector || !!turn;
+  const { provider, model, modelName } =
+    delivery?.selector?.choice ?? turn?.choice ?? {};
   const surface = useMemo(
-    () => ({ chat, selected, delivery }),
-    [chat, selected, delivery],
+    () => ({
+      chat,
+      selected,
+      delivery: mode && {
+        mode,
+        selector: hasSelector
+          ? { choice: provider ? { provider, model, modelName } : null }
+          : undefined,
+      },
+    }),
+    [chat, selected, mode, hasSelector, provider, model, modelName],
   );
 
   return (

@@ -95,8 +95,14 @@ export interface ChatSurface {
   onSend: () => void;
 }
 
-// The timeline, widgets and context meter must not subscribe to every edit.
-type ChatInfo = Pick<ChatSurface, "chat" | "selected" | "delivery">;
+// Timeline and meter consumers only display the current model and busy state.
+// Action callbacks belong to the draft, and can change on each navigation.
+type ChatInfo = Pick<ChatSurface, "chat" | "selected"> & {
+  delivery?: {
+    mode: Delivery["mode"];
+    selector?: Pick<ModelSelector, "choice">;
+  };
+};
 export const SurfaceContext = createContext<ChatInfo | ChatSurface | null>(
   null,
 );

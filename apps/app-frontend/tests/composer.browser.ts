@@ -53,6 +53,19 @@ test("the same node and chat in another group cannot inherit drafts, input event
             local: null,
             nodes: {
               mac: { online: true, snapshot: { revision: 1, plugins } },
+              studio: {
+                online: true,
+                snapshot: {
+                  revision: 1,
+                  plugins: {
+                    ...plugins,
+                    chats: plugins.chats.map((chat) => ({
+                      ...chat,
+                      title: "Other node",
+                    })),
+                  },
+                },
+              },
             },
           },
         });
@@ -70,7 +83,11 @@ test("the same node and chat in another group cannot inherit drafts, input event
           const reply = (Ok: Json) =>
             window.__infReceive?.({ type: "response", id, result: { Ok } });
           if (action.action === "models")
-            return reply([{ id: "shared", name: `Model ${group}` }]);
+            return reply([
+              message.target === "studio"
+                ? { id: "remote", name: "Model studio" }
+                : { id: "shared", name: `Model ${group}` },
+            ]);
           if (action.action === "upload") {
             document.body.dataset.upload = group;
             window.addEventListener("release", () => reply({ offset: 4 }), {
@@ -78,7 +95,12 @@ test("the same node and chat in another group cannot inherit drafts, input event
             });
             return;
           }
-          if (action.action === "send") document.body.dataset.sent = group;
+          if (action.action === "send")
+            document.body.dataset.sent = JSON.stringify({
+              group,
+              target: message.target,
+              payload: action.payload,
+            });
           return reply(null);
         },
       };
@@ -150,6 +172,30 @@ test("the same node and chat in another group cannot inherit drafts, input event
     await rich.waitFor();
     expect(await rich.innerText()).toContain("Original");
     expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
+    const sidebar = page.locator(".workspace-sidebar");
+    const remote = sidebar.getByText("Other node");
+    await remote.tap();
+    expect(await text.inputValue()).toBe("");
+    await choose("studio");
+    await text.fill("Remote message");
+    await sidebar.getByText("Conversation").tap();
+    expect(await rich.innerText()).toContain("Original");
+    await remote.tap();
+    expect(await text.inputValue()).toBe("Remote message");
+    await text.evaluate((field: HTMLTextAreaElement) => {
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+    await text.press("Enter");
+    expect(await text.inputValue()).toBe("Remote message\n");
+    await text.press("Control+Enter");
+    const receipt = await page
+      .locator("body[data-sent]")
+      .getAttribute("data-sent");
+    expect(JSON.parse(receipt ?? "null")).toMatchObject({
+      group: "a",
+      target: "studio",
+      payload: { id: "1", model: "remote", text: "Remote message\n" },
+    });
     expect(errors).toEqual([]);
   } finally {
     await browser.close();
