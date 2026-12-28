@@ -123,6 +123,31 @@ test("a deferred metadata retry cannot send the previous group's chat ID", async
   expect((await current("mac", "codex", false))[0].id).toBe("example");
 });
 
+test("returning to a group never follows a retired refresh or caches its late result", async () => {
+  const pending = Promise.withResolvers<Json>();
+  const session = { group: "a", live: true };
+  const replies: (Json | Promise<Json>)[] = [
+    models,
+    pending.promise,
+    [{ id: "other" }],
+    [{ id: "fresh" }],
+  ];
+  const client = catalog(mock(async () => replies.shift() ?? []));
+  const first = client.loader({ session });
+  await first("mac", "codex", false);
+  const retired = first("mac", "codex", true);
+  session.live = false;
+  const other = client.loader({ session: { group: "b", live: true } });
+  expect((await other("mac", "codex", false))[0].id).toBe("other");
+  const current = client.loader({ session: { group: "a", live: true } });
+  const fresh = current("mac", "codex", false);
+  pending.resolve([{ id: "retired" }]);
+  await expect(retired).rejects.toBe("offline");
+  expect((await fresh)[0].id).toBe("fresh");
+  expect(current.peek?.("mac", "codex")?.[0].id).toBe("fresh");
+  expect(other.peek?.("mac", "codex")?.[0].id).toBe("other");
+});
+
 test("invalid replies are never cached and late failures cannot evict newer results", async () => {
   let rejectOld: (error: Error) => void = () => {};
   const old = new Promise<Json>((_, reject) => {

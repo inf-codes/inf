@@ -109,10 +109,11 @@ export class ModelCatalog {
     const current = this.entries.get(key);
     if (
       current &&
-      ((current.pending && current.session?.live !== false) ||
-        (!refresh &&
+      (current.pending
+        ? current.session?.live !== false
+        : !refresh &&
           current.snapshot &&
-          now - current.snapshot.savedAt < FRESH_MS))
+          now - current.snapshot.savedAt < FRESH_MS)
     )
       return current.result;
 
@@ -137,7 +138,12 @@ export class ModelCatalog {
         if (this.entries.get(key) !== entry) return;
         // A failed refresh must neither evict good models nor be cached.
         if (current?.snapshot && this.peek(nodeId, id, scope))
-          this.entries.set(key, current);
+          this.entries.set(key, {
+            nodeId,
+            snapshot: current.snapshot,
+            result: Promise.resolve(current.snapshot.models),
+            pending: false,
+          });
         else this.entries.delete(key);
       },
     );
@@ -158,24 +164,27 @@ export class ModelCatalog {
   }
 
   private async query(nodeId: string, id: string, scope?: Scope) {
+    const requireSession = () => {
+      if (scope?.session?.live === false) throw "offline";
+    };
     // Metadata only. Never retry a prompt, permission or cancellation here.
     for (let attempt = 0; ; attempt++) {
       // Reusing an owner ID after a group switch must not send the previous
       // group's project or chat ID on a delayed metadata retry.
-      if (scope?.session?.live === false) throw "offline";
+      requireSession();
       try {
-        return readModels(
-          await this.dispatch(nodeId, {
-            plugin: "providers",
-            action: "models",
-            payload: {
-              id,
-              ...(scope?.chatId
-                ? { chatId: scope.chatId }
-                : scope?.projectId && { projectId: scope.projectId }),
-            },
-          }),
-        );
+        const reply = await this.dispatch(nodeId, {
+          plugin: "providers",
+          action: "models",
+          payload: {
+            id,
+            ...(scope?.chatId
+              ? { chatId: scope.chatId }
+              : scope?.projectId && { projectId: scope.projectId }),
+          },
+        });
+        requireSession();
+        return readModels(reply);
       } catch (reason) {
         const retries =
           reason === "busy"
