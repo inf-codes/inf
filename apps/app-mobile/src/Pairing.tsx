@@ -59,8 +59,11 @@ export function Pairing(props: Props) {
   const scanned = useRef(false);
   const { width, height } = useWindowDimensions();
   const camera = scanning && !computers && !!permission?.granted;
-  const foreground = light ? "#181818" : "#f2f2f2";
-  const subdued = light ? "#595959" : "#adadad";
+  const foreground = light ? "#202021" : "#f5f4f2";
+  const subdued = light ? "#626169" : "#b7b6bd";
+  const card = light ? "#fcfcfb" : "#252529";
+  const primaryFill = light ? "#bb4119" : "#ff895e";
+  const onPrimary = light ? "#ffffff" : "#30150b";
   const button = (text: string, press: () => void, primary = false) => (
     <Pressable
       accessibilityRole="button"
@@ -70,14 +73,13 @@ export function Pairing(props: Props) {
         styles.button,
         {
           opacity: busy ? 0.48 : pressed ? 0.7 : 1,
-          backgroundColor: primary ? foreground : light ? "#ffffff" : "#202020",
-          borderColor: primary ? "transparent" : light ? "#e5e5e5" : "#2d2d2d",
+          backgroundColor: primary ? primaryFill : card,
         },
       ]}
     >
       <Text
         style={{
-          color: primary ? background : foreground,
+          color: primary ? onPrimary : foreground,
           fontSize: 16,
           fontWeight: "600",
           textAlign: "center",
@@ -173,7 +175,7 @@ export function Pairing(props: Props) {
                 styles.names,
                 {
                   color: foreground,
-                  backgroundColor: light ? "#ffffff" : "#202020",
+                  backgroundColor: card,
                 },
               ]}
             >
@@ -284,7 +286,7 @@ const styles = StyleSheet.create({
   names: {
     padding: 16,
     width: "100%",
-    borderRadius: 16,
+    borderRadius: 14,
     overflow: "hidden",
     fontSize: 16,
     lineHeight: 26,
@@ -298,8 +300,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 12,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 10,
   },
   buttons: { gap: 8, width: "100%", marginTop: 16 },
 });

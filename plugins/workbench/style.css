@@ -692,6 +692,17 @@ body {
     font-size: 16px;
   }
 }
+/* CSS animations, Tailwind motion-safe utilities and portal transitions
+   share the same effective preference as imperative motion. */
+[data-reduced-motion] *,
+[data-reduced-motion] *::before,
+[data-reduced-motion] *::after {
+  /* biome-ignore lint/complexity/noImportantStyles: Override inline loading animations when the user requests less motion. */
+  animation: none !important;
+  /* biome-ignore lint/complexity/noImportantStyles: Inline transitions must also stop when the setting changes. */
+  transition: none !important;
+  scroll-behavior: auto;
+}
 [data-switching-theme] *,
 [data-switching-theme] *::before,
 [data-switching-theme] *::after {

@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   cloneElement,
   createContext,
@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { Check, ChevronRight } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { SPRING_PANEL } from "../../lib/ease";
 import { type DismissReason, useDismiss } from "../../lib/hooks/use-dismiss";
@@ -91,7 +92,7 @@ export function DropdownMenu({
   const triggerRef = useRef<HTMLElement | null>(null);
   const menuId = useId();
   const triggerId = useId();
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const playOpen = useSound(openSound, { enabled: sound });
   const playClose = useSound(closeSound, { enabled: sound });
   const playSelect = useSound(selectSound, { enabled: sound });

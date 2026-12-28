@@ -136,15 +136,15 @@
 @layer components {
   .ui-popup {
     transition:
-      opacity 120ms var(--ease-ui),
-      scale 200ms var(--ease-ui);
+      opacity var(--duration-press) var(--ease-ui),
+      scale var(--duration-reveal) var(--ease-ui);
   }
   .ui-popup:is([data-starting-style], [data-ending-style]) {
     opacity: 0;
   }
   .ui-popup[data-ending-style] {
     pointer-events: none;
-    transition-duration: 120ms;
+    transition-duration: var(--duration-press);
   }
   @media (prefers-reduced-motion: no-preference) {
     /* A dialog mounted already open has no initial Base UI transition state.
@@ -153,7 +153,7 @@
       [data-slot="dialog-content"],
       [data-slot="alert-dialog-content"] {
         opacity: 0;
-        scale: 0.96;
+        scale: 0.985;
       }
       [data-slot="dialog-overlay"],
       [data-slot="alert-dialog-overlay"] {
@@ -161,16 +161,16 @@
       }
     }
     .ui-popup[data-starting-style] {
-      scale: 0.96;
+      scale: 0.985;
     }
     .ui-popup[data-ending-style] {
-      scale: 0.98;
+      scale: 0.99;
     }
     .ui-reveal {
       animation: ui-reveal var(--duration-reveal) var(--ease-ui);
     }
     .ui-pop {
-      animation: ui-pop 140ms var(--ease-ui);
+      animation: ui-pop var(--duration-reveal) var(--ease-ui);
     }
     [data-slot="button"]:enabled:active:not(
       [aria-haspopup],
@@ -190,7 +190,7 @@
   @keyframes ui-pop {
     from {
       opacity: 0;
-      scale: 0.85;
+      scale: 0.92;
     }
   }
 }

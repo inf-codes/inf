@@ -2,14 +2,10 @@
 
 // beui.dev/components/agents/todo-list
 
-import {
-  AnimatePresence,
-  motion,
-  PresenceContext,
-  useReducedMotion,
-} from "motion/react";
+import { AnimatePresence, motion, PresenceContext } from "motion/react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { ChevronDown, ListTodo } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useStatusOpen } from "../../lib/hooks/use-status-open";
@@ -76,7 +72,7 @@ export interface TodoListProps {
 }
 
 function TodoHeaderIcon({ complete }: { complete: boolean }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
 
   return (
     <span
@@ -141,7 +137,7 @@ function TodoStatusIcon({
   status: TodoItemStatus;
   progress?: number;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const normalizedProgress =
     progress === undefined ? 0.68 : Math.min(100, Math.max(0, progress)) / 100;
   const active = status === "in-progress";
@@ -252,7 +248,7 @@ export function TodoList({
   labels,
   className,
 }: TodoListProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("todoList", todoListMessages, labels);
   const { locale } = useLocale();
   const baseId = useId();

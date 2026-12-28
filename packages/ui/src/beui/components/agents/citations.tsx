@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type ReactNode,
   useCallback,
@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Globe2,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useFavicon } from "../../lib/hooks/use-favicon";
@@ -252,7 +253,7 @@ export function CitationList({
   highlightedId,
   className,
 }: CitationListProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const resolvedPrefix =
     idPrefix ?? `citation-list-${baseId.replace(/:/g, "")}`;
@@ -301,7 +302,7 @@ export function Citations({
   labels,
 }: CitationsProps) {
   const t = useMessages("citations", citationsMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const contentId = `${baseId}-content`;
   const resolvedPrefix = idPrefix ?? `citation-${baseId.replace(/:/g, "")}`;

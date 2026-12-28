@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/chat-app
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type ReactNode,
   useId,
@@ -11,6 +11,7 @@ import {
   useState,
 } from "react";
 import { ChevronDown } from "../../../../components/icons";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../../lib/ease";
 import { useStatusOpen } from "../../../lib/hooks/use-status-open";
@@ -132,7 +133,7 @@ export function AgentActivity({
   className,
   contentClassName,
 }: AgentActivityProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("agentActivity", agentActivityMessages, labels);
   const baseId = useId();
   const triggerId = `${baseId}-trigger`;

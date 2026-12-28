@@ -9,7 +9,6 @@ import {
   motion,
   type Transition,
   useMotionValue,
-  useReducedMotion,
   useTransform,
   type Variants,
 } from "motion/react";
@@ -27,6 +26,7 @@ import {
   Shrink,
   TriangleAlert,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { type DismissReason, useDismiss } from "../../lib/hooks/use-dismiss";
@@ -278,7 +278,7 @@ export function ContextMeter({
   ...props
 }: ContextMeterProps) {
   const t = useMessages("contextMeter", contextMeterMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const panelId = `${baseId}-panel`;
   const rootRef = useRef<HTMLDivElement>(null);

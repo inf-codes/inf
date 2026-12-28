@@ -11,7 +11,6 @@ import {
   motion,
   useMotionTemplate,
   useMotionValue,
-  useReducedMotion,
 } from "motion/react";
 import {
   type ComponentProps,
@@ -31,6 +30,7 @@ import {
   Trash2,
 } from "../../../components/icons";
 import { StatusDot } from "../../../components/status-dot";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -137,7 +137,7 @@ export function VoiceNote({
   ...props
 }: VoiceNoteProps) {
   const t = useMessages("voiceNote", voiceNoteMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const [internal, setInternal] = useState(false);
   const mode = phase ?? (internal ? "recording" : "idle");
   const open = mode !== "idle";

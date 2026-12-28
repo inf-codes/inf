@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type Variants,
-} from "motion/react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import {
   forwardRef,
   type ReactNode,
@@ -15,6 +10,7 @@ import {
   useState,
 } from "react";
 import { Check, LoaderCircle, X } from "../../../../components/icons";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
 import { useHydratedReducedMotion } from "../../../lib/hooks/use-hydrated";
 import { useMessages } from "../../../lib/i18n";

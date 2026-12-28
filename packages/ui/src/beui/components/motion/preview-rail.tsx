@@ -1,6 +1,6 @@
 "use client";
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type MouseEvent,
   memo,
@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { useDismiss } from "../../lib/hooks/use-dismiss";

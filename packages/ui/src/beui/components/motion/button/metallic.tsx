@@ -1,7 +1,8 @@
 "use client";
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { forwardRef, useState } from "react";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_IN_OUT, EASE_OUT } from "../../../lib/ease";
 import { Button, type ButtonProps } from "./base";

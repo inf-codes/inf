@@ -2,15 +2,11 @@
 
 // beui.dev/components/agents/image-generation
 
-import {
-  AnimatePresence,
-  motion,
-  PresenceContext,
-  useReducedMotion,
-} from "motion/react";
+import { AnimatePresence, motion, PresenceContext } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useRef } from "react";
 import { Check, CircleAlert, RotateCcw } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_IN_OUT, EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useHoverCapable } from "../../lib/hooks/use-hover-capable";
@@ -295,7 +291,7 @@ export function ImageGeneration({
   mediaClassName,
   statusClassName,
 }: ImageGenerationProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("imageGeneration", imageGenerationMessages, labels);
   const active =
     status === "queued" || status === "generating" || status === "refining";

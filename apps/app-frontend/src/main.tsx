@@ -8,6 +8,7 @@ import {
   registerBuiltins,
 } from "@inf.codes/plugins";
 import { syncThemes } from "@inf.codes/plugins/theme";
+import { initializeMotion } from "@inf.codes/ui/hooks/use-reduced-motion";
 import { isTauri } from "@tauri-apps/api/core";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -15,6 +16,7 @@ import { App } from "./App";
 import { Extension } from "./extensions/Extension";
 import { connect, dispatch } from "./native";
 
+initializeMotion();
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root element");
 

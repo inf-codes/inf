@@ -4,11 +4,11 @@ import {
   AnimatePresence,
   type HTMLMotionProps,
   motion,
-  useReducedMotion,
   type Variants,
 } from "motion/react";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import {
   EASE_OUT,

@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/tool-approval
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useId } from "react";
 import {
   Check,
@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   X,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useStatusOpen } from "../../lib/hooks/use-status-open";
@@ -141,7 +142,7 @@ export function ToolApproval({
   labels,
   className,
 }: ToolApprovalProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("toolApproval", toolApprovalMessages, labels);
   const baseId = useId();
   const detailsId = `${baseId}-details`;

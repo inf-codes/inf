@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/streaming-response
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useCallback, useId, useState } from "react";
 import {
   Check,
@@ -12,6 +12,7 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -91,7 +92,7 @@ function ResponseAction({
   onClick: () => void;
   children: ReactNode;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
 
   return (
     <Tooltip content={label} side="top">
@@ -138,7 +139,7 @@ export function StreamingResponse({
   trailingActions,
 }: StreamingResponseProps) {
   const t = useMessages("streamingResponse", streamingResponseMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const { copied, copy: handleCopy } = useCopy({ text: copyText, onCopy });
   const [internalFeedback, setInternalFeedback] =

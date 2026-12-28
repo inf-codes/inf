@@ -1,6 +1,6 @@
 "use client";
 
-import { MotionConfig, motion, useReducedMotion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import {
   type AriaAttributes,
   createContext,
@@ -13,6 +13,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { SPRING_LAYOUT, SPRING_PRESS } from "../../lib/ease";
 

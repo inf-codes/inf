@@ -6,7 +6,6 @@ import {
   motion,
   useMotionTemplate,
   useMotionValue,
-  useReducedMotion,
 } from "motion/react";
 import {
   type ComponentPropsWithRef,
@@ -23,6 +22,7 @@ import {
   useState,
 } from "react";
 import { ChevronDown } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -133,7 +133,7 @@ export function MessageBubble({
   layout,
   ...props
 }: MessageBubbleProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const messageSide = useContext(MessageSideContext);
   const resolvedAlign = align ?? messageSide ?? "start";
 
@@ -206,7 +206,7 @@ export function MessageBubbleContent({
   ref,
   ...props
 }: MessageBubbleContentProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const {
     align = "start",
     animateIn,
@@ -327,7 +327,7 @@ export function MessageBubbleCollapsible({
   children,
   ...props
 }: MessageBubbleCollapsibleProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const contentId = useId();
   const t = useMessages(
     "messageBubble",

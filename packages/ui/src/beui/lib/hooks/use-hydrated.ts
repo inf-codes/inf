@@ -1,7 +1,7 @@
 "use client";
 
-import { useReducedMotion } from "motion/react";
 import { useSyncExternalStore } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 
 const subscribe = () => () => {};
 
@@ -30,6 +30,6 @@ export function useHydrated() {
  * `filter: "blur(0px)"`), or the server's starting value stays.
  */
 export function useHydratedReducedMotion() {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   return useHydrated() && reduce;
 }

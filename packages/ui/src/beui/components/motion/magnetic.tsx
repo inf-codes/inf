@@ -1,12 +1,8 @@
 "use client";
 
-import {
-  motion,
-  useMotionValue,
-  useReducedMotion,
-  useSpring,
-} from "motion/react";
+import { motion, useMotionValue, useSpring } from "motion/react";
 import { type ReactNode, useRef } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { SPRING_MOUSE } from "../../lib/ease";
 import { useHoverCapable } from "../../lib/hooks/use-hover-capable";

@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef } from "react";
+import { useReducedMotion } from "../hooks/use-reduced-motion";
 
 export type MascotFace = "idle" | "coding" | "waiting" | "done" | "error";
 
@@ -64,11 +65,11 @@ export const Mascot = memo(function Mascot({
   compact?: boolean;
 }) {
   const ref = useRef<SVGSVGElement>(null);
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     const mark = ref.current;
-    if (!mark) return;
-    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (!mark || reduce) return;
     let frame = 0;
     let mouseX = 0;
     let mouseY = 0;
@@ -80,7 +81,7 @@ export const Mascot = memo(function Mascot({
     };
 
     const follow = (event: PointerEvent) => {
-      if (motion.matches || event.pointerType !== "mouse") return;
+      if (event.pointerType !== "mouse") return;
       mouseX = event.clientX;
       mouseY = event.clientY;
       if (frame) return;
@@ -100,15 +101,13 @@ export const Mascot = memo(function Mascot({
     window.addEventListener("pointermove", follow);
     document.documentElement.addEventListener("pointerleave", reset);
     window.addEventListener("blur", reset);
-    motion.addEventListener("change", reset);
     return () => {
       reset();
       window.removeEventListener("pointermove", follow);
       document.documentElement.removeEventListener("pointerleave", reset);
       window.removeEventListener("blur", reset);
-      motion.removeEventListener("change", reset);
     };
-  }, [compact]);
+  }, [compact, reduce]);
 
   return (
     <svg

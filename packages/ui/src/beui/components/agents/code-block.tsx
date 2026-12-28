@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/code-block
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { type ReactNode, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Check,
@@ -10,6 +10,7 @@ import {
   FileCode2,
   LoaderCircle,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { SPRING_PRESS } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -80,7 +81,7 @@ export function CodeBlock({
   labels,
 }: CodeBlockProps) {
   const t = useMessages("codeBlock", codeBlockMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const viewportRef = useRef<HTMLDivElement>(null);
   const { copied, copy: handleCopy } = useCopy({ text: code, onCopy });
   const streaming = status === "streaming";

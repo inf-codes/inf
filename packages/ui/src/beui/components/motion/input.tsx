@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  AnimatePresence,
-  animate,
-  motion,
-  useReducedMotion,
-} from "motion/react";
+import { AnimatePresence, animate, motion } from "motion/react";
 import {
   forwardRef,
   type InputHTMLAttributes,
@@ -15,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 

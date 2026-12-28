@@ -1,9 +1,4 @@
-import {
-  AnimatePresence,
-  motion,
-  PresenceContext,
-  useReducedMotion,
-} from "motion/react";
+import { AnimatePresence, motion, PresenceContext } from "motion/react";
 import {
   Brain,
   Check,
@@ -17,6 +12,7 @@ import {
   SquareTerminal,
   Wrench,
 } from "../../../../components/icons";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT } from "../../../lib/ease";
 import { IconSwap } from "../icon-swap";
@@ -135,7 +131,7 @@ function SearchRow({
   item: AgentActivitySearch;
   t: AgentActivityTranslate;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const enter = reduce ? { opacity: 1 } : { opacity: 0, y: 6 };
   const visible = { opacity: 1, y: 0 };
   const exit = reduce ? { opacity: 0 } : { opacity: 0, y: -3 };

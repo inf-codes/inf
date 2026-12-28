@@ -1,7 +1,6 @@
 import type { HTMLProps } from "@base-ui/react/types";
 import { cn } from "cn";
 import { spring } from "motion";
-import { useReducedMotion } from "motion/react";
 import {
   type ComponentProps,
   type CSSProperties,
@@ -11,6 +10,7 @@ import {
 } from "react";
 import { MenuItemHighlight } from "../beui/components/motion/menu/menu-item-highlight";
 import { EASE_OUT_CSS, SPRING_LAYOUT } from "../beui/lib/ease";
+import { useReducedMotion } from "../hooks/use-reduced-motion";
 import { Button } from "./button";
 
 export const menuPanelClass =
@@ -210,7 +210,7 @@ export function MenuHighlights({
   className,
   ...props
 }: ComponentProps<"div">) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   return (
     <div
       {...props}
@@ -228,7 +228,7 @@ function MenuPanel({
   style,
   ...props
 }: HTMLProps<HTMLDivElement> & { panel: PanelState; "data-slot"?: string }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const Surface =
     props["data-slot"] === "select-content" ? "div" : MenuHighlights;
   return (

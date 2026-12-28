@@ -1,8 +1,9 @@
 "use client";
 // beui.dev/components/agents/loading-states/reasoning-text
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
 import { useHydratedReducedMotion } from "../../../lib/hooks/use-hydrated";
@@ -182,7 +183,7 @@ export function ReasoningText({
   className,
 }: ReasoningTextProps) {
   const t = useMessages("loadingStates", loadingStatesMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const [index, setIndex] = useState(0);
   const statusId = useId();
   const safePhrases =

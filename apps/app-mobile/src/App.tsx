@@ -37,7 +37,7 @@ export function App() {
   const [frame, setFrame] = useState<string>();
   const background =
     frame ??
-    (theme === "light" ? "#f5f5f5" : theme === "oled" ? "#000000" : "#111111");
+    (theme === "light" ? "#efeeeb" : theme === "oled" ? "#000000" : "#111113");
   const [opening, setOpening] = useState(true);
   const [link, setLink] = useState<string>();
   const [candidate, setCandidate] = useState<Invite>();

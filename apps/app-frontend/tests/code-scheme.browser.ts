@@ -212,7 +212,7 @@ test("the packaged WebView recolors mounted and streamed code independently of t
     await check(block, "const", dark);
     const language = editor.getByText("typescript", { exact: true });
     expect(await language.evaluate((el) => getComputedStyle(el).color)).toBe(
-      "rgb(173, 173, 173)",
+      "rgb(183, 182, 189)",
     );
     await page.evaluate(() => window.dispatchEvent(new Event("advance")));
     await block.getByText("log", { exact: true }).waitFor();

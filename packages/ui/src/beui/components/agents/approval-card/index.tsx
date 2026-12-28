@@ -2,12 +2,7 @@
 
 // beui.dev/components/agents/chat-app
 
-import {
-  AnimatePresence,
-  motion,
-  useReducedMotion,
-  type Variants,
-} from "motion/react";
+import { AnimatePresence, motion, type Variants } from "motion/react";
 import {
   Fragment,
   useCallback,
@@ -25,6 +20,7 @@ import {
   MessageSquareText,
   X,
 } from "../../../../components/icons";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_SWAP } from "../../../lib/ease";
 import { useMessages } from "../../../lib/i18n";
@@ -236,7 +232,7 @@ function ProgressDots({
   ids: string[];
   label: string;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   return (
     <span className="flex min-w-0 gap-1.5 max-sm:sr-only">
       <span className="sr-only">{label}</span>
@@ -284,7 +280,7 @@ export function ApprovalCard({
   className,
 }: ApprovalCardProps) {
   const t = useMessages("approvalCard", approvalCardMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const [internalAnswers, setInternalAnswers] =
     useState<ApprovalCardAnswers>(defaultAnswers);
   const [internalStep, setInternalStep] = useState(defaultStep);

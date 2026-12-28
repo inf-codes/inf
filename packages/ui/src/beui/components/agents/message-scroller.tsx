@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/message-scroller
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type ComponentPropsWithRef,
   type Ref,
@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { ArrowDown } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { forwardChatWheel } from "../../../lib/chat-wheel";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
@@ -261,7 +262,7 @@ export function MessageScroller({
   labels,
   ...props
 }: MessageScrollerProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("messageScroller", messageScrollerMessages, labels);
   const viewportRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);

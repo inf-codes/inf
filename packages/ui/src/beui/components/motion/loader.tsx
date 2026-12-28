@@ -1,7 +1,8 @@
 "use client";
 
-import { motion, PresenceContext, useReducedMotion } from "motion/react";
+import { motion, PresenceContext } from "motion/react";
 import { useEffect, useId, useState } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_IN_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -89,7 +90,7 @@ export function Loader({
 }: LoaderProps) {
   const t = useMessages("loader", loaderMessages, labels);
   const label = labelProp ?? t("label");
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
 
   return (
     <span

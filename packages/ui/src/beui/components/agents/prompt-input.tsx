@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/prompt-input
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   type ComponentProps,
   type FormEvent,
@@ -17,6 +17,7 @@ import {
   useState,
 } from "react";
 import { ArrowUp, ChevronDown, Stop } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useRowCursor } from "../../lib/hooks/use-row-cursor";
@@ -228,7 +229,7 @@ export function PromptInput({
   ...textareaProps
 }: PromptInputProps) {
   const t = useMessages("promptInput", promptInputMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const inlineRef = useRef<PromptEditorHandle>(null);
   const editor = () => inlineRef.current ?? textareaRef.current;

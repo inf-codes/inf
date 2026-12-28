@@ -1,11 +1,6 @@
 "use client";
 
-import {
-  AnimatePresence,
-  type HTMLMotionProps,
-  motion,
-  useReducedMotion,
-} from "motion/react";
+import { AnimatePresence, type HTMLMotionProps, motion } from "motion/react";
 import {
   forwardRef,
   type MouseEvent,
@@ -15,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS } from "../../../lib/ease";
 import { useHydratedReducedMotion } from "../../../lib/hooks/use-hydrated";

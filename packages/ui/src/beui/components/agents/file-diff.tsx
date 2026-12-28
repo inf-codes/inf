@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/file-diff
 
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { type ReactNode, useId, useLayoutEffect, useMemo, useRef } from "react";
 import {
   Check,
@@ -11,6 +11,7 @@ import {
   FileCode2,
   LoaderCircle,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -259,7 +260,7 @@ export function FileDiff({
   className,
 }: FileDiffProps) {
   const t = useMessages("fileDiff", fileDiffMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const triggerId = `${baseId}-trigger`;
   const contentId = `${baseId}-content`;

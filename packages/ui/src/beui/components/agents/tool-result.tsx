@@ -2,7 +2,7 @@
 
 // beui.dev/components/agents/tool-result
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import {
   Ban,
@@ -17,6 +17,7 @@ import {
   SquareTerminal,
   Wrench,
 } from "../../../components/icons";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -133,7 +134,7 @@ function ToolResultAction({
   onClick: () => void;
   children: ReactNode;
 }) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
 
   return (
     <Tooltip content={label} side="top">
@@ -191,7 +192,7 @@ export function ToolResult({
   contentClassName,
 }: ToolResultProps) {
   const t = useMessages("toolResult", toolResultMessages, labels);
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const baseId = useId();
   const triggerId = `${baseId}-trigger`;
   const contentId = `${baseId}-content`;

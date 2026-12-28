@@ -112,6 +112,57 @@ for (const mobile of [false, true]) {
   );
 }
 
+test("system appearance follows changes and motion never overrides an OS request", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+      colorScheme: "light",
+      reducedMotion: "no-preference",
+    });
+    page.setDefaultTimeout(4000);
+    await openFixture(page, true, true);
+    await page.goto(`${appOrigin}#/settings/settings/appearance`);
+    const theme = page.getByRole("switch", { name: "Системная тема" });
+    const motion = page.getByRole("switch", { name: "Снизить движение" });
+    const root = page.locator("html");
+    await theme.tap();
+    await page.locator('html[data-theme="light"]').waitFor();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.locator('html[data-theme="dark"]').waitFor();
+    await motion.tap();
+    await page.reload();
+    await page.locator("html[data-reduced-motion]").waitFor();
+    expect(await motion.isChecked()).toBe(true);
+    expect(await theme.isChecked()).toBe(true);
+    await page.getByRole("button", { name: "OLED" }).tap();
+    expect(await theme.isChecked()).toBe(false);
+    await page.emulateMedia({ colorScheme: "light" });
+    await motion.tap();
+    expect(await root.getAttribute("data-theme")).toBe("oled");
+    expect(await root.getAttribute("data-reduced-motion")).toBeNull();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.locator("html[data-reduced-motion]").waitFor();
+    expect(await motion.isChecked()).toBe(true);
+    expect(await motion.isDisabled()).toBe(true);
+    await page.getByRole("button", { name: "Назад", exact: true }).tap();
+    await page
+      .getByRole("navigation", { name: "Раздел настроек" })
+      .getByRole("button", { name: "Чаты", exact: true })
+      .tap();
+    const card = page.getByRole("main").locator(".ui-reveal");
+    expect(
+      await card.evaluate((el) => getComputedStyle(el).animationName),
+    ).toBe("none");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.locator("html:not([data-reduced-motion])").waitFor();
+  } finally {
+    await browser.close();
+  }
+}, 15000);
+
 test("settings keep local choices, keyboard focus and compact controls across layouts", async () => {
   const browser = await chromium.launch({ channel: "chrome" });
   try {
@@ -168,7 +219,9 @@ test("settings keep local choices, keyboard focus and compact controls across la
     await section.getByText("Inf Devices").waitFor();
     await chooseSection("Оформление");
     await page.waitForURL("**/#/settings/settings/appearance");
-    expect(await main.getByRole("switch").count()).toBe(0);
+    const reduced = main.getByRole("switch", { name: "Снизить движение" });
+    expect(await reduced.isChecked()).toBe(true);
+    expect(await reduced.isDisabled()).toBe(true);
     await language.getByText("Авто").waitFor();
     await language.tap();
     await page.getByRole("option", { name: "Русский" }).tap();

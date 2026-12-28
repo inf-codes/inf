@@ -1,13 +1,14 @@
 "use client";
 // beui.dev/components/agents/message
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import {
   type ComponentPropsWithRef,
   createContext,
   type ReactNode,
   useContext,
 } from "react";
+import { useReducedMotion } from "../../../hooks/use-reduced-motion";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -93,7 +94,7 @@ export function Message({
   labels,
   ...props
 }: MessageProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("message", messageMessages, labels);
 
   return (
@@ -265,7 +266,7 @@ export function MessageTyping({
   className,
   ...props
 }: MessageTypingProps) {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const t = useMessages("message", messageMessages);
 
   return (

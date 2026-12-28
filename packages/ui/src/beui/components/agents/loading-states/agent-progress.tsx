@@ -1,8 +1,9 @@
 "use client";
 // beui.dev/components/agents/loading-states/agent-progress
 
-import { motion, useReducedMotion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { useReducedMotion } from "../../../../hooks/use-reduced-motion";
 import { cn } from "../../../../lib/utils";
 import { EASE_IN_OUT } from "../../../lib/ease";
 import { useLocale, useMessages } from "../../../lib/i18n";
@@ -73,7 +74,7 @@ export function AgentProgress({
   const t = useMessages("loadingStates", loadingStatesMessages, labels);
   const { locale } = useLocale();
   const label = labelProp ?? t("churning");
-  const reduce = useReducedMotion() ?? false;
+  const reduce = useReducedMotion();
   const [internalSeconds, setInternalSeconds] = useState(initialSeconds);
 
   useEffect(() => {
