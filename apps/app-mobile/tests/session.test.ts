@@ -166,6 +166,22 @@ const launch = {
   action: { plugin: "browser", action: "preview", payload: grant },
 };
 
+test("a missing native preview module leaves normal actions available", async () => {
+  const { client, pending, events } = setup();
+  client.start("private");
+  pending[0].reply({ Ok: published });
+  await Promise.resolve();
+  await client.dispatch(launch);
+  expect(events.at(-1)).toMatchObject({ result: { Err: "unavailable" } });
+  expect(pending).toHaveLength(2);
+  const sent = client.dispatch(command);
+  expect(pending[2].op).toBe("dispatch");
+  pending[2].reply({ Ok: "delivered" });
+  await sent;
+  expect(events.at(-1)).toMatchObject({ result: { Ok: "delivered" } });
+  client.stop();
+});
+
 test("only a matching native grant opens a preview and the workspace never receives credentials", async () => {
   const { client, pending, events } = setup();
   const shown: (BrowserPreview | null)[] = [];

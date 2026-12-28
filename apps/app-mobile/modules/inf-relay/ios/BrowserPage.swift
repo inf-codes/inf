@@ -7,6 +7,8 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
   var onHistory: (([String: Bool]) -> Void)?
   private let page: WKWebView
   private var port: Int?
+  private var observations: [NSKeyValueObservation] = []
+  private var lastHistory: [String: Bool]?
 
   override init(frame: CGRect) {
     let configuration = WKWebViewConfiguration()
@@ -19,6 +21,12 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
     page.allowsLinkPreview = false
     page.allowsBackForwardNavigationGestures = true
     page.scrollView.contentInsetAdjustmentBehavior = .never
+    // History API navigation can change these flags without a page load.
+    observations = [\WKWebView.canGoBack, \WKWebView.canGoForward].map { keyPath in
+      page.observe(keyPath, options: [.new]) { [weak self] _, _ in
+        self?.history()
+      }
+    }
     addSubview(page)
   }
 
@@ -78,23 +86,30 @@ final class BrowserPage: UIView, WKNavigationDelegate, WKUIDelegate {
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    onHistory?(["back": page.canGoBack, "forward": page.canGoForward, "failed": false])
+    history(failed: false)
   }
 
   func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                withError error: Error) {
-    if (error as NSError).code != NSURLErrorCancelled { failed() }
+    if (error as NSError).code != NSURLErrorCancelled { history(failed: true) }
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    if (error as NSError).code != NSURLErrorCancelled { failed() }
+    if (error as NSError).code != NSURLErrorCancelled { history(failed: true) }
   }
 
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    failed()
+    history(failed: true)
   }
 
-  private func failed() {
-    onHistory?(["back": page.canGoBack, "forward": page.canGoForward, "failed": true])
+  private func history(failed: Bool? = nil) {
+    let update = [
+      "back": page.canGoBack,
+      "forward": page.canGoForward,
+      "failed": failed ?? lastHistory?["failed"] ?? false
+    ]
+    guard update != lastHistory else { return }
+    lastHistory = update
+    onHistory?(update)
   }
 }

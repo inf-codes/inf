@@ -31,7 +31,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
-import { Browser } from "./Browser";
+import { Browser, supportsBrowser } from "./Browser";
 import type { Locale } from "./messages";
 import { relay } from "./native";
 import { driver, listen } from "./notification-expo";
@@ -97,6 +97,7 @@ export function Workspace({
   const [client] = useState(() => new Client(relay, onError));
   const [browser, showBrowser] = useState<BrowserPreview | null>(null);
   useEffect(() => {
+    if (!supportsBrowser) return;
     client.showBrowser = showBrowser;
     return () => {
       client.showBrowser = undefined;

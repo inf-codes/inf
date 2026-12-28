@@ -42,6 +42,7 @@ class BrowserView(context: Context, appContext: AppContext) : ExpoView(context, 
   private val onHistory by EventDispatcher()
   @Volatile private var authority: String? = null
   private var failed = false
+  private var lastHistory: Map<String, Boolean>? = null
 
   init {
     page.settings.apply {
@@ -111,7 +112,10 @@ class BrowserView(context: Context, appContext: AppContext) : ExpoView(context, 
   }
 
   private fun history() {
-    onHistory(mapOf("back" to page.canGoBack(), "forward" to page.canGoForward(), "failed" to failed))
+    val update = mapOf("back" to page.canGoBack(), "forward" to page.canGoForward(), "failed" to failed)
+    if (update == lastHistory) return
+    lastHistory = update
+    onHistory(update)
   }
 
   fun close() {

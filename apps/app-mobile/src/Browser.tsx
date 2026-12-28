@@ -1,4 +1,4 @@
-import { requireNativeView } from "expo";
+import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { memo, type Ref, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -19,13 +19,16 @@ type History = { back: boolean; forward: boolean; failed: boolean };
 
 // This view has no message channel, injected scripts or access to the
 // workspace. Only native navigation controls and history flags cross here.
-const Page = requireNativeView<
-  ViewProps & {
-    ref?: Ref<Controls>;
-    source: Pick<BrowserPreview, "uri" | "key">;
-    onHistory(event: { nativeEvent: History }): void;
-  }
->("InfBrowser");
+export const supportsBrowser = !!requireOptionalNativeModule("InfBrowser");
+const Page = supportsBrowser
+  ? requireNativeView<
+      ViewProps & {
+        ref?: Ref<Controls>;
+        source: Pick<BrowserPreview, "uri" | "key">;
+        onHistory(event: { nativeEvent: History }): void;
+      }
+    >("InfBrowser")
+  : null;
 
 interface Props {
   preview: BrowserPreview;
@@ -47,6 +50,7 @@ export const Browser = memo(function Browser({
   const backgroundColor = light ? "#fafafa" : "#171717";
   const { uri, key } = preview;
   const source = useMemo(() => ({ uri, key }), [uri, key]);
+  if (!Page) return null;
   const close = () => client.closeBrowser();
   function navigate(command: Command) {
     void page.current?.navigate(command).catch(close);
