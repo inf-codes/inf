@@ -37,6 +37,9 @@ test("delimiters and TeX survive emphasis, subscripts, Chinese prose, adjacent c
     canonical("x+y=1", true),
   ]);
   expect(read(raw`$a+\$b$`)).toEqual([raw`\(a+\$b\)`]);
+  expect(read("$x_{max}$ and $x∈ℝ$ and (a_i+b_i)")).toEqual(
+    ["x_{max}", "x∈ℝ", "a_i+b_i"].map((v) => canonical(v, false)),
+  );
 });
 
 test("short equations, nested brackets, asymmetric TeX fences and Setext-like lines stay intact", () => {
@@ -55,6 +58,10 @@ test("short equations, nested brackets, asymmetric TeX fences and Setext-like li
   expect(read("(L_x,L_y), (T), (T>0), (1/L), (π)")).toEqual(
     ["L_x,L_y", "T", "T>0", "1/L", "π"].map((v) => canonical(v, false)),
   );
+  expect(read("> \\[\n> x_i =\n> \\frac{1}{2}\n> \\]")).toEqual([
+    canonical("x_i =\n\\frac{1}{2}", true),
+  ]);
+  expect(read("\\[\na_i\n> b_i\n\\]")).toEqual([canonical("a_i\n> b_i", true)]);
 });
 
 test("bare TeX uses original row separators, conjugates and text identifiers", () => {
@@ -93,6 +100,7 @@ test("prose, money, shell, skills, versions and escaped delimiters remain text",
     "Price range: 5$-10$",
     "$HOME $PATH $MY_VAR $skill-name $review $HOME$",
     "echo $HOME/bin:$PATH, $(pwd), {foo: true}",
+    "echo $x/$y, $a-$b.",
     "fn(T), title(id), (optional), (user_id), (1/2), (v2), (2026)",
     "if (x) { return x; }",
     "Обычный текст (пример) и цена $5.00 за 1 кг",
@@ -114,6 +122,8 @@ test("code, diff, links and plugin directives are opaque on either side", () => 
     "> \x60\x60\x60js\n> $x$\n> \x60\x60\x60",
     "~~~tex\n$x$\n~~~",
     "    $x$",
+    ">     $x$",
+    "-     $x$",
     "[label $x$](https://example.test/abc_(x))",
     "![Title $x$](image.png)",
     "[$x$][r]\n\n[r]: https://example.test/",
@@ -129,10 +139,14 @@ test("code, diff, links and plugin directives are opaque on either side", () => 
   expect(read("\x60\x60\x60latex\n$x$\n")).toEqual([]);
   expect(read("diff --git a/a b/a\n-$x$\n+$y$")).toEqual([]);
   expect(read("-$x$\n+$y$")).toEqual([]);
+  expect(read("<https://example.test/>$z$")).toEqual([raw`\(z\)`]);
   expect(read("Prefix $a \x60code\x60 b$")).toEqual([]);
 });
 
 test("unfinished expressions stay literal until a closer arrives", () => {
+  expect(formulas("\\(\\) \\[ \\]").map((part) => part.body)).toEqual(["", ""]);
+  expect(read("\\[\na_i\n\n(T) + \\sqrt{x}")).toEqual([]);
+  expect(read("$$\n\\begin{aligned}\n\n(T>0)")).toEqual([]);
   expect(read("$x + (T)")).toEqual([]);
   expect(read("$x+\\sqrt{a_b} and (T)")).toEqual([]);
   for (const [open, close] of [
@@ -195,4 +209,15 @@ test("stream checkpoints match a fresh parse after appends, edits, fences and la
     expect(parse(text)).toEqual(formulas(text));
   const independent = streamingFormulas();
   expect(independent("$z$")).toEqual(formulas("$z$"));
+});
+
+test("a stream cannot resume inside a fence, with or without earlier math", () => {
+  for (const initial of ["", "Start $x$.\n\n"]) {
+    const parse = streamingFormulas();
+    const code = `${initial}\x60\x60\x60txt\n${"example\n\n".repeat(300)}`;
+    const live = `${code}$opaque$\n$y$`;
+    const finished = `${live}\n\x60\x60\x60\n\n$z$\n\n${"text\n\n".repeat(400)}`;
+    for (const text of [code, live, finished, `${finished}$q$`, live, code])
+      expect(parse(text)).toEqual(formulas(text));
+  }
 });

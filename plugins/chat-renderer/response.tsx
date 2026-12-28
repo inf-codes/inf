@@ -4,7 +4,8 @@ import type {
   ResponseProps,
 } from "@inf.codes/ui/components/chat-blocks";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
-import { createContext, memo, useContext } from "react";
+import type { InlinePart } from "@inf.codes/ui/lib/inline-markdown";
+import { createContext, memo, type ReactNode, useContext } from "react";
 
 const BlockContext = createContext<ChatBlock | null>(null);
 export const ReplyIdentity = createContext<string | number | undefined>(
@@ -27,17 +28,54 @@ function ReplyBlock(block: ChatBlock) {
   );
 }
 
-type Text = ResponseProps & { plain?: boolean };
+type Text = ResponseProps & {
+  plain?: boolean;
+  annotations?: readonly InlinePart[];
+};
 const TextContext = createContext<Text | null>(null);
 
 export function useMessageText() {
   return useContext(TextContext);
 }
 
+// Scan the whole message so a file reference cannot split a code span.
+// The original numbered chips take priority over any overlapping range.
+export const PlainText = memo(function PlainText({
+  text,
+  annotations,
+  inline,
+}: Text) {
+  const spans = inline?.(text) ?? [];
+  const parts = annotations?.length
+    ? [
+        ...annotations,
+        ...spans.filter(
+          ({ start, end }) =>
+            !annotations.some(
+              (label) => start < label.end && end > label.start,
+            ),
+        ),
+      ].sort((a, b) => a.start - b.start)
+    : spans;
+  if (!parts.length) return text;
+  let previous = 0;
+  const nodes: ReactNode[] = [];
+  for (const { start, end, content } of parts) {
+    nodes.push(text.slice(previous, start), content);
+    previous = end;
+  }
+  nodes.push(text.slice(previous));
+  return nodes;
+});
+
 // Keep ordinary messages on the original path. A single trusted contribution
 // sees the source before Markdown, without subscribing individual tokens.
 export const MessageText = memo(function MessageText(props: Text) {
-  const fallback = props.plain ? props.text : <ChatResponse {...props} />;
+  const fallback = props.plain ? (
+    <PlainText {...props} />
+  ) : (
+    <ChatResponse {...props} />
+  );
   if (!/[$\\[(]/.test(props.text)) return fallback;
   return (
     <TextContext value={props}>

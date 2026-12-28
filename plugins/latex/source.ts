@@ -1,5 +1,6 @@
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
+import { maxLength } from "./tex";
 
 export interface Formula {
   start: number;
@@ -8,11 +9,10 @@ export interface Formula {
   display: boolean;
 }
 
-const maxLength = 2048;
 const maxParts = 96;
 const maxTotal = 16_384;
 const command = /\\[a-zA-Z]+/;
-const url = /(?:(?:https?|file|ftp):\/\/|www\.|mailto:)[^\s<>]+/iy;
+const url = /(?:(?:https?|file|ftp):\/\/|www\.|mailto:)[^\s<]+/iy;
 const environment =
   /^\\begin\{(aligned(?:at)?|gathered|(?:align|alignat|gather|equation)\*?|d?r?cases|d?array|(?:small|[pbBvV])?matrix\*?|split)\}/;
 const atom =
@@ -26,8 +26,11 @@ function prose(body: string) {
       /\\(?:text(?:tt|rm|sf|bf|it)?|operatorname|begin|end)\{[^{}]*\}/g,
       "",
     )
+    .replace(/[_^]\{[a-zA-Z0-9]+\}/g, "")
     .replace(/\\[a-zA-Z]+/g, "");
-  return /[a-zA-Z]{3,}|[^\p{ASCII}\p{Script=Greek}\p{Sm}]/u.test(expression);
+  return /[a-zA-Z]{3,}|[^\p{ASCII}\p{Script=Greek}\p{Sm}ℝℂℕℤℚℙ·]/u.test(
+    expression,
+  );
 }
 
 function parentheses(body: string) {
@@ -44,7 +47,10 @@ function parentheses(body: string) {
   )
     return true;
   if (/^1\s*\/\s*[a-zA-Zα-ωΑ-Ω](?:\d+|_[a-zA-Z0-9]+)?$/.test(body)) return true;
-  return /[a-zA-Zα-ωΑ-Ω]/.test(body) && /[<>≤≥≠=^]/.test(body);
+  return (
+    /[a-zA-Zα-ωΑ-Ω]/.test(body) &&
+    (/[<>≤≥≠=^]/.test(body) || (body.includes("_") && /[+*/-]/.test(body)))
+  );
 }
 
 function dollars(body: string) {
@@ -59,7 +65,7 @@ function dollars(body: string) {
   return (
     /^[a-zA-Zα-ωΑ-Ω]{1,2}$/.test(body) ||
     atom.test(body) ||
-    /[=+^*/<>≤≥≠∞∫∑√±×÷-]/.test(body) ||
+    /[\p{Sm}^*/ℝℂℕℤℚℙ·-]/u.test(body) ||
     parentheses(body)
   );
 }
@@ -88,7 +94,7 @@ interface Range {
 // Ordinary equations do not pay for a second Markdown pass.
 function protectedRanges(text: string) {
   const ranges: Range[] = [];
-  if (/\x60|<[^<>\n]+>|~{3}|\]\s*[(:]|^(?: {4}|\t)/m.test(text)) {
+  if (/\x60|<[^<>]+>|~{3}|\]\s*[(:]| {4}|\t/.test(text)) {
     function visit(node: Nodes) {
       if (
         /^(?:code|inlineCode|html|link|linkReference|image|imageReference|definition)$/.test(
@@ -196,8 +202,10 @@ function scan(text: string, excluded: Range[]) {
     const ch = text[i];
     if (/[fhwm]/i.test(ch)) {
       url.lastIndex = i;
-      if (url.test(text)) {
-        i = url.lastIndex;
+      const link = url.exec(text);
+      if (link) {
+        const angleEnd = text[i - 1] === "<" ? link[0].indexOf(">") : -1;
+        i = angleEnd >= 0 ? i + angleEnd + 1 : url.lastIndex;
         paragraph = false;
         continue;
       }
@@ -237,9 +245,10 @@ function scan(text: string, excluded: Range[]) {
       const at = closing(text, from, close, limit, search);
       if (at === -1) {
         // Leave incomplete delimited input intact, including Markdown escapes.
-        const raw = text
-          .slice(i, limit)
-          .split(open === "$" ? /[\r\n]/ : /\r?\n[ \t]*\r?\n/, 1)[0];
+        const pending = text.slice(i, limit);
+        const raw = (
+          open === "$" ? pending.split(/[\r\n]/, 1)[0] : pending
+        ).trimEnd();
         if (
           limit === boundary &&
           (open !== "$" ||
@@ -259,8 +268,13 @@ function scan(text: string, excluded: Range[]) {
         continue;
       }
       body = text.slice(from, at);
+      if (
+        body.includes("\n") &&
+        /(?:^|\n) {0,3}>[ \t]?$/.test(text.slice(Math.max(0, i - 12), i))
+      )
+        body = body.replace(/(\r?\n) {0,3}>[ \t]?/g, "$1");
       end = at + close.length;
-      if (open === "$" && (!dollars(body) || /[\d@$]/.test(text[end] ?? ""))) {
+      if (open === "$" && (!dollars(body) || /[\w@$]/.test(text[end] ?? ""))) {
         i++;
         continue;
       }
@@ -291,10 +305,11 @@ function scan(text: string, excluded: Range[]) {
         }
       }
     }
-    if (end > i && body.trim()) {
+    if (end > i) {
+      body = body.trim();
       if (body.length > maxLength || body.length > budget) break;
-      parts.push({ start: i, end, body: body.trim(), display });
-      budget -= body.length;
+      parts.push({ start: i, end, body, display });
+      budget -= body.length || end - i;
       i = end;
     } else {
       i += ch === "\\" ? 2 : 1;
@@ -304,55 +319,68 @@ function scan(text: string, excluded: Range[]) {
 }
 
 const maxMessage = 262_144;
-export function formulas(text: string) {
-  if (text.length > maxMessage || !/[$\\[(]/.test(text)) return [];
+function parse(text: string): { parts: Formula[]; excluded?: Range[] } {
+  if (text.length > maxMessage || !/[$\\[(]/.test(text)) return { parts: [] };
   const candidates = scan(text, []);
-  if (!candidates.length) return candidates;
+  if (!candidates.length) return { parts: candidates };
   const excluded = protectedRanges(text);
-  return excluded.length ? scan(text, excluded) : candidates;
+  return {
+    parts: excluded.length ? scan(text, excluded) : candidates,
+    excluded,
+  };
+}
+
+export function formulas(text: string) {
+  return parse(text).parts;
 }
 
 // Each mounted live reply owns its own checkpoint. Keep one full expression's
-// lookahead before the append, and invalidate if a later definition or fence
-// could reinterpret earlier Markdown. Edits and trimmed streams start over.
+// lookahead and never split an expression, code block or link. A late link
+// definition can reinterpret earlier text. Edits and trims start over.
 export function streamingFormulas() {
-  let prefix = "";
+  let previous = "";
+  let offset = 0;
   let saved: Formula[] = [];
   return (text: string) => {
     if (text.length > maxMessage) return [];
-    if (
-      /\x60{3}|~{3}|<|^[ \t]*(?:\[[^\n]*\]:|diff --git |@@ -|--- a\/)|^(?: {4}|\t)/m.test(
-        text,
-      )
-    )
-      return formulas(text);
-    if (!text.startsWith(prefix)) {
-      prefix = "";
+    if (!text.startsWith(previous)) {
+      offset = 0;
       saved = [];
     }
-
-    const tail = text.slice(prefix.length);
+    previous = text;
+    const tail = text.slice(offset);
+    if (/^[ \t]*\[[^\n]*\]:/m.test(tail)) return formulas(text);
+    if (saved.length === maxParts) return saved;
+    const { parts: appended, excluded } = parse(tail);
     const parts = saved.slice();
     let remaining = maxTotal;
     for (const part of saved)
       remaining -= part.body.length || part.end - part.start;
-    for (const part of formulas(tail)) {
+    for (const part of appended) {
       remaining -= part.body.length || part.end - part.start;
       if (remaining < 0 || parts.length >= maxParts) break;
       parts.push({
         ...part,
-        start: part.start + prefix.length,
-        end: part.end + prefix.length,
+        start: part.start + offset,
+        end: part.end + offset,
       });
     }
 
     const split = tail.lastIndexOf("\n\n", tail.length - maxLength - 6);
-    if (split > 0) {
-      const end = prefix.length + split + 2;
-      if (!parts.some((part) => part.start < end && part.end > end)) {
-        prefix = text.slice(0, end);
-        saved = parts.filter((part) => part.end <= end);
-      }
+    if (split <= 0) return parts;
+    const cut = split + 2;
+    const crosses = ({ start, end }: Range) => start < cut && end > cut;
+    const section = tail.slice(0, cut);
+    // Without a candidate the Markdown pass was skipped, so a fence or
+    // patch may still be open. Keep HTML and list continuations together.
+    if (
+      !appended.some(crosses) &&
+      !excluded?.some(crosses) &&
+      !/(?:<[a-z!/]|^(?: {4}|\t))/im.test(section) &&
+      (excluded || !/\x60{3}|~{3}|^(?:diff --git |@@ -|--- a\/)/m.test(section))
+    ) {
+      offset += cut;
+      saved = parts.filter((part) => part.end <= offset);
     }
     return parts;
   };

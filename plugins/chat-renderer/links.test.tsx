@@ -12,6 +12,27 @@ const original = {
 } satisfies Generation;
 const path = "/tmp/.codex/generated_images/session/test file.png";
 
+test("an opaque Markdown construct cannot expose a masked source range", () => {
+  for (const text of [
+    ">     $x$",
+    "-     $x$",
+    "https://example.test/a>$x$",
+    "\x60a $x$ b\x60",
+  ]) {
+    const start = text.indexOf("$x$");
+    const html = renderToStaticMarkup(
+      <ChatResponse
+        text={text}
+        inline={() => [
+          { start, end: start + 3, content: "Unexpected replacement" },
+        ]}
+      />,
+    );
+    expect(html).toContain("$x$");
+    expect(html).not.toMatch(/\uE000|%ee%80%80|Unexpected replacement/i);
+  }
+});
+
 test("inline source ranges preserve Markdown links, code, directives and exact fence positions", () => {
   const text = [
     "🧭 **Start** $x^*y+xy^*$ [price $a$](https://example.test/$a$) \x60$code$\x60",

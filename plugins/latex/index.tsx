@@ -1,7 +1,7 @@
 import type { Plugin } from "@inf.codes/plugin-sdk";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
-import { lazy, memo, type ReactNode, Suspense, useMemo } from "react";
-import { useMessageText } from "../chat-renderer/response";
+import { lazy, memo, Suspense, useMemo } from "react";
+import { PlainText, useMessageText } from "../chat-renderer/response";
 import { QuoteSelection } from "./quote";
 import { type Formula, formulas, streamingFormulas } from "./source";
 import { prepare } from "./tex";
@@ -14,12 +14,13 @@ const Equation = memo(function Equation({
   display,
 }: Pick<Formula, "body" | "display"> & { source: string }) {
   const tex = prepare(body);
-  if (!tex) return source;
+  const fallback = <span className="whitespace-pre-wrap">{source}</span>;
+  if (!tex) return fallback;
   return (
-    <Suspense fallback={source}>
+    <Suspense fallback={fallback}>
       <Typeset
         key={source}
-        source={source}
+        fallback={fallback}
         body={body}
         display={display}
         tex={tex}
@@ -43,18 +44,6 @@ function inline(text: string, parse = formulas) {
   }));
 }
 
-const PlainText = memo(function PlainText({ text }: { text: string }) {
-  const parts: ReactNode[] = [];
-  let previous = 0;
-  for (const { start, end, content } of inline(text)) {
-    parts.push(text.slice(previous, start), content);
-    previous = end;
-  }
-  if (!previous) return text;
-  parts.push(text.slice(previous));
-  return parts;
-});
-
 // The slot also receives host snapshots. Only its text context matters here.
 const Latex = memo(
   function Latex() {
@@ -67,7 +56,7 @@ const Latex = memo(
     }, [streaming]);
     if (!message) return null;
     return message.plain ? (
-      <PlainText text={message.text} />
+      <PlainText {...message} inline={format} />
     ) : (
       <ChatResponse {...message} inline={format} />
     );

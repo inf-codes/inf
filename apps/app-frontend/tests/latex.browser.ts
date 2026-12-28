@@ -10,7 +10,8 @@ import type { Action, Json, NetworkView } from "@inf.codes/plugin-sdk/state";
 import { chromium, type Locator, type Page } from "playwright-core";
 import tauri from "../../app-desktop/src-tauri/tauri.conf.json";
 
-const question = "Find $x_1$ and $x_2$.";
+const question =
+  "Find $x_1$ and $x_2$. Check \x60[File #1] $z$\x60 and [File #2].";
 const answer = [
   "Start $x_i^2$ and \\(y=2\\).",
   "\\[\\begin{bmatrix}g_1\\\\g_2\\\\g_3\\end{bmatrix}\\]",
@@ -66,6 +67,9 @@ async function open(page: Page, phone: boolean, errors: string[]) {
         role: i ? "assistant" : "user",
         text,
         createdAt: now,
+        attachments: i
+          ? []
+          : [{ id: "a", name: "note.txt", size: 1, mimeType: "text/plain" }],
       }));
       const chats = [
         {
@@ -119,7 +123,8 @@ async function open(page: Page, phone: boolean, errors: string[]) {
         if (phone) window.__infReceive?.({ type: "view", view });
         else channel.onmessage(view);
       }
-      function dispatch(action: Action) {
+      function dispatch(action: Action): Json {
+        if (action.action === "attachment") return { data: "eA==" };
         if (action.action === "messages") return { messages, hasMore: false };
         if (
           action.plugin === "plugins" &&
@@ -241,6 +246,13 @@ for (const phone of [false, true]) {
       const quote = button(phone ? "Цитировать" : "Quote");
       await reply.locator(".katex").nth(3).waitFor();
       expect(await user.locator(".katex").count()).toBe(2);
+      const label = phone ? "Файл #1" : "File #1";
+      expect(await user.locator('span[title="note.txt"]').textContent()).toBe(
+        label,
+      );
+      expect(await user.textContent()).toContain(
+        `${label} $z$\x60 and [File #2]`,
+      );
       expect(await reply.locator("math").count()).toBe(4);
       expect(await reply.locator("mtr").count()).toBe(3);
       expect(await reply.locator(".katex-error, img").count()).toBe(0);
@@ -266,6 +278,7 @@ for (const phone of [false, true]) {
       for (const enabled of [false, true]) {
         await activate(button(phone ? "Плагины" : "Plugins"));
         await page.getByRole("searchbox").fill("latex");
+        await page.locator('[data-icon="sigma"]').first().waitFor();
         const toggle = page.getByRole("switch", {
           name: "LaTeX",
           checked: !enabled,
@@ -280,20 +293,29 @@ for (const phone of [false, true]) {
         if (enabled) await reply.locator(".katex").nth(3).waitFor();
         else {
           expect(await page.locator(".katex").count()).toBe(0);
-          expect(await user.textContent()).toContain(question);
+          expect(await user.textContent()).toContain(
+            question.replace("[File #1]", label),
+          );
         }
         expect(await editor.inputValue()).toBe("Draft $w$");
       }
 
       const source = reply.locator(".inf-latex-source").first();
-      await activate(
-        user
-          .getByRole("button", {
-            name: phone ? "Выделить формулу" : "Select formula",
-          })
-          .first(),
-      );
+      const select = user
+        .getByRole("button", {
+          name: phone ? "Выделить формулу" : "Select formula",
+        })
+        .first();
+      await editor.fill("w".repeat(4090));
+      await activate(select);
       await quote.waitFor();
+      expect(await quote.isDisabled()).toBe(true);
+      await page.evaluate(() => document.getSelection()?.removeAllRanges());
+      await quote.waitFor({ state: "hidden" });
+      await editor.fill("Draft $w$");
+      await activate(select);
+      await quote.waitFor();
+      expect(await quote.locator('[data-icon="quotes"]').count()).toBe(1);
       expect(
         await page.evaluate(() => document.getSelection()?.toString()),
       ).toBe("\\(x_1\\)");
@@ -302,7 +324,9 @@ for (const phone of [false, true]) {
         if (!text) throw new Error("Missing selectable source");
         document.getSelection()?.setBaseAndExtent(text, 4, text, 1);
       });
-      await quote.waitFor();
+      await page.waitForFunction(
+        () => document.getSelection()?.toString() === "\\(x_i^2\\)",
+      );
       expect(
         await page.evaluate(() => document.getSelection()?.toString()),
       ).toBe("\\(x_i^2\\)");

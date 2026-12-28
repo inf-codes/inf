@@ -1,3 +1,5 @@
+export const maxLength = 2048;
+
 // trust:false also covers any commands KaTeX adds in the future. Reject
 // resource commands up front because KaTeX can print them in its error color
 // without throwing. Never share macro state between messages.
@@ -5,7 +7,7 @@ const unsupported =
   /\\(?:href|url|includegraphics|html\w*|class|style|input|include|usepackage|def|gdef|edef|xdef|let|global|futurelet|newcommand|renewcommand|providecommand|csname|expandafter|catcode|require)(?![A-Za-z])/i;
 
 export function prepare(body: string) {
-  if (!body || body.length > 2048 || unsupported.test(body)) return;
+  if (!body || body.length > maxLength || unsupported.test(body)) return;
   let depth = 0;
   let commands = 0;
   let cells = 0;

@@ -3,12 +3,12 @@ import "./style.css";
 import { useTranslation } from "@inf.codes/i18n";
 import { render } from "katex";
 import css from "katex/dist/katex.min.css?inline";
-import { memo, useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 import { canonical } from "./tex";
 
 interface Props {
   body: string;
-  source: string;
+  fallback: ReactNode;
   display: boolean;
   tex: string;
 }
@@ -34,7 +34,7 @@ function mount(host: HTMLElement, math: HTMLElement) {
   }
 }
 
-export default memo(function Typeset({ body, display, source, tex }: Props) {
+export default function Typeset({ body, display, fallback, tex }: Props) {
   const { t } = useTranslation("latex");
   const [failed, setFailed] = useState(false);
   const draw = useCallback(
@@ -59,7 +59,7 @@ export default memo(function Typeset({ body, display, source, tex }: Props) {
     [display, tex],
   );
 
-  if (failed) return source;
+  if (failed) return fallback;
   return (
     <span
       className={display ? "inf-latex inf-latex-display" : "inf-latex"}
@@ -86,4 +86,4 @@ export default memo(function Typeset({ body, display, source, tex }: Props) {
       </span>
     </span>
   );
-});
+}
