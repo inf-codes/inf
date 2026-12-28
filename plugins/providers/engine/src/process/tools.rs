@@ -35,6 +35,22 @@ pub(crate) fn tool_result(result: Result<Value, &str>) -> Value {
     json!({"success":success,"contentItems":[{"type":"inputText","text":text}]})
 }
 
+impl crate::Control {
+    /// Claim a live request before a side effect. A withdrawal or disconnect
+    /// can race delivery of the ToolCall event to the host.
+    pub fn run_tool(&self, id: &str, run: impl FnOnce() -> Result<Value, &'static str>) {
+        let call = self.pending.lock().expect("pending tool").take_if(|p| {
+            p.id == id
+                && matches!(p.kind, Interaction::Tool)
+                && !p.reply.is_closed()
+                && !*self.cancel.borrow()
+        });
+        if let Some(call) = call {
+            let _ = call.reply.send(tool_result(run()));
+        }
+    }
+}
+
 impl Client {
     pub(crate) fn configure_tools(
         &mut self,
