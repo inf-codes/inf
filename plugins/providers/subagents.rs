@@ -46,6 +46,48 @@ enum StepKind {
     Progress,
 }
 
+// Only journal entries can carry source excerpts. Retain the display fields
+// separately so child summaries never include provider-specific payloads.
+fn source_blocks(kind: &StepKind, blocks: Option<Value>) -> Option<Value> {
+    let expected = match kind {
+        StepKind::Edit => "diff",
+        StepKind::Tool => "code",
+        _ => return None,
+    };
+    let Value::Array(blocks) = blocks? else {
+        return None;
+    };
+    let mut rows = vec![];
+    let mut remaining = 8192;
+    for block in blocks.into_iter().take(16) {
+        let Some(body) = block["text"].as_str() else {
+            continue;
+        };
+        if block["kind"] != expected || body.is_empty() || body.len() > remaining {
+            continue;
+        }
+        remaining -= body.len();
+        let mut row = json!({"kind":expected,"text":body});
+        if let Some(path) = block["path"].as_str().filter(|s| {
+            !matches!(*s, "" | "." | "..")
+                && s.len() <= 256
+                && !s.contains(['/', '\\', ':', '?', '#', '%'])
+                && !s.chars().any(char::is_control)
+        }) {
+            row["path"] = json!(path);
+        }
+        if let Some(language) = block["language"].as_str().filter(|s| {
+            s.len() <= 32
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"-_+#.".contains(&c))
+        }) {
+            row["language"] = json!(language);
+        }
+        rows.push(row);
+    }
+    (!rows.is_empty()).then_some(Value::Array(rows))
+}
+
 fn label(value: Option<String>, max: usize) -> Option<String> {
     let text: String = value?
         .trim()
@@ -69,6 +111,7 @@ impl Turn {
     pub(super) fn merge_subagent(&mut self, mut data: Value) -> Option<Value> {
         // Only the owning turn knows how much text preceded this launch.
         data.as_object_mut()?.remove("position");
+        let blocks = data.as_object_mut()?.remove("blocks");
         let mut next: Subagent = serde_json::from_value(data).ok()?;
         if next.id.is_empty()
             || next.id.len() > 128
@@ -100,9 +143,12 @@ impl Turn {
             }
             step.label = label(step.label.take(), 256);
             child.step = Some(step.clone());
-            return Some(
-                json!({"kind":"subagent","id":child.id,"status":child.status,"step":step}),
-            );
+            let mut event =
+                json!({"kind":"subagent","id":child.id,"status":child.status,"step":step});
+            if let Some(rows) = source_blocks(&step.kind, blocks) {
+                event["blocks"] = rows;
+            }
+            return Some(event);
         }
 
         // Keep only the event's own fields in the log. Status-only updates
@@ -212,6 +258,65 @@ mod tests {
         }))
         .unwrap();
         request.new_turn().unwrap()
+    }
+
+    #[test]
+    fn child_sources_are_bounded_to_their_own_step_in_history_only() {
+        let mut turn = turn();
+        let mut event = json!({"kind":"subagent","id":"one","status":"running",
+        "step":{"id":1,"kind":"edit","status":"completed","raw":"private"},
+        "blocks":[
+            {"kind":"diff","path":"maze.ts","language":"ts","text":"+const maze = 1;","id":"private","output":"private"},
+            {"kind":"diff","path":"../private.ts","language":"../private","text":"-old"},
+            {"kind":"diff","text":"🦀".repeat(2048)},
+            {"kind":"code","text":"private"},
+            {"kind":"result","text":"private"}
+        ]});
+        turn.activity(event.clone());
+        assert_eq!(turn.activity_revision, 0);
+        for id in ["one", "two"] {
+            turn.activity(json!({"kind":"subagent","id":id,"status":"running"}));
+        }
+        turn.activity(event.clone());
+        let history = json!(turn.history);
+        let step = &history["events"][2]["activity"];
+        assert_eq!(step["id"], "one");
+        assert_eq!(
+            step["blocks"],
+            json!([
+                {"kind":"diff","path":"maze.ts","language":"ts","text":"+const maze = 1;"},
+                {"kind":"diff","text":"-old"}
+            ])
+        );
+        assert!(!history.to_string().contains("private"));
+        let mut remaining = SETTLED_BYTES;
+        let snapshot = turn.snapshot(&mut remaining);
+        assert!(
+            snapshot["activities"]
+                .as_array()
+                .is_none_or(|rows| rows.is_empty())
+        );
+        for field in ["blocks", "maze", "private"] {
+            assert!(!snapshot.to_string().contains(field));
+        }
+        let code = json!({"kind":"subagent","id":"two","status":"running",
+            "step":{"id":1,"kind":"tool","status":"completed"},
+            "blocks":[{"kind":"code","language":"py","text":"print(42)","raw":"private"},
+                {"kind":"diff","text":"private"}]});
+        assert_eq!(
+            turn.merge_subagent(code).unwrap()["blocks"],
+            json!([{"kind":"code","language":"py","text":"print(42)"}])
+        );
+        event["step"]["kind"] = json!("command");
+        assert!(
+            turn.merge_subagent(event.clone())
+                .unwrap()
+                .get("blocks")
+                .is_none()
+        );
+        turn.activity(json!({"kind":"subagent","id":"one","status":"completed"}));
+        event["step"]["kind"] = json!("edit");
+        assert!(turn.merge_subagent(event).is_none());
     }
 
     #[test]

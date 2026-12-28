@@ -180,6 +180,8 @@ To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices]
   in a chat to choose which events to receive.
 - [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
   interactive previews on or off for all your devices.
+- [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
+  agent to check a build in an hour, then confirm the proposed time and chat.
 
 <details>
 <summary>Set up a device group and use the CLI</summary>
@@ -227,6 +229,7 @@ bun run cli --node mac plugins install chat-count
 ```
 
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
+[Automations](plugins/automations) ·
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
 [Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
 

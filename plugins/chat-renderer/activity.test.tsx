@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { i18n } from "@inf.codes/i18n";
 import type { Json } from "@inf.codes/plugin-sdk";
+import { FileDiff, parseDiff } from "@inf.codes/ui/agents/file-diff";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   citationSources,
-  diffLines,
   groupCommands,
   projectActivities,
   TurnActivity,
@@ -228,7 +228,7 @@ test("activity keys survive prepended history, repeated files and clipped tool o
 test("unified diffs preserve headers and supplied hunk counters without inventing line numbers", () => {
   const diff =
     "--- a/file.rs\n+++ b/file.rs\n@@ -3,2 +6,3 @@\n keep\n-old\n+new\n+extra\n@@ -10 +14 @@\n-last\n+final\n";
-  const lines = diffLines(diff);
+  const lines = parseDiff(diff).sections[0].lines;
   expect(lines.slice(0, 3).every((line) => line.type === "context")).toBe(true);
   expect(lines[3]).toMatchObject({ content: "keep", oldLine: 3, newLine: 6 });
   expect(lines[4]).toMatchObject({
@@ -243,14 +243,67 @@ test("unified diffs preserve headers and supplied hunk counters without inventin
     newLine: 8,
   });
   expect(lines.at(-1)).toMatchObject({ content: "final", newLine: 14 });
-  expect(diffLines("+partial")[0].newLine).toBeUndefined();
+  expect(parseDiff("+partial").sections[0].lines[0].newLine).toBeUndefined();
   const html = render([
     { kind: "diff", path: "file.rs", text: diff },
     { kind: "code", language: "python", text: "print(42)" },
   ]);
   expect(html).toContain("file.rs");
   expect(html).toContain("print(42)");
-  expect(html).toContain("extra");
+  expect(html).toContain('aria-expanded="false"');
+  expect(html).toContain("+3");
+  expect(html).toContain("−2");
+  expect(html).not.toContain("extra");
+  expect(renderToStaticMarkup(<FileDiff patch={diff} defaultOpen />)).toContain(
+    "extra",
+  );
+});
+
+test("activity grammars respect explicit metadata and keep one disclosure per file in a call", () => {
+  const patch = "+++ b/other.py\n@@ -0,0 +1 @@\n+const value = 2;";
+  const call = { kind: "diff", id: "edit", text: patch, status: "running" };
+  const first = { ...call, path: "src/one file.ts", language: "rs" };
+  const second = { ...call, path: "two.py", language: "text" };
+  const { blocks } = projectActivities([
+    first,
+    second,
+    call,
+    { kind: "code", language: "patch", text: patch },
+    { kind: "code", path: "lib/test.TS", text: "const n = 1;" },
+    { kind: "code", path: "test.ts", language: "py", text: "print(2)" },
+  ]);
+  expect(blocks[0]).toMatchObject({
+    kind: "diff",
+    file: "one file.ts",
+    language: "rust",
+    streaming: true,
+  });
+  expect(blocks[1]).toMatchObject({ file: "two.py", language: "text" });
+  expect(blocks[2]).toMatchObject({ kind: "diff", body: patch });
+  expect(blocks[3]).toMatchObject({ kind: "diff", body: patch });
+  expect(blocks[4]).toMatchObject({
+    kind: "code",
+    file: "test.TS",
+    language: "typescript",
+  });
+  expect(blocks[5]).toMatchObject({ kind: "code", language: "python" });
+  expect(new Set(blocks.map((block) => block.key)).size).toBe(blocks.length);
+  const updated = projectActivities([
+    { kind: "command", text: "test" },
+    second,
+    { ...first, text: `${patch}\n+more`, status: "completed" },
+  ]);
+  expect(updated.blocks[2]).toMatchObject({
+    key: blocks[0].key,
+    streaming: false,
+  });
+  expect(updated.blocks[1].key).toBe(blocks[1].key);
+  const html = render([first, second, call], true);
+  expect(html.match(/aria-expanded="false"/g)).toHaveLength(3);
+  expect(html).toContain("one file.ts");
+  expect(html).toContain("other.py");
+  expect(html).not.toContain("src/");
+  expect(html).not.toContain("const value");
 });
 
 test("citations remove credentials, fragments and queries, deduplicate receipts and never request an icon", () => {
