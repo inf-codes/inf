@@ -214,6 +214,101 @@ async fn pending(host: &Host, session: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn title_and_context_requests_stay_text_only_during_a_live_tool_review() {
+    const TITLE: &str = "chat-title-generation";
+    const TEXT: &str = r#"
+[ "$1" = "--plain-text" ] && [ "$2" = "$0" ] && [ "$#" = 2 ] || exit 1
+[ -z "$PATH$INF_CODES_AGENT_CHAT$INF_CODES_AGENT_TURN" ] || exit 2
+IFS= read -r request
+case "$request" in
+    *dynamicTools*|*inf_tab_*|*inf_window_*|*computer-use*|*sessionId*|*permissionMode*|*mcpServers*) exit 3 ;;
+    '{"provider":"codex"}') echo '[{"id":"small","name":"Small"}]' ;;
+    *'"profile":"brief"'*) echo '{"text":"Synthetic title"}' ;;
+    *'"profile":"context"'*) echo '{"text":"Synthetic context"}' ;;
+    *) exit 4 ;;
+esac
+"#;
+    let text = |id: &str, kind| Agent {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), TEXT.into(), id.into()],
+        env: [("CODEX_HOME".into(), "/synthetic".into())].into(),
+        ..Default::default()
+    };
+    let engine = Engine::with_bridge(ProviderConfig {
+        builtins: false,
+        providers: vec![
+            text("codex", Kind::Codex),
+            text("claude-code", Kind::Claude),
+            Agent {
+                id: "test".into(),
+                name: "Chat adapter".into(),
+                kind: Kind::Codex,
+                command: "/bin/sh".into(),
+                args: vec!["-c".into(), BRIDGE.replace("%FLOW%", "deny")],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    })
+    .unwrap();
+    let owner = Server::in_memory_with_providers(Config::local(), engine.clone()).unwrap();
+    let host = &owner.host;
+    let id = chat(host);
+    host.dispatch(action(TITLE, "models", json!({"provider":"codex"})))
+        .unwrap();
+    host.dispatch(action(
+        TITLE,
+        "update",
+        json!({"enabled":true,"provider":"codex","model":"small","revision":0}),
+    ))
+    .unwrap();
+    let (mut tab, session) = pair(host, &id).await;
+    host.dispatch(send(&id, "title-test")).unwrap();
+    let mut decision = pending(host, &session).await;
+    timeout(
+        Duration::from_secs(5),
+        host.subscribe().wait_for(|view| {
+            view.plugins["chats"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c["id"] == id && c["title"] == "Synthetic title")
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    for provider in ["codex", "claude-code"] {
+        let worker = || engine.text_worker(provider).unwrap();
+        assert_eq!(
+            worker()
+                .brief("small", "Name the chat.", "sample")
+                .await
+                .as_deref(),
+            Some("Synthetic title")
+        );
+        assert_eq!(
+            worker()
+                .complete("small", "Suggest a reply.", "sample", 100)
+                .await
+                .as_deref(),
+            Some("Synthetic context")
+        );
+    }
+    assert!(
+        timeout(Duration::from_millis(40), tab.next())
+            .await
+            .is_err()
+    );
+    decision["allow"] = json!(false);
+    run(host, "decide", decision).unwrap();
+    wait(host, &id, "completed").await;
+}
+
+#[tokio::test]
 async fn two_paired_phones_can_approve_the_same_request_only_once() {
     let owner = bridge(Kind::Pi, "allow");
     let host = &owner.host;
