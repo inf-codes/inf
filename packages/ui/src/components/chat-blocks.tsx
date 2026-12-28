@@ -17,7 +17,7 @@ export type ChatBlock = {
   fallback: ReactNode;
 } & (
   | { kind: "fence"; status: "streaming" | "closed" | "unclosed" }
-  | { kind: "directive" }
+  | { kind: "directive"; provider?: string }
 );
 
 export interface ResponseProps {
@@ -26,6 +26,8 @@ export interface ResponseProps {
   textStart?: number;
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
+  /** An exact, standalone footer from the originating provider. */
+  footer?: { provider: string; name: string; line: string; offset: number };
   /** Optional patch renderer with the opening fence's absolute position. */
   Patch?: ComponentType<ChatPatch>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
@@ -83,7 +85,7 @@ export function Paragraph({
   children?: ReactNode;
   renderText: (text: string, key: number) => ReactNode;
 }) {
-  const { text, textStart = 0, Block } = useContext(ResponseContext);
+  const { text, textStart = 0, Block, footer } = useContext(ResponseContext);
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
   if (!Block || start === undefined || end === undefined)
@@ -120,6 +122,39 @@ export function Paragraph({
         />,
       );
       cursor = after;
+    }
+  }
+  // The caller may recognize an opaque provider marker. Only replace a
+  // literal final text line, never quoted prose, examples or Markdown code.
+  const last = node?.children.at(-1);
+  if (
+    footer &&
+    node?.position?.start.column === 1 &&
+    last?.type === "text" &&
+    last.value.endsWith(footer.line) &&
+    text.trimEnd().length === end &&
+    text.endsWith(footer.line, end)
+  ) {
+    const offset = end - footer.line.length;
+    if (
+      offset >= cursor &&
+      textStart + offset === footer.offset &&
+      (offset === 0 || text[offset - 1] === "\n")
+    ) {
+      const before = text.slice(cursor, offset).trim();
+      if (before) parts.push(renderText(before, cursor));
+      parts.push(
+        <Block
+          key={offset}
+          kind="directive"
+          offset={textStart + offset}
+          provider={footer.provider}
+          name={footer.name}
+          body={footer.line}
+          fallback={<p>{footer.line}</p>}
+        />,
+      );
+      return parts;
     }
   }
   if (!parts.length) return <p>{children}</p>;

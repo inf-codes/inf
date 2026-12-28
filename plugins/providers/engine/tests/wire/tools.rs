@@ -21,6 +21,7 @@ pub(super) fn exercise(open: &Value, bridge: bool) {
         assert_eq!(definition["alwaysListed"], true);
     } else {
         assert_eq!(definition["type"], "function");
+        assert_eq!(definition["deferLoading"], false);
     }
 
     let thread = if bridge { "local" } else { "saved" };
@@ -37,7 +38,7 @@ pub(super) fn exercise(open: &Value, bridge: bool) {
         assert_eq!(response["id"], id);
         assert!(response["result"]["success"] == false || response.get("error").is_some());
     };
-    for key in ["threadId", "turnId", "tool"] {
+    for key in ["threadId", "turnId", "tool", "namespace"] {
         let mut other = params.clone();
         other[key] = json!("foreign");
         call(41, &other);

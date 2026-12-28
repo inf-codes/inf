@@ -472,6 +472,7 @@ fn failure_code(error: &anyhow::Error) -> &'static str {
         "ACP session resume unavailable" | "resume_unavailable" => "resume_unavailable",
         "auth_required" => "auth_required",
         "image_input_unsupported" => "image_input_unsupported",
+        "codex_tools_unavailable" => "codex_tools_unavailable",
         "ACP session mismatch" | "session_mismatch" => "session_mismatch",
         "unknown ACP model" | "invalid_model" => "invalid_model",
         "provider disconnected" | "provider input closed" | "provider output failed" => {

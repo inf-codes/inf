@@ -72,6 +72,7 @@ impl Client {
                 definition["alwaysListed"] = json!(true);
             } else {
                 definition["type"] = json!("function");
+                definition["deferLoading"] = json!(false);
             }
             definitions.push(definition);
         }
@@ -100,6 +101,7 @@ impl Client {
         let name = text(params, "tool").unwrap_or_default();
         let call = text(params, "callId").unwrap_or_default();
         if !active
+            || !params["namespace"].is_null()
             || self.listing
             || !(request.is_i64()
                 || request.is_u64()

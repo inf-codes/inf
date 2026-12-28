@@ -1,5 +1,11 @@
 {
   "title": "Automations",
+  "external": {
+    "title": "No task was saved in Inf",
+    "hint": "This block refers to the Codex scheduler. Check the task there first to avoid running it twice.",
+    "source": "Original block",
+    "open": "Open automations"
+  },
   "computer": "Computer",
   "loading": "Loading tasks…",
   "empty": "No tasks scheduled",
