@@ -141,8 +141,21 @@ async function serve(id: string, root: string) {
   }
 }
 
+// The pinned ACP adapter starts its stdio MCP server with process.execPath,
+// its own module path and a flag. In a compiled Bun worker the module path
+// is the embedded entry point. Never import a path supplied on the command line.
+export function acpStdio(args: string[], entry: string) {
+  if (!args.includes("--mcp-stdio")) return false;
+  if (args.length !== 2 || args[0] !== entry || args[1] !== "--mcp-stdio")
+    throw Error("Invalid ACP stdio entry point");
+  return true;
+}
+
 if (import.meta.main) {
-  if (process.argv[2] === "--self-check") {
+  if (acpStdio(process.argv.slice(2), import.meta.path)) {
+    // The adapter selects its own private MCP transport during module loading.
+    await load("acp");
+  } else if (process.argv[2] === "--self-check") {
     selfCheck();
   } else if (process.argv[2] === "--probe-hosts") {
     await probeHosts();

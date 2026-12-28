@@ -1,6 +1,28 @@
 import { expect, test } from "bun:test";
 import { pinnedRuntime, runtimeFlags, verifyProbe } from "./build";
-import { checkHandshakes, hostIds, probeEnvironment } from "./worker";
+import { acpStdio, checkHandshakes, hostIds, probeEnvironment } from "./worker";
+
+test("only the embedded ACP module can enter its stdio MCP mode", () => {
+  const entry = "/$bunfs/root/inf-codes-provider";
+  expect(acpStdio([entry, "--mcp-stdio"], entry)).toBe(true);
+  for (const args of [
+    ["acp-local", "/data"],
+    ["codex", "/data"],
+    ["--plain-text", "codex"],
+    ["--plain-text", "claude-code"],
+    ["--self-check"],
+  ])
+    expect(acpStdio(args, entry)).toBe(false);
+  for (const args of [
+    ["--mcp-stdio"],
+    ["/other/module.js", "--mcp-stdio"],
+    ["--plain-text", "--mcp-stdio"],
+    ["--probe-hosts", "--mcp-stdio"],
+    [entry, "--mcp-stdio", "extra"],
+    ["acp", "/data", "--mcp-stdio"],
+  ])
+    expect(() => acpStdio(args, entry)).toThrow();
+});
 
 test("the pinned runtime is embedded regardless of the developer's Bun version", () => {
   const pinned = pinnedRuntime("bun@1.5.0");
