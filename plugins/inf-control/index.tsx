@@ -10,6 +10,7 @@ import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useId, useState } from "react";
 import { useComputers } from "../devices/display";
+import { GraphLauncher, GraphLink, GraphPage, GraphTitle } from "./graph";
 import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { limits, type Owner, plugin } from "./model";
@@ -118,6 +119,7 @@ function Settings(context: PluginContext) {
   const nodes = context.state.plugins.get(plugin) ?? [];
   return (
     <div className="grid min-w-0 gap-5">
+      <GraphLink />
       <section>
         <h3 className="ui-heading">{t("examples")}</h3>
         <ul className="mt-2 grid list-disc gap-2 ps-5 text-sm leading-5 text-foreground marker:text-muted-foreground">
@@ -146,7 +148,12 @@ export default {
   optional: true,
   slot: "chats.widgets",
   Component: TaskPanel,
-  contributions: { "chat-renderer.control": ControlResponse },
+  contributions: {
+    "chat-renderer.control": ControlResponse,
+    activityBar: GraphLauncher,
+    "title.inf-control": GraphTitle,
+    "page.inf-control": GraphPage,
+  },
   settings: [
     {
       id: "tasks",

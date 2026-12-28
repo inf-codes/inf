@@ -55,6 +55,27 @@ by the user's sending policy.
   These methods are unavailable to third-party plugins and the agent RPC
   interface. Disabling a plugin invalidates its outstanding decisions.
 
+## Agent Graph
+
+The built-in page calls the read-only [graph query](graph.rs) on the
+selected owner. The request binds the node, group scope, installation and
+policy epoch. The owner checks the current grant again before returning.
+The query is unavailable to model tools, local RPC and external plugins.
+
+An overview returns up to 24 chains and eight workers from the selected
+chain. The first surviving task identifies the chain without exposing its
+private turn ID. Chat titles and archive flags come from the same owner's
+existing headers. Opening a node or edge requests up to 12 explicit task
+messages by journal position. The client follows Inf Control revisions
+while visible and discards replies from earlier selections or connections.
+
+The header index groups deliveries by scope, chain, task, sender and status.
+The branch index seeks by worker and position across tasks. The SQLite
+regression test compares VM steps and ticket reads with another 8,192
+messages on a sibling branch and again on another chain. For measured
+response sizes and query plans, run
+`INF_GRAPH_PROFILE_PLAN=1 cargo test --locked -p inf-codes-runtime --lib graph_cost_of_a_sparse_connection -- --nocapture`.
+
 ## Local verification
 
 From the repository root with the pinned Bun version and an isolated Cargo
@@ -69,7 +90,7 @@ bun run build:providers --check
 cargo test --locked -p inf-codes-runtime --lib compiled_inf_control_adapters -- --ignored --nocapture
 ```
 
-The two browser tests use the production pages, a loopback relay, a real
+The browser tests use the production pages, a loopback relay, a real
 runtime with temporary Git repositories and a synthetic paired phone. Chrome
 and a Unix host are required. The tests replace native IPC and provider CLIs.
 They do not require a provider account. Set `INF_CONTROL_PREVIEW_DIR` to an
@@ -79,4 +100,5 @@ existing directory outside the checkout to save the Russian screenshots.
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
 bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
+bun test ./apps/app-frontend/tests/agent-graph.browser.ts
 ```

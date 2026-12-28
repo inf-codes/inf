@@ -14,7 +14,8 @@ import {
   plugin,
 } from "./model";
 
-type Method = "inbox" | "review" | "confirm" | "decline" | "stop" | "configure";
+type Method =
+  "graph" | "inbox" | "review" | "confirm" | "decline" | "stop" | "configure";
 export type Channel = {
   address: Address;
   read: (id: string) => ReturnType<typeof header>;

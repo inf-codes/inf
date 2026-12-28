@@ -19,6 +19,8 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import type { GroupSession } from "../chats/model";
 import { useComputers } from "../devices/display";
+import { useChatVisible } from "../workbench/context";
+import { GraphLink } from "./graph";
 import {
   type Delivery,
   header,
@@ -110,12 +112,14 @@ function Stop({
 function Row({
   row,
   channel,
+  target,
   context,
   close,
   stop,
 }: {
   row: Delivery;
   channel: Channel;
+  target: Owner;
   context: PluginContext;
   close: () => void;
   stop: () => void;
@@ -172,6 +176,7 @@ function Row({
       </details>
       <div className="flex flex-wrap items-center justify-between gap-1">
         {current && <OpenChat chat={current} channel={channel} close={close} />}
+        <GraphLink target={target} taskId={row.taskId} close={close} />
         {row.stopped ? (
           <span className="ui-hint">{t("closed")}</span>
         ) : (
@@ -293,6 +298,7 @@ function Messages({
                     <Row
                       key={row.messageId}
                       row={row}
+                      target={target}
                       context={context}
                       channel={channel}
                       close={close}
@@ -329,7 +335,8 @@ function Messages({
 
 export function TaskPanel(context: PluginContext) {
   const current = useChatOwner(context);
-  if (!current?.target.revision) return null;
+  const visible = useChatVisible();
+  if (!visible || !current?.target.revision) return null;
   return (
     <Messages
       key={current.key}

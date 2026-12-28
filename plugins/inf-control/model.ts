@@ -29,6 +29,7 @@ export type Target = { id: string; title: string };
 export type Address = { nodeId: string; scope: string; chatId: string };
 export type Owner = {
   key: string;
+  installation: [number, string];
   nodeId: string;
   scope: string;
   online: boolean;
@@ -92,6 +93,7 @@ export function owner(
   return {
     nodeId,
     scope,
+    installation: [entry.revision, entry.writer],
     online: local.online,
     epoch: settings.epoch,
     revision: settings.revision,
