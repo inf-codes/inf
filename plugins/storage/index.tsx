@@ -15,14 +15,26 @@ import en from "./locales/en.json";
 import ru from "./locales/ru.json";
 import { formatSize, readUsage, type Usage } from "./model";
 
-const tones = [
-  "bg-chart-1",
-  "bg-chart-2",
-  "bg-chart-3",
-  "bg-chart-4",
-  "bg-chart-5",
-  "bg-muted-foreground/60",
-];
+// Each pair keeps at least 3:1 contrast across the custom theme's card range.
+function categoryColor(key: Usage["rows"][number]["key"]) {
+  switch (key) {
+    case "attachments":
+      return "bg-[#104ba3] dark:bg-[#77aeff]";
+    case "artifacts":
+      return "bg-[#024232] dark:bg-[#71d1ab]";
+    case "images":
+      return "bg-[#693282] dark:bg-[#c993d5]";
+    case "browser":
+      return "bg-[#724000] dark:bg-[#ebb157]";
+    case "history":
+    case "text":
+      return "bg-[#761022] dark:bg-[#ee857f]";
+    case "database":
+      return "bg-[#07566e] dark:bg-[#64b9d6]";
+    default:
+      return "bg-[#4d4d4d] dark:bg-[#a8a8a8]";
+  }
+}
 
 function OpenFolder() {
   const { t } = useTranslation("storage");
@@ -65,13 +77,13 @@ function Breakdown({ usage, local }: { usage: Usage; local: boolean }) {
         ? t("atLeast", { size: formatSize(bytes, i18n.language, true) })
         : t("unknown");
   const details = (items: Usage["rows"], physical: boolean) =>
-    items.map(({ key, bytes, count, partial }, index) => (
+    items.map(({ key, bytes, count, partial }) => (
       <details key={key} className="group">
         <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
           {physical && (
             <span
               aria-hidden="true"
-              className={`size-2 shrink-0 rounded-full ${tones[index]}`}
+              className={`size-2 shrink-0 rounded-full ${categoryColor(key)}`}
             />
           )}
           <span className="min-w-0 flex-1">
@@ -123,11 +135,11 @@ function Breakdown({ usage, local }: { usage: Usage; local: boolean }) {
               className="mt-4 flex h-2 gap-0.5 overflow-hidden rounded-full"
             >
               {rows.map(
-                ({ key, bytes }, index) =>
+                ({ key, bytes }) =>
                   bytes > 0 && (
                     <span
                       key={key}
-                      className={tones[index]}
+                      className={categoryColor(key)}
                       style={{ flex: bytes }}
                     />
                   ),

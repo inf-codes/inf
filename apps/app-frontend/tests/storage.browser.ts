@@ -7,7 +7,11 @@ import {
   localeMarker,
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
-import { chromium } from "playwright-core";
+import type { Json } from "@inf.codes/plugin-sdk";
+import { chromium, type Page } from "playwright-core";
+import { contrast } from "../../../plugins/settings/palette";
+import ru from "../../../plugins/storage/locales/ru.json";
+import { formatSize, readUsage } from "../../../plugins/storage/model";
 
 const size = (bytes: number, count: number) => ({
   bytes,
@@ -25,6 +29,16 @@ const report = {
   browser: size(13_841_701, 182),
   allocated: 102_817_792,
 };
+const remote = {
+  ...report,
+  tables: {
+    ...report.tables,
+    history: size(35_000_000, 4186),
+    attachments: size(600_000, 46),
+  },
+  browser: { ...report.browser, partial: true },
+  artifacts: { ...size(0, 0), partial: true },
+};
 const large = {
   database: size(1_142_845_440, 3),
   tables: null,
@@ -37,6 +51,58 @@ const large = {
   browser: size(231_841_701, 1824),
   allocated: 1_733_017_600,
 };
+
+async function checkMeter(page: Page, report: Json) {
+  const usage = readUsage(report);
+  if (!usage) throw new Error("Invalid storage fixture");
+  const main = page.getByRole("main");
+  const { markers, segments, card } = await main.evaluate((el) => {
+    const color = (node: Element) => getComputedStyle(node).backgroundColor;
+    return {
+      card: color(el.querySelector("section") ?? el),
+      markers: Array.from(
+        el.querySelectorAll('summary > span[aria-hidden="true"]'),
+        (dot) => ({ color: color(dot), text: dot.parentElement?.textContent }),
+      ),
+      segments: Array.from(
+        el.querySelectorAll('section div[aria-hidden="true"] > span'),
+        (bar) => ({
+          color: color(bar),
+          width: bar.getBoundingClientRect().width,
+        }),
+      ),
+    };
+  });
+  const hex = (rgb: string) =>
+    "#" +
+    rgb
+      .match(/\d+/g)
+      ?.map((v) => Number(v).toString(16).padStart(2, "0"))
+      .join("");
+  expect(markers).toHaveLength(usage.rows.length);
+  const colors: Record<string, string> = {};
+  for (const [i, row] of usage.rows.entries()) {
+    const { text, color } = markers[i];
+    expect(text).toContain(ru.labels[row.key]);
+    if (!row.partial) expect(text).toContain(formatSize(row.bytes, "ru"));
+    const neutral = new Set(color.match(/\d+/g)).size === 1;
+    expect(neutral).toBe(row.key === "other");
+    expect(contrast(hex(color), hex(card))).toBeGreaterThanOrEqual(3);
+    colors[row.key] = color;
+  }
+  expect(new Set(Object.values(colors)).size).toBe(markers.length);
+
+  const measured = usage.rows.filter((row) => row.bytes > 0);
+  const width = segments.reduce((sum, segment) => sum + segment.width, 0);
+  expect(width).toBeGreaterThan(0);
+  expect(segments).toHaveLength(measured.length);
+  for (const [i, row] of measured.entries()) {
+    expect(segments[i].color).toBe(colors[row.key]);
+    const share = (row.bytes / usage.total) * width;
+    expect(Math.abs(segments[i].width - share)).toBeLessThan(0.1);
+  }
+  return colors;
+}
 
 for (const phone of [true, false]) {
   const desktop = join(import.meta.dir, "../dist");
@@ -76,7 +142,8 @@ for (const phone of [true, false]) {
           });
         });
         await page.addInitScript(
-          ({ phone, report, large }) => {
+          ({ phone, report, remote, large }) => {
+            if (phone) localStorage.setItem("inf.codes.theme", "light");
             let revision = 0;
             let online = true;
             const machine = (name: string, icon: string, online: boolean) => ({
@@ -114,12 +181,7 @@ for (const phone of [true, false]) {
               data.target = target;
               if (calls === 2) return null;
               if (calls === 3) return large;
-              return target === "laptop"
-                ? report
-                : {
-                    ...report,
-                    artifacts: { count: 0, bytes: 0, partial: true },
-                  };
+              return target === "laptop" ? report : remote;
             };
             if (phone) {
               window.ReactNativeWebView = {
@@ -177,7 +239,7 @@ for (const phone of [true, false]) {
               },
             });
           },
-          { phone, report, large },
+          { phone, report, remote, large },
         );
         const button = (name: string) =>
           page.getByRole("button", { name, exact: true });
@@ -203,7 +265,13 @@ for (const phone of [true, false]) {
         expect(await attr("target")).toBe("laptop");
         await signal("fixture");
         expect(await folder.count()).toBe(phone ? 0 : 1);
-        await page.getByText("Вложения", { exact: true }).click();
+        const accessible = await page.getByRole("main").ariaSnapshot();
+        expect(accessible).toContain("102,1 МБ");
+        expect(accessible).toContain("Вложения Сохранённые копии · 46 31,4 МБ");
+        const colors = await checkMeter(page, report);
+        const attachments = page.getByText("Вложения", { exact: true });
+        if (phone) await attachments.tap();
+        else await attachments.click();
         await page.getByText(/Картинки и документы/).waitFor();
         if (process.env.STORAGE_SCREENSHOTS) {
           await page.mouse.move(0, 0);
@@ -220,6 +288,15 @@ for (const phone of [true, false]) {
           await folder.click();
           expect(await attr("folder")).toBe("{}");
           expect(await attr("opens")).toBe("1");
+          await page.keyboard.press("Tab");
+          await page
+            .locator("summary:focus-visible")
+            .filter({ has: attachments })
+            .waitFor();
+          await page.keyboard.press("Space");
+          await page
+            .getByText(/Картинки и документы/)
+            .waitFor({ state: "hidden" });
         }
         expect(await attr("calls")).toBe("1");
         await button("Обновить").click();
@@ -230,6 +307,10 @@ for (const phone of [true, false]) {
         await page.getByText("Внутри базы данных").waitFor();
         await page.getByText(/От 28,8/).waitFor();
         await page.getByText(/^1,72/).waitFor();
+        const grouped = await checkMeter(page, large);
+        expect(grouped.artifacts).toBe(colors.artifacts);
+        expect(grouped.browser).toBe(colors.browser);
+        expect(Object.values(colors)).not.toContain(grouped.database);
         expect(await page.getByText("Вложения", { exact: true }).count()).toBe(
           1,
         );
@@ -259,6 +340,9 @@ for (const phone of [true, false]) {
         expect(await attr("target")).toBe("server");
         expect(await folder.count()).toBe(0);
         await page.getByText("Неизвестно").waitFor();
+        await page.getByText(/^От 76,2/).waitFor();
+        await page.getByText(/^От 13,8/).waitFor();
+        expect(await checkMeter(page, remote)).toEqual(colors);
         if (!phone && process.env.STORAGE_SCREENSHOTS) {
           await page.mouse.move(0, 0);
           await page.screenshot({
