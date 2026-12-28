@@ -70,8 +70,19 @@ struct Message {
     turn_id: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     has_control: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    origin: Option<Origin>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     attachments: Vec<attachments::Metadata>,
+}
+
+// Never expose a proposal, a proof or provider metadata in chat history.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Origin {
+    task_id: String,
+    sender_id: String,
+    title: String,
 }
 
 pub(crate) enum Author<'a> {
@@ -414,18 +425,6 @@ pub(crate) fn append(
     author: Author<'_>,
     stage: impl FnOnce(&Transaction<'_>, i64) -> Result<(), ActionError>,
 ) -> Result<(Value, Vec<Attachment>), ActionError> {
-    append_with_chat(store, host, id, text, author, None, stage)
-}
-
-pub(crate) fn append_with_chat(
-    store: &Store,
-    host: &Host,
-    id: &str,
-    text: String,
-    author: Author<'_>,
-    fresh: Option<Chat>,
-    stage: impl FnOnce(&Transaction<'_>, i64) -> Result<(), ActionError>,
-) -> Result<(Value, Vec<Attachment>), ActionError> {
     let from_question = matches!(
         author,
         Author::Prompt {
@@ -457,15 +456,6 @@ pub(crate) fn append_with_chat(
     }
     let mut files = Vec::new();
     let receipt = store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
-        if let Some(chat) = fresh {
-            if chat.id != id || chats.iter().any(|row| row.id == id) {
-                return Err(ActionError::Busy);
-            }
-            if let Some(project) = &chat.project_id {
-                crate::projects::require_listed(tx, project)?;
-            }
-            chats.push(chat);
-        }
         if let Some(ticket) = automation
             && let Some(name) = &ticket.create
         {
@@ -511,6 +501,7 @@ pub(crate) fn append_with_chat(
             role: role.to_owned(),
             turn_id,
             has_control: false,
+            origin: None,
             attachments: Vec::new(),
         };
         tx.execute(
@@ -554,7 +545,10 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
     let (mut messages, has_more) = store
         .with_connection(|db| {
             let mut query = db.prepare(
-                "SELECT id, text, created_at, role, turn_id, inf_control IS NOT NULL FROM chat_messages
+                "SELECT id, text, created_at, role, turn_id,
+                        role='assistant' AND inf_control IS NOT NULL,
+                        CASE WHEN role='user' THEN inf_control END
+                 FROM chat_messages
                  WHERE chat_id = ?1 AND id < ?2 ORDER BY id DESC LIMIT ?3",
             )?;
             let rows = query.query_map(params![page.id, before, limit as i64 + 1], |row| {
@@ -572,6 +566,9 @@ fn messages(store: &Store, host: &Host, page: Page) -> Outcome {
                     role,
                     turn_id: row.get(4)?,
                     has_control: row.get(5)?,
+                    origin: row
+                        .get::<_, Option<String>>(6)?
+                        .and_then(|raw| serde_json::from_str(&raw).ok()),
                     attachments,
                 })
             })?;

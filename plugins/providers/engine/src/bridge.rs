@@ -99,7 +99,7 @@ fn options(entry: &ProviderConfig, turn: Option<&Turn>) -> Value {
     });
     if let Some(turn) = turn {
         if entry.kind == Kind::Codex
-            && let Some(instructions) = turn.turn_instructions
+            && let Some(instructions) = turn.turn_instructions.as_deref()
         {
             options["providerOptions"]["infTurnContext"] = crate::codex::turn_context(instructions);
         }

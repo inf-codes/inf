@@ -27,8 +27,11 @@ impl Runtime {
     ) {
         let turn = state.turns.get_mut(chat).expect("live turn");
         self.computer_use.finish(host, chat, &turn.id);
-        if status == TurnStatus::Completed && !turn.automated {
+        if status == TurnStatus::Completed && !turn.automated && !turn.delegated {
             turn.automation_proposal = turn.offer.finish(host, &mut answer);
+        }
+        if status != TurnStatus::Completed {
+            turn.control = None;
         }
         turn.status = status;
         turn.queue = None;
@@ -50,9 +53,14 @@ impl Runtime {
         if journal::finish(&self.store, host, chat, turn, answer).is_err() {
             turn.status = TurnStatus::Failed;
             turn.error = Some("storage_failed".into());
+            turn.control = None;
             // If an assistant row rolled back (e.g. snapshot limit), still
             // close the journal entry. Startup recovers a failed second write.
             let _ = journal::finish(&self.store, host, chat, turn, String::new());
+        }
+        turn.control = None;
+        if turn.delegated {
+            self.wake_control(host);
         }
         if turn.status == TurnStatus::Completed {
             turn.question = pending;
@@ -126,6 +134,20 @@ impl Runtime {
                 state.turns.get_mut(&chat).expect("live turn").status = TurnStatus::Cancelling;
                 let _ = state.publish(&host);
                 continue;
+            }
+            if let Some(Event::ToolCall {
+                id,
+                name,
+                arguments,
+            }) = &mut event
+                && name == super::inf_control::TOOL
+            {
+                self.control_event(&host, &chat, Some(id.clone()), arguments.take())
+                    .await;
+                continue;
+            }
+            if matches!(event, Some(Event::Done)) && !automated {
+                self.control_fallback(&host, &chat, &mut answer).await;
             }
             if let Some(Event::ToolCall {
                 id,

@@ -167,7 +167,7 @@ async fn begin(client: &mut Client, turn: &Turn) -> Result<(String, String)> {
         }
     }
     let mut params = json!({"threadId":thread,"input":input});
-    if let Some(instructions) = turn.turn_instructions {
+    if let Some(instructions) = turn.turn_instructions.as_deref() {
         params["additionalContext"] = turn_context(instructions);
     }
     if let Some(model) = &turn.model {

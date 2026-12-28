@@ -48,6 +48,37 @@
       }
     },
     {
+      "id": "inf-control",
+      "source": "builtin:inf-control",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.widgets",
+      "methods": ["review", "confirm", "inbox", "stop", "configure"],
+      "calls": [
+        "chats.list",
+        "chats.create",
+        "chats.rename",
+        "chats.pin",
+        "chats.archive",
+        "providers.models",
+        "providers.send",
+        "projects.create"
+      ],
+      "title": "Управление Inf",
+      "description": "Попросите агента найти, создать или переименовать чат. Поручайте задачи другим агентам и получайте ответы. Каждое сообщение между чатами запускает модель и может стоить денег.",
+      "category": "Чаты",
+      "tags": ["чаты", "задачи", "агенты", "оркестратор", "worktree"],
+      "locales": {
+        "en": {
+          "title": "Inf Control",
+          "description": "Ask your agent to find, create or rename a chat. Delegate tasks to other agents and get replies. Each message between chats runs a model and may cost money.",
+          "category": "Chats",
+          "tags": ["chats", "tasks", "agents", "orchestrator", "worktree"]
+        }
+      }
+    },
+    {
       "id": "automations",
       "source": "builtin:automations",
       "version": "1.0.0",

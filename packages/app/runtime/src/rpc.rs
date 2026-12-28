@@ -133,13 +133,16 @@ impl Server {
             // Serde accepts the catalog's one-field Selection as an object
             // or a positional sequence. Protect both before routing to a peer.
             ("plugins", "install" | "enable")
-                if payload["id"] == "computer-use" || payload[0] == "computer-use" =>
+                if ["computer-use", "inf-control"]
+                    .iter()
+                    .any(|id| payload["id"] == *id || payload[0] == *id) =>
             {
                 Err(ActionError::Forbidden)
             }
             // Agent processes can access the CLI. Keep credentials, site
             // and computer access and approval of recurring work in the built-in UI.
             ("automations", _)
+            | ("inf-control", _)
             | ("browser", "share" | "revoke")
             | ("computer-use", _)
             | ("secrets", "submit")
@@ -249,7 +252,12 @@ mod tests {
     async fn local_rpc_cannot_authorize_schedules_or_manage_desktop_phone_grants() {
         let server = Server::in_memory(Config::local()).unwrap();
         for method in ["plugins.install", "plugins.enable"] {
-            for payload in [json!({"id":"computer-use"}), json!(["computer-use"])] {
+            for payload in [
+                json!({"id":"computer-use"}),
+                json!(["computer-use"]),
+                json!({"id":"inf-control"}),
+                json!(["inf-control"]),
+            ] {
                 for target in [None, Some("other".to_string())] {
                     let params = Params {
                         target,
@@ -282,6 +290,11 @@ mod tests {
             "computer-use.resume",
             "computer-use.disconnect",
             "automations.list",
+            "inf-control.review",
+            "inf-control.confirm",
+            "inf-control.stop",
+            "inf-control.inbox",
+            "inf-control.configure",
             "automations.create",
             "automations.edit",
             "automations.restart",

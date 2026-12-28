@@ -105,11 +105,17 @@ impl Runtime {
             .map_err(|_| ActionError::Failed)?
             .ok_or(ActionError::Unavailable)?;
         let turn: Turn = serde_json::from_str(&state).map_err(|_| ActionError::Failed)?;
+        // A task retry must not turn an agent message into a fresh user
+        // request with a new budget or a broader set of tools.
+        if turn.delegated {
+            return Err(ActionError::Forbidden);
+        }
         self.start(
             host,
             Request {
                 id: req.id,
                 automation: None,
+                control: None,
                 retry_of: Some(req.turn_id),
                 // Retry only the original text loaded from the local journal.
                 from_question: text.chars().count() > chats::TEXT_LIMIT,
@@ -238,6 +244,8 @@ impl Runtime {
         let mut turn = parent.clone();
         turn.automation_proposal = None;
         turn.offer = Default::default();
+        turn.control = None;
+        turn.delegated = false;
         turn.automated = false;
         turn.question = None;
         turn.id = random_id()?;

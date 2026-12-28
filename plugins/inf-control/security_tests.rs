@@ -1,0 +1,431 @@
+use super::*;
+
+impl Owner {
+    fn settings(&self, limit: u32) -> Value {
+        let config = self.view(ID);
+        json!({"limit":limit, "epoch":config["epoch"],"revision":config["revision"],
+               "nodeId":self.view("node")["id"], "scope":self.view("settings")["scope"]})
+    }
+
+    fn inbox(&self, chat: &str) -> Vec<Value> {
+        self.call(ID, "inbox", self.address(chat)).unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    async fn settled(&self, chat: &str, count: usize) -> Vec<Value> {
+        let mut changes = self.0.host.subscribe();
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                changes.borrow_and_update();
+                let rows = self.inbox(chat);
+                if rows.len() == count && rows.iter().all(|row| row["status"] == "completed") {
+                    return rows;
+                }
+                changes.changed().await.unwrap();
+            }
+        })
+        .await
+        .unwrap_or_else(|_| {
+            panic!(
+                "missing messages: {:?} {}",
+                self.inbox(chat),
+                self.view("providers")["turns"]
+            )
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn strict_host_contract_and_private_projection() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let sibling = owner.chat("Same", None);
+    owner.chat("Same", None);
+    owner
+        .call(
+            "chats",
+            "send",
+            json!({"id":sibling,"text":"Hidden sibling transcript"}),
+        )
+        .unwrap();
+    let result = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([
+                {"action":"rename","chat":"Same","title":"Wrong"},
+                {"action":"rename","chat":sibling,"title":"Wrong"},
+                {"action":"rename","chat":"chat/other/0000/id","title":"Wrong"},
+                {"action":"create","title":"Wrong","project":"/tmp"},
+                {"action":"create","title":"Wrong","provider":"missing"},
+                {"action":"create","title":"Wrong","model":"unlisted"},
+                {"action":"create","title":"Wrong","permissionMode":"full"},
+                {"action":"send","chat":"current","message":"loop"},
+                {"action":"confirm","proof":"untrusted"},
+                {"action":"reply","message":"unrelated","task":"other"},
+                {"action":"delete","chat":"current"},
+                {"action":"pin","chat":"current","nodeId":"elsewhere"},
+                {"action":"list"},{"action":"projects"},{"action":"models"},{"action":"providers"},
+            ]),
+        )
+        .await;
+    assert!(!result.to_string().contains("Hidden sibling transcript"));
+    let replies = result["replies"].as_array().unwrap();
+    assert_eq!(replies[0]["error"], contract::AMBIGUOUS);
+    for row in &replies[..12] {
+        assert!(row["error"].is_string(), "{row}");
+    }
+    assert_eq!(replies[12]["total"], 3);
+    assert_eq!(replies[14]["total"], 2);
+    assert_eq!(replies[15]["total"], BRIDGES.len());
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 3);
+    for extra in [
+        json!({"control":{}}),
+        json!({"automation":{}}),
+        json!({"retryOf":"unknown"}),
+        json!({"requestId":"inf-control:known"}),
+    ] {
+        let mut req = json!({"id":chat,"provider":"codex","requestId":"user","text":"Reserved"});
+        req.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        assert_eq!(
+            owner.call("providers", "send", req),
+            Err(ActionError::InvalidPayload)
+        );
+    }
+    for (field, bad) in [
+        ("nodeId", "elsewhere"),
+        ("scope", "another-group"),
+        ("chatId", "missing"),
+    ] {
+        let mut address = owner.address(&chat);
+        address[field] = json!(bad);
+        assert!(owner.call(ID, "inbox", address).is_err());
+    }
+    assert_eq!(owner.inbox(&chat), Vec::<Value>::new());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn changing_target_installation_or_source_invalidates_reviews() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let sibling = owner.chat("Other", None);
+    let command = json!({"fallback":{"action":"rename","chat":"Other","title":"Requested"}});
+    for change in ["source", "sibling", "plugin"] {
+        let turn = owner.scenario(&chat, "codex", command.clone()).await;
+        let card = owner.review(&chat, &turn);
+        let mut req = owner.address(&chat);
+        req["turnId"] = json!(turn);
+        req["proof"] = card["proposals"][0]["proof"].clone();
+        assert!(req["proof"].is_string());
+        assert!(
+            !owner
+                .messages(&chat)
+                .last()
+                .unwrap()
+                .to_string()
+                .contains(req["proof"].as_str().unwrap())
+        );
+        for (field, bad) in [
+            ("chatId", sibling.as_str()),
+            ("nodeId", "wrong"),
+            ("scope", "wrong"),
+            ("turnId", "wrong"),
+        ] {
+            let mut other = req.clone();
+            other[field] = json!(bad);
+            assert!(owner.call(ID, "confirm", other).is_err());
+        }
+        match change {
+            "plugin" => {
+                owner.call("plugins", "disable", json!({"id":ID})).unwrap();
+                assert!(owner.call(ID, "confirm", req.clone()).is_err());
+                assert!(owner.call(ID, "inbox", owner.address(&chat)).is_err());
+                owner.call("plugins", "enable", json!({"id":ID})).unwrap();
+            }
+            "source" => {
+                owner.scenario(&chat, "codex", json!({})).await;
+            }
+            _ => {
+                owner
+                    .call("chats", "send", json!({"id":sibling,"text":"Later"}))
+                    .unwrap();
+            }
+        }
+        assert!(owner.call(ID, "confirm", req).is_err());
+    }
+    assert!(!owner.view("chats").to_string().contains("Requested"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn wrong_turn_thread_parent_and_disabled_tool_calls_have_no_effect() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let commands = json!([{"action":"rename","chat":"current","title":"Changed"}]);
+    for overrides in [
+        json!({"threadId":"other"}),
+        json!({"turnId":"other"}),
+        json!({"parentRef":"nested"}),
+        json!({"namespace":"nested"}),
+    ] {
+        owner
+            .scenario(
+                &chat,
+                "codex",
+                json!({"commands":commands,"overrides":overrides}),
+            )
+            .await;
+        assert_eq!(owner.view("chats")[0]["title"], "Origin");
+    }
+    let turn = owner.send(
+        &chat,
+        "codex",
+        &format!("test:{}", json!({"commands":commands,"beforeCalls":300})),
+    );
+    owner.call("plugins", "disable", json!({"id":ID})).unwrap();
+    owner
+        .wait(&chat, |t| t["id"] == turn && t["status"] == "completed")
+        .await;
+    let result = owner.commands(&chat, "codex", commands).await;
+    assert!(
+        !result["tools"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("inf_control"))
+    );
+    assert_eq!(result["marker"], false);
+    assert_eq!(owner.view("chats")[0]["title"], "Origin");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retries_of_failed_turns_cannot_recreate_an_accepted_task() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let mut turn = owner.send(
+        &chat,
+        "codex",
+        &format!(
+            "test:{}",
+            json!({
+                "commands":[{"action":"start","title":"Worker","message":"Ready"}],"failAfter":true
+            })
+        ),
+    );
+    for _ in 0..2 {
+        owner
+            .wait(&chat, |t| t["id"] == turn && t["status"] == "failed")
+            .await;
+        turn = owner
+            .call(
+                "providers",
+                "retry",
+                json!({"id":chat,"turnId":turn,"requestId":random_id().unwrap()}),
+            )
+            .unwrap()["turnId"]
+            .as_str()
+            .unwrap()
+            .into();
+    }
+    owner
+        .wait(&chat, |t| t["id"] == turn && t["status"] == "failed")
+        .await;
+    let rows = owner.settled(&chat, 1).await;
+    assert_eq!(rows[0]["used"], 1);
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn actor_cannot_make_subtasks_or_reset_budget_even_with_duplicate_calls() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Coordinator", None);
+    let stale = owner.settings(0);
+    owner.call(ID, "configure", owner.settings(4)).unwrap();
+    assert!(owner.call(ID, "configure", stale).is_err());
+    let rows = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([
+                {"action":"start","title":"Worker","message":"cycle 0"}
+            ]),
+        )
+        .await;
+    let task = &rows["replies"][0]["taskId"];
+    assert!(task.is_string());
+    let rows = owner.settled(&chat, 4).await;
+    assert!(
+        rows.iter()
+            .all(|row| row["taskId"] == *task && row["used"] == 4)
+    );
+    assert_eq!(
+        owner.messages(&chat).last().unwrap()["text"],
+        "Limit reached"
+    );
+    let retry = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([{"action":"reply","task":task,"message":"again"}]),
+        )
+        .await;
+    assert_eq!(retry["replies"][0]["error"], EXPIRED);
+    owner.call(ID, "configure", owner.settings(0)).unwrap();
+    let result = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([
+                {"action":"start","title":"Hidden","message":"loop"},
+                {"action":"send","chat":"Worker","message":"loop"},
+                {"action":"create","title":"Empty"}
+            ]),
+        )
+        .await;
+    assert_eq!(result["replies"][0]["error"], EXPIRED);
+    assert_eq!(result["replies"][1]["error"], EXPIRED);
+    assert_eq!(result["replies"][2]["status"], "done");
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 3);
+    assert_eq!(owner.inbox(&chat).len(), 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_fallback_dispatch_and_reply_wake_existing_direct_sessions() {
+    for (protocol, provider) in [
+        ("codex", "codex"),
+        ("acp", "acp-omp"),
+        ("claude", "claude-code"),
+    ] {
+        let owner = Owner::with(protocol);
+        let chat = owner.chat("Origin", None);
+        owner.scenario(&chat, provider, json!({})).await;
+        owner
+            .scenario(
+                &chat,
+                provider,
+                json!({"fallback":{"action":"start","title":"Worker","message":"fallback worker"}}),
+            )
+            .await;
+        let rows = owner.settled(&chat, 2).await;
+        assert_eq!(rows[0]["incoming"], true);
+        assert_eq!(rows[0]["taskId"], rows[1]["taskId"]);
+        let messages = owner.messages(&chat);
+        assert_eq!(messages.last().unwrap()["text"], "Received done fallback");
+        assert!(
+            messages
+                .iter()
+                .all(|m| !m["text"].as_str().unwrap().contains("INF_CONTROL "))
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn stale_confirmation_cannot_stop_a_different_chain_or_a_new_target() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let worker = owner.chat("Worker", None);
+    let result = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([{"action":"send","chat":"Worker","message":"wait"}]),
+        )
+        .await;
+    let task = &result["replies"][0]["taskId"];
+    owner.wait(&worker, |t| t["status"] == "running").await;
+    let mut req = owner.address(&chat);
+    req["taskId"] = task.clone();
+    assert!(owner.call(ID, "stop", req.clone()).is_err());
+    let view = owner.call(ID, "inbox", req.clone()).unwrap();
+    assert_eq!(view["stop"]["targets"].as_array().unwrap().len(), 2);
+    let mut action = req.clone();
+    action["proof"] = view["stop"]["proof"].clone();
+    owner
+        .call("chats", "rename", json!({"id":worker,"title":"Updated"}))
+        .unwrap();
+    assert!(owner.call(ID, "stop", action.clone()).is_err());
+    action["proof"] = owner.call(ID, "inbox", req).unwrap()["stop"]["proof"].clone();
+    owner.call(ID, "stop", action).unwrap();
+    owner.wait(&worker, |t| t["status"] == "cancelled").await;
+    let messages = owner.inbox(&chat);
+    assert_eq!(messages[0]["stopped"], true);
+    assert!(
+        owner
+            .call(
+                "providers",
+                "retry",
+                json!({"id":worker,"turnId":messages[0]["turnId"],"requestId":"retry-worker"})
+            )
+            .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
+async fn disabling_cancels_active_and_pending_deliveries_but_not_unrelated_work() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let busy = owner.chat("Busy", None);
+    let ongoing = owner.send(&busy, "codex", "wait");
+    let result = owner
+        .commands(
+            &chat,
+            "codex",
+            json!([
+                {"action":"send","chat":"Busy","message":"Ready"},
+                {"action":"start","title":"Worker","message":"wait"}
+            ]),
+        )
+        .await;
+    assert!(result["replies"][0]["taskId"].is_string());
+    let worker = owner.inbox(&chat)[0]["targetId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    owner
+        .wait(&worker, |turn| turn["status"] == "running")
+        .await;
+    owner.call("plugins", "disable", json!({"id":ID})).unwrap();
+    owner
+        .wait(&worker, |turn| turn["status"] == "cancelled")
+        .await;
+    owner.call("plugins", "enable", json!({"id":ID})).unwrap();
+    assert!(owner.inbox(&chat).iter().all(|m| m["stopped"] == true));
+    assert_eq!(owner.view("providers")["turns"][&busy]["status"], "running");
+    owner
+        .call("providers", "cancel", json!({"id":busy,"turnId":ongoing}))
+        .unwrap();
+    owner
+        .wait(&busy, |turn| turn["status"] == "cancelled")
+        .await;
+    assert_eq!(owner.messages(&busy).len(), 1);
+}
+
+#[test]
+fn restart_never_replays_a_pending_or_previously_admitted_delivery() {
+    let db = Connection::open_in_memory().unwrap();
+    let sql = include_str!("schema.sql");
+    db.execute_batch(sql).unwrap();
+    for state in ["pending", "admitted", "completed"] {
+        db.execute(
+            "INSERT INTO inf_control_mail(id,root,task,source,destination,status,data)
+            VALUES (?1,'root','task','owner','worker',?1,'{}')",
+            [state],
+        )
+        .unwrap();
+    }
+    db.execute_batch(sql).unwrap();
+    db.execute_batch(sql).unwrap();
+    let mut query = db
+        .prepare("SELECT status FROM inf_control_mail ORDER BY seq")
+        .unwrap();
+    assert_eq!(
+        query
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap(),
+        ["interrupted", "interrupted", "completed"]
+    );
+}

@@ -1,0 +1,30 @@
+-- Requests are scoped to one private owner database. A spent ID must not
+-- become valid again after the target, a provider receipt or a chat disappears.
+CREATE TABLE IF NOT EXISTS inf_control_receipts (
+    id TEXT PRIMARY KEY,
+    source TEXT NOT NULL,
+    target TEXT NOT NULL,
+    status TEXT NOT NULL,
+    task TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS inf_control_mail (
+    seq INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    root TEXT NOT NULL,
+    task TEXT NOT NULL,
+    source TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    turn_id TEXT UNIQUE,
+    status TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS inf_control_addresses ON inf_control_mail(destination, status, seq);
+CREATE INDEX IF NOT EXISTS inf_control_senders ON inf_control_mail(source, seq);
+CREATE INDEX IF NOT EXISTS inf_control_threads ON inf_control_mail(task, seq);
+CREATE INDEX IF NOT EXISTS inf_control_chains ON inf_control_mail(root);
+CREATE TABLE IF NOT EXISTS inf_control_stopped (root TEXT PRIMARY KEY) WITHOUT ROWID;
+
+-- A process restart is a boundary. Never guess whether a provider saw
+-- a request or replay a pending model call on its own.
+UPDATE inf_control_mail SET status='interrupted' WHERE status IN ('pending', 'admitted');

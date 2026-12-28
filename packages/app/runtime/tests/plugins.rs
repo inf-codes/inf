@@ -65,6 +65,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
                 id.as_str(),
                 "ask-user-question"
                     | "automations"
+                    | "inf-control"
                     | "browser"
                     | "chat-list"
                     | "chat-title-generation"
@@ -353,6 +354,11 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.rename",
         "projects.delete",
         "automations.list",
+        "inf-control.review",
+        "inf-control.confirm",
+        "inf-control.stop",
+        "inf-control.inbox",
+        "inf-control.configure",
         "automations.history",
         "automations.preview",
         "automations.proposal",
