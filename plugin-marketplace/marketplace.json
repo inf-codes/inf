@@ -199,16 +199,16 @@
       "api": 1,
       "required": false,
       "slot": "workbench.right",
-      "methods": ["open", "frame", "input", "close"],
+      "methods": ["share", "revoke", "preview"],
       "calls": [],
       "title": "Браузер",
-      "description": "Откройте localhost на компьютере и управляйте той же страницей с телефона.",
+      "description": "Откройте локальный сайт на компьютере или в отдельной сессии на одном телефоне. Обновите оба приложения. Может понадобиться повторный вход.",
       "category": "Инструменты",
       "tags": ["браузер", "localhost", "предпросмотр"],
       "locales": {
         "en": {
           "title": "Browser",
-          "description": "Open localhost on a computer and control the same page from your phone.",
+          "description": "Open a local site on your computer or in a separate session on one phone. Update both apps. You may need to sign in again.",
           "category": "Tools",
           "tags": ["browser", "localhost", "preview"]
         }
@@ -444,6 +444,28 @@
           "description": "View interactive HTML pages, charts and Markdown documents inside agent replies.",
           "category": "Chats",
           "tags": ["visualizations", "charts", "preview", "html", "markdown"]
+        }
+      }
+    },
+    {
+      "id": "latex",
+      "source": "builtin:latex",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chat-renderer.text",
+      "methods": [],
+      "calls": [],
+      "title": "LaTeX",
+      "description": "Читайте формулы в сообщениях и ответах агента. Копируйте их и вставляйте в черновик как LaTeX.",
+      "category": "Чаты",
+      "tags": ["формулы", "математика", "уравнения", "latex", "katex"],
+      "locales": {
+        "en": {
+          "title": "LaTeX",
+          "description": "Read equations in your messages and agent replies. Copy or quote them as LaTeX.",
+          "category": "Chats",
+          "tags": ["math", "formulas", "equations", "latex", "katex"]
         }
       }
     },

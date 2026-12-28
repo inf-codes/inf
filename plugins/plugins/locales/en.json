@@ -233,16 +233,17 @@
       ]
     },
     "browser": {
-      "overview": "The page runs in an isolated browser on your computer. Paired devices share control of one tab.",
+      "overview": "Preview a local site on your computer or open it in a separate session on one paired phone.",
       "features": [
-        "Tap, scroll, enter text and navigate history.",
-        "Switch between phone and desktop widths without reloading."
+        "The phone runs the page directly. Scrolling, animations and text input stay on the phone.",
+        "The phone has its own cookies. You may need to sign in to the site again.",
+        "HTTP and WebSocket traffic travels through your encrypted Inf Relay connection."
       ],
       "steps": [
-        "Install Chrome or Chromium on the computer and start your local site.",
-        "Select the globe in the chat header. Choose a computer in the right panel and enter a port or address.",
-        "On your phone, open Browser and select the same computer. Tap a field on the page and use the keyboard button to enter text.",
-        "Collapse the panel to leave the page open. The X closes the tab on all devices."
+        "Update inf.codes on both devices. On the computer, open Browser and enter the site's port or address.",
+        "Choose \"Send to phone\", select a connected phone and confirm access to that site.",
+        "On your phone, open Browser, choose the computer and tap \"Open on phone\".",
+        "On the computer, choose \"Revoke access\" to disconnect the phone from the site."
       ]
     },
     "terminal": {
@@ -375,6 +376,19 @@
         "Turn off the plugin to see the original reply text on every device."
       ]
     },
+    "latex": {
+      "overview": "LaTeX displays math in your messages and agent replies on computers and phones. Equations render on the device, even offline.",
+      "features": [
+        "Read inline equations, matrices and calculations across several lines.",
+        "Select any part of an equation to copy its complete LaTeX source.",
+        "Copy an entire reply to get the original message with its formatting."
+      ],
+      "steps": [
+        "Send a formula between $ signs, or put $$ on a line above and below a longer equation.",
+        "Select the equation and any surrounding text, then choose Quote to add them to your draft.",
+        "Switch off LaTeX to use the usual chat formatting. You can turn it back on at any time."
+      ]
+    },
     "chat-renderer": {
       "overview": "Your messages, agent replies and task progress appear in one timeline. Read a command's output, revisit earlier messages and answer the agent's questions in the chat.",
       "features": [
@@ -481,6 +495,7 @@
     "chats": "Chat area",
     "devices": "Toolbar",
     "inline-vis": "Blocks in agent replies",
+    "latex": "Your messages and agent replies",
     "plugins": "Toolbar",
     "projects": "Project picker in chat",
     "providers": "Agent selection in chat",

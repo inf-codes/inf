@@ -32,6 +32,7 @@ import {
   Send,
   Server,
   Settings,
+  Sigma,
   SquareTerminal,
 } from "@inf.codes/ui/components/icons";
 import { Switch } from "@inf.codes/ui/components/switch";
@@ -49,6 +50,7 @@ const icons = new Map([
   ["concurrency-limit", Gauge],
   ["devices", MonitorSmartphone],
   ["inline-vis", ChartNoAxesCombined],
+  ["latex", Sigma],
   ["memory", Brain],
   ["node", Server],
   ["plugins", Plug],

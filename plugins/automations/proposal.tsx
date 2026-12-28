@@ -7,6 +7,7 @@ import {
   PencilLine,
 } from "@inf.codes/ui/components/icons";
 import { useContext, useEffect, useState } from "react";
+import { chatIdentity, useDetails } from "../chat-renderer/disclosure";
 import { ReplyIdentity, useReplyBlock } from "../chat-renderer/response";
 import { SavedReply, useChatComposer } from "../chats/model";
 import { Editor } from "./editor";
@@ -20,7 +21,6 @@ import {
   revision,
   save,
   showTasks,
-  viewer,
 } from "./model";
 import { NextRun, usePreview } from "./timing";
 
@@ -170,6 +170,51 @@ function Card({
   );
 }
 
+function ExternalNotice({
+  source,
+  offset,
+}: {
+  source: string;
+  offset: number;
+}) {
+  const { t } = useTranslation(plugin);
+  const { open, summary } = useDetails(`automation-source:${offset}`, {});
+  return (
+    <aside className="ui-card my-2 grid w-full max-w-lg min-w-0 gap-2 p-3.5 text-sm sm:p-4">
+      <div className="flex items-start gap-2.5">
+        <CalendarClock className="mt-0.5 size-5 shrink-0" aria-hidden="true" />
+        <div className="grid min-w-0 gap-1">
+          <strong className="font-semibold">{t("external.title")}</strong>
+          <p className="leading-relaxed text-muted-foreground">
+            {t("external.hint")}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-start justify-between gap-x-3">
+        <details open={open} className="min-w-0 open:w-full">
+          <summary
+            {...summary}
+            className="cursor-pointer rounded-sm py-2.5 text-muted-foreground focus-visible:outline-ring"
+          >
+            {t("external.source")}
+          </summary>
+          <code className="block select-text whitespace-pre-wrap text-xs [overflow-wrap:anywhere]">
+            {source}
+          </code>
+        </details>
+        <Button
+          className="ms-auto min-h-10 px-0"
+          size="sm"
+          variant="link"
+          onClick={showTasks}
+        >
+          {t("external.open")}
+        </Button>
+      </div>
+    </aside>
+  );
+}
+
 export function ProposalBlock(context: PluginContext) {
   const block = useReplyBlock();
   const saved = useContext(SavedReply);
@@ -187,7 +232,7 @@ export function ProposalBlock(context: PluginContext) {
     block.status === "closed"
       ? block.body
       : undefined;
-  const key = JSON.stringify([viewer(state), nodeId, id, turn]);
+  const key = JSON.stringify([chatIdentity(state, nodeId, id).key, turn]);
   const [verified, setVerified] = useState<{
     key: string;
     body: string;
@@ -220,6 +265,9 @@ export function ProposalBlock(context: PluginContext) {
       live = false;
     };
   }, [key, nodeId, id, turn, version, online, dispatch, body]);
+  if (turn && block?.kind === "directive" && block.provider === "codex") {
+    return <ExternalNotice source={block.body} offset={block.offset} />;
+  }
   if (
     version !== undefined &&
     verified?.key === key &&

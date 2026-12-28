@@ -328,6 +328,7 @@ export function Editor({
                     />
                   </div>
                   <SelectField
+                    virtualized
                     aria-label={t("scope")}
                     className="w-full"
                     items={scopes}

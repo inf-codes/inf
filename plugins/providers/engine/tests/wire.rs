@@ -333,6 +333,7 @@ async fn check(id: &str, kind: Kind, mode: &str) {
             prompt_mode: (id == "bridge").then(|| "plan".into()),
             session_options: (id == "bridge").then(|| json!({"thinking":true})),
             dynamic_tools: tools::definitions(mode),
+            turn_instructions: None,
             require_completion: false,
         })
         .unwrap();

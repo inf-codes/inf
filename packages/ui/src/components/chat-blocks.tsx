@@ -6,6 +6,7 @@ import {
 } from "react";
 import type { ExtraProps } from "react-markdown";
 import type { FileDiffProps } from "../beui/components/agents/file-diff";
+import type { InlinePart } from "../lib/inline-markdown";
 
 export type ChatPatch = FileDiffProps & { offset?: number };
 
@@ -17,15 +18,19 @@ export type ChatBlock = {
   fallback: ReactNode;
 } & (
   | { kind: "fence"; status: "streaming" | "closed" | "unclosed" }
-  | { kind: "directive" }
+  | { kind: "directive"; provider?: string }
 );
 
 export interface ResponseProps {
   text: string;
   /** Start of this Markdown fragment in the complete reply. */
   textStart?: number;
+  /** Source ranges in this fragment, owned by a trusted message renderer. */
+  inline?: (text: string) => readonly InlinePart[];
   streaming?: boolean;
   Block?: ComponentType<ChatBlock>;
+  /** An exact, standalone footer from the originating provider. */
+  footer?: { provider: string; name: string; line: string; offset: number };
   /** Optional patch renderer with the opening fence's absolute position. */
   Patch?: ComponentType<ChatPatch>;
   /** Resolve a path against this reply's own artifacts. Never navigate to it. */
@@ -38,7 +43,9 @@ export interface ResponseProps {
   ) => ReactNode;
 }
 
-export const ResponseContext = createContext<ResponseProps>({ text: "" });
+export const ResponseContext = createContext<
+  ResponseProps & { parts?: ReadonlyMap<number, InlinePart> }
+>({ text: "" });
 
 // Use the Markdown parser's exact source range. Its code text alone cannot
 // distinguish a final closing fence from an interrupted model response.
@@ -83,7 +90,7 @@ export function Paragraph({
   children?: ReactNode;
   renderText: (text: string, key: number) => ReactNode;
 }) {
-  const { text, textStart = 0, Block } = useContext(ResponseContext);
+  const { text, textStart = 0, Block, footer } = useContext(ResponseContext);
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
   if (!Block || start === undefined || end === undefined)
@@ -120,6 +127,39 @@ export function Paragraph({
         />,
       );
       cursor = after;
+    }
+  }
+  // The caller may recognize an opaque provider marker. Only replace a
+  // literal final text line, never quoted prose, examples or Markdown code.
+  const last = node?.children.at(-1);
+  if (
+    footer &&
+    node?.position?.start.column === 1 &&
+    last?.type === "text" &&
+    last.value.endsWith(footer.line) &&
+    text.trimEnd().length === end &&
+    text.endsWith(footer.line, end)
+  ) {
+    const offset = end - footer.line.length;
+    if (
+      offset >= cursor &&
+      textStart + offset === footer.offset &&
+      (offset === 0 || text[offset - 1] === "\n")
+    ) {
+      const before = text.slice(cursor, offset).trim();
+      if (before) parts.push(renderText(before, cursor));
+      parts.push(
+        <Block
+          key={offset}
+          kind="directive"
+          offset={textStart + offset}
+          provider={footer.provider}
+          name={footer.name}
+          body={footer.line}
+          fallback={<p>{footer.line}</p>}
+        />,
+      );
+      return parts;
     }
   }
   if (!parts.length) return <p>{children}</p>;

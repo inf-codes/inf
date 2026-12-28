@@ -539,13 +539,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn slot_tools_are_opt_in_on_upgrade_and_keep_independent_choices() {
+    fn new_builtins_use_their_own_defaults_on_upgrade_and_keep_independent_choices() {
         let store = Arc::new(Store::memory().unwrap());
         let mut host = Host::default();
         store
             .update(&host, "plugins", |catalog: &mut Catalog| {
                 catalog.0.remove("slot-catalog");
                 catalog.0.remove("slot-overlay");
+                catalog.0.remove("latex");
                 Ok(Value::Null)
             })
             .unwrap();
@@ -554,10 +555,13 @@ mod tests {
         for id in ["slot-catalog", "slot-overlay"] {
             assert_eq!(enabled(&host, id), Err(ActionError::Unavailable));
         }
+        assert!(enabled(&host, "latex").is_ok());
         plugins.change(&host, "slot-catalog", "enable").unwrap();
+        plugins.change(&host, "latex", "disable").unwrap();
         let mut reopened = Host::default();
         plugins.register(&mut reopened).unwrap();
         assert!(enabled(&reopened, "slot-catalog").is_ok());
+        assert_eq!(enabled(&reopened, "latex"), Err(ActionError::Unavailable));
         assert_eq!(
             enabled(&reopened, "slot-overlay"),
             Err(ActionError::Unavailable)

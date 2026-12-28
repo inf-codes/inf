@@ -8,7 +8,7 @@ import {
 import type { Json } from "@inf.codes/plugin-sdk";
 import { chromium, type Page } from "playwright-core";
 
-async function open(page: Page) {
+async function open(page: Page, count = 0) {
   const html: string = require("../dist-mobile/page.js");
   await page.route("**/*", (route) =>
     route.request().url() === appOrigin
@@ -20,11 +20,12 @@ async function open(page: Page) {
         })
       : route.abort(),
   );
-  await page.addInitScript(() => {
+  await page.addInitScript((count) => {
     let revision = 0;
     let enabled = true;
     let online = true;
     let conflict = false;
+    let group = "a";
     const writes: string[] = [];
     const versions: Record<string, Json>[] = [];
     const publish = () => {
@@ -34,8 +35,15 @@ async function open(page: Page) {
         snapshot: {
           revision,
           plugins: {
+            settings: { scope: group.repeat(64), themes: {} },
             chats: [],
-            projects: [{ id: "p", name: id === "laptop" ? "Local" : "Remote" }],
+            projects: [
+              { id: "p", name: id === "laptop" ? "Local" : "Remote" },
+              ...Array.from({ length: count }, (_, i) => ({
+                id: String(i + 1).padStart(32, "0"),
+                name: `${id} service ${i + 1}`,
+              })),
+            ],
             memory: revision,
             plugins: {
               memory: {
@@ -73,6 +81,10 @@ async function open(page: Page) {
     window.addEventListener("fixture-conflict", () => {
       conflict = true;
     });
+    window.addEventListener("fixture-group", () => {
+      group = group === "a" ? "b" : "a";
+      publish();
+    });
     window.ReactNativeWebView = {
       postMessage(raw) {
         const message: PageMessage = JSON.parse(raw);
@@ -91,6 +103,13 @@ async function open(page: Page) {
         if (!enabled) throw Error("Unexpected request after disabling memory");
         const row = versions.at(-1);
         if (action.action === "list") {
+          if (group === "b")
+            document.body.dataset.nextGroupFilter = JSON.stringify(payload);
+          if (count)
+            document.body.dataset.memoryFilter = JSON.stringify([
+              target,
+              payload,
+            ]);
           const match =
             row &&
             target === "server" &&
@@ -140,9 +159,103 @@ async function open(page: Page) {
         publish();
       },
     };
-  });
+  }, count);
   await page.goto(appOrigin);
 }
+
+test("the memory filter and editor reach distant scopes without losing input", async () => {
+  const browser = await chromium.launch({ channel: "chrome" });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 320, height: 568 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(4500);
+    await open(page, 1200);
+    const combo = (name: string) => page.getByRole("combobox", { name });
+    const option = (name: string) =>
+      page.getByRole("option", { name, exact: true });
+    await page.getByRole("button", { name: "Настройки" }).tap();
+    await combo("Раздел настроек").tap();
+    await option("Память").tap();
+    const search = page.getByRole("searchbox");
+    await search.fill("планы");
+    const scope = combo("Область действия");
+    await scope.tap();
+    const list = page.getByRole("listbox");
+    await list.locator('[role="option"]:focus').waitFor();
+    expect(await list.getByRole("option").count()).toBeLessThan(80);
+    await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+    await option("laptop service 1200").tap();
+    await page.waitForFunction(() =>
+      document.body.dataset.memoryFilter?.includes("1200"),
+    );
+    expect(await search.inputValue()).toBe("планы");
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    const dialog = page.getByRole("dialog");
+    const name = dialog.getByRole("textbox", { name: "Имя записи" });
+    await name.fill("sample");
+    const field = dialog.getByRole("combobox", { name: "Область действия" });
+    expect(await field.innerText()).toContain("laptop service 1200");
+    await field.press("Enter");
+    await option("laptop service 1200").and(page.locator(":focus")).waitFor();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    expect(await field.innerText()).toContain("Общие для всех чатов");
+    expect(await name.inputValue()).toBe("sample");
+    await page.keyboard.press("Escape");
+    await combo("Компьютер").tap();
+    await option("server").tap();
+    expect(await scope.innerText()).toBe("Все записи");
+    await scope.tap();
+    await option("Remote").tap();
+    await search.fill("private search");
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    await name.fill("private-note");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-network")),
+    );
+    expect(await name.inputValue()).toBe("private-note");
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("fixture-network")),
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-group")));
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForFunction(() => document.body.dataset.nextGroupFilter);
+    expect(await search.inputValue()).toBe("");
+    expect(await scope.innerText()).toBe("Все записи");
+    expect(await combo("Компьютер").innerText()).toContain("laptop");
+    expect(
+      await page.evaluate(() =>
+        JSON.parse(document.body.dataset.nextGroupFilter ?? "null"),
+      ),
+    ).toEqual({ limit: 20, offset: 0 });
+    expect(
+      await page.evaluate(() => document.body.dataset.memoryWrites),
+    ).toBeUndefined();
+    await combo("Компьютер").tap();
+    await option("server").tap();
+    await scope.tap();
+    await option("Remote").tap();
+    await page.getByRole("button", { name: "Добавить запись" }).tap();
+    await name.fill("fresh-note");
+    await dialog
+      .getByRole("textbox", { name: "Кратко для агента" })
+      .fill("Check");
+    await dialog
+      .getByRole("textbox", { name: "Подробности" })
+      .fill("Run tests");
+    await dialog.getByRole("button", { name: "Сохранить" }).tap();
+    await dialog.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.body.dataset.memoryWrites)).toBe(
+      JSON.stringify(["add.project"]),
+    );
+  } finally {
+    await browser.close();
+  }
+}, 18000);
 
 test("memory settings keep node and project, guard stale writes, and follow the catalog switch", async () => {
   const browser = await chromium.launch({ channel: "chrome" });

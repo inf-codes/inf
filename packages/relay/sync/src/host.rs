@@ -20,6 +20,7 @@ pub struct Host {
     extensions: Option<ExtensionHandler>,
     projections: BTreeMap<&'static str, Projection>,
     phone: Option<String>,
+    pub(crate) tunnels: BTreeMap<&'static str, crate::tunnel::Service>,
 }
 
 impl Default for Host {
@@ -31,6 +32,7 @@ impl Default for Host {
             extensions: None,
             projections: BTreeMap::new(),
             phone: None,
+            tunnels: BTreeMap::new(),
         }
     }
 }
@@ -47,6 +49,24 @@ impl Host {
 
     pub fn phone_id(&self) -> Option<&str> {
         self.phone.as_deref()
+    }
+
+    /// Only authenticated phone links can reach these services. The handler
+    /// checks the owner's grant before using the stream and watches revocation.
+    pub fn register_tunnel<F: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        plugin: &'static str,
+        serve: impl Fn(Arc<Host>, String, tokio::io::DuplexStream) -> F + Send + Sync + 'static,
+    ) -> Result<()> {
+        ensure!(
+            valid_name(plugin) && !self.tunnels.contains_key(plugin),
+            "Invalid tunnel"
+        );
+        self.tunnels.insert(
+            plugin,
+            Arc::new(move |host, grant, io| Box::pin(serve(host, grant, io))),
+        );
+        Ok(())
     }
 
     /// Restrict a plugin's local data before sending any snapshot to a peer.

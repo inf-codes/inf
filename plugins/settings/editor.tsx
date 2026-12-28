@@ -1,5 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, PluginContext } from "@inf.codes/plugin-sdk";
+import { ActionList } from "@inf.codes/ui/components/action-list";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -18,7 +19,7 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   changeTheme,
   compare,
@@ -26,6 +27,7 @@ import {
   namedThemes,
   readLibrary,
   type Saved,
+  sameTheme,
   themeError,
 } from "./library";
 import {
@@ -391,6 +393,76 @@ export function ThemeLibrary({ state, dispatch }: PluginContext) {
   );
 }
 
+const ThemeRow = memo(
+  function ThemeRow({
+    item,
+    selected,
+    scope,
+    edit,
+  }: {
+    item: Saved;
+    selected: boolean;
+    scope: string;
+    edit: (value: Edit) => void;
+  }) {
+    const { t } = useTranslation("settings");
+    const { id, theme } = item;
+    return (
+      <>
+        <Button
+          variant="ghost"
+          className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-1.5 text-sm sm:gap-3 sm:px-2"
+          aria-pressed={selected}
+          onClick={() => selectCustom(scope, id, item)}
+        >
+          <span className="w-12 shrink-0 overflow-hidden rounded-md border sm:w-20">
+            <Preview theme={palette(theme.colors)} />
+          </span>
+          <span className="whitespace-normal text-left [overflow-wrap:anywhere]">
+            {theme.name}
+          </span>
+          {selected && <Check aria-hidden="true" className="text-primary" />}
+        </Button>
+        {(
+          [
+            ["edit", Pencil, { base: item, initial: theme }],
+            [
+              "duplicate",
+              Copy,
+              {
+                initial: {
+                  name: t("copyName", { name: theme.name }),
+                  colors: theme.colors,
+                },
+              },
+            ],
+            ["remove", Trash2, { base: item, initial: theme, remove: true }],
+          ] as const
+        ).map(([action, Icon, next]) => (
+          <Button
+            key={action}
+            aria-label={t(action, { name: theme.name })}
+            title={t(action, { name: theme.name })}
+            variant="ghost"
+            size="icon"
+            className="size-10 text-muted-foreground"
+            onClick={() => edit(next)}
+          >
+            <Icon aria-hidden="true" />
+          </Button>
+        ))}
+      </>
+    );
+  },
+  (a, b) =>
+    a.scope === b.scope &&
+    a.selected === b.selected &&
+    a.edit === b.edit &&
+    a.item.id === b.item.id &&
+    compare(a.item, b.item) === 0 &&
+    sameTheme(a.item.theme, b.item.theme),
+);
+
 function LibrarySection({
   library,
   dispatch,
@@ -399,7 +471,7 @@ function LibrarySection({
   dispatch: Dispatch;
 }) {
   const { t } = useTranslation("settings");
-  const entries = namedThemes(library);
+  const entries = useMemo(() => namedThemes(library), [library]);
   const selected = useSelection();
   const [edit, setEdit] = useState<Edit>();
   const active = entries.find((item) => item.id === selected);
@@ -427,63 +499,22 @@ function LibrarySection({
       </div>
       <p className="ui-hint">{t(library.target ? "sharing" : "offline")}</p>
       {entries.length > 0 && (
-        <div className="ui-group px-2">
-          {entries.map((item) => {
-            const { id, theme } = item;
-            return (
-              <div key={id} className="flex min-w-0 items-center gap-0.5 py-2">
-                <Button
-                  variant="ghost"
-                  className="h-auto min-w-0 flex-1 justify-start gap-2 px-1 py-1.5 text-sm sm:gap-3 sm:px-2"
-                  aria-pressed={selected === id}
-                  onClick={() => selectCustom(library.scope, id, item)}
-                >
-                  <span className="w-12 shrink-0 overflow-hidden rounded-md border sm:w-20">
-                    <Preview theme={palette(theme.colors)} />
-                  </span>
-                  <span className="whitespace-normal text-left [overflow-wrap:anywhere]">
-                    {theme.name}
-                  </span>
-                  {selected === id && (
-                    <Check aria-hidden="true" className="text-primary" />
-                  )}
-                </Button>
-                {(
-                  [
-                    ["edit", Pencil, { base: item, initial: theme }],
-                    [
-                      "duplicate",
-                      Copy,
-                      {
-                        initial: {
-                          name: t("copyName", { name: theme.name }),
-                          colors: theme.colors,
-                        },
-                      },
-                    ],
-                    [
-                      "remove",
-                      Trash2,
-                      { base: item, initial: theme, remove: true },
-                    ],
-                  ] as const
-                ).map(([action, Icon, next]) => (
-                  <Button
-                    key={action}
-                    aria-label={t(action, { name: theme.name })}
-                    title={t(action, { name: theme.name })}
-                    variant="ghost"
-                    size="icon"
-                    className="size-10 text-muted-foreground"
-                    onClick={() => setEdit(next)}
-                  >
-                    <Icon aria-hidden="true" />
-                  </Button>
-                ))}
-              </div>
-            );
-          })}
-        </div>
+        <ActionList
+          items={entries}
+          estimate={66}
+          pin={edit?.base?.id}
+          className="ui-group px-2"
+          rowClassName="flex min-w-0 items-center gap-0.5 py-2"
+        >
+          {(item) => (
+            <ThemeRow
+              item={item}
+              scope={library.scope}
+              selected={selected === item.id}
+              edit={setEdit}
+            />
+          )}
+        </ActionList>
       )}
       {edit && (
         <Editor

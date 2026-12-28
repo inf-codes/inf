@@ -98,6 +98,7 @@ import prohibitData from "@iconify-icons/ph/prohibit-duotone";
 import pushPinData from "@iconify-icons/ph/push-pin-duotone";
 import qrCodeData from "@iconify-icons/ph/qr-code-duotone";
 import questionData from "@iconify-icons/ph/question-duotone";
+import quotesData from "@iconify-icons/ph/quotes-duotone";
 import repeatData from "@iconify-icons/ph/repeat-duotone";
 import robotData from "@iconify-icons/ph/robot-duotone";
 import scanData from "@iconify-icons/ph/scan-duotone";
@@ -106,6 +107,7 @@ import shieldCheckData from "@iconify-icons/ph/shield-check-duotone";
 import shieldData from "@iconify-icons/ph/shield-duotone";
 import shieldWarningData from "@iconify-icons/ph/shield-warning-duotone";
 import sidebarSimpleData from "@iconify-icons/ph/sidebar-simple-duotone";
+import sigmaData from "@iconify-icons/ph/sigma-duotone";
 import slidersData from "@iconify-icons/ph/sliders-duotone";
 import slidersHorizontalData from "@iconify-icons/ph/sliders-horizontal-duotone";
 import sparkleData from "@iconify-icons/ph/sparkle-duotone";
@@ -400,6 +402,7 @@ export const Pin = /* @__PURE__ */ duotone("push-pin", pushPinData);
 export const Play = /* @__PURE__ */ duotone("play", playData);
 export const Plug = /* @__PURE__ */ duotone("plug", plugData);
 export const QrCode = /* @__PURE__ */ duotone("qr-code", qrCodeData);
+export const Quote = /* @__PURE__ */ duotone("quotes", quotesData);
 export const RefreshCw = /* @__PURE__ */ duotone(
   "arrows-clockwise",
   arrowsClockwiseData,
@@ -439,6 +442,7 @@ export const ShieldCheck = /* @__PURE__ */ duotone(
   "shield-check",
   shieldCheckData,
 );
+export const Sigma = /* @__PURE__ */ duotone("sigma", sigmaData);
 export const SlidersHorizontal = /* @__PURE__ */ duotone(
   "sliders-horizontal",
   slidersHorizontalData,

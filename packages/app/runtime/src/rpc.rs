@@ -130,9 +130,10 @@ impl Server {
                     serde_json::from_value(payload).map_err(|_| ActionError::InvalidPayload)?;
                 self.plugins.import(&self.host, import)
             }
-            // Agent processes can access the CLI. Keep credentials and
-            // authorization of recurring work in the built-in interface.
+            // Agent processes can access the CLI. Keep credentials, site
+            // access and authorization of recurring work in the built-in UI.
             ("automations", _)
+            | ("browser", "share" | "revoke")
             | ("secrets", "submit")
             | ("providers", "env" | "set-env")
             | ("plugins", "add" | "import")
@@ -243,6 +244,8 @@ mod tests {
             "devices.pair",
             "devices.cancel",
             "devices.revoke",
+            "browser.share",
+            "browser.revoke",
             "automations.list",
             "automations.create",
             "automations.edit",

@@ -31,11 +31,12 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
+import { Browser, supportsBrowser } from "./Browser";
 import type { Locale } from "./messages";
 import { relay } from "./native";
 import { driver, listen } from "./notification-expo";
 import { PhoneNotifications } from "./notifications";
-import { Client, preview } from "./session";
+import { type BrowserPreview, Client, preview } from "./session";
 import { updates } from "./update-native";
 
 // Built by Vite from exactly the same entry and plugin list as desktop.
@@ -61,6 +62,8 @@ const Layout =
 interface Props {
   ref?: Ref<{ disconnect(): Promise<void> }>;
   systemLocale: Locale;
+  language: Locale;
+  light: boolean;
   link: string;
   onSettings(): void;
   onAppearance(theme: Theme, locale: Locale, frame?: string): void;
@@ -72,6 +75,8 @@ export function Workspace({
   ref: handle,
   link,
   systemLocale,
+  language,
+  light,
   onSettings,
   onAppearance,
   onError,
@@ -90,6 +95,14 @@ export function Workspace({
     [channel, systemLocale],
   );
   const [client] = useState(() => new Client(relay, onError));
+  const [browser, showBrowser] = useState<BrowserPreview | null>(null);
+  useEffect(() => {
+    if (!supportsBrowser) return;
+    client.showBrowser = showBrowser;
+    return () => {
+      client.showBrowser = undefined;
+    };
+  }, [client]);
   const [notifications] = useState(
     () => new PhoneNotifications(client, driver(link), systemLocale),
   );
@@ -249,6 +262,15 @@ export function Workspace({
           onRenderProcessGone={onError}
         />
       </SafeAreaView>
+      {browser && (
+        <Browser
+          key={browser.uri}
+          preview={browser}
+          client={client}
+          locale={language}
+          light={light}
+        />
+      )}
       {!ready && (
         <View
           style={[

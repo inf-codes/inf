@@ -51,7 +51,7 @@ import {
 import en from "./locales/activity.en.json";
 import ru from "./locales/activity.ru.json";
 import { OriginalLink, originalForLink } from "./original-link";
-import { AssistantResponse } from "./response";
+import { AssistantResponse, codexFooter } from "./response";
 import { AgentLaunch } from "./subagents";
 import { interleave, type ReplyText } from "./timeline";
 
@@ -640,6 +640,7 @@ function ActivitySources(props: ComponentProps<typeof Citations>) {
 
 export function TurnActivity({
   activities,
+  responseFormat,
   agents,
   turnId,
   answer = "",
@@ -653,6 +654,7 @@ export function TurnActivity({
   showSources = false,
 }: {
   activities: Json[] | undefined;
+  responseFormat?: Turn["responseFormat"];
   agents?: Subagent[];
   turnId?: string;
   answer?: string;
@@ -696,6 +698,8 @@ export function TurnActivity({
       : undefined;
   if (!blocks.length && !answer && !sources.length) return null;
   const rows = groupCommands(interleave(blocks, answer, textStart));
+  const footer =
+    responseFormat === "codex" && !streaming ? codexFooter(answer) : undefined;
 
   const planBlock = (
     <Fragment key="plan">
@@ -752,6 +756,7 @@ export function TurnActivity({
               <AssistantResponse
                 key={block.key}
                 replyId={turnId}
+                footer={index === rows.length - 1 ? footer : undefined}
                 text={block.body}
                 textStart={block.start}
                 streaming={streaming && index === rows.length - 1}

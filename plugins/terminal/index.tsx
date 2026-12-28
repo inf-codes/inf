@@ -25,9 +25,17 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { toast } from "@inf.codes/ui/components/toast";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useComputers } from "../devices/display";
-import { projects } from "../projects/model";
+import { inDeviceGroup } from "../devices/group";
+import { useNodeProjects } from "../projects/use-folders";
 import { list, metadata, type Session, session } from "./model";
 import { Screen } from "./screen";
 import { Computer, Create, type Machine, Tabs } from "./toolbar";
@@ -71,9 +79,7 @@ function Panel({
   const home = useRoute() === "/";
   const active = items?.find((item) => item.id === selected);
   const visible = expanded && home && online && !hidden;
-  const folders = projects({ state, dispatch })
-    .filter((entry) => entry.nodeId === node)
-    .map((entry) => entry.item);
+  const folders = useNodeProjects(state, node);
   const count = meta?.count ?? 0;
   const revision = meta?.revision;
   const applyList = useEffectEvent((rows: Session[]) => {
@@ -421,7 +427,21 @@ function Panel({
 }
 
 function Terminal(context: PluginContext) {
-  const { state } = context;
+  const { state, dispatch } = context;
+  // The screen drains accepted input when folded. A retired group must
+  // never drain that queue through a bridge now serving another group.
+  const live = useRef(true);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const send = useCallback<PluginContext["dispatch"]>(
+    (node, action) =>
+      live.current ? dispatch(node, action) : Promise.reject("offline"),
+    [dispatch],
+  );
   const [target, setTarget] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const [selection, setSelection] = useState<
@@ -444,6 +464,7 @@ function Terminal(context: PluginContext) {
   return (
     <Panel
       {...context}
+      dispatch={send}
       key={node}
       current={current}
       choose={setTarget}
@@ -463,5 +484,5 @@ export default {
   id: "terminal",
   optional: true,
   slot: "workbench.bottom",
-  Component: Terminal,
+  Component: inDeviceGroup(Terminal),
 } satisfies Plugin;

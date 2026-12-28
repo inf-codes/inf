@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { ChatResponse } from "@inf.codes/ui/components/chat-response";
 import { renderToStaticMarkup } from "react-dom/server";
+import { formulas } from "../latex/source";
 import type { Generation } from "./images";
 import { originalForLink } from "./original-link";
+import { codexFooter } from "./response";
 
 const original = {
   id: "image-1",
@@ -10,6 +12,160 @@ const original = {
   raster: { mimeType: "image/png", width: 10, height: 20, size: 300 },
 } satisfies Generation;
 const path = "/tmp/.codex/generated_images/session/test file.png";
+
+function inline(source: string) {
+  return formulas(source).map(({ start, end, body }) => ({
+    start,
+    end,
+    content: <span data-math={body} />,
+  }));
+}
+
+test("an opaque Markdown construct cannot expose a masked source range", () => {
+  for (const text of [
+    ">     $x$",
+    "-     $x$",
+    "https://example.test/a>$x$",
+    "\x60a $x$ b\x60",
+  ]) {
+    const start = text.indexOf("$x$");
+    const html = renderToStaticMarkup(
+      <ChatResponse
+        text={text}
+        inline={() => [
+          { start, end: start + 3, content: "Unexpected replacement" },
+        ]}
+      />,
+    );
+    expect(html).toContain("$x$");
+    expect(html).not.toMatch(/\uE000|%ee%80%80|Unexpected replacement/i);
+  }
+});
+
+test("inline source ranges preserve Markdown links, code, directives and exact fence positions", () => {
+  const text = [
+    "🧭 **Start** $x^*y+xy^*$ [price $a$](https://example.test/$a$) \x60$code$\x60",
+    "",
+    "\\[",
+    "a_i",
+    "",
+    "=",
+    "\\begin{bmatrix}x_0\\\\x_1\\end{bmatrix}",
+    "\\]",
+    "",
+    "Use $b$",
+    '::inline-vis{file="a/$v$.svg"}',
+    "or $c$",
+    "",
+    "\x60\x60\x60inline-vis",
+    "$d$",
+    "\x60\x60\x60",
+    "",
+    "| Item | Mode |",
+    "| --- | --- |",
+    "| $|a|^2$ | \x60$x$\x60 |",
+    "",
+    "End \uE000 $z$",
+  ].join("\r\n");
+  const html = renderToStaticMarkup(
+    <ChatResponse
+      text={text}
+      streaming
+      inline={inline}
+      Block={(block) => (
+        <span data-block={block.kind === "fence" ? block.status : block.kind}>
+          {block.body}
+        </span>
+      )}
+    />,
+  );
+  expect(html).toContain("<strong>Start</strong>");
+  expect(html).toContain('href="https://example.test/$a$"');
+  expect(html).toContain("price $a$");
+  expect(html).toContain("<code>$code$</code>");
+  expect(html).toContain('data-math="x^*y+xy^*"');
+  expect(html).toContain("\\begin{bmatrix}x_0\\\\x_1\\end{bmatrix}");
+  expect(html).not.toContain("<h2");
+  expect(html).toContain('data-math="b"');
+  expect(html).toContain('data-block="directive">file=&quot;a/$v$.svg&quot;');
+  expect(html).toContain('data-math="c"');
+  expect(html).toContain('data-block="closed">$d$');
+  expect(html).toContain('data-math="|a|^2"');
+  expect(html).toContain("<code>$x$</code>");
+  expect(html).toContain('data-math="z"');
+  expect(html.match(/\uE000/g)).toHaveLength(1);
+});
+
+test("math in a later fragment keeps absolute patch, plugin and Codex footer offsets", () => {
+  const prefix = "Earlier 🧭 $t$ before a tool.\r\n";
+  const marker =
+    'genui {"display_automation":{"automation_id":"Automation_1"}}';
+  const text = [
+    "📐 \\[a_i\n=\n\\frac{1}{x}\\]",
+    "",
+    "\x60\x60\x60diff",
+    "-$x$",
+    "+$y$",
+    "\x60\x60\x60",
+    "",
+    "See $b$",
+    '::inline-vis{file="a/$v$.svg"}',
+    "Result $c$",
+    marker,
+  ].join("\r\n");
+  const full = prefix + text;
+  const footer = codexFooter(full);
+  const render = (textStart: number) =>
+    renderToStaticMarkup(
+      <ChatResponse
+        text={text}
+        textStart={textStart}
+        inline={inline}
+        footer={footer}
+        Block={(block) =>
+          block.kind === "fence" ? (
+            block.fallback
+          ) : (
+            <span data-name={block.name} data-offset={block.offset} />
+          )
+        }
+        Patch={({ offset, patch }) => <span data-patch={offset}>{patch}</span>}
+      />,
+    );
+  const html = render(prefix.length);
+  expect(html).toContain('data-math="b"');
+  expect(html).toContain('data-math="c"');
+  expect(html.match(/data-math=/g)).toHaveLength(3);
+  expect(html).toContain(`data-patch="${full.indexOf("\x60\x60\x60")}"`);
+  expect(html).toContain("-$x$\r\n+$y$");
+  for (const [name, line] of [
+    ["inline-vis", "::inline-vis"],
+    ["automations", marker],
+  ]) {
+    expect(html).toContain(
+      `data-name="${name}" data-offset="${full.indexOf(line)}"`,
+    );
+  }
+  expect(render(prefix.length - 1)).not.toContain('data-name="automations"');
+});
+
+test("unfinished display math cannot swallow a provider footer or expose one in code", () => {
+  const marker =
+    'genui {"display_automation":{"automation_id":"Automation_1"}}';
+  const render = (text: string) =>
+    renderToStaticMarkup(
+      <ChatResponse
+        text={text}
+        inline={inline}
+        footer={codexFooter(text)}
+        Block={(block) =>
+          block.kind === "directive" ? block.provider : block.fallback
+        }
+      />,
+    );
+  expect(render(`Unfinished \\[x_i\n${marker}`)).toContain("codex");
+  expect(render(`$t$\n\n\x60\x60\x60text\n${marker}`)).not.toContain("codex");
+});
 
 test("Markdown renders web links, bare URLs and external image labels without loading embeds", () => {
   const html = renderToStaticMarkup(
