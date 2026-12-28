@@ -88,6 +88,7 @@ export async function openFixture(
       };
       const local: Task[] = [];
       const remote: Task[] = [];
+      const delivery: Json[] = [];
       let remoteOnline = true;
       let queued = false;
       const writes: Action[] = [];
@@ -111,6 +112,46 @@ export async function openFixture(
       window.addEventListener("test-disable", () => {
         enabled = false;
         publish();
+      });
+      window.addEventListener("test-greeting-result", () => {
+        const task = local[0];
+        const at = Date.now();
+        if (!confirmed || !task?.nextAt || at < task.nextAt) return;
+        const turnId = "scheduled";
+        delivery.push(
+          {
+            id: 3,
+            role: "user",
+            turnId,
+            text: task.plan.steps[0],
+            createdAt: at,
+          },
+          {
+            id: 4,
+            role: "assistant",
+            turnId,
+            text: copy.greetingResult,
+            createdAt: at,
+          },
+        );
+        task.nextAt = null;
+        task.recent = [
+          {
+            id: "greeting-run",
+            chatId: chat.id,
+            startedAt: at,
+            status: "completed",
+            step: 0,
+            total: 1,
+            timezone: task.plan.timezone,
+            error: null,
+          },
+        ];
+        task.version++;
+        chat.messageCount += delivery.length;
+        chat.updatedAt = at;
+        turn.id = turnId;
+        publish(false, "macbook");
       });
       if (group) {
         const base = {
@@ -371,6 +412,7 @@ export async function openFixture(
                     : copy.resultText,
                 createdAt: day,
               },
+              ...(source ? delivery : []),
             ],
           };
         }

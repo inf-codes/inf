@@ -245,6 +245,24 @@ for (const mobile of [false, true]) {
               .getByRole("button", { name: new RegExp(copy.greetingTitle) })
               .waitFor();
             await capture(page, `${device}-greeting-list`);
+            await button(copy.back).click();
+            await page.getByText(ru.confirmed).waitFor();
+            const result = page
+              .locator('article[data-from="assistant"]')
+              .getByText(copy.greetingResult, { exact: true });
+            const publishResult = async (after: number) => {
+              await page.clock.setFixedTime(day + after);
+              await page.evaluate(() =>
+                window.dispatchEvent(new Event("test-greeting-result")),
+              );
+            };
+            await publishResult(119_999);
+            expect(await result.count()).toBe(0);
+            await publishResult(120_000);
+            await result.waitFor();
+            await publishResult(120_001);
+            expect(await result.count()).toBe(1);
+            await capture(page, `${device}-greeting-result`);
           }
           expect(
             await page.evaluate(() =>
