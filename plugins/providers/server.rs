@@ -155,6 +155,9 @@ struct Turn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<SkillMention>,
     provider: String,
+    // The requested provider may still be queued. Null means no known launch.
+    #[serde(default)]
+    last_run_provider: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -244,6 +247,7 @@ impl Request {
             automation_proposal: None,
             skills: self.skills.clone(),
             provider: self.provider.clone(),
+            last_run_provider: None,
             model: self.model.clone(),
             effort: self.effort.clone(),
             service_tier: self.service_tier.clone(),
@@ -608,6 +612,10 @@ impl Runtime {
         {
             turn.context = previous.context;
         }
+        turn.last_run_provider = state
+            .turns
+            .get(&request.id)
+            .and_then(|previous| previous.last_run_provider.clone());
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
@@ -741,6 +749,14 @@ impl Runtime {
         });
         match run {
             Ok(run) => {
+                let turn = state.turns.get_mut(&chat).expect("accepted turn");
+                if turn.last_run_provider.as_ref() != Some(&turn.provider) {
+                    turn.last_run_provider = Some(turn.provider.clone());
+                    // The final journal write and subsequent snapshots also
+                    // carry this value. A preview failure must not stop a run.
+                    let _ = journal::record_launch(&self.store, &turn.id);
+                    let _ = state.publish(host);
+                }
                 state.running.insert(chat.clone(), run.control);
                 let manager = self.clone();
                 let host = host.clone();

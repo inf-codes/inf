@@ -435,10 +435,33 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
   const choice = readChoice(raw);
   const status = statuses.find((name) => name === raw.status);
   if (!choice || !status) return;
-  const { tools, permissions, usage } = raw;
+  const { tools, permissions } = raw;
+  const usage =
+    isObject(raw.usage) &&
+    typeof raw.usage.input === "number" &&
+    typeof raw.usage.output === "number"
+      ? { input: raw.usage.input, output: raw.usage.output }
+      : undefined;
+  // Legacy owners exposed only the requested provider. A queued, cancelled
+  // or interrupted request alone cannot establish that it was launched.
+  const legacyLaunch =
+    raw.lastRunProvider === undefined &&
+    status !== "queued" &&
+    (status === "running" ||
+      status === "waiting" ||
+      status === "cancelling" ||
+      status === "completed" ||
+      usage ||
+      (tokenCount(raw.activityRevision) && raw.activityRevision > 0));
+  const lastRunProvider = providerId(raw.lastRunProvider)
+    ? raw.lastRunProvider
+    : legacyLaunch
+      ? choice.provider
+      : undefined;
   return {
     id: raw.id,
     choice,
+    lastRunProvider,
     permissionMode: permissionModes.find((mode) => raw.permissionMode === mode),
     status,
     queue: status === "queued" ? readQueue(raw.queue) : undefined,
@@ -493,12 +516,7 @@ export function readTurnValue(raw: Json | undefined): Turn | undefined {
             : [],
         )
       : [],
-    usage:
-      isObject(usage) &&
-      typeof usage.input === "number" &&
-      typeof usage.output === "number"
-        ? { input: usage.input, output: usage.output }
-        : undefined,
+    usage,
     error: typeof raw.error === "string" ? raw.error : undefined,
   };
 }
