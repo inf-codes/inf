@@ -687,12 +687,12 @@ export function MessageScroller({
           onItemSelect={history ? undefined : scrollToRailItem}
           previewSide="before"
           highlightActive
-          itemSize={14}
+          itemSize={28}
           className="h-full min-h-0"
           previewContainerClassName="right-8 left-3 [--preview-inset:min(50%,2.75rem)]"
           previewClassName="mr-1 w-64 max-w-full [&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-2 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
           railClassName={cn(
-            "absolute inset-y-3 right-0 w-8 content-center py-1 [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-item]]:focus-visible:ring-inset [&_[data-slot=preview-rail-tick]]:mr-[min(12.5%,0.25rem)] [&_[data-slot=preview-rail-tick]]:h-px [&_[data-slot=preview-rail-tick]]:w-[min(75%,1rem)] [&_[data-slot=preview-rail-tick]]:origin-right",
+            "absolute inset-y-3 right-0 w-8 content-center py-1 [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-end [&_[data-slot=preview-rail-item]]:focus-visible:ring-inset [&_[data-slot=preview-rail-item]]:aria-current:text-highlight [&_[data-slot=preview-rail-tick]]:mr-[min(12.5%,0.25rem)] [&_[data-slot=preview-rail-tick]]:h-[2px] [&_[data-slot=preview-rail-tick]]:w-[min(75%,1rem)] [&_[data-slot=preview-rail-tick]]:origin-right",
             railOverflowing
               ? "pointer-events-auto opacity-100"
               : "pointer-events-none opacity-0",

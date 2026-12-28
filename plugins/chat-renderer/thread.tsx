@@ -568,8 +568,8 @@ function HistoryView({
       contentProps={{ "aria-live": window.following ? "polite" : "off" }}
       className="chat-history min-h-0 flex-1"
       viewportClassName="chat-viewport px-(--chat-gutter) py-6"
-      railClassName="w-[min(2rem,max(var(--chat-gutter),(100%-var(--container-3xl))/2))]"
-      contentClassName="mx-auto min-h-full w-full max-w-3xl space-y-5"
+      railClassName="w-[min(32px,max(var(--chat-gutter),(100%-var(--measure))/2))]"
+      contentClassName="mx-auto min-h-full w-full max-w-(--measure) space-y-5"
     >
       {page?.hasMore && online && (
         <div className="text-center">

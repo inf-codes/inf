@@ -44,6 +44,7 @@ test("keyboard shortcuts work on both platforms without intercepting text compos
     true,
   );
   emit("keydown", { ...keys, ctrlKey: true, isComposing: true });
+  emit("keydown", { ...keys, ctrlKey: true, repeat: true });
   emit("keydown", { ...keys, ctrlKey: true, shiftKey: false });
   emit("keydown", { ...keys, altKey: true });
   dispose();
@@ -59,6 +60,22 @@ test("touch jitter within 10 px still opens the store on a long press", () => {
   expect(launch).not.toHaveBeenCalled();
   fire();
   expect(launch.mock.calls).toEqual([["press"]]);
+  dispose();
+});
+
+test("holding a message or selectable text preserves the native selection menu", () => {
+  const { touch, fire, target, emit, launch, dispose } = windowStub();
+  target.closest.mockImplementation((selector) => selector.includes("article"));
+  touch();
+  fire();
+  target.closest.mockReturnValue(false);
+  Object.assign(target, {
+    childNodes: [{ nodeType: 3, textContent: "Details" }],
+  });
+  touch();
+  fire();
+  expect(emit("contextmenu").defaultPrevented).toBe(false);
+  expect(launch).not.toHaveBeenCalled();
   dispose();
 });
 

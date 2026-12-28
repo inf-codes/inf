@@ -257,6 +257,7 @@ function Workbench({ state }: PluginContext) {
       if (
         event.defaultPrevented ||
         event.isComposing ||
+        event.repeat ||
         !(event.ctrlKey || event.metaKey) ||
         event.shiftKey ||
         event.altKey ||

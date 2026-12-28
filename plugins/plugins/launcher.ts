@@ -1,7 +1,18 @@
 type Gesture = "keyboard" | "press";
 
 const interactive =
-  "button, a, input, textarea, select, summary, label, [contenteditable], [role=button], [role=dialog], [role=menuitem], [role=tab]";
+  "button, a, input, textarea, select, summary, label, [contenteditable], [role=button], [role=dialog], [role=menuitem], [role=tab], [role=switch], [role=option]";
+
+// Leave text selection, native callouts and message actions to the WebView.
+// Whitespace between rows is still available for the catalog gesture.
+const content =
+  "article, p, pre, code, blockquote, table, li, img, video, canvas, svg, [role=heading], [role=log] [data-live-reply]";
+
+function hasText(element: Element) {
+  return Array.from(element.childNodes ?? []).some(
+    (node) => node.nodeType === 3 && node.textContent?.trim(),
+  );
+}
 
 export function listen(target: Window, launch: (gesture: Gesture) => void) {
   const listeners = new AbortController();
@@ -24,12 +35,18 @@ export function listen(target: Window, launch: (gesture: Gesture) => void) {
         event.defaultPrevented ||
         event.button !== 0 ||
         !event.isPrimary ||
-        element?.closest?.(interactive)
+        !element ||
+        element.closest?.(interactive) ||
+        element.closest?.(content) ||
+        hasText(element)
       ) {
         return;
       }
       start = event;
-      timer = target.setTimeout(() => launch("press"), 600);
+      timer = target.setTimeout(() => {
+        if (target.getSelection?.()?.isCollapsed === false) return;
+        launch("press");
+      }, 600);
     },
     options,
   );
@@ -60,6 +77,7 @@ export function listen(target: Window, launch: (gesture: Gesture) => void) {
       if (
         !event.defaultPrevented &&
         !event.isComposing &&
+        !event.repeat &&
         !event.altKey &&
         (event.metaKey || event.ctrlKey) &&
         event.shiftKey &&

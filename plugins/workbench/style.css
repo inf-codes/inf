@@ -161,7 +161,7 @@ body {
   --list: 0px;
   --panel-border: 0px;
   --footer-height: 36px;
-  --chat-gutter: 0.75rem;
+  --chat-gutter: 24px;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -175,12 +175,12 @@ body {
 }
 @media (min-width: 640px) {
   .workbench {
-    --chat-gutter: 1.25rem;
+    --chat-gutter: clamp(24px, 3cqi, 36px);
   }
   /* Use the actual pane width after the sidebar and system bar take space.
      The editor and terminal are both inline-size containers. */
   [data-mobile-app] .workbench {
-    --chat-gutter: clamp(1.25rem, 20cqi - 5.75rem, 2.5rem);
+    --chat-gutter: clamp(24px, 20cqi - 5.75rem, 40px);
   }
 }
 @media (pointer: coarse), (max-width: 600px) {
@@ -542,7 +542,7 @@ body {
   mask-image: var(--message-fade);
   /* Exclude invisible links from hit testing. Keep both empty gutters
      scrollable alongside the composer, including beside its footer. */
-  --side: max(var(--chat-gutter), (100% - var(--container-3xl)) / 2);
+  --side: max(var(--chat-gutter), (100% - var(--measure)) / 2);
   --end: calc(var(--edge) + 0.5rem);
   clip-path: polygon(
     0 0,

@@ -302,7 +302,7 @@ export function Composer({
     <div
       ref={wrapper}
       data-chat-field=""
-      className="@container/editor relative mx-auto w-full max-w-3xl [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2"
+      className="@container/editor relative mx-auto w-full max-w-(--measure) [&>[role=alert]]:pointer-events-auto [&>[role=alert]]:rounded-lg [&>[role=alert]]:bg-card [&>[role=alert]]:px-2"
     >
       {(unknown || status === "failed" || status === "uploadFailed") && (
         <div

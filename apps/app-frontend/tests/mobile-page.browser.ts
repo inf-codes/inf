@@ -1810,8 +1810,10 @@ test.each([390, 1180])(
       expect(initialPreview).toContain("Streaming");
       await signal("token");
       await preview.filter({ hasText: `${initialPreview} more` }).waitFor();
-      if (compact) await view.tap();
-      else await page.mouse.move(0, 0);
+      if (compact) {
+        await view.tap();
+        await preview.waitFor({ state: "hidden" });
+      } else await page.mouse.move(0, 0);
       await streamWhileCovered();
       expect(await atEnd()).toBeLessThanOrEqual(1);
       const archived = view.getByRole("button", { name: /Archived result/ });
@@ -1947,6 +1949,10 @@ test.each([390, 1180])(
       expect(await previous.count()).toBe(0);
       const rail = page.locator("[data-slot=preview-rail-item]");
       expect(await rail.count()).toBeLessThan(70);
+      expect(await rail.and(page.locator('[tabindex="0"]')).count()).toBe(1);
+      const target = await rail.first().boundingBox();
+      expect(target?.width).toBeGreaterThanOrEqual(24);
+      expect(target?.height).toBeGreaterThanOrEqual(24);
       async function cardFits() {
         await settle();
         return preview.evaluate((title) => {
@@ -1961,7 +1967,12 @@ test.each([390, 1180])(
           );
         });
       }
-      await rail.first().press("End");
+      // Keep the pointer over a different tick while changing the keyboard
+      // destination. Enter must activate the message shown in the preview.
+      const current = rail.and(page.locator('[tabindex="0"]'));
+      if (!compact) await current.hover();
+      await current.press("End");
+      await preview.filter({ hasText: "Streaming" }).waitFor();
       await page.keyboard.press("Enter");
       await view.getByText(/^Streaming more/).waitFor();
       await view.locator("li[aria-posinset='120'] .katex").waitFor();
@@ -1969,6 +1980,7 @@ test.each([390, 1180])(
       expect(await atEnd()).toBeLessThanOrEqual(1);
       expect(await cardFits()).toBe(true);
       await page.keyboard.press("Home");
+      await preview.filter({ hasText: /^atlas-1\b/ }).waitFor();
       await page.keyboard.press("Enter");
       await view.getByText(/^atlas-1\b/).waitFor();
       expect(await cardFits()).toBe(true);

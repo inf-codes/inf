@@ -123,7 +123,7 @@ function ChatComposer(context: PluginContext) {
     <div
       ref={setWidgets}
       data-chat-widgets=""
-      className="pointer-events-auto relative mx-auto w-full max-w-3xl space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-secret-panel]]:scroll-pb-16"
+      className="pointer-events-auto relative mx-auto w-full max-w-(--measure) space-y-2 overflow-y-auto overscroll-contain empty:hidden has-[[data-secret-panel]]:scroll-pb-16"
     >
       <Slot name="chats.widgets" />
       {agents && <AgentPanel key={agents.turnId} {...agents} />}

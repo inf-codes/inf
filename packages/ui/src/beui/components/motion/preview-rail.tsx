@@ -163,7 +163,7 @@ export function PreviewRail({
   const label = labelProp ?? t("label");
   const uid = useId();
   const reduce = useReducedMotion();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const nav = useRef<HTMLElement>(null);
   const [internalActiveId, setInternalActiveId] = useState(
     defaultActiveId ?? items[0]?.id ?? "",
   );
@@ -182,7 +182,7 @@ export function PreviewRail({
 
   // The next tap outside the rail stands in for the pointer leaving it. The
   // card is a preview, so that tap passes through to whatever it landed on.
-  useDismiss(pinnedId !== null, clearPinned, rootRef);
+  useDismiss(pinnedId !== null, clearPinned, nav, { focusOutside: true });
 
   const requestedActiveId = activeId ?? internalActiveId;
   const selectedId = windowed
@@ -190,7 +190,6 @@ export function PreviewRail({
     : items.some((item) => item.id === requestedActiveId)
       ? requestedActiveId
       : (items[0]?.id ?? "");
-  const nav = useRef<HTMLElement>(null);
   const [offset, setOffset] = useState(0);
   const focus = useRef<number | null>(null);
   const capacity = windowed
@@ -207,10 +206,10 @@ export function PreviewRail({
   const active = windowed?.active;
   const focused = useMemo(
     () =>
-      scrollable && focusedId
+      windowed && focusedId
         ? items.findIndex((item) => item.id === focusedId)
         : -1,
-    [scrollable, focusedId, items],
+    [windowed, focusedId, items],
   );
   // Retain a keyboard-focused button even when the transcript scrolls
   // independently. Exactly one stop keeps Tab from traversing a long rail.
@@ -246,7 +245,9 @@ export function PreviewRail({
       focus.current = null;
     }
   });
-  const displayedId = hoveredId ?? pinnedId ?? focusedId ?? "";
+  // A stationary pointer can remain on a different tick while the keyboard
+  // moves. The preview must always describe the target Enter will activate.
+  const displayedId = focusedId ?? pinnedId ?? hoveredId ?? "";
   const highlightedId = displayedId || (highlightActive ? selectedId : "");
   const displayedIndex = visible.findIndex((item) => item.id === highlightedId);
   const previews = windowed
@@ -272,15 +273,6 @@ export function PreviewRail({
   return (
     <motion.div
       layoutRoot
-      ref={rootRef}
-      onBlur={(event) => {
-        // Both tick sources leave with the focus: a tap does not always land
-        // focus, but when it does, tabbing away must not strand the card.
-        if (!event.currentTarget.contains(event.relatedTarget)) {
-          setFocusedId(null);
-          setPinnedId(null);
-        }
-      }}
       className={cn(
         "isolate relative flex w-full overflow-visible",
         isHorizontal
@@ -362,7 +354,7 @@ export function PreviewRail({
         {ticks.map((item, index) => {
           const retained = index === visible.length;
           const logicalIndex = retained ? focused : first + index;
-          const tabIndex = scrollable
+          const tabIndex = windowed
             ? logicalIndex === tabStop
               ? 0
               : -1
@@ -410,6 +402,10 @@ export function PreviewRail({
           const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
             tap.start(event, pinnedId === item.id);
             setFocusedId(null);
+            if (event.pointerType === "mouse") {
+              setPinnedId(null);
+              setHoveredId(item.id);
+            }
           };
           // A gesture the platform takes away sends no click, and a key press
           // starts an activation that never had a pointer behind it: either
@@ -417,6 +413,8 @@ export function PreviewRail({
           const dropGesture = () => tap.drop();
           const handleFocus = (currentTarget: HTMLElement) => {
             if (currentTarget.matches(":focus-visible")) {
+              setHoveredId(null);
+              setPinnedId(null);
               setFocusedId(item.id);
             }
           };
