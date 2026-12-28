@@ -1,9 +1,14 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  ChevronDown,
+  LoaderCircle,
+  Plus,
+  RotateCw,
+} from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { ChevronDown, LoaderCircle, Plus, RotateCw } from "lucide-react";
 import { useState } from "react";
 import { useComputers } from "../devices/display";
 import { catalog } from "./catalog";

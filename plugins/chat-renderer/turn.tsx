@@ -13,7 +13,7 @@ import {
   MessageHeader,
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
-import { CircleStop } from "lucide-react";
+import { CircleStop } from "@inf.codes/ui/components/icons";
 import { useContext, useMemo } from "react";
 import {
   LastReply,

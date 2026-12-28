@@ -1,15 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/voice-note
 
-import {
-  ArrowUp,
-  AudioLines,
-  Check,
-  LoaderCircle,
-  Mic,
-  Square,
-  Trash2,
-} from "lucide-react";
 import {
   AnimatePresence,
   type AnimationPlaybackControls,
@@ -29,6 +21,15 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  ArrowUp,
+  AudioLines,
+  Check,
+  LoaderCircle,
+  Mic,
+  Stop,
+  Trash2,
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS } from "../../lib/ease";
 import { useMessages } from "../../lib/i18n";
@@ -366,7 +367,7 @@ export function VoiceNote({
             {mode === "ready" ? (
               <AudioLines className="size-4" />
             ) : phase ? (
-              <Square className="size-3.5 fill-current" />
+              <Stop className="size-3.5 [--icon-fill:0.72]" />
             ) : (
               <ArrowUp className="size-4" />
             )}

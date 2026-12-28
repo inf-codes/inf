@@ -1,7 +1,12 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { PromptEditorHandle } from "@inf.codes/ui/agents/prompt-editor";
 import { FilePreview } from "@inf.codes/ui/components/file-preview";
-import { FileText, LoaderCircle, Paperclip, X } from "lucide-react";
+import {
+  FileText,
+  LoaderCircle,
+  Paperclip,
+  X,
+} from "@inf.codes/ui/components/icons";
 import {
   type RefObject,
   useEffect,

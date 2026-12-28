@@ -1,4 +1,10 @@
 import {
+  AnimatePresence,
+  motion,
+  PresenceContext,
+  useReducedMotion,
+} from "motion/react";
+import {
   Brain,
   Check,
   Circle,
@@ -10,13 +16,7 @@ import {
   Search,
   SquareTerminal,
   Wrench,
-} from "lucide-react";
-import {
-  AnimatePresence,
-  motion,
-  PresenceContext,
-  useReducedMotion,
-} from "motion/react";
+} from "../../../../components/icons";
 import { cn } from "../../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT } from "../../../lib/ease";
 import { IconSwap } from "../icon-swap";
@@ -40,11 +40,11 @@ function StepRow({ item }: { item: AgentActivityStep }) {
           blurs into its check rather than snapping. */}
       <span
         aria-hidden="true"
-        className="relative mt-0.5 grid size-4 shrink-0 place-items-center text-muted-foreground/70"
+        className="relative mt-0.5 grid size-4 shrink-0 place-items-center text-muted-foreground/85"
       >
         <IconSwap id={state}>
           {state === "complete" ? (
-            <Check className="size-4" strokeWidth={1.8} />
+            <Check className="size-4" />
           ) : state === "active" ? (
             <span className="relative grid size-3 place-items-center">
               {/* The pulse is a mount animation. Clear the presence context so
@@ -63,7 +63,7 @@ function StepRow({ item }: { item: AgentActivityStep }) {
               <span className="size-1.5 rounded-full bg-foreground/60" />
             </span>
           ) : (
-            <Circle className="size-3" strokeWidth={1.5} />
+            <Circle className="size-3" />
           )}
         </IconSwap>
       </span>
@@ -101,7 +101,7 @@ function SearchResultRow({ result }: { result: AgentSearchResult }) {
         aria-hidden="true"
         className="grid size-5 shrink-0 place-items-center text-muted-foreground"
       >
-        {result.icon ?? <Globe2 className="size-3" strokeWidth={2} />}
+        {result.icon ?? <Globe2 className="size-3" />}
       </span>
       <span className="min-w-0 truncate font-medium text-foreground/90">
         {result.title}
@@ -150,11 +150,7 @@ function SearchRow({
   return (
     <div className="space-y-0.5">
       <div className="flex min-h-7 items-center gap-2.5 rounded-md px-1.5 py-1 text-muted-foreground">
-        <Search
-          aria-hidden="true"
-          className="size-4 shrink-0"
-          strokeWidth={1.7}
-        />
+        <Search aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 truncate">{item.query}</span>
       </div>
       {item.results?.length ? (
@@ -220,7 +216,7 @@ function ToolRow({
     <div className="flex min-h-8 min-w-0 items-center gap-2.5 rounded-md px-1.5 py-0.5 leading-5">
       <span
         aria-hidden="true"
-        className="grid size-4 shrink-0 place-items-center text-muted-foreground/70"
+        className="grid size-4 shrink-0 place-items-center text-muted-foreground/85"
       >
         <ActionIcon action={item.action} />
       </span>
@@ -257,7 +253,7 @@ function TraceRow({ item }: { item: AgentActivityTrace }) {
     <div className="grid min-h-8 grid-cols-[1rem_auto_minmax(0,1fr)] items-center gap-2.5 rounded-md px-1.5 py-0.5">
       <span
         aria-hidden="true"
-        className="grid size-4 place-items-center text-muted-foreground/70"
+        className="grid size-4 place-items-center text-muted-foreground/85"
       >
         {item.icon ?? <TraceIcon kind={item.kind} />}
       </span>

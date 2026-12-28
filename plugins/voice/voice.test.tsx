@@ -70,7 +70,7 @@ test("voice has its own page, leaves General alone and requests nothing by defau
   expect(settings).toContain(i18n.t("off", { ns: "voice" }));
   expect(settings).toContain(i18n.t("local", { ns: "voice" }));
   expect(settings).toContain("Codex");
-  expect(html).not.toContain("lucide-mic");
+  expect(html).not.toMatch(/data-icon="microphone(-slash)?"/);
   expect(dispatch).not.toHaveBeenCalled();
   expect(scope.insert).not.toHaveBeenCalled();
   expect(scope.voiceBusy).not.toHaveBeenCalled();

@@ -197,9 +197,6 @@
   :where(time, kbd) {
     font-variant-numeric: tabular-nums;
   }
-  :where(.lucide) {
-    stroke-width: 1.75;
-  }
   * {
     @apply border-border outline-ring/50;
   }

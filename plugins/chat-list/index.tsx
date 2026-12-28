@@ -7,12 +7,6 @@ import {
 } from "@inf.codes/plugin-sdk";
 import type { Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { Label } from "@inf.codes/ui/components/label";
-import { SelectField } from "@inf.codes/ui/components/select";
-import { Selection } from "@inf.codes/ui/components/selection";
-import { Switch } from "@inf.codes/ui/components/switch";
-import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Archive,
   ChevronDown,
@@ -24,7 +18,13 @@ import {
   Search,
   Trash2,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { Label } from "@inf.codes/ui/components/label";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
+import { Switch } from "@inf.codes/ui/components/switch";
+import { cn } from "@inf.codes/ui/lib/utils";
 import { useId, useMemo, useState } from "react";
 import { type ChatRow, chats } from "../chats/model";
 import { useComputers } from "../devices/display";
@@ -98,7 +98,6 @@ function Group({
           {rows.length}
         </span>
         <ChevronDown
-          strokeWidth={1.6}
           aria-hidden="true"
           className={cn(
             "size-3.5 motion-safe:transition-transform ease-ui",
@@ -138,11 +137,7 @@ function Group({
                       !!turn?.subagents?.length && "mr-14",
                     )}
                   >
-                    <Device
-                      className="size-3"
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
+                    <Device className="size-3" aria-hidden="true" />
                     {project && (
                       <>
                         <span className="max-w-[44%] truncate" title={project}>
@@ -257,7 +252,7 @@ export function Sidebar({
             else navigation.select(null);
           }}
         >
-          <MessageCirclePlus strokeWidth={1.6} aria-hidden="true" />
+          <MessageCirclePlus aria-hidden="true" />
           <span className="truncate">{t("newChat")}</span>
         </Button>
         <Button
@@ -267,7 +262,7 @@ export function Sidebar({
           className="h-10 gap-1.5 px-2 text-xs font-medium text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-9"
           onClick={() => setArchived(!archived)}
         >
-          <Archive className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+          <Archive className="size-3.5" aria-hidden="true" />
           {t("archiveTab")}
         </Button>
       </div>
@@ -331,7 +326,6 @@ export function Sidebar({
         <div className="relative mt-2 mb-3">
           <Search
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            strokeWidth={1.6}
             aria-hidden="true"
           />
           <Input

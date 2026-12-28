@@ -1,15 +1,16 @@
 "use client";
+
 // beui.dev/components/agents/file-diff
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import {
   Check,
   ChevronDown,
   Copy,
   FileCode2,
   LoaderCircle,
-} from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+} from "../../../components/icons";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { Tooltip } from "../motion/tooltip";
 import {
@@ -223,7 +224,7 @@ export function FileDiff({
           <ChangeCount value={deletions} type="removed" />
           <DiffStat additions={additions} deletions={deletions} />
         </span>
-        <span className="grid size-4 shrink-0 place-items-center text-muted-foreground/60">
+        <span className="grid size-4 shrink-0 place-items-center text-muted-foreground/85">
           <IconSwap id={streaming ? "applying" : "applied"}>
             {streaming ? (
               <LoaderCircle

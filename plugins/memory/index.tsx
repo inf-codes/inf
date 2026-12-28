@@ -1,8 +1,6 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { SelectField } from "@inf.codes/ui/components/select";
 import {
   Brain,
   ChevronLeft,
@@ -11,7 +9,9 @@ import {
   Plus,
   RotateCw,
   Search,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { SelectField } from "@inf.codes/ui/components/select";
 import { useEffect, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { projects } from "../projects/model";

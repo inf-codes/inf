@@ -26,7 +26,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
-import { Label } from "@inf.codes/ui/components/label";
 import {
   Archive,
   ArchiveRestore,
@@ -34,7 +33,8 @@ import {
   LoaderCircle,
   PencilLine,
   Trash2,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
 import { type ReactNode, useId, useRef, useState } from "react";
 import { Rename } from "../chats";
 import type { ChatRow } from "../chats/model";

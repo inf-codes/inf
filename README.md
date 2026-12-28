@@ -73,6 +73,13 @@ connection to fetch the agent adapters.
 Before committing, run `bun run check` and `bun run test`. Build the website and help center
 separately with `bun run build:web` and `bun run build:docs`.
 
+Import interface icons by name from `@inf.codes/ui/components/icons`. Both layers
+inherit `currentColor` so selection, status and disabled colors come from the control.
+Keep the accessible name on the button, or label a standalone status icon directly.
+To add an icon, import its individual `@iconify-icons/ph/<name>-duotone` module in
+`packages/ui/src/components/icons.tsx` and follow the existing pure `duotone` exports.
+Run `bun test ./packages/ui` to check the SVG layers. Keep brand marks separate.
+
 See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
 and [release workflow](.github/workflows/ci.yml).
 

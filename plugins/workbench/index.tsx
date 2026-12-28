@@ -10,6 +10,13 @@ import {
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  ChevronLeft,
+  ChevronRight,
+  House,
+  PanelLeft,
+  X,
+} from "@inf.codes/ui/components/icons";
+import {
   Sheet,
   SheetClose,
   SheetContent,
@@ -18,7 +25,6 @@ import {
 } from "@inf.codes/ui/components/sheet";
 import { Toaster } from "@inf.codes/ui/components/toast";
 import { TooltipProvider } from "@inf.codes/ui/components/tooltip";
-import { ChevronLeft, ChevronRight, House, PanelLeft, X } from "lucide-react";
 import {
   useEffect,
   useMemo,

@@ -5,10 +5,10 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { Globe, Monitor, Smartphone } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { Globe, Monitor, Smartphone } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { useWorkbench } from "../workbench/context";

@@ -1,8 +1,8 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
+import { Check, Gauge, LoaderCircle } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { Check, Gauge, LoaderCircle } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { useComputers } from "../devices/display";
 import {

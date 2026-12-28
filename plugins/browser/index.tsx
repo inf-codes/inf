@@ -7,22 +7,22 @@ import {
   type PluginContext,
 } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { toast } from "@inf.codes/ui/components/toast";
 import {
   ArrowLeft,
   ArrowRight,
+  Expand,
   Globe,
-  KeyboardIcon,
+  Keyboard as KeyboardIcon,
   LoaderCircle,
-  Maximize2,
-  Minimize2,
   Monitor,
   PanelRightClose,
   RotateCw,
+  Shrink,
   Smartphone,
   X,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { toast } from "@inf.codes/ui/components/toast";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useComputers } from "../devices/display";
 import { ActivityButton } from "../workbench/activity";
@@ -181,7 +181,7 @@ function Panel({ state, dispatch }: PluginContext) {
         <div className="hidden md:block">
           <ActivityButton
             compact
-            icon={expanded ? Minimize2 : Maximize2}
+            icon={expanded ? Shrink : Expand}
             label={t(expanded ? "restore" : "expand")}
             onClick={() => expand(!expanded)}
           />
@@ -531,10 +531,7 @@ function Page({
           )
         ) : (
           <div className="max-w-80 space-y-3 px-5 text-center">
-            <Globe
-              className="mx-auto size-8 text-muted-foreground"
-              strokeWidth={1.4}
-            />
+            <Globe className="mx-auto size-8 text-muted-foreground" />
             <p className="font-medium">{t("empty")}</p>
             <p className="text-sm text-muted-foreground">{t("hint")}</p>
           </div>

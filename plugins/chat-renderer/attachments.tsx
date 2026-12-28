@@ -3,11 +3,11 @@ import type { Dispatch } from "@inf.codes/plugin-sdk";
 import { FilePreview } from "@inf.codes/ui/components/file-preview";
 import {
   FileText,
-  Image as ImageIcon,
+  ImageIcon,
   LoaderCircle,
   RotateCw,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
 import {
   type ReactNode,
   useEffect,

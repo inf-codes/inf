@@ -5,8 +5,8 @@ import {
 } from "@inf.codes/i18n";
 import type { PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import { Check, Languages } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { Check, Languages } from "lucide-react";
 import { useId } from "react";
 import { ThemeLibrary } from "./editor";
 import { Preview } from "./preview";
@@ -34,7 +34,6 @@ function ThemePicker() {
                 {theme === active && (
                   <Check
                     className="ui-pop size-2.5 text-primary-foreground sm:size-3"
-                    strokeWidth={3}
                     aria-hidden="true"
                   />
                 )}

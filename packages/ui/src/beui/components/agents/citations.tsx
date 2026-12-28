@@ -1,6 +1,5 @@
 "use client";
 
-import { BookOpenText, ChevronDown, ExternalLink, Globe2 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ReactNode,
@@ -11,6 +10,12 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  BookOpenText,
+  ChevronDown,
+  ExternalLink,
+  Globe2,
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useFavicon } from "../../lib/hooks/use-favicon";
@@ -211,7 +216,7 @@ function CitationRow({
           {index}
         </span>
         {citation.url ? (
-          <ExternalLink className="size-3.5 text-muted-foreground/40 transition-colors group-hover/citation:text-muted-foreground" />
+          <ExternalLink className="size-3.5 text-muted-foreground/85 transition-colors group-hover/citation:text-muted-foreground" />
         ) : null}
       </span>
     </>
@@ -378,7 +383,7 @@ export function Citations({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="text-muted-foreground/60"
+          className="text-muted-foreground/85"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

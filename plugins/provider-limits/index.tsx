@@ -2,12 +2,17 @@ import { useTranslation } from "@inf.codes/i18n";
 import type { AppState, Plugin, PluginContext } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  ChartPie,
+  ChevronUp,
+  LoaderCircle,
+  RotateCw,
+} from "@inf.codes/ui/components/icons";
+import {
   Popover,
   PopoverContent,
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { ChartPie, ChevronUp, LoaderCircle, RotateCw } from "lucide-react";
 import {
   useEffect,
   useLayoutEffect,

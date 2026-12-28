@@ -17,7 +17,11 @@ import {
   ToolResultOutput,
   type ToolResultStatus,
 } from "@inf.codes/ui/agents/tool-result";
-import { ChevronDown, Globe2, Terminal } from "lucide-react";
+import {
+  ChevronDown,
+  Globe2,
+  SquareTerminal,
+} from "@inf.codes/ui/components/icons";
 import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { GeneratedImage, ImageCard } from "./image-generation";
 import {
@@ -505,7 +509,7 @@ function Commands({ commands, busy }: { commands: Tool[]; busy: boolean }) {
           aria-controls={id}
           onClick={() => setExpanded(!expanded)}
         >
-          <Terminal className="size-3.5 shrink-0" aria-hidden="true" />
+          <SquareTerminal className="size-3.5 shrink-0" aria-hidden="true" />
           <span>{t(label, { count: commands.length })}</span>
           {failed > 0 ? (
             <span>· {t("failedCount", { count: failed })}</span>
@@ -560,7 +564,7 @@ function ActivityBlock({
         className={
           reported
             ? "min-w-0 grayscale"
-            : "min-w-0 grayscale [&_.lucide-circle-check]:hidden"
+            : "min-w-0 grayscale [&_[data-icon=check-circle]]:hidden"
         }
         contentClassName="min-w-0 space-y-2 [overflow-wrap:anywhere]"
       >
