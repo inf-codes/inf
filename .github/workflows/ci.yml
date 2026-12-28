@@ -143,7 +143,7 @@ jobs:
       matrix:
         include:
           - os: Windows
-            runner: avrea-windows-2025-8-vcpu
+            runner: avrea-windows-2025-16-vcpu
             bundle: nsis
             file: "nsis/*.exe"
           - os: Linux
@@ -177,9 +177,6 @@ jobs:
         env:
           TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
         run: bun apps/app-desktop/release.ts build ${{ runner.os == 'macOS' && 'app' || matrix.bundle }}
-      - name: Exercise a real Windows ConPTY session
-        if: runner.os == 'Windows'
-        run: cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::shell_lifecycle -- --exact
       - name: Verify the macOS app inside the finished disk image
         if: runner.os == 'macOS' && needs.web.outputs.version == ''
         run: |
@@ -270,6 +267,27 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # This tests the runtime with cmd.exe and does not depend on the installer.
+  windows-terminal:
+    name: Windows ConPTY shell lifecycle
+    needs: [web, rust]
+    if: *build-desktop
+    runs-on: avrea-windows-2025-8-vcpu
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *rust-cache
+      - name: Exercise a real Windows ConPTY session
+        shell: pwsh
+        run: |
+          $result = cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::shell_lifecycle -- --exact --color never
+          $code = $LASTEXITCODE
+          $result
+          if ($code -ne 0) { exit $code }
+          if (-not ($result -match '^test terminal::tests::shell_lifecycle \.\.\. ok$')) {
+            throw 'The ConPTY lifecycle test did not run'
+          }
+
   # Notarization can run while the Windows and Linux packages finish.
   desktop-macos:
     name: Desktop for macOS
@@ -335,7 +353,7 @@ jobs:
 
   release:
     name: Publish desktop installers, updates and signed Android APK
-    needs: [web, desktop, macos, android-sign]
+    needs: [web, desktop, windows-terminal, macos, android-sign]
     if: needs.web.outputs.version != ''
     runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 15

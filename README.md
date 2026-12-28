@@ -115,6 +115,10 @@ unsigned iOS app builds on GitHub's `xcode-27` image. Export, signing and upload
 stay on Avrea. The two production deployment jobs still use local Unix sockets
 on the deployment host.
 
+The Windows ConPTY test runs in parallel with desktop packaging. It opens
+real shells on a separate Windows runner and must pass before publication.
+The installer job still extracts the NSIS package and checks its contents.
+
 Avrea supplies the Bun and Cargo package proxies, [Turbo remote cache](https://docs.avrea.com/cache/build-cache/turborepo/),
 [Xcode compilation cache](https://docs.avrea.com/cache/build-cache/xcode/) and
 [Gradle backend](https://docs.avrea.com/cache/build-cache/gradle/). CI enables Gradle
