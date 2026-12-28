@@ -106,6 +106,7 @@ async fn paused_requests_keep_their_receipt_can_be_cancelled_and_start_in_order(
     let three = host.dispatch(send(&c, "three")).unwrap();
     assert_eq!(host.dispatch(send(&a, "one")), Ok(one.clone()));
     let queued = wait(host, &a, "queued").await;
+    assert_eq!(queued.get("lastRunProvider"), Some(&Value::Null));
     assert_eq!(queued["queue"]["scope"], "host");
     assert_eq!(queued["queue"]["limit"], 0);
     assert_eq!(queued["queue"]["position"], 1);
@@ -137,6 +138,7 @@ async fn paused_requests_keep_their_receipt_can_be_cancelled_and_start_in_order(
     assert_eq!(host.dispatch(send(&b, "two")), Ok(two.clone()));
     update(host, json!({"hostId":"desktop","limit":1})).unwrap();
     let first = wait(host, &a, "waiting").await;
+    assert_eq!(first["lastRunProvider"], "test");
     assert_eq!(first["id"], one["turnId"]);
     assert!(first.get("queue").is_none());
     assert_eq!(wait(host, &c, "queued").await["queue"]["position"], 1);
@@ -144,13 +146,70 @@ async fn paused_requests_keep_their_receipt_can_be_cancelled_and_start_in_order(
     host.dispatch(answer(&a, &first, false)).unwrap();
     let third = wait(host, &c, "waiting").await;
     assert_eq!(third["id"], three["turnId"]);
-    assert_eq!(wait(host, &b, "cancelled").await["permissions"], json!([]));
+    let cancelled = wait(host, &b, "cancelled").await;
+    assert_eq!(cancelled["permissions"], json!([]));
+    assert_eq!(cancelled.get("lastRunProvider"), Some(&Value::Null));
     host.dispatch(answer(&c, &third, true)).unwrap();
     wait(host, &c, "completed").await;
     let page = host
         .dispatch(action("chats", "messages", json!({"id":a})))
         .unwrap();
     assert_eq!(page["messages"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn switching_providers_takes_effect_only_after_leaving_the_queue_and_launching() {
+    let engine = Engine::new(ProviderConfig {
+        builtins: false,
+        providers: ["test", "second"]
+            .into_iter()
+            .map(|id| Agent {
+                id: id.into(),
+                name: id.into(),
+                kind: Kind::Acp,
+                command: "/bin/sh".into(),
+                args: vec!["-c".into(), AGENT.into()],
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    })
+    .unwrap();
+    let owner = Server::in_memory_with_providers(Config::local(), engine).unwrap();
+    let host = &owner.host;
+    let id = chat(host);
+    host.dispatch(send(&id, "first")).unwrap();
+    let first = wait(host, &id, "waiting").await;
+    host.dispatch(answer(&id, &first, true)).unwrap();
+    assert_eq!(
+        wait(host, &id, "completed").await["lastRunProvider"],
+        "test"
+    );
+
+    update(host, json!({"hostId":"desktop","limit":0})).unwrap();
+    let mut next = send(&id, "second");
+    next.payload["provider"] = json!("second");
+    let receipt = host.dispatch(next.clone()).unwrap();
+    let queued = wait(host, &id, "queued").await;
+    assert_eq!(queued["provider"], "second");
+    assert_eq!(queued["lastRunProvider"], "test");
+    cancel(host, &id, &receipt).unwrap();
+    assert_eq!(
+        wait(host, &id, "cancelled").await["lastRunProvider"],
+        "test"
+    );
+
+    next.payload["requestId"] = json!("retry");
+    host.dispatch(next).unwrap();
+    assert_eq!(wait(host, &id, "queued").await["lastRunProvider"], "test");
+    update(host, json!({"hostId":"desktop","limit":1})).unwrap();
+    let second = wait(host, &id, "waiting").await;
+    assert_eq!(second["lastRunProvider"], "second");
+    host.dispatch(answer(&id, &second, true)).unwrap();
+    assert_eq!(
+        wait(host, &id, "completed").await["lastRunProvider"],
+        "second"
+    );
 }
 
 #[tokio::test]
