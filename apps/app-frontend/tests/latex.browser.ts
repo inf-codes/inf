@@ -240,20 +240,14 @@ async function scroll(formula: Locator, phone: boolean) {
     const session = await page.context().newCDPSession(page);
     const box = await formula.boundingBox();
     if (!box) throw new Error("Equation hidden");
-    const y = box.y + box.height / 2;
-    const x = box.x + box.width - 15;
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x, y }],
-    });
-    for (let i = 1; i <= 6; i++)
-      await session.send("Input.dispatchTouchEvent", {
-        type: "touchMove",
-        touchPoints: [{ x: x - i * 25, y }],
-      });
-    await session.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
+    // Finish the horizontal swipe before tapping Copy. During a fling
+    // Chromium can consume the next tap to stop the scroll.
+    await session.send("Input.synthesizeScrollGesture", {
+      x: Math.round(box.x + box.width - 15),
+      y: Math.round(box.y + box.height / 2),
+      xDistance: -150,
+      gestureSourceType: "touch",
+      preventFling: true,
     });
     await session.detach();
   } else {

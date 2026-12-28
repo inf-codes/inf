@@ -1378,9 +1378,14 @@ test("nested subagents fold in place and show only the selected journal without 
         .evaluate((el) => el.scrollHeight > el.clientHeight),
     ).toBe(true);
     for (let i = 0; i < 5; i++) await input.press("ArrowUp");
-    expect(await input.evaluate((el) => el.scrollTop)).toBe(0);
+    // Chromium can leave one pixel of scroll above the first line on Linux.
+    const caret = () =>
+      input.evaluate((el) => (el as HTMLTextAreaElement).selectionStart);
+    expect(await caret()).toBe(0);
+    expect(await input.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(1);
     for (let i = 0; i < 5; i++) await input.press("ArrowDown");
-    expect(await input.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await caret()).toBe(text.length);
+    expect(await input.evaluate((el) => el.scrollTop)).toBeGreaterThan(1);
     await agents.press("Enter");
     expect(await agents.getAttribute("aria-expanded")).toBe("false");
     expect(await input.inputValue()).toBe(text);
