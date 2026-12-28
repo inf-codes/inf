@@ -403,24 +403,30 @@ function Editor({ state, dispatch }: PluginContext) {
     update(pending);
     let destination = key;
     const result = await submitDraft(
-      (target, action) =>
-        session.live ? dispatch(target, action) : Promise.reject("offline"),
+      dispatch,
       nodeId,
       selected,
       draft,
       (created) => {
         destination = draftKey(created, group);
-        setDrafts((all) => ({
-          ...all,
-          [key]: blankDraft,
-          [destination]: pending,
-        }));
+        // A snapshot can list the new chat before create resolves. Keep any
+        // edit already made there and settle the original in its own field.
+        const chatKey = destination;
+        setDrafts((all) =>
+          all[key] !== pending || (all[chatKey] && all[chatKey] !== blankDraft)
+            ? all
+            : { ...all, [key]: blankDraft, [chatKey]: pending },
+        );
         if (session.live && active.current.key === key) select(created);
       },
       delivery,
       projectId,
+      session,
     );
-    setDrafts((all) => ({ ...all, [destination]: result }));
+    setDrafts((all) => {
+      const owner = all[destination] === pending ? destination : key;
+      return all[owner] === pending ? { ...all, [owner]: result } : all;
+    });
   }
 
   const canSteer =
@@ -438,10 +444,13 @@ function Editor({ state, dispatch }: PluginContext) {
       // Submit the latest committed edit for this chat, never a render in flight.
       const current = active.current;
       if (!session.live || current.key !== key) return;
-      update({ ...current.draft, status: "sending" });
+      const pending: Draft = { ...current.draft, status: "sending" };
+      update(pending);
       void steerDraft(dispatch, nodeId, current.draft, action).then(
         (result) => {
-          setDrafts((all) => ({ ...all, [key]: result }));
+          setDrafts((all) =>
+            all[key] === pending ? { ...all, [key]: result } : all,
+          );
         },
       );
     };

@@ -6,286 +6,486 @@ import {
   type PageMessage,
 } from "@inf.codes/mobile-bridge";
 import type { Json } from "@inf.codes/plugin-sdk";
-import { chromium } from "playwright-core";
+import { type Browser, chromium } from "playwright-core";
 
-test.each([true, false])(
-  "a phone isolates drafts, input and models across groups (owner publishes scope %s)",
-  verifyGroupSwitch,
-  20000,
-);
-
-async function verifyGroupSwitch(scopedOwner: boolean) {
+async function groupFixture(browser: Browser, scopedOwner: boolean) {
   const html = (require("../dist-mobile/page.js") as string)
     .replace(channelMarker, "groups")
     .replace(localeMarker, "en");
-  const browser = await chromium.launch({ channel: "chrome" });
-  try {
-    const page = await browser.newPage({
-      viewport: { width: 1100, height: 760 },
-      hasTouch: true,
-      reducedMotion: "reduce",
-    });
-    page.setDefaultTimeout(4000);
-    const errors: string[] = [];
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.route("**/*", (route) =>
-      route.request().url() === appOrigin
-        ? route.fulfill({ contentType: "text/html", body: html })
-        : route.abort(),
-    );
-    await page.addInitScript((scopedOwner) => {
-      let group = "a";
-      let conflict = false;
-      const now = Date.now();
-      const agent = {
-        id: "codex",
-        name: "Codex",
-        kind: "codex",
-        available: true,
-        enabled: true,
-        bridge: true,
+  const page = await browser.newPage({
+    viewport: { width: 1100, height: 760 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(4000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) =>
+    route.request().url() === appOrigin
+      ? route.fulfill({ contentType: "text/html", body: html })
+      : route.abort(),
+  );
+  await page.addInitScript((scopedOwner) => {
+    let group = "a";
+    let conflict = false;
+    const writes: string[] = [];
+    const projects = [{ id: "shared", name: "Shared project" }];
+    const created: {
+      id: string;
+      title: string;
+      projectId: string;
+      updatedAt: number;
+      messageCount: number;
+    }[] = [];
+    const now = Date.now();
+    const agent = {
+      id: "codex",
+      name: "Codex",
+      kind: "codex",
+      available: true,
+      enabled: true,
+      bridge: true,
+    };
+    function publish() {
+      // All wire values other than the group, including revision, match.
+      const plugins = {
+        settings: { scope: group.repeat(64), themes: {} },
+        projects,
+        chats: [
+          ...created,
+          {
+            id: "1",
+            title: "Conversation",
+            updatedAt: now,
+            messageCount: 0,
+          },
+        ],
+        providers: { items: [agent], turns: {} },
       };
-      function publish() {
-        // All wire values other than the group, including revision, match.
-        const plugins = {
-          settings: { scope: group.repeat(64), themes: {} },
-          chats: [
-            {
-              id: "1",
-              title: "Conversation",
-              updatedAt: now,
-              messageCount: 0,
+      window.__infReceive?.({
+        type: "view",
+        view: {
+          local: null,
+          phoneId: "phone",
+          nodes: {
+            mac: {
+              online: true,
+              snapshot: {
+                revision: 1,
+                plugins: scopedOwner ? plugins : { ...plugins, settings: {} },
+              },
             },
-          ],
-          providers: { items: [agent], turns: {} },
-        };
-        window.__infReceive?.({
-          type: "view",
-          view: {
-            local: null,
-            phoneId: "phone",
-            nodes: {
-              mac: {
-                online: true,
-                snapshot: {
-                  revision: 1,
-                  plugins: scopedOwner ? plugins : { ...plugins, settings: {} },
+            peer: {
+              online: true,
+              snapshot: {
+                revision: 1,
+                plugins: {
+                  settings: { scope: (conflict ? "c" : group).repeat(64) },
                 },
               },
-              peer: {
-                online: true,
-                snapshot: {
-                  revision: 1,
-                  plugins: {
-                    settings: { scope: (conflict ? "c" : group).repeat(64) },
-                  },
-                },
-              },
-              studio: {
-                online: true,
-                snapshot: {
-                  revision: 1,
-                  plugins: {
-                    ...plugins,
-                    chats: plugins.chats.map((chat) => ({
-                      ...chat,
-                      title: "Other node",
-                    })),
-                  },
+            },
+            studio: {
+              online: true,
+              snapshot: {
+                revision: 1,
+                plugins: {
+                  ...plugins,
+                  chats: plugins.chats.map((chat) => ({
+                    ...chat,
+                    title: "Other node",
+                  })),
                 },
               },
             },
           },
-        });
-      }
-      window.addEventListener("change-group", (event) => {
-        group = (event as CustomEvent<string>).detail;
-        conflict = false;
-        publish();
+        },
       });
-      window.addEventListener("conflicting-peer", () => {
-        conflict = true;
-        publish();
+    }
+    window.addEventListener("change-group", (event) => {
+      group = (event as CustomEvent<string>).detail;
+      conflict = false;
+      publish();
+    });
+    window.addEventListener("created", () => {
+      created.push({
+        id: "late",
+        title: "Created on Mac",
+        projectId: "shared",
+        updatedAt: now,
+        messageCount: 0,
       });
-      window.ReactNativeWebView = {
-        postMessage(raw) {
-          const message: PageMessage = JSON.parse(raw);
-          if (message.type === "ready") return publish();
-          if (message.type !== "dispatch") return;
-          const { id, action } = message;
-          const reply = (Ok: Json) =>
-            window.__infReceive?.({ type: "response", id, result: { Ok } });
-          if (action.action === "models")
-            return reply([
-              message.target === "studio"
-                ? { id: "remote", name: "Model studio" }
-                : { id: "shared", name: `Model ${group}` },
-            ]);
-          if (action.action === "upload") {
-            document.body.dataset.upload = group;
-            window.addEventListener("release", () => reply({ offset: 4 }), {
+      publish();
+    });
+    window.addEventListener("conflicting-peer", () => {
+      conflict = true;
+      publish();
+    });
+    window.ReactNativeWebView = {
+      postMessage(raw) {
+        const message: PageMessage = JSON.parse(raw);
+        if (message.type === "ready") return publish();
+        if (message.type !== "dispatch") return;
+        const { id, action } = message;
+        const reply = (Ok: Json) =>
+          window.__infReceive?.({ type: "response", id, result: { Ok } });
+        if (action.plugin === "projects" && action.action === "list")
+          return reply(
+            projects.map((row) => ({ ...row, path: "/work/shared" })),
+          );
+        if (["create", "upload", "send"].includes(action.action)) {
+          writes.push(`${group}.${message.target}.${action.action}`);
+          document.body.dataset.writes = JSON.stringify(writes);
+        }
+        if (action.action === "create") {
+          document.body.dataset.create = JSON.stringify(action.payload);
+          const first = writes.length === 1;
+          if (first) {
+            window.addEventListener("release", () => reply({ id: "late" }), {
               once: true,
             });
             return;
           }
-          if (action.action === "send")
-            document.body.dataset.sent = JSON.stringify({
-              group,
-              target: message.target,
-              payload: action.payload,
+          return reply({ id: "normal" });
+        }
+        if (action.action === "models")
+          return reply([
+            message.target === "studio"
+              ? { id: "remote", name: "Model studio" }
+              : { id: "shared", name: `Model ${group}` },
+          ]);
+        if (action.action === "upload") {
+          document.body.dataset.upload = group;
+          window.addEventListener("release", () => reply({ offset: 4 }), {
+            once: true,
+          });
+          return;
+        }
+        if (action.action === "send") {
+          document.body.dataset.sent = JSON.stringify({
+            group,
+            target: message.target,
+            payload: action.payload,
+          });
+          const { text } = action.payload as { text: string };
+          if (message.target === "studio") {
+            window.addEventListener("release", () => reply({ id: 1, text }), {
+              once: true,
             });
-          return reply(null);
-        },
-      };
-    }, scopedOwner);
-    await page.goto(appOrigin);
-    const change = (group: string) =>
-      page.evaluate(async (detail) => {
-        window.dispatchEvent(new CustomEvent("change-group", { detail }));
-        await new Promise(requestAnimationFrame);
-        const pane = document.querySelector("[data-chat-composer]");
-        return {
-          text: pane?.querySelector("textarea")?.value,
-          rendered: pane?.textContent,
-          rename:
-            document.querySelector('[data-slot="dialog-content"] input') !==
-            null,
-        };
-      }, group);
-    const composer = page.locator("[data-chat-composer]");
-    const text = composer.locator("textarea");
-    const picker = composer.getByRole("button", { name: /^Choose model/ });
-    const rich = composer.locator(".ProseMirror");
-    const choose = async (group: string) => {
-      await picker.tap();
-      await page
-        .getByRole("button", { name: `Model ${group}`, exact: true })
-        .tap();
-      expect(await picker.getAttribute("aria-label")).toContain(
-        `Model ${group}`,
-      );
+            return;
+          }
+          return reply({ id: 1, text });
+        }
+        return reply(null);
+      },
     };
-    await text.fill("First new draft");
-    await choose("a");
-    await change("b");
-    expect(await text.inputValue()).toBe("");
-    expect(await picker.getAttribute("aria-label")).not.toContain("Model a");
-    await choose("b");
-    await change("a");
-    expect(await text.inputValue()).toBe("First new draft");
-    expect(await picker.getAttribute("aria-label")).toContain("Model a");
-    await page.evaluate(() =>
-      window.dispatchEvent(new Event("conflicting-peer")),
-    );
-    expect(await text.inputValue()).toBe(scopedOwner ? "First new draft" : "");
-    if (!scopedOwner)
-      expect(await picker.getAttribute("aria-label")).not.toContain("Model a");
-    await change("a");
-    expect(await text.inputValue()).toBe("First new draft");
-    await page.locator(".workspace-sidebar").getByText("Conversation").tap();
-    const rename = page
-      .locator("header")
-      .getByRole("button", { name: "Rename chat" });
-    const title = page.locator('[data-slot="dialog-content"] input');
-    await rename.tap();
-    await title.fill("Group A only");
-    expect((await change("b")).rename).toBe(false);
-    await rename.tap();
-    expect(await title.inputValue()).toBe("Conversation");
-    expect((await change("a")).rename).toBe(false);
-    await text.fill("Original");
-    await choose("a");
-    await composer.locator("input[multiple]").setInputFiles({
-      name: "note.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("test"),
-    });
-    await rich.waitFor();
-    const firstB = await change("b");
-    expect(firstB.text).toBe("");
-    expect(firstB.rendered).not.toContain("Original");
-    expect(firstB.rendered).not.toContain("note.txt");
-    expect(await text.inputValue()).toBe("");
-    expect(await composer.locator("[data-prompt-token]").count()).toBe(0);
-    await choose("b");
-    await text.fill("Independent");
-    const previous = await text.elementHandle();
-    await text.dispatchEvent("compositionstart");
-    const firstA = await change("a");
-    expect(firstA.text).toBeUndefined();
-    expect(firstA.rendered).not.toContain("Independent");
-    expect(await previous?.evaluate((input) => input.isConnected)).toBe(false);
-    await rich.waitFor();
-    await previous?.evaluate((input) =>
-      input.dispatchEvent(
-        new CompositionEvent("compositionend", { data: "late" }),
-      ),
-    );
-    expect(await rich.innerText()).toContain("Original");
-    expect(await rich.innerText()).not.toContain("Independent");
-    expect(await composer.locator("[data-prompt-token]").count()).toBe(1);
-    expect(await picker.getAttribute("aria-label")).toContain("Model a");
-    await composer.locator('button[type="submit"]').tap();
-    await page.locator('body[data-upload="a"]').waitFor({ state: "attached" });
-    await change("b");
-    await text.waitFor();
-    await page.evaluate(() => window.dispatchEvent(new Event("release")));
-    expect(await text.inputValue()).toBe("Independent");
-    expect(await picker.getAttribute("aria-label")).toContain("Model b");
-    await change("a");
-    await rich.waitFor();
-    expect(await rich.innerText()).toContain("Original");
-    expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
-    const sidebar = page.locator(".workspace-sidebar");
-    const remote = sidebar.getByText("Other node");
-    // The field remounts on navigation, but the history inset must not
-    // collapse between two edits. Observe even changes within one frame.
-    await composer.evaluate((node) => {
-      const pane = node.parentElement;
-      if (!pane?.style.getPropertyValue("--composer-height"))
-        throw Error("Missing composer inset");
-      const observer = new MutationObserver((records) => {
-        if (
-          records.some(
-            (record) => !record.oldValue?.includes("--composer-height"),
-          )
-        )
-          pane.dataset.lostInset = "true";
-      });
-      observer.observe(pane, {
-        attributes: true,
-        attributeFilter: ["style"],
-        attributeOldValue: true,
-      });
-    });
-    await remote.tap();
-    expect(await text.inputValue()).toBe("");
-    await choose("studio");
-    await text.fill("Remote message");
-    await sidebar.getByText("Conversation").tap();
-    expect(await rich.innerText()).toContain("Original");
-    await remote.tap();
-    expect(await text.inputValue()).toBe("Remote message");
-    expect(await page.locator("[data-lost-inset]").count()).toBe(0);
-    await text.evaluate((field: HTMLTextAreaElement) => {
-      field.setSelectionRange(field.value.length, field.value.length);
-    });
-    await text.press("Enter");
-    expect(await text.inputValue()).toBe("Remote message\n");
-    await text.press("Control+Enter");
-    const receipt = await page
-      .locator("body[data-sent]")
-      .getAttribute("data-sent");
-    expect(JSON.parse(receipt ?? "null")).toMatchObject({
-      group: "a",
-      target: "studio",
-      payload: { id: "1", model: "remote", text: "Remote message\n" },
-    });
-    expect(errors).toEqual([]);
-  } finally {
-    await browser.close();
-  }
+  }, scopedOwner);
+  await page.goto(appOrigin);
+  const change = (group: string) =>
+    page.evaluate(async (detail) => {
+      window.dispatchEvent(new CustomEvent("change-group", { detail }));
+      await new Promise(requestAnimationFrame);
+      const pane = document.querySelector("[data-chat-composer]");
+      return {
+        text: pane?.querySelector("textarea")?.value,
+        rendered: pane?.innerHTML,
+        rename:
+          document.querySelector('[data-slot="dialog-content"] input') !== null,
+      };
+    }, group);
+  const composer = page.locator("[data-chat-composer]");
+  const text = composer.locator("textarea");
+  const picker = composer.getByRole("button", { name: /^Choose model/ });
+  const rich = composer.locator(".ProseMirror");
+  const choose = async (group: string) => {
+    await picker.tap();
+    await page
+      .getByRole("button", { name: `Model ${group}`, exact: true })
+      .tap();
+    expect(await picker.getAttribute("aria-label")).toContain(`Model ${group}`);
+  };
+  return { page, errors, composer, text, rich, picker, change, choose };
 }
+
+test.each([true, false])(
+  "a phone isolates drafts, input and models across groups (owner publishes scope %s)",
+  async (scopedOwner) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const { page, errors, composer, text, rich, picker, change, choose } =
+        await groupFixture(browser, scopedOwner);
+      await text.fill("First new draft");
+      await choose("a");
+      await change("b");
+      expect(await text.inputValue()).toBe("");
+      expect(await picker.getAttribute("aria-label")).not.toContain("Model a");
+      await choose("b");
+      await change("a");
+      expect(await text.inputValue()).toBe("First new draft");
+      expect(await picker.getAttribute("aria-label")).toContain("Model a");
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event("conflicting-peer")),
+      );
+      expect(await text.inputValue()).toBe(
+        scopedOwner ? "First new draft" : "",
+      );
+      if (!scopedOwner)
+        expect(await picker.getAttribute("aria-label")).not.toContain(
+          "Model a",
+        );
+      await change("a");
+      expect(await text.inputValue()).toBe("First new draft");
+      await page.locator(".workspace-sidebar").getByText("Conversation").tap();
+      const rename = page
+        .locator("header")
+        .getByRole("button", { name: "Rename chat" });
+      const title = page.locator('[data-slot="dialog-content"] input');
+      await rename.tap();
+      await title.fill("Group A only");
+      expect((await change("b")).rename).toBe(false);
+      await rename.tap();
+      expect(await title.inputValue()).toBe("Conversation");
+      expect((await change("a")).rename).toBe(false);
+      await text.fill("Original");
+      await choose("a");
+      await composer.locator("input[multiple]").setInputFiles({
+        name: "note.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("test"),
+      });
+      await rich.waitFor();
+      const firstB = await change("b");
+      expect(firstB.text).toBe("");
+      expect(firstB.rendered).not.toContain("Original");
+      expect(firstB.rendered).not.toContain("note.txt");
+      expect(await text.inputValue()).toBe("");
+      expect(await composer.locator("[data-prompt-token]").count()).toBe(0);
+      await choose("b");
+      await text.fill("Independent");
+      const previous = await text.elementHandle();
+      await text.dispatchEvent("compositionstart");
+      const firstA = await change("a");
+      expect(firstA.text).toBeUndefined();
+      expect(firstA.rendered).not.toContain("Independent");
+      expect(await previous?.evaluate((input) => input.isConnected)).toBe(
+        false,
+      );
+      await rich.waitFor();
+      await previous?.evaluate((input) =>
+        input.dispatchEvent(
+          new CompositionEvent("compositionend", { data: "late" }),
+        ),
+      );
+      expect(await rich.innerText()).toContain("Original");
+      expect(await rich.innerText()).not.toContain("Independent");
+      expect(await composer.locator("[data-prompt-token]").count()).toBe(1);
+      expect(await picker.getAttribute("aria-label")).toContain("Model a");
+      await composer.locator('button[type="submit"]').tap();
+      await page
+        .locator('body[data-upload="a"]')
+        .waitFor({ state: "attached" });
+      await change("b");
+      await text.waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("release")));
+      expect(await text.inputValue()).toBe("Independent");
+      expect(await picker.getAttribute("aria-label")).toContain("Model b");
+      await change("a");
+      await rich.waitFor();
+      expect(await rich.innerText()).toContain("Original");
+      expect(await page.locator("body").getAttribute("data-sent")).toBeNull();
+      const sidebar = page.locator(".workspace-sidebar");
+      const remote = sidebar.getByText("Other node");
+      // The field remounts on navigation, but the history inset must not
+      // collapse between two edits. Observe even changes within one frame.
+      await composer.evaluate((node) => {
+        const pane = node.parentElement;
+        if (!pane?.style.getPropertyValue("--composer-height"))
+          throw Error("Missing composer inset");
+        const observer = new MutationObserver((records) => {
+          if (
+            records.some(
+              (record) => !record.oldValue?.includes("--composer-height"),
+            )
+          )
+            pane.dataset.lostInset = "true";
+        });
+        observer.observe(pane, {
+          attributes: true,
+          attributeFilter: ["style"],
+          attributeOldValue: true,
+        });
+      });
+      await remote.tap();
+      expect(await text.inputValue()).toBe("");
+      await choose("studio");
+      await text.fill("Remote message");
+      await sidebar.getByText("Conversation").tap();
+      expect(await rich.innerText()).toContain("Original");
+      await remote.tap();
+      expect(await text.inputValue()).toBe("Remote message");
+      expect(await page.locator("[data-lost-inset]").count()).toBe(0);
+      await text.evaluate((field: HTMLTextAreaElement) => {
+        field.setSelectionRange(field.value.length, field.value.length);
+      });
+      await text.press("Enter");
+      expect(await text.inputValue()).toBe("Remote message\n");
+      await text.press("Control+Enter");
+      const receipt = await page
+        .locator("body[data-sent]")
+        .getAttribute("data-sent");
+      expect(JSON.parse(receipt ?? "null")).toMatchObject({
+        group: "a",
+        target: "studio",
+        payload: { id: "1", model: "remote", text: "Remote message\n" },
+      });
+      await change("b");
+      expect(await text.inputValue()).toBe("");
+      await text.fill("Own remote draft");
+      if (scopedOwner) await change("a");
+      await page.evaluate(() => window.dispatchEvent(new Event("release")));
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      if (!scopedOwner) {
+        expect(await text.inputValue()).toBe("Own remote draft");
+        await change("a");
+      }
+      expect(await text.inputValue()).toBe("");
+      await change("b");
+      expect(await text.inputValue()).toBe("Own remote draft");
+      expect(
+        JSON.parse(
+          (await page.locator("body").getAttribute("data-writes")) ?? "null",
+        ),
+      ).toEqual(["a.mac.upload", "a.studio.send"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
+
+test.each([false, true])(
+  "a new chat keeps its group across a delayed create (return before reply %s)",
+  async (returnFirst) => {
+    const browser = await chromium.launch({ channel: "chrome" });
+    try {
+      const { page, errors, composer, text, rich, picker, change, choose } =
+        await groupFixture(browser, false);
+      const project = composer.getByRole("button", {
+        name: /^Choose a project/,
+      });
+      const packet = async (name: string) =>
+        JSON.parse(
+          (await page.locator("body").getAttribute(`data-${name}`)) ?? "null",
+        );
+      const attach = async (name: string) => {
+        await composer.locator("input[multiple]").setInputFiles({
+          name,
+          mimeType: "text/plain",
+          buffer: Buffer.from("test"),
+        });
+        await rich.waitFor();
+      };
+      const signal = (name: string) =>
+        page.evaluate((event) => window.dispatchEvent(new Event(event)), name);
+      await project.tap();
+      await page.getByRole("menuitemradio", { name: /Shared project/ }).tap();
+      await text.fill("Original");
+      await choose("a");
+      await attach("first.txt");
+      const b = await change("b");
+      expect(b.rendered).not.toContain("first.txt");
+      expect(b.rendered).not.toContain("Shared project");
+      expect(b.rendered).not.toContain("Model a");
+      expect(b.text).toBe("");
+      expect(await project.getAttribute("aria-label")).toContain("No project");
+      await choose("b");
+      await text.fill("Independent");
+      await attach("second.txt");
+      await change("a");
+      expect(await rich.innerText()).toContain("Original");
+      expect(
+        await composer
+          .getByRole("button", { name: "Remove first.txt" })
+          .count(),
+      ).toBe(1);
+      expect(await project.getAttribute("aria-label")).toContain(
+        "Shared project",
+      );
+      expect(await picker.getAttribute("aria-label")).toContain("Model a");
+      await composer.locator('button[type="submit"]').tap();
+      await page.locator("body[data-create]").waitFor({ state: "attached" });
+      expect(await packet("create")).toMatchObject({
+        projectId: "shared",
+        title: "Original",
+      });
+      await change("b");
+      const checkB = async () => {
+        expect(await rich.innerText()).toContain("Independent");
+        expect(
+          await composer
+            .getByRole("button", { name: "Remove second.txt" })
+            .count(),
+        ).toBe(1);
+        expect(await project.getAttribute("aria-label")).toContain(
+          "No project",
+        );
+        expect(await picker.getAttribute("aria-label")).toContain("Model b");
+      };
+      await checkB();
+      const sidebar = page.locator(".workspace-sidebar");
+      const created = sidebar.getByText("Created on Mac", { exact: true });
+      if (returnFirst) {
+        await change("a");
+        // A live snapshot can precede the reply. Do not overwrite an edit
+        // made in the newly listed chat while the old request was pending.
+        await signal("created");
+        await created.tap();
+        await text.fill("Newer edit");
+      }
+      await signal("release");
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      expect(await packet("writes")).toEqual(["a.mac.create"]);
+      if (returnFirst) {
+        expect(await text.inputValue()).toBe("Newer edit");
+      } else {
+        await checkB();
+        await change("a");
+        await signal("created");
+        await created.tap();
+        expect(await rich.innerText()).toContain("Original");
+        expect(
+          await composer
+            .getByRole("button", { name: "Remove first.txt" })
+            .count(),
+        ).toBe(1);
+      }
+      await sidebar
+        .getByRole("button", { name: "New chat", exact: true })
+        .tap();
+      if (returnFirst) {
+        expect(await rich.innerText()).toContain("Original");
+        await composer.getByRole("button", { name: "Remove first.txt" }).tap();
+      }
+      await text.fill("Normal submission");
+      await composer.locator('button[type="submit"]').tap();
+      await page.locator("body[data-sent]").waitFor({ state: "attached" });
+      expect(await packet("sent")).toMatchObject({
+        group: "a",
+        target: "mac",
+        payload: { id: "normal", text: "Normal submission", model: "shared" },
+      });
+      expect(await packet("writes")).toEqual([
+        "a.mac.create",
+        "a.mac.create",
+        "a.mac.send",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  },
+  20000,
+);
 
 test.each([false, true])(
   "project files and agent skills in the packaged composer (touch %s)",

@@ -171,6 +171,7 @@ export async function submitDraft(
   created: (chat: Selection) => void,
   delivery?: Delivery,
   projectId?: string,
+  session?: GroupSession,
 ): Promise<Draft> {
   if (
     selected?.subagent ||
@@ -188,6 +189,12 @@ export async function submitDraft(
     (selected && target !== selected.nodeId)
   )
     return draft;
+  // The same bridge can point to another group between any two awaits.
+  // Check each chunk as well as the final send, even after a round trip.
+  const call: Dispatch = (node, action) =>
+    session?.live === false
+      ? Promise.reject("offline")
+      : dispatch(node, action);
   const text = messageText(draft);
   let id = selected?.id;
   if (!id) {
@@ -205,7 +212,7 @@ export async function submitDraft(
       .join("");
     let result: Json;
     try {
-      result = await dispatch(target, {
+      result = await call(target, {
         plugin: "chats",
         action: "create",
         payload: { title, ...(projectId && { projectId }) },
@@ -221,6 +228,7 @@ export async function submitDraft(
     }
     id = result.id;
     created({ id, nodeId: target });
+    if (session?.live === false) return { ...draft, status: "failed" };
     delivery?.created?.(id);
   }
   const message = delivery?.action?.(id, text, submittedSkills(draft)) ?? {
@@ -231,7 +239,7 @@ export async function submitDraft(
   let action: Action;
   try {
     action = await uploadAttachments(
-      dispatch,
+      call,
       target,
       id,
       message,
@@ -242,7 +250,7 @@ export async function submitDraft(
     return { ...draft, status: "uploadFailed" };
   }
   try {
-    const sent = await dispatch(target, action);
+    const sent = await call(target, action);
     if (
       !isObject(sent) ||
       typeof sent.id !== "number" ||
