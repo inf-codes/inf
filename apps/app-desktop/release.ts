@@ -40,6 +40,23 @@ function fileName(version: string, target: string, extension: string) {
   return `inf-codes-${version}-${target}.${extension}`;
 }
 
+// Keep the APK outside Tauri's platforms. Hash the final, Android-signed bytes.
+export async function androidAsset(version: string, apk: Blob) {
+  if (
+    stableVersion(`v${version}`) !== version ||
+    !apk.size ||
+    apk.size > 256 * 1024 * 1024
+  )
+    throw Error("Invalid Android update");
+  const hash = new Bun.CryptoHasher("sha256");
+  for await (const chunk of apk.stream()) hash.update(chunk);
+  return {
+    url: `${downloads}/v${version}/${fileName(version, "android", "apk")}`,
+    size: apk.size,
+    sha256: hash.digest("hex"),
+  };
+}
+
 export function manifest(
   version: string,
   signatures: ReadonlyMap<string, string>,
@@ -132,6 +149,10 @@ if (import.meta.main) {
     }
     const latest = {
       ...manifest(version, signatures),
+      android: await androidAsset(
+        version,
+        Bun.file(join("release", fileName(version, "android", "apk"))),
+      ),
       pub_date: new Date().toISOString(),
     };
     await Bun.write("release/latest.json", JSON.stringify(latest, null, 2));

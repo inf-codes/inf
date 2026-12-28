@@ -203,7 +203,8 @@ Chrome открывает обе production-сборки с тестовыми �
   Clippy и тесты workspace идут на стандартном `macos-26-intel`, чтобы очередь
   Apple Silicon не задерживала Windows, Linux и Android. Сборку и подпись
   приложений Apple проверяйте на arm64. После успешных проверок при push
-  или ручном запуске на `main` идут сборки приложений.
+  или ручном запуске на `main` идут сборки приложений. На ветках `release/*`
+  также собирается тестовый APK без доступа к ключу релиза.
   Сверяйте SHA запуска и список реально загруженных артефактов. Срок хранения
   14 дней для готовых пакетов. Только публикация [релиза приложений](updates.md)
   по стабильному тегу получает `contents: write`. У relay отдельный workflow.
@@ -227,7 +228,7 @@ Chrome открывает обе production-сборки с тестовыми �
   сегмента `LOAD` всех упакованных `.so` через `llvm-objdump -p`. Для Linux
   также собирается архив сервера, провайдера и relay.
 
-## Релиз приложений и обновления desktop
+## Релиз приложений и обновления desktop и Android
 
 ```sh
 bun test apps/app-desktop/release.test.ts apps/app-mobile/tests/release.test.ts apps/web/tests/installers.test.ts
@@ -244,7 +245,10 @@ actionlint .github/workflows/ci.yml
 `INF_IOS_BUILD_NUMBER`, выполните `bun run --cwd apps/app-mobile build:ios:archive`.
 В `target/infcodes.xcarchive/Products/Applications/infcodes.app` сверьте
 версию, номер сборки, arm64, `verticalBarEdge` и содержимое `main.jsbundle`.
-Для тегов проверьте подпись Android и оба номера версии на раннере `android-sign`.
+Сборка Android запускает `:inf-relay:testReleaseUnitTest` для фильтра версий,
+адресов, проверки размера, хеша, пакета и подписи. CI сверяет наличие права
+установки только в APK из тега. Для тегов проверьте подпись Android и оба
+номера версии на раннере `android-sign`.
 После публикации проверьте скачивание всех четырёх установщиков без входа
 в GitHub. Сверьте редиректы `/download/{macos,windows,linux,android}` с
 опубликованными файлами. Тест лендинга проверяет переход к кнопкам с клавиатуры

@@ -1,11 +1,23 @@
 import { expect, test } from "bun:test";
 import {
+  androidAsset,
   assertNewer,
   manifest,
   releaseConfig,
   releaseFiles,
   stableVersion,
 } from "./release";
+
+test("the Android entry pins the tagged APK and hashes its exact bytes", async () => {
+  const apk = new Blob(["a", "bc"]);
+  expect(await androidAsset("1.1.0", apk)).toEqual({
+    url: "https://github.com/inf-codes/inf/releases/download/v1.1.0/inf-codes-1.1.0-android.apk",
+    size: 3,
+    sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  });
+  await expect(androidAsset("1.1.0", new Blob())).rejects.toThrow();
+  await expect(androidAsset("1.1.0-rc.1", apk)).rejects.toThrow();
+});
 
 test("only stable Git tags with a strictly increasing version can be published", () => {
   expect(stableVersion("v0.1.10")).toBe("0.1.10");

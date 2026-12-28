@@ -57,7 +57,17 @@ export default function configure({
   return {
     ...config,
     version,
-    android: { ...config.android, versionCode },
+    android: {
+      ...config.android,
+      versionCode,
+      permissions: [
+        ...new Set([
+          ...(config.android?.permissions ?? []),
+          "android.permission.ACCESS_NETWORK_STATE",
+          "android.permission.REQUEST_INSTALL_PACKAGES",
+        ]),
+      ],
+    },
     ios: { ...config.ios, buildNumber: buildNumber ?? config.ios?.buildNumber },
   };
 }

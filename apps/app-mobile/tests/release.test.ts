@@ -76,7 +76,14 @@ test("local builds keep app.json, tags set both native versions and preserve the
   expect(configure({ config })).toEqual({
     ...config,
     version: "1.2.3",
-    android: { ...config.android, versionCode: 1_002_003 },
+    android: {
+      ...config.android,
+      versionCode: 1_002_003,
+      permissions: [
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+      ],
+    },
     ios: { ...config.ios, buildNumber: "42" },
   });
 });

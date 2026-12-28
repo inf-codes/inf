@@ -425,7 +425,8 @@ jobs:
   android:
     name: Android for arm64 and x86_64
     needs: [web, rust]
-    if: *build-apps
+    # Compile Kotlin and run the APK verifier before a release branch lands.
+    if: (github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/'))) || needs.web.outputs.version != ''
     runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 55
     steps:
@@ -465,10 +466,20 @@ jobs:
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
         run: bun run --cwd apps/app-mobile build:android
       - name: Check the APK signature, embedded interface and both relay libraries
+        env:
+          VERSION: ${{ needs.web.outputs.version }}
         run: |
           set -euo pipefail
           apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$RUNNER_TEMP/permissions"
+          if [[ -n "$VERSION" ]]; then
+            grep -F 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/permissions"
+            grep -F 'android.permission.ACCESS_NETWORK_STATE' "$RUNNER_TEMP/permissions"
+          elif grep -Fq 'android.permission.REQUEST_INSTALL_PACKAGES' "$RUNNER_TEMP/permissions"; then
+            echo "::error::Installation permission is reserved for tagged APKs"
+            exit 1
+          fi
           unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
           unzip -p "$apk" assets/index.android.bundle | bun apps/app-mobile/scripts/verify-webview.ts
           for abi in arm64-v8a x86_64; do

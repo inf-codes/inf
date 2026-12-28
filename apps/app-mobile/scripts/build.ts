@@ -130,6 +130,7 @@ function android() {
   run(
     [
       process.platform === "win32" ? "gradlew.bat" : "./gradlew",
+      ":inf-relay:testReleaseUnitTest",
       ":app:assembleRelease",
       `-PreactNativeArchitectures=${androidTargets.map(([abi]) => abi).join(",")}`,
       `-PndkVersion=${revision}`,

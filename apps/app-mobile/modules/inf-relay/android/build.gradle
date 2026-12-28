@@ -6,6 +6,12 @@ plugins {
 group = 'codes.inf.relay'
 version = '0.1.0'
 
+dependencies {
+  implementation 'androidx.core:core:1.17.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
+}
+
 android {
   namespace 'codes.inf.relay'
   defaultConfig {
