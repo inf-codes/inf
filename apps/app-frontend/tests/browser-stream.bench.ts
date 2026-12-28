@@ -17,14 +17,12 @@ import { type BrowserPreview, Client } from "../../app-mobile/src/session";
 const rtt = Number(process.argv[2] ?? 100);
 const rate = Number(process.argv[3] ?? 1_500_000);
 const cycles = Number(process.argv[4] ?? 6);
+assert(Number.isSafeInteger(rtt) && rtt >= 0);
+assert(Number.isSafeInteger(rate) && rate > 0);
+assert(Number.isSafeInteger(cycles) && cycles > 0);
 const target = process.env.CARGO_TARGET_DIR || "target";
 const child = Bun.spawn(
-  [
-    process.env.INF_BENCH_DRIVER ||
-      join(target, "debug/examples/browser_stream"),
-    String(rtt),
-    String(rate),
-  ],
+  [join(target, "debug/examples/browser_stream"), String(rtt), String(rate)],
   { stdin: "pipe", stdout: "pipe", stderr: "inherit" },
 );
 const pending = new Map<number, (result: Reply) => void>();
@@ -110,6 +108,7 @@ declare global {
       wsPaint: number;
     }>;
     bulk: Promise<{ size: number; elapsed: number }>;
+    interrupted: Promise<boolean>;
     postToDriver(raw: string): void;
     sendDesktop(action: Action): Promise<Json>;
     desktopView?(view: NetworkView): void;
@@ -142,13 +141,17 @@ let inflight = 0,
   peak = 0,
   posts = 0,
   sockets = 0,
-  starts = 0;
+  starts = 0,
+  foreignRequests = 0,
+  submitted = 0;
+const finishResponse = Promise.withResolvers<void>();
 const fixture = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   development: false,
   async fetch(request, server) {
     const { pathname, search, origin } = new URL(request.url);
+    if (search === "?foreign") foreignRequests++;
     const cookie = request.headers.get("cookie") ?? "";
     if (
       request.headers.has("x-inf-preview") ||
@@ -197,6 +200,13 @@ const fixture = Bun.serve({
       );
     if (pathname === "/api")
       return Response.json({ cookie: cookie === "visit=ok", query: search });
+    if (pathname === "/commit") {
+      if (request.method !== "POST" || (await request.text()) !== "save")
+        errors.push("invalid mutation");
+      submitted++;
+      await finishResponse.promise;
+      return Response.json({ saved: true });
+    }
     if (pathname === "/asset") {
       peak = Math.max(peak, ++inflight);
       await Bun.sleep(40);
@@ -440,6 +450,54 @@ async function socket(page: Page) {
   );
 }
 
+// Exercise the real browser's Fetch Metadata, Origin and Referer behavior,
+// including a second document that shares the preview's cookie store.
+async function checkIsolation(page: Page) {
+  const url = new URL("/api?foreign", page.url());
+  const other = new URL(url);
+  other.port = String(fixture.port);
+  const outsider = await page.context().newPage();
+  await outsider.route("**/*", (route) => {
+    const request = route.request().url();
+    if (request === other.href)
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<a href="${url.href}">Открыть</a>`,
+      });
+    return request === url.href ? route.continue() : route.abort();
+  });
+  await outsider.goto(other.href);
+  const accessible = await outsider.evaluate(async (target) => {
+    const read = fetch(target, { credentials: "include" }).then(
+      (response) => response.ok,
+      () => false,
+    );
+    const upgrade = new Promise<boolean>((resolve, reject) => {
+      const ws = new WebSocket(target.replace("http://", "ws://"), "vite-hmr");
+      const timeout = setTimeout(
+        () => reject(Error("Socket did not close")),
+        5000,
+      );
+      ws.onopen = () => {
+        clearTimeout(timeout);
+        ws.close();
+        resolve(true);
+      };
+      ws.onerror = () => {
+        clearTimeout(timeout);
+        resolve(false);
+      };
+    });
+    return Promise.all([read, upgrade]);
+  }, url.href);
+  assert.deepEqual(accessible, [false, false]);
+  const response = outsider.waitForResponse(url.href);
+  await outsider.getByRole("link").click();
+  assert.equal((await response).status(), 403);
+  await outsider.close();
+  assert.equal(foreignRequests, 0);
+}
+
 // Separate wire round trips (from the site's click handler) from touch to
 // a changed DOM at the next animation frame. A paint is not a GPU fence.
 async function probe(page: Page, index: number) {
@@ -517,13 +575,14 @@ function latencies(probes: Awaited<ReturnType<typeof probe>>[]) {
 }
 
 const surface = async () => {
-  const page = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 390, height: 844 },
     deviceScaleFactor: 3,
     isMobile: true,
     hasTouch: true,
     locale: "ru",
   });
+  const page = await context.newPage();
   watch(page);
   return page;
 };
@@ -696,6 +755,7 @@ try {
   await load;
   const previewChanges = previewUpdates - opened;
   assert.equal(previewChanges, 0);
+  await checkIsolation(page);
   assert.equal(
     await page.evaluate(() => fetch("/outside").then((r) => r.status)),
     403,
@@ -716,9 +776,19 @@ try {
   await socket(page);
   await page.getByLabel("Имя").fill("Черновик");
   await page.evaluate(() => window.scrollTo(0, 0));
+  // The site applied this mutation, but its response has not yet left the
+  // computer. Dropping the link must not replay it on a fresh connection.
+  await page.evaluate(() => {
+    window.interrupted = fetch("/commit", { method: "POST", body: "save" })
+      .then((response) => !response.ok)
+      .catch(() => true);
+  });
+  await until(() => submitted === 1);
   const reconnect = Date.now();
   await rpc("reset");
   await until(() => !!preview?.offline && sockets === 0);
+  finishResponse.resolve();
+  assert.equal(await page.evaluate(() => window.interrupted), true);
   assert.equal(
     await page.evaluate(() => fetch("/api").then((r) => r.status)),
     503,
@@ -729,6 +799,7 @@ try {
   await probe(page, 1000);
   const reconnectMs = Date.now() - reconnect;
   assert.equal(posts, 1);
+  assert.equal(submitted, 1);
   await revoke();
   await until(() => !preview && sockets === 0);
   await app.getByText("Откройте localhost на компьютере").waitFor();
@@ -750,9 +821,11 @@ try {
       nextMs,
       repeatMs,
       previewChanges,
+      foreignRequests,
       reconnectMs,
       starts,
       posts,
+      submitted,
       animationBytes,
       durationMs: untilMs - from,
       fps: +((1000 * draws.length) / (untilMs - from)).toFixed(2),

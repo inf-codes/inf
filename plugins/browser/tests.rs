@@ -230,6 +230,17 @@ impl Pair {
                         .header("location", "//other.invalid/path")
                         .body(Body::empty())
                         .unwrap(),
+                    "/range" => {
+                        assert_eq!(req.headers()[header::RANGE], "bytes=4-7");
+                        assert_eq!(req.headers()[header::IF_RANGE], "\"revision\"");
+                        response
+                            .status(206)
+                            .header(header::CONTENT_TYPE, "application/octet-stream")
+                            .header(header::CONTENT_RANGE, "bytes 4-7/12")
+                            .header(header::ETAG, "\"revision\"")
+                            .body(Body::from(vec![0, 127, 128, 255]))
+                            .unwrap()
+                    }
                     "/pending" => {
                         let head = futures_util::stream::once(async {
                             Ok::<_, Infallible>(Bytes::from_static(b"first"))
@@ -249,6 +260,7 @@ impl Pair {
                         let echo = json!({
                             "host":headers[header::HOST].to_str().unwrap(),
                             "origin":headers.get(header::ORIGIN).map(|h| h.to_str().unwrap()),
+                            "referer":headers.get(header::REFERER).map(|h| h.to_str().unwrap()),
                             "cookie":headers.get(header::COOKIE).map(|h| h.to_str().unwrap()),
                             "secret":headers.contains_key("x-inf-preview"),
                             "forwarded":headers.contains_key("x-forwarded-host"),
@@ -321,6 +333,62 @@ impl Browser {
             .get(format!("{}{path}", self.origin))
             .header(header::COOKIE, &self.cookie)
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn localhost_keeps_its_host_headers_and_byte_ranges_without_accepting_other_origins() {
+    timeout(Duration::from_secs(8), async {
+        let mut pair = Pair::new().await;
+        let requests = Arc::new(AtomicUsize::new(0));
+        let base = pair
+            .site(requests.clone())
+            .await
+            .replace("127.0.0.1", "localhost");
+        let grant = pair.share(&format!("{base}/app?q=1#here"), None).await;
+        let browser = Browser::open(&pair, &grant).await;
+        let mut socket = TcpStream::connect(browser.addr).await.unwrap();
+        let host = browser.origin.trim_start_matches("http://");
+        let request = format!(
+            "GET / HTTP/1.1\r\nHost: {host}\r\nCookie: {}\r\nX-Large: {}\r\n\r\n",
+            browser.cookie,
+            "a".repeat(http::HEAD_LIMIT as usize)
+        );
+        socket.write_all(request.as_bytes()).await.unwrap();
+        let mut status = [0; 12];
+        socket.read_exact(&mut status).await.unwrap();
+        assert_eq!(&status, b"HTTP/1.1 431");
+        assert_eq!(requests.load(Ordering::SeqCst), 0);
+        let reply = browser
+            .get("/test")
+            .header(header::ORIGIN, &browser.origin)
+            .header(header::REFERER, format!("{}/app?q=1", browser.origin))
+            .send()
+            .await
+            .unwrap();
+        let echo: Value = serde_json::from_slice(&reply.bytes().await.unwrap()).unwrap();
+        assert_eq!(echo["host"], base.trim_start_matches("http://"));
+        assert_eq!(echo["origin"], base);
+        assert_eq!(echo["referer"], format!("{base}/app?q=1"));
+        // The same port on 127.0.0.1 is still a different origin.
+        assert_eq!(
+            browser.get("/redirect").send().await.unwrap().status(),
+            StatusCode::FORBIDDEN
+        );
+        let part = browser
+            .get("/range")
+            .header(header::RANGE, "bytes=4-7")
+            .header(header::IF_RANGE, "\"revision\"")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(part.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(part.headers()[header::CONTENT_RANGE], "bytes 4-7/12");
+        assert_eq!(part.headers()[header::ETAG], "\"revision\"");
+        assert_eq!(part.bytes().await.unwrap().as_ref(), &[0, 127, 128, 255]);
+        assert_eq!(requests.load(Ordering::SeqCst), 3);
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -521,7 +589,7 @@ async fn authenticated_http_is_scoped_to_one_phone_one_origin_and_one_lifetime()
             echo,
             json!({
                 "method":"POST", "host":base.trim_start_matches("http://"),
-                "path":"/submit?q=yes","origin":base,"cookie":"site=1","secret":false,
+                "path":"/submit?q=yes","origin":base,"referer":null,"cookie":"site=1","secret":false,
                 "forwarded":false,"bytes":256*1024+9
             })
         );
