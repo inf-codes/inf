@@ -24,6 +24,10 @@ mod queue;
 mod stream;
 #[path = "subagents.rs"]
 mod subagents;
+#[path = "text.rs"]
+mod text;
+#[path = "../chat-title-generation/server.rs"]
+mod titles;
 
 pub(crate) use journal::{busy, fork_parents};
 
@@ -284,6 +288,7 @@ struct State {
     queue: queue::Queue,
     forks: BTreeMap<String, String>,
     loading: BTreeMap<QueryKey, Arc<OnceLock<Outcome>>>,
+    text_catalog: text::Catalog,
 }
 
 impl State {
@@ -359,6 +364,7 @@ pub(crate) struct Runtime {
     limits: Arc<concurrency_limit::Limits>,
     store: Arc<Store>,
     state: Mutex<State>,
+    text_slots: Arc<tokio::sync::Semaphore>,
 }
 
 fn parse<T: DeserializeOwned>(payload: Value) -> Result<T, ActionError> {
@@ -409,6 +415,7 @@ impl Runtime {
         let catalog = self.engine.list();
         let mut state = self.state.lock().expect("provider state");
         if catalog != state.catalog {
+            state.refresh_text_connections(&catalog);
             state.catalog = catalog;
             state.publish(host)?;
         }
@@ -431,6 +438,9 @@ impl Runtime {
             return Err(ActionError::Busy);
         }
         journal::toggle(&self.store, id, enabled)?;
+        if state.disabled.contains(id) == enabled {
+            state.text_catalog.invalidate(id);
+        }
         if enabled {
             state.disabled.remove(id);
         } else {
@@ -618,6 +628,7 @@ impl Runtime {
             .and_then(|previous| previous.last_run_provider.clone());
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
+        let title = state.plan_title(host, &request, &turn.id);
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
         let chat = request.id.clone();
         state.turns.insert(chat.clone(), turn);
@@ -625,6 +636,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title: title.filter(|_| receipt["id"] == 1),
         };
         if let Some(reason) = self.blocked(host, &state, &chat) {
             self.enqueue(host, &mut state, job, reason, &receipt, runtime);
@@ -646,6 +658,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title,
         } = job;
         let chat = request.id;
         if state.publish(host).is_err() {
@@ -771,6 +784,9 @@ impl Runtime {
                     let _ = state.publish(host);
                 }
                 state.running.insert(chat.clone(), run.control);
+                if let Some(ticket) = title {
+                    self.start_title(ticket);
+                }
                 let manager = self.clone();
                 let host = host.clone();
                 tokio::spawn(
@@ -852,6 +868,7 @@ pub(crate) fn install(
         queue: queue::Queue::default(),
         forks: BTreeMap::new(),
         loading: BTreeMap::new(),
+        text_catalog: Default::default(),
     };
     state
         .publish(host)
@@ -861,6 +878,7 @@ pub(crate) fn install(
         limits,
         store,
         state: Mutex::new(state),
+        text_slots: Arc::new(tokio::sync::Semaphore::new(2)),
     });
     let r = runtime.clone();
     host.register("chats", "delete", move |host, payload| {
@@ -885,6 +903,7 @@ pub(crate) fn install(
         })?;
     }
     runtime.register_environment(host)?;
+    runtime.register_titles(host)?;
     runtime.register_actions(host)?;
     runtime.register_user_questions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {
