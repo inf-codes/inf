@@ -26,6 +26,7 @@ impl Runtime {
         mut answer: String,
     ) {
         let turn = state.turns.get_mut(chat).expect("live turn");
+        self.computer_use.finish(host, chat, &turn.id);
         if status == TurnStatus::Completed && !turn.automated {
             turn.automation_proposal = turn.offer.finish(host, &mut answer);
         }
@@ -157,7 +158,8 @@ impl Runtime {
                 continue;
             }
             let mut state = self.state.lock().expect("provider state");
-            let turn = state.turns.get_mut(&chat).expect("live turn");
+            let State { turns, running, .. } = &mut *state;
+            let turn = turns.get_mut(&chat).expect("live turn");
             let event = event.unwrap_or(Event::Failed {
                 message: "provider_disconnected".into(),
             });
@@ -167,12 +169,38 @@ impl Runtime {
                 Event::Session { id } => {
                     if journal::save_session(&self.store, &turn.id, &id).is_err() {
                         terminal = Some((TurnStatus::Failed, Some("storage_failed".into())));
+                    } else if !automated {
+                        self.computer_use.record_catalog(
+                            &host,
+                            &chat,
+                            &turn.id,
+                            &id,
+                            &running[&chat],
+                        );
                     }
                 }
                 Event::Done => terminal = Some((TurnStatus::Completed, None)),
                 Event::Failed { message } => terminal = Some((TurnStatus::Failed, Some(message))),
                 Event::Cancelled => terminal = Some((TurnStatus::Cancelled, None)),
                 _ if turn.status == TurnStatus::Cancelling => continue,
+                Event::ToolCall {
+                    id,
+                    name,
+                    arguments,
+                } if crate::computer_use::is_tool(&name) => {
+                    if turn.status == TurnStatus::Running {
+                        self.computer_use.request(
+                            &host,
+                            &chat,
+                            &turn.id,
+                            &running[&chat],
+                            (&id, &name, arguments),
+                        );
+                    } else {
+                        running[&chat].tool_result(&id, Err("The turn is no longer active."));
+                    }
+                    continue;
+                }
                 Event::ToolCall {
                     id,
                     name,
@@ -211,6 +239,7 @@ impl Runtime {
                     continue;
                 }
                 Event::ToolWithdrawn { id } => {
+                    self.computer_use.withdraw(&host, &chat, &turn.id, &id);
                     if let Some(call) = secret_call.take_if(|call| call.id == id) {
                         call.withdraw(&host);
                         turn.status = TurnStatus::Running;

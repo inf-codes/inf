@@ -64,7 +64,7 @@ function Machine({
   const [preparing, setPreparing] = useState(false);
   const requested = config.enabled || preparing;
   const [error, setError] = useState<string>();
-  const typeahead = useMenuTypeahead();
+  const { typeahead, reset } = useMenuTypeahead();
   const windowed = !!items && items.length > menuWindowThreshold;
   const query = useRef(0);
   useLayoutEffect(
@@ -268,6 +268,7 @@ function Machine({
                     aria-busy={loading}
                     className="h-10 min-w-0 flex-1 sm:h-8"
                     onBlur={() => {
+                      reset();
                       if (loading) setOpen(false);
                     }}
                     onKeyDownCapture={(event) => {

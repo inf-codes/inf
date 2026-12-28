@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inf Browser Bridge</title>
+  <style>
+    :root { color-scheme: light dark; font: 14px/1.45 system-ui, sans-serif }
+    body { width: 290px; margin: 0; padding: 18px; overflow-wrap: anywhere }
+    body, form, label { display: grid; gap: 12px }
+    h1 { font-size: 16px; margin: 0 }
+    p { margin: 0; opacity: .8 }
+    button, input { border-radius: 9px; font: inherit; padding: 9px; min-width: 0 }
+    button { border: none; background: CanvasText; color: Canvas; font-weight: 500; cursor: pointer }
+    button:disabled { opacity: .5 }
+    input { border: 1px solid GrayText }
+    label { gap: 5px }
+    [hidden] { display: none }
+  </style>
+</head>
+<body>
+  <h1>Inf Browser Bridge</h1>
+  <bdi id="site"></bdi>
+  <p id="status" role="status"></p>
+  <form hidden>
+    <label for="code" id="label">Single-use code</label>
+    <input id="code" type="password" maxlength="38" autocomplete="off" required />
+    <button id="connect" type="submit"></button>
+  </form>
+  <button id="stop" type="button" hidden></button>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

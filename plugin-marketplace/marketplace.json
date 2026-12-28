@@ -171,6 +171,42 @@
       }
     },
     {
+      "id": "computer-use",
+      "source": "builtin:computer-use",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.widgets",
+      "methods": [
+        "status",
+        "route",
+        "new-chat",
+        "install",
+        "check",
+        "windows",
+        "extension",
+        "connect",
+        "review",
+        "decide",
+        "pause",
+        "resume",
+        "disconnect"
+      ],
+      "calls": ["chats.create"],
+      "title": "Computer Use",
+      "description": "Дайте агенту в одном чате доступ к выбранному окну или вкладке. Подтверждайте каждое действие и отзывайте доступ в любой момент.",
+      "category": "Чаты",
+      "tags": ["компьютер", "окно", "вкладка", "Cua Driver"],
+      "locales": {
+        "en": {
+          "title": "Computer Use",
+          "description": "Give one chat access to a selected window or tab. Review each action and revoke access at any time.",
+          "category": "Chats",
+          "tags": ["desktop", "window", "browser", "Cua Driver"]
+        }
+      }
+    },
+    {
       "id": "concurrency-limit",
       "source": "builtin:concurrency-limit",
       "version": "1.0.0",

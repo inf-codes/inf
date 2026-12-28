@@ -41,12 +41,16 @@ export const menuWindowThreshold = 40;
 // when a focused, closed select changes value by typing a prefix.
 export function useMenuTypeahead() {
   const search = useRef({ text: "", time: 0, start: 0 });
-  return (
+  const reset = useCallback(() => {
+    search.current.text = "";
+  }, []);
+
+  function typeahead(
     event: KeyboardEvent,
     current: number,
     count: number,
     label: (index: number) => string | undefined,
-  ) => {
+  ) {
     if (
       event.isComposing ||
       event.ctrlKey ||
@@ -79,7 +83,8 @@ export function useMenuTypeahead() {
     }
     if (index < 0) state.text = "";
     return index;
-  };
+  }
+  return { typeahead, reset };
 }
 
 export function MenuRows<K extends string, T extends Record<K, string>>(
@@ -130,7 +135,7 @@ function LongMenuRows<K extends string, T extends Record<K, string>>({
   // the virtualizer's missing anchor.
   const keys = useRowKeys(items, id, ":");
   const viewport = useRef<HTMLElement>(null);
-  const typeahead = useMenuTypeahead();
+  const { typeahead, reset } = useMenuTypeahead();
   const height = useMemo(
     () =>
       typeof matchMedia !== "undefined" &&
@@ -236,10 +241,23 @@ function LongMenuRows<K extends string, T extends Record<K, string>>({
       viewport.current?.closest<HTMLElement>("[data-slot=select-content]") ??
       viewport.current;
     if (!box) return;
+    // A popup can stay mounted after dismissal. Keep the prefix when
+    // virtual rows move focus inside the same menu or are replaced.
+    const enter = (event: FocusEvent) => {
+      if (
+        event.relatedTarget instanceof Node &&
+        !box.contains(event.relatedTarget)
+      )
+        reset();
+    };
     // Let MenuHighlights switch out of pointer mode in its capture listener.
     box.addEventListener("keydown", navigate);
-    return () => box.removeEventListener("keydown", navigate);
-  }, []);
+    box.addEventListener("focusin", enter);
+    return () => {
+      box.removeEventListener("keydown", navigate);
+      box.removeEventListener("focusin", enter);
+    };
+  }, [reset]);
 
   const { rows, after } = window.slice();
   return (
