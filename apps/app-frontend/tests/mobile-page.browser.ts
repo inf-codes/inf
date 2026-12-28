@@ -1129,14 +1129,30 @@ test.each([390, 1180])(
       expect(await previous.count()).toBe(0);
       const rail = page.locator("[data-slot=preview-rail-item]");
       expect(await rail.count()).toBeLessThan(70);
+      async function cardFits() {
+        await settle();
+        return preview.evaluate((title) => {
+          const card = title.closest("[data-slot=preview-rail-card]");
+          const history = title.closest(".chat-history");
+          const editor = document.querySelector("[data-chat-composer]");
+          if (!card || !history || !editor) return false;
+          const { top, bottom } = card.getBoundingClientRect();
+          return (
+            top >= history.getBoundingClientRect().top &&
+            bottom <= editor.getBoundingClientRect().top
+          );
+        });
+      }
       await rail.first().press("End");
       await page.keyboard.press("Enter");
       await view.getByText(/^Streaming more/).waitFor();
       await settle();
       expect(await atEnd()).toBeLessThanOrEqual(1);
+      expect(await cardFits()).toBe(true);
       await page.keyboard.press("Home");
       await page.keyboard.press("Enter");
       await view.getByText(/^atlas-1\b/).waitFor();
+      expect(await cardFits()).toBe(true);
       await view.evaluate((box) => {
         const first = box.querySelector("li[aria-posinset]");
         if (!first) throw Error("Missing row to select");

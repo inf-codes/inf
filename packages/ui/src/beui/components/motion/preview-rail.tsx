@@ -253,6 +253,11 @@ export function PreviewRail({
       ? [visible[displayedIndex]]
       : []
     : visible;
+  // A windowed rail renders just the open card. Position its center at the
+  // tick, clamped to the space between the header and the floating composer.
+  const previewCenter = scrollable
+    ? `calc(1rem + ${(first + displayedIndex + 0.5) * itemSize - offset}px)`
+    : `calc(50% + ${(displayedIndex + 0.5 - visible.length / 2) * itemSize}px)`;
   const rowTemplate = visible.length
     ? `repeat(${visible.length}, ${itemSize}px)`
     : undefined;
@@ -485,19 +490,18 @@ export function PreviewRail({
         {scrollable && <span aria-hidden="true" />}
       </nav>
 
-      {showPreview ? (
+      {showPreview && (!windowed || previews.length > 0) ? (
         <div
           aria-hidden="true"
           style={
             isHorizontal
               ? { gridTemplateColumns: rowTemplate }
-              : {
-                  gridTemplateRows: rowTemplate,
-                  ...(scrollable && {
-                    top: 16 + first * itemSize - offset,
+              : windowed
+                ? {
+                    top: `clamp(var(--preview-inset, 0px), ${previewCenter}, 100% - var(--preview-inset, 0px))`,
                     bottom: "auto",
-                  }),
-                }
+                  }
+                : { gridTemplateRows: rowTemplate }
           }
           className={cn(
             "pointer-events-none absolute z-50 grid",
@@ -515,10 +519,7 @@ export function PreviewRail({
               style={
                 isHorizontal
                   ? { width: itemSize }
-                  : {
-                      height: itemSize,
-                      gridRow: windowed ? displayedIndex + 1 : undefined,
-                    }
+                  : { height: windowed ? 0 : itemSize }
               }
               className={cn(
                 "relative flex items-center",
