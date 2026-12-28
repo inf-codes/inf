@@ -1,0 +1,63 @@
+---
+title: Inf Control
+description: Ask agents to work in separate chats, collect their replies and stop a task.
+---
+
+Ask the agent in your current chat. The built-in **Inf Control** plugin works
+in existing conversations and uses your configured [agents](/en/agents).
+It needs no separate API key.
+
+- Rename this chat to "Release plan" and pin it.
+- Show projects and available models for the "Atlas" project.
+- Find chats about shipping, including archived ones. Show titles, projects and IDs.
+- Create an empty chat called "Tests" in "Atlas" and give me a link.
+
+The agent sees chat titles and details on the computer that hosts this chat.
+If titles match, give the agent the ID from the results. You can also unpin,
+archive and restore chats. Opening a chat from the reply switches only this
+device. Your draft stays in the original chat.
+
+## Assign work to two agents
+
+> Create two chats in this project. Ask one agent to check the login form
+> and the other to review the error messages. Answer their questions and
+> summarize both reports here.
+
+Your current chat coordinates the work. You can specify different available
+models or ask the agent to contact an existing chat. Messages wait if the
+recipient is busy. A worker can ask a question. The coordinator uses the
+task ID to answer just that worker. The worker's report wakes the coordinator.
+Inf does not forward the entire conversation.
+
+**Every message between chats runs a model and may cost money.** When
+messaging is enabled, assignments, questions and replies go through without
+a separate click. Inf Control gives workers no additional permissions.
+If an agent replies only in its own chat, its answer stays there until it
+sends a report.
+
+## Check progress or stop work
+
+Open **Chat tasks** above the composer to see the sender, recipient, message
+and status. Active work comes first. Choose **Stop chain**, check the list of
+affected chats and confirm. History stays in place. If the computer restarts,
+Inf marks unfinished deliveries as interrupted and does not replay them.
+
+In **Settings → Inf Control**, select the computer. By default one request
+can use up to 8 messages within an hour, including questions and reports.
+Choose 4, 8 or 16 messages, or **Messaging off**. Changing the limit stops
+existing chains on that computer. Chat search and management remain available.
+You can disable the entire plugin in the [catalog](/en/plugins).
+
+## When to review a request
+
+If the agent selects or creates a [Git worktree](/en/worktrees), check the
+computer, project, branch, folder and starting commit. For a task, also check
+the chat, model and first message. **Create and run** sends the task once.
+Choose **Decline** to dismiss the request on all devices. An unanswered
+request expires after 15 minutes. Ask for a new one if the branch changes.
+
+Inf also asks before archiving the current chat. If an agent cannot see the
+new tool yet, it can submit one request in its answer. Chat changes such as
+renaming need a review in Inf in this mode. Messaging still follows your
+limit. If you see plain text instead of an action, check the connection and
+the plugin on the computer hosting the chat.

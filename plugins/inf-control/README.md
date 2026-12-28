@@ -1,0 +1,82 @@
+# Inf Control and Worktrees
+
+[Inf Control](https://docs.inf.codes/en/inf-control) and
+[Worktrees](https://docs.inf.codes/en/worktrees) are independent optional
+built-ins. They start enabled. The owner's catalog, group identity and local
+IDs determine the available actions.
+
+## Provider integration
+
+The runtime offers one `inf_control` tool in ordinary interactive turns.
+[The schema](schema.json) describes the action names and
+[the Rust contract](contract.rs) rejects missing, extra or incompatible
+fields for each action. Chat and project IDs returned to models are scoped
+references. An exact title must be unique. A model can see headers, available
+models, project names and task status. It cannot request a transcript, proof,
+path, arbitrary host method or permission change through this tool.
+
+| Transport | Entry point |
+| --- | --- |
+| Codex app-server, direct or bridged | Dynamic tool tied to the live thread and turn |
+| Claude Code bridge | SDK MCP channel |
+| Pi bridge | Provider extension channel |
+| opencode, omp, Grok Build, Hermes Agent, Antigravity and fx ACP bridges | MCP server advertised to the client |
+| Direct Claude, direct ACP, clients missing a tool or using an older catalog | Single-request fallback in the current turn |
+
+The client must actually expose the advertised tool to its model. A bridge
+cannot force a client to support MCP. The fallback uses a fresh turn marker
+and a whole, single-line final answer. It is unavailable to scheduled jobs.
+Quoted text, code blocks, truncated provider replies and stored transcripts
+cannot trigger it. A fallback lookup displays its result in Inf. Other
+fallback chat changes require a review, except for task messages governed
+by the user's sending policy.
+
+## Host boundaries
+
+- The owner resolves the project and provider. Chat creation and edits share
+  the normal chat transactions. A durable receipt binds the operation to the
+  original request across retries. A local button opens a result on one client.
+- A task is a directed conversation between two chat IDs. Only the explicit
+  message and its origin go to the recipient. The worker can report back.
+  The coordinator can address a follow-up to a task from the same chain.
+  Delegated turns have no Inf CLI binding or additional Inf tools. The
+  receiving provider keeps its own session and ordinary safety controls.
+- The owner persists each delivery before admission, waits for a busy chat,
+  and checks its project, agent, checkout and conversation position again.
+  Delivery is bounded across the entire chain. Startup marks unfinished
+  entries interrupted. There is no replay of an uncertain provider call.
+- Worktrees can start an empty chat independently. An agent selecting or
+  creating a checkout must first obtain a user decision in Inf. Only the
+  owner can resolve the selected repository, create a sibling checkout and
+  register its canonical path. Reconnecting clients can read a pending
+  result with an in-memory lookup ID. The decision proof stays in the
+  original dialog. Worktrees offers no checkout removal action.
+- The built-in UI reads authenticated proposals and stop previews.
+  These methods are unavailable to third-party plugins and the agent RPC
+  interface. Disabling a plugin invalidates its outstanding decisions.
+
+## Local verification
+
+From the repository root with the pinned Bun version and an isolated Cargo
+target, run the focused runtime tests and optionally exercise the compiled
+provider executable with synthetic local CLIs.
+
+```sh
+cargo test --locked -p inf-codes-runtime --lib inf_control
+cargo test --locked -p inf-codes-runtime --lib worktrees
+bun run build:providers
+bun run build:providers --check
+cargo test --locked -p inf-codes-runtime --lib compiled_inf_control_adapters -- --ignored --nocapture
+```
+
+The two browser tests use the production pages, a loopback relay, a real
+runtime with temporary Git repositories and a synthetic paired phone. Chrome
+and a Unix host are required. The tests replace native IPC and provider CLIs.
+They do not require a provider account. Set `INF_CONTROL_PREVIEW_DIR` to an
+existing directory outside the checkout to save the Russian screenshots.
+
+```sh
+bun run --cwd apps/app-frontend build
+bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/inf-control.browser.ts ./apps/app-frontend/tests/worktrees.browser.ts
+```

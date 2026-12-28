@@ -3,6 +3,7 @@
   "pages": [
     "index",
     "chats",
+    "inf-control",
     "worktrees",
     "terminal",
     "browser",
