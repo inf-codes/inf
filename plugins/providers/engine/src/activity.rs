@@ -35,6 +35,31 @@ fn excerpt(value: &str) -> String {
     safe::redact(value, 8192)
 }
 
+// Keep source metadata with the same object that supplied the excerpt. Paths
+// are display hints, never instructions to read a file or load a grammar.
+fn source_block(data: &Value, kind: &str) -> Option<Value> {
+    let mut row = json!({"kind":kind,"text":excerpt(text(data, kind)?)});
+    if let Some(path) = text(data, "path").and_then(safe::relative) {
+        row["path"] = json!(path);
+    }
+    if let Some(language) = text(data, "language").filter(|hint| {
+        hint.len() <= 32
+            && hint
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_+#.".contains(&c))
+    }) {
+        row["language"] = json!(safe::redact(language, 32));
+    }
+    Some(row)
+}
+
+fn file_changes(item: &Value) -> impl Iterator<Item = Value> + '_ {
+    items(&item["changes"])
+        .iter()
+        .take(16)
+        .filter_map(|change| source_block(change, "diff"))
+}
+
 // Rich activity and the generic tool lifecycle must refer to the same call.
 pub(crate) fn item_id(delta: &Value) -> Option<&str> {
     text(&delta["key"], "providerItemId").or_else(|| text(&delta["item"], "id"))
@@ -73,8 +98,8 @@ fn project(d: &Value) -> Vec<Value> {
             }
         }
         Some("turn.diff") => {
-            if let Some(diff) = text(d, "diff") {
-                add(json!({"kind":"diff","text":excerpt(diff)}));
+            if let Some(row) = source_block(d, "diff") {
+                add(row);
             }
         }
         Some("item.outputDelta" | "command.outputSnapshot") => {
@@ -101,15 +126,7 @@ fn project(d: &Value) -> Vec<Value> {
                     }
                 }
                 Some("fileChange") if close => {
-                    for change in items(&item["changes"]).iter().take(16) {
-                        let path = text(change, "path").and_then(safe::relative);
-                        let Some(diff) = text(change, "diff") else {
-                            continue;
-                        };
-                        let mut row = json!({"kind":"diff","text":excerpt(diff)});
-                        if let Some(value) = path {
-                            row["path"] = json!(value);
-                        }
+                    for row in file_changes(item) {
                         add(row);
                     }
                 }
@@ -166,13 +183,9 @@ fn project(d: &Value) -> Vec<Value> {
                             add(json!({"kind":"result","text":excerpt(body)}));
                         }
                     }
-                    if let Some(code) =
-                        text(&item["args"], "code").or_else(|| text(&item["arguments"], "code"))
+                    if let Some(row) = source_block(&item["args"], "code")
+                        .or_else(|| source_block(&item["arguments"], "code"))
                     {
-                        let mut row = json!({"kind":"code","text":excerpt(code)});
-                        if let Some(language) = text(&item["args"], "language") {
-                            row["language"] = json!(safe::redact(language, 32));
-                        }
                         add(row);
                     }
                 }

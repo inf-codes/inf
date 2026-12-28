@@ -7,6 +7,40 @@ import {
 } from "@inf.codes/plugin-sdk/chat";
 import { active, readSubagentStep, readTurnValue } from "./model";
 
+function sourceBlocks(raw: Json | undefined, kind: string) {
+  if (!Array.isArray(raw)) return;
+  const blocks: NonNullable<SubagentEntry["blocks"]> = [];
+  let remaining = 8192;
+  const encoder = new TextEncoder();
+  for (const block of raw.slice(0, 16)) {
+    if (
+      !isObject(block) ||
+      !(
+        (kind === "edit" && block.kind === "diff") ||
+        (kind === "tool" && block.kind === "code")
+      ) ||
+      typeof block.text !== "string" ||
+      !block.text ||
+      block.text.length > remaining
+    )
+      continue;
+    const bytes = encoder.encode(block.text).length;
+    if (bytes > remaining) continue;
+    remaining -= bytes;
+    const { path, language } = block;
+    blocks.push({
+      kind: block.kind,
+      text: block.text,
+      ...(typeof path === "string" &&
+        path.length <= 256 &&
+        !/^\.{1,2}$|[\\/:?#%\p{Cc}]/u.test(path) && { path }),
+      ...(typeof language === "string" &&
+        /^[\w+#.-]{1,32}$/.test(language) && { language }),
+    });
+  }
+  if (blocks.length) return blocks;
+}
+
 export const fetchSubagentLog: NonNullable<ChatService["subagentLog"]> = async (
   dispatch,
   nodeId,
@@ -59,15 +93,18 @@ export const fetchSubagentLog: NonNullable<ChatService["subagentLog"]> = async (
     if (!step) continue;
     // Completion updates the original row in place, keeping invocation time
     // and order even if concurrent tools finish in the opposite order.
-    const previous = calls.get(step.id);
-    if (previous) {
-      previous.step = step;
-      previous.status = step.status;
-    } else {
-      const entry = { at, step, status: step.status };
+    let entry = calls.get(step.id);
+    if (!entry) {
+      entry = { at, step, status: step.status };
       calls.set(step.id, entry);
       entries.push(entry);
+    } else {
+      if (entry.step?.kind !== step.kind) continue;
+      entry.step = step;
+      entry.status = step.status;
     }
+    const blocks = sourceBlocks(row.blocks, step.kind);
+    if (blocks) entry.blocks = blocks;
   }
   return { agent, entries, truncated: turn.truncated };
 };

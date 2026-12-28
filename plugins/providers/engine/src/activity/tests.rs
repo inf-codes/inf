@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn source_excerpts_keep_only_matching_display_hints() {
+    let rows = project(&json!({"kind":"item.close","item":{"type":"mcpToolCall",
+        "args":{"language":"javascript"},
+        "arguments":{"code":"print(42)","language":"python","path":"tools/demo.py","other":"private"}
+    }}));
+    assert_eq!(
+        rows,
+        [json!({"kind":"code","text":"print(42)","language":"python","path":"tools/demo.py"})]
+    );
+    let patch = "--- /dev/null\n+++ b/maze.ts\n@@ -0,0 +1 @@\n+const width = 24;\n";
+    assert_eq!(
+        project(&json!({"kind":"turn.diff","diff":patch})),
+        [json!({"kind":"diff","text":patch})]
+    );
+    assert_eq!(
+        project(&json!({"kind":"turn.diff","diff":"+old","language":"ts","path":"new name.ts"})),
+        [json!({"kind":"diff","text":"+old","language":"ts","path":"new name.ts"})]
+    );
+    assert_eq!(
+        project(
+            &json!({"kind":"turn.diff","diff":"+old","language":"../ts","path":"../private.ts"})
+        ),
+        [json!({"kind":"diff","text":"+old"})]
+    );
+    let files = project(
+        &json!({"kind":"item.close","item":{"type":"fileChange","changes":[
+            {"diff":"+fn main() {}","language":"rust","path":"lib.rs","output":"private"},
+            {"diff":"+other","language":"x".repeat(33)}
+        ]}}),
+    );
+    assert_eq!(
+        files,
+        [
+            json!({"kind":"diff","text":"+fn main() {}","language":"rust","path":"lib.rs"}),
+            json!({"kind":"diff","text":"+other"})
+        ]
+    );
+}
+
+#[test]
 fn distinguishes_repeated_output_from_a_replacement_snapshot() {
     for (kind, snapshot) in [
         ("item.outputDelta", false),
@@ -48,6 +88,7 @@ fn redacts_credentials_and_limits_payloads_at_utf8_boundaries() {
         "ok\n[redacted]\n[redacted]\nnext\n[redacted]"
     );
     assert_eq!(redact("aиеб", 4), "aи");
+    assert_eq!(redact("+🍏\n+more\n", 2), "+");
     assert_eq!(
         redact(
             "-----BEGIN PRIVATE KEY-----\nprivate\n-----END PRIVATE KEY-----",

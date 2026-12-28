@@ -64,6 +64,7 @@ fn first_launch_uses_builtin_defaults_and_only_optional_plugins_can_be_toggled()
             !matches!(
                 id.as_str(),
                 "ask-user-question"
+                    | "automations"
                     | "browser"
                     | "chat-list"
                     | "concurrency-limit"
@@ -330,6 +331,16 @@ fn plugins_cannot_escalate_permissions_or_hold_a_worker_forever() {
         "projects.create",
         "projects.rename",
         "projects.delete",
+        "automations.list",
+        "automations.history",
+        "automations.preview",
+        "automations.proposal",
+        "automations.create",
+        "automations.edit",
+        "automations.restart",
+        "automations.pause",
+        "automations.resume",
+        "automations.delete",
         "memory.catalog",
         "memory.search",
         "memory.get",
@@ -478,6 +489,31 @@ async fn phone_installs_a_real_package_and_both_servers_converge_without_copying
     tasks.spawn(phone.clone().run());
     wait(&mut rx, "mac", "chats", "enabled").await;
     wait(&mut rx, "linux", "chats", "enabled").await;
+    // Both clients use the same group switch. A phone cannot run a method
+    // on a disabled owner, even when it toggled a different server.
+    phone
+        .dispatch("linux", change("disable", "automations"))
+        .await
+        .unwrap();
+    wait(&mut rx, "mac", "automations", "disabled").await;
+    for node in ["mac", "linux"] {
+        assert_eq!(
+            phone
+                .dispatch(node, action("automations", "list", Value::Null))
+                .await,
+            Err(ActionError::Unavailable)
+        );
+    }
+    mac.host.dispatch(change("enable", "automations")).unwrap();
+    wait(&mut rx, "linux", "automations", "enabled").await;
+    for node in ["mac", "linux"] {
+        assert_eq!(
+            phone
+                .dispatch(node, action("automations", "list", Value::Null))
+                .await,
+            Ok(json!([]))
+        );
+    }
     // The authenticated link selects the phone. A remote cannot become the
     // owner by supplying a phone ID and the token never enters a snapshot.
     let push = |method, input| action("push-notifications", method, input);

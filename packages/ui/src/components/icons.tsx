@@ -20,6 +20,7 @@ import bookOpenTextData from "@iconify-icons/ph/book-open-text-duotone";
 import bracketsCurlyData from "@iconify-icons/ph/brackets-curly-duotone";
 import brainData from "@iconify-icons/ph/brain-duotone";
 import briefcaseData from "@iconify-icons/ph/briefcase-duotone";
+import calendarPlusData from "@iconify-icons/ph/calendar-plus-duotone";
 import caretDownData from "@iconify-icons/ph/caret-down-duotone";
 import caretRightData from "@iconify-icons/ph/caret-right-duotone";
 import caretUpData from "@iconify-icons/ph/caret-up-duotone";
@@ -35,6 +36,7 @@ import circleData from "@iconify-icons/ph/circle-duotone";
 import circleHalfData from "@iconify-icons/ph/circle-half-duotone";
 import clipboardTextData from "@iconify-icons/ph/clipboard-text-duotone";
 import clockCounterClockwiseData from "@iconify-icons/ph/clock-counter-clockwise-duotone";
+import clockData from "@iconify-icons/ph/clock-duotone";
 import cloudData from "@iconify-icons/ph/cloud-duotone";
 import codeData from "@iconify-icons/ph/code-duotone";
 import copyData from "@iconify-icons/ph/copy-duotone";
@@ -71,6 +73,7 @@ import layoutData from "@iconify-icons/ph/layout-duotone";
 import lightningData from "@iconify-icons/ph/lightning-duotone";
 import listChecksData from "@iconify-icons/ph/list-checks-duotone";
 import listMagnifyingGlassData from "@iconify-icons/ph/list-magnifying-glass-duotone";
+import listNumbersData from "@iconify-icons/ph/list-numbers-duotone";
 import lockKeyData from "@iconify-icons/ph/lock-key-duotone";
 import magnifyingGlassData from "@iconify-icons/ph/magnifying-glass-duotone";
 import magnifyingGlassMinusData from "@iconify-icons/ph/magnifying-glass-minus-duotone";
@@ -86,6 +89,7 @@ import paperPlaneRightData from "@iconify-icons/ph/paper-plane-right-duotone";
 import paperPlaneTiltData from "@iconify-icons/ph/paper-plane-tilt-duotone";
 import paperclipData from "@iconify-icons/ph/paperclip-duotone";
 import pauseCircleData from "@iconify-icons/ph/pause-circle-duotone";
+import pauseData from "@iconify-icons/ph/pause-duotone";
 import pencilLineData from "@iconify-icons/ph/pencil-line-duotone";
 import pencilSimpleData from "@iconify-icons/ph/pencil-simple-duotone";
 import playData from "@iconify-icons/ph/play-duotone";
@@ -94,6 +98,7 @@ import prohibitData from "@iconify-icons/ph/prohibit-duotone";
 import pushPinData from "@iconify-icons/ph/push-pin-duotone";
 import qrCodeData from "@iconify-icons/ph/qr-code-duotone";
 import questionData from "@iconify-icons/ph/question-duotone";
+import repeatData from "@iconify-icons/ph/repeat-duotone";
 import robotData from "@iconify-icons/ph/robot-duotone";
 import scanData from "@iconify-icons/ph/scan-duotone";
 import scrollData from "@iconify-icons/ph/scroll-duotone";
@@ -219,6 +224,10 @@ export const Braces = /* @__PURE__ */ duotone(
 );
 export const Brain = /* @__PURE__ */ duotone("brain", brainData);
 export const Briefcase = /* @__PURE__ */ duotone("briefcase", briefcaseData);
+export const CalendarPlus = /* @__PURE__ */ duotone(
+  "calendar-plus",
+  calendarPlusData,
+);
 export const ChartNoAxesCombined = /* @__PURE__ */ duotone(
   "chart-line-up",
   chartLineUpData,
@@ -261,6 +270,7 @@ export const CircleStop = /* @__PURE__ */ duotone(
   stopCircleData,
 );
 export const CircleX = /* @__PURE__ */ duotone("x-circle", xCircleData);
+export const Clock = /* @__PURE__ */ duotone("clock", clockData);
 export const Cloud = /* @__PURE__ */ duotone("cloud", cloudData);
 export const CodeXml = /* @__PURE__ */ duotone("code", codeData);
 export const Copy = /* @__PURE__ */ duotone("copy", copyData);
@@ -330,6 +340,10 @@ export const ListChecks = /* @__PURE__ */ duotone(
   "list-checks",
   listChecksData,
 );
+export const ListOrdered = /* @__PURE__ */ duotone(
+  "list-numbers",
+  listNumbersData,
+);
 export const ListSearch = /* @__PURE__ */ duotone(
   "list-magnifying-glass",
   listMagnifyingGlassData,
@@ -373,6 +387,7 @@ export const PanelLeft = /* @__PURE__ */ duotone(
 );
 export const PanelsTopLeft = /* @__PURE__ */ duotone("layout", layoutData);
 export const Paperclip = /* @__PURE__ */ duotone("paperclip", paperclipData);
+export const Pause = /* @__PURE__ */ duotone("pause", pauseData);
 export const Pencil = /* @__PURE__ */ duotone(
   "pencil-simple",
   pencilSimpleData,
@@ -389,6 +404,7 @@ export const RefreshCw = /* @__PURE__ */ duotone(
   "arrows-clockwise",
   arrowsClockwiseData,
 );
+export const Repeat = /* @__PURE__ */ duotone("repeat", repeatData);
 export const RotateCcw = /* @__PURE__ */ duotone(
   "arrow-counter-clockwise",
   arrowCounterClockwiseData,
@@ -483,6 +499,10 @@ export const FileText = /* @__PURE__ */ duotone("file-text", {
 export const ArrowUpDown = /* @__PURE__ */ duotone("arrows-down-up", {
   fill: "M16 144H120L68 216ZM136 112H240L188 40Z",
   line: "M68 40V144M16 144H120L68 216ZM188 216V112M136 112H240L188 40Z",
+});
+export const CalendarClock = /* @__PURE__ */ duotone("calendar-clock", {
+  fill: "M32 88V56Q32 40 48 40H192Q208 40 208 56V88ZM236 176A60 60 0 1 1 116 176A60 60 0 1 1 236 176Z",
+  line: "M92 216H48Q32 216 32 200V56Q32 40 48 40H192Q208 40 208 56V88H32M76 22V58M164 22V58M236 176A60 60 0 1 1 116 176A60 60 0 1 1 236 176ZM176 144V176H202",
 });
 export const Expand = /* @__PURE__ */ duotone("expand", {
   fill: "M136 40H216V120ZM40 136V216H120Z",

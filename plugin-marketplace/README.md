@@ -194,6 +194,15 @@ The built-in chat provides the `chats.widgets` slot above the message field.
 [Ask User Question](../plugins/ask-user-question) uses it for the answer form.
 You can disable `ask-user-question` in the catalog.
 
+[Automations](../plugins/automations) uses `activityBar` for navigation and
+`workbench.tools` for quick creation. An enabled built-in can own the route
+`/<id>` through `page.<id>` and `title.<id>`. The workbench keeps a visited
+page's state across navigation and unmounts it when the plugin is disabled.
+Sandboxed packages cannot claim these pages or call `automations.*`.
+The built-in `propose_automation` tool and the
+[text fallback](../plugins/automations/instructions.md) only prepare drafts.
+Saving requires explicit confirmation in Inf.
+
 The required `settings` plugin handles the
 [inf-theme reply format](../plugins/settings/instructions.md). Only explicit
 user actions on cards and the create-only Codex tool can save an agent's

@@ -109,6 +109,7 @@ impl Runtime {
             host,
             Request {
                 id: req.id,
+                automation: None,
                 retry_of: Some(req.turn_id),
                 // Retry only the original text loaded from the local journal.
                 from_question: text.chars().count() > chats::TEXT_LIMIT,
@@ -235,6 +236,9 @@ impl Runtime {
         let runtime = Handle::try_current().map_err(|_| ActionError::Unavailable)?;
         let chat = random_id()?;
         let mut turn = parent.clone();
+        turn.automation_proposal = None;
+        turn.offer = Default::default();
+        turn.automated = false;
         turn.question = None;
         turn.id = random_id()?;
         turn.fork_of = Some(req.turn_id.clone());
