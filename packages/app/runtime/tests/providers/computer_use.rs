@@ -398,7 +398,11 @@ else
     identity='"threadId":"native"'
 fi
 case "$open" in *'"name":"inf_tab_read"'*) ;; *) exit 6 ;; esac
-case "$open" in *'"name":"propose_automation"'*) ;; *) exit 7 ;; esac
+case "%REVOKED%:$open" in
+    disabled:*'"name":"propose_automation"'*) exit 7 ;;
+    disabled:*|*'"name":"propose_automation"'*) ;;
+    *) exit 7 ;;
+esac
 printf '{"id":10,"method":"item/tool/call","params":{%s,"turnId":"active","callId":"first","tool":"inf_tab_read","arguments":{}}}\n' "$identity"
 read -r first || exit 8
 printf '{"id":11,"method":"item/tool/call","params":{%s,"turnId":"active","callId":"second","tool":"propose_automation","arguments":{"title":"Local preview","target":"source","timezone":"UTC","schedule":{"kind":"delay","minutes":60},"steps":["Synthetic step"]}}}\n' "$identity"
@@ -418,7 +422,7 @@ else
 fi
 "#;
     for transport in ["codex", "bridge"] {
-        for revoked in [ID, "automations"] {
+        for revoked in [ID, "automations", "disabled"] {
             let script = BOTH
                 .replace("%TRANSPORT%", transport)
                 .replace("%REVOKED%", revoked);
@@ -429,12 +433,25 @@ fi
             };
             let host = &owner.host;
             let id = chat(host);
-            let (mut tab, session) = pair(host, &id).await;
-            host.dispatch(send(&id, "both")).unwrap();
-            let decision = pending(host, &session).await;
-            for change in ["disable", "enable"] {
-                host.dispatch(action("plugins", change, json!({"id":revoked})))
+            let disabled = revoked == "disabled";
+            if disabled {
+                host.dispatch(action("plugins", "disable", json!({"id":"automations"})))
                     .unwrap();
+            }
+            let (mut tab, session) = pair(host, &id).await;
+            let turn = host.dispatch(send(&id, "both")).unwrap();
+            let decision = pending(host, &session).await;
+            let proposal = json!({"source":id,"turnId":turn["turnId"]});
+            assert!(run(host, "decide", proposal.clone()).is_err());
+            assert!(
+                host.dispatch(action("automations", "proposal", decision.clone()))
+                    .is_err()
+            );
+            if !disabled {
+                for change in ["disable", "enable"] {
+                    host.dispatch(action("plugins", change, json!({"id":revoked})))
+                        .unwrap();
+                }
             }
             if revoked == ID {
                 assert!(run(host, "decide", decision).is_err());
@@ -452,6 +469,19 @@ fi
             }
             let turn = wait(host, &id, "completed").await;
             assert_eq!(turn["automationProposal"].is_array(), revoked == ID);
+            if !disabled {
+                assert_eq!(
+                    host.dispatch(action("automations", "list", Value::Null))
+                        .unwrap(),
+                    json!([])
+                );
+            }
+            let card = host.dispatch(action("automations", "proposal", proposal));
+            if revoked == ID {
+                assert_eq!(card.unwrap()["confirmed"], false);
+            } else {
+                assert!(card.is_err());
+            }
             assert!(host.snapshot().plugins[ID]["session"].is_null());
         }
     }
