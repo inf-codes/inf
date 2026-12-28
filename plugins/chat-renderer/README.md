@@ -33,13 +33,23 @@ Resolving the question, changing turns or disabling the widget clears its
 draft. Secret fields and the contents of embedded frames stay outside both
 caches.
 
+Messages delivered by another chat use the owner's `origin` metadata and
+keep their original model role. The navigation rail shows only the source.
+Each delivery starts collapsed on every visit. Open rows survive streaming
+and virtualization within that visit, without entering the longer-lived
+`useDisclosure` cache. The short task number opens a selectable full ID
+with a separate copy action.
+
 Run the production browser checks from the repository root with Chrome.
 They use synthetic messages, keyboard and touch input and a mock bridge.
+The Inf Control test connects both pages to an isolated Rust runtime and
+loopback relay with a local test provider.
 
 ```sh
 bun test ./plugins/chat-renderer ./plugins/inline-vis ./plugins/ask-user-question
 bun run --cwd apps/app-frontend build
 bun run --cwd apps/app-frontend build:mobile
+bun test ./apps/app-frontend/tests/inf-control.browser.ts
 bun test ./apps/app-frontend/tests/code-scheme.browser.ts
 bun test ./apps/app-frontend/tests/mobile-page.browser.ts ./apps/app-frontend/tests/inline-vis.browser.ts ./apps/app-frontend/tests/ask-user-question.browser.ts
 ```
