@@ -89,6 +89,7 @@ const tools = new Set([
   "ask-user-question",
   "browser",
   "chat-list",
+  "chat-title-generation",
   "concurrency-limit",
   "devices",
   "inline-vis",

@@ -429,6 +429,28 @@
       }
     },
     {
+      "id": "chat-title-generation",
+      "source": "builtin:chat-title-generation",
+      "version": "1.0.0",
+      "api": 1,
+      "required": false,
+      "slot": "chats.settings",
+      "methods": ["models", "update"],
+      "calls": [],
+      "title": "Названия чатов",
+      "description": "Выберите провайдера и модель для коротких названий новых чатов. Автоматическая генерация по умолчанию выключена.",
+      "category": "Чаты",
+      "tags": ["заголовки", "первое сообщение", "провайдер", "модель"],
+      "locales": {
+        "en": {
+          "title": "Chat titles",
+          "description": "Choose a provider and model to name new chats. Automatic title generation is off by default.",
+          "category": "Chats",
+          "tags": ["titles", "first message", "provider", "model"]
+        }
+      }
+    },
+    {
       "id": "chat-list",
       "source": "builtin:chat-list",
       "version": "1.0.0",

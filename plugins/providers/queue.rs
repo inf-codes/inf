@@ -21,6 +21,7 @@ pub(super) struct Job {
     pub request: Request,
     pub project: Option<String>,
     pub session_id: Option<String>,
+    pub title: Option<super::titles::Ticket>,
 }
 
 #[derive(Default)]

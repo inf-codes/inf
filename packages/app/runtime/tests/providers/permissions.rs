@@ -2,7 +2,7 @@ use super::*;
 
 // No real CLI. The mock reports the mode received by both the session and
 // the turn, and can fail a first attempt so retry exercises thread/resume.
-const MODES: &str = r#"
+pub(super) const MODES: &str = r#"
 policy() {
     case "$1" in
         *'"permissionMode":"full"'*) echo full ;;

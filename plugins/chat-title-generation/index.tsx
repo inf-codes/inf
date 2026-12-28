@@ -1,0 +1,413 @@
+import { useTranslation } from "@inf.codes/i18n";
+import {
+  type Dispatch,
+  isObject,
+  type Json,
+  type Plugin,
+  type PluginContext,
+} from "@inf.codes/plugin-sdk";
+import { Button } from "@inf.codes/ui/components/button";
+import { Label } from "@inf.codes/ui/components/label";
+import {
+  Select,
+  SelectContent,
+  SelectField,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@inf.codes/ui/components/select";
+import { Switch } from "@inf.codes/ui/components/switch";
+import { LoaderCircle, RotateCw, TextCursorInput } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { useComputers } from "../devices/display";
+import { ProviderIcon } from "../providers/icons";
+import {
+  type Model,
+  readModels,
+  readProviders,
+  ready,
+} from "../providers/model";
+
+const plugin = "chat-title-generation";
+type Settings = {
+  revision: number;
+  enabled: boolean;
+  provider: string | null;
+  model: string | null;
+};
+
+function settings(data: Json | undefined): Settings | undefined {
+  if (
+    isObject(data) &&
+    typeof data.revision === "number" &&
+    Number.isSafeInteger(data.revision) &&
+    data.revision >= 0 &&
+    typeof data.enabled === "boolean" &&
+    (data.provider === null ||
+      data.provider === "codex" ||
+      data.provider === "claude-code") &&
+    (data.model === null ||
+      (data.provider &&
+        typeof data.model === "string" &&
+        data.model.length <= 128))
+  ) {
+    const { revision, enabled, provider, model } = data;
+    return { revision, enabled, provider, model };
+  }
+}
+
+function ModelPicker({
+  node,
+  provider,
+  value,
+  dispatch,
+  disabled,
+  choose,
+}: {
+  node: string;
+  provider: string | null;
+  value: string | null;
+  dispatch: Dispatch;
+  disabled: boolean;
+  choose: (model: string) => void;
+}) {
+  const { t } = useTranslation(plugin);
+  const id = useId();
+  const [models, setModels] = useState<Model[]>();
+  const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(false);
+  const pending = useRef(false);
+
+  // The host may need to contact a service. Only opening the picker or
+  // explicitly refreshing it requests a catalog, never a render or reconnect.
+  async function load() {
+    if (pending.current || disabled || !provider) return;
+    pending.current = true;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const result = await dispatch(node, {
+        plugin,
+        action: "models",
+        payload: { provider },
+      });
+      if (isObject(result) && result.error === "auth_required") {
+        setError(provider === "codex" ? "codexAuth" : "claudeAuth");
+        setModels(undefined);
+        return;
+      }
+      const rows = readModels(result);
+      setModels(rows);
+      if (!rows.length)
+        setError(provider === "codex" ? "noModels" : "loadFailed");
+    } catch {
+      setModels(undefined);
+      setError("loadFailed");
+    } finally {
+      pending.current = false;
+      setLoading(false);
+    }
+  }
+
+  const missing = models && !models.some((item) => item.id === value) && value;
+  const message = error ?? (missing ? "missingModel" : undefined);
+  const items = (models ?? []).map(({ id, name }) => ({
+    value: id,
+    label: name,
+  }));
+  const Icon = loading ? LoaderCircle : RotateCw;
+  return (
+    <div className="grid min-w-0 content-start gap-2">
+      <Label htmlFor={id}>{t("model")}</Label>
+      <div className="flex min-w-0 items-center gap-1">
+        <Select<string>
+          items={items}
+          value={value}
+          disabled={disabled}
+          onOpenChange={(open) => {
+            if (open && !models?.length) void load();
+          }}
+          onValueChange={(next) => {
+            if (next && !loading && models?.some((item) => item.id === next))
+              choose(next);
+          }}
+        >
+          <SelectTrigger
+            id={id}
+            className="h-9 w-full flex-1"
+            aria-label={t("model")}
+            aria-describedby={message ? `${id}-hint` : undefined}
+          >
+            <SelectValue placeholder={t("chooseModel")}>
+              <span className="truncate">{value ?? t("chooseModel")}</span>
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {loading || !items.length ? (
+              <SelectItem value="" disabled>
+                {t(loading ? "loading" : (error ?? "loadFailed"))}
+              </SelectItem>
+            ) : (
+              items.map(({ value, label }) => (
+                <SelectItem key={value} value={value} label={label}>
+                  <span className="min-w-0">
+                    {label}
+                    {value !== label && (
+                      <span className="block text-xs text-muted-foreground">
+                        {value}
+                      </span>
+                    )}
+                  </span>
+                </SelectItem>
+              ))
+            )}
+          </SelectContent>
+        </Select>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="size-9 shrink-0 pointer-coarse:size-10"
+          disabled={disabled || loading}
+          aria-label={t("refresh")}
+          onClick={() => void load()}
+        >
+          <Icon
+            className={loading ? "motion-safe:animate-spin" : ""}
+            aria-hidden="true"
+          />
+        </Button>
+      </div>
+      {message && (
+        <p id={`${id}-hint`} role="status" className="ui-hint">
+          {t(message)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Machine({
+  node,
+  state,
+  dispatch,
+  saved,
+}: PluginContext & { node: string; saved: Settings }) {
+  const { t } = useTranslation(plugin);
+  const id = useId();
+  const providers = readProviders(state, node).filter(
+    (p) =>
+      ready(p) &&
+      ((p.id === "codex" && p.kind === "codex") ||
+        (p.id === "claude-code" && p.kind === "claude")),
+  );
+  const items = providers
+    .filter((p) => p.bridge)
+    .map((provider) => ({
+      value: provider.id,
+      label: provider.id === "codex" ? "Codex" : t("claude"),
+      icon: <ProviderIcon provider={provider} />,
+    }));
+  const online = state.nodes[node]?.online;
+  const [confirmed, setConfirmed] = useState<Settings>();
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const current =
+    confirmed && confirmed.revision > saved.revision ? confirmed : saved;
+  const { provider, model, enabled } = current;
+  const available = items.some((item) => item.value === provider);
+  const blocked = !online || saving;
+
+  async function save(change: Partial<Omit<Settings, "revision">>) {
+    if (blocked) return;
+    setSaving(true);
+    setError(undefined);
+    const next = { ...current, ...change };
+    try {
+      const reply = settings(
+        await dispatch(node, { plugin, action: "update", payload: next }),
+      );
+      if (
+        !reply ||
+        reply.revision <= current.revision ||
+        reply.provider !== next.provider ||
+        reply.model !== next.model ||
+        reply.enabled !== next.enabled
+      )
+        return setError("uncertain");
+      setConfirmed(reply);
+    } catch (reason) {
+      const code = reason instanceof Error ? reason.message : reason;
+      setError(
+        code === "outcome_unknown"
+          ? "uncertain"
+          : code === "busy"
+            ? "conflict"
+            : "failed",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const hint = !online
+    ? "offlineHint"
+    : !items.length
+      ? providers.length
+        ? "noBridge"
+        : "noProviders"
+      : provider && !available
+        ? "missingProvider"
+        : undefined;
+  return (
+    <>
+      <div className="py-3">
+        <Label
+          htmlFor={id}
+          className="flex min-h-8 cursor-pointer items-center justify-between gap-4 leading-5"
+        >
+          <span className="flex min-w-0 items-center gap-2.5">
+            <TextCursorInput
+              className="size-4 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+            {t("title")}
+          </span>
+          <Switch
+            id={id}
+            checked={enabled}
+            disabled={blocked || (!enabled && !items.length)}
+            aria-describedby={`${id}-hint`}
+            onCheckedChange={(enabled) => void save({ enabled })}
+          />
+        </Label>
+        <p
+          id={`${id}-hint`}
+          className="ui-hint mt-1 max-w-prose @min-[28rem]:ml-6.5"
+        >
+          {t("description")}
+        </p>
+      </div>
+      {enabled && (
+        <div className="grid min-w-0 grid-cols-1 gap-4 py-4 @min-[30rem]:grid-cols-2">
+          <div className="grid min-w-0 content-start gap-2">
+            <Label htmlFor={`${id}-provider`}>{t("provider")}</Label>
+            <SelectField
+              id={`${id}-provider`}
+              aria-label={t("provider")}
+              className="h-9 w-full"
+              disabled={blocked || !items.length}
+              value={provider}
+              items={items}
+              placeholder={
+                provider === "claude-code"
+                  ? t("claude")
+                  : provider
+                    ? "Codex"
+                    : t("chooseProvider")
+              }
+              onValueChange={(next) => {
+                if (next !== provider)
+                  void save({ provider: next, model: null });
+              }}
+            />
+            {provider === "claude-code" && (
+              <p className="ui-hint">{t("claudeHint")}</p>
+            )}
+          </div>
+          <ModelPicker
+            key={JSON.stringify([provider, available])}
+            node={node}
+            provider={provider}
+            value={model}
+            dispatch={dispatch}
+            disabled={blocked || !available}
+            choose={(model) => void save({ model })}
+          />
+        </div>
+      )}
+      {hint && (
+        <p className="ui-hint py-3" role="status">
+          {t(hint)}
+        </p>
+      )}
+      {error && (
+        <p className="py-3" role="alert">
+          {t(error)}
+        </p>
+      )}
+    </>
+  );
+}
+
+function TitleSettings({ state, dispatch }: PluginContext) {
+  const { t } = useTranslation(plugin);
+  const computer = useComputers();
+  const id = useId();
+  const nodes = Object.keys(state.nodes).sort();
+  const [target, setTarget] = useState<string>();
+  const node =
+    target ??
+    state.local ??
+    nodes.find((id) => state.nodes[id].online) ??
+    nodes[0];
+  const owner = state.nodes[node];
+  const saved = settings(owner?.snapshot?.plugins[plugin]);
+  const options = nodes.map((value) => {
+    const { label, Icon } = computer(value);
+    return {
+      value,
+      label: state.nodes[value].online
+        ? label
+        : [label, t("offline")].join(" · "),
+      icon: <Icon aria-hidden="true" />,
+    };
+  });
+
+  return (
+    <section className="ui-group @container" aria-label={t("title")}>
+      {nodes.length > 1 && (
+        <div className="ui-row">
+          <Label htmlFor={id}>{t("computer")}</Label>
+          <SelectField
+            id={id}
+            aria-label={t("computer")}
+            value={node}
+            items={options}
+            placeholder={computer(node).label}
+            className="h-9 w-full @min-[24rem]:w-60"
+            onValueChange={setTarget}
+          />
+        </div>
+      )}
+      {nodes.length === 1 && (!state.local || !owner?.online) && (
+        <div className="ui-row">
+          <span>{t("computer")}</span>
+          <span className="flex min-w-0 items-center gap-2 text-muted-foreground [&_svg]:size-4 [&_svg]:shrink-0">
+            {options[0].icon}
+            <span className="truncate">{options[0].label}</span>
+          </span>
+        </div>
+      )}
+      {saved ? (
+        <Machine
+          key={JSON.stringify([node, owner.online])}
+          node={node}
+          state={state}
+          dispatch={dispatch}
+          saved={saved}
+        />
+      ) : (
+        <p role="status" className="ui-hint py-3">
+          {t(owner?.online ? "unsupported" : "offlineHint")}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export default {
+  id: plugin,
+  slot: "chats.settings",
+  optional: true,
+  Component: TitleSettings,
+} satisfies Plugin;

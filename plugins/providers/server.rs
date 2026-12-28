@@ -24,6 +24,8 @@ mod stream;
 mod subagents;
 #[path = "text.rs"]
 mod text;
+#[path = "../chat-title-generation/server.rs"]
+mod titles;
 
 pub(crate) use journal::{busy, fork_parents};
 
@@ -602,6 +604,7 @@ impl Runtime {
             .and_then(|previous| previous.last_run_provider.clone());
         // Commit before spawning any process. A failure after this point must
         // return the receipt and expose the failure through the turn status.
+        let title = state.plan_title(host, &request, &turn.id);
         let (receipt, attachments) = journal::begin(&self.store, host, &request, &turn)?;
         let chat = request.id.clone();
         state.turns.insert(chat.clone(), turn);
@@ -609,6 +612,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title: title.filter(|_| receipt["id"] == 1),
         };
         if let Some(reason) = self.blocked(host, &state, &chat) {
             self.enqueue(host, &mut state, job, reason, &receipt, runtime);
@@ -630,6 +634,7 @@ impl Runtime {
             request,
             project,
             session_id,
+            title,
         } = job;
         let chat = request.id;
         if state.publish(host).is_err() {
@@ -705,6 +710,9 @@ impl Runtime {
                     let _ = state.publish(host);
                 }
                 state.running.insert(chat.clone(), run.control);
+                if let Some(ticket) = title {
+                    self.start_title(ticket);
+                }
                 let manager = self.clone();
                 let host = host.clone();
                 tokio::spawn(async move { manager.stream(host, chat, run.events).await });
@@ -819,6 +827,7 @@ pub(crate) fn install(
         })?;
     }
     runtime.register_environment(host)?;
+    runtime.register_titles(host)?;
     runtime.register_actions(host)?;
     runtime.register_user_questions(host)?;
     for (name, enabled) in [("enable", true), ("disable", false)] {

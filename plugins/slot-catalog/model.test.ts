@@ -71,6 +71,7 @@ test("the directory covers every static render target and distinguishes restrict
   expect(access("chat-list.footer")).toBe("internal");
   expect(access("chat-renderer.blocks")).toBe("internal");
   expect(access("chats.runtime")).toBe("service");
+  expect(access("chats.settings")).toBe("internal");
   expect(access("chats.widgets")).toBe("public");
   expect(access("chat-composer.actions")).toBe("public");
 });

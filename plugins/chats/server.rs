@@ -34,6 +34,9 @@ pub(crate) fn prompt_fits(text: &str, from_question: bool) -> bool {
 struct Chat {
     id: String,
     title: String,
+    // Saving even an unchanged title is an explicit user choice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    manually_named: bool,
     updated_at: i64,
     #[serde(default)]
     message_count: i64,
@@ -244,6 +247,7 @@ pub(crate) fn fork(
         let chat = Chat {
             id: id.into(),
             title,
+            manually_named: true,
             updated_at: timestamp()?,
             message_count: parent.message_count,
             archived: false,
@@ -269,6 +273,39 @@ pub(crate) fn encoded_len(text: &str) -> usize {
         .expect("serializable text")
         .len()
         - 2
+}
+
+/// A generated name changes only the header, never activity, ordering or
+/// history. The guard and the first prompt are checked in the same transaction
+/// as manual renames, deletions and plugin configuration writes.
+pub(crate) fn set_generated_title(
+    store: &Store,
+    host: &Host,
+    id: &str,
+    turn: &str,
+    name: String,
+    current: impl FnOnce() -> bool,
+) -> Outcome {
+    store.update_with_tx(host, "chats", |chats: &mut Vec<Chat>, tx| {
+        let chat = chats
+            .iter_mut()
+            .find(|chat| chat.id == id && !chat.manually_named && !chat.archived)
+            .ok_or(ActionError::Unavailable)?;
+        if !current()
+            || !tx
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM chat_messages
+             WHERE chat_id=?1 AND id=1 AND role='user' AND turn_id=?2)",
+                    params![id, turn],
+                    |row| row.get::<_, bool>(0),
+                )
+                .map_err(|_| ActionError::Failed)?
+        {
+            return Err(ActionError::Unavailable);
+        }
+        chat.title = title(&name)?;
+        Ok(Value::Null)
+    })
 }
 
 // Only the provider runtime can write an assistant message. Journal changes
@@ -467,6 +504,7 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
             let chat = Chat {
                 id: hex::encode(bytes),
                 title,
+                manually_named: false,
                 updated_at: timestamp()?,
                 message_count: 0,
                 archived: false,
@@ -488,6 +526,7 @@ pub fn install(host: &mut Host, store: Arc<Store>) -> Result<()> {
         rename_store.update(host, "chats", |chats: &mut Vec<Chat>| {
             let chat = touch(chats, &input.id)?;
             chat.title = title;
+            chat.manually_named = true;
             Ok(json!(chat))
         })
     })?;
@@ -511,6 +550,60 @@ mod tests {
         let mut host = Host::default();
         install(&mut host, store.clone()).unwrap();
         host
+    }
+
+    #[test]
+    fn generated_names_require_the_local_first_turn_and_survive_a_reopen() {
+        let node = |turn: &str| {
+            let store = Arc::new(Store::memory().unwrap());
+            store
+                .with_connection(|db| {
+                    db.execute(
+                        "INSERT INTO state(plugin, value) VALUES ('chats', ?1)",
+                        [json!([{"id":"same","title":"Draft","updatedAt":1}]).to_string()],
+                    )
+                })
+                .unwrap();
+            let host = setup(&store);
+            append(
+                &store,
+                &host,
+                "same",
+                "Prompt".into(),
+                Author::Prompt {
+                    turn,
+                    attachments: &[],
+                    retry_of: None,
+                    from_question: false,
+                },
+                |_, _| Ok(()),
+            )
+            .unwrap();
+            (store, host)
+        };
+        let (a, first) = node("turn-a");
+        let (b, second) = node("turn-b");
+        let apply = |store: &Store, host: &Host, turn: &str| {
+            set_generated_title(store, host, "same", turn, "Local title".into(), || true)
+        };
+        assert_eq!(apply(&b, &second, "turn-a"), Err(ActionError::Unavailable));
+        apply(&a, &first, "turn-a").unwrap();
+        assert_eq!(
+            setup(&a).snapshot().plugins["chats"][0]["title"],
+            "Local title"
+        );
+        assert_eq!(second.snapshot().plugins["chats"][0]["title"], "Draft");
+        second
+            .dispatch(Action {
+                plugin: "chats".into(),
+                action: "rename".into(),
+                payload: json!({"id":"same","title":"Draft"}),
+            })
+            .unwrap();
+        assert_eq!(
+            apply(&b, &setup(&b), "turn-b"),
+            Err(ActionError::Unavailable)
+        );
     }
 
     #[test]

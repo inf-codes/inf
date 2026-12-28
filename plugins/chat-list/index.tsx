@@ -48,8 +48,6 @@ import {
 } from "./filters";
 import { FooterActions } from "./footer";
 import { ChatListHeader, emptyFilters } from "./header";
-import en from "./locales/en.json";
-import ru from "./locales/ru.json";
 import { SubagentRows } from "./subagents";
 
 export { chats, searchChats };
@@ -440,13 +438,5 @@ export default {
   slot: "primarySidebar",
   optional: true,
   Component: ChatList,
-  settings: [
-    {
-      id: "chats",
-      order: 4,
-      title: { ru: ru.chats, en: en.chats },
-      icon: <MessagesSquare aria-hidden="true" />,
-      Component: ChatSettings,
-    },
-  ],
+  contributions: { "chats.settings": ChatSettings },
 } satisfies Plugin;
