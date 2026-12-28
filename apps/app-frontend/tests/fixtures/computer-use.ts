@@ -44,6 +44,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
       let unknown = false;
       let failedStatus = "";
       let updates = 0;
+      let agents = false;
       let proof = "user-reviewed";
       let hold = "";
       const held: (() => void)[] = [];
@@ -116,6 +117,24 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
                 turns:
                   id === "mac"
                     ? {
+                        ...(agents && {
+                          sample: {
+                            id: "current",
+                            provider: "codex",
+                            model: "test",
+                            status: "running",
+                            text: "Current message",
+                            tools: [],
+                            permissions: [],
+                            usage: { input: 120, output: 1 },
+                            subagents: Array.from({ length: 5 }, (_, i) => ({
+                              id: `agent-${i}`,
+                              name: `Agent ${i}`,
+                              status: "running",
+                              task: "Check the itinerary",
+                            })),
+                          },
+                        }),
                         other: {
                           id: "background",
                           provider: "codex",
@@ -188,6 +207,7 @@ export async function setup(page: Page, mobile: boolean, locale = "ru") {
           return;
         }
         if (state === "background") updates++;
+        else if (state === "agents") agents = true;
         else if (state === "offline") {
           online = false;
           proof += "-new";

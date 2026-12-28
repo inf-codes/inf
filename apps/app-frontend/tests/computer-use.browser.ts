@@ -457,6 +457,98 @@ async function openReviewedChat(page: Page, touch: boolean) {
 
   return { card, control, expectControlsVisible, use };
 }
+for (const [width, height] of [
+  [320, 390],
+  [320, 470],
+  [390, 844],
+]) {
+  test(
+    `a pending review and five agents leave one complete message visible at ${width}×${height}`,
+    async () =>
+      withPage(width, async (page) => {
+        const { control } = await openReviewedChat(page, true);
+        const panel = page.locator("[data-agent-panel]");
+        const toggle = panel.locator("button[aria-expanded]").first();
+        const input = page.locator("[data-chat-composer] textarea");
+        const history = page.locator(".chat-history");
+        const message = history.getByText("Current message", { exact: true });
+        const draft = "First\nSecond\nThird\nFourth\nFifth";
+        const visible = async () => {
+          await page.waitForFunction(() => {
+            const view = document.querySelector(".chat-viewport");
+            return (
+              view && view.scrollHeight - view.clientHeight - view.scrollTop < 1
+            );
+          });
+          const box = await history.boundingBox();
+          const row = await message.boundingBox();
+          if (!box || !row) throw Error("Missing message");
+          expect(row.y).toBeGreaterThanOrEqual(box.y);
+          expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height);
+          return box.height;
+        };
+        await change(page, "agents");
+        await message.waitFor();
+        if ((await toggle.getAttribute("aria-expanded")) !== "true")
+          await toggle.tap();
+        await panel.locator("ul").waitFor();
+        await input.tap();
+        await input.fill(draft);
+        await page.setViewportSize({ width, height });
+        await change(page, "typing");
+        await control(ru.inspect).waitFor();
+        const end =
+          process.platform === "darwin" ? "Meta+ArrowDown" : "Control+End";
+        await input.press(end);
+        await page.keyboard.insertText("!");
+        expect(await input.inputValue()).toBe(`${draft}!`);
+        const expanded = await history.evaluate((el) => el.clientHeight);
+        if (width === 390) {
+          expect(
+            await panel.locator("ul").evaluate((list) => {
+              const second = list.children[1].getBoundingClientRect();
+              return second.bottom <= list.getBoundingClientRect().bottom;
+            }),
+          ).toBe(true);
+          await panel.locator("li").last().scrollIntoViewIfNeeded();
+          expect(
+            await panel.locator("ul").evaluate((list) => list.scrollTop),
+          ).toBeGreaterThan(0);
+        }
+        await toggle.tap();
+        await panel.locator("ul").waitFor({ state: "hidden" });
+        expect(
+          await history.evaluate((el) => el.clientHeight),
+        ).toBeGreaterThanOrEqual(expanded);
+        await visible();
+        await toggle.tap();
+        await panel.locator("ul").waitFor();
+        expect(await visible()).toBe(expanded);
+        await input.tap();
+        await input.press(end);
+        await page.keyboard.insertText("?");
+        expect(
+          await input.evaluate((field: HTMLTextAreaElement) => {
+            // A native caret can leave some of the line's lower leading off screen.
+            const style = getComputedStyle(field);
+            const line = Number.parseFloat(style.lineHeight);
+            const leading = (line - Number.parseFloat(style.fontSize)) / 2;
+            return (
+              field === document.activeElement &&
+              field.selectionEnd === field.value.length &&
+              field.clientHeight >= line &&
+              field.scrollHeight - field.scrollTop - field.clientHeight <=
+                leading
+            );
+          }),
+        ).toBe(true);
+        await page.setViewportSize({ width, height: 844 });
+        expect(await input.inputValue()).toBe(`${draft}!?`);
+      }),
+    20000,
+  );
+}
+
 for (const height of [390, 470]) {
   test(
     `the 320×${height} keyboard viewport keeps decisions and the full input available`,
