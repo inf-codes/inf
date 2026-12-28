@@ -1,6 +1,9 @@
 "use client";
+
 // beui.dev/components/agents/streaming-response
 
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type ReactNode, useCallback, useId, useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -8,9 +11,7 @@ import {
   RotateCcw,
   ThumbsDown,
   ThumbsUp,
-} from "lucide-react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { type ReactNode, useCallback, useId, useState } from "react";
+} from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_PRESS, SPRING_SWAP } from "../../lib/ease";
 import { useCopy } from "../../lib/hooks/use-copy";
@@ -235,7 +236,7 @@ export function StreamingResponse({
                       <ThumbsUp
                         className={cn(
                           "size-3.5",
-                          currentFeedback === "up" && "fill-current",
+                          currentFeedback === "up" && "[--icon-fill:0.75]",
                         )}
                       />
                     </ActionIcon>
@@ -251,7 +252,7 @@ export function StreamingResponse({
                       <ThumbsDown
                         className={cn(
                           "size-3.5",
-                          currentFeedback === "down" && "fill-current",
+                          currentFeedback === "down" && "[--icon-fill:0.75]",
                         )}
                       />
                     </ActionIcon>
@@ -276,7 +277,7 @@ export function StreamingResponse({
                     aria-hidden="true"
                     animate={{ rotate: currentSourcesOpen ? 180 : 0 }}
                     transition={reduce ? { duration: 0 } : SPRING_SWAP}
-                    className="text-muted-foreground/50 group-hover:text-muted-foreground"
+                    className="text-muted-foreground/85 group-hover:text-muted-foreground"
                   >
                     <ChevronDown className="size-3" />
                   </motion.span>

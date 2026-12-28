@@ -1,7 +1,7 @@
 "use client";
+
 // beui.dev/components/agents/todo-list
 
-import { ChevronDown, ListTodo } from "lucide-react";
 import {
   AnimatePresence,
   motion,
@@ -9,6 +9,7 @@ import {
   useReducedMotion,
 } from "motion/react";
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
+import { ChevronDown, ListTodo } from "../../../components/icons";
 import { cn } from "../../../lib/utils";
 import { EASE_OUT, SPRING_LAYOUT, SPRING_SWAP } from "../../lib/ease";
 import { useStatusOpen } from "../../lib/hooks/use-status-open";
@@ -93,11 +94,19 @@ function TodoHeaderIcon({ complete }: { complete: boolean }) {
             transition={reduce ? { duration: 0 } : SPRING_SWAP}
             className="absolute size-5.5 overflow-visible text-foreground"
           >
-            <circle cx="12" cy="12" r="9" fill="currentColor" />
+            <circle
+              cx="12"
+              cy="12"
+              r="9"
+              fill="currentColor"
+              fillOpacity="0.34"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            />
             <motion.path
               d="M7.5 12.25 10.5 15.25 16.75 8.75"
               fill="none"
-              stroke="white"
+              stroke="currentColor"
               strokeWidth="2.25"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -164,7 +173,9 @@ function TodoStatusIcon({
         strokeDasharray={status === "pending" ? "2 3" : undefined}
         strokeLinecap="round"
         initial={false}
-        animate={{ fillOpacity: status === "completed" ? 0.06 : 0 }}
+        animate={{
+          fillOpacity: active ? 0 : status === "pending" ? 0.18 : 0.34,
+        }}
         transition={
           reduce ? { duration: 0 } : { duration: 0.18, ease: EASE_OUT }
         }
@@ -325,7 +336,7 @@ export function TodoList({
           aria-hidden="true"
           animate={{ rotate: currentOpen ? 180 : 0 }}
           transition={reduce ? { duration: 0 } : SPRING_SWAP}
-          className="text-muted-foreground/50 transition-colors group-hover:text-muted-foreground"
+          className="text-muted-foreground/85 transition-colors group-hover:text-muted-foreground"
         >
           <ChevronDown className="size-3.5" />
         </motion.span>

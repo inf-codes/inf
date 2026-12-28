@@ -1,22 +1,22 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Subagent, SubagentStep } from "@inf.codes/plugin-sdk/chat";
 import { IconSwap } from "@inf.codes/ui/agents/icon-swap";
-import { cn } from "@inf.codes/ui/lib/utils";
 import {
   Check,
   CircleAlert,
   CirclePause,
   LoaderCircle,
-  Square,
+  Stop,
   WifiOff,
-} from "lucide-react";
+} from "@inf.codes/ui/components/icons";
+import { cn } from "@inf.codes/ui/lib/utils";
 
 const marks = {
   running: LoaderCircle,
   waiting: CirclePause,
   completed: Check,
   failed: CircleAlert,
-  cancelled: Square,
+  cancelled: Stop,
   interrupted: CircleAlert,
   offline: WifiOff,
 };

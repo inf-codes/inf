@@ -1,9 +1,15 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { Dispatch, Json } from "@inf.codes/plugin-sdk";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  Check,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { Check, LoaderCircle, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { catalog } from "./catalog";
 

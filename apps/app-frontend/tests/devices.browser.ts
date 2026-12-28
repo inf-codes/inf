@@ -153,7 +153,7 @@ test("each phone gets its own QR and can be revoked without affecting other phon
     await save.click();
     await dialog.waitFor({ state: "hidden" });
     await edit("My Mac · desktop").waitFor();
-    await row("My Mac").locator("svg.lucide-laptop").waitFor();
+    await row("My Mac").locator("svg[data-icon=laptop]").waitFor();
     await page.getByRole("button", { name: "Check connection" }).click();
     expect(await count("ping")).toBe("desktop");
     await edit("My Mac · desktop").click();
@@ -196,7 +196,7 @@ test("each phone gets its own QR and can be revoked without affecting other phon
     await dialog.locator('label[title="Tablet"]').click();
     await save.click();
     await edit("Phone A · mobile-3").waitFor();
-    await row("Phone A").locator("svg.lucide-tablet").waitFor();
+    await row("Phone A").locator("svg[data-icon=device-tablet]").waitFor();
     await edit("mobile-4").waitFor();
     await revoke.click();
     const alert = page.getByRole("alertdialog");

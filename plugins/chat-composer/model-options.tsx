@@ -1,9 +1,9 @@
 import { useTranslation } from "@inf.codes/i18n";
 import type { AgentInfo, Choice, Model } from "@inf.codes/plugin-sdk/chat";
+import { ShieldAlert } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { StepSlider } from "@inf.codes/ui/components/slider";
-import { ShieldAlert } from "lucide-react";
 import { useId } from "react";
 import { modelNamespace } from "./model-i18n";
 import { reasoningName } from "./models";

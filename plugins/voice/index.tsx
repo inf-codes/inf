@@ -7,8 +7,8 @@ import {
   useSettings,
 } from "@inf.codes/plugin-sdk";
 import { VoiceNote } from "@inf.codes/ui/agents/voice-note";
+import { Mic } from "@inf.codes/ui/components/icons";
 import { toast } from "@inf.codes/ui/components/toast";
-import { Mic } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useChatComposer } from "../chats/model";
 import { useComputers } from "../devices/display";
