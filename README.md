@@ -324,7 +324,7 @@ bun run cli --node mac plugins install chat-count
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
 [Automations](plugins/automations) ·
 [Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
-[Inline visualizations](plugins/inline-vis) · [Providers](plugins/providers)
+[Inline visualizations](plugins/inline-vis) · [LaTeX](plugins/latex) · [Providers](plugins/providers)
 
 [Storage](plugins/storage) exposes a read-only `storage.usage` query with no
 payload. The selected node measures its own group directory. Sum `database`,
