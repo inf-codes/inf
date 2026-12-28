@@ -162,7 +162,7 @@ impl Plan {
 }
 
 pub(super) enum Prepared {
-    Replay(Value),
+    Replay { result: Value, link: Option<String> },
     Read(Value, Vec<Chat>),
     Open(Chat),
     Change(Box<Plan>),

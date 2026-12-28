@@ -416,6 +416,50 @@ async fn retry_after_a_policy_change_cannot_extend_the_original_chain() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn retry_recovers_chat_links_without_replaying_work() {
+    let owner = Owner::with("bridge");
+    let chat = owner.chat("Origin", None);
+    let actions = json!([
+        {"action":"create","title":"Notes"},
+        {"action":"start","title":"Worker","message":"Ready"}
+    ]);
+    let first = owner.send(
+        &chat,
+        "codex",
+        &format!(
+            "test:{}",
+            json!({
+                "commands":actions, "failAfter":true, "retryCommands":actions
+            })
+        ),
+    );
+    owner
+        .wait(&chat, |t| t["id"] == first && t["status"] == "failed")
+        .await;
+    let original = owner.settled(&chat, 1).await;
+    let retry = owner
+        .call(
+            "providers",
+            "retry",
+            json!({
+                "id":chat, "turnId":first, "requestId":random_id().unwrap()
+            }),
+        )
+        .unwrap();
+    let turn = retry["turnId"].as_str().unwrap();
+    owner
+        .wait(&chat, |t| t["id"] == turn && t["status"] == "completed")
+        .await;
+    let card = owner.review(&chat, turn);
+    let links = card["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0]["title"], "Notes");
+    assert_eq!(links[1]["id"], original[0]["targetId"]);
+    assert_eq!(owner.inbox(&chat), original);
+    assert_eq!(owner.view("chats").as_array().unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn retries_of_failed_turns_cannot_recreate_an_accepted_task() {
     let owner = Owner::with("bridge");
     let chat = owner.chat("Origin", None);

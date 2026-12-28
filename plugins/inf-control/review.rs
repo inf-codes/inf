@@ -278,7 +278,7 @@ impl Runtime {
             .find(|p| p.proof(host) == *proof)
             .ok_or(ActionError::Forbidden)?;
         let index = Index::read(host, &source.grant).map_err(|_| ActionError::Unavailable)?;
-        if let Some(receipt) = self.receipt(&source, &proposal.key, &index)? {
+        if let Some((_, receipt)) = self.receipt(&source, &proposal.key, &index)? {
             return Ok(receipt);
         }
         let mut plan = proposal.plan.clone();

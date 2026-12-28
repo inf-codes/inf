@@ -335,7 +335,14 @@ impl Offer {
         let source = self.source.clone();
         let index = Index::read(host, &source.grant)?;
         match prepared {
-            Prepared::Replay(prior) => Ok(prior),
+            Prepared::Replay { result, link } => {
+                if let Some(id) = link {
+                    // The original turn may have failed before saving its card.
+                    // A full card cannot undo a previously committed receipt.
+                    let _ = self.card.with_link(&id, || Ok(()));
+                }
+                Ok(result)
+            }
             Prepared::Read(mut result, observed) => {
                 for row in observed {
                     self.remember(row);
@@ -501,10 +508,24 @@ impl Runtime {
             let key = offer.key(&command);
             let index = Index::read(host, &source.grant)?;
             if let Some(prior) = offer.actions.get(&key) {
-                return Ok((key, Prepared::Replay(prior.clone())));
+                return Ok((
+                    key,
+                    Prepared::Replay {
+                        result: prior.clone(),
+                        link: None,
+                    },
+                ));
             }
-            if let Some(prior) = self.receipt(&source, &key, &index).map_err(reason)? {
-                return Ok((key, Prepared::Replay(prior)));
+            if let Some((id, result)) = self.receipt(&source, &key, &index).map_err(reason)? {
+                let show = call.is_none()
+                    || matches!(command, Command::Start { .. } | Command::Create { .. });
+                return Ok((
+                    key,
+                    Prepared::Replay {
+                        result,
+                        link: show.then_some(id),
+                    },
+                ));
             }
             let plan = index.prepare(self, host, &source, &command)?;
             Ok((key, plan))
@@ -596,7 +617,7 @@ impl Runtime {
         source: &Source,
         key: &str,
         index: &Index<'_>,
-    ) -> Result<Option<Value>, ActionError> {
+    ) -> Result<Option<(String, Value)>, ActionError> {
         let row = self
             .store
             .with_connection(|db| {
@@ -624,7 +645,7 @@ impl Runtime {
             return Err(ActionError::OutcomeUnknown);
         }
         let chat = index.chat(&id).map_err(|_| ActionError::Unavailable)?;
-        Ok(Some(receipt(index, chat, task.as_deref())))
+        Ok(Some((id, receipt(index, chat, task.as_deref()))))
     }
 }
 
