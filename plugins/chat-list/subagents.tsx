@@ -59,10 +59,11 @@ function Branches({
         aria-expanded={!collapsed}
         aria-label={toggleLabel}
         title={toggleLabel}
-        className="absolute top-6.5 right-1.5 flex h-6 w-14 items-center justify-end gap-1 rounded-md px-1 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:bottom-0 pointer-coarse:before:h-11"
+        className="ms-2 flex h-10 max-w-[calc(100%-1rem)] items-center gap-1.5 rounded-md px-2 text-xs tabular-nums text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:pointer-fine:h-7"
         onClick={toggle}
       >
         <GitFork className="size-3.5" aria-hidden="true" />
+        <span className="truncate">{t("agents.title")}</span>
         {agents.length}
         <ChevronDown
           aria-hidden="true"

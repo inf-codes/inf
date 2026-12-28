@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@inf.codes/ui/components/alert-dialog";
+import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
   ContextMenu,
@@ -21,6 +22,7 @@ import {
 import {
   Archive,
   ArchiveRestore,
+  Ellipsis,
   LoaderCircle,
   PencilLine,
   Pin,
@@ -94,18 +96,23 @@ export async function requestDeletion(
 export function ChatActions({
   row,
   canPin,
+  location,
+  updated,
   lastAgent,
   worktree,
   children,
 }: {
   row: ChatRow;
   canPin?: boolean;
+  location: string;
+  updated: string;
   lastAgent?: string;
   worktree?: string;
   children: ReactNode;
 }) {
   const { t } = useTranslation("chat-list");
   const area = useRef<HTMLDivElement>(null);
+  const more = useRef<HTMLButtonElement>(null);
   const focusTarget = useRef<HTMLElement | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const inFlight = useRef(false);
@@ -143,8 +150,7 @@ export function ChatActions({
     if (!failure) setDialog(undefined);
   }
 
-  function openAtRow() {
-    const trigger = area.current;
+  function openAtRow(trigger: HTMLElement | null) {
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
     // Base UI anchors a context menu to the event coordinates. Use the
@@ -164,16 +170,32 @@ export function ChatActions({
       <ContextMenu
         open={menu}
         onOpenChange={(open) => {
-          if (open)
-            focusTarget.current = area.current?.querySelector("button") ?? null;
+          if (open) {
+            focusTarget.current =
+              document.activeElement === more.current
+                ? more.current
+                : (area.current?.querySelector("button") ?? null);
+          }
           setMenu(open);
         }}
       >
         <ContextMenuTrigger
           ref={area}
-          className="min-w-0"
+          className="relative min-w-0"
           aria-busy={pending || undefined}
           onKeyDown={(event) => {
+            // Until the popup takes focus, Escape still lands on the row in
+            // the phone's drawer. Dismiss only the innermost surface.
+            if (
+              menu &&
+              event.key === "Escape" &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              setMenu(false);
+              return;
+            }
             if (
               event.key !== "ContextMenu" &&
               !(event.key === "F10" && event.shiftKey)
@@ -181,7 +203,9 @@ export function ChatActions({
               return;
             event.preventDefault();
             event.stopPropagation();
-            openAtRow();
+            openAtRow(
+              event.target === more.current ? more.current : area.current,
+            );
           }}
           onTouchEndCapture={(event) => {
             // After a long press, WebViews can synthesize a click at the
@@ -196,32 +220,47 @@ export function ChatActions({
           }}
         >
           {children}
+          <Button
+            ref={more}
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="absolute end-0.5 top-0.5 h-9 w-10 rounded-md text-muted-foreground hover:bg-foreground/10 md:pointer-fine:h-7 md:pointer-fine:w-8"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={menu}
+            disabled={!row.online}
+            aria-disabled={pending || undefined}
+            onClick={(event) => {
+              if (pending) return;
+              event.currentTarget.focus({ preventScroll: true });
+              openAtRow(event.currentTarget);
+            }}
+          >
+            <Ellipsis aria-hidden="true" />
+          </Button>
         </ContextMenuTrigger>
-        <button
-          type="button"
-          className="sr-only"
-          tabIndex={-1}
-          aria-label={label}
-          aria-haspopup="menu"
-          aria-expanded={menu}
-          disabled={disabled}
-          onClick={openAtRow}
-        />
         <ContextMenuContent
           aria-label={label}
-          aria-describedby={lastAgent || worktree ? agentId : undefined}
+          aria-describedby={agentId}
           className={menuClass}
           finalFocus={dialog ? false : focusTarget}
         >
-          {(lastAgent || worktree) && (
-            <p
-              id={agentId}
-              className="max-w-60 px-2 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-            >
-              {lastAgent}
-              {worktree && <bdi className="block">{worktree}</bdi>}
-            </p>
-          )}
+          <div
+            id={agentId}
+            className="grid max-w-60 gap-0.5 px-2 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+          >
+            <strong dir="auto" className="font-medium text-foreground">
+              {row.item.title}
+            </strong>
+            <bdi>{location}</bdi>
+            {worktree && <bdi>{worktree}</bdi>}
+            {lastAgent && <span>{lastAgent}</span>}
+            <time dateTime={new Date(row.item.updatedAt).toISOString()}>
+              {updated}
+            </time>
+          </div>
+          <ContextMenuSeparator />
           <ContextMenuItem
             disabled={disabled}
             className={itemClass}

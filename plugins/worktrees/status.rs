@@ -1,6 +1,6 @@
-//! Branch badges are a bounded, owner-local read. The sidebar asks only
-//! about visible projects. Reuse an observation until Git replaces HEAD or
-//! redirects the worktree, regardless of the number of chats or token updates.
+//! The sidebar batches visible projects or the candidates of an active search.
+//! Reuse an owner-local observation until Git replaces HEAD or redirects the
+//! worktree, regardless of the number of chats or token updates.
 use super::{
     Access, ActionError, Arc, BTreeMap, Host, ID, Mutex, Store, Value, git, json, parse, resolve,
 };

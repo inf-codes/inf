@@ -9,13 +9,16 @@ import {
 import type { AgentInfo, Turn } from "@inf.codes/plugin-sdk/chat";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  Archive,
   Bot,
   ChevronDown,
   Folder,
   MessagesSquare,
   Pin,
+  Search,
   Trash2,
   WifiOff,
+  X,
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { Selection } from "@inf.codes/ui/components/selection";
@@ -56,12 +59,16 @@ import {
   useChatNavigation,
   type Navigation as WorkbenchNavigation,
 } from "../workbench/context";
-import { Branches, useBranch } from "../worktrees/badges";
+import { Branches, useBranch, useBranchSearch } from "../worktrees/badges";
 import { ChatActions } from "./actions";
 import { confirmation, useDeleteConfirmation } from "./confirmation";
 import {
+  groupChats,
+  type ProjectIndex,
   type ProjectRow,
+  pinned,
   projectChoices,
+  projectIndex,
   projectKey,
   searchChats,
   unassigned,
@@ -85,7 +92,6 @@ type Navigation = Pick<
 type GroupNavigation = Navigation & { agentFolds: Map<string, string> };
 
 const AgentIcon = createContext<ReactNode>(undefined);
-type ProjectCaption = { name: string; source?: string };
 
 function supportsPin(node: PluginContext["state"]["nodes"][string]) {
   const catalog = node.snapshot?.plugins.plugins;
@@ -121,7 +127,8 @@ function LastAgent({ label }: { label: string }) {
 const ChatButton = memo(function ChatButton({
   row,
   canPin,
-  project: caption,
+  project,
+  group,
   select,
   active,
   unread,
@@ -131,13 +138,14 @@ const ChatButton = memo(function ChatButton({
   Device,
   label,
   fullName,
+  showComputer,
   lastAgent,
-  branches,
   time,
 }: {
   row: ChatRow;
   canPin: boolean;
-  project?: ProjectCaption;
+  project?: string;
+  group?: string;
   select: Navigation["select"];
   active: boolean;
   unread?: boolean;
@@ -147,50 +155,48 @@ const ChatButton = memo(function ChatButton({
   Device: typeof Folder;
   label: string;
   fullName: string;
+  showComputer: boolean;
   lastAgent?: string;
-  branches: boolean;
   time: Intl.DateTimeFormat;
 }) {
   const { t } = useTranslation("chat-list");
   const { nodeId, item, online } = row;
-  const tree = useBranch(
-    nodeId,
-    item.projectId,
-    caption?.source ?? caption?.name,
-  );
-  const project = (tree.known && caption?.source) || caption?.name;
+  const tree = useBranch(nodeId, item.projectId);
+  const caption = (tree.known ? group : project) ?? t("noProject");
+  const fallback = !tree.known && project && project !== group;
+  const showLocation = item.pinned || fallback;
+  const device =
+    !online || (!group && showComputer) || (showLocation && showComputer);
+  const updated = time.format(item.updatedAt);
   return (
     <ChatActions
       row={row}
       canPin={canPin}
       lastAgent={lastAgent}
+      location={`${project ?? t("noProject")} · ${fullName}`}
+      updated={updated}
       worktree={tree.full}
     >
       <Button
         ref={tree.button}
         type="button"
+        aria-description={`${caption} · ${fullName} · ${updated}`}
         aria-keyshortcuts="Shift+F10 ContextMenu"
         variant="ghost"
         aria-current={active ? "true" : undefined}
         className={cn(
-          "relative isolate h-auto min-h-14 w-full flex-col items-stretch gap-0.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium whitespace-normal",
+          "relative isolate h-auto min-h-11 w-full flex-col items-stretch gap-0.5 border-0 px-2 py-2 text-start font-medium whitespace-normal md:pointer-fine:min-h-9 md:pointer-fine:py-[7px]",
           !active && "hover:bg-accent/65",
         )}
         onClick={() => select({ nodeId, id: item.id })}
       >
         {active && <Selection group="current-chat" />}
-        <span className="flex min-w-0 items-center gap-1.5 leading-5">
+        <span className="flex min-w-0 items-center gap-1.5 pe-9 text-[0.9375rem] leading-5 md:pointer-fine:pe-7 md:pointer-fine:text-sm md:pointer-fine:leading-[18px]">
           {unread && (
             <>
               <StatusDot active className="text-primary" />
               <span className="sr-only">{t("unread")}</span>
             </>
-          )}
-          {item.pinned && (
-            <Pin
-              className="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
           )}
           <span dir="auto" className="truncate" title={item.title}>
             {item.title}
@@ -208,60 +214,115 @@ const ChatButton = memo(function ChatButton({
               />
             </span>
           )}
+          {lastAgent && <LastAgent label={lastAgent} />}
         </span>
-        <span
-          className={cn(
-            "@container/metadata flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground",
-            branches && "mr-14",
-          )}
-        >
-          <Device className="size-3" aria-hidden="true" />
-          <span className="@container/device flex min-w-0 flex-1 items-center gap-1.5">
-            {project && (
+        {(showLocation || device || queued || !tree.line) && (
+          <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-4 font-normal text-muted-foreground md:pointer-fine:text-xs">
+            {showLocation && (
               <>
-                <span
-                  className="max-w-1/2 truncate @max-[5rem]/device:sr-only"
-                  title={caption?.name}
-                >
-                  {project}
-                </span>
-                <span aria-hidden="true" className="@max-[5rem]/device:hidden">
-                  ·
+                <Folder className="size-3.5" aria-hidden="true" />
+                <span dir="auto" className="truncate" title={caption}>
+                  {caption}
                 </span>
               </>
             )}
-            <span className="truncate" title={fullName}>
-              {label}
-            </span>
+            {device && (
+              <>
+                <Device className="size-3.5" aria-hidden="true" />
+                <span dir="auto" className="truncate" title={fullName}>
+                  {label}
+                </span>
+              </>
+            )}
+            {!online ? (
+              <span className="shrink-0">{t("offline")}</span>
+            ) : queued ? (
+              <span className="truncate">{t("queued")}</span>
+            ) : !tree.line && !showLocation && !device ? (
+              <time
+                className="truncate tabular-nums"
+                dateTime={new Date(item.updatedAt).toISOString()}
+              >
+                {updated}
+              </time>
+            ) : null}
           </span>
-          {online && queued && <span className="shrink-0">{t("queued")}</span>}
-          {!online && (
-            <span className="shrink-0 @max-[11rem]/metadata:sr-only">
-              {t("offline")}
-            </span>
-          )}
-          {lastAgent && <LastAgent label={lastAgent} />}
-          <time
-            className="shrink-0 tabular-nums"
-            dateTime={new Date(item.updatedAt).toISOString()}
-          >
-            {time.format(item.updatedAt)}
-          </time>
-        </span>
-        {tree.line}
+        )}
+        {/* A pin already has a project line. Reserve its Git line while
+            loading so a click on the next heading can't land on the pin. */}
+        {tree.line ??
+          (item.pinned && tree.pending && (
+            <span className="h-4" aria-hidden="true" />
+          ))}
       </Button>
     </ChatActions>
   );
 });
 
-function Group({
-  start,
-  window,
+function GroupHeading({
+  group,
+  project,
+  computer,
   collapsed,
   toggle,
-  group,
-  rows,
-  names,
+}: {
+  group: string;
+  project?: string;
+  computer?: string;
+  collapsed: boolean;
+  toggle: () => void;
+}) {
+  const { t } = useTranslation("chat-list");
+  const style =
+    "flex min-h-9 w-full items-center gap-1.5 px-2 text-[0.8125rem] font-normal text-foreground/75 md:pointer-fine:min-h-8 md:pointer-fine:text-xs";
+  if (group === pinned) {
+    return (
+      <h3 className={style}>
+        <Pin className="size-[15px]" aria-hidden="true" />
+        {t("pinned")}
+      </h3>
+    );
+  }
+  const Icon = project ? Folder : MessagesSquare;
+  const title = project ?? t("noProject");
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-expanded={!collapsed}
+      className={cn(
+        style,
+        "h-auto justify-start border-0 py-1 text-start aria-expanded:bg-transparent aria-expanded:text-foreground/75 aria-expanded:hover:bg-foreground/[0.065]",
+      )}
+      onClick={toggle}
+    >
+      <Icon className="size-[15px]" aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate" dir="auto" title={title}>
+        {title}
+      </span>
+      {computer && (
+        <span className="max-w-[42%] truncate" dir="auto" title={computer}>
+          {computer}
+        </span>
+      )}
+      <ChevronDown
+        aria-hidden="true"
+        className={cn(
+          "size-3.5 motion-safe:transition-transform ease-ui",
+          collapsed && "-rotate-90",
+        )}
+      />
+    </Button>
+  );
+}
+
+function ChatGroups({
+  position,
+  sections,
+  index,
+  savedFolds,
+  setFolds,
+  showComputer,
   selected,
   select,
   turnFor,
@@ -270,186 +331,50 @@ function Group({
   pinOwners,
   agentFolds,
 }: GroupNavigation & {
-  group: "pinned" | "today" | "earlier";
-  start: number;
-  window: ReturnType<typeof useVirtualRows>;
-  collapsed: boolean;
-  toggle: () => void;
-  rows: ChatRow[];
-  names: ReadonlyMap<string, ProjectCaption>;
+  position?: ReadingPosition;
+  sections: ReturnType<typeof groupChats>;
+  index: ProjectIndex;
+  savedFolds: ReadonlySet<string>;
+  setFolds: (groups: Set<string>) => void;
+  showComputer: boolean;
 }) {
   const { t, i18n } = useTranslation("chat-list");
   const { t: renderer } = useTranslation("chat-renderer");
   const computer = useComputers();
-  const listId = useId();
+  const [searchFolds, setSearchFolds] = useState(() => new Set<string>());
+  const folded = position ? savedFolds : searchFolds;
+  function toggle(group: string) {
+    const next = new Set(folded);
+    if (next.has(group)) next.delete(group);
+    else next.add(group);
+    if (position) setFolds(next);
+    else setSearchFolds(next);
+  }
+  const viewport = useRef<HTMLDivElement>(null);
   const time = useMemo(
     () =>
-      new Intl.DateTimeFormat(
-        i18n.language,
-        group === "today"
-          ? { timeStyle: "short" }
-          : { month: "short", day: "numeric" },
-      ),
-    [i18n.language, group],
+      new Intl.DateTimeFormat(i18n.language, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+    [i18n.language],
   );
-  if (!rows.length) return null;
-  const first = start + 1;
-  const slice = window.slice(first, first + (collapsed ? 0 : rows.length));
-
-  return (
-    <div>
-      <div
-        ref={window.measure}
-        data-virtual-row={start}
-        className={start ? "pt-4" : undefined}
-      >
-        <Button
-          variant="ghost"
-          aria-expanded={!collapsed}
-          aria-controls={listId}
-          className="h-8 w-full gap-2 rounded-md px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent"
-          onClick={toggle}
-        >
-          {t(group)}
-          <span
-            aria-hidden="true"
-            className="mr-auto text-xs font-normal tabular-nums"
-          >
-            {rows.length}
-          </span>
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 motion-safe:transition-transform ease-ui",
-              collapsed && "-rotate-90",
-            )}
-          />
-        </Button>
-      </div>
-      <ul
-        id={listId}
-        hidden={collapsed}
-        className="ui-reveal flow-root"
-        style={{ paddingBottom: slice.after }}
-      >
-        {slice.rows.map(({ index, before }) => {
-          const row = rows[index - first];
-          const { nodeId, item, key, online } = row;
-          const project = names.get(projectKey(row));
-          const turn = turnFor?.(row);
-          const provider = turn?.lastRunProvider;
-          const agent = provider
-            ? agents?.get(nodeId)?.get(provider)
-            : undefined;
-          const lastAgent = provider
-            ? t("lastAgent", { name: agent?.name.trim() || provider })
-            : undefined;
-          const status =
-            online &&
-            turn &&
-            turn.status !== "completed" &&
-            turn.status !== "queued"
-              ? turn.status
-              : undefined;
-          const statusLabel = status
-            ? renderer(turn?.question ? "status.question" : `status.${status}`)
-            : undefined;
-          const current =
-            selected?.nodeId === nodeId && selected.id === item.id;
-          const machine = computer(nodeId);
-          const Device = online ? (project ? Folder : machine.Icon) : WifiOff;
-          return (
-            <li
-              key={key}
-              ref={window.measure}
-              data-virtual-row={index}
-              style={{ marginTop: before }}
-              aria-posinset={index - first + 1}
-              aria-setsize={rows.length}
-              className={cn(
-                "relative min-w-0",
-                index < first + rows.length - 1 && "pb-0.5",
-              )}
-            >
-              <AgentIcon value={agent?.icon}>
-                <ChatButton
-                  row={row}
-                  canPin={pinOwners?.has(nodeId) ?? false}
-                  project={project}
-                  select={select}
-                  active={current && !selected.subagent}
-                  unread={unread?.has(key)}
-                  status={status}
-                  statusLabel={statusLabel}
-                  queued={turn?.status === "queued"}
-                  Device={Device}
-                  label={machine.label}
-                  fullName={machine.fullName}
-                  lastAgent={lastAgent}
-                  branches={!!turn?.subagents?.length}
-                  time={time}
-                />
-              </AgentIcon>
-              {!!turn?.subagents?.length && (
-                <SubagentRows
-                  key={turn.id}
-                  folds={agentFolds}
-                  row={row}
-                  turnId={turn.id}
-                  agents={turn.subagents}
-                  selectedId={
-                    current && selected.subagent?.turnId === turn.id
-                      ? selected.subagent.id
-                      : undefined
-                  }
-                  select={select}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
-}
-
-function ChatGroups({
-  position,
-  pinned,
-  today,
-  earlier,
-  names,
-  select,
-  ...navigation
-}: GroupNavigation & {
-  position?: ReadingPosition;
-  pinned: ChatRow[];
-  today: ChatRow[];
-  earlier: ChatRow[];
-  names: ReadonlyMap<string, ProjectCaption>;
-}) {
-  const viewport = useRef<HTMLDivElement>(null);
-  const [folded, setFolded] = useState({
-    pinned: false,
-    today: false,
-    earlier: false,
-  });
-  const { keys, sections } = useMemo(() => {
+  // A project per chat must be as cheap to render as one large project.
+  // Headings and chats share the same virtual window and reading anchor.
+  const { keys, entries } = useMemo(() => {
     const keys: string[] = [];
-    const groups = { pinned, today, earlier };
-    const sections = (["pinned", "today", "earlier"] as const).map((group) => {
-      const start = keys.length;
-      const rows = groups[group];
-      if (rows.length) {
-        // The first heading stays at the top when the first pin appears.
-        // Scrolled views keep their existing node/chat anchor.
-        keys.push(start ? group : "top");
-        if (!folded[group]) for (const row of rows) keys.push(row.key);
+    const entries: { group: string; row?: ChatRow }[] = [];
+    for (const [group, rows] of sections) {
+      keys.push(keys.length ? `group:${group}` : "top");
+      entries.push({ group });
+      if (folded.has(group)) continue;
+      for (const row of rows) {
+        keys.push(row.key);
+        entries.push({ group, row });
       }
-      return { group, rows, start };
-    });
-    return { keys, sections };
-  }, [pinned, today, earlier, folded]);
+    }
+    return { keys, entries };
+  }, [sections, folded]);
   const latest = useRef(select);
   useLayoutEffect(() => {
     latest.current = select;
@@ -458,28 +383,114 @@ function ChatGroups({
     (row) => latest.current(row),
     [],
   );
-  const window = useVirtualRows({ keys, viewport, estimate: 56, position });
+  const window = useVirtualRows({ keys, viewport, estimate: 52, position });
+  const slice = window.slice();
 
   return (
     <div
       ref={viewport}
-      className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3 [overflow-anchor:none]"
+      data-chat-viewport=""
+      className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 [overflow-anchor:none]"
     >
       <div ref={window.root}>
-        {sections.map(({ group, rows, start }) => (
-          <Group
-            key={group}
-            group={group}
-            rows={rows}
-            names={names}
-            {...navigation}
-            select={choose}
-            start={start}
-            window={window}
-            collapsed={folded[group]}
-            toggle={() => setFolded({ ...folded, [group]: !folded[group] })}
-          />
-        ))}
+        <ul className="flow-root" style={{ paddingBottom: slice.after }}>
+          {slice.rows.map(({ index: at, before }) => {
+            const { group, row } = entries[at];
+            const root = index.projects.get(group);
+            const props = {
+              ref: window.measure,
+              "data-virtual-row": at,
+              style: { marginTop: before },
+              "aria-posinset": at + 1,
+              "aria-setsize": entries.length,
+            };
+            if (!row) {
+              return (
+                <li
+                  key={`group:${group}`}
+                  {...props}
+                  className={cn("pb-0.5", at > 0 && "pt-1.5")}
+                >
+                  <GroupHeading
+                    group={group}
+                    project={root?.label}
+                    computer={
+                      root && showComputer
+                        ? computer(root.nodeId).label
+                        : undefined
+                    }
+                    collapsed={folded.has(group)}
+                    toggle={() => toggle(group)}
+                  />
+                </li>
+              );
+            }
+            const { nodeId, item, key, online } = row;
+            const binding = projectKey(row);
+            const turn = turnFor?.(row);
+            const provider = turn?.lastRunProvider;
+            const agent = provider
+              ? agents?.get(nodeId)?.get(provider)
+              : undefined;
+            const lastAgent = provider
+              ? t("lastAgent", { name: agent?.name.trim() || provider })
+              : undefined;
+            const status =
+              online &&
+              turn &&
+              turn.status !== "completed" &&
+              turn.status !== "queued"
+                ? turn.status
+                : undefined;
+            const statusLabel = status
+              ? renderer(
+                  turn?.question ? "status.question" : `status.${status}`,
+                )
+              : undefined;
+            const current =
+              selected?.nodeId === nodeId && selected.id === item.id;
+            const machine = computer(nodeId);
+            return (
+              <li key={key} {...props} className="relative min-w-0 pb-0.5">
+                <AgentIcon value={agent?.icon}>
+                  <ChatButton
+                    row={row}
+                    canPin={pinOwners?.has(nodeId) ?? false}
+                    project={index.projects.get(binding)?.label}
+                    group={index.groups.get(binding)?.label}
+                    select={choose}
+                    active={current && !selected.subagent}
+                    unread={unread?.has(key)}
+                    status={status}
+                    statusLabel={statusLabel}
+                    queued={turn?.status === "queued"}
+                    Device={online ? machine.Icon : WifiOff}
+                    label={machine.label}
+                    fullName={machine.fullName}
+                    showComputer={showComputer}
+                    lastAgent={lastAgent}
+                    time={time}
+                  />
+                </AgentIcon>
+                {!!turn?.subagents?.length && (
+                  <SubagentRows
+                    key={turn.id}
+                    folds={agentFolds}
+                    row={row}
+                    turnId={turn.id}
+                    agents={turn.subagents}
+                    selectedId={
+                      current && selected.subagent?.turnId === turn.id
+                        ? selected.subagent.id
+                        : undefined
+                    }
+                    select={choose}
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </div>
   );
@@ -489,10 +500,13 @@ interface ListPosition {
   main: ReadingPosition;
   archive: ReadingPosition;
   agentFolds: Map<string, string>;
+  folded: Set<string>;
+  filters: typeof emptyFilters;
 }
 
 // The drawer unmounts between visits, and a bridge can serve several groups.
-// Only committed visits update the cache. Never retain menus or draft titles.
+// Keep only committed positions, folds and filter IDs. Never retain search
+// terms, open menus or draft titles.
 const listPositions = new WeakMap<
   PluginContext["dispatch"],
   Map<string, ListPosition>
@@ -515,72 +529,17 @@ export function Sidebar({
 }) {
   const { t } = useTranslation("chat-list");
   const computer = useComputers();
-  const [filters, setFilters] = useState(emptyFilters);
-  const { query, device, project } = filters;
-  const [archived, setArchived] = useState(false);
-  const target = nodes.includes(device) ? device : "";
-  const available = useMemo(
-    () => projectChoices(allProjects, target),
-    [allProjects, target],
-  );
-  const names = useMemo(
-    () => new Map(available.map(({ key, item }) => [key, item.name])),
-    [available],
-  );
-  // Keep the full, distinct names in filters and while the owner is offline.
-  // A verified branch row can share its original project's short caption.
-  const captions = useMemo(
-    () =>
-      new Map(
-        available.map(({ key, item, nodeId }) => [
-          key,
-          {
-            name: item.name,
-            source: item.worktreeOf
-              ? names.get(JSON.stringify([nodeId, item.worktreeOf]))
-              : undefined,
-          },
-        ]),
-      ),
-    [available, names],
-  );
-  const chosen = available.find(({ key }) => key === project);
-  const projectFilter =
-    chosen?.key ?? (project === unassigned ? unassigned : "");
-  const midnight = new Date().setHours(0, 0, 0, 0);
-  const searchNames = query.trim() || projectFilter ? names : undefined;
-  const searchDevice = query.trim() ? computer : undefined;
-  const { pinned, today, earlier } = useMemo(() => {
-    const filtered = searchChats(list, query, target, {
-      archived,
-      project: projectFilter,
-      names: searchNames,
-      computerName: searchDevice && ((id) => searchDevice(id).label),
-    });
-    const pinned: ChatRow[] = [];
-    const today: ChatRow[] = [];
-    const earlier: ChatRow[] = [];
-    for (const row of filtered) {
-      if (row.item.pinned) pinned.push(row);
-      else (row.item.updatedAt >= midnight ? today : earlier).push(row);
-    }
-    return { pinned, today, earlier };
-  }, [
-    list,
-    query,
-    target,
-    archived,
-    projectFilter,
-    midnight,
-    searchNames,
-    searchDevice,
-  ]);
+  const panel = useRef<HTMLElement>(null);
+  const archive = useRef<HTMLButtonElement>(null);
+  const focused = useRef<{ button: HTMLElement; top: number }>(null);
   const positions = useMemo<ListPosition>(
     () =>
       (dispatch && listPositions.get(dispatch)?.get(scope)) ?? {
         main: {},
         archive: {},
         agentFolds: new Map(),
+        folded: new Set(),
+        filters: emptyFilters,
       },
     [dispatch, scope],
   );
@@ -596,10 +555,118 @@ export function Sidebar({
     }
     listPositions.set(dispatch, groups);
   }, [dispatch, scope, positions]);
-  const hasFilters = !!(query.trim() || target || projectFilter);
+  const [filters, setFilters] = useState(positions.filters);
+  const [folded, setFolded] = useState(positions.folded);
+  const { query, device, project } = filters;
+  const [archived, setArchived] = useState(false);
+  const target = nodes.includes(device) ? device : "";
+  const choices = useMemo(() => projectChoices(allProjects, ""), [allProjects]);
+  const available = useMemo(
+    () => (target ? choices.filter((row) => row.nodeId === target) : choices),
+    [choices, target],
+  );
+  const index = useMemo(() => projectIndex(choices), [choices]);
+  const option = index.projects.get(project);
+  const chosen = !target || option?.nodeId === target ? option : undefined;
+  const projectFilter =
+    chosen?.key ?? (project === unassigned ? unassigned : "");
+  const filtered = useMemo(
+    () =>
+      searchChats(list, "", target, {
+        archived,
+        project: projectFilter,
+        names: index.names,
+      }),
+    [list, target, archived, projectFilter, index],
+  );
+  const match = query.trim();
+  const search = useBranchSearch(panel, match ? filtered : []);
+  const sections = useMemo(() => {
+    const rows = match
+      ? searchChats(filtered, match, "", {
+          archived,
+          names: index.names,
+          branches: search?.names,
+          computerName: (id) => computer(id).label,
+        })
+      : filtered;
+    return groupChats(rows, index);
+  }, [filtered, match, archived, index, search?.names, computer]);
+  const archiveCount = useMemo(
+    () => list.reduce((count, row) => count + Number(!!row.item.archived), 0),
+    [list],
+  );
+
+  // A mutation can move the trigger beyond the virtual window or remove
+  // the last row. Keep keyboard focus nearby without scrolling to a pin.
+  useLayoutEffect(() => {
+    const last = focused.current;
+    if (!last || last.button.isConnected) return;
+    focused.current = null;
+    requestAnimationFrame(() => {
+      if (!panel.current || document.activeElement !== document.body) return;
+      const box = panel.current.querySelector("[data-chat-viewport]");
+      const bounds = box?.getBoundingClientRect();
+      let next = archive.current;
+      let distance = Infinity;
+      if (box && bounds) {
+        for (const button of box.querySelectorAll<HTMLButtonElement>(
+          "button[aria-keyshortcuts]",
+        )) {
+          const { top, bottom } = button.getBoundingClientRect();
+          if (top < bounds.top || bottom > bounds.bottom) continue;
+          if (Math.abs(top - last.top) < distance) {
+            distance = Math.abs(top - last.top);
+            next = button;
+          }
+        }
+      }
+      next?.focus({ preventScroll: true });
+    });
+  }, [sections]);
+
+  useLayoutEffect(() => {
+    positions.folded = folded;
+    positions.filters = { device, project, query: "" };
+  }, [positions, folded, device, project]);
+
+  // A pin can be removed from a second device. Reopen just its destination,
+  // even when that project had no other visible chats.
+  const previous = useRef<ReadonlySet<string>>(new Set());
+  useLayoutEffect(() => {
+    const pins = new Set<string>();
+    const open = new Set<string>();
+    for (const row of list) {
+      if (row.item.pinned) pins.add(row.key);
+      else if (previous.current.has(row.key)) {
+        const group = index.groups.get(projectKey(row))?.key ?? unassigned;
+        if (folded.has(group)) open.add(group);
+      }
+    }
+    previous.current = pins;
+    if (open.size)
+      setFolded(new Set([...folded].filter((id) => !open.has(id))));
+  }, [list, index, folded]);
+  const hasFilters = !!(match || target || projectFilter);
+  const position = useMemo<ReadingPosition>(
+    () =>
+      target || projectFilter
+        ? {}
+        : archived
+          ? positions.archive
+          : positions.main,
+    [positions, target, projectFilter, archived],
+  );
 
   return (
     <section
+      ref={panel}
+      onFocusCapture={({ target, currentTarget }) => {
+        if (!currentTarget.contains(target)) return;
+        focused.current = target.closest("[data-virtual-row]")
+          ? { button: target, top: target.getBoundingClientRect().top }
+          : null;
+      }}
       className="flex min-h-0 min-w-0 flex-1 flex-col text-(length:--text-ui)"
       aria-label={t("chats")}
     >
@@ -610,7 +677,6 @@ export function Sidebar({
         filters={{ query, device: target, project: projectFilter }}
         onChange={setFilters}
         archived={archived}
-        toggleArchive={() => setArchived(!archived)}
         newChat={() => {
           setArchived(false);
           setFilters({ device: target, project: projectFilter, query: "" });
@@ -619,31 +685,37 @@ export function Sidebar({
           else navigation.select(null);
         }}
       />
-      {!pinned.length && !today.length && !earlier.length ? (
-        <div className="min-h-14 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
-          <div className="ui-empty mx-1 text-(length:--text-ui)">
-            <MessagesSquare aria-hidden="true" className="size-5" />
+      {!sections.length ? (
+        <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-4">
+          <div className="flex min-h-full flex-col items-center justify-center gap-2.5 py-5 pb-10 text-center text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
+            {match ? (
+              <Search aria-hidden="true" className="size-6" />
+            ) : (
+              <Folder aria-hidden="true" className="size-7 opacity-80" />
+            )}
             <p role="status">
               {t(
-                query.trim()
-                  ? "noResults"
-                  : archived
-                    ? "emptyArchive"
-                    : projectFilter === unassigned
-                      ? "emptyUnassigned"
-                      : projectFilter
-                        ? "emptyProject"
-                        : target
-                          ? "emptyDevice"
-                          : "emptyList",
+                search?.pending
+                  ? "searching"
+                  : match
+                    ? "noResults"
+                    : archived
+                      ? "emptyArchive"
+                      : projectFilter === unassigned
+                        ? "emptyUnassigned"
+                        : projectFilter
+                          ? "emptyProject"
+                          : target
+                            ? "emptyDevice"
+                            : "emptyList",
               )}
             </p>
-            {hasFilters && (
+            {hasFilters && !search?.pending && (
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="-ml-2 mt-1 h-10 text-xs md:h-8"
+                className="h-10 text-xs text-foreground md:pointer-fine:h-8"
                 onClick={() => setFilters(emptyFilters)}
               >
                 {t("clear")}
@@ -653,22 +725,39 @@ export function Sidebar({
         </div>
       ) : (
         <ChatGroups
-          key={JSON.stringify([archived, query, target, projectFilter])}
+          key={JSON.stringify([archived, match, target, projectFilter])}
           agentFolds={positions.agentFolds}
-          position={
-            hasFilters
-              ? undefined
-              : archived
-                ? positions.archive
-                : positions.main
-          }
-          pinned={pinned}
-          today={today}
-          earlier={earlier}
-          names={captions}
+          position={match ? undefined : position}
+          sections={sections}
+          index={index}
+          showComputer={!target && nodes.length > 1}
+          savedFolds={folded}
+          setFolds={setFolded}
           {...navigation}
         />
       )}
+      <div className="shrink-0 px-2 py-2">
+        <Button
+          ref={archive}
+          type="button"
+          variant="ghost"
+          aria-label={t("archiveTab")}
+          aria-pressed={archived}
+          title={t(archived ? "exitArchive" : "archiveTab")}
+          className="h-10 w-full justify-start gap-2 border-0 px-2 text-[0.8125rem] font-normal text-foreground/75 aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-9"
+          onClick={() => setArchived(!archived)}
+        >
+          <Archive aria-hidden="true" className="size-4" />
+          {t("archiveTab")}
+          {archived ? (
+            <X className="ms-auto size-4" aria-hidden="true" />
+          ) : archiveCount > 0 ? (
+            <span className="ms-auto text-xs text-muted-foreground tabular-nums">
+              {archiveCount}
+            </span>
+          ) : null}
+        </Button>
+      </div>
       <PluginSlot name="footer" builtinActions={FooterActions} />
     </section>
   );
