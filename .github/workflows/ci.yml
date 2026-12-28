@@ -75,14 +75,22 @@ jobs:
     if: *full
     runs-on: avrea-macos-27-16-vcpu
     timeout-minutes: 30
+    outputs:
+      ios_runner: ${{ steps.sdk.outputs.runner }}
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - *checkout
-      - name: Check the release toolchain during a manual preflight
-        if: github.event_name == 'workflow_dispatch' && inputs.target == 'checks'
-        run: bash apps/app-mobile/scripts/select-xcode.sh --probe
+      - name: Select the iOS build runner by the available SDK
+        id: sdk
+        run: |
+          if bash apps/app-mobile/scripts/select-xcode.sh --probe; then
+            echo 'runner=avrea-macos-27-16-vcpu' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Using GitHub's Xcode 27 image for compilation until Avrea has iOS SDK 27.2"
+            echo 'runner=xcode-27' >> "$GITHUB_OUTPUT"
+          fi
       - *bun
       - &rust-cache
         uses: ./.github/actions/rust-cache
@@ -377,18 +385,28 @@ jobs:
       (github.event_name == 'workflow_dispatch' &&
        (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')) &&
        (inputs.target == 'ios' || inputs.target == 'mobile' || inputs.target == 'all'))
-    runs-on: avrea-macos-27-16-vcpu
+    runs-on: ${{ needs.rust.outputs.ios_runner }}
     timeout-minutes: 55
     steps:
       - *checkout
       - *node
       - *bun
-      - &xcode
-        name: Select the newest stable Xcode available on the runner
+      - name: Select the newest stable Xcode available on the runner
         run: |
           set -euo pipefail
           bash apps/app-mobile/scripts/select-xcode.sh
           echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
+          if [[ "${{ needs.rust.outputs.ios_runner }}" == xcode-27 ]]; then
+            echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
+          fi
+      - name: Cache CocoaPods downloads and public specs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            ~/.cocoapods/repos/trunk
+          key: pods-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/app-mobile/**/*.podspec') }}
+          restore-keys: pods-${{ runner.arch }}-
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - *rust-cache
       - run: bun install --frozen-lockfile
@@ -459,7 +477,8 @@ jobs:
     concurrency: testflight-upload
     steps:
       - *checkout
-      - *xcode
+      - name: Select Xcode for export without rebuilding the app
+        run: bash apps/app-mobile/scripts/select-xcode.sh --export
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-signing-input

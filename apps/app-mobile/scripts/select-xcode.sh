@@ -1,9 +1,12 @@
 #!/bin/bash
 # Probe every stable installation, including the default app and aliases.
-# Use the same selection for an unsigned archive and the later TestFlight job.
+# Only compilation needs the Duo SDK. Export signs the already compiled archive.
 set -euo pipefail
 
 minimum=27.2
+if [[ ${1:-} == --export ]]; then
+  minimum=27.0
+fi
 chosen=
 best=
 for app in /Applications/Xcode*.app; do
@@ -23,7 +26,7 @@ for app in /Applications/Xcode*.app; do
 done
 
 if [[ -z "$chosen" ]]; then
-  echo "iPhone Duo needs a stable Xcode with iOS SDK $minimum or newer" >&2
+  echo "A stable Xcode with iOS SDK $minimum or newer is required" >&2
   exit 1
 fi
 

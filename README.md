@@ -109,8 +109,11 @@ and [release workflow](.github/workflows/ci.yml).
 GitHub Actions runs checks and packaging on [Avrea runners](https://docs.avrea.com/runners/).
 Pull requests run the affected checks. Use **CI and builds → Run workflow → checks**
 to run the complete suite before tagging. Only stable `vX.Y.Z` tags publish installers
-and send the iOS build to TestFlight. The two production deployment jobs still
-use local Unix sockets on the deployment host.
+and send the iOS build to TestFlight. The macOS check probes Avrea for iOS SDK
+27.2, which provides the iPhone Duo layout guide. If it is unavailable, the
+unsigned iOS app builds on GitHub's `xcode-27` image. Export, signing and upload
+stay on Avrea. The two production deployment jobs still use local Unix sockets
+on the deployment host.
 
 Avrea supplies the Bun and Cargo package proxies, [Turbo remote cache](https://docs.avrea.com/cache/build-cache/turborepo/),
 [Xcode compilation cache](https://docs.avrea.com/cache/build-cache/xcode/) and

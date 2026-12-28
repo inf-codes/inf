@@ -21,9 +21,19 @@ async function workflow(file: string) {
 const ci = await workflow("ci");
 const services = await workflow("relay");
 
-test("only production socket clients run outside Avrea", () => {
+test("only iOS compilation can fall back when Avrea lacks the Duo SDK", () => {
   for (const [name, job] of Object.entries({ ...ci, ...services })) {
     const runner = job["runs-on"];
+    if (name === "ios") {
+      expect(runner).toBe("${{ needs.rust.outputs.ios_runner }}");
+      const probe = ci.rust.steps.find((step) => step.run?.includes("--probe"));
+      expect(probe?.run).toContain(`runner=${ci.rust["runs-on"]}`);
+      expect(probe?.run).toContain("runner=xcode-27");
+      expect(job.steps.some((step) => step.run?.includes("--export"))).toBe(
+        false,
+      );
+      continue;
+    }
     if (name === "deploy" || name === "deploy-sites") {
       expect(runner).toEqual({
         group: "relay-production",
