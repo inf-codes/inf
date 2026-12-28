@@ -640,7 +640,7 @@ function ActivitySources(props: ComponentProps<typeof Citations>) {
 
 export function TurnActivity({
   activities,
-  provider,
+  responseFormat,
   agents,
   turnId,
   answer = "",
@@ -654,7 +654,7 @@ export function TurnActivity({
   showSources = false,
 }: {
   activities: Json[] | undefined;
-  provider?: string;
+  responseFormat?: Turn["responseFormat"];
   agents?: Subagent[];
   turnId?: string;
   answer?: string;
@@ -699,7 +699,7 @@ export function TurnActivity({
   if (!blocks.length && !answer && !sources.length) return null;
   const rows = groupCommands(interleave(blocks, answer, textStart));
   const footer =
-    provider === "codex" && !streaming ? codexFooter(answer) : undefined;
+    responseFormat === "codex" && !streaming ? codexFooter(answer) : undefined;
 
   const planBlock = (
     <Fragment key="plan">

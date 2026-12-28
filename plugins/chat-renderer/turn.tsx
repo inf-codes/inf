@@ -212,10 +212,15 @@ export function Timeline({ state, dispatch }: PluginContext) {
     !!saved,
   );
   if (!id || !turnId || !visible) return null;
-  const choice = (details ?? current)?.choice;
+  const turn = details ?? current;
+  const choice = turn?.choice;
   const provider =
     choice &&
     service?.agents(state, nodeId).find((item) => item.id === choice.provider);
+  // Only the owner's standard Codex entry can identify a legacy reply.
+  const responseFormat =
+    turn?.responseFormat ??
+    (choice?.provider === "codex" ? provider?.responseFormat : undefined);
   return (
     <LatestAction
       value={current && !active(current) ? { turn: current, provider } : null}
@@ -233,6 +238,7 @@ export function Timeline({ state, dispatch }: PluginContext) {
         details={details}
         preview={saved && details ? undefined : preview}
         providerName={provider?.name}
+        responseFormat={responseFormat}
         modelName={
           choice &&
           selected?.provider === choice.provider &&
@@ -260,6 +266,7 @@ const TurnContent = memo(function TurnContent({
   details,
   preview,
   providerName,
+  responseFormat,
   modelName,
 }: ReturnType<typeof useTurnDetails> & {
   dispatch: Dispatch;
@@ -271,6 +278,7 @@ const TurnContent = memo(function TurnContent({
   current?: Turn;
   saved?: Entry;
   providerName?: string;
+  responseFormat?: Turn["responseFormat"];
   modelName?: string;
 }) {
   const { t, i18n } = useTranslation("chat-renderer");
@@ -400,9 +408,9 @@ const TurnContent = memo(function TurnContent({
               trailingActions={footer}
             >
               <TurnActivity
-                provider={
+                responseFormat={
                   saved && turn?.status === "completed"
-                    ? turn.choice.provider
+                    ? responseFormat
                     : undefined
                 }
                 activities={content?.activities}

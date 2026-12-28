@@ -274,6 +274,11 @@ for (const mobile of [false, true]) {
         await page.getByText(/12:02/).waitFor();
         expect(await confirm.isEnabled()).toBe(true);
         expect(await confirm.count()).toBe(1);
+        await page.getByRole("button", { name: ru.edit, exact: true }).click();
+        await page
+          .getByRole("button", { name: ru.cancel, exact: true })
+          .click();
+        await confirm.waitFor();
         const retries = JSON.parse(
           (await page.locator("body").getAttribute("data-retries")) ?? "[]",
         ) as Action[];
@@ -314,8 +319,12 @@ for (const mobile of [false, true]) {
     async () => {
       const browser = await chromium.launch({ channel: "chrome" });
       try {
-        for (const [provider, reply] of [
-          ["claude-code", marker],
+        for (const [provider, reply, providerKind, catalogKind] of [
+          ["claude-code", marker, "claude", "claude"],
+          ["codex", marker, undefined, "acp"],
+          ["codex", marker, undefined, "missing"],
+          ["codex", marker, "acp", "codex"],
+          ["fixture", marker, undefined, "codex"],
           ["codex", `> ${marker}`],
           ["codex", `> ${copy.reply}\n${marker}`],
           ["codex", `    ${marker}`],
@@ -324,13 +333,15 @@ for (const mobile of [false, true]) {
           ["codex", `${copy.reply} ${marker}`],
           ["codex", `${marker}\n\n${copy.reply}`],
           ["codex", `genui ${payload.slice(0, -1)},"action":"create"}`],
-        ]) {
+        ] as const) {
           const page = await browser.newPage(pageOptions);
           page.setDefaultTimeout(3500);
           await openFixture(page, mobile, false, {
             prompt: marker,
             reply,
             provider,
+            providerKind,
+            catalogKind,
           });
           for (const role of ["assistant", "user"]) {
             const message = page.locator(`article[data-from="${role}"]`);
@@ -347,6 +358,77 @@ for (const mobile of [false, true]) {
           expect(
             await page.locator("body").getAttribute("data-writes"),
           ).toBeNull();
+          await page.close();
+        }
+      } finally {
+        await browser.close();
+      }
+    },
+    25000,
+  );
+  test.skipIf(!mobile && !desktop)(
+    `packaged ${device} resolves historical Codex footers across window and owner changes`,
+    async () => {
+      const browser = await chromium.launch({ channel: "chrome" });
+      try {
+        for (const legacy of [true, false]) {
+          const page = await browser.newPage(pageOptions);
+          page.setDefaultTimeout(4000);
+          await openFixture(page, mobile, false, {
+            prompt: copy.greeting,
+            reply: `${copy.promise}\n\n${marker}`,
+            history: true,
+            ...(legacy
+              ? {}
+              : {
+                  provider: "fixture",
+                  providerKind: "codex",
+                  catalogKind: "acp",
+                }),
+          });
+          if (mobile) await page.setViewportSize({ width: 320, height: 568 });
+          const view = page.getByRole("region", { name: renderer.messages });
+          const first = view.locator("li[aria-posinset='2']");
+          const source = first.getByText(marker, { exact: true });
+          const title = first.getByText(ru.external.title);
+          const body = page.locator("body");
+          async function earlier() {
+            await view.locator("li[aria-posinset='20']").waitFor();
+            await view.press("Home");
+            await view.getByRole("button", { name: renderer.earlier }).click();
+            await view.locator("li[aria-setsize='40']").first().waitFor();
+            await view.press("Home");
+          }
+          await earlier();
+          await title.waitFor();
+          if (legacy) {
+            await first
+              .locator("aside")
+              .evaluate((block) => block.scrollIntoView({ block: "start" }));
+            await first
+              .getByRole("button", { name: ru.external.open })
+              .click({ trial: true });
+            await capture(page, `${device}-scrolled-history`);
+          }
+          const toggle = first.getByText(ru.external.source);
+          if (mobile) await toggle.tap();
+          else await toggle.press("Enter");
+          await source.waitFor();
+          await view.press("End");
+          await first.waitFor({ state: "detached" });
+          await view.press("Home");
+          await source.waitFor();
+          await title.waitFor();
+          expect(await body.getAttribute("data-first-reads")).toBe("1");
+          await page.evaluate(() =>
+            window.dispatchEvent(new Event("test-scope")),
+          );
+          await earlier();
+          await page.locator('body[data-first-reads="2"]').waitFor();
+          await source.waitFor();
+          expect(await title.count()).toBe(0);
+          expect(await body.getAttribute("data-writes")).toBeNull();
+          expect(await body.getAttribute("data-proposals")).toBeNull();
           await page.close();
         }
       } finally {

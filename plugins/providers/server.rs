@@ -159,6 +159,9 @@ struct Turn {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skills: Vec<SkillMention>,
     provider: String,
+    // A configured provider ID can be reused for a different backend later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_kind: Option<Kind>,
     // The requested provider may still be queued. Null means no known launch.
     #[serde(default)]
     last_run_provider: Option<String>,
@@ -251,6 +254,7 @@ impl Request {
             automation_proposal: None,
             skills: self.skills.clone(),
             provider: self.provider.clone(),
+            provider_kind: None,
             last_run_provider: None,
             model: self.model.clone(),
             effort: self.effort.clone(),
@@ -554,6 +558,7 @@ impl Runtime {
             return Ok(receipt);
         }
         let provider = state.available(&request.provider)?;
+        turn.provider_kind = Some(provider.kind);
         if !valid_skills(provider.kind, &request.text, &request.skills) {
             return Err(ActionError::InvalidPayload);
         }

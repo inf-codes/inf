@@ -41,6 +41,13 @@ override and instructions only. They cannot guarantee hosted tool isolation.
 
 A Codex display hint is an external reference. Inf keeps the original text
 available for copying and never imports or executes the referenced task.
+The owner records the provider kind on new turns. For older turns the
+renderer requires both the standard `codex` ID and a matching Codex entry
+in the owner's catalog. An unknown source leaves the reply unchanged.
+
+Lists, open editors and pending proposal reads share the chat renderer's
+device group scope. A changed scope retires their state even when the
+device, chat and turn IDs and the owner's task revision are unchanged.
 
 The regular runtime tests replay a local app-server trace. On macOS, the
 optional transport tests also exercise an installed Codex executable and

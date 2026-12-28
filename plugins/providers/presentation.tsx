@@ -17,6 +17,7 @@ export function agentInfo(provider: Provider): AgentInfo {
   return {
     id,
     name,
+    responseFormat: kind === "codex" ? "codex" : "standard",
     available,
     enabled,
     icon: <ProviderIcon provider={provider} />,

@@ -33,6 +33,9 @@ export async function openFixture(
     reply: string;
     proposal?: Plan;
     provider?: string;
+    providerKind?: string;
+    catalogKind?: string;
+    history?: boolean;
     unknown?: boolean;
     error?: string;
   },
@@ -81,6 +84,9 @@ export async function openFixture(
         status: conversation?.error ? "failed" : "completed",
         text: "",
         ...agent,
+        ...(conversation?.providerKind && {
+          providerKind: conversation.providerKind,
+        }),
         ...(conversation?.error && { error: conversation.error }),
       };
       const chat = {
@@ -104,6 +110,33 @@ export async function openFixture(
       const writes: Action[] = [];
       const retries: Action[] = [];
       const original = { ...turn };
+      if (conversation?.history) {
+        for (let index = 1; index <= 19; index++) {
+          const turnId = `later-${index}`;
+          delivery.push(
+            {
+              id: index * 2 + 1,
+              turnId,
+              role: "user",
+              text: copy.check,
+              createdAt: day + index * 2,
+            },
+            {
+              id: index * 2 + 2,
+              turnId,
+              role: "assistant",
+              text: copy.otherResult,
+              createdAt: day + index * 2 + 1,
+            },
+          );
+          Object.assign(turn, {
+            id: turnId,
+            provider: "later",
+            providerKind: "acp",
+          });
+        }
+        chat.messageCount += delivery.length;
+      }
       const proposalTurn = conversation?.error ? "retried" : original.id;
       let recovered = false;
       window.addEventListener("test-catalog-ready", () => {
@@ -400,8 +433,10 @@ export async function openFixture(
                     },
                     items: [
                       {
-                        id: "codex",
-                        kind: "codex",
+                        id: agent.provider,
+                        kind: changedScope
+                          ? "acp"
+                          : (conversation?.catalogKind ?? "codex"),
                         available: true,
                         enabled: true,
                         name: "Codex",
@@ -458,6 +493,12 @@ export async function openFixture(
         if (action.action === "messages") {
           const source = data.id === "source";
           const turnId = source ? "turn" : "other";
+          if (source && conversation?.history && !data.before)
+            return { hasMore: true, messages: delivery.slice(-20) };
+          if (source && conversation?.history && data.before !== 21)
+            throw Error("wrong history cursor");
+          // Reuse even the same marker for a different provider in group B.
+          const otherText = changedScope && !conversation?.history;
           return {
             hasMore: false,
             messages: [
@@ -465,7 +506,7 @@ export async function openFixture(
                 id: 1,
                 role: "user",
                 turnId,
-                text: changedScope
+                text: otherText
                   ? copy.check
                   : source
                     ? (conversation?.prompt ?? copy.prompt)
@@ -479,7 +520,7 @@ export async function openFixture(
                       id: 2,
                       role: "assistant",
                       turnId,
-                      text: changedScope
+                      text: otherText
                         ? copy.otherResult
                         : source
                           ? conversation && !conversation.proposal
@@ -491,14 +532,20 @@ export async function openFixture(
                       createdAt: day,
                     },
                   ]),
-              ...(source ? delivery : []),
+              ...(source ? delivery.slice(0, 18) : []),
             ],
           };
         }
-        if (action.action === "details")
-          return data.turnId === original.id && conversation?.error
-            ? original
-            : { ...turn, id: data.turnId };
+        if (action.action === "details") {
+          if (data.turnId === original.id) {
+            const counts = document.body.dataset;
+            counts.firstReads = String(Number(counts.firstReads || 0) + 1);
+            if (changedScope && original.providerKind)
+              return { ...original, providerKind: "acp" };
+            return original;
+          }
+          return { ...turn, id: data.turnId };
+        }
         if (action.action === "models")
           return [{ id: agent.model, name: agent.model, default: true }];
         if (action.plugin === "plugins") {

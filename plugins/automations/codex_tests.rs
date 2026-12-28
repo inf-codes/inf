@@ -79,6 +79,15 @@ async fn exercise(store: Arc<Store>, agent: Engine) {
     assert_eq!(messages[3]["role"], "assistant");
     assert_eq!(messages[3]["text"], GREETING);
     assert_eq!(owner.messages(&unrelated), json!([]));
+    let details = call(
+        &owner.host,
+        "providers",
+        "details",
+        json!({"id":source,"turnId":messages[1]["turnId"]}),
+    )
+    .unwrap();
+    assert_eq!(details["provider"], "fixture");
+    assert_eq!(details["providerKind"], "codex");
 
     let proposal = send(&owner, &source, ASTRA, "Review the example build and then report the result in a new chat at 09:00 UTC every weekday.").await;
     let receipt = confirm(&store, &owner, proposal, &pipeline(), due + 3);
