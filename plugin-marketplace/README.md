@@ -1,45 +1,46 @@
-# Каталоги плагинов inf.codes
+# Plugin catalogs in inf.codes
 
-Официальный каталог [marketplace.json](marketplace.json) входит в сборку сервера.
-Код стандартных плагинов лежит в [plugins/](../plugins). У каждой записи есть
-`source: "builtin:<id>"`, версия, признак `required`, методы, разрешённые вызовы,
-точка подключения UI и описание на русском и английском языках.
+The server ships with the [official catalog](marketplace.json). The source code
+for built-in plugins lives in [plugins/](../plugins). Each entry specifies
+`source: "builtin:<id>"`, the version, the `required` flag, methods, allowed
+calls, a UI slot when applicable, and descriptions in English and Russian.
 
-При первом запуске штатные плагины включены, кроме двух инструментов разработки.
-Отключать можно плагины
-с `required: false`, например боковую панель чатов (`chat-list`), память
-агента (`memory`) и [лимиты запуска](../agents/concurrency-limit.md)
-(`concurrency-limit`). Чаты и записи памяти остаются на своих компьютерах.
-Отключение [запросов секретов](../agents/secrets.md) (`secrets`) закроет
-незавершённые формы и сохранит уже записанные файлы.
+Built-in plugins start enabled except for two developer tools. You can disable
+plugins marked `required: false`, including the chat sidebar (`chat-list`),
+agent memory (`memory`) and [concurrency limits](../plugins/concurrency-limit)
+(`concurrency-limit`). Chats and memory records stay on their original
+computers. Disabling [secret requests](../plugins/secrets) (`secrets`) closes
+pending forms and leaves existing files intact.
 
-В разделе "Разработка плагинов" можно независимо включить два инструмента.
-В "Каталоге слотов" нажмите на значок копирования рядом с именем и вставьте
-его в поле `slot` манифеста. Фильтр "Для плагинов" оставляет места, доступные
-внешним пакетам. Вложенные слоты сторонних плагинов появляются при их отрисовке.
-"Подсветка слотов" отмечает на экране доступные места бирюзовым, внутренние
-фиолетовым. Рамка на панели инструментов скрывает подписи только в этом окне.
+Under **Plugin development**, you can enable each tool independently.
 
-Для проверки на тестовой группе из корня репозитория выполните
+- **Slot catalog** lists places where a plugin can render its UI. Select
+  **For plugins** to see slots available to external packages. Use the copy
+  icon next to a slot name and paste it into the `slot` field of your manifest.
+  Nested slots appear when the plugins that provide them render.
+- **Slot highlights** outlines available slots in teal and internal slots in
+  purple. The frame icon on the toolbar toggles labels in the current window.
+
+To try the CLI with a test device group, run these commands from the repository root.
 
 ```sh
-bun run cli plugins search чаты
+bun run cli plugins search chats
 bun run cli plugins info chat-list@inf.codes
 bun run cli plugins disable chat-list
 bun run cli plugins enable chat-list
 ```
 
-Для команд `plugins` нужен работающий локальный узел. По умолчанию CLI обращается
-к `desktop`. Для другого узла укажите, например, `bun run cli --node mac plugins list`.
-Управлять списком источников через `marketplace` можно и без запущенного узла.
+The `plugins` commands require a running local node. The CLI uses `desktop`
+by default. To select a different node, run `bun run cli --node mac plugins list`.
+You can manage sources with `marketplace` even when the node is offline.
 
-## Локальный каталог
+## Create a local catalog
 
-Создайте рядом с репозиторием директорию `my-store` с тремя файлами. Пример
-добавляет серверную команду `machine-info.current`, которая вызывает `node.ping`
-через SDK. Для серверного плагина UI необязателен.
+Create a directory called `my-store` next to the repository and add the three
+files below. This example exposes a server method called `machine-info.current`
+that calls `node.ping` through the SDK. A server plugin can run without a UI.
 
-В `my-store/marketplace.json` опишите пакет и укажите его поддиректорию.
+In `my-store/marketplace.json`, describe the package and point to its subdirectory.
 
 ```json
 {
@@ -47,24 +48,24 @@ bun run cli plugins enable chat-list
   "plugins": [
     {
       "id": "machine-info",
-      "title": "Сведения о машине",
-      "description": "Возвращает имя узла, платформу и архитектуру.",
+      "title": "Machine info",
+      "description": "Returns the node name, platform and architecture.",
       "version": "1.0.0",
-      "category": "Устройства",
-      "tags": ["узел", "система"],
+      "category": "Devices",
+      "tags": ["node", "system"],
       "source": "path:machine-info"
     }
   ]
 }
 ```
 
-В `my-store/machine-info/inf.codes.plugin.json` перечислите методы и разрешения.
+In `my-store/machine-info/inf.codes.plugin.json`, declare the methods and permissions.
 
 ```json
 {
   "api": 1,
   "id": "machine-info",
-  "title": "Сведения о машине",
+  "title": "Machine info",
   "version": "1.0.0",
   "server": "./server.ts",
   "methods": ["current"],
@@ -72,7 +73,7 @@ bun run cli plugins enable chat-list
 }
 ```
 
-В `my-store/machine-info/server.ts` экспортируйте методы по умолчанию.
+In `my-store/machine-info/server.ts`, use a default export for the server methods.
 
 ```ts
 export default {
@@ -82,7 +83,7 @@ export default {
 };
 ```
 
-Зарегистрируйте каталог и проверьте, что CLI видит новую запись.
+Register the catalog and check that the CLI can find the new entry.
 
 ```sh
 bun run cli marketplace add path:../my-store
@@ -91,23 +92,25 @@ bun run cli plugins info machine-info@team
 bun run cli plugins install machine-info@team
 ```
 
-Последняя команда выводит источник, версию, методы, разрешения и слот UI. При
-первой установке без `--yes` она завершается с ошибкой до сборки локального кода.
-Проверьте исходники и разрешения. Если доверяете пакету для всей группы, выполните
+The last command shows the source, version, methods, permissions and UI slot.
+On the first install, it exits with an error before building local code unless
+you pass `--yes`. Review the code and permissions. If you trust the package
+on every device in the group, install it and call the method.
 
 ```sh
 bun run cli plugins install machine-info@team --yes
 bun run cli machine-info current
 ```
 
-CLI собирает пакет и передаёт его локальному серверу через `plugins.import`.
-Затем `plugins.install` включает его в группе. Импорт через `--target` запрещён.
-Участникам группы передаётся относительный путь `path:machine-info`.
+The CLI builds the package and sends it to the local server via `plugins.import`.
+Then `plugins.install` enables it across the group. You cannot import a package
+with `--target`. Other devices receive the relative path `path:machine-info`.
 
-## Каталог по HTTPS
+## Publish a catalog over HTTPS
 
-Для HTTPS нужен готовый JSON-пакет `{ manifest, app, server }`. Соберите его
-из того же примера и посчитайте SHA-256 по точным байтам файла.
+An HTTPS catalog needs a prebuilt JSON package with the fields
+`{ manifest, app, server }`. Build the same example and compute the SHA-256
+digest of the exact bytes you will publish.
 
 ```sh
 bun -e '
@@ -119,77 +122,79 @@ bun -e '
 '
 ```
 
-Для отдельного каталога задайте новое имя. В записи плагина замените `source`
-на полный адрес вида `https://store.example.org/machine-info.json` и добавьте
-`sha256` с выведенными 64 строчными шестнадцатеричными символами. Разместите
-файлы на сервере и передайте адрес каталога в
+Give the new catalog a distinct name. In the plugin entry, set `source` to
+the full package URL, such as `https://store.example.org/machine-info.json`.
+Set `sha256` to the 64 lowercase hexadecimal characters printed above.
+Upload the catalog and package, then register the catalog with
 `bun run cli marketplace add https://store.example.org/marketplace.json`.
-После публикации сохраните точное содержимое JSON, включая пробелы и переводы строк.
-CLI сверяет хэш перед разбором пакета. Для каталога и пакета используйте прямые
-HTTPS-ссылки без логина, пароля, строки запроса, фрагмента и перенаправлений.
 
-## Что синхронизируется
+Preserve every byte of the published JSON, including spaces and line breaks.
+The CLI checks the digest before parsing the package. Use direct HTTPS URLs
+for both files. Credentials, query strings, fragments and redirects are not allowed.
 
-- Добавление и обновление источника читают только метаданные. Список источников
-  хранится локально в `$INF_CODES_HOME/marketplaces.sqlite3`, по умолчанию в
-  `~/.inf.codes`. До одобрения внешние предложения видны в поиске CLI.
-- После импорта карточка и установка попадают в общий каталог. Из интерфейса
-  на компьютере и телефоне можно управлять уже одобренными пакетами.
-  `plugins install <id>` активирует одобренную версию. Для перехода на новую
-  повторите `plugins install <id>@<имя-каталога> --yes` после проверки версии.
-- `marketplace refresh [имя]` перечитывает включённые источники. Если обновление
-  не удалось, сохраняется последний рабочий каталог. `marketplace disable <имя>`
-  приостанавливает обновления и скрывает предложения из поиска.
-  `marketplace enable <имя>` перечитывает источник перед включением.
-  `marketplace remove <имя>` забывает источник. Установленные пакеты продолжают
-  работать. Официальный каталог управляется сборкой.
-- Если несколько каталогов предлагают один свободный ID, укажите `id@каталог`.
-  Для занятого ID сервер проверяет совпадение имени каталога и `source`.
-  Пакет с тем же ID из другого источника не заменит существующий.
+## What syncs across devices
 
-## Ограничения
+- Adding or refreshing a source fetches only metadata. The CLI stores the
+  source list locally in `$INF_CODES_HOME/marketplaces.sqlite3`. The default
+  data directory is `~/.inf.codes`. CLI search includes external listings
+  before you approve them.
+- After import, the listing and installation state sync across the group.
+  You can manage approved packages on a computer or phone. Run
+  `plugins install <id>` to enable the approved version. To upgrade, review
+  the new version and run `plugins install <id>@<catalog-name> --yes`.
+- `marketplace refresh [name]` reloads enabled sources. If a refresh fails,
+  the CLI keeps the last working catalog. `marketplace disable <name>` pauses
+  updates and hides listings from search. `marketplace enable <name>` reloads
+  the source before enabling it. `marketplace remove <name>` forgets the source.
+  Installed packages keep working. The official catalog ships with the server.
+- If several catalogs offer the same unused ID, specify `id@catalog-name`.
+  Once an ID is in use, the server checks both the catalog name and `source`.
+  A package from another source cannot replace it.
 
-Имена каталогов соответствуют `^[a-z][a-z0-9._-]{0,63}$`. Имя `inf.codes`
-зарезервировано. Для ID плагина и метода действует `^[a-z][a-z0-9-]{0,63}$`.
-В одном каталоге каждый ID встречается один раз. Поля `id`, `title` и `version`
-должны совпадать с манифестом пакета. Поддерживается API 1.
+## Limits
 
-| Поле                         | Максимум в UTF-8    |
-| ---------------------------- | ------------------- |
-| Каталог и локальный манифест | по 1 МиБ            |
-| Собранный пакет              | 512 КиБ             |
-| `title`, `category`          | по 120 байт         |
-| `version`                    | 48 байт             |
-| `description`                | 1024 байта          |
-| `source` в записи            | 512 байт            |
-| `tags`                       | 24 тега по 64 байта |
+Catalog names must match `^[a-z][a-z0-9._-]{0,63}$`. The name `inf.codes` is
+reserved. Plugin IDs and method names must match `^[a-z][a-z0-9-]{0,63}$`.
+Each ID must be unique within its catalog. The `id`, `title` and `version`
+fields must match the package manifest. The supported API version is 1.
 
-Источник `path:` допустим только внутри локального каталога. Пакет должен
-лежать в его поддиректории. Для UI и вызовов между плагинами см.
-[пример с React и сервером](../examples/chat-count) и [контракт SDK](../agents/plugins.md).
-Проверки каталога и CLI запускаются командой `bun test plugin-marketplace apps/cli`.
+| Field                      | UTF-8 limit            |
+| -------------------------- | ---------------------- |
+| Catalog and local manifest | 1 MiB each             |
+| Built package              | 512 KiB                |
+| `title`, `category`        | 120 bytes each         |
+| `version`                  | 48 bytes               |
+| `description`              | 1,024 bytes            |
+| Listing `source`           | 512 bytes              |
+| `tags`                     | 24 tags, 64 bytes each |
 
-## Как встроить один плагин в другой
+Only local catalogs can use a `path:` source. The package must be in a
+subdirectory of the catalog. For UI code and calls between plugins, see the
+[React and server example](../examples/chat-count) and the [SDK types](../packages/app/plugin-sdk/src).
+Run `bun test plugin-marketplace apps/cli` to test the catalog and CLI.
 
-Чтобы отправить [уведомление](../agents/push-notifications.md), добавьте
-`push-notifications.send` в `calls` и вызовите
+## Use one plugin inside another
+
+To send a [notification](../plugins/push-notifications), add
+`push-notifications.send` to `calls` and invoke
 `api.call("push-notifications", "send", { title, body, chatId })`.
-Обязателен только `title`. Указывайте ID чата на узле вызова. Сообщение
-может появиться на заблокированном телефоне. Не включайте в него секреты.
-Остальные методы уведомлений недоступны внешним плагинам.
+Only `title` is required. If you pass `chatId`, use the chat ID on the node
+handling the call. Notifications can appear on a locked phone. Keep secrets
+out of them. External plugins cannot call other notification methods.
 
-Штатный чат предоставляет область `chats.widgets` над полем ввода.
-[Вопросы агента](../agents/ask-user-question.md) используют её для формы
-ответа. Плагин `ask-user-question` можно отключить в каталоге.
-[Счётчик чатов](../examples/chat-count/app.tsx) занимает её и открывает
-собственную область `<Slot name="details" />`. Компонент `Slot` приходит
-через аргумент `defineApp`. В [манифесте второго плагина](../examples/chat-sources/inf.codes.plugin.json)
-адрес этой области указан в поле `"slot": "chat-count.details"`.
+The built-in chat provides the `chats.widgets` slot above the message field.
+[Ask User Question](../plugins/ask-user-question) uses it for the answer form.
+You can disable `ask-user-question` in the catalog.
 
-Чтобы проверить пример без публикации, откройте на компьютере **Плагины →
-Каталог → Установить из папки**. По очереди выберите `examples/chat-count`
-и `examples/chat-sources` и подтвердите установку каждого плагина.
-Для установки через CLI выполните из корня проекта
+The [chat count example](../examples/chat-count/app.tsx) uses the same slot
+and exposes a nested slot with `<Slot name="details" />`. The component receives
+`Slot` through `defineApp`. The [manifest for the second plugin](../examples/chat-sources/inf.codes.plugin.json)
+targets the nested slot with `"slot": "chat-count.details"`.
+
+To try the example without publishing it, open
+**Plugins → Catalog → Install from folder** on a computer. Select `examples/chat-count` and
+`examples/chat-sources` one at a time and confirm each installation.
+To install them from the CLI, run these commands from the repository root.
 
 ```sh
 bun run cli plugins add examples/chat-count
@@ -198,12 +203,18 @@ bun run cli plugins install chat-count
 bun run cli plugins install chat-sources
 ```
 
-Оба плагина появятся в активном чате. Выключите `chat-sources`, чтобы убрать
-только вложенную строку. Если выключить `chat-count`, его область исчезнет
-вместе со строкой. Порядок установки не важен.
+You can install the plugins in either order. Both appear in the active chat.
+Disable `chat-sources` to hide just the nested row. Disabling `chat-count`
+hides the slot and the row together.
 
-Чтобы добавить страницу настроек, укажите в манифесте
-`"settings": [{"id":"display","title":{"ru":"Вид","en":"Display"}}]`.
-Компонент получит `page === "display"` при открытии этой страницы.
-`saveSettings` заменяет локальные настройки плагина JSON-объектом до 16 КиБ.
-Новые значения получают все открытые представления плагина на этом устройстве.
+To add a settings page, include both localized titles in the manifest.
+
+```json
+{
+  "settings": [{ "id": "display", "title": { "ru": "Вид", "en": "Display" } }]
+}
+```
+
+When the page opens, the component can check `page === "display"`.
+`saveSettings` replaces the plugin settings on this device with a JSON object
+of up to 16 KiB. All open views of the plugin on the device receive the new values.
