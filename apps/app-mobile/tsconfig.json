@@ -1,4 +1,0 @@
-{
-  "extends": "@inf.codes/tsconfig/mobile.json",
-  "include": ["app.config.ts", "index.ts", "src", "tests", "scripts"]
-}

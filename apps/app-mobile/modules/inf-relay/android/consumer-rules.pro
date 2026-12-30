@@ -1,1 +1,0 @@
--keep class codes.inf.relay.InfRelayModule { native <methods>; }

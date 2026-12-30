@@ -1,8 +1,0 @@
-{
-  "extends": "@inf.codes/tsconfig/react.json",
-  "compilerOptions": {
-    "types": ["vite/client", "bun"],
-    "paths": { "@/*": ["./src/*"] }
-  },
-  "include": ["src", "tests", "vite.config.ts"]
-}

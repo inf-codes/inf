@@ -1,9 +1,0 @@
-{
-  "name": "relay",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "start": "cargo run --locked --release --bin inf-codes-relay -- ../../.inf.codes.local/relay.json",
-    "build": "cargo build --locked --release --bin inf-codes-relay"
-  }
-}
