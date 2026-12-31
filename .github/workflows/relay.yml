@@ -80,6 +80,7 @@ jobs:
           set -euo pipefail
           python3 -B .github/service_inputs_test.py -b
           python3 -B deployment/relay/host/deploy_test.py -b
+          python3 -B deployment/relay/host/install_test.py -b
           bun test ./.github/relay-workflow.test.ts ./apps/mobile/bridge.test.ts
           cargo test --locked -p inf-relay -p inf-transport
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -126,7 +127,19 @@ jobs:
           revision = os.environ["GITHUB_SHA"]
           with socket.socket(socket.AF_UNIX) as client:
               client.settimeout(930)
-              client.connect("/run/inf-relay-v1-deploy.sock")
+              try:
+                  client.connect("/run/inf-relay-v1-deploy.sock")
+              except (FileNotFoundError, ConnectionRefusedError):
+                  raise SystemExit(
+                      "The v1 deployment socket is unavailable. On the runner host, "
+                      "run sudo /usr/bin/python3 -I deployment/relay/host/install.py "
+                      "from the reviewed main revision, then retry Relay."
+                  ) from None
+              except PermissionError:
+                  raise SystemExit(
+                      "Check inf-runner group membership and access to "
+                      "/run/inf-relay-v1-deploy.sock on the runner host."
+                  ) from None
               client.sendall(f"{revision}\n".encode())
               client.shutdown(socket.SHUT_WR)
               if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():

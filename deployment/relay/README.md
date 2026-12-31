@@ -16,8 +16,9 @@ reconnect with new sessions.
 | Host directory       | `/opt/inf-codes/relay`       | `/opt/inf-codes/relay-v1`       |
 | Activation socket    | `/run/inf-relay-deploy.sock` | `/run/inf-relay-v1-deploy.sock` |
 
-Leave the legacy service, its secrets, its nginx location and both site
-containers in place. The two relay protocols cannot share pairings. Enroll
+Provision v1 alongside the legacy service if present. Retire the old relay
+only after a successful v1 rollout. Both site containers and credentials stay
+in place. The two relay protocols cannot share pairings. Enroll
 clients on the new network using the
 [owner-approved flow](../../packages/transport/README.md#enroll-and-revoke).
 Neither the image nor the deployment job needs device profiles, room tokens
@@ -62,40 +63,46 @@ virtual host for `relay.inf.codes`. Confirm that port 7766 and the new project
 name are unused. Docker host networking shares the host network namespace.
 Only the loopback address should listen on 7766.
 
-Run the following as a host administrator from a **reviewed** copy of
-`deployment/relay`. The directory and bare repository belong to root.
-Use a new directory on first installation. Keep earlier reviewed files
-available when installing future revisions.
+Use a reviewed, administrator-controlled checkout of the revision to release.
+Work outside the Actions runner checkout. Wait for any ongoing deployments
+to finish and pause dispatches while updating the host. Run this command
+from the repository root on the server.
 
 ```sh
-base=/opt/inf-codes/relay-v1
-install -d -m 0700 "$base" "$base/host"
-git init --bare "$base/source.git"
-install -m 0600 Dockerfile Dockerfile.dockerignore compose.yaml "$base/"
-install -m 0600 host/deploy.py host/probe.py "$base/host/"
-install -m 0644 host/inf-relay-v1-deploy.socket host/inf-relay-v1-deploy@.service /etc/systemd/system/
-install -m 0644 nginx/relay-v1-zones.conf /etc/nginx/conf.d/inf-relay-v1-zones.conf
-install -m 0644 nginx/relay-v1.conf /etc/nginx/snippets/inf-relay-v1.conf
+sudo /usr/bin/python3 -I deployment/relay/host/install.py
 ```
 
-Ensure nginx loads the zones file **once** at `http` scope. Inside the
-existing HTTPS `server` for `relay.inf.codes`, add only this include alongside
-the current `/v1/state` location. Retain all other server blocks.
+Append `--check` for preflight only. To select a specific **active** nginx file
+add `--vhost /etc/nginx/sites-available/relay.inf.codes`. The installer uses
+`nginx -T` to discover the files loaded from `/etc/nginx`. It expects a single
+server block with `server_name relay.inf.codes;` and explicit `listen 443 ssl;`
+or equivalent address listeners. Keep HTTP redirects and other domains in
+separate blocks. If the matching vhost is ambiguous, has an existing unmanaged
+`/v1` location, or uses a non-standard layout, inspect the configuration before
+repeating the command. Do not put an active vhost in an unprivileged directory.
+
+[install.py](host/install.py) checks the runner account, Compose configuration,
+relay container identity and available port on a new install. It initializes
+a private bare Git repository when missing, copies the reviewed host files,
+installs both systemd units and enables the socket. It verifies the active
+socket belongs to `root:inf-runner` with mode `0660`. The installer does not
+register a runner, change group memberships, install runner overrides or
+request a deployment. Re-run the same command after reviewing host changes.
+
+Nginx must load `/etc/nginx/conf.d/*.conf` once at `http` scope. The installer
+adds the zones file there and the following include inside the existing
+Relay TLS server. It keeps other locations, vhosts and certificate paths.
 
 ```nginx
 include /etc/nginx/snippets/inf-relay-v1.conf;
 ```
 
-The snippet rejects queries, aliases and non-upgrade requests. It uses
-separate per-address rate and connection limits. Confirm that the TLS
-listener accepts connections on loopback with SNI for this hostname.
-
-```sh
-nginx -t && systemctl reload nginx
-systemctl daemon-reload
-systemctl enable --now inf-relay-v1-deploy.socket
-systemctl status inf-relay-v1-deploy.socket
-```
+It validates changes with `nginx -t`, checks that both files were loaded
+and reloads nginx. On a failed check or reload it restores the prior files.
+The installer prints backup paths under private `.inf-relay-<id>` directories
+beside each changed file. Retain backups for manual recovery. The snippet
+rejects queries, aliases and non-upgrade requests. The TLS listener must
+accept loopback connections with SNI for this hostname.
 
 ## Rollout and operation
 
@@ -106,9 +113,8 @@ systemctl status inf-relay-v1-deploy.socket
    over loopback with normal certificate and hostname validation. Both the
    local CI probe and the TLS probe require a valid WebSocket accept header
    and a 32-byte binary challenge. Neither creates a device or joins a network.
-3. Check both endpoints separately. Confirm older clients still work on
-   `/v1/state`. Pair two test devices on `/v1` and verify a round trip before
-   switching other devices. The host probe does not test external DNS or
+3. Pair two test devices on `/v1` and verify a round trip before retiring the
+   old endpoint. The host probe does not test external DNS or
    ingress from the internet.
 
 ```sh
@@ -134,8 +140,25 @@ docker compose -p inf-relay-v1 -f compose.yaml --env-file /dev/null up --detach 
 python3 -I host/probe.py
 ```
 
-When the Dockerfile, ignore list, Compose file, deploy handler or probe
-changes, install their reviewed versions before dispatching that release.
-Apply unit and proxy configuration changes separately with administrator
-review and the checks above. The deployment socket never edits nginx,
-systemd, the legacy installation or the sites deployment.
+## Retire the legacy relay
+
+Only after a healthy v1 release, run this optional command from the same
+reviewed checkout. Append `--check` to preview. The legacy service is optional.
+
+```sh
+sudo /usr/bin/python3 -I deployment/relay/host/install.py --retire-legacy
+```
+
+This checks the new TLS WebSocket challenge, retires only an exact
+`location = /v1/state` forwarding to `http://127.0.0.1:8787` and checks v1
+again. Then it disables the old `inf-relay-deploy.socket` if installed and
+stops only the unique `inf-codes` Compose service `relay` with a verified
+`inf-codes-relay:<SHA>` image. It preserves the old container, images, files,
+credentials, Git data and site services. To restore legacy service, start
+that container by its recorded ID, restore the original location from the
+printed backup, validate and reload nginx, and re-enable the old socket
+only if needed.
+
+The deployment socket never edits nginx, systemd, the legacy installation
+or the sites deployment. Run offline installer tests with
+`python3 -B deployment/relay/host/install_test.py -b`.
