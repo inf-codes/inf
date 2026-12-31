@@ -2,8 +2,13 @@ import type { ReactNode } from "react";
 import type { Options } from "./drafts";
 
 export const codex = "inf.provider-codex";
-export const acp = "inf.provider-acp";
 export const notes = "inf.provider-notes";
+export function usesAcp(provider: string) {
+  return (
+    provider === "inf.provider-acp" || provider === "inf.provider-antigravity"
+  );
+}
+
 export interface AgentInfo {
   id: string;
   name: string;

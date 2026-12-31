@@ -61,6 +61,10 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.provider-antigravity",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.provider-claude",
       "repository": "https://github.com/inf-codes/inf"
     },

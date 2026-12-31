@@ -1,6 +1,6 @@
 {
   "id": "inf.providers",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Providers",
   "description": "Configure providers and their local executables.",
   "author": "inf.codes",
@@ -19,6 +19,7 @@
     "binaries.unbind",
     "rpc:inf.conversation/getProvider",
     "rpc:inf.conversation/setDefaultProvider",
+    "rpc:inf.provider-antigravity/catalog",
     "rpc:inf.provider-codex/check",
     "rpc:inf.provider-codex/preferences",
     "rpc:inf.provider-codex/configure"

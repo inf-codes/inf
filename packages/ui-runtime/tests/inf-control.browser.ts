@@ -176,6 +176,17 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       .getByRole("heading", { name: "Proofreader", exact: true })
       .waitFor();
     expect((await overview()).deliveries).toHaveLength(3);
+    const composer = page.getByRole("textbox", {
+      name: "Message",
+      exact: true,
+    });
+    const skill = page.getByRole("button", {
+      name: /\$inf\.inf-control:delegate/,
+    });
+    await composer.fill("$inf.inf-control:del");
+    await skill.click();
+    expect(await composer.inputValue()).toBe("$inf.inf-control:delegate ");
+    await composer.fill("");
     await button("Plugins").click();
     await page.getByLabel("Search plugins").fill("Inf Control");
     await button("Details for Inf Control").click();
@@ -204,12 +215,19 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await button("Delegate task").waitFor({ state: "detached" });
     expect(await chatTasks.count()).toBe(0);
     expect(await button("Agent Graph").count()).toBe(0);
+    await composer.fill("$inf.inf-control:del");
+    expect(await skill.count()).toBe(0);
+    await composer.fill("");
     await button("Plugins").click();
     await toggle("Enable").click();
     await toggle("Disable").waitFor();
     expect(await serverEnabled()).toBe(true);
     await button("Close plugins").click();
     await button("Delegate task").waitFor();
+    await composer.fill("/delegate");
+    await skill.waitFor();
+    await composer.press("Tab");
+    expect(await composer.inputValue()).toBe("$inf.inf-control:delegate ");
     expect((await overview()).deliveries).toHaveLength(3);
     expect(errors).toEqual([]);
     if (process.env.INF_UI_EVIDENCE)

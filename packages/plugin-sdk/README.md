@@ -68,7 +68,7 @@ Use the [public directory](../../plugins-marketplace/README.md) to link one repo
 
 ### Compatibility
 
-Community packages use an ID outside `inf.*` and omit `optional`. Core makes them switchable. Server permissions can include `db.own`, `values.own`, chat and turn reads and writes, `messages.read` and explicit RPCs. Native operations, provider registration, tool registration, secrets and persistent workers are reserved for trusted local packages. Bundled updates must stay within the installed capability set. The combined format carries self-contained JS and CSS. It does not ship native executables.
+Community packages use an ID outside `inf.*` and omit `optional`. Core makes them switchable. Server permissions can include `db.own`, `values.own`, `skills.provide`, chat and turn reads and writes, `messages.read` and explicit RPCs. Native operations, provider registration, permanent tools, secrets and persistent workers are reserved for trusted local packages. Bundled updates must stay within the installed capability set. The combined format carries self-contained JS and CSS. It does not ship native executables.
 
 The previous implementation is available for rollback when the SQLite migrations match. Changing migrations requires a forward fix. Keep migration history append-only. An active RPC or worker may make an update busy. Retry when the operation finishes. An older client needs the combined release runtime once before it can manage these packages.
 
@@ -90,23 +90,51 @@ Named flags pass strings. Use `--json '{"id":1}'` in place of flags for numbers,
 
 The [public types](src/server.ts) describe the method inputs and outputs. A method accepts one object, validates its fields, and returns JSON or a promise for JSON. Throw `PluginError(code, message)` to return a structured error. Core checks every access against the manifest and reports missing permissions as `permission_denied`.
 
-| Permission                           | SDK calls                                                                    |
-| ------------------------------------ | ---------------------------------------------------------------------------- |
-| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                                       |
-| `workspaces.create`                  | `workspaces.create` for a new Git worktree                                   |
-| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`                 |
-| `messages.read`                      | `messages.list`                                                              |
-| `turns.read`, `turns.write`          | `turns.get`, `turns.last` and `turns.start`, `turns.cancel`, `turns.respond` |
-| `provider.run`                       | `providers.register`, `turn.delta` during provider execution                 |
-| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                     |
-| `values.own`                         | `values.get`, `values.set` scoped to the plugin                              |
-| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                |
-| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`                 |
-| `http.request:updates`               | `http.request` for a named endpoint during a job                             |
-| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                |
-| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                    |
+| Permission                           | SDK calls                                                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------- |
+| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                                           |
+| `workspaces.create`                  | `workspaces.create` for a new Git worktree                                       |
+| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`                     |
+| `messages.read`                      | `messages.list`                                                                  |
+| `turns.read`, `turns.write`          | `turns.get`, `turns.last` and `turns.start`, `turns.cancel`, `turns.respond`     |
+| `provider.run`                       | `providers.register`, `turn.delta`, `turn.skills`, `turn.tools`, `turn.callTool` |
+| `skills.provide`                     | Publish a skill and optionally bind it to a declared RPC method                  |
+| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                         |
+| `values.own`                         | `values.get`, `values.set` scoped to the plugin                                  |
+| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                    |
+| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`                     |
+| `http.request:updates`               | `http.request` for a named endpoint during a job                                 |
+| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                    |
+| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                        |
 
 Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
+
+## Ship a skill with a plugin
+
+The [chat search example](../../examples/chat-search/) exports one RPC and binds a skill to it. [Inf Control](../../plugins/inf-control/skills/delegate/SKILL.md) uses a skill to explain an existing native tool. Both patterns work in a server plugin or a combined server and UI release.
+
+1. Add `skills.provide` to server `permissions`. In `plugin.json`, set `"skills": ["skills/find/SKILL.md"]` alongside `entries`. Paths are relative to the source directory. Use regular UTF-8 files inside the plugin.
+2. Write a YAML header and a Markdown body. Use the optional `method` field for an ordinary RPC exported in `methods` with a closed object schema under `schemas`. See the [complete manifest](../../examples/chat-search/plugin.json) and [handler](../../examples/chat-search/server.ts).
+
+```markdown
+---
+
+name: find
+description: Search active chat titles on this computer.
+method: find
+---
+
+Call the bound tool with the user's search phrase as `query`. List the matches.
+```
+
+3. Build the server as usual or use `bun run plugin:pack <directory>` for a combined release. The compiled server manifest contains the skill text. The release signature covers it. No provider home directory or machine-wide skill installation is involved.
+4. On the connected computer or phone, type `$` or `/` in the composer, select the skill and add the request. For example, send `$example.chats:find invoice`. The ID before the colon identifies the plugin. Native Codex suggestions remain available alongside plugin skills.
+
+Only the selected computer's enabled plugins contribute skill names and descriptions to the snapshot. Core binds explicit mentions in the new request to the current plugin activation. Queued work and provider replies cannot silently switch to a new version. Disable, replace or restart the plugin to revoke previous bindings. Job turns stay limited to their owner. Avoid secrets in Markdown. Like the request itself, a selected skill is sent to the provider and can remain in its conversation history.
+
+Provider plugins can call `ctx.turn.skills()` and `ctx.turn.tools()` during a live turn. The [shared adapter](src/tools.ts) supplies `skillPrompt` for user-level context. Use the returned tool name when one is present. Core checks arguments and dispatches to the bound method with the plugin's existing permissions. A skill cannot register a private `tool.run`, provider or worker entry as its RPC. A plugin that already owns a provider tool can use instruction-only skills. Omitting `method` adds guidance without creating a callable method.
+
+Use up to eight unique lowercase names per plugin, starting with a letter and containing up to 40 letters, digits or hyphens. Headers allow 512 bytes of description, and each file can have 16 KiB of Markdown within 20 KiB total. A turn accepts up to eight distinct skills, 64 KiB of Markdown and 64 KiB of method schemas combined across the selection.
 
 ## Provider tools
 
@@ -169,7 +197,9 @@ The trusted host provisions secrets with `secrets.set` scoped to plugin, set and
 
 ## Agent providers
 
-The [ACP](../../plugins/provider-acp/server.ts), [Codex](../../plugins/provider-codex/server.ts) and [Claude Code](../../plugins/provider-claude/server.ts) adapters are tested with synthetic local executables. ACP and Codex decline interactive tool approvals. Claude Code runs a single prompt with tools and session persistence disabled.
+The [ACP](../../plugins/provider-acp/server.ts), [Antigravity](../../plugins/provider-antigravity/server.ts), [Codex](../../plugins/provider-codex/server.ts) and [Claude Code](../../plugins/provider-claude/server.ts) adapters are tested with synthetic local executables. ACP adapters decline interactive permission requests. Claude Code runs a single prompt with tools and session persistence disabled.
+
+The [ACP adapter](src/acp.ts) is available as `createAcp` from `@inf.codes/plugin-sdk/acp`. It handles session setup and restoration, configuration, streaming, skill instructions, tool activity and cancellation. The plugin registers the returned provider and its own catalog RPC. Each plugin owns its launch policy and session IDs. Antigravity runs `agy acp --stdio` and exposes quota windows from `agy usage --json` through a separate `limits` RPC. The UI receives usage percentages and reset times only for the displayed windows.
 
 The Codex plugin exposes `check`, `preferences` and `configure`. The check starts a separate [App Server](https://developers.openai.com/codex/app-server/) in a private directory, calls `account/read` without forcing token refresh, then calls `model/list`. It returns connection and sign-in state, a known authentication type when available, and visible model choices. It starts no thread or model turn. Read the stored revision before calling `configure` with `{ model, expectedRevision }`. An empty model string removes the explicit override. A model change applies when the next turn starts.
 

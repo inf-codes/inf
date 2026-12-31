@@ -122,26 +122,26 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         { jobs: { reconcile: { intervalSeconds: 30 } } },
         { optional: false },
       ]) {
-        const invalid = await publish("1.1.0", patch);
+        const invalid = await publish("1.1.1", patch);
         await expect(
           core.call("views.install", invalid.request),
         ).rejects.toMatchObject({ code: "view_invalid" });
       }
-      const first = await publish("1.1.0");
+      const first = await publish("1.1.1");
       const pid = core.proc.pid;
       await core.call("views.install", first.request);
       expect(core.proc.pid).toBe(pid);
       expect(await overview()).toEqual(upgraded);
       expect(await server()).toMatchObject({
         id,
-        version: "1.1.0",
+        version: "1.1.1",
         unified: true,
       });
       await expect(
-        core.call("views.get", { id, version: "1.1.0" }),
+        core.call("views.get", { id, version: "1.1.1" }),
       ).rejects.toMatchObject({ code: "view_invalid" });
       expect(
-        await core.call("views.get", { ...query, version: "1.1.0" }),
+        await core.call("views.get", { ...query, version: "1.1.1" }),
       ).toEqual({ envelope: first.view });
       await expect(
         core.call("views.rollback", { id, version: null }),

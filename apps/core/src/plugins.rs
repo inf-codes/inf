@@ -6,6 +6,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, RwLock},
 };
+mod skills;
 mod tools;
 
 #[derive(Deserialize)]
@@ -34,6 +35,8 @@ struct Manifest {
     methods: Vec<String>,
     #[serde(default)]
     schemas: BTreeMap<String, crate::schema::Input>,
+    #[serde(default, deserialize_with = "skills::present")]
+    skills: Option<Vec<skills::Definition>>,
     #[serde(default)]
     binaries: crate::resources::Binaries,
     #[serde(default)]
@@ -102,8 +105,14 @@ pub(crate) struct Request {
     params: Value,
 }
 
+#[derive(Clone, Copy, Default)]
+struct RpcScope<'a> {
+    worker: Option<&'a str>,
+    skill: Option<skills::Scope<'a>>,
+}
+
 enum Invocation<'a> {
-    Rpc { worker: Option<&'a str> },
+    Rpc(RpcScope<'a>),
     Worker,
     Provider(&'a str),
     Tool { turn: &'a str, provider: &'a str },
@@ -142,6 +151,7 @@ fn valid_permission(s: &str) -> bool {
                 | "providers.read"
                 | "provider.run"
                 | "jobs.run"
+                | "skills.provide"
         )
         || s.strip_prefix("rpc:")
             .and_then(|v| v.split_once('/'))
@@ -188,7 +198,7 @@ impl Manifest {
             || self.id != self.id.to_ascii_lowercase()
             || self.entries.server != "server.js"
             || semver::Version::parse(&self.version).is_err()
-            || self.methods.is_empty()
+            || (self.methods.is_empty() && self.skills.is_none())
             || !self.methods.iter().all(|m| valid_name(m))
             || !unique(&self.methods)
             || !unique(&self.permissions)
@@ -207,6 +217,7 @@ impl Manifest {
         if !self.migrations.is_empty() && !self.has("db.own") {
             return Err(denied());
         }
+        skills::validate(self)?;
         if self.tool.is_some() != self.methods.iter().any(|name| name == "tool.run")
             || self
                 .tool
@@ -353,6 +364,7 @@ fn check_community(package: &Package) -> Result<()> {
                 p.as_str(),
                 "db.own"
                     | "values.own"
+                    | "skills.provide"
                     | "chats.read"
                     | "chats.write"
                     | "messages.read"
@@ -450,6 +462,14 @@ impl Core {
                 });
                 if plugin.unified {
                     info["unified"] = json!(true);
+                }
+                if enabled && let Some(skills) = &m.skills {
+                    info["skills"] = json!(
+                        skills
+                            .iter()
+                            .map(skills::Definition::summary)
+                            .collect::<Vec<_>>()
+                    );
                 }
                 // Forward only declared presentation fields. Runtime state and
                 // permissions always come from the loaded package and Core.
@@ -587,7 +607,7 @@ impl Core {
     }
 
     pub(crate) fn invoke(&self, request: Request, ancestors: &[String]) -> Result<Value> {
-        self.invoke_method(request, ancestors, Invocation::Rpc { worker: None })
+        self.invoke_method(request, ancestors, Invocation::Rpc(RpcScope::default()))
     }
 
     pub(crate) fn worker_call(&self, plugin: &str, job: &str, params: Value) -> Result<Value> {
@@ -640,7 +660,7 @@ impl Core {
         // A tool's public controls belong to clients, including paired devices.
         // A nested plugin call cannot stand in for the user making a decision.
         if plugin.manifest.tool.is_some()
-            && matches!(invocation, Invocation::Rpc { .. })
+            && matches!(invocation, Invocation::Rpc(_))
             && ancestors.iter().any(|id| !id.starts_with("device:"))
         {
             return Err(denied());
@@ -674,26 +694,35 @@ impl Core {
         };
         let mut chain = ancestors.to_vec();
         chain.push(id);
-        let worker_owner = match invocation {
-            Invocation::Worker => Some(m.id.as_str()),
-            Invocation::Rpc { worker } => worker,
-            _ => None,
+        let scope = match invocation {
+            Invocation::Worker => RpcScope {
+                worker: Some(&m.id),
+                skill: None,
+            },
+            Invocation::Rpc(scope) => scope,
+            _ => RpcScope::default(),
         };
+        if let Some(skill) = scope.skill {
+            skill.check(self)?;
+        }
         let mut tools = turn_id.map(|turn| tools::Session::new(turn, &m.id));
-        inf_plugin_host::invoke_with_timeout(
+        let output = inf_plugin_host::invoke_with_timeout(
             &self.0.worker,
             &plugin.source,
             &method,
             params,
             std::time::Duration::from_secs(timeout),
             |op, args| {
+                if let Some(skill) = scope.skill {
+                    skill.check(self).map_err(|e| json!(e))?;
+                }
                 if plugin.optional() && session_id != *plugin.session_id.lock().unwrap() {
                     return Err(json!(denied()));
                 }
                 if op == "runtime.sessionId" {
                     return Ok(json!(session_id));
                 }
-                if matches!(op, "turn.tools" | "turn.callTool") {
+                if matches!(op, "turn.tools" | "turn.callTool" | "turn.skills") {
                     return tools
                         .as_mut()
                         .ok_or_else(denied)
@@ -709,7 +738,7 @@ impl Core {
                 if op.starts_with("process.") || op.starts_with("secrets.") {
                     return res.call(op, args).map_err(|e| json!(e));
                 }
-                self.callback(&plugin, op, args, &chain, turn_id, worker_owner)
+                self.callback(&plugin, op, args, &chain, turn_id, scope)
                     .map_err(|e| json!(e))
             },
         )
@@ -718,7 +747,13 @@ impl Core {
                 e["code"].as_str().unwrap_or("plugin_error"),
                 e["message"].as_str().unwrap_or("Plugin failed"),
             )
-        })
+        })?;
+        // A pure JS method may finish without another host callback. Do not
+        // release its result if the turn closed or the skill was revoked.
+        if let Some(skill) = scope.skill {
+            skill.check(self)?;
+        }
+        Ok(output)
     }
 
     fn callback(
@@ -728,7 +763,7 @@ impl Core {
         params: Value,
         chain: &[String],
         turn_id: Option<&str>,
-        worker_owner: Option<&str>,
+        scope: RpcScope<'_>,
     ) -> Result<Value> {
         let permission = match method {
             "providers.list" => "providers.read",
@@ -762,34 +797,30 @@ impl Core {
                 {
                     return Err(denied());
                 }
-                return self.invoke_method(
-                    call,
-                    chain,
-                    Invocation::Rpc {
-                        worker: worker_owner,
-                    },
-                );
+                return self.invoke_method(call, chain, Invocation::Rpc(scope));
             }
             _ => return Err(denied()),
         };
         if !plugin.manifest.has(permission) {
             return Err(denied());
         }
-        // A community plugin must not increase a native session's access or
-        // approve a prompt through a nested call to a trusted plugin.
+        // Community and model-initiated calls cannot elevate a native session's
+        // access or approve prompts by going through a trusted plugin.
         let untrusted = chain
             .iter()
             .find(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(id));
-        if untrusted.is_some()
+        if (untrusted.is_some() || scope.skill.is_some())
             && ((matches!(method, "turns.start" | "turns.queue")
                 && params.get("permission").is_some_and(|v| v != "read-only"))
                 || matches!(method, "turns.respond" | "turns.steer" | "turns.retry"))
         {
             return Err(denied());
         }
-        // A worker can only delegate to its own tool. An untrusted caller
-        // cannot gain any bundled tools by going through another plugin.
-        let tool_owner = untrusted.map(String::as_str).or(worker_owner);
+        // Descendant turns are restricted to the originating plugin's tools.
+        let tool_owner = untrusted
+            .map(String::as_str)
+            .or(scope.worker)
+            .or_else(|| scope.skill.as_ref().map(skills::Scope::plugin));
         match method {
             _ if matches!(permission, "files.read" | "files.write" | "git.read") => {
                 self.workspace_files(method, &params)

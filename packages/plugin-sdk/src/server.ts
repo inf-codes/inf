@@ -171,6 +171,14 @@ export type Provider = {
     input: ProviderRequest & { answer: string },
   ): ProviderResult | Promise<ProviderResult>;
 };
+/** Selected from the current turn by Core. Only the optional tool is callable. */
+export type ProviderSkill = {
+  plugin: string;
+  name: string;
+  description: string;
+  body: string;
+  tool?: string;
+};
 /** Definitions are supplied only in a live provider invocation. Never persist the marker. */
 export type ProviderTool = {
   name: string;
@@ -481,6 +489,7 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       },
     },
     turn: {
+      skills: () => call<ProviderSkill[]>("turn.skills", {}),
       tools: () => call<ProviderTool[]>("turn.tools", {}),
       callTool: (input: ToolCall) => call<Json>("turn.callTool", input),
       report: (input: {

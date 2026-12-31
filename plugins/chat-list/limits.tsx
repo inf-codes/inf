@@ -18,7 +18,7 @@ import {
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
 import { useCore } from "@inf.codes/ui-runtime";
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Source } from "./directory";
 
 interface WindowLimit {
@@ -28,65 +28,65 @@ interface WindowLimit {
   windowDurationMins?: number;
 }
 
-export function Limits({ sources }: { sources: Source[] }) {
+function useReport(source: Source | undefined, id: string, revision: number) {
   const { local } = useCore();
+  const provider = source?.index.providers.get(id);
+  const peer = provider?.ready && !source?.offline ? source?.peer : undefined;
+  const [report, display] = useState<{
+    peer: string | null;
+    revision: number;
+    windows: WindowLimit[] | null;
+  }>();
+  useEffect(() => {
+    if (peer === undefined) return;
+    let active = true;
+    async function read(peer: string | null) {
+      const params = { plugin: id, method: "limits", params: {} };
+      type Report = { windows: WindowLimit[] };
+      try {
+        const { windows } =
+          peer === null
+            ? await local<Report>("plugin.call", params)
+            : await local<Report>("network.call", {
+                peer,
+                method: "plugin.call",
+                params,
+              });
+        if (active)
+          display({
+            peer,
+            revision,
+            windows: Array.isArray(windows) ? windows : null,
+          });
+      } catch {
+        if (active) display({ peer, revision, windows: null });
+      }
+    }
+    void read(peer);
+    return () => {
+      active = false;
+    };
+  }, [local, id, peer, revision]);
+  if (peer === undefined || !provider) return;
+  const windows =
+    report?.peer === peer && report.revision === revision
+      ? report.windows
+      : undefined;
+  return { id, name: provider.name, windows };
+}
+
+export function Limits({ sources }: { sources: Source[] }) {
   const [open, show] = useState(false);
   const [selected, select] = useState("");
-  const [status, setStatus] = useState("");
-  const [limits, display] = useState<WindowLimit[]>([]);
-  const attempt = useRef(0);
-  async function read(node: string) {
-    const request = ++attempt.current;
-    const source = sources.find((item) => item.index.identity.nodeId === node);
-    select(node);
-    display([]);
-    const codex = source?.index.codex;
-    if (!source || source.offline) {
-      setStatus("Computer offline");
-      return;
-    }
-    if (!codex || codex.enabled === false) {
-      setStatus("No enabled providers support usage reports.");
-      return;
-    }
-    if (codex.configured !== true) {
-      setStatus("Set up Codex on the selected computer to see limits.");
-      return;
-    }
-    setStatus("Loading…");
-    try {
-      const params = {
-        plugin: "inf.provider-codex",
-        method: "limits",
-        params: {},
-      };
-      type Report = { windows: WindowLimit[] };
-      const { windows } =
-        source.peer === null
-          ? await local<Report>("plugin.call", params)
-          : await local<Report>("network.call", {
-              peer: source.peer,
-              method: "plugin.call",
-              params,
-            });
-      if (request !== attempt.current) return;
-      display(windows);
-      setStatus(windows.length ? "" : "No usage limits reported.");
-    } catch {
-      if (request === attempt.current)
-        setStatus(
-          "Usage unavailable. Sign in to Codex or update the app server, then try again.",
-        );
-    }
-  }
-  const current = sources.find(
-    (item) => item.index.identity.nodeId === selected,
-  );
-  const available =
-    !current?.offline &&
-    current?.index.codex?.enabled !== false &&
-    current?.index.codex?.configured === true;
-  const loading = status === "Loading…";
+  const [revision, refresh] = useState(0);
+  const current = open
+    ? sources.find((item) => item.index.identity.nodeId === selected)
+    : undefined;
+  const reports = [
+    useReport(current, "inf.provider-codex", revision),
+    useReport(current, "inf.provider-antigravity", revision),
+  ].filter((report) => report !== undefined);
+  const loading = reports.some(({ windows }) => windows === undefined);
   const Icon = loading ? LoaderCircle : RotateCw;
   return (
     <div
@@ -97,9 +97,10 @@ export function Limits({ sources }: { sources: Source[] }) {
         open={open}
         onOpenChange={(value) => {
           show(value);
-          if (value && sources.length)
-            void read(sources[0].index.identity.nodeId);
-          else attempt.current++;
+          if (value && sources.length) {
+            select(sources[0].index.identity.nodeId);
+            refresh((n) => n + 1);
+          }
         }}
       >
         <Tooltip disabled={open} disableHoverablePopup>
@@ -141,7 +142,7 @@ export function Limits({ sources }: { sources: Source[] }) {
                 value: item.index.identity.nodeId,
                 icon: <Monitor aria-hidden="true" />,
               }))}
-              onValueChange={(value) => void read(value)}
+              onValueChange={select}
             />
             <Button
               type="button"
@@ -150,8 +151,8 @@ export function Limits({ sources }: { sources: Source[] }) {
               className="size-9 pointer-coarse:size-10"
               aria-label="Refresh limits"
               title="Refresh limits"
-              disabled={loading || !available}
-              onClick={() => void read(selected)}
+              disabled={loading || !reports.length}
+              onClick={() => refresh((n) => n + 1)}
             >
               <Icon
                 aria-hidden="true"
@@ -159,28 +160,40 @@ export function Limits({ sources }: { sources: Source[] }) {
               />
             </Button>
           </div>
-          {available ? (
+          {reports.length ? (
             <ul
               key={selected}
               className="m-0 min-h-0 list-none divide-y overflow-y-auto overscroll-contain px-4 py-0"
-              aria-busy={loading}
             >
-              <li className="space-y-2.5 py-3.5 [overflow-wrap:anywhere]">
-                <div className="flex items-center gap-2 font-medium">
-                  {providerMark("inf.provider-codex")}Codex
-                </div>
-                {status ? (
-                  <p role="status" className="text-xs text-muted-foreground">
-                    {status}
-                  </p>
-                ) : (
-                  <Usage windows={limits} />
-                )}
-              </li>
+              {reports.map(({ id, name, windows }) => (
+                <li
+                  key={id}
+                  aria-busy={windows === undefined}
+                  className="space-y-2.5 py-3.5 [overflow-wrap:anywhere]"
+                >
+                  <div className="flex items-center gap-2 font-medium">
+                    {providerMark(id)}
+                    {name}
+                  </div>
+                  {windows?.length ? (
+                    <Usage windows={windows} />
+                  ) : (
+                    <p role="status" className="text-xs text-muted-foreground">
+                      {windows === undefined
+                        ? "Loading…"
+                        : windows === null
+                          ? `Usage unavailable. Sign in to ${name} and try again.`
+                          : "No usage limits reported."}
+                    </p>
+                  )}
+                </li>
+              ))}
             </ul>
           ) : (
             <p role="status" className="ui-empty">
-              {status || "Computer offline"}
+              {!current || current.offline
+                ? "Computer offline"
+                : "No configured providers support usage reports."}
             </p>
           )}
         </PopoverContent>

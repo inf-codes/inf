@@ -36,9 +36,17 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
     expect(ids(bundled.filter((p) => !p.required)).sort()).toEqual([
       "inf.inf-control",
       "inf.provider-acp",
+      "inf.provider-antigravity",
       "inf.provider-claude",
       codex,
     ]);
+    expect(
+      bundled.find((p) => p.id === "inf.provider-antigravity"),
+    ).toMatchObject({
+      enabled: true,
+      configured: false,
+      provider: { id: "inf.provider-antigravity", name: "Antigravity" },
+    });
     for (const id of ["inf.projects", "inf.conversation"])
       await expect(flip(id, false)).rejects.toMatchObject({
         code: "plugin_required",

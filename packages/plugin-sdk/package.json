@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/server.ts",
+    "./acp": "./src/acp.ts",
     "./server": "./src/server.ts",
     "./tools": "./src/tools.ts"
   },

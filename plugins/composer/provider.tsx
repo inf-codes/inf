@@ -4,7 +4,7 @@ import { type Turn, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { useModelLoader, useWarmModels } from "./catalog";
 import type { Options } from "./drafts";
-import { type AgentInfo, acp, type Choice, codex, notes } from "./models";
+import { type AgentInfo, type Choice, codex, notes, usesAcp } from "./models";
 
 function glyph(id: string) {
   const Glyph = id === notes ? MessageSquareOff : Bot;
@@ -40,7 +40,7 @@ export function useProvider(
                 ...p,
                 enabled: true,
                 available: true,
-                sessionOptions: p.id === acp,
+                sessionOptions: usesAcp(p.id),
                 icon: glyph(p.id),
               },
             ]

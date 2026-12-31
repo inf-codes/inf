@@ -5,14 +5,21 @@ import gear from "@iconify-icons/ph/gear";
 import lightning from "@iconify-icons/ph/lightning";
 import planIcon from "@iconify-icons/ph/list-checks";
 import paperclip from "@iconify-icons/ph/paperclip";
+import plug from "@iconify-icons/ph/plug";
 import robot from "@iconify-icons/ph/robot";
 import terminal from "@iconify-icons/ph/terminal";
 import { PromptMatches } from "@inf.codes/ui/agents/prompt-actions";
-import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
+import {
+  errorMessage,
+  Icon,
+  type SkillSummary as Skill,
+  type Snapshot,
+  useCore,
+} from "@inf.codes/ui-runtime";
 import { type KeyboardEvent, useEffect, useState } from "react";
+import { codex as codexId } from "./models";
 
 type FileEntry = { kind: "file" | "directory"; path: string; name: string };
-type Skill = { name: string; description: string };
 type Action =
   "attach" | "insert" | "model" | "mention" | "skill" | "providers" | "plan";
 type Item = {
@@ -27,9 +34,26 @@ type Item = {
 };
 export type Trigger = { token: string; offset: number };
 
+function pluginSkills(plugins: Snapshot["plugins"]): Item[] {
+  const rows: Item[] = [];
+  for (const plugin of plugins) {
+    if (plugin.enabled === false) continue;
+    for (const { name, description } of plugin.skills ?? []) {
+      const label = `${plugin.id}:${name}`;
+      rows.push({
+        label,
+        icon: plug,
+        value: `$${label}`,
+        skill: { name: label, description },
+      });
+    }
+  }
+  return rows;
+}
+
 export function trigger(text: string, position: number): Trigger | undefined {
   const token =
-    /(?:^|\s)(@[^\s@]*|\$(?:[\p{L}_][\p{L}\p{N}_.:-]*)?|\/[\w.:-]*)$/iu.exec(
+    /(?:^|\s)(@[^\s@]*|\$(?:[\p{L}_][\p{L}\p{N}_.:-]*)?|\/[\p{L}\p{N}_.:-]*)$/iu.exec(
       text.slice(Math.max(0, position - 258), position),
     )?.[1];
   if (token === "$" && /[\d.,]/.test(text[position] ?? "")) return;
@@ -41,7 +65,7 @@ export function useSuggestions({
   workspaceId,
   current,
   codex,
-  acp,
+  acpProvider,
   acpCommands,
   plan,
   planned,
@@ -51,35 +75,63 @@ export function useSuggestions({
   workspaceId: string;
   current?: Trigger;
   codex: boolean;
-  acp: boolean;
+  acpProvider?: string;
   acpCommands: () => Promise<Skill[]>;
   plan: boolean;
   planned: boolean;
   select: (result: Item) => void;
   close: () => void;
 }) {
-  const { query } = useCore();
-  const [rows, setRows] = useState<Item[]>([]);
-  const [notice, setNotice] = useState("");
+  const { state, query, metadata } = useCore();
+  const [result, setResult] = useState<{
+    scope: string;
+    rows?: Item[];
+    notice?: string;
+  }>();
   const [index, focus] = useState(0);
   const [glide, setGlide] = useState(false);
   const file = current?.token.startsWith("@");
-  const skills = codex && current?.token.startsWith("$");
-  const commands = acp && current?.token.startsWith("/");
+  const dollar = current?.token.startsWith("$");
+  const slash = current?.token.startsWith("/");
+  const local = (dollar || slash) && state ? pluginSkills(state.plugins) : [];
+  const native =
+    codex &&
+    dollar &&
+    state?.plugins.find(
+      (plugin) =>
+        plugin.id === codexId &&
+        plugin.enabled !== false &&
+        plugin.configured !== false,
+    );
+  const nativeKey =
+    native && state
+      ? metadata.key(state.identity, native, "skills")
+      : undefined;
+  const commands = slash ? acpProvider : undefined;
   const value = current?.token.slice(1) ?? "";
   const folderEnd = value.lastIndexOf("/") + 1;
   const path = file ? value.slice(0, folderEnd) : undefined;
   const filter = (file ? value.slice(folderEnd) : value).toLowerCase();
+  const node = JSON.stringify([
+    state?.identity.networkId,
+    state?.identity.nodeId,
+  ]);
+  const scope = JSON.stringify([node, workspaceId, path, nativeKey, commands]);
+  const rows = result?.scope === scope ? (result.rows ?? []) : [];
+  const notice = result?.scope === scope ? result.notice : undefined;
   useEffect(() => {
-    setRows([]);
-    if (path === undefined && !skills && !commands) return;
-    setNotice(
-      commands
+    if (path === undefined && !nativeKey && !commands) {
+      setResult(undefined);
+      return;
+    }
+    setResult({
+      scope,
+      notice: commands
         ? "Loading commands…"
-        : skills
+        : nativeKey
           ? "Loading Codex skills…"
           : "Looking for files…",
-    );
+    });
     let active = true;
     async function lookup(): Promise<Item[]> {
       if (commands) {
@@ -100,12 +152,25 @@ export function useSuggestions({
           ];
         });
       }
-      if (skills) {
-        const available = await query<Skill[]>("plugin.call", {
-          plugin: "inf.provider-codex",
-          method: "skills",
-          params: {},
-        });
+      if (nativeKey) {
+        // Refresh on each opening. A transient CLI failure must not discard
+        // a result from the same node, provider version and binary binding.
+        const available = await metadata
+          .load(
+            nativeKey,
+            () =>
+              query<Skill[]>("plugin.call", {
+                plugin: codexId,
+                method: "skills",
+                params: {},
+              }),
+            true,
+          )
+          .catch((reason) => {
+            const cached = metadata.peek<Skill[]>(nativeKey);
+            if (cached) return cached;
+            throw reason;
+          });
         return available.map((skill) => ({
           label: skill.name,
           icon: lightning,
@@ -129,13 +194,10 @@ export function useSuggestions({
     const timer = setTimeout(() => {
       lookup().then(
         (entries) => {
-          if (active) {
-            setRows(entries);
-            setNotice("");
-          }
+          if (active) setResult({ scope, rows: entries });
         },
         (reason) => {
-          if (active) setNotice(errorMessage(reason));
+          if (active) setResult({ scope, notice: errorMessage(reason) });
         },
       );
     }, 90);
@@ -143,7 +205,16 @@ export function useSuggestions({
       active = false;
       clearTimeout(timer);
     };
-  }, [query, workspaceId, path, skills, commands, acpCommands]);
+  }, [
+    query,
+    workspaceId,
+    path,
+    nativeKey,
+    metadata,
+    scope,
+    commands,
+    acpCommands,
+  ]);
 
   const actions: Item[] = [
     {
@@ -179,10 +250,10 @@ export function useSuggestions({
       action: "providers",
     },
   );
-  if (codex) {
+  if (codex || local.length) {
     actions.push({
       icon: lightning,
-      label: "Use a Codex skill",
+      label: codex ? "Use a Codex skill" : "Use a plugin skill",
       value: "skill",
       action: "skill",
     });
@@ -201,22 +272,26 @@ export function useSuggestions({
       ),
     );
 
-  const items: Item[] =
-    file || skills
-      ? rows
-          .filter(
-            (entry) =>
-              entry.label.toLowerCase().includes(filter) ||
-              entry.skill?.description.toLowerCase().includes(filter),
-          )
-          .slice(0, 50)
-      : actions.filter(
-          (entry) =>
-            !current?.token.startsWith("$") &&
-            (entry.value.startsWith(filter) ||
-              entry.label.toLowerCase().includes(filter)),
-        );
-  const active = !!(file || skills || (current && items.length));
+  const names = new Set(local.map((entry) => entry.label));
+  const matches = (entry: Item) =>
+    entry.label.toLowerCase().includes(filter) ||
+    entry.skill?.description.toLowerCase().includes(filter);
+  const items = file
+    ? rows.filter(matches).slice(0, 50)
+    : [
+        ...(slash
+          ? actions.filter(
+              (entry) => entry.value.startsWith(filter) || matches(entry),
+            )
+          : []),
+        ...local.filter(matches).slice(0, 50),
+        ...(nativeKey
+          ? rows
+              .filter((entry) => !names.has(entry.label) && matches(entry))
+              .slice(0, 50)
+          : []),
+      ];
+  const active = !!(file || nativeKey || (current && items.length));
   const selected = index < items.length ? index : 0;
   const token = current?.token;
   useEffect(() => {
@@ -257,14 +332,21 @@ export function useSuggestions({
   }
   const list = (
     <PromptMatches
+      key={node}
       id="composer-suggestions"
       open={active}
       label={
-        file ? "Project files" : skills ? "Codex skills" : "Message actions"
+        file
+          ? "Project files"
+          : dollar
+            ? local.length
+              ? "Skills"
+              : "Codex skills"
+            : "Message actions"
       }
       status={
-        (file || skills) && !items.length
-          ? notice || (skills ? "No skills found" : "No files found")
+        (file || nativeKey) && !items.length
+          ? notice || (nativeKey ? "No skills found" : "No files found")
           : undefined
       }
       selected={selected}

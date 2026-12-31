@@ -9,7 +9,15 @@ const sourceManifest = {
   id,
   name: "Example",
   entries: { server: "server.ts", view: "ui.tsx", style: "style.css" },
-  permissions: ["db.own"],
+  permissions: ["db.own", "skills.provide"],
+  skills: ["skills/release/SKILL.md"],
+  schemas: {
+    version: {
+      type: "object",
+      additionalProperties: false,
+      properties: { body: { type: "string", maxLength: 100 } },
+    },
+  },
   viewPermissions: [viewPermission],
   requires: { uiApi: "^1.0.0", slots: [] },
   methods: ["version"],
@@ -64,6 +72,15 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
 
     async function publish(version: string) {
       await Bun.write(
+        join(source, "skills/release/SKILL.md"),
+        `---
+name: release
+description: Read notes for ${version}
+method: version
+---
+Tell the user which release is running using the provided notes.`,
+      );
+      await Bun.write(
         join(source, "plugin.json"),
         JSON.stringify({ ...sourceManifest, version }),
       );
@@ -110,15 +127,23 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         version,
         unified: true,
         permissions: [viewPermission],
-        serverPermissions: ["db.own"],
+        serverPermissions: sourceManifest.permissions,
       });
       expect(payload.js).toContain("workbench.tools/v1");
       expect(payload.js).toContain(`Example ${version}`);
       expect(view).not.toContain("INSERT INTO notes");
+      expect(view).not.toContain("which release is running");
       expect(JSON.parse(server).manifest).toMatchObject({
         id,
         version,
-        permissions: ["db.own"],
+        permissions: sourceManifest.permissions,
+        skills: [
+          {
+            name: "release",
+            description: `Read notes for ${version}`,
+            method: "version",
+          },
+        ],
       });
       expect(JSON.parse(JSON.parse(view).payload).serverDigest).toBe(
         new Bun.CryptoHasher("sha256").update(server).digest("hex"),
@@ -150,8 +175,18 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         installed: version,
       });
       expect(await installed()).toMatchObject([
-        { id, version, enabled: true, unified: true, permissions: ["db.own"] },
+        {
+          id,
+          version,
+          enabled: true,
+          unified: true,
+          permissions: sourceManifest.permissions,
+          skills: [
+            { name: "release", description: `Read notes for ${version}` },
+          ],
+        },
       ]);
+      expect((await installed())[0].skills[0]).not.toHaveProperty("body");
       expect(await rpc()).toEqual({ version, notes });
       const response = await core.call("views.get", {
         id,
@@ -166,7 +201,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         bundled: false,
         enabled: false,
         unified: true,
-        serverPermissions: ["db.own"],
+        serverPermissions: sourceManifest.permissions,
         permissions: [viewPermission],
         version: "1.0.0",
         digest: first.args.digest,
@@ -197,6 +232,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       await check(first, original);
 
       await core.call("views.enable", { id, enabled: false });
+      expect((await installed())[0].skills ?? []).toHaveLength(0);
       await expect(rpc()).rejects.toMatchObject({ code: "plugin_disabled" });
       await core.stop();
       core = launch();
@@ -217,18 +253,21 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         version: "1.1.0",
         installed: "1.0.0",
       });
-      // Keep the valid UI signature and advertised digest. Only the server
-      // source differs. Neither half may move to 1.1.0.
-      const changed = JSON.parse(next.server);
-      changed.source += "\n/* changed after signing */";
-      await Bun.write(
-        artifact,
-        JSON.stringify({ view: next.view, server: JSON.stringify(changed) }),
-      );
-      await expect(core.call("views.install", next.args)).rejects.toMatchObject(
-        { code: "view_invalid" },
-      );
-      await check(first, original);
+      // Both the JS and the skill body are bound to the signed view.
+      for (const field of ["source", "skill"]) {
+        const changed = JSON.parse(next.server);
+        if (field === "source")
+          changed.source += "\n/* changed after signing */";
+        else changed.manifest.skills[0].body = "Changed after signing";
+        await Bun.write(
+          artifact,
+          JSON.stringify({ view: next.view, server: JSON.stringify(changed) }),
+        );
+        await expect(
+          core.call("views.install", next.args),
+        ).rejects.toMatchObject({ code: "view_invalid" });
+        await check(first, original);
+      }
       await Bun.write(
         artifact,
         JSON.stringify({ view: next.view, server: next.server }),

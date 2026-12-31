@@ -388,70 +388,173 @@ native(
   15000,
 );
 
-native(
-  "ACP discovers session options and commands and never applies unlisted authorization knobs",
-  async () => {
-    const profile = newProfile();
-    const path = join(profile, "agent");
-    const providerId = "inf.provider-acp";
-    await Bun.write(
-      path,
-      shebang +
-        String.raw`
+for (const [providerId, binary] of [
+  ["inf.provider-acp", "agent"],
+  ["inf.provider-antigravity", "agy"],
+] as const) {
+  native(
+    `${providerId} selects ACP models, scopes skills to one turn and declines permission requests`,
+    async () => {
+      const profile = newProfile();
+      const path = join(profile, binary);
+      await Bun.write(
+        path,
+        shebang +
+          String.raw`
  import assert from "node:assert/strict";
- const configOptions=[{id:"model",currentValue:"one",options:[{options:[{value:"one",name:"First"},{value:"two",name:"Second"}]}]},{id:"thinking",name:"Think",type:"boolean",currentValue:false},{id:"permission",type:"boolean",currentValue:false}];
- const emit=frame=>console.log(JSON.stringify({jsonrpc:"2.0",...frame}));
- const applied=[];
- for await(const line of console){
-   const {id,method,params}=JSON.parse(line);
-   const reply=result=>emit({id,result});
-   if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{options:{}}}});
-   if(method==="session/options"||method==="session/new"){
-       emit({method:"session/update",params:{sessionId:"s",update:{sessionUpdate:"available_commands_update",availableCommands:[{name:"review",description:"Review code"}]}}});
-       reply({sessionId:"s",configOptions});
-   }
-   if(method==="session/set_config_option"){
-       applied.push([params.configId,params.value]);reply({});
-   }
-   if(method==="session/prompt"){
-       assert.deepEqual(applied,[["model","two"],["thinking",true]]);
+ if (${binary === "agy"} && process.argv[2] === "usage") {
+   assert.deepEqual(process.argv.slice(2), ["usage", "--json"]);
+   console.log(JSON.stringify({conversation_id:"PRIVATE",response:"PRIVATE",command:{data:{
+     groups:[{name:"Gemini",buckets:[
+       {window:"weekly",remaining_fraction:0.72,reset_time:"2030-01-01T00:00:00Z"},
+       {window:"5h",remaining_fraction:0,reset_time:""},
+       {window:"bad",remaining_fraction:2},
+     ]},null]
+   }}}));
+   process.exit(0);
+ }
+ if (${binary === "agy"}) assert.deepEqual(process.argv.slice(2, 4), ["acp", "--stdio"]);
+ const configOptions = [
+   {id:"model",currentValue:"one",options:[{options:[{value:"one",name:"First"},{value:"two",name:"Second"}]}]},
+   {id:"thinking",name:"Think",type:"boolean",currentValue:false},
+   {id:"permission",type:"boolean",currentValue:false},
+ ];
+ const sessionId = "synthetic-session";
+ const emit = frame => console.log(JSON.stringify({jsonrpc:"2.0", ...frame}));
+ const update = (update, target = sessionId) =>
+   emit({method:"session/update",params:{sessionId:target,update}});
+ const chunk = (text, target) =>
+   update({sessionUpdate:"agent_message_chunk", content:{type:"text",text}}, target);
+ const applied = [];
+ let loaded = false;
+ let pending;
+ for await (const line of console) {
+   const {id,method,params,result} = JSON.parse(line);
+   const reply = result => emit({id,result});
+   if (method === "initialize") {
+     assert.equal(params.protocolVersion, 1);
+     assert.equal(params.clientInfo.name, ${JSON.stringify(providerId)});
+     assert.deepEqual(params.clientCapabilities, {});
+     reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{options:{}}}});
+   } else if (method === "session/options") {
+     update({sessionUpdate:"available_commands_update",availableCommands:[{name:"review",description:"Review code"}]});
+     reply({configOptions});
+   } else if (method === "session/new" || method === "session/load") {
+     assert.deepEqual(params.mcpServers, []);
+     assert.equal(params.cwd, process.cwd());
+     loaded = method === "session/load";
+     if (loaded) {
+       assert.equal(params.sessionId, sessionId);
+       chunk("replayed history");
+     }
+     reply({sessionId,configOptions});
+   } else if (method === "session/set_config_option") {
+     assert.equal(params.sessionId, sessionId);
+     applied.push([params.configId,params.value]);
+     reply({});
+   } else if (method === "session/prompt") {
+     assert.equal(params.sessionId, sessionId);
+     assert.deepEqual(applied,[["model","two"],["thinking",true]]);
+     update({sessionUpdate:"usage_update",used:1200,size:2048});
+     update({sessionUpdate:"usage_update",used:2,size:8},"other");
+     update({sessionUpdate:"usage_update",used:-1,size:0});
+     const blocks = params.prompt.map(p => p.text);
+     const mention = "$inf.inf-control:delegate";
+     const guide = blocks.find(text => text.includes(mention) && text.includes("inf_control"));
+     if (loaded) {
+       assert.equal(guide, undefined);
+       assert.ok(blocks.includes("continue"));
+       chunk("ignored", "other-session");
+       chunk("resumed");
        reply({stopReason:"end_turn"});
+     } else {
+       assert.ok(guide);
+       assert.ok(blocks.includes(mention + " list models"));
+       const prefix = blocks.join("\n").match(/INF_CONTROL [0-9a-f]{32} /)?.[0];
+       assert.ok(prefix);
+       pending = {id, prefix};
+       emit({id:"approval",method:"session/request_permission",params:{sessionId,options:[]}});
+     }
+   } else if (id === "approval") {
+     assert.equal(result.outcome.outcome, "cancelled");
+     chunk(pending.prefix + JSON.stringify({action:"models"}));
+     emit({id:pending.id,result:{stopReason:"end_turn"}});
+   } else {
+     throw Error("Unexpected ACP frame: " + line);
    }
  }
  `,
-    );
-    await chmod(path, 0o700);
-    const core = start(profile);
-    try {
-      await core.call("binaries.bind", {
-        plugin: providerId,
-        binary: "agent",
-        path,
-      });
-      const catalog = await core.plugin(providerId, "catalog");
-      expect(catalog.models[0].sessionOptions).toEqual([
-        { id: "thinking", name: "Think", currentValue: false },
-      ]);
-      expect(catalog.commands[0].name).toBe("review");
-      const { chat } = await core.open();
-      const send = (sessionOptions: object) =>
-        core.conversation("send", {
-          providerId,
-          chatId: chat.id,
-          text: "hi",
-          operationId: crypto.randomUUID(),
-          model: "two",
-          sessionOptions,
-        });
-      await core.waitFor((await send({ thinking: true })).id, "completed");
-      const failed = await core.waitFor(
-        (await send({ permission: true })).id,
-        "failed",
       );
-      expect(failed.error).toContain("Unsupported ACP session option");
-    } finally {
-      await core.stop();
-    }
-  },
-  12000,
-);
+      await chmod(path, 0o700);
+      const core = start(profile);
+      try {
+        await core.call("binaries.bind", { plugin: providerId, binary, path });
+        if (binary === "agy")
+          expect(await core.plugin(providerId, "limits")).toEqual({
+            windows: [
+              { name: "Gemini · 7d", usedPercent: 28, resetsAt: 1893456000 },
+              { name: "Gemini · 5h", usedPercent: 100 },
+            ],
+          });
+        const models = [
+          { id: "one", name: "First" },
+          { id: "two", name: "Second" },
+        ];
+        expect(await core.plugin(providerId, "catalog")).toEqual({
+          models: [
+            {
+              ...models[0],
+              default: true,
+              sessionOptions: [
+                { id: "thinking", name: "Think", currentValue: false },
+              ],
+            },
+            { ...models[1], default: false },
+          ],
+          commands: [{ name: "review", description: "Review code" }],
+        });
+        const { chat } = await core.open();
+        const send = async (
+          text: string,
+          sessionOptions: object = { thinking: true },
+        ) => {
+          const { id } = await core.conversation("send", {
+            providerId,
+            chatId: chat.id,
+            text,
+            operationId: crypto.randomUUID(),
+            model: "two",
+            sessionOptions,
+          });
+          return id;
+        };
+        const lastReply = async () =>
+          (await core.conversation("history", { chatId: chat.id })).at(-1).text;
+        const first = await core.waitFor(
+          await send("$inf.inf-control:delegate list models"),
+          "completed",
+        );
+        expect(first).toMatchObject({
+          model: "two",
+          usage: { used: 1200, limit: 2048 },
+          activities: [{ id: "inf:tool:fallback", status: "completed" }],
+        });
+        expect(JSON.parse(await lastReply()).items).toEqual(models);
+        await core.waitFor(await send("continue"), "completed");
+        expect(await lastReply()).toBe("resumed");
+        const failed = await core.waitFor(
+          await send("unsafe", { permission: true }),
+          "failed",
+        );
+        expect(failed.error).toContain("Unsupported ACP session option");
+        await core.call("plugins.enable", { id: providerId, enabled: false });
+        await expect(core.plugin(providerId, "catalog")).rejects.toMatchObject({
+          code: "plugin_disabled",
+        });
+      } finally {
+        await core.stop();
+      }
+    },
+    12000,
+  );
+}

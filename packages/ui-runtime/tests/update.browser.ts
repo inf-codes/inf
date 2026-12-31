@@ -47,7 +47,8 @@ test("signed, independently built chat list preserves the draft and active turn"
   const manifest = await Bun.file(
     join(root, "plugins/chat-list/plugin.json"),
   ).json();
-  const version = "1.1.0";
+  const [major, minor] = manifest.version.split(".");
+  const version = `${major}.${Number(minor) + 1}.0`;
   await Bun.write(
     join(source, "plugin.json"),
     JSON.stringify({ ...manifest, version }),

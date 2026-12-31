@@ -2,10 +2,10 @@ import type { useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   type AgentInfo,
-  acp,
   codex,
   type Model,
   type ModelLoader,
+  usesAcp,
   type WireModel,
 } from "./models";
 
@@ -51,7 +51,8 @@ export function useModelLoader(
     state?.plugins.flatMap((plugin) => {
       const id = plugin.provider?.id;
       if (
-        (id !== codex && id !== acp) ||
+        !id ||
+        (id !== codex && !usesAcp(id)) ||
         plugin.enabled === false ||
         plugin.configured === false
       )
@@ -112,11 +113,11 @@ export function useModelLoader(
 
   const commands = useMemo(
     () => async () => {
-      const key = keys.get(acp);
-      if (!key || error) return [];
-      return (await readCatalog(metadata, query, key, acp)).commands ?? [];
+      const key = keys.get(provider);
+      if (!key || !usesAcp(provider) || error) return [];
+      return (await readCatalog(metadata, query, key, provider)).commands ?? [];
     },
-    [keys, metadata, query, error],
+    [keys, metadata, query, provider, error],
   );
   return { load, commands, models };
 }

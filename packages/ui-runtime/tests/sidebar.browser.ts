@@ -277,6 +277,123 @@ test("the first Personal chat stays local until a message is sent", async () => 
   }
 }, 30000);
 
+test("limits load independently for configured providers on the selected computer", async () => {
+  const { browser, connect, errors } = await desktopHarness();
+  const page = browser.pages()[0];
+  const codex = "inf.provider-codex";
+  const agy = "inf.provider-antigravity";
+  const calls: string[] = [];
+  const delayed = Promise.withResolvers<void>();
+  const identity = (host: string) => ({
+    nodeId: host,
+    deviceId: host,
+    networkId: "sample",
+  });
+  let unavailable: string | null = codex;
+  try {
+    await connect(page, async (method, raw) => {
+      let host = "desktop";
+      if (method === "network.list")
+        return {
+          ...identity(host),
+          configured: true,
+          peers: ["laptop", "server"].map((deviceId) => ({
+            deviceId,
+            role: "node",
+            online: true,
+          })),
+        };
+      if (method === "network.call") {
+        const remote = raw as { peer: string; method: string; params: object };
+        host = remote.peer;
+        method = remote.method;
+        raw = remote.params;
+      }
+      if (method === "state.snapshot")
+        return {
+          identity: identity(host),
+          projects: [],
+          workspaces: [],
+          chats: [],
+          messages: [],
+          turns: [],
+          cursor: 1,
+          plugins: [
+            [codex, "Codex"],
+            [agy, "Antigravity"],
+          ].map(([id, name]) => ({
+            id,
+            provider: { id, name },
+            enabled: id !== codex || host === "desktop",
+            configured: host !== "server",
+            version: "1",
+            permissions: [],
+          })),
+        };
+      const call = raw as { plugin: string; method: string };
+      if (method !== "plugin.call" || call.method !== "limits") return [];
+      calls.push(`${host}/${call.plugin}`);
+      if (host === "desktop" && call.plugin === unavailable) {
+        await delayed.promise;
+        throw Error("Usage unavailable");
+      }
+      return {
+        windows: [{ name: host, usedPercent: call.plugin === agy ? 71 : 13 }],
+      };
+    });
+    const popup = page.getByLabel("Provider limits", { exact: true });
+    const choose = async (name: string) => {
+      await popup.getByLabel("Server", { exact: true }).click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    const refresh = popup.getByRole("button", { name: "Refresh limits" });
+    const usage = (name: string) => popup.getByRole("progressbar", { name });
+    await page.getByRole("button", { name: "Limits", exact: true }).click();
+    await usage("desktop").waitFor();
+    expect(await usage("desktop").getAttribute("aria-valuetext")).toBe(
+      "71% used",
+    );
+    expect(await popup.locator('[data-slot="provider-icon"]').count()).toBe(2);
+    await popup.getByText("Loading…", { exact: true }).waitFor();
+    delayed.resolve();
+    await popup.getByText(/Sign in to Codex/).waitFor();
+    expect(await usage("desktop").count()).toBe(1);
+    unavailable = agy;
+    await refresh.click();
+    await popup.getByText(/Sign in to Antigravity/).waitFor();
+    expect(await usage("desktop").getAttribute("aria-valuetext")).toBe(
+      "13% used",
+    );
+    unavailable = null;
+    await refresh.click();
+    await usage("desktop").nth(1).waitFor();
+    expect(
+      await usage("desktop").evaluateAll((bars) =>
+        bars.map((bar) => bar.getAttribute("aria-valuetext")),
+      ),
+    ).toEqual(["13% used", "71% used"]);
+    await choose("laptop");
+    await usage("laptop").waitFor();
+    expect(await popup.getByText("Codex", { exact: true }).count()).toBe(0);
+    expect(await popup.getByText("Antigravity", { exact: true }).count()).toBe(
+      1,
+    );
+    await choose("server");
+    await popup.getByText(/No configured providers/).waitFor();
+    expect(await refresh.isDisabled()).toBe(true);
+    expect(calls).toEqual([
+      ...Array(3)
+        .fill([`desktop/${codex}`, `desktop/${agy}`])
+        .flat(),
+      `laptop/${agy}`,
+    ]);
+    expect(errors).toEqual([]);
+  } finally {
+    delayed.resolve();
+    await browser.close();
+  }
+}, 30000);
+
 test("chat sidebar mirrors provider marks, child branch controls and requests limits only on demand", async () => {
   const { browser, connect, errors } = await desktopHarness();
   const page = browser.pages()[0];

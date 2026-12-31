@@ -55,11 +55,12 @@ function summarize(state: Snapshot) {
     cursor,
     last,
     providers: new Map(
-      state.plugins.flatMap(({ provider }) =>
-        provider ? [[provider.id, provider.name] as const] : [],
-      ),
+      state.plugins.flatMap(({ provider, enabled, configured }) => {
+        if (!provider) return [];
+        const ready = enabled !== false && configured === true;
+        return [[provider.id, { name: provider.name, ready }] as const];
+      }),
     ),
-    codex: state.plugins.find((item) => item.id === "inf.provider-codex"),
   };
 }
 

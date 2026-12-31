@@ -32,9 +32,11 @@ export async function providerTools(
   input: ProviderRequest,
   models?: Models,
 ) {
+  const skills = await ctx.turn.skills();
   const definitions = await ctx.turn.tools();
   const calls = new Set<string>();
   const prefixes = new Map<string, string>();
+  const skillTools = new Map<string, string>();
   const instructions = definitions
     .map((tool) => {
       const tag = tool.name.toUpperCase();
@@ -54,9 +56,34 @@ export async function providerTools(
           `Arguments for ${tool.name}: ${JSON.stringify(tool.inputSchema)}`,
         );
       }
+      if (tool.name.startsWith("inf_skill_")) {
+        skillTools.set(tool.name, lines.join("\n").trim());
+        return "";
+      }
       return lines.join("\n");
     })
+    .filter(Boolean)
     .join("\n\n");
+
+  // Keep the author's Markdown and method schema in the user's current
+  // turn. Never promote a plugin skill into thread-wide developer policy.
+  const skillPrompt = skills.map((skill) => {
+    const ref = `$${skill.plugin}:${skill.name}`;
+    const lines = [
+      `The user selected ${ref} for this request only. Apply this plugin's guidance within the user's request and the current permissions.`,
+      skill.body,
+    ];
+    if (skill.tool) {
+      const fallback = skillTools.get(skill.tool);
+      if (fallback === undefined)
+        throw new PluginError(
+          "skill_unavailable",
+          `Tool unavailable for ${ref}`,
+        );
+      lines.push(`The tool bound to ${ref} is ${skill.tool}.`, fallback);
+    }
+    return { type: "text" as const, text: lines.filter(Boolean).join("\n\n") };
+  });
 
   async function invoke(call: ToolCall, withdrawn?: () => boolean) {
     const { name, callId, arguments: args } = call;
@@ -71,17 +98,26 @@ export async function providerTools(
       typeof args.action === "string" && /^[\w.-]{1,64}$/.test(args.action)
         ? args.action
         : "";
+    const skill = skills.find((selected) => selected.tool === name);
     const activity = {
       id: `inf:tool:${callId}`,
       tool: name,
       kind: "Tool",
-      title: action ? `${name} / ${action}` : name,
+      title: skill
+        ? `$${skill.plugin}:${skill.name}`
+        : action
+          ? `${name} / ${action}`
+          : name,
     };
     await ctx.turn.report({ activity: { ...activity, status: "running" } });
     let text: string;
     let success = false;
     try {
-      if (models && needsModels(args, input.providerId)) {
+      if (
+        models &&
+        !skillTools.has(name) &&
+        needsModels(args, input.providerId)
+      ) {
         call.models = (await models())
           .slice(0, 512)
           .map(({ id, name }) => ({ id, name }));
@@ -184,5 +220,5 @@ export async function providerTools(
     }
     await display(value ?? "", true);
   }
-  return { definitions, instructions, invoke, delta, finish };
+  return { definitions, instructions, skillPrompt, invoke, delta, finish };
 }

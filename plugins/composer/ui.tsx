@@ -46,7 +46,7 @@ import {
 } from "./files";
 import { deleteInline, InlineFiles, insertInline } from "./inline-files";
 import { ModelButton } from "./model-button";
-import { acp, type Choice, codex, notes } from "./models";
+import { type Choice, codex, notes, usesAcp } from "./models";
 import { Destination, Usage, useDevice } from "./options";
 import { FullAccess, PermissionMenu } from "./permission-menu";
 import { Previews } from "./previews";
@@ -194,6 +194,7 @@ function Editor({
     }
   }, [store, draftKey, error, available]);
   const isCodex = available && providerId === codex && !waiting;
+  const isAcp = available && usesAcp(providerId);
   const length = lengthOf(draft.text);
   const locked = !!(
     draft.busy ||
@@ -371,7 +372,7 @@ function Editor({
             text,
             operationId: operation.id,
             ...(attachments.length ? { attachments } : {}),
-            ...(isCodex || providerId === acp
+            ...(isCodex || isAcp
               ? {
                   model: draft.model ?? savedModel,
                   effort: draft.effort,
@@ -379,9 +380,7 @@ function Editor({
                   promptMode: draft.promptMode,
                 }
               : {}),
-            ...(providerId === acp
-              ? { sessionOptions: draft.sessionOptions }
-              : {}),
+            ...(isAcp ? { sessionOptions: draft.sessionOptions } : {}),
             ...(isCodex ? { permission: draft.permission ?? "read-only" } : {}),
           },
         );
@@ -714,7 +713,7 @@ function Editor({
       const after = removed
         ? removed.text.slice(removed.caret)
         : draft.text.slice(end);
-      const prefix = before.replace(/(^|\s)\/[\w.:-]*$/u, "$1");
+      const prefix = before.replace(/(^|\s)\/[\p{L}\p{N}_.:-]*$/u, "$1");
       const slash = /\S$/.test(prefix) ? " /" : "/";
       const caret = prefix.length + slash.length;
       edit({
@@ -731,7 +730,7 @@ function Editor({
     workspaceId,
     current,
     codex: isCodex && !error,
-    acp: available && providerId === acp && !error,
+    acpProvider: isAcp && !error ? providerId : undefined,
     plan: isCodex && (!!draft.promptMode || (catalog.selected?.plan ?? true)),
     planned: !!draft.promptMode,
     close,

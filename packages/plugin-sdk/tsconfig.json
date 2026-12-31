@@ -15,6 +15,7 @@
     "../../plugins/tasks/*.ts",
     "../../plugins/automation/*.ts",
     "../../plugins/provider-acp/*.ts",
+    "../../plugins/provider-antigravity/*.ts",
     "../../plugins/provider-claude/*.ts",
     "../../plugins/provider-codex/*.ts",
     "../../plugins/inf-control/server.ts"

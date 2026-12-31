@@ -78,6 +78,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
 
     const providerIds = [
       "inf.provider-acp",
+      "inf.provider-antigravity",
       "inf.provider-claude",
       "inf.provider-codex",
     ];
@@ -255,20 +256,20 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     await page.setViewportSize({ width: 1200, height: 800 });
     await button("Plugins").click();
     for (const id of providerIds) await toggle(id, "Disable").click();
-    await toggle(providerIds[2], "Enable").waitFor();
+    for (const id of providerIds) await toggle(id, "Enable").waitFor();
     const enabled = async () =>
       (await core.call("state.snapshot")).plugins
         .filter((plugin: { id: string }) => providerIds.includes(plugin.id))
         .map((plugin: { enabled?: boolean }) => plugin.enabled !== false);
-    expect(await enabled()).toEqual([false, false, false]);
+    expect(await enabled()).toEqual(providerIds.map(() => false));
     await page.reload();
     await button("Plugins").click();
-    await toggle(providerIds[2], "Enable").waitFor();
+    for (const id of providerIds) await toggle(id, "Enable").waitFor();
     await shot("disabled");
     await dark("disabled");
     for (const id of providerIds) await toggle(id, "Enable").click();
-    await toggle(providerIds[2], "Disable").waitFor();
-    expect(await enabled()).toEqual([true, true, true]);
+    for (const id of providerIds) await toggle(id, "Disable").waitFor();
+    expect(await enabled()).toEqual(providerIds.map(() => true));
     expect(errors).toEqual([]);
   } finally {
     if (process.env.INF_UI_EVIDENCE)

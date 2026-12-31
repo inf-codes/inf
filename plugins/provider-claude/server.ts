@@ -50,6 +50,7 @@ async function prompt(
                   },
                 },
           ),
+          ...tools.skillPrompt,
           { type: "text", text: input.text },
           ...(tools.instructions
             ? [{ type: "text", text: tools.instructions }]

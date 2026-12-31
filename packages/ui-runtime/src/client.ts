@@ -116,6 +116,7 @@ export interface PluginMetadata {
   keywords?: string[];
   screenshots?: string[] | Record<string, string[]>;
 }
+export type SkillSummary = { name: string; description: string };
 export interface Snapshot {
   identity: { nodeId: string; deviceId: string; networkId: string };
   viewsRevision?: number;
@@ -128,6 +129,7 @@ export interface Snapshot {
     id: string;
     version: string;
     unified?: boolean;
+    skills?: SkillSummary[];
     enabled?: boolean;
     required?: boolean;
     configured?: boolean;

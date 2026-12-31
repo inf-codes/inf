@@ -160,9 +160,9 @@ frontend and mobile document first, then run
 
 ## Start your first chat
 
-inf.codes can detect OpenCode, Pi, Codex, Claude Code, Grok Build, Hermes Agent,
-Antigravity, omp and fx. You can also add other agents that support the
-[Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/agents).
+The desktop app includes Codex, Claude Code, [Antigravity](plugins/provider-antigravity)
+and a generic [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/agents)
+adapter. Each runs on the computer that owns the workspace.
 
 1. Install your agent's command-line tool on the computer with your project. Sign in if required.
 2. In inf.codes, open **Settings → Providers**. Choose your computer, select **Check installed CLIs** and enable your agent.
@@ -170,6 +170,11 @@ Antigravity, omp and fx. You can also add other agents that support the
 4. Choose a model, review any permission options your agent offers and ask a question about your code.
 
    > Where does this project handle keyboard shortcuts? Show me how to add one for project search.
+
+For Antigravity, run `agy login` on that computer. In **Settings → Providers →
+Antigravity**, choose the installed `agy` executable and select **Connect & check**.
+The check lists available models without submitting a prompt. Choose Antigravity
+in the model picker. Its limits appear in the sidebar's **Limits** panel.
 
 Your [chat list](https://docs.inf.codes/en/chats) shows conversations from all connected computers.
 Each computer keeps its own files and chat history. The agent runs on the computer you choose
@@ -185,35 +190,25 @@ name or description. Tap a result or use the arrow keys and **Enter** or
 **Tab**. Press **Esc** to close the list. Before sending, remove a file with
 its **×** button or delete the selected `$name` from the message.
 
-- Codex lists enabled skills for this workspace, including shared and plugin
-  skills returned by the App Server. Select up to 16 per message.
-- Claude Code and Pi accept one skill per message. The list reads installed
-  `SKILL.md` metadata in standard user and project folders. Claude Code uses
-  `.claude/skills`. Pi uses `~/.pi/agent/skills`, the project's `.pi/skills`
-  and both user and project `.agents/skills`. Local visibility settings apply.
-  Bundled-only skills, plugin caches, extra packages and ancestor folders
-  are outside this search. Neither CLI starts when you open the list.
-- ACP agents and custom protocol hosts have no typed skill catalog.
-  Their slash commands can include session controls. Skill availability
-  follows the agent and workspace, with no separate per-model list.
+- Type `$` or `/` to find skills from enabled Inf plugins on the chosen computer.
+  For example, enter `$inf.inf-control:delegate` followed by a task. You can
+  mention up to eight plugin skills per message. Removing a mention before
+  sending removes that skill from the request.
+- Codex also lists native skills. ACP agents, including Antigravity, can
+  advertise their own slash commands.
 
 <details>
 <summary>How the composer queries the owning computer</summary>
 
-The [composer](plugins/chat-composer) calls `projects.search` with a project
-or chat ID. It searches up to 20,000 entries at 16 levels and returns up to
-50 relative paths. It skips hidden and dependency folders, links and common
-credential filenames. Review files before sending. A filename cannot tell
-you whether a document contains sensitive information.
+The [composer](plugins/composer) uses the [Files plugin](plugins/files) to
+list and read project files. Review attachments before sending them.
 
-Only after selection does `projects.file` return versioned chunks. The existing
-attachment path accepts PNG, JPEG, WebP and UTF-8 text, up to 16 files and
-1.8 MB per message. Project files must fit the limit before transfer.
-
-`providers.skills` returns up to 512 names and short descriptions. It never
-installs or runs a skill. The optional `skills` array on `providers.send` records
-each selected name and UTF-16 start offset in the submitted text. The owning
-computer resolves the invocation and keeps skill paths and instructions local.
+The computer advertises skill names and descriptions to paired clients.
+Core resolves each explicit `$plugin.id:skill-name` mention and supplies the
+instructions and optional method to the provider for that turn. A provider
+may retain instructions in its own session history. See the
+[plugin author guide](packages/plugin-sdk/README.md#ship-a-skill-with-a-plugin)
+for an example that calls a plugin method.
 
 </details>
 

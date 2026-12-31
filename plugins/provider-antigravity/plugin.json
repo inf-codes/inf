@@ -1,0 +1,63 @@
+{
+  "id": "inf.provider-antigravity",
+  "version": "0.1.0",
+  "name": "Antigravity",
+  "description": "Run Google Antigravity with the local agy CLI over ACP.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:terminal-window",
+  "usage": "Run agy login on the computer that hosts your workspace. Open Settings → Providers, connect agy under Antigravity, then choose a model in the composer.",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": [
+    "provider.run",
+    "values.own",
+    "process.run:agy/session",
+    "process.run:agy/catalog",
+    "process.run:agy/limits"
+  ],
+  "provider": {
+    "id": "inf.provider-antigravity",
+    "name": "Antigravity",
+    "optional": true
+  },
+  "methods": ["provider.run", "provider.respond", "catalog", "limits"],
+  "binaries": {
+    "agy": {
+      "source": "installed",
+      "operations": {
+        "session": {
+          "args": ["acp", "--stdio"],
+          "mode": "stdio",
+          "cwd": "workspace",
+          "timeoutMs": 300000
+        },
+        "catalog": {
+          "args": ["acp", "--stdio"],
+          "mode": "stdio",
+          "cwd": "private",
+          "timeoutMs": 20000
+        },
+        "limits": {
+          "args": ["usage", "--json"],
+          "mode": "run",
+          "cwd": "private",
+          "timeoutMs": 20000
+        }
+      }
+    }
+  },
+  "schemas": {
+    "limits": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+}

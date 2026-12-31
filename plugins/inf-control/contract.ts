@@ -182,15 +182,21 @@ export async function resolveAgent(s: Call, chat: Chat, creating = false) {
     (preference.providerId === providerId ? preference.model : undefined);
   return { providerId, model, previousTurn: last?.id ?? null };
 }
+const catalogMethods = new Map([
+  ["inf.provider-codex", "check"],
+  ["inf.provider-acp", "catalog"],
+  ["inf.provider-antigravity", "catalog"],
+]);
+
 export async function models(s: Call, provider: string) {
   if (s.origin.tool?.providerId === provider) return s.origin.tool.models ?? [];
-  if (provider !== "inf.provider-codex" && provider !== "inf.provider-acp")
-    return [];
+  const method = catalogMethods.get(provider);
+  if (!method) return [];
   const result = await s.ctx.rpc.call<{
     models: { id: string; name: string }[];
   }>({
     plugin: provider,
-    method: provider === "inf.provider-codex" ? "check" : "catalog",
+    method,
     params: {},
   });
   return result.models.map(({ id, name }) => ({ id, name }));

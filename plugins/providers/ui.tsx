@@ -33,14 +33,14 @@ type Tool = {
   operations: Record<string, { args: string[] }>;
 };
 type Check = {
-  connected: boolean;
-  signedIn: boolean;
+  signedIn?: boolean;
   authType?: string;
   models: { id: string; name: string; default: boolean }[];
 };
 type Preferences = { revision: number; model: string };
 type Choice = { defaultRevision: number; providerId: string };
 const codex = "inf.provider-codex";
+const antigravity = "inf.provider-antigravity";
 
 function Connection({
   identity,
@@ -60,7 +60,10 @@ function Connection({
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
   const [saved, setSaved] = useState(false);
-  const supported = tool.plugin === codex;
+  const isCodex = tool.plugin === codex;
+  const isAntigravity = tool.plugin === antigravity;
+  const supported = isCodex || isAntigravity;
+  const catalogMethod = isAntigravity ? "catalog" : "check";
   const changed = path.trim() !== tool.path;
   const busy = Boolean(progress);
   const binary = { plugin: tool.plugin, binary: tool.binary };
@@ -68,7 +71,7 @@ function Connection({
     metadata.key(
       identity,
       { id: tool.plugin, version: tool.version, bindingRevision },
-      "check",
+      catalogMethod,
     );
   const snapshot = () =>
     supported && tool.configured && !changed
@@ -76,13 +79,13 @@ function Connection({
       : undefined;
   const check = useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
   useEffect(() => {
-    if (!supported) return;
+    if (!isCodex) return;
     void local<Preferences>("plugin.call", {
       plugin: codex,
       method: "preferences",
       params: {},
     }).then(setPrefs, (e) => setError(errorMessage(e)));
-  }, [local, supported]);
+  }, [local, isCodex]);
   async function run(label: string, action: () => Promise<void>) {
     setError("");
     setProgress(label);
@@ -97,7 +100,8 @@ function Connection({
   }
   async function connect() {
     let revision = tool.bindingRevision;
-    if (!tool.configured || changed) {
+    const rebind = !tool.configured || changed;
+    if (rebind) {
       const bound = await request<{ path: string; bindingRevision?: number }>(
         "binaries.bind",
         {
@@ -111,22 +115,25 @@ function Connection({
       await reload();
     }
     if (supported) {
-      setProgress("Checking Codex…");
+      setProgress(isCodex ? "Checking Codex…" : "Checking Antigravity…");
       await metadata.load(
         key(revision),
         async () => {
           const reply = await local<Check>("plugin.call", {
-            plugin: codex,
-            method: "check",
+            plugin: tool.plugin,
+            method: catalogMethod,
             params: {},
           });
           if (!Array.isArray(reply?.models))
             throw Error("Invalid model catalog");
           return reply;
         },
-        true,
+        // A new binding has its own cache key. The composer may already
+        // have filled it while Settings was reloading the executable list.
+        !rebind,
       );
-      setPrefs(await plugin<Preferences>(codex, "preferences", {}));
+      if (isCodex)
+        setPrefs(await plugin<Preferences>(codex, "preferences", {}));
     }
   }
   const mainAction =
@@ -136,28 +143,38 @@ function Connection({
         ? "Connect & check"
         : "Connect";
   const active = tool.configured && !changed;
+  const connected = isAntigravity ? !!check && !error : check?.signedIn;
+  let status = tool.configured ? "Configured" : "Not configured";
+  if (check && isCodex)
+    status = !check.signedIn
+      ? "Sign in required"
+      : check.authType === "chatgpt"
+        ? "Signed in · ChatGPT"
+        : "Signed in";
+  if (check && isAntigravity && connected)
+    status = `Connected · ${check.models.length} ${check.models.length === 1 ? "model" : "models"}`;
   return (
     <div className="ui-reveal mt-4 min-w-0 rounded-xl border border-border bg-background p-3">
       <Badge
-        variant={check?.signedIn ? "secondary" : "outline"}
-        className={check?.signedIn ? "bg-selected text-brand" : ""}
+        variant={connected ? "secondary" : "outline"}
+        className={connected ? "bg-selected text-brand" : ""}
       >
-        {check?.signedIn
-          ? check.authType === "chatgpt"
-            ? "Signed in · ChatGPT"
-            : "Signed in"
-          : check
-            ? "Sign in required"
-            : tool.configured
-              ? "Configured"
-              : "Not configured"}
+        {status}
       </Badge>
       <p className="mt-1 mb-4 text-[13px] text-muted-foreground">
-        {supported
-          ? "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message."
-          : tool.binary === "agent"
-            ? "Choose a local agent that accepts ACP over standard input."
-            : "Uses the CLI installed on this computer with its local account."}
+        {isAntigravity ? (
+          <>
+            Run <code>agy login</code> in Terminal on this computer, then select
+            the <code>agy</code> executable. Inf starts <code>agy acp</code>{" "}
+            automatically.
+          </>
+        ) : isCodex ? (
+          "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message."
+        ) : tool.binary === "agent" ? (
+          "Choose a local agent that accepts ACP over standard input."
+        ) : (
+          "Uses the CLI installed on this computer with its local account."
+        )}
       </p>
       <Label htmlFor={tool.plugin + "-path"} className="mb-2 text-[13px]">
         Executable path
@@ -215,13 +232,13 @@ function Connection({
           {error}
         </p>
       )}
-      {check && !check.signedIn && (
+      {isCodex && check && !check.signedIn && (
         <p role="status" className="mt-3">
           Run <code>codex login</code> in Terminal, then check the connection
           again.
         </p>
       )}
-      {supported && active && prefs && (
+      {isCodex && active && prefs && (
         <div className="mt-4 border-t border-border pt-4">
           <div className="mb-2 flex items-center justify-between gap-3">
             <Label htmlFor="codex-model">Model</Label>
@@ -276,6 +293,7 @@ type Machine = {
 };
 const kinds: Record<string, string> = {
   [codex]: "Codex App Server",
+  [antigravity]: "Antigravity CLI",
   "inf.provider-claude": "Claude Code CLI",
   "inf.provider-acp": "ACP",
 };

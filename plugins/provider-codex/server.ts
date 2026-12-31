@@ -837,7 +837,9 @@ async function prompt(
         ...policy,
         ...(bridge.definitions.length
           ? {
-              developerInstructions: bridge.instructions,
+              ...(bridge.instructions
+                ? { developerInstructions: bridge.instructions }
+                : {}),
               dynamicTools: bridge.definitions.map(
                 ({ name, description, inputSchema }) => ({
                   type: "function",
@@ -946,6 +948,7 @@ async function prompt(
                   url: "data:" + file.mime + ";base64," + file.data,
                 },
           ),
+          ...bridge.skillPrompt,
           { type: "text", text: input.text },
         ],
         cwd: server.cwd,

@@ -11,6 +11,8 @@ Inf Control is an optional [combined plugin](../../packages/plugin-sdk/README.md
 
 ## Agent tool
 
+Type `$` in the composer and choose **delegate**. For example, send `$inf.inf-control:delegate Ask a separate chat to review the failing test and report its findings.` The [skill](skills/delegate/SKILL.md) explains how to assign work, handle a pending review and send a final report with the existing `inf_control` tool.
+
 Ask the agent explicitly to use `inf_control`. Codex can call a dynamic tool. Providers without native tool support use the [text adapter](../../packages/plugin-sdk/src/tools.ts). Review any proposed action in the originating chat. Explicit worktree selection or creation, archiving the current chat and certain fallback actions require confirmation. A changed target or an expired proposal requires a fresh review.
 
 | Actions                                                          | Scope                                                                                                                                     |

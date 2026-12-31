@@ -1,5 +1,5 @@
 //! Only a live provider invocation can dispatch a tool. Never trust model-supplied origins.
-use super::{Core, Error, Invocation, Request, Result, denied};
+use super::{Core, Error, Invocation, Request, Result, RpcScope, denied, skills};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -19,6 +19,7 @@ impl Definition {
     pub(super) fn valid(&self) -> bool {
         !self.name.is_empty()
             && self.name.len() <= 64
+            && !self.name.to_ascii_lowercase().starts_with(skills::PREFIX)
             && self
                 .name
                 .bytes()
@@ -85,6 +86,17 @@ impl<'a> Session<'a> {
         }
     }
 
+    fn claim(&mut self, id: &str, fallback: bool) -> Result<()> {
+        if (fallback && self.used_fallback) || !self.calls.insert(id.into()) {
+            return Err(Error::new(
+                "duplicate_tool_call",
+                "Tool call already submitted",
+            ));
+        }
+        self.used_fallback |= fallback;
+        Ok(())
+    }
+
     pub(super) fn call(
         &mut self,
         core: &Core,
@@ -94,9 +106,15 @@ impl<'a> Session<'a> {
     ) -> Result<Value> {
         let (chat, owner) = active_chat(core, self.turn, self.provider, None)?;
         let allowed = |id: &str| owner.as_deref().is_none_or(|required| required == id);
-        if op == "turn.tools" {
+        if matches!(op, "turn.tools" | "turn.skills") {
             if !input.as_object().is_some_and(|o| o.is_empty()) {
                 return Err(Error::invalid("Tool discovery takes no parameters"));
+            }
+            let selected = skills::selected(core, self.turn, self.provider, owner.as_deref())?;
+            if op == "turn.skills" {
+                return Ok(Value::Array(
+                    selected.iter().map(skills::Selected::context).collect(),
+                ));
             }
             let c = core.0.db.read()?;
             let mut list = Vec::new();
@@ -110,10 +128,44 @@ impl<'a> Session<'a> {
                     list.push(descriptor);
                 }
             }
+            list.extend(selected.iter().filter_map(|s| s.descriptor(&self.marker)));
             return Ok(Value::Array(list));
         }
 
         let call: Call = serde_json::from_value(input)?;
+        if call.call_id.trim().is_empty()
+            || call.call_id.len() > 512
+            || call.models.as_ref().is_some_and(|models| {
+                models.len() > 512
+                    || models.iter().any(|m| {
+                        [&m.id, &m.name]
+                            .iter()
+                            .any(|s| s.trim().is_empty() || s.len() > 512)
+                    })
+            })
+        {
+            return Err(Error::invalid("Invalid tool request"));
+        }
+        if call.name.starts_with(skills::PREFIX) {
+            let selected = skills::selected(core, self.turn, self.provider, owner.as_deref())?
+                .into_iter()
+                .find(|s| s.tool.as_deref() == Some(call.name.as_str()))
+                .ok_or_else(denied)?;
+            let request = selected.request(call.arguments)?;
+            self.claim(&call.call_id, call.fallback)?;
+            return core.invoke_method(
+                request,
+                chain,
+                Invocation::Rpc(RpcScope {
+                    worker: owner.as_deref(),
+                    skill: Some(skills::Scope {
+                        turn: self.turn,
+                        provider: self.provider,
+                        selected: &selected,
+                    }),
+                }),
+            );
+        }
         // Pin only the selected generation while validating and invoking it.
         // A slow tool must not make unrelated plugins appear busy.
         let (plugin, selected) = core
@@ -131,27 +183,8 @@ impl<'a> Session<'a> {
             })
             .ok_or_else(denied)?;
         let tool = selected.manifest.tool.as_ref().ok_or_else(denied)?;
-        if call.call_id.trim().is_empty()
-            || call.call_id.len() > 512
-            || call.models.as_ref().is_some_and(|models| {
-                models.len() > 512
-                    || models.iter().any(|m| {
-                        [&m.id, &m.name]
-                            .iter()
-                            .any(|s| s.trim().is_empty() || s.len() > 512)
-                    })
-            })
-        {
-            return Err(Error::invalid("Invalid tool request"));
-        }
         tool.input_schema.check(&call.arguments)?;
-        if (call.fallback && self.used_fallback) || !self.calls.insert(call.call_id.clone()) {
-            return Err(Error::new(
-                "duplicate_tool_call",
-                "Tool call already submitted",
-            ));
-        }
-        self.used_fallback |= call.fallback;
+        self.claim(&call.call_id, call.fallback)?;
         let mut params = json!({
             "chatId": chat, "turnId": self.turn, "providerId": self.provider,
             "callId": call.call_id, "arguments": call.arguments, "fallback": call.fallback,

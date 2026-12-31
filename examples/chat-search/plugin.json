@@ -1,0 +1,23 @@
+{
+  "id": "example.chats",
+  "name": "Chat search",
+  "version": "1.0.0",
+  "entries": { "server": "server.ts" },
+  "permissions": ["chats.read", "skills.provide"],
+  "skills": ["skills/find/SKILL.md"],
+  "methods": ["find"],
+  "schemas": {
+    "find": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query"],
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "A literal part of the chat title"
+        }
+      }
+    }
+  }
+}

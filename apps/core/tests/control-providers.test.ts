@@ -2,10 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import type {
   Activity,
   Input,
+  ProviderSkill,
   ProviderTool,
   ToolCall,
 } from "../../../packages/plugin-sdk/src/server";
 import acp from "../../../plugins/provider-acp/server";
+import antigravity from "../../../plugins/provider-antigravity/server";
 import claude from "../../../plugins/provider-claude/server";
 import codex from "../../../plugins/provider-codex/server";
 
@@ -35,7 +37,12 @@ afterEach(() => {
 
 // Exercise the actual adapters over a deterministic in-memory native stream.
 // No account, external process or model is needed.
-function simulate(frames: Input[], resumed = false) {
+function simulate(
+  frames: Input[],
+  resumed = false,
+  skills: ProviderSkill[] = [],
+  definitions = [tool],
+) {
   const calls: ToolCall[] = [];
   const writes: Input[] = [];
   const activities: Activity[] = [];
@@ -68,8 +75,11 @@ function simulate(frames: Input[], resumed = false) {
         value = method === "process.readEvent" ? { frame } : frame;
         break;
       }
+      case "turn.skills":
+        value = skills;
+        break;
       case "turn.tools":
-        value = [tool];
+        value = definitions;
         break;
       case "turn.callTool":
         calls.push(input);
@@ -293,6 +303,105 @@ const runClaude = (text = request.text) =>
     providerId: "inf.provider-claude",
   });
 
+test("plugin Markdown stays at user level on new and resumed Codex turns and binds only the selected tool", async () => {
+  const name = "inf_skill_lookup_123456789abc";
+  const selected = {
+    plugin: "test.contacts",
+    name: "lookup",
+    description: "Find a contact",
+    body: "Show the friendly name from the returned record.",
+    tool: name,
+  };
+  const binding = {
+    ...tool,
+    name,
+    instructions: "",
+    description: selected.description,
+  };
+  for (const resumed of [false, true]) {
+    const stream = simulate(
+      [
+        ...start,
+        call(15, { tool: name, arguments: { action: "models" } }),
+        ...complete("Found"),
+      ],
+      resumed,
+      [selected],
+      [binding],
+    );
+    await codex("provider.run", {
+      ...request,
+      providerId: "inf.provider-codex",
+      text: "$test.contacts:lookup Alice",
+    });
+    const thread = stream.writes[2].params as Input;
+    expect(thread.developerInstructions).toBeUndefined();
+    expect(JSON.stringify(thread)).not.toContain(selected.body);
+    if (!resumed)
+      expect(thread.dynamicTools).toMatchObject([
+        { name, inputSchema: binding.inputSchema },
+      ]);
+    const turn = stream.writes[3].params as Input;
+    expect(JSON.stringify(turn.input)).toContain(selected.body);
+    expect(JSON.stringify(turn.input)).toContain(name);
+    expect(JSON.stringify(turn.input)).toContain(nonce);
+    expect(stream.activities.at(-1)?.title).toBe("$test.contacts:lookup");
+    expect(turn.additionalContext).toBeUndefined();
+    expect(stream.calls).toEqual([
+      { name, arguments: { action: "models" }, callId: "call" },
+    ]);
+    expect(stream.writes.some((row) => row.method === "model/list")).toBe(
+      false,
+    );
+  }
+});
+
+test("Claude and ACP receive selected skills even when no built-in tool is available", async () => {
+  const selected = {
+    plugin: "test.guide",
+    name: "notes",
+    description: "Format notes",
+    body: "Use numbered headings for this summary.",
+  };
+  const text = "$test.guide:notes today";
+  const plain = simulate([result("Done")], false, [selected], []);
+  await runClaude(text);
+  expect(JSON.stringify(plain.writes)).toContain(selected.body);
+  const frames = [
+    {
+      jsonrpc: "2.0",
+      id: 1,
+      result: { protocolVersion: 1, agentCapabilities: {} },
+    },
+    { jsonrpc: "2.0", id: 2, result: { sessionId: "current" } },
+    { jsonrpc: "2.0", id: 3, result: { stopReason: "end_turn" } },
+  ];
+  const client = simulate(frames, false, [selected], []);
+  await acp("provider.run", {
+    ...request,
+    text,
+    providerId: "inf.provider-acp",
+  });
+  const prompt = client.writes.find(
+    (row) => row.method === "session/prompt",
+  )?.params;
+  expect(JSON.stringify(prompt)).toContain(selected.body);
+  expect(JSON.stringify(prompt)).toContain(text);
+  const name = "inf_skill_notes_abcdef123456";
+  const answer = `${name.toUpperCase()} ${nonce} {"action":"info"}`;
+  const fallback = simulate(
+    [result(answer)],
+    false,
+    [{ ...selected, tool: name }],
+    [{ ...tool, name, instructions: "" }],
+  );
+  await runClaude(text);
+  expect(fallback.calls).toEqual([
+    { name, callId: "fallback", arguments: { action: "info" }, fallback: true },
+  ]);
+  expect(fallback.output()).not.toContain(nonce);
+});
+
 test("Claude accepts one complete split line and suppresses forged, quoted, truncated and mismatched calls", async () => {
   const answer = line();
   const stream = simulate([
@@ -335,6 +444,45 @@ test("Claude accepts one complete split line and suppresses forged, quoted, trun
   const named = simulate([result(answer)]);
   await runClaude("Use inf_control to check the active chat");
   expect(named.calls).toHaveLength(1);
+});
+
+test("Antigravity rejects empty catalogs so refresh can retry without caching a failed login", async () => {
+  const init = {
+    jsonrpc: "2.0",
+    id: 1,
+    result: { protocolVersion: 1, agentCapabilities: {} },
+  };
+  const session = { jsonrpc: "2.0", id: 2, result: { sessionId: "test" } };
+  const first = simulate([init, session]);
+  await expect(antigravity("catalog", {})).rejects.toMatchObject({
+    code: "antigravity_catalog",
+  });
+  expect(first.writes.map((row) => row.method)).toEqual([
+    "initialize",
+    "session/new",
+  ]);
+  const configOptions = [
+    {
+      id: "model",
+      currentValue: "neon",
+      options: [{ value: "neon", name: "Neon" }],
+    },
+    { id: "thought_level", currentValue: "high", options: [{ value: "high" }] },
+    { id: "mode", currentValue: "default", options: [{ value: "auto" }] },
+  ];
+  simulate([
+    init,
+    { ...session, result: { ...session.result, configOptions } },
+  ]);
+  expect(await antigravity("catalog", {})).toMatchObject({
+    models: [
+      {
+        id: "neon",
+        default: true,
+        sessionOptions: [{ id: "thought_level", currentValue: "high" }],
+      },
+    ],
+  });
 });
 
 test("ACP accepts one current-session fallback and attaches the session's own model options", async () => {

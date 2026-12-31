@@ -127,7 +127,7 @@ export function ChatRow({
   const lastAgent = turn
     ? [
         "Last agent",
-        source.index.providers.get(turn.providerId) ?? turn.providerId,
+        source.index.providers.get(turn.providerId)?.name ?? turn.providerId,
       ].join(" — ")
     : undefined;
   const active =

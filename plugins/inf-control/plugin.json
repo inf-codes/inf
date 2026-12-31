@@ -1,20 +1,22 @@
 {
   "id": "inf.inf-control",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Inf Control",
   "description": "Let agents manage chats, delegate assignments and report back on this computer.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:git-fork",
   "readme": "README.md",
-  "usage": "Use Delegate task in a chat or ask the agent to use inf_control. Review assignments in Agent Graph and choose message limits in Settings → Inf Control.",
+  "usage": "Use Delegate task or type $inf.inf-control:delegate in a chat. Review assignments in Agent Graph and choose message limits in Settings → Inf Control.",
   "entries": {
     "server": "server.ts",
     "view": "ui.tsx",
     "style": "style.css"
   },
   "optional": true,
+  "skills": ["skills/delegate/SKILL.md"],
   "permissions": [
+    "skills.provide",
     "chats.read",
     "chats.write",
     "projects.read",
@@ -28,7 +30,8 @@
     "rpc:inf.conversation/getProvider",
     "rpc:inf.conversation/setProvider",
     "rpc:inf.provider-codex/check",
-    "rpc:inf.provider-acp/catalog"
+    "rpc:inf.provider-acp/catalog",
+    "rpc:inf.provider-antigravity/catalog"
   ],
   "methods": [
     "tool.run",

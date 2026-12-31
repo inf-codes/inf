@@ -169,8 +169,10 @@ impl Core {
         let operation = field(p, "operationId")?;
         let options = crate::chat::options(p, retry_of, tool_owner)?;
         let (current,fresh)=self.0.db.write(|c|{
-            let previous=c.query_row("SELECT id, (chat_id=?1 AND input=?2 AND provider_id=?3 AND options=?4 AND json_extract(report,'$.origin') IS NULL),0 FROM turns WHERE initiator=?5 AND operation_id=?6
-            UNION ALL SELECT id,(chat_id=?1 AND input=?2 AND provider_id=?3 AND options=?4),1 FROM pending_turns WHERE initiator=?5 AND operation_id=?6",
+            // Generation pins are created by Core after deduplication. Retrying
+            // an operation must never rebind it to a newer plugin.
+            let previous=c.query_row("SELECT id, (chat_id=?1 AND input=?2 AND provider_id=?3 AND json_remove(options,'$.skillBindings')=?4 AND json_extract(report,'$.origin') IS NULL),0 FROM turns WHERE initiator=?5 AND operation_id=?6
+            UNION ALL SELECT id,(chat_id=?1 AND input=?2 AND provider_id=?3 AND json_remove(options,'$.skillBindings')=?4),1 FROM pending_turns WHERE initiator=?5 AND operation_id=?6",
                 params![chat,text,provider,options,initiator,operation],|r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?;
             if let Some((key,same,pending))=previous {
                 if !same{return Err(Error::new("operation_conflict","Operation ID reused for different input"))}
@@ -183,6 +185,7 @@ impl Core {
                 return Err(Error::new("revision_conflict","Chat has changed"));
             }
             if info["archived"]==true{return Err(Error::new("archived","Restore this chat before sending"))}
+            let options = self.bind_skills(c,text,tool_owner,options)?;
             let key=id();
             if c.prepare("SELECT 1 FROM turns WHERE chat_id=? AND status IN ('running','waiting_for_input')")?.exists([chat])?{
                 if !queue{return Err(Error::new("chat_busy","A turn is already active"));}
@@ -306,7 +309,7 @@ impl Core {
             .as_object()
             .ok_or_else(|| Error::invalid("Invalid stored options"))?
         {
-            if k != "toolOwner" {
+            if !matches!(k.as_str(), "toolOwner" | "skillBindings") {
                 args[k] = v.clone();
             }
         }
