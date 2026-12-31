@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod } from "node:fs/promises";
+import { chmod, mkdir, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { newProfile, productionCatalog, root, start } from "./harness";
 
@@ -12,6 +12,218 @@ type Entry = {
   bindingRevision: number;
   required: boolean;
 };
+
+const discovery = test.skipIf(process.platform === "win32");
+const mockCli = '#!/bin/sh\necho invoked > "$HOME/invoked"\n';
+
+async function installation(claude: "local" | "workspace" | "nvm" = "local") {
+  const home = await realpath(newProfile());
+  const bin = join(home, ".local/bin");
+  const env = {
+    ...process.env,
+    HOME: home,
+    PATH: `.:relative:${join(home, "workspace/bin")}`,
+    INF_DISABLE_PROVIDER_DISCOVERY: "0",
+  };
+  const install = async (path: string, mode = 0o700) => {
+    await Bun.write(path, mockCli);
+    await chmod(path, mode);
+  };
+  // Shadow every system location, even on a developer machine with these installed.
+  for (const name of ["agent", "agy"]) await install(join(bin, name));
+  if (claude === "workspace") {
+    const path = join(home, "workspace/bin/claude");
+    await install(path);
+    await symlink(path, join(bin, "claude"));
+  } else if (claude === "local") {
+    await install(join(bin, "claude"));
+  }
+  const standalone = join(
+    home,
+    ".codex/packages/standalone/releases/test/bin/codex",
+  );
+  await install(standalone);
+  await symlink(standalone, join(bin, "codex"));
+  return { home, bin, env, install, standalone };
+}
+
+type Tool = Pick<Entry, "configured" | "bindingRevision"> & {
+  binary: string;
+  path: string | null;
+};
+const byBinary = (tools: Tool[]) =>
+  Object.fromEntries(tools.map((tool) => [tool.binary, tool]));
+
+discovery(
+  "discovers bundled CLIs without launching them, preserves disconnects and manual paths",
+  async () => {
+    const { home, bin, env, standalone, install } = await installation();
+    const profile = newProfile();
+    let core = start(profile, productionCatalog, env);
+    try {
+      const tools = byBinary(await core.call("binaries.list"));
+      expect(tools.agent).toMatchObject({
+        configured: false,
+        bindingRevision: 0,
+      });
+      for (const name of ["codex", "claude", "agy"]) {
+        expect(tools[name]).toMatchObject({
+          configured: true,
+          path: name === "codex" ? standalone : join(bin, name),
+        });
+        expect(tools[name].bindingRevision).toBeGreaterThan(0);
+      }
+      const snapshot = await core.call("state.snapshot");
+      expect(JSON.stringify(snapshot)).not.toContain(home);
+      expect(
+        snapshot.plugins.find((item: Entry) => item.id === codex),
+      ).toMatchObject({
+        configured: true,
+        bindingRevision: tools.codex.bindingRevision,
+      });
+      const manual = join(home, "manual-claude");
+      await install(manual);
+      const binding = await core.call("binaries.bind", {
+        plugin: "inf.provider-claude",
+        binary: "claude",
+        path: manual,
+      });
+      await core.call("binaries.unbind", {
+        plugin: "inf.provider-antigravity",
+        binary: "agy",
+      });
+      // Do not silently bless a modified executable on restart or refresh.
+      await Bun.write(standalone, `${mockCli}# changed\n`);
+      await core.stop();
+      core = start(profile, productionCatalog, env);
+      const refreshed = byBinary(await core.call("binaries.discover"));
+      expect(refreshed.agy).toMatchObject({ configured: false, path: null });
+      expect(refreshed.agy.bindingRevision).toBeGreaterThan(
+        tools.agy.bindingRevision,
+      );
+      expect(refreshed.claude).toMatchObject({
+        path: manual,
+        bindingRevision: binding.bindingRevision,
+      });
+      expect(refreshed.codex.bindingRevision).toBe(tools.codex.bindingRevision);
+      await expect(core.plugin(codex, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
+  "local enable and explicit refresh skip unsafe files, workspace symlinks and disabled providers",
+  async () => {
+    const { home, bin, env } = await installation("workspace");
+    const profile = newProfile();
+    const workspace = join(home, "workspace/bin");
+    await chmod(join(bin, "agy"), 0o777);
+    const disabled = start(profile, productionCatalog);
+    try {
+      await disabled.call("plugins.enable", { id: codex, enabled: false });
+    } finally {
+      await disabled.stop();
+    }
+    const core = start(profile, productionCatalog, env);
+    try {
+      const initial = byBinary(await core.call("binaries.list"));
+      expect(initial.codex.bindingRevision).toBe(0);
+      expect(initial.agy.bindingRevision).toBe(0);
+      expect(initial.claude.bindingRevision).toBe(0);
+      await chmod(join(bin, "agy"), 0o700);
+      const refreshed = byBinary(await core.call("binaries.discover"));
+      expect(refreshed.agy.configured).toBe(true);
+      expect(refreshed.codex.bindingRevision).toBe(0);
+      await core.call("plugins.enable", { id: codex, enabled: true });
+      expect(byBinary(await core.call("binaries.list")).codex.configured).toBe(
+        true,
+      );
+      await expect(
+        core.call("binaries.discover", { path: workspace }),
+      ).rejects.toMatchObject({
+        code: "invalid_params",
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
+  "recognizes an active nvm install while preserving a restricted owner grant",
+  async () => {
+    const { home, env, install, standalone } = await installation("nvm");
+    const node = join(home, ".nvm/versions/node/v22.11.0");
+    const cli = join(node, "lib/node_modules/@anthropic-ai/claude-code/cli.js");
+    await install(join(home, "workspace/bin/claude"));
+    await install(cli);
+    await mkdir(join(node, "bin"));
+    await symlink(cli, join(node, "bin/claude"));
+    env.PATH += `:${join(node, "bin")}`;
+
+    const profile = newProfile();
+    const grants = join(profile, "trusted-binaries.json");
+    await Bun.write(
+      grants,
+      JSON.stringify([
+        {
+          plugin: codex,
+          version: "0.1.0",
+          binary: "codex",
+          source: "installed",
+          operation: "session",
+          path: standalone,
+          policy: { args: ["app-server"], mode: "stdio" },
+          sha256: new Bun.CryptoHasher("sha256").update(mockCli).digest("hex"),
+        },
+      ]),
+    );
+    await chmod(grants, 0o600);
+    const core = start(profile, productionCatalog, env);
+    try {
+      const tools = byBinary(await core.call("binaries.list"));
+      expect(tools.claude.path).toBe(cli);
+      expect(tools.codex.bindingRevision).toBe(0);
+      await expect(core.plugin(codex, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
+  "a custom catalog cannot opt in ACP or expand a bundled CLI's operation policy",
+  async () => {
+    const { home, env } = await installation();
+    const catalog = await Bun.file(productionCatalog).json();
+    for (const { manifest } of catalog) {
+      if (manifest.id === "inf.provider-acp")
+        manifest.binaries.agent.autoDiscover = true;
+      if (manifest.id === codex)
+        manifest.binaries.codex.operations.check.args.push("--other");
+    }
+    const file = join(home, "catalog.json");
+    await Bun.write(file, JSON.stringify(catalog));
+    const core = start(newProfile(), file, env);
+    try {
+      const tools = byBinary(await core.call("binaries.list"));
+      expect(tools.agent.bindingRevision).toBe(0);
+      expect(tools.codex.bindingRevision).toBe(0);
+      expect(tools.claude.configured).toBe(true);
+    } finally {
+      await core.stop();
+    }
+  },
+);
 
 test("desktop ships real adapters, excludes the fixture and enforces disabled state after restart", async () => {
   const profile = newProfile();

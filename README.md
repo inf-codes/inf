@@ -165,16 +165,19 @@ and a generic [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-
 adapter. Each runs on the computer that owns the workspace.
 
 1. Install your agent's command-line tool on the computer with your project. Sign in if required.
-2. In inf.codes, open **Settings → Providers**. Choose your computer, select **Check installed CLIs** and enable your agent.
+2. Open inf.codes. On macOS and Linux, Core detects standard installations of Codex, Claude Code and Antigravity. If you install one with inf.codes open, return to its window. When a single agent is available and you have no saved preference, the composer selects it for new chats.
 3. Select **New chat** and choose your computer below the message box. Select the folder icon, choose **Add project** and pick your project folder.
 4. Choose a model, review any permission options your agent offers and ask a question about your code.
 
    > Where does this project handle keyboard shortcuts? Show me how to add one for project search.
 
-For Antigravity, run `agy login` on that computer. In **Settings → Providers →
-Antigravity**, choose the installed `agy` executable and select **Connect & check**.
-The check lists available models without submitting a prompt. Choose Antigravity
-in the model picker. Its limits appear in the sidebar's **Limits** panel.
+For Antigravity, run `agy login` on the computer that hosts your workspace.
+Choose Antigravity in the model picker. Its limits appear in the sidebar's **Limits** panel.
+
+Use **Settings → Providers** to choose a default, disable an agent or check
+the connection. Use **Configure** for a custom path, a replacement executable
+or a generic ACP agent. Detection preserves manual paths and explicit disconnects.
+An available CLI may still require sign-in.
 
 Your [chat list](https://docs.inf.codes/en/chats) shows conversations from all connected computers.
 Each computer keeps its own files and chat history. The agent runs on the computer you choose
@@ -275,6 +278,8 @@ Leave inf.codes running on your computer and keep it online.
 3. Compare all seven emoji in order on both screens. Expand **Full fingerprint** for the complete value. If they match, select **The emoji match** and **Approve pairing** on the computer. Choose an online computer to open its chats.
 
 **Keep the QR code private.** It expires in two minutes. A paired phone can read chats and run commands on the computers in the network. To revoke access, choose **Revoke** next to the phone in **Devices** and confirm. Pair again after upgrading from the previous relay protocol.
+
+To pair again after revocation, open **Devices → Connect computer** on the phone and scan a fresh invitation. The button remains available when all computers are offline.
 
 ## What to try next
 

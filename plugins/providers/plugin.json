@@ -1,13 +1,16 @@
 {
   "id": "inf.providers",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Providers",
-  "description": "Configure providers and their local executables.",
+  "description": "See detected providers, manage CLI connections and choose a default.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:cpu",
   "usage": "Open Settings → Providers to check local connections and choose a default provider.",
-  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "workbench.tools/v1"]
+  },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [
     "plugins.read",
@@ -15,6 +18,7 @@
     "network.read",
     "network.call",
     "binaries.list",
+    "binaries.discover",
     "binaries.bind",
     "binaries.unbind",
     "rpc:inf.conversation/getProvider",

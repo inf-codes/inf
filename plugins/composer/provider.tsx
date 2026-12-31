@@ -22,6 +22,7 @@ export function useProvider(
   provider: string,
   value: Options,
   last: Turn | undefined,
+  warmModels: boolean,
   revision?: number,
 ) {
   const core = useCore();
@@ -73,7 +74,11 @@ export function useProvider(
       ? saved || (last?.providerId === provider ? last.model : "") || ""
       : "";
   const { load, commands, models } = useModelLoader(core, provider, fallback);
-  useWarmModels(load, node, providers, provider, !error);
+  useWarmModels(
+    load,
+    node,
+    warmModels && available && !pages.activeId && !error ? provider : undefined,
+  );
   const selected = models?.find((m) =>
     value.model ? m.id === value.model : m.default,
   );

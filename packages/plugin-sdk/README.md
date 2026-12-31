@@ -169,6 +169,8 @@ Declare binary names and operations in the manifest, with fixed `args`, `mode` (
 
 Installed providers can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
 
+On macOS and Linux, Core can bind enabled, bundled providers with `autoDiscover: true` on an installed binary. The host pins eligible declarations and operations at build time. Core checks standard installation paths at startup and on local enable. The desktop Providers view checks again on focus for missing CLIs using the local-only `binaries.discover` operation. Discovery verifies the executable without running it. Downloads cannot opt themselves in. Generic ACP agents, custom paths and changed executables require manual configuration. Explicit disconnects, existing bindings and provider-specific grants in `trusted-binaries.json` take priority. Set `INF_DISABLE_PROVIDER_DISCOVERY=1` to skip automatic binding.
+
 For granular manual grants use `<profile>/trusted-binaries.json`, a private file with mode `0600` on macOS or Linux. Use an array of records matching the compiled manifest. For installed executables `path` is the canonical absolute executable path. For bundled executables it is the absolute distribution folder containing `bin/`. Verify the executable independently and supply its lowercase SHA-256 digest. The following sample matches the [ACP operation](../../plugins/provider-acp/plugin.json) after supplying a real path and digest.
 
 ```json

@@ -6,7 +6,7 @@
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:terminal-window",
-  "usage": "Run agy login on the computer that hosts your workspace. Open Settings → Providers, connect agy under Antigravity, then choose a model in the composer.",
+  "usage": "Run agy login on the computer that hosts your workspace. Inf detects standard CLI installations automatically. Check Settings → Providers if Antigravity is missing in the composer.",
   "entries": {
     "server": "server.ts"
   },
@@ -26,6 +26,7 @@
   "binaries": {
     "agy": {
       "source": "installed",
+      "autoDiscover": true,
       "operations": {
         "session": {
           "args": ["acp", "--stdio"],

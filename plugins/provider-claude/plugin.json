@@ -20,6 +20,7 @@
   "binaries": {
     "claude": {
       "source": "installed",
+      "autoDiscover": true,
       "operations": {
         "prompt": {
           "args": [

@@ -19,6 +19,8 @@ use std::{
 const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 16 * 1024 * 1024;
 
+mod discovery;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Grant {
@@ -53,6 +55,21 @@ fn untrusted() -> Error {
     )
 }
 
+fn owner_grants(profile: &Path) -> Result<Vec<Grant>> {
+    let path = profile.join("trusted-binaries.json");
+    if path
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    {
+        return Ok(Vec::new());
+    }
+    let file = protected_file(&path).map_err(|_| untrusted())?;
+    if file.metadata()?.len() > 1024 * 1024 {
+        return Err(untrusted());
+    }
+    serde_json::from_reader(file).map_err(|_| untrusted())
+}
+
 struct Binding {
     version: String,
     path: PathBuf,
@@ -61,6 +78,34 @@ struct Binding {
 }
 
 impl Binding {
+    fn prepare(version: &str, path: PathBuf, tool: &Binary) -> Result<Self> {
+        Ok(Self {
+            version: version.to_owned(),
+            sha256: program_hash(&path)?,
+            operations: serde_json::to_string(&tool.operations)?,
+            path,
+        })
+    }
+
+    fn store(&self, db: &Connection, plugin: &str, binary: &str) -> Result<i64> {
+        db.execute(
+            "INSERT INTO native_bindings(plugin,binary,version,path,sha256,operations)
+             VALUES(?,?,?,?,?,?)
+             ON CONFLICT(plugin,binary) DO UPDATE SET
+               version=excluded.version, path=excluded.path,
+               sha256=excluded.sha256, operations=excluded.operations",
+            params![
+                plugin,
+                binary,
+                self.version,
+                self.path.to_str().ok_or_else(denied)?,
+                self.sha256,
+                self.operations
+            ],
+        )?;
+        binding_changed(db, "binary.bound", plugin, binary)
+    }
+
     fn read(db: &Connection, plugin: &str, binary: &str) -> Result<Option<Self>> {
         Ok(db
             .prepare_cached(
@@ -216,30 +261,12 @@ impl Core {
         let path = path
             .canonicalize()
             .map_err(|_| Error::new("not_found", "Executable not found"))?;
-        let sha = program_hash(&path)?;
-        let policy = serde_json::to_string(&tool.operations)?;
-        self.0.db.write(|db| {
-            db.execute(
-                "INSERT INTO native_bindings(plugin,binary,version,path,sha256,operations)
-                 VALUES(?,?,?,?,?,?)
-                 ON CONFLICT(plugin,binary) DO UPDATE SET
-                   version=excluded.version, path=excluded.path,
-                   sha256=excluded.sha256, operations=excluded.operations",
-                params![
-                    id,
-                    name,
-                    plugin.version(),
-                    path.to_str().ok_or_else(denied)?,
-                    sha,
-                    policy
-                ],
-            )?;
-            let revision = binding_changed(db, "binary.bound", id, name)?;
-            Ok(json!({
-                "path": path, "configured": true, "sha256": sha,
-                "bindingRevision": revision,
-            }))
-        })
+        let binding = Binding::prepare(plugin.version(), path, tool)?;
+        let revision = self.0.db.write(|db| binding.store(db, id, name))?;
+        Ok(json!({
+            "path": binding.path, "configured": true, "sha256": binding.sha256,
+            "bindingRevision": revision,
+        }))
     }
 }
 fn invalid_output() -> Error {
@@ -300,13 +327,7 @@ impl Session<'_> {
             verify(&binding.path, &binding.sha256)?;
             return Ok((binding.path, op, true));
         }
-        let mut file = protected_file(&self.resources.profile.join("trusted-binaries.json"))
-            .map_err(|_| untrusted())?;
-        if file.metadata()?.len() > 1024 * 1024 {
-            return Err(untrusted());
-        }
-        let grants: Vec<Grant> = serde_json::from_reader(&mut file).map_err(|_| untrusted())?;
-        let grant = grants
+        let grant = owner_grants(&self.resources.profile)?
             .into_iter()
             .find(|g| {
                 g.plugin == self.plugin
@@ -494,6 +515,23 @@ fn verify(program: &Path, expected: &str) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn trusted_ancestors(program: &Path) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: geteuid has no preconditions and returns the effective user ID.
+    let uid = unsafe { libc::geteuid() };
+    for path in program.ancestors() {
+        let m = path.symlink_metadata()?;
+        if m.is_symlink()
+            || (m.uid() != uid && m.uid() != 0)
+            || (m.mode() & 0o022 != 0 && (!m.is_dir() || m.mode() & libc::S_ISVTX as u32 == 0))
+        {
+            return Err(untrusted());
+        }
+    }
+    Ok(())
+}
+
 fn program_hash(program: &Path) -> Result<String> {
     if !program.is_absolute() || program.canonicalize().map_err(|_| untrusted())? != program {
         return Err(untrusted());
@@ -505,17 +543,7 @@ fn program_hash(program: &Path) -> Result<String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        // SAFETY: geteuid has no preconditions and returns the effective user ID.
-        let uid = unsafe { libc::geteuid() };
-        for path in program.ancestors() {
-            let m = path.symlink_metadata()?;
-            if m.is_symlink()
-                || (m.uid() != uid && m.uid() != 0)
-                || (m.mode() & 0o022 != 0 && (!m.is_dir() || m.mode() & libc::S_ISVTX as u32 == 0))
-            {
-                return Err(untrusted());
-            }
-        }
+        trusted_ancestors(program)?;
         if meta.mode() & 0o111 == 0 || meta.mode() & 0o6000 != 0 {
             return Err(untrusted());
         }

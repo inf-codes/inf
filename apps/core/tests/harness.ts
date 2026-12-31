@@ -71,7 +71,12 @@ export function start(
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",
-    env,
+    // A test profile must never pick up the developer's real CLIs.
+    env: {
+      ...(env ?? process.env),
+      INF_DISABLE_PROVIDER_DISCOVERY:
+        env?.INF_DISABLE_PROVIDER_DISCOVERY ?? "1",
+    },
   });
   const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

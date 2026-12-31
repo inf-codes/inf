@@ -99,7 +99,7 @@ test.skipIf(process.platform === "win32")(
       await page.keyboard.press("Escape");
       await button("Settings").click();
       await toggle.click();
-      await section.getByText(/CLI · Enabled/).waitFor();
+      await section.getByText(/CLI · Available/).waitFor();
       await button("Close settings").click();
       await picker.click();
       await gravity.click();

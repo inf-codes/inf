@@ -29,6 +29,28 @@ fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     fs::write(out.join("bundled-views.json"), bundled.to_string()).unwrap();
 
+    // Pin discovery to the installed CLI and operation policy shipped with
+    // this host. Runtime catalogs and downloaded plugins cannot opt themselves in.
+    let mut discovery = json!({});
+    for folder in fs::read_dir("../../plugins").unwrap() {
+        let folder = folder.unwrap();
+        if !folder.file_type().unwrap().is_dir() {
+            continue;
+        }
+        let file = folder.path().join("plugin.json");
+        if !file.is_file() {
+            continue;
+        }
+        let manifest = read(file.to_str().unwrap());
+        if manifest["provider"].is_object()
+            && let Some(tools) = manifest["binaries"].as_object()
+            && tools.values().any(|tool| tool["autoDiscover"] == true)
+        {
+            discovery[manifest["id"].as_str().unwrap()] = manifest["binaries"].clone();
+        }
+    }
+    fs::write(out.join("provider-discovery.json"), discovery.to_string()).unwrap();
+
     // Keep the host and the client pinned to the same build-time key.
     // No runtime input, including a remote peer, can replace this key.
     println!("cargo:rerun-if-env-changed=INF_VIEW_KEY_DIR");

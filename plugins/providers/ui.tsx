@@ -38,7 +38,11 @@ type Check = {
   models: { id: string; name: string; default: boolean }[];
 };
 type Preferences = { revision: number; model: string };
-type Choice = { defaultRevision: number; providerId: string };
+type Choice = {
+  defaultRevision: number;
+  providerId: string;
+  suggestedProviderId?: string;
+};
 const codex = "inf.provider-codex";
 const antigravity = "inf.provider-antigravity";
 
@@ -55,7 +59,8 @@ function Connection({
   const request = selected === null ? call : local;
   const plugin = <T,>(plugin: string, method: string, params: object) =>
     request<T>("plugin.call", { plugin, method, params });
-  const [path, setPath] = useState(tool.path ?? tool.suggested ?? "");
+  const [draftPath, setPath] = useState<string>();
+  const path = draftPath ?? tool.path ?? tool.suggested ?? "";
   const [prefs, setPrefs] = useState<Preferences>();
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
@@ -102,7 +107,7 @@ function Connection({
     let revision = tool.bindingRevision;
     const rebind = !tool.configured || changed;
     if (rebind) {
-      const bound = await request<{ path: string; bindingRevision?: number }>(
+      const bound = await request<{ bindingRevision?: number }>(
         "binaries.bind",
         {
           ...binary,
@@ -111,8 +116,8 @@ function Connection({
       );
       metadata.invalidate(key());
       revision = bound.bindingRevision;
-      setPath(bound.path);
       await reload();
+      setPath(undefined);
     }
     if (supported) {
       setProgress(isCodex ? "Checking Codex…" : "Checking Antigravity…");
@@ -163,11 +168,14 @@ function Connection({
       </Badge>
       <p className="mt-1 mb-4 text-[13px] text-muted-foreground">
         {isAntigravity ? (
-          <>
-            Run <code>agy login</code> in Terminal on this computer, then select
-            the <code>agy</code> executable. Inf starts <code>agy acp</code>{" "}
-            automatically.
-          </>
+          active && !error ? (
+            "Uses the Antigravity account on this computer."
+          ) : (
+            <>
+              Run <code>agy login</code> in Terminal to sign in on this
+              computer.
+            </>
+          )
         ) : isCodex ? (
           "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message."
         ) : tool.binary === "agent" ? (
@@ -176,11 +184,11 @@ function Connection({
           "Uses the CLI installed on this computer with its local account."
         )}
       </p>
-      <Label htmlFor={tool.plugin + "-path"} className="mb-2 text-[13px]">
+      <Label htmlFor={`${tool.plugin}-path`} className="mb-2 text-[13px]">
         Executable path
       </Label>
       <Input
-        id={tool.plugin + "-path"}
+        id={`${tool.plugin}-path`}
         value={path}
         disabled={busy}
         placeholder={`/path/to/${tool.binary}`}
@@ -220,6 +228,7 @@ function Connection({
                 await request("binaries.unbind", binary);
                 metadata.invalidate(key());
                 await reload();
+                setPath(undefined);
               })
             }
           >
@@ -297,6 +306,56 @@ const kinds: Record<string, string> = {
   "inf.provider-claude": "Claude Code CLI",
   "inf.provider-acp": "ACP",
 };
+
+// A CLI can be installed from a terminal while the app stays open. Trigger
+// local discovery on return, even if Settings has never been opened.
+function DiscoverOnFocus() {
+  const { state, selected, local } = useCore();
+  const missing =
+    selected === null &&
+    state?.plugins.some(
+      (p) =>
+        p.provider &&
+        p.id !== "inf.provider-acp" &&
+        p.enabled !== false &&
+        p.configured === false &&
+        !p.bindingRevision,
+    );
+  useEffect(() => {
+    if (!missing) return;
+    let checking = false;
+    const scan = async () => {
+      if (checking || document.hidden) return;
+      checking = true;
+      try {
+        await local("binaries.discover", {});
+      } catch {
+        // Settings exposes errors on an explicit check, including older hosts.
+      } finally {
+        checking = false;
+      }
+    };
+    window.addEventListener("focus", scan);
+    return () => window.removeEventListener("focus", scan);
+  }, [local, missing]);
+  return null;
+}
+
+function availability(
+  enabled: boolean,
+  configured: boolean | undefined,
+  binaries: Tool[],
+) {
+  if (!enabled) return "Disabled";
+  if (configured) return "Available";
+  if (configured === undefined) return "Enabled";
+  const tool = binaries.length === 1 && binaries[0];
+  if (!tool) return "Not configured";
+  if (tool.path) return "Reconnect required";
+  if (tool.bindingRevision) return "Disconnected";
+  if (tool.binary === "agent") return "Not configured";
+  return tool.suggested ? "Detected" : "Not found";
+}
 function MachinePage({
   machine,
   active,
@@ -325,6 +384,10 @@ function MachinePage({
   const native = installed.filter(
     (p) => p.required === false || tools.some((tool) => tool.plugin === p.id),
   );
+  const suggested = providers.find(
+    (provider) => provider.id === choice?.suggestedProviderId,
+  );
+  const bindings = installed.map((p) => p.bindingRevision).join();
   const read = useCallback(
     <T,>(method: string, params: Record<string, unknown>) =>
       machine.id === null
@@ -332,23 +395,27 @@ function MachinePage({
         : local<T>("network.call", { peer: machine.id, method, params }),
     [machine.id, local],
   );
-  const reload = useCallback(async () => {
-    const [list, bindings, pref] = await Promise.all([
-      current ? [] : read<Installed>("plugins.list", {}),
-      machine.id === null ? local<Tool[]>("binaries.list", {}) : [],
-      read<Choice>("plugin.call", {
-        plugin: "inf.conversation",
-        method: "getProvider",
-        params: {},
-      }),
-    ]);
-    setEntries(list);
-    setTools(bindings);
-    choose(pref);
-  }, [machine.id, local, current, read]);
+  const reload = useCallback(
+    async (discovered?: Tool[]) => {
+      const [list, bindings, pref] = await Promise.all([
+        current ? [] : read<Installed>("plugins.list", {}),
+        discovered ??
+          (machine.id === null ? local<Tool[]>("binaries.list", {}) : []),
+        read<Choice>("plugin.call", {
+          plugin: "inf.conversation",
+          method: "getProvider",
+          params: {},
+        }),
+      ]);
+      setEntries(list);
+      setTools(bindings);
+      choose(pref);
+    },
+    [machine.id, local, current, read],
+  );
   useEffect(() => {
     if (available) void reload().catch((e) => setError(errorMessage(e)));
-  }, [available, reload]);
+  }, [available, reload, current ? bindings : ""]);
   async function change(
     id: string,
     method?: string,
@@ -358,7 +425,12 @@ function MachinePage({
     setError("");
     setPending(id);
     try {
-      if (method) await (current ? call : read)(method, params);
+      const request = current ? call : read;
+      if (method === "binaries.discover") {
+        await reload(await request<Tool[]>(method, params));
+        return;
+      }
+      if (method) await request(method, params);
       if (method === "plugins.enable" && expanded === id) show(undefined);
       await reload();
     } catch (e) {
@@ -371,9 +443,11 @@ function MachinePage({
     <>
       <div className="flex items-center justify-between gap-3">
         <p className="text-(length:--text-ui) text-muted-foreground">
-          {machine.online
-            ? `Agents on ${machine.name}`
-            : `${machine.name} is offline. Reconnect to change its settings.`}
+          {!machine.online
+            ? `${machine.name} is offline. Reconnect to change its settings.`
+            : machine.id === null
+              ? "Inf detects Codex, Claude Code and Antigravity automatically."
+              : `Agents on ${machine.name}`}
         </p>
         <Button
           type="button"
@@ -384,7 +458,14 @@ function MachinePage({
           aria-label="Check installed CLIs"
           title="Check installed CLIs"
           onClick={() =>
-            void change("refresh-list", current ? "plugins.list" : undefined)
+            void change(
+              "refresh-list",
+              machine.id === null
+                ? "binaries.discover"
+                : current
+                  ? "plugins.list"
+                  : undefined,
+            )
           }
         >
           <RotateCw
@@ -422,11 +503,7 @@ function MachinePage({
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {kinds[id] ?? name} ·{" "}
-                        {!enabled
-                          ? "Disabled"
-                          : configured === false
-                            ? "Not configured"
-                            : "Enabled"}
+                        {availability(enabled, configured, binaries)}
                       </p>
                     </div>
                     {machine.online && enabled && !!binaries.length && (
@@ -486,9 +563,6 @@ function MachinePage({
           },
         )}
       </ul>
-      {machine.online && machine.id !== null && (
-        <p className="ui-hint">Connect command-line tools on {machine.name}.</p>
-      )}
       {choice && (
         <div className="ui-row">
           <Label htmlFor="default-provider">Default provider</Label>
@@ -498,7 +572,11 @@ function MachinePage({
             value={choice.providerId}
             disabled={!available || !!pending}
             className="h-10 w-full sm:h-8 sm:w-fit"
-            placeholder="Unavailable — choose another provider"
+            placeholder={
+              suggested
+                ? `Automatic · ${suggested.name}`
+                : "Unavailable — choose another provider"
+            }
             items={providers.map((p) => ({
               value: p.id,
               label: p.name,
@@ -592,6 +670,7 @@ function Providers({ active }: PageProps) {
 }
 
 export default defineView((ui) => {
+  ui.slots.add("workbench.tools/v1", DiscoverOnFocus);
   const area = "settings.pages/v1";
   const page = ui.pages.register({ area, id: "providers", render: Providers });
   ui.navigation.add(area, {

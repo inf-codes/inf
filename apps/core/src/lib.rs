@@ -63,6 +63,7 @@ impl Core {
         }));
         core.restore_marketplace()?;
         core.restore_unified()?;
+        core.discover_providers(None)?;
         core.connect()?;
         core.start_jobs()?;
         Ok(core)
@@ -70,13 +71,17 @@ impl Core {
 
     /// Trusted local client interface. Plugin callbacks use the narrower SDK dispatcher.
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.dispatch(method, params, true)
+    }
+
+    fn dispatch(&self, method: &str, params: Value, local: bool) -> Result<Value> {
         let object = params
             .as_object()
             .ok_or_else(|| Error::invalid("Expected params object"))?;
         // Catalog locations, verification keys, binary paths and code are
         // exclusively host inputs. Never accept them in release requests.
         let fields: Option<&[&str]> = match method {
-            "views.list" | "market.list" => Some(&[]),
+            "views.list" | "market.list" | "binaries.discover" => Some(&[]),
             "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
             "market.rollback" => Some(&["id", "version"]),
             "views.get" | "views.rollback" => Some(&["id", "version", "unified"]),
@@ -96,6 +101,10 @@ impl Core {
                 self.network(method, params)
             }
             "state.snapshot" => self.snapshot(),
+            "binaries.discover" if local => {
+                self.discover_providers(None)?;
+                self.bindings("binaries.list", params)
+            }
             "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
             "market.list" | "market.install" | "market.enable" | "market.rollback" => {
                 self.marketplace(method, params)
@@ -114,7 +123,13 @@ impl Core {
                         .ok_or_else(|| Error::invalid("Missing cursor"))?,
                 )?,
             )),
-            "plugins.enable" => self.enable_plugin(&params),
+            "plugins.enable" => {
+                let result = self.enable_plugin(&params)?;
+                if local && params["enabled"] == true {
+                    self.discover_providers(params["id"].as_str())?;
+                }
+                Ok(result)
+            }
             "plugins.list" => Ok(json!(self.plugin_info(&*self.0.db.read()?)?)),
             "secrets.set" | "secrets.status" | "secrets.remove" => {
                 self.0.resources.manage(method, params)

@@ -1,7 +1,6 @@
 import type { useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
-  type AgentInfo,
   codex,
   type Model,
   type ModelLoader,
@@ -122,64 +121,30 @@ export function useModelLoader(
   return { load, commands, models };
 }
 
-// Claim no more than half of the host's four metadata slots. Search,
-// refresh and diagnostics can still run while a slow CLI is starting.
-export async function warmModels(
-  load: ModelLoader,
-  node: string,
-  ids: readonly string[],
-  signal: AbortSignal,
-) {
-  const queue = ids.values();
-  async function next() {
-    while (!signal.aborted) {
-      const entry = queue.next();
-      if (entry.done) return;
-      try {
-        await load(node, entry.value, false);
-      } catch {
-        // Only a visible picker should surface a failed lookup.
-      }
-    }
-  }
-  await Promise.all([next(), next()]);
-}
-
 export function useWarmModels(
   load: ModelLoader,
   nodeId: string,
-  providers: AgentInfo[],
   selected: string | undefined,
-  online: boolean,
 ) {
-  // A new snapshot is published for each streaming update. Only a change
-  // to the actual catalog, destination or selected agent should start work.
-  const ids = providers
-    .filter((provider) => provider.available && provider.enabled)
-    .map((provider) => provider.id);
-  const request = JSON.stringify(
-    selected && ids.includes(selected)
-      ? [selected, ...ids.filter((id) => id !== selected)]
-      : ids,
-  );
+  // Only warm the selected provider. Other discovered CLIs are loaded
+  // on demand when the user opens the picker.
   useEffect(() => {
-    if (!nodeId || !online || request === "[]") return;
-    let pending: AbortController | undefined;
-    function warm() {
-      pending?.abort();
-      if (document.hidden) return;
-      const controller = new AbortController();
-      pending = controller;
+    if (!nodeId || !selected) return;
+    let active = true;
+    const warm = () => {
       // Let the first render finish and coalesce StrictMode remounts.
       queueMicrotask(() => {
-        void warmModels(load, nodeId, JSON.parse(request), controller.signal);
+        if (active && !document.hidden)
+          void load(nodeId, selected, false).catch(() => {
+            // Only a visible picker should surface a failed lookup.
+          });
       });
-    }
+    };
     warm();
     document.addEventListener("visibilitychange", warm);
     return () => {
-      pending?.abort();
+      active = false;
       document.removeEventListener("visibilitychange", warm);
     };
-  }, [nodeId, online, request, load]);
+  }, [nodeId, selected, load]);
 }

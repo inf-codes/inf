@@ -24,10 +24,12 @@ pub(crate) struct Resources {
 
 pub(crate) type Binaries = BTreeMap<String, Binary>;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Binary {
     source: Source,
+    #[serde(default, rename = "autoDiscover")]
+    auto_discover: bool,
     #[serde(default)]
     targets: BTreeMap<String, PathBuf>,
     #[serde(default)]
@@ -106,6 +108,7 @@ pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()
     for (binary, entry) in binaries {
         if !name(binary)
             || entry.operations.is_empty()
+            || (entry.auto_discover && entry.source != Source::Installed)
             || entry.targets.len() != entry.hashes.len()
             || (entry.source == Source::Installed) != entry.targets.is_empty()
         {

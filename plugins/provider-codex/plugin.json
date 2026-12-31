@@ -113,6 +113,7 @@
   "binaries": {
     "codex": {
       "source": "installed",
+      "autoDiscover": true,
       "operations": {
         "check": {
           "args": ["app-server", "--listen", "stdio://"],

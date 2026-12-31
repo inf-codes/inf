@@ -54,7 +54,12 @@ import { useProvider } from "./provider";
 import { Queue } from "./queue";
 import { type Trigger, trigger, useSuggestions } from "./suggestions";
 
-type Preference = { providerId: string; model?: string; revision: number };
+type Preference = {
+  providerId: string;
+  suggestedProviderId?: string;
+  model?: string;
+  revision: number;
+};
 type Props = {
   store: Drafts;
   draftKey: string;
@@ -170,15 +175,27 @@ function Editor({
   const [options, setOptions] = useState(false);
   const [current, suggest] = useState<Trigger>();
   const [queueRevision, refreshQueue] = useState(0);
+  const suggestion = provider?.suggestedProviderId;
   const providerId =
-    turn?.providerId ?? draft.selectedProvider ?? provider?.providerId ?? "";
+    turn?.providerId ??
+    draft.selectedProvider ??
+    (!last || last.providerId === suggestion ? suggestion : undefined) ??
+    provider?.providerId ??
+    "";
   const device = useDevice();
   const savedModel =
     providerId === provider?.providerId ? provider.model : undefined;
+  // Home mounts an empty scratch draft on startup. Don't launch agent
+  // processes for that placeholder. Opening the picker can still load models.
+  const warmModels =
+    !!draft.selectedProvider ||
+    (!suggestion &&
+      (!fresh || !!workspaceId || !!draft.text || !!draft.attachments.length));
   const catalog = useProvider(
     providerId,
     !draft.model && savedModel ? { ...draft, model: savedModel } : draft,
     last,
+    warmModels,
     revision,
   );
   const { providers, available } = catalog;
@@ -473,7 +490,7 @@ function Editor({
       edit({ ...options, selectedProvider: id });
       return;
     }
-    if (id === providerId) {
+    if (id === providerId && id !== suggestion) {
       edit(options);
       return;
     }

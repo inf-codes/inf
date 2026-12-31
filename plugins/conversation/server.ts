@@ -10,6 +10,12 @@ import {
 const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
 const defaultProvider = { scope: "profile", key: "providerId" } as const;
+const notebook = "inf.provider-notes";
+const localAgents = new Set([
+  "inf.provider-codex",
+  "inf.provider-claude",
+  "inf.provider-antigravity",
+]);
 
 // Plain provider IDs predate per-chat model selection. Keep the two values
 // under one revision to avoid applying a model to a different provider.
@@ -39,10 +45,22 @@ export default definePlugin((ctx) => {
     // notebook for a missing adapter, never silently send to another model.
     const preferenceValue = selection(stored?.value ?? fallback?.value);
     const preferred = preferenceValue?.providerId;
-    const available =
-      preferred && (await ctx.providers.list()).some((p) => p.id === preferred);
+    const providers = await ctx.providers.list();
+    const available = preferred && providers.some((p) => p.id === preferred);
+    // A suggestion is for the interactive composer only. Never change the
+    // destination of an automation, a retired provider or a notebook.
+    const ready = providers.filter((p) => p.enabled && p.configured);
+    const suggestedProviderId =
+      !stored &&
+      !fallback &&
+      !providers.some((p) => p.id === notebook) &&
+      ready.length === 1 &&
+      localAgents.has(ready[0].id)
+        ? ready[0].id
+        : undefined;
     return {
-      providerId: available ? preferred : "inf.provider-notes",
+      providerId: available ? preferred : notebook,
+      suggestedProviderId,
       model: available ? preferenceValue?.model : undefined,
       revision: stored?.revision ?? 0,
       defaultRevision: fallback?.revision ?? 0,
