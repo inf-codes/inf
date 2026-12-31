@@ -456,6 +456,7 @@ jobs:
       - name: Archive the tagged iOS app without signing credentials
         if: needs.web.outputs.version != ''
         env:
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
           INF_IOS_BUILD_NUMBER: ${{ needs.web.outputs.ios_build }}
         run: |
@@ -501,6 +502,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ios-input.tar.gz" -C "$RUNNER_TEMP"
       - name: Export a signed IPA and verify the embedded build
         env:
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
           INF_IOS_BUILD_NUMBER: ${{ needs.web.outputs.ios_build }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
@@ -548,9 +550,21 @@ jobs:
       - run: bun install --frozen-lockfile
       - if: needs.web.outputs.version == ''
         run: bun run --cwd apps/mobile release:android
+      - name: Prepare optional Android push configuration for the tagged APK
+        if: needs.web.outputs.version != ''
+        env:
+          GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$GOOGLE_SERVICES" ]]; then
+            umask 077
+            printf '%s' "$GOOGLE_SERVICES" | base64 --decode > "$RUNNER_TEMP/google-services.json"
+            echo "EXPO_GOOGLE_SERVICES_FILE=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
+          fi
       - name: Build a versioned APK without access to the release key
         if: needs.web.outputs.version != ''
         env:
+          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
         run: bun run --cwd apps/mobile release:android
       - name: Check the APK signature, embedded interface and both relay libraries

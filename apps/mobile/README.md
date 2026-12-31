@@ -69,6 +69,8 @@ After `bun run build:core`, run `bun test ./packages/ui-runtime/tests/duo*.brows
 
 Set `EXPO_PROJECT_ID` to the Expo project UUID before the native build and configure its push credentials. Android also requires `EXPO_GOOGLE_SERVICES_FILE` pointing to the matching Google services JSON. Keep this file outside Git. Builds without a project ID leave remote notifications disabled. After installing a configured build, open **Settings → Push Notifications** to [register the phone and send a test alert](../../plugins/push-notifications/README.md).
 
+Tagged releases use the GitHub Actions repository variable `EXPO_PROJECT_ID`. Use the same Expo project as the existing `codes.inf.mobile` app. TestFlight export checks the embedded project ID, remote notification background mode and production APNs entitlements in both the distribution profile and the exported app. For Android push, configure the optional repository secret `ANDROID_GOOGLE_SERVICES_JSON_BASE64` with the base64-encoded Firebase client file. The signing keys stay on their respective signing runners.
+
 ## Pairing
 
 For a LAN invitation, the network owner can enable **Settings → Local Network → Allow local connections** and choose **Use local network** when connecting a phone. Keep both devices on the same private network. If the owner's address changes, pair again with a fresh QR code. See [Local Network](../../plugins/local-network/README.md) for the address format and limitations.

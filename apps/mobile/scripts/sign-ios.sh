@@ -23,6 +23,13 @@ verify_version() {
 }
 verify_version "$app"
 work=$(mktemp -d "$RUNNER_TEMP/ios-sign.XXXXXXXX")
+prepare_ios_push "$app" "$work"
+if [[ -n "${EXPO_PROJECT_ID:-}" ]]; then
+  # Request only APNs on the unsigned app. Xcode signs for distribution below.
+  codesign --force --sign - --generate-entitlement-der --entitlements "$work/push.plist" "$app"
+  codesign --display --entitlements - --xml "$app" > "$work/prepared.plist"
+  require_entitlement "$work/prepared.plist" aps-environment production
+fi
 cd "$work"
 printf '%s' "$IOS_PROFILE" | base64 --decode > distribution.mobileprovision
 printf '%s' "$IOS_CERTIFICATE" | base64 --decode > distribution.p12
