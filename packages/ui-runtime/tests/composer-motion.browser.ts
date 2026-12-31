@@ -336,6 +336,18 @@ test("the historical editor keeps typed text, queues concurrent attachment reads
     await page.keyboard.press("Escape");
     await button("Full access for this message").waitFor();
     await input.fill("Keep");
+    await button("New chat in Atlas").click();
+    await page.getByPlaceholder("Start a new chat…").waitFor();
+    await button("Read only").waitFor();
+    await button("Review the changes").click();
+    await button("Full access for this message").waitFor();
+    expect(await input.inputValue()).toBe("Keep");
+    await button("Full access for this message").click();
+    await page.getByRole("menuitemradio", { name: /Workspace write/ }).click();
+    await button("New chat in Atlas").click();
+    await button("Read only").waitFor();
+    await button("Review the changes").click();
+    await button("Workspace write for this message").waitFor();
     await button("Working folder · Atlas · Mac").click();
     await page.getByText("Working folder on Mac", { exact: true }).waitFor();
     await page.keyboard.press("Escape");

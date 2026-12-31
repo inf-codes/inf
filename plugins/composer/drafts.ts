@@ -33,6 +33,16 @@ const empty: Draft = { text: "", attachments: [] };
 // next message. Refreshing a tab never restores a temporary write permission.
 export class Drafts {
   #all = new Map<string, Draft>();
+  #connection?: string;
+  // Grants belong to one unsent draft on one live connection. Switching
+  // chats on that connection is harmless. Never restore grants from storage.
+  bindConnection(connection?: string) {
+    if (connection && this.#connection === connection) return;
+    this.#connection = connection;
+    for (const [key, draft] of this.#all) {
+      if (draft.permission) this.set(key, { ...draft, permission: undefined });
+    }
+  }
   #listeners = new Set<() => void>();
   subscribe = (notify: () => void) => {
     this.#listeners.add(notify);

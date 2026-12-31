@@ -125,11 +125,8 @@ function Editor({
     mounted.current = true;
     return () => {
       mounted.current = false;
-      const current = store.get(draftKey);
-      if (current.permission)
-        store.set(draftKey, { ...current, permission: undefined });
     };
-  }, [store, draftKey]);
+  }, []);
   const running = turn?.status === "running";
   const waiting = turn?.status === "waiting_for_input";
   const choices = waiting ? (turn.choices ?? []) : [];
@@ -206,14 +203,19 @@ function Editor({
   const [confirm, review] = useState<Choice>();
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
   useEffect(() => {
-    // A one-shot grant must not survive a reconnect to a different process.
-    if (error || !available) {
+    // On navigation getProvider has not resolved on the first render.
+    // Clear only once we know the chosen provider changed or is unavailable.
+    if (
+      error ||
+      problem ||
+      ((providerId || provider) && (!available || providerId !== codex))
+    ) {
       review(undefined);
       const current = store.get(draftKey);
       if (current.permission)
         store.set(draftKey, { ...current, permission: undefined });
     }
-  }, [store, draftKey, error, available]);
+  }, [store, draftKey, error, problem, available, providerId, provider]);
   const isCodex = available && providerId === codex && !waiting;
   const isAcp = available && usesAcp(providerId);
   const length = lengthOf(draft.text);
@@ -1448,10 +1450,22 @@ function Composer({
   store: Drafts;
   selection: Selection;
 }) {
-  const { state } = useCore();
+  const { state, error } = useCore();
   const { chat, draft } = selection;
   const id = chat?.id ?? draft?.id;
   const node = state?.identity.nodeId;
+  const connection =
+    state &&
+    !error &&
+    state.plugins.some(
+      (p) =>
+        p.provider?.id === codex &&
+        p.enabled !== false &&
+        p.configured !== false,
+    )
+      ? JSON.stringify([state.identity.networkId, node])
+      : undefined;
+  useLayoutEffect(() => store.bindConnection(connection), [store, connection]);
   const transfer = useRef<{
     source: string;
     workspace: string;
