@@ -7,6 +7,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
+import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
 import {
   defineView,
   errorMessage,
@@ -17,7 +18,13 @@ import {
   useArea,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useState,
+} from "react";
 import { Manager } from "./manager";
 import { AutomationProposals } from "./proposal";
 
@@ -36,35 +43,44 @@ type Page = { items: Task[]; nextCursor: number | null };
 const screens = "workbench.pages/v1";
 
 function useQuery<T>(method: string, params: object, active: boolean) {
-  const { plugin, state } = useCore();
+  const { query, state, error: offline } = useCore();
   const [result, setResult] = useState<{
     key: string;
     value?: T;
     error?: string;
   }>();
-  const [revision, setRevision] = useState(0);
   const input = JSON.stringify(params);
-  const key = `${method}:${input}`;
-  const cursor = state?.cursor;
-  useEffect(() => {
-    if (!active || cursor === undefined) return;
-    let current = true;
-    plugin<T>("inf.tasks", method, JSON.parse(input)).then(
-      (value) => {
-        if (current) setResult({ key, value });
-      },
-      (error) => {
-        if (current) setResult({ key, error: errorMessage(error) });
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [active, cursor, plugin, key, input, method, revision]);
+  const key = JSON.stringify([
+    state?.identity.networkId,
+    state?.identity.nodeId,
+    method,
+    input,
+  ]);
+  const read = useCallback(
+    () =>
+      query<T>("plugin.call", {
+        plugin: "inf.tasks",
+        method,
+        params: JSON.parse(input),
+      }),
+    [query, method, input, key],
+  );
+  const reload = useSettingsRefresh({
+    enabled: active && !!state && !offline,
+    cursor: state?.cursor,
+    read,
+    onData: (value) => setResult({ key, value }),
+    onError: (reason) =>
+      setResult((last) => ({
+        key,
+        value: last?.key === key ? last.value : undefined,
+        error: errorMessage(reason),
+      })),
+  });
   return {
     value: result?.key === key ? result.value : undefined,
     error: result?.key === key ? result.error : undefined,
-    reload: () => setRevision((n) => n + 1),
+    reload,
   };
 }
 
@@ -274,7 +290,21 @@ function TaskDetail({ params, active }: PageProps) {
 }
 
 function TaskSettings({ active }: PageProps) {
-  const { plugin } = useCore();
+  const { state, selected } = useCore();
+  return (
+    <PriorityForm
+      active={active}
+      key={JSON.stringify([
+        state?.identity.networkId,
+        state?.identity.nodeId,
+        selected,
+      ])}
+    />
+  );
+}
+
+function PriorityForm({ active }: { active: boolean }) {
+  const { plugin, error: offline } = useCore();
   const { value, error, reload } = useQuery<Preferences>(
     "preferences",
     {},
@@ -283,21 +313,37 @@ function TaskSettings({ active }: PageProps) {
   const [draft, setDraft] = useState<Preferences>();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [savedRevision, setSaved] = useState<number>();
+  const conflict =
+    draft &&
+    value &&
+    draft.revision !== value.revision &&
+    draft.priority !== value.priority;
+  const canSave =
+    draft &&
+    value &&
+    draft.priority !== value.priority &&
+    !offline &&
+    !busy &&
+    !conflict;
+  useEffect(() => {
+    if (draft && draft.priority === value?.priority) setDraft(undefined);
+  }, [draft, value?.priority]);
   async function save() {
-    if (!draft || busy) return;
+    if (!draft || !canSave) return;
     setBusy(true);
     setFailure("");
     try {
-      await plugin("inf.tasks", "setPreferences", {
+      const saved = await plugin<Preferences>("inf.tasks", "setPreferences", {
         priority: draft.priority,
         expectedRevision: draft.revision,
       });
       setDraft(undefined);
-      setSaved(true);
+      setSaved(saved.revision);
       reload();
     } catch (reason) {
       setFailure(errorMessage(reason));
+      reload();
     } finally {
       setBusy(false);
     }
@@ -322,11 +368,17 @@ function TaskSettings({ active }: PageProps) {
             disabled={busy}
             value={draft?.priority ?? value.priority}
             onChange={(event) => {
-              setDraft({
-                priority: event.target.value as Priority,
-                revision: draft?.revision ?? value.revision,
-              });
-              setSaved(false);
+              const priority = event.target.value as Priority;
+              setDraft(
+                priority === value.priority
+                  ? undefined
+                  : {
+                      priority,
+                      revision: draft?.revision ?? value.revision,
+                    },
+              );
+              setSaved(undefined);
+              setFailure("");
             }}
           >
             <NativeSelectOption value="high">High</NativeSelectOption>
@@ -335,21 +387,25 @@ function TaskSettings({ active }: PageProps) {
           </NativeSelect>
         </Label>
       )}
-      {(error || failure) && (
+      {(conflict || error || failure) && (
         <Failure
-          message={error || failure}
+          message={
+            conflict
+              ? "Default priority changed on another device. Reload to discard your unsaved choice."
+              : error || failure
+          }
           retry={() => {
-            setDraft(undefined);
+            if (conflict) setDraft(undefined);
             setFailure("");
             reload();
           }}
         />
       )}
       <div className="flex items-center gap-3">
-        <Button type="submit" disabled={!draft || busy}>
+        <Button type="submit" disabled={!canSave}>
           Save changes
         </Button>
-        {saved && (
+        {savedRevision !== undefined && savedRevision === value?.revision && (
           <span role="status" className="text-brand">
             Saved
           </span>

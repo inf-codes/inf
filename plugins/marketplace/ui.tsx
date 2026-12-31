@@ -2,6 +2,7 @@ import back from "@iconify-icons/ph/arrow-left";
 import plug from "@iconify-icons/ph/plug";
 import close from "@iconify-icons/ph/x";
 import { Button } from "@inf.codes/ui/components/button";
+import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
 import {
   defineView,
   errorMessage,
@@ -11,7 +12,7 @@ import {
   useCore,
   useViews,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type Catalog,
   directory,
@@ -20,6 +21,7 @@ import {
   type Filters,
   initial,
   search,
+  serverSelection,
 } from "./catalog";
 import { listen } from "./launcher";
 import { Collection, type Controls, Details, Toolbar } from "./presentation";
@@ -74,7 +76,17 @@ function NodePackages({ active }: PageProps) {
   const areaState = useArea(area);
   const { state, query, call, selected } = useCore();
   const views = useViews();
-  const [catalog, setCatalog] = useState<Catalog>();
+  const selection = serverSelection(state?.plugins ?? []);
+  const [server, setServer] = useState<{ selection?: string; feed: Catalog }>();
+  const catalog = server?.feed;
+  const stale = !!server && server.selection !== selection;
+  const readCatalog = useCallback(
+    async () => ({
+      selection,
+      feed: await query<Catalog>("market.list", {}),
+    }),
+    [query, selection],
+  );
   const [metadata, setMetadata] = useState(
     () => new Map<string, RepositoryMetadata>(),
   );
@@ -82,6 +94,20 @@ function NodePackages({ active }: PageProps) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [syncError, setSyncError] = useState("");
+  // Only re-read the server catalog after a package change. Scanning views
+  // and fetching repository metadata on every chat event would be expensive.
+  useSettingsRefresh({
+    enabled: active && stale && !busy,
+    read: readCatalog,
+    interval: 5000,
+    onData: (next) => {
+      setServer(next);
+      setSyncError("");
+      setNotice("");
+    },
+    onError: (reason) => setSyncError(errorMessage(reason)),
+  });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -132,13 +158,14 @@ function NodePackages({ active }: PageProps) {
   async function check(report = false) {
     if (!mounted.current || !state) return;
     if (report) loadDirectory(true);
-    const [server, local] = await Promise.allSettled([
-      query<Catalog>("market.list", {}),
+    const [remote, local] = await Promise.allSettled([
+      readCatalog(),
       views?.scan(),
     ]);
-    const feed = server.status === "fulfilled" ? server.value : undefined;
-    setCatalog(feed);
-    if (server.status === "rejected") throw server.reason;
+    if (remote.status === "rejected") throw remote.reason;
+    setServer(remote.value);
+    setSyncError("");
+    const { feed } = remote.value;
     if (local.status === "rejected") throw local.reason;
     if (!report) return;
     const available = entries(
@@ -179,6 +206,7 @@ function NodePackages({ active }: PageProps) {
   }
   const controls: Controls = {
     busy,
+    stale,
     open,
     change: (entry, action) =>
       void run(async () => {
@@ -208,7 +236,7 @@ function NodePackages({ active }: PageProps) {
               id,
               version: offer.rollback.version,
             });
-          await check();
+          setServer({ feed: catalog });
         } else if (!view && !offer && !entry.required && action === "toggle") {
           await call("plugins.enable", { id, enabled: !entry.enabled });
         }
@@ -337,12 +365,12 @@ function NodePackages({ active }: PageProps) {
             <strong className="text-foreground">{selected}</strong>
           </div>
         )}
-        {(error || views?.notice) && (
+        {(error || syncError || views?.notice) && (
           <p
             role="alert"
             className="border-b border-border bg-muted px-5 py-3 text-danger wrap-anywhere"
           >
-            {error || views?.notice}
+            {error || syncError || views?.notice}
           </p>
         )}
         <main

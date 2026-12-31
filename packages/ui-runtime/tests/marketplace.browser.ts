@@ -24,6 +24,19 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     };
     const installed: object[] = [];
     await connect(page, async (method, params) => {
+      // Like Core, include community server manifests only while enabled.
+      if (method === "state.snapshot") {
+        const snapshot = await core.call(method, params);
+        if (offer.enabled)
+          snapshot.plugins.push({
+            id: offer.id,
+            name: offer.name,
+            version: offer.installed,
+            permissions: offer.permissions,
+            enabled: true,
+          });
+        return snapshot;
+      }
       if (method === "market.list") return { revision: 123, plugins: [offer] };
       if (method === "market.install") {
         installed.push(params);
@@ -219,6 +232,21 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
       { id: offer.id, version: offer.version, revision: 123 },
     ]);
     expect(offer.enabled).toBe(false);
+    // Simulate another client enabling a rolled-back package. Use a real
+    // Core event to deliver its new snapshot while the detail tab stays open.
+    offer.enabled = true;
+    offer.installed = "1.0.0";
+    await core.call("plugins.enable", { id: providerIds[0], enabled: false });
+    await toggle(offer.id, "Disable").waitFor();
+    await button("Update").waitFor();
+    offer.enabled = false;
+    await core.call("plugins.enable", { id: providerIds[0], enabled: true });
+    await toggle(offer.id, "Enable").click();
+    await toggle(offer.id, "Disable").waitFor();
+    expect(offer.enabled).toBe(true);
+    await button("Update").click();
+    await button("Update").waitFor({ state: "hidden" });
+    expect(offer.installed).toBe(offer.version);
     await button("Back to plugins").click();
     await button("Close Quick lookup").click();
     await search.fill("");

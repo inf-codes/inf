@@ -1,6 +1,6 @@
 {
   "id": "inf.providers",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "Providers",
   "description": "See detected providers, manage CLI connections and choose a default.",
   "author": "inf.codes",

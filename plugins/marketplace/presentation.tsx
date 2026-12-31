@@ -154,13 +154,15 @@ export function Toolbar({
 export type Action = "toggle" | "update" | "rollback" | "install";
 export type Controls = {
   busy: boolean;
+  stale?: boolean;
   change(entry: Entry, action: Action): void;
   open(entry: Entry): void;
 };
 function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
   if (entry.kind === "Repository") return null;
   const { offer, view, installed, enabled, required, id } = entry;
-  const { busy, change } = controls;
+  const { change } = controls;
+  const busy = controls.busy || (!!offer && controls.stale);
   const rollback = view?.rollback ?? offer?.rollback;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs [&>button]:relative [&>button]:z-20">

@@ -3,7 +3,7 @@ import { Monitor } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { GraphLink } from "./graph";
 import { type Limit, limits } from "./model";
 import { Review } from "./request";
@@ -13,7 +13,12 @@ export function Settings({ page }: { page: string }) {
   const { device, deviceId, online } = useTarget();
   const session = useOverview(true);
   const { data, busy, submit } = session;
-  const [next, change] = useState<Limit>();
+  const [draft, change] = useState<{ value: Limit; base: Limit }>();
+  const next = draft?.value;
+  const conflict = draft && data && draft.base !== data.limit;
+  useEffect(() => {
+    if (draft && draft.value === data?.limit) change(undefined);
+  }, [draft, data?.limit]);
   const id = useId();
   const archiveId = useId();
   return (
@@ -72,15 +77,27 @@ export function Settings({ page }: { page: string }) {
                 }))}
                 onValueChange={(value) => {
                   session.dismiss();
-                  change(limits.find((item) => String(item) === value));
+                  const limit = limits.find((item) => String(item) === value);
+                  change(
+                    limit === undefined || limit === data.limit
+                      ? undefined
+                      : { value: limit, base: data.limit },
+                  );
                 }}
               />
               {next !== undefined && next !== data.limit && (
                 <div className="grid w-full min-w-0 gap-2">
-                  <p className="ui-hint wrap-anywhere">
-                    Changing the limit stops all current task chains on {device}
-                    . Other chats keep running.
-                  </p>
+                  {conflict ? (
+                    <p role="alert" className="ui-hint wrap-anywhere">
+                      The message limit changed on another device. Reload
+                      settings to discard your unsaved choice.
+                    </p>
+                  ) : (
+                    <p className="ui-hint wrap-anywhere">
+                      Changing the limit stops all current task chains on{" "}
+                      {device}. Other chats keep running.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     <Button
                       size="sm"
@@ -92,12 +109,12 @@ export function Settings({ page }: { page: string }) {
                         change(undefined);
                       }}
                     >
-                      Cancel
+                      {conflict ? "Reload settings" : "Cancel"}
                     </Button>
                     <Button
                       size="sm"
                       className="min-h-10"
-                      disabled={busy}
+                      disabled={busy || !!conflict}
                       onClick={() =>
                         submit(
                           "configure",

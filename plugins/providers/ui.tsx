@@ -12,6 +12,7 @@ import { Label } from "@inf.codes/ui/components/label";
 import { providerMark } from "@inf.codes/ui/components/provider-icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
+import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
 import {
   defineView,
   errorMessage,
@@ -50,12 +51,14 @@ function Connection({
   identity,
   tool,
   reload,
+  active: pageActive,
 }: {
   identity: Pick<Network, "nodeId" | "networkId">;
   tool: Tool;
   reload: () => Promise<void>;
+  active: boolean;
 }) {
-  const { local, call, selected, metadata } = useCore();
+  const { local, call, selected, metadata, state } = useCore();
   const request = selected === null ? call : local;
   const plugin = <T,>(plugin: string, method: string, params: object) =>
     request<T>("plugin.call", { plugin, method, params });
@@ -64,7 +67,10 @@ function Connection({
   const [prefs, setPrefs] = useState<Preferences>();
   const [error, setError] = useState("");
   const [progress, setProgress] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [savedRevision, setSaved] = useState<number>();
+  const saved =
+    savedRevision !== undefined && savedRevision === prefs?.revision;
+  const [readError, report] = useState("");
   const isCodex = tool.plugin === codex;
   const isAntigravity = tool.plugin === antigravity;
   const supported = isCodex || isAntigravity;
@@ -83,22 +89,36 @@ function Connection({
       ? metadata.peek<Check>(key())
       : undefined;
   const check = useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
-  useEffect(() => {
-    if (!isCodex) return;
-    void local<Preferences>("plugin.call", {
-      plugin: codex,
-      method: "preferences",
-      params: {},
-    }).then(setPrefs, (e) => setError(errorMessage(e)));
-  }, [local, isCodex]);
+  const preferences = useCallback(
+    () =>
+      local<Preferences>("plugin.call", {
+        plugin: codex,
+        method: "preferences",
+        params: {},
+      }),
+    [local],
+  );
+  function receive(next: Preferences) {
+    setPrefs((last) => (last && last.revision > next.revision ? last : next));
+    report("");
+  }
+  const refresh = useSettingsRefresh({
+    enabled: pageActive && isCodex,
+    cursor: selected === null ? state?.cursor : undefined,
+    interval: selected === null ? undefined : 5000,
+    read: preferences,
+    onData: receive,
+    onError: (reason) => report(errorMessage(reason)),
+  });
   async function run(label: string, action: () => Promise<void>) {
     setError("");
     setProgress(label);
-    setSaved(false);
+    setSaved(undefined);
     try {
       await action();
     } catch (error) {
       setError(errorMessage(error));
+      refresh();
     } finally {
       setProgress("");
     }
@@ -137,8 +157,7 @@ function Connection({
         // have filled it while Settings was reloading the executable list.
         !rebind,
       );
-      if (isCodex)
-        setPrefs(await plugin<Preferences>(codex, "preferences", {}));
+      if (isCodex) receive(await preferences());
     }
   }
   const mainAction =
@@ -194,7 +213,10 @@ function Connection({
         placeholder={`/path/to/${tool.binary}`}
         onChange={(event) => {
           setError("");
-          setPath(event.target.value);
+          const value = event.target.value;
+          setPath(
+            value === (tool.path ?? tool.suggested ?? "") ? undefined : value,
+          );
         }}
         className="h-9 font-mono"
       />
@@ -236,9 +258,9 @@ function Connection({
           </Button>
         )}
       </div>
-      {error && (
+      {(error || readError) && (
         <p role="alert" className="mt-3 text-danger wrap-anywhere">
-          {error}
+          {error || readError}
         </p>
       )}
       {isCodex && check && !check.signedIn && (
@@ -282,8 +304,8 @@ function Connection({
                   model,
                   expectedRevision: prefs.revision,
                 });
-                setPrefs(updated);
-                setSaved(true);
+                receive(updated);
+                setSaved(updated.revision);
               });
             }}
           />
@@ -363,16 +385,17 @@ function MachinePage({
   machine: Machine;
   active: boolean;
 }) {
-  const { state, selected, call, local } = useCore();
+  const { state, selected, call, local, error: offline } = useCore();
   const [tools, setTools] = useState<Tool[]>([]);
   const [entries, setEntries] = useState<Installed>([]);
   const [expanded, show] = useState<string>();
   const [choice, choose] = useState<Choice>();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
+  const [readError, report] = useState("");
   const { identity } = machine;
   const current = selected === machine.id;
-  const available = machine.online && active;
+  const available = machine.online && active && !(current && offline);
   const installed = (current ? (state?.plugins ?? []) : entries).filter(
     (p) => p.provider,
   );
@@ -387,7 +410,9 @@ function MachinePage({
   const suggested = providers.find(
     (provider) => provider.id === choice?.suggestedProviderId,
   );
-  const bindings = installed.map((p) => p.bindingRevision).join();
+  const bindings = installed
+    .map((p) => [p.id, p.version, p.enabled, p.bindingRevision].join(":"))
+    .join();
   const read = useCallback(
     <T,>(method: string, params: Record<string, unknown>) =>
       machine.id === null
@@ -395,27 +420,52 @@ function MachinePage({
         : local<T>("network.call", { peer: machine.id, method, params }),
     [machine.id, local],
   );
-  const reload = useCallback(
-    async (discovered?: Tool[]) => {
-      const [list, bindings, pref] = await Promise.all([
+  const preferences = useCallback(
+    () =>
+      Promise.all([
         current ? [] : read<Installed>("plugins.list", {}),
-        discovered ??
-          (machine.id === null ? local<Tool[]>("binaries.list", {}) : []),
         read<Choice>("plugin.call", {
           plugin: "inf.conversation",
           method: "getProvider",
           params: {},
         }),
-      ]);
-      setEntries(list);
-      setTools(bindings);
-      choose(pref);
-    },
-    [machine.id, local, current, read],
+      ]),
+    [current, read],
   );
+  const refresh = useSettingsRefresh({
+    enabled: available,
+    cursor: current ? state?.cursor : undefined,
+    interval: current ? undefined : 5000,
+    read: preferences,
+    onData([list, pref]) {
+      if (!current) setEntries(list);
+      choose(pref);
+      report("");
+    },
+    onError: (reason) => report(errorMessage(reason)),
+  });
+  // binaries.list probes the filesystem. Only re-read it for actual local
+  // binding changes or explicit user actions, never for a chat event.
   useEffect(() => {
-    if (available) void reload().catch((e) => setError(errorMessage(e)));
-  }, [available, reload, current ? bindings : ""]);
+    if (!available || machine.id !== null) return;
+    let active = true;
+    void local<Tool[]>("binaries.list", {}).then(
+      (list) => {
+        if (active) setTools(list);
+      },
+      (reason) => {
+        if (active) setError(errorMessage(reason));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [available, machine.id, local, bindings]);
+  async function reload(discovered?: Tool[]) {
+    refresh();
+    if (machine.id === null)
+      setTools(discovered ?? (await local<Tool[]>("binaries.list", {})));
+  }
   async function change(
     id: string,
     method?: string,
@@ -435,6 +485,7 @@ function MachinePage({
       await reload();
     } catch (e) {
       setError(errorMessage(e));
+      refresh();
     } finally {
       setPending("");
     }
@@ -476,9 +527,9 @@ function MachinePage({
           />
         </Button>
       </div>
-      {error && (
+      {(error || readError) && (
         <p role="alert" className="text-(length:--text-ui) text-destructive">
-          {error}
+          {error || readError}
         </p>
       )}
       <ul className="ui-group @container m-0 list-none">
@@ -555,6 +606,7 @@ function MachinePage({
                         identity={identity}
                         tool={tool}
                         reload={reload}
+                        active={available}
                       />
                     ))}
                 </section>
@@ -664,7 +716,11 @@ function Providers({ active }: PageProps) {
           label: m.name + (m.online ? "" : " · Offline"),
         }))}
       />
-      <MachinePage key={machine.id ?? ""} machine={machine} active={active} />
+      <MachinePage
+        key={JSON.stringify([state?.identity.networkId, machine.id])}
+        machine={machine}
+        active={active}
+      />
     </div>
   );
 }

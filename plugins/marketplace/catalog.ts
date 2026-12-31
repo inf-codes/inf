@@ -12,6 +12,18 @@ import {
 
 type View = ReturnType<LocalViews["list"]>[number];
 export const directory = marketplace.plugins;
+
+// Core omits disabled community servers from snapshots. Both adding and
+// removing an ID require a fresh offer, including its rollback metadata.
+export function serverSelection(plugins: Snapshot["plugins"]) {
+  return JSON.stringify(
+    plugins
+      .filter(({ id, unified }) => !unified && !id.startsWith("inf."))
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map(({ id, version, enabled }) => [id, version, enabled !== false]),
+  );
+}
+
 export type Catalog = {
   configured?: boolean;
   revision: number;

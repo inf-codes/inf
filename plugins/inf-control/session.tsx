@@ -1,6 +1,7 @@
 import { Button } from "@inf.codes/ui/components/button";
+import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
 import { errorMessage, useCore } from "@inf.codes/ui-runtime";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { backend, type Overview } from "./model";
 
 export function useTarget() {
@@ -27,49 +28,28 @@ export function useOverview(visible: boolean) {
   }>();
   const [busy, setBusy] = useState(false);
   const [failure, fail] = useState("");
-  const refresh = useRef(() => {});
   const saving = useRef(false);
   const live = visible && online;
-  const cursor = state?.cursor;
-  // At most one read in flight. A burst of token events queues one refresh.
-  useEffect(() => {
-    if (!live || !node) return;
-    let cancelled = false;
-    let reading = false;
-    let dirty = false;
-    async function read() {
-      if (cancelled || !node) return;
-      if (reading) {
-        dirty = true;
-        return;
-      }
-      reading = true;
-      try {
-        const data = await query<Overview>("plugin.call", {
-          plugin: backend,
-          method: "overview",
-          params: {},
-        });
-        if (!cancelled) receive({ node, data });
-      } catch (e) {
-        if (!cancelled) receive({ node, error: errorMessage(e) });
-      } finally {
-        reading = false;
-        if (dirty && !cancelled) {
-          dirty = false;
-          void read();
-        }
-      }
-    }
-    refresh.current = read;
-    return () => {
-      cancelled = true;
-      refresh.current = () => {};
-    };
-  }, [node, live, query]);
-  useEffect(() => {
-    if (live && cursor !== undefined) refresh.current();
-  }, [live, node, cursor]);
+  const read = useCallback(
+    () =>
+      query<Overview>("plugin.call", {
+        plugin: backend,
+        method: "overview",
+        params: {},
+      }),
+    [query, node],
+  );
+  const refresh = useSettingsRefresh({
+    enabled: live && !!node,
+    cursor: state?.cursor,
+    read,
+    onData(data) {
+      if (node) receive({ node, data });
+    },
+    onError(error) {
+      if (node) receive({ node, error: errorMessage(error) });
+    },
+  });
   async function submit(
     method: "configure" | "stop" | "decide" | "request",
     params: Record<string, unknown>,
@@ -87,7 +67,7 @@ export function useOverview(visible: boolean) {
     } finally {
       saving.current = false;
       setBusy(false);
-      refresh.current();
+      refresh();
     }
   }
   const current = snapshot?.node === node && live ? snapshot : undefined;
@@ -97,7 +77,7 @@ export function useOverview(visible: boolean) {
     failure,
     busy,
     submit,
-    refresh: () => refresh.current(),
+    refresh,
     dismiss: () => fail(""),
   };
 }
