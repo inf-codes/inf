@@ -14,11 +14,32 @@ import { equations } from "./math";
 
 const Syntax = createContext<{
   streaming: boolean;
+  disclosureId?: string;
   math?: ReturnType<typeof equations>;
 }>({ streaming: false });
-function Fence({ language, code }: { language: string; code: string }) {
-  const { streaming } = useContext(Syntax);
-  return <Code language={language} value={code} streaming={streaming} fence />;
+function Fence({
+  language,
+  code,
+  line,
+}: {
+  language: string;
+  code: string;
+  line?: number;
+}) {
+  const { streaming, disclosureId } = useContext(Syntax);
+  return (
+    <Code
+      language={language}
+      value={code}
+      streaming={streaming}
+      fence
+      disclosureId={
+        disclosureId && line !== undefined
+          ? JSON.stringify(["fence", disclosureId, line])
+          : undefined
+      }
+    />
+  );
 }
 function InlineCode({
   children,
@@ -98,7 +119,9 @@ const components: Components = {
       .map((part) => (part.type === "text" ? part.value : ""))
       .join("")
       .replace(/\n$/, "");
-    return <Fence code={code} language={label} />;
+    return (
+      <Fence code={code} language={label} line={node?.position?.start.line} />
+    );
   },
   code: ({ children, node }) => (
     <InlineCode
@@ -123,9 +146,11 @@ const components: Components = {
 export const Markdown = memo(function Markdown({
   text,
   streaming = false,
+  disclosureId,
 }: {
   text: string;
   streaming?: boolean;
+  disclosureId?: string;
 }) {
   // Avoid building an unbounded syntax tree for a pasted log.
   if (text.length > 100_000 || /(?:^|\n)(?:[>*_#~-][ \t]*){500,}/.test(text))
@@ -141,7 +166,7 @@ export const Markdown = memo(function Markdown({
       dir="auto"
       className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
-      <Syntax.Provider value={{ streaming, math }}>
+      <Syntax.Provider value={{ streaming, math, disclosureId }}>
         <ReactMarkdown
           remarkPlugins={math ? [remarkGfm, math.syntax] : [remarkGfm]}
           components={components}

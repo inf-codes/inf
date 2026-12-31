@@ -1,6 +1,6 @@
 {
   "id": "inf.chat-view",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "name": "Chat messages",
   "description": "Read messages and inspect active turns.",
   "author": "inf.codes",

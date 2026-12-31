@@ -1,78 +1,95 @@
+import type { ReadingPosition } from "@inf.codes/ui/hooks/use-virtual-rows";
 import { type Turn, useCore } from "@inf.codes/ui-runtime";
-import { useState } from "react";
+import { createContext, useState } from "react";
 
-// One bounded set of explicit choices per client. No activity output, source
-// paths or draft contents are retained when a row leaves the window.
-const choices = new WeakMap<object, Map<string, boolean>>();
-export function useDisclosure(
-  turn: Turn,
-  control: string,
-  ids: string[],
-  defaultOpen = false,
-  standaloneGroup?: string,
-) {
-  const { query, state } = useCore();
-  const [, redraw] = useState(0);
-  const keyOf = (id: string, group: string) =>
-    JSON.stringify([
-      state?.identity.networkId,
-      state?.identity.nodeId,
-      turn.chatId,
-      turn.id,
-      group,
-      id,
-    ]);
-  const keys = ids.map((id) => keyOf(id, control));
-  const saved = choices.get(query);
-  const open =
-    keys.map((key) => saved?.get(key)).find((v) => v !== undefined) ??
-    defaultOpen;
-  function onOpenChange(next: boolean) {
-    const store = choices.get(query) ?? new Map<string, boolean>();
-    const write =
-      standaloneGroup && ids.length === 1
-        ? [...keys, keyOf(ids[0], standaloneGroup)]
-        : keys;
-    for (const key of write) {
-      if (key.length > 2048) continue;
-      store.delete(key);
-      store.set(key, next);
-    }
-    while (store.size > 1024) {
-      const oldest = store.keys().next().value;
-      if (oldest === undefined) break;
-      store.delete(oldest);
-    }
-    choices.set(query, store);
-    redraw((value) => value + 1);
+export type Reply = Pick<Turn, "id" | "chatId">;
+type Core = ReturnType<typeof useCore>;
+type Reading = { first: number; position: ReadingPosition };
+type Memory = {
+  choices: Map<string, boolean>;
+  bookmarks: Map<string, Reading>;
+};
+
+// A different node can replace the whole view bundle. Keep its small UI
+// preferences for the lifetime of this client, including when returning to
+// a signed view. Never save chat text, tool output or drafts to storage.
+const slot = Symbol.for("inf.chat-view.memory.v1");
+const host = globalThis as typeof globalThis & {
+  [slot]?: WeakMap<object, Memory>;
+};
+host[slot] ??= new WeakMap<object, Memory>();
+const clients = host[slot];
+
+export function chatMemory(query: Core["query"]) {
+  let memory = clients.get(query);
+  if (!memory) {
+    memory = { choices: new Map(), bookmarks: new Map() };
+    clients.set(query, memory);
   }
-  return { open, onOpenChange };
+  return memory;
 }
 
-export function revealAgent(
-  { query, state }: ReturnType<typeof useCore>,
-  turn: Turn,
-  agentId: string,
+export const ReplyTurn = createContext<Reply | undefined>(undefined);
+
+export function remember<T>(
+  map: Map<string, T>,
+  key: string,
+  value: T,
+  limit: number,
 ) {
-  const store = choices.get(query) ?? new Map<string, boolean>();
-  const write = (control: string, id: string) => {
-    const key = JSON.stringify([
-      state?.identity.networkId,
-      state?.identity.nodeId,
+  if (key.length > 2048) return;
+  map.delete(key);
+  map.set(key, value);
+  if (map.size > limit) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+function keysFor({ state }: Core, turn: Reply) {
+  const identity = state?.identity;
+  return (control: string, id: string) =>
+    JSON.stringify([
+      identity?.networkId,
+      identity?.nodeId,
       turn.chatId,
       turn.id,
       control,
       id,
     ]);
-    store.delete(key);
-    store.set(key, true);
-  };
-  for (const agent of turn.subagents ?? []) write("agents", agent.id);
-  write("agent", agentId);
-  while (store.size > 1024) {
-    const first = store.keys().next().value;
-    if (first === undefined) break;
-    store.delete(first);
+}
+
+export function useDisclosure(
+  turn: Reply,
+  control: string,
+  ids: string[],
+  defaultOpen = false,
+  standaloneGroup?: string,
+) {
+  const core = useCore();
+  const saved = chatMemory(core.query).choices;
+  const keyOf = keysFor(core, turn);
+  const keys = ids.map((id) => keyOf(control, id));
+  // A visible row should keep its choice even if the bounded cache evicts it.
+  const [local, setLocal] = useState<{ key: string; open: boolean }>();
+  const open =
+    keys.map((key) => saved.get(key)).find((v) => v !== undefined) ??
+    (local && keys.includes(local.key) ? local.open : defaultOpen);
+  function onOpenChange(next: boolean) {
+    // A standalone command may become a run after another delta. The child
+    // and parent hold independent choices once the group exists.
+    if (standaloneGroup && ids.length === 1)
+      remember(saved, keyOf(standaloneGroup, ids[0]), next, 1024);
+    for (const key of keys) remember(saved, key, next, 1024);
+    setLocal({ key: keys[0], open: next });
   }
-  choices.set(query, store);
+  return { open, onOpenChange };
+}
+
+export function revealAgent(core: Core, turn: Turn, agentId: string) {
+  const saved = chatMemory(core.query).choices;
+  const keyOf = keysFor(core, turn);
+  for (const agent of turn.subagents ?? [])
+    remember(saved, keyOf("agents", agent.id), true, 1024);
+  remember(saved, keyOf("agent", agentId), true, 1024);
 }

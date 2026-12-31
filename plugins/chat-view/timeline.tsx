@@ -21,7 +21,7 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Copy, download } from "./actions";
-import { revealAgent } from "./disclosure";
+import { chatMemory, ReplyTurn, remember, revealAgent } from "./disclosure";
 import {
   type History,
   pageSize as page,
@@ -137,11 +137,9 @@ export function EmptyChat({ archived }: { archived?: boolean }) {
   );
 }
 
-export type Reading = { first: number; position: ReadingPosition };
 type Surface = {
   chat: Chat;
   openChat: Selection["openChat"];
-  bookmarks: Map<string, Reading>;
 };
 export function Timeline(props: Surface) {
   const reader = useHistory(props.chat);
@@ -153,7 +151,6 @@ export function Timeline(props: Surface) {
 function Feed({
   chat,
   openChat,
-  bookmarks,
   history,
   read,
   previous,
@@ -161,6 +158,7 @@ function Feed({
   problem,
 }: Surface & ReturnType<typeof useHistory>) {
   const core = useCore();
+  const { bookmarks } = chatMemory(core.query);
   const { state } = core;
   const scope = (id: string) =>
     JSON.stringify([state?.identity.networkId, state?.identity.nodeId, id]);
@@ -177,17 +175,22 @@ function Feed({
         .filter((t) => t.chatId === origin.chatId)
         .findIndex((t) => t.id === message.turnId);
       if (index >= 0)
-        bookmarks.set(scope(origin.chatId), {
-          first: Math.max(0, index - 1),
-          position: {
-            following: false,
-            key:
-              message.role === "assistant"
-                ? "reply-" + message.turnId
-                : "message-" + message.id,
-            offset: -18,
+        remember(
+          bookmarks,
+          scope(origin.chatId),
+          {
+            first: Math.max(0, index - 1),
+            position: {
+              following: false,
+              key:
+                message.role === "assistant"
+                  ? "reply-" + message.turnId
+                  : "message-" + message.id,
+              offset: -18,
+            },
           },
-        });
+          32,
+        );
     }
     openChat(origin.chatId);
   }
@@ -200,7 +203,6 @@ function Feed({
   );
   const first = Math.min(start, Math.max(0, history.rows.length - 1));
   const initial = useRef(history.rows.at(-1)?.turn.id);
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const viewport = useRef<HTMLElement>(null);
   const { items, keys, pin } = useMemo(() => {
     let animate = false;
@@ -302,9 +304,7 @@ function Feed({
     return () => {
       bookmarks.delete(key);
       if (!position.following && position.key) {
-        const oldest = bookmarks.keys().next().value;
-        if (bookmarks.size >= 32 && oldest) bookmarks.delete(oldest);
-        bookmarks.set(key, { first, position: { ...position } });
+        remember(bookmarks, key, { first, position: { ...position } }, 32);
       }
     };
   }, [bookmarks, key, first, position]);
@@ -376,31 +376,25 @@ function Feed({
                   className={index === items.length - 1 ? undefined : "pb-4"}
                   style={{ marginTop: before }}
                 >
-                  <TurnRow
-                    {...item.row}
-                    chat={chat}
-                    openChat={openChat}
-                    openSource={openSource}
-                    canForward={
-                      hasDestination &&
-                      turn.status !== "running" &&
-                      turn.status !== "waiting_for_input"
-                    }
-                    index={item.i}
-                    firstReply={item.firstReply}
-                    last={item.last}
-                    latest={item.row === history.rows.at(-1)}
-                    animate={item.animate}
-                    opened={open.has(item.id)}
-                    toggle={(trigger) => {
-                      window.anchorToggle(trigger);
-                      setOpen((previous) => {
-                        const next = new Set(previous);
-                        if (!next.delete(item.id)) next.add(item.id);
-                        return next;
-                      });
-                    }}
-                  />
+                  <ReplyTurn.Provider value={turn}>
+                    <TurnRow
+                      {...item.row}
+                      chat={chat}
+                      openChat={openChat}
+                      openSource={openSource}
+                      canForward={
+                        hasDestination &&
+                        turn.status !== "running" &&
+                        turn.status !== "waiting_for_input"
+                      }
+                      index={item.i}
+                      firstReply={item.firstReply}
+                      last={item.last}
+                      latest={item.row === history.rows.at(-1)}
+                      animate={item.animate}
+                      anchorToggle={window.anchorToggle}
+                    />
+                  </ReplyTurn.Provider>
                 </li>
               );
             })}

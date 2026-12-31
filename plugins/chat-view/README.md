@@ -59,7 +59,11 @@ fetching favicons.
 
 The view inserts activity at the supplied UTF-16 offset in the answer. It
 groups adjacent commands, shows a timer after five seconds, and preserves
-expanded output across updates. Child activity belongs to the matching
+expanded output across updates. Switching chats or nodes restores explicit
+open and closed states for commands, groups, patches and forwarded messages.
+The client remembers up to 1,024 choices in memory, scoped to the network,
+node, chat and turn. Reloading the window clears these choices.
+Child activity belongs to the matching
 agent. Plans, file changes, nested tools, steers and token totals use the
 provider's supplied data.
 
@@ -82,7 +86,8 @@ from the repository root.
 
 ```sh
 bun run --cwd plugins/chat-view typecheck
-bun test ./packages/ui-runtime/tests/{timeline,incoming,questions,appearance}.browser.ts
+bun test ./plugins/chat-view/tests/disclosure.test.ts
+bun test ./packages/ui-runtime/tests/{timeline,disclosure,incoming,questions,appearance}.browser.ts
 ```
 
 The tests cover responsive snapshots, clipboard and draft behavior,

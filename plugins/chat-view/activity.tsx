@@ -7,7 +7,7 @@ import spinner from "@iconify-icons/ph/spinner-gap";
 import failed from "@iconify-icons/ph/warning-circle";
 import { AgentActivity } from "@inf.codes/ui/agents/agent-activity";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
-import { FileDiff, sourceFilename } from "@inf.codes/ui/agents/file-diff";
+import { FileDiff } from "@inf.codes/ui/agents/file-diff";
 import { ImageGeneration } from "@inf.codes/ui/agents/image-generation";
 import { ThinkingShimmer } from "@inf.codes/ui/agents/loading-states/thinking-shimmer";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
@@ -38,6 +38,7 @@ import {
 import { Code } from "./code";
 import { useDisclosure } from "./disclosure";
 import { Markdown } from "./markdown";
+import { patchContent, patches, patchFilename } from "./patches";
 
 type Props = { turn: Turn; item: Activity };
 type GroupProps = { turn: Turn; items: Activity[] };
@@ -212,7 +213,7 @@ function ToolGroup({ turn, items }: GroupProps) {
   const disclosure = useDisclosure(
     turn,
     "traces",
-    items.map((item) => item.id),
+    items.map((item) => JSON.stringify([item.agentId, item.id])),
     running,
   );
   const label =
@@ -263,13 +264,14 @@ function Plan({ turn, item }: Props) {
   const disclosure = useDisclosure(
     turn,
     "plan",
-    [item.id],
+    [JSON.stringify([item.agentId, item.id])],
     items.some((step) => step.status !== "completed") || !items.length,
   );
   if (items.length && items.length === lines.length)
     return (
       <TodoList
         title="Plan"
+        collapseOnComplete={false}
         items={items}
         className="min-w-0 grayscale"
         {...disclosure}
@@ -302,12 +304,14 @@ function Patch({
   body,
   index,
 }: Props & { path?: string; body: string; index: number }) {
-  const disclosure = useDisclosure(turn, "patch", [item.id + ":" + index]);
+  const disclosure = useDisclosure(turn, "patch", [
+    JSON.stringify([item.agentId, item.id, index]),
+  ]);
   return (
     <div data-patch={path ?? ""}>
       <FileDiff
-        file={path ? sourceFilename(path) : undefined}
-        patch={body}
+        file={patchFilename(path)}
+        {...patchContent(item.kind, body)}
         copyText={body}
         labels={{ changes: "File changes", applied: "File changes" }}
         {...disclosure}
@@ -321,41 +325,16 @@ function Patch({
 }
 
 function Changes({ turn, item }: Props) {
-  const body = item.detail ?? "";
-  const paths = item.paths ?? [];
-  const rows = body.split("\n");
-  const offsets: number[] = [];
-  let start = 0;
-  for (const path of paths) {
-    const line = rows.indexOf(path, start);
-    if (line < 0) break;
-    offsets.push(line);
-    start = line + 1;
-  }
-  if (paths.length && offsets.length === paths.length && offsets[0] === 0)
-    return (
-      <>
-        {paths.map((path, i) => (
-          <Patch
-            key={path + ":" + i}
-            turn={turn}
-            item={item}
-            index={i}
-            path={path}
-            body={rows.slice(offsets[i] + 1, offsets[i + 1]).join("\n")}
-          />
-        ))}
-      </>
-    );
-  return (
+  return patches(item).map(({ path, body }, index) => (
     <Patch
+      key={JSON.stringify([path, index])}
       turn={turn}
       item={item}
+      index={index}
+      path={path}
       body={body}
-      path={paths.length === 1 ? paths[0] : item.title}
-      index={0}
     />
-  );
+  ));
 }
 
 function Agent({
@@ -508,6 +487,7 @@ function Item({ turn, item }: Props) {
     case "code":
       return (
         <Code
+          disclosureId={JSON.stringify([item.agentId, item.id])}
           language={item.tool ?? "text"}
           value={item.detail ?? ""}
           file={item.paths?.[0]}
@@ -611,6 +591,7 @@ function Stream({
             return (
               <Markdown
                 key={segment.key}
+                disclosureId={JSON.stringify([items[0]?.agentId, segment.key])}
                 text={segment.text}
                 streaming={live(turn) && index === segments.length - 1}
               />
@@ -653,13 +634,15 @@ function LongCommands({ items, turn }: GroupProps) {
     <details
       data-running-commands=""
       open={disclosure.open}
-      onToggle={(event) => {
-        if (event.currentTarget.open !== disclosure.open)
-          disclosure.onOpenChange(event.currentTarget.open);
-      }}
       className="group/commands @container/commands ui-card w-full text-(length:--text-ui) text-muted-foreground"
     >
-      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
+      <summary
+        onClickCapture={(event) => {
+          event.preventDefault();
+          disclosure.onOpenChange(!disclosure.open);
+        }}
+        className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden"
+      >
         <SquareTerminal aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85 @max-[20rem]/commands:shrink @max-[20rem]/commands:truncate">
           Long-running commands · {running.length}

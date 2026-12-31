@@ -18,7 +18,7 @@ import {
 import { useState } from "react";
 import { SyntaxTheme } from "./code";
 import { Questions } from "./questions";
-import { EmptyChat, type Reading, Timeline } from "./timeline";
+import { EmptyChat, Timeline } from "./timeline";
 
 function Rename({ chat }: { chat: Chat }) {
   const { plugin } = useCore();
@@ -132,7 +132,6 @@ function Archived({ chat }: { chat: Chat }) {
 }
 
 function Conversation(context: Selection) {
-  const [bookmarks] = useState(() => new Map<string, Reading>());
   const { state } = useCore();
   if (!context.chat)
     return context.draft ? (
@@ -156,7 +155,6 @@ function Conversation(context: Selection) {
           ])}
           chat={context.chat}
           openChat={context.openChat}
-          bookmarks={bookmarks}
         />
       </SyntaxTheme>
       {context.chat.archived ? (

@@ -33,6 +33,7 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
 import { Action, Copy } from "./actions";
+import { useDisclosure } from "./disclosure";
 import type { Delivery } from "./history";
 import { Markdown } from "./markdown";
 
@@ -313,16 +314,19 @@ export function Incoming({
   canForward,
   openChat,
   openSource,
-  open,
-  toggle,
+  anchorToggle,
 }: Props & {
   origin: Origin;
   canForward: boolean;
   openSource: (origin: Origin) => void;
-  open: boolean;
-  toggle: (target: HTMLButtonElement) => void;
+  anchorToggle: (target: HTMLButtonElement) => void;
 }) {
   const { state } = useCore();
+  const { open, onOpenChange } = useDisclosure(
+    { id: message.turnId, chatId: message.chatId },
+    "incoming",
+    [message.id],
+  );
   const body = useId();
   const source = state?.chats.find((c) => c.id === origin.chatId);
   return (
@@ -336,7 +340,10 @@ export function Incoming({
         type="button"
         aria-expanded={open}
         aria-controls={body}
-        onClick={(event) => toggle(event.currentTarget)}
+        onClick={(event) => {
+          anchorToggle(event.currentTarget);
+          onOpenChange(!open);
+        }}
         className="group flex min-h-10 w-full scroll-my-1 items-center gap-2 rounded-md py-1 text-start text-(length:--text-ui) leading-5 text-muted-foreground select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/75 aria-expanded:scroll-mb-20 sm:min-h-8"
       >
         <svg
@@ -383,7 +390,7 @@ export function Incoming({
             }
           >
             {message.role === "assistant" ? (
-              <Markdown text={message.text} />
+              <Markdown text={message.text} disclosureId={message.id} />
             ) : (
               <p dir="auto" className="whitespace-pre-wrap">
                 {message.text}

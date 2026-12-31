@@ -192,7 +192,8 @@ test("forwarding a settled message creates one collapsible note per receipt, eve
     await log.getByRole("button", { name: "notes.txt" }).waitFor();
     await button("Go back").click();
     await switches.last().waitFor();
-    expect(await switches.last().getAttribute("aria-expanded")).toBe("false");
+    expect(await switches.first().getAttribute("aria-expanded")).toBe("false");
+    expect(await switches.last().getAttribute("aria-expanded")).toBe("true");
     expect(errors).toEqual([]);
   } catch (error) {
     await shot("incoming-error").catch(() => {});

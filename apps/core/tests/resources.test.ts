@@ -321,20 +321,24 @@ native(
   15000,
 );
 
-async function exerciseAdapter(provider: "codex" | "claude", source: string) {
-  const dir = await realpath(newProfile());
-  const profile = newProfile();
+async function copyAdapter(dir: string, provider: "codex" | "claude") {
   for (const file of [
     "plugin.json",
     "server.ts",
-    ...(provider === "codex" ? ["assist.ts"] : []),
+    ...(provider === "codex" ? ["assist.ts", "changes.ts"] : []),
   ]) {
     await Bun.write(
       join(dir, file),
       Bun.file(join(root, "plugins", `provider-${provider}`, file)),
     );
   }
-  const { manifest, file } = await packageCatalog(dir);
+  return packageCatalog(dir);
+}
+
+async function exerciseAdapter(provider: "codex" | "claude", source: string) {
+  const dir = await realpath(newProfile());
+  const profile = newProfile();
+  const { manifest, file } = await copyAdapter(dir, provider);
   const executable = join(dir, provider);
   const script = `${shebang}${source}`;
   await Bun.write(executable, script);
@@ -448,13 +452,7 @@ native(
   async () => {
     const dir = await realpath(newProfile());
     const profile = await realpath(newProfile());
-    for (const filename of ["server.ts", "plugin.json", "assist.ts"]) {
-      await Bun.write(
-        join(dir, filename),
-        Bun.file(join(root, "plugins/provider-codex", filename)),
-      );
-    }
-    const { manifest, file } = await packageCatalog(dir);
+    const { manifest, file } = await copyAdapter(dir, "codex");
     const plugin = manifest.id;
     const path = join(dir, "fake-app-server");
     const script =

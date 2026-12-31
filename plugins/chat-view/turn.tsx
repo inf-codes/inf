@@ -213,8 +213,7 @@ export function TurnRow({
   last,
   latest,
   animate,
-  opened,
-  toggle,
+  anchorToggle,
 }: {
   messages: Message[];
   delivery?: Delivery;
@@ -225,8 +224,7 @@ export function TurnRow({
   last: boolean;
   latest: boolean;
   animate: boolean;
-  opened: boolean;
-  toggle: (trigger: HTMLButtonElement) => void;
+  anchorToggle: (trigger: HTMLButtonElement) => void;
 } & Context) {
   const message = messages[index];
   const shared = { chat, turn, openChat, canForward };
@@ -248,8 +246,7 @@ export function TurnRow({
         canForward={canForward}
         openChat={openChat}
         openSource={openSource}
-        open={opened}
-        toggle={toggle}
+        anchorToggle={anchorToggle}
       />
     );
   if (message?.role === "user") {
@@ -373,7 +370,11 @@ export function TurnRow({
             {firstReply ? (
               <ActivityLog turn={turn} text={body} />
             ) : (
-              <Markdown text={body} streaming={busy} />
+              <Markdown
+                text={body}
+                streaming={busy}
+                disclosureId={message?.id}
+              />
             )}
             {preview && (
               <div className="mt-3 min-w-0">

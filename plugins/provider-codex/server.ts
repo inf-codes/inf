@@ -15,6 +15,7 @@ import {
 import { providerTools } from "@inf.codes/plugin-sdk/tools";
 
 import { installAssist } from "./assist.ts";
+import { filePatch } from "./changes.ts";
 
 function object(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -703,7 +704,15 @@ async function activity(
       const preview = short(item.aggregatedOutput);
       const body = changes
         .map((row) =>
-          [short(row.path, 256), short(row.diff)].filter(Boolean).join("\n"),
+          [
+            short(row.path, 256).trim(),
+            filePatch(
+              record(row.kind) ? row.kind.type : row.kind,
+              short(row.diff),
+            ),
+          ]
+            .filter(Boolean)
+            .join("\n"),
         )
         .filter(Boolean)
         .join("\n");
@@ -1016,6 +1025,8 @@ async function prompt(
     };
     const streamed = new Set<string>();
     const tools = new Map<string, Tool>();
+    let turnDiff = "";
+    let fileChanges = false;
     let lastMessage: string | undefined;
     let finalText: string | undefined;
     let commentary = false;
@@ -1044,6 +1055,7 @@ async function prompt(
           "item/agentMessage/delta",
           "item/commandExecution/outputDelta",
           "item/fileChange/outputDelta",
+          "turn/diff/updated",
           "turn/plan/updated",
           "item/started",
           "item/completed",
@@ -1098,10 +1110,28 @@ async function prompt(
             hint[info] ?? "Codex did not complete the turn",
           );
         }
+        // The last turn snapshot covers all changes. Use it for providers
+        // that omit fileChange events, without duplicating per-file patches.
+        if (turnDiff && !fileChanges) {
+          await ctx.turn.report({
+            activity: {
+              id: "inf:turn-diff",
+              kind: "Diff",
+              title: "File changes",
+              status: "completed",
+              detail: turnDiff,
+            },
+          });
+        }
         await bridge.finish(complete && finalText !== undefined, finalText);
         return { status: "completed" };
       }
       if (!agentId && params.turnId !== turnId) continue;
+      if (frame.method === "turn/diff/updated") {
+        if (!fileChanges && typeof params.diff === "string")
+          turnDiff = short(params.diff);
+        continue;
+      }
       if (frame.method === "thread/tokenUsage/updated") {
         if (!record(params.tokenUsage) || !record(params.tokenUsage.last))
           continue;
@@ -1240,6 +1270,7 @@ async function prompt(
           continue;
         }
         if (item.type === "commandExecution" || item.type === "fileChange") {
+          if (!agentId && item.type === "fileChange") fileChanges = true;
           if (done) {
             const partial = tools.get(item.id);
             if (partial && partial.type === item.type) {

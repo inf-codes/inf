@@ -4,8 +4,9 @@ import {
   codeLanguage,
 } from "@inf.codes/ui/agents/agent-code";
 import { CodeBlock } from "@inf.codes/ui/agents/code-block";
-import { FileDiff } from "@inf.codes/ui/agents/file-diff";
-import { type ReactNode, useSyncExternalStore } from "react";
+import { FileDiff, type FileDiffProps } from "@inf.codes/ui/agents/file-diff";
+import { type ReactNode, useContext, useSyncExternalStore } from "react";
+import { type Reply, ReplyTurn, useDisclosure } from "./disclosure";
 
 function subscribe(update: () => void) {
   const observer = new MutationObserver(update);
@@ -44,20 +45,43 @@ export function SyntaxTheme({ children }: { children: ReactNode }) {
     </CodeThemeContext.Provider>
   );
 }
+function SavedPatch({
+  turn,
+  id,
+  ...props
+}: FileDiffProps & {
+  turn: Reply;
+  id: string;
+}) {
+  const disclosure = useDisclosure(turn, "code-patch", [id]);
+  return <FileDiff {...props} {...disclosure} />;
+}
+
 export function Code({
   value,
   language,
   file,
   streaming = false,
   fence = false,
+  disclosureId,
 }: {
   value: string;
   language: string;
   file?: string;
   streaming?: boolean;
   fence?: boolean;
+  disclosureId?: string;
 }) {
+  const turn = useContext(ReplyTurn);
   const resolved = codeLanguage(language) ?? "text";
+  const patch = {
+    patch: value,
+    file,
+    copyText: value,
+    maxHeight: fence ? 440 : undefined,
+    status: streaming ? "streaming" : "complete",
+    labels: { applied: "File changes" },
+  } satisfies FileDiffProps;
   return (
     <div
       dir="ltr"
@@ -65,14 +89,11 @@ export function Code({
       className={fence ? "my-3 min-w-0 max-w-full" : "min-w-0"}
     >
       {/^(diff|patch|changes)$/i.test(language) ? (
-        <FileDiff
-          patch={value}
-          file={file}
-          copyText={value}
-          maxHeight={fence ? 440 : undefined}
-          status={streaming ? "streaming" : "complete"}
-          labels={{ applied: "File changes" }}
-        />
+        turn && disclosureId ? (
+          <SavedPatch turn={turn} id={disclosureId} {...patch} />
+        ) : (
+          <FileDiff {...patch} />
+        )
       ) : (
         <CodeBlock
           code={value}
