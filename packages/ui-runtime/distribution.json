@@ -6,7 +6,8 @@
     "inf.chat-list",
     "inf.chat-view",
     "inf.composer",
-    "inf.devices"
+    "inf.devices",
+    "inf.voice"
   ],
   "views": {
     "inf.workbench": "workbench",
@@ -22,6 +23,7 @@
     "inf.tasks-view": "tasks-view",
     "inf.task-button": "task-button",
     "inf.devices": "devices",
+    "inf.voice": "voice",
     "inf.operations": "operations"
   }
 }

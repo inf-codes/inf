@@ -52,11 +52,11 @@ test("only iOS compilation can fall back when Avrea lacks the Duo SDK", () => {
   }
 });
 
-test("parallel notarization and ConPTY checks still gate publication", () => {
+test("parallel notarization and Windows updater checks still gate publication", () => {
   for (const name of [
     "desktop",
     "desktop-macos",
-    "windows-terminal",
+    "windows-updater",
     "ios",
     "android",
   ]) {
@@ -64,19 +64,19 @@ test("parallel notarization and ConPTY checks still gate publication", () => {
     expect(ci[name].needs).toContain("rust");
   }
   expect(ci["desktop-macos"].if).toBe(ci.desktop.if);
-  const terminal = ci["windows-terminal"];
-  expect(terminal.if).toBe(ci.desktop.if);
-  expect(terminal["runs-on"]).toStartWith("avrea-windows-");
-  expect(terminal.needs).not.toContain("desktop");
+  const updater = ci["windows-updater"];
+  expect(updater.if).toBe(ci.desktop.if);
+  expect(updater["runs-on"]).toStartWith("avrea-windows-");
+  expect(updater.needs).not.toContain("desktop");
   expect(
-    terminal.steps.some((step) =>
-      step.run?.includes("terminal::tests::shell_lifecycle -- --exact"),
+    updater.steps.some((step) =>
+      step.run?.includes("-p inf-desktop updates::tests"),
     ),
   ).toBe(true);
   expect(ci.macos.needs).toContain("desktop-macos");
   expect(ci["android-sign"].needs).toContain("android");
   expect(ci.testflight.needs).toContain("ios");
-  for (const job of ["desktop", "windows-terminal", "macos", "android-sign"])
+  for (const job of ["desktop", "windows-updater", "macos", "android-sign"])
     expect(ci.release.needs).toContain(job);
   for (const name of ["macos", "android-sign", "release", "testflight"]) {
     expect(ci[name].if).toBe("needs.web.outputs.version != ''");
@@ -132,7 +132,7 @@ test("compilation uses Avrea's cache through Cargo and native Turbo tasks", () =
     ci.rust,
     ci.desktop,
     ci["desktop-macos"],
-    ci["windows-terminal"],
+    ci["windows-updater"],
     ci.android,
     ci.ios,
     ci.services,

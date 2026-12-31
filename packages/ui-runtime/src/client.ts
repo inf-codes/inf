@@ -4,8 +4,10 @@ export interface Project {
   id: string;
   name: string;
   path: string;
+  canCreateWorktree?: boolean;
 }
 export interface Workspace {
+  isWorktree?: boolean;
   id: string;
   projectId: string;
   path: string;

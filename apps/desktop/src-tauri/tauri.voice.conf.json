@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "externalBin": ["../../../scripts/voice/dist/inf-voice"],
+    "resources": {
+      "../../../scripts/voice/LICENSE.bb": "licenses/voice-host.txt"
+    }
+  }
+}

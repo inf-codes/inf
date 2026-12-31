@@ -1,0 +1,190 @@
+import { Button } from "@inf.codes/ui/components/button";
+import { Check, Download, RotateCw } from "@inf.codes/ui/components/icons";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { useCore } from "@inf.codes/ui-runtime";
+import { useEffect } from "react";
+import { t } from "./i18n";
+import { type Model, useModels } from "./models";
+import {
+  type Language,
+  languagesFor,
+  selectedModel,
+  usePreference,
+  voice,
+} from "./preferences";
+
+export function LocalModels() {
+  const { state, selected, error } = useCore();
+  if (!state || error)
+    return (
+      <p role="status" className="ui-hint">
+        {t("offline")}
+      </p>
+    );
+  const node = state.identity.nodeId;
+  return (
+    <Catalog key={node} node={node} label={selected ?? t("thisComputer")} />
+  );
+}
+
+function Catalog({ node, label }: { node: string; label: string }) {
+  const preference = usePreference(node);
+  const { models, pending, error, refresh, download } = useModels();
+  const selected = selectedModel(models, preference);
+  const languages = selected ? languagesFor(selected) : [];
+  const active = pending || models?.some((m) => m.status === "downloading");
+  const failure = models === null ? "listFailed" : error;
+  useEffect(() => {
+    if (selected && preference.model !== selected) voice.choose(node, selected);
+  }, [node, selected, preference.model]);
+
+  return (
+    <div className="w-full min-w-0 space-y-3">
+      <h3 className="ui-heading">{t("modelsTitle")}</h3>
+      {failure && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p role="alert" className="text-(length:--text-ui)">
+            {t(`management.${failure}`)}
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={pending}
+            onClick={refresh}
+          >
+            <RotateCw aria-hidden="true" />
+            {t("refresh")}
+          </Button>
+        </div>
+      )}
+      {models === undefined && (
+        <p role="status" className="ui-hint">
+          {t("loading")}
+        </p>
+      )}
+      {models && (
+        <>
+          <p className="ui-hint">
+            {t(selected ? "installedHint" : "downloadHint", { node: label })}
+          </p>
+          {selected && languages.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-(length:--text-ui)">{t("language")}</span>
+              <SelectField<Language>
+                aria-label={t("language")}
+                className="h-10 w-full sm:h-8 sm:w-40"
+                value={preference.language}
+                onValueChange={(language) =>
+                  voice.choose(node, selected, language)
+                }
+                items={(["auto", ...languages] as const).map((value) => ({
+                  value,
+                  label: t(value),
+                }))}
+              />
+            </div>
+          )}
+          <ul className="ui-group">
+            {models.map((m) => (
+              <ModelRow
+                key={m.id}
+                model={m}
+                selected={selected === m.id}
+                disabled={!!active && m.status !== "ready"}
+                choose={() => voice.choose(node, m.id)}
+                download={() => void download(m.id)}
+              />
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function ModelRow({
+  model,
+  selected,
+  disabled,
+  choose,
+  download,
+}: {
+  model: Model;
+  selected: boolean;
+  disabled: boolean;
+  choose(): void;
+  download(): void;
+}) {
+  const { id, status, bytes, received, name } = model;
+  const hint = t(`hintByModel.${id}`, { defaultValue: model.licence });
+  const size = t("mb", { size: Math.round(bytes / 1_000_000) });
+  const percent = Math.floor((received / bytes) * 100);
+  const failed = status === "failed";
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-2 py-3">
+      <div className="min-w-0 flex-1">
+        <p
+          className="text-sm font-medium [overflow-wrap:anywhere]"
+          title={model.licence}
+        >
+          {name}
+        </p>
+        <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+          {size} · {hint}
+        </p>
+        {status === "downloading" && (
+          <div className="mt-1 flex items-center gap-2">
+            <progress
+              aria-label={t("install", { name })}
+              value={received}
+              max={bytes}
+              className="h-1 w-full min-w-0 flex-1 accent-foreground"
+            />
+            <span className="text-xs tabular-nums text-muted-foreground">
+              {percent}%
+            </span>
+          </div>
+        )}
+        {(failed || status === "invalid") && (
+          <p role="alert" className="mt-1 text-xs text-destructive">
+            {t(failed ? "downloadFailed" : "damaged")}
+          </p>
+        )}
+      </div>
+      {status === "ready" ? (
+        <Button
+          type="button"
+          size="sm"
+          variant={selected ? "ghost" : "outline"}
+          className="pointer-coarse:min-h-10"
+          aria-pressed={selected}
+          aria-label={t(selected ? "chosenModel" : "chooseModel", { name })}
+          disabled={disabled}
+          onClick={choose}
+        >
+          {selected && <Check aria-hidden="true" />}
+          {t(selected ? "chosen" : "choose")}
+        </Button>
+      ) : (
+        (status === "available" || failed) && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="pointer-coarse:min-h-10"
+            disabled={disabled}
+            aria-label={t(failed ? "retryModel" : "install", { name })}
+            onClick={download}
+          >
+            {failed ? (
+              <RotateCw aria-hidden="true" />
+            ) : (
+              <Download aria-hidden="true" />
+            )}
+            {t(failed ? "retry" : "download")}
+          </Button>
+        )
+      )}
+    </li>
+  );
+}

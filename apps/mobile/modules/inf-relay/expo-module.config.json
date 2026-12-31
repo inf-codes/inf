@@ -1,5 +1,10 @@
 {
   "platforms": ["apple", "android"],
   "apple": { "modules": ["InfRelayModule"] },
-  "android": { "modules": ["codes.inf.relay.InfRelayModule"] }
+  "android": {
+    "modules": [
+      "codes.inf.relay.InfRelayModule",
+      "codes.inf.relay.InfUpdatesModule"
+    ]
+  }
 }

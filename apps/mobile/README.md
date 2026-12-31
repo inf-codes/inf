@@ -32,6 +32,29 @@ In `infcodes.xcworkspace`, sign the `infcodes` scheme with the team for
 The new transport stores its own profile in Application Support. Pair again
 when upgrading from the previous relay protocol.
 
+## App updates
+
+The phone reads its installed version locally through `updates.info`, even when the paired computer is offline. iOS shows the version and build from the app bundle. TestFlight or the App Store handles installation.
+
+On a release APK, automatic checks run at launch and every six hours while the app is active. The phone reads `latest.json` from GitHub Releases and downloads new APKs automatically on unmetered connections. A metered download requires a tap for the displayed version. The native module checks the size, SHA-256 digest, package name, version and signing certificate before staging the APK. It verifies the file again before opening Android's installer. A permission prompt and an install request each require a separate tap.
+
+The WebView receives an `inf:updates` event when the status changes. It can call `updates.action` to check, change the automatic setting, download, open permission settings or install a known version. The native module owns all URLs and paths. These operations stay on the phone.
+
+## Release builds
+
+Run `bun run --cwd apps/mobile <script>` from the repository root. Each script builds the plugin catalog, embeds the workbench, compiles the Rust transport and prepares the native project. Install dependencies with `bun install --frozen-lockfile` first.
+
+| Script                | Output                                                     |
+| --------------------- | ---------------------------------------------------------- |
+| `release:ios:sim`     | Simulator application in `target/inf-ios-simulator`        |
+| `release:ios`         | Unsigned device application in `target/inf-ios`            |
+| `release:ios:archive` | Unsigned `target/infcodes.xcarchive` for the signing job   |
+| `release:android`     | APK in `apps/mobile/android/app/build/outputs/apk/release` |
+
+Set `INF_RELEASE_VERSION` to a stable version such as `1.2.0` for a tagged build and `INF_IOS_BUILD_NUMBER` for the iOS archive. Android maps the version to `major × 1,000,000 + minor × 1,000 + patch`. Only tagged APKs request permission to open the system installer. The Android release script uses the installed NDK in `ANDROID_NDK_HOME` and runs the APK verification tests before accepting the build. Distribution signing runs separately.
+
+Run `bun test apps/mobile/updates.test.ts apps/mobile/bridge.test.ts` to exercise the update controller and the local bridge. On macOS, `bash apps/mobile/tests/ios-entitlements.sh` checks the signing rules with synthetic metadata.
+
 ## iPhone Duo
 
 Install the pods with the iOS 27.2 SDK or newer to enable the system bar and fold guides. Older SDKs build with standard safe areas. The first update with these guides requires a new native app build.

@@ -20,6 +20,16 @@ class InfRelayModule : Module() {
   private val executor = Executors.newFixedThreadPool(4)
   override fun definition() = ModuleDefinition {
     Name("InfRelay")
+    Function("installedVersion") {
+      val context = requireNotNull(appContext.reactContext)
+      @Suppress("DEPRECATION")
+      val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+      mapOf(
+        "platform" to "android",
+        "current" to installed.versionName.orEmpty(),
+        "build" to installed.code().toString()
+      )
+    }
     AsyncFunction("call") { request: String, promise: Promise ->
       val directory = File(requireNotNull(appContext.reactContext).noBackupFilesDir, "inf-relay")
       executor.execute {

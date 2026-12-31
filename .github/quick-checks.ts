@@ -14,9 +14,8 @@ export function checksFor(files: string[]) {
     ".github/actions/rust-cache/**",
     ".github/workflows.test.ts",
   );
-  const tinyasr = changed("plugins/voice/engine/**");
-  // Shared code also has consumers outside the declared workspace graph:
-  // the CLI bundles plugins, Expo imports their models and tests use examples.
+  // Core embeds the view policy, plugin manifests and publisher key. The
+  // frontend also reads plugins and their offline gallery outside Turbo's graph.
   const shared =
     ci ||
     changed(
@@ -24,109 +23,106 @@ export function checksFor(files: string[]) {
       "bun.lock",
       "biome.json",
       "turbo.json",
-      "packages/{ui,tsconfig,i18n}/**",
-      "packages/app/{plugin-sdk,mobile-bridge}/**",
-      "examples/**",
+      "scripts/catalog.ts",
+      "packages/{plugin-sdk,ui,ui-runtime,tsconfig}/**",
+      "plugins/**",
       "plugins-marketplace/**",
-      "apps/web/app/assets/*.webp",
-      "plugins/**/*.{ts,tsx,json,css}",
-      "plugins/*/{server,desktop}.rs",
+      "apps/web/app/assets/**/*.{png,webp,jpg,jpeg,svg,gif,avif}",
     );
-  const apps = [
-    "app-frontend",
-    "app-mobile",
-    "app-desktop",
-    "cli",
-    "web",
-    "docs",
-  ];
-  const workspaces = apps.filter((name) => changed(`apps/${name}/**`));
-  const tests = workspaces.map((name) => `./apps/${name}`);
-  if (
-    changed("packages/relay/pairing/**", "packages/relay/production-url.txt")
-  ) {
-    workspaces.push("@inf.codes/pairing");
-    tests.push("./packages/relay/pairing");
-  }
-
-  // A mixed PR may already run both suites in relay.yml's verify job.
-  const relay = new Bun.Glob(
-    "{apps/relay,deployment/relay,packages/relay/protocol}/**",
+  const cargo = changed(
+    "Cargo.toml",
+    "Cargo.lock",
+    ".cargo/**",
+    "rust-toolchain*",
   );
-  const relayVerified =
-    changed(".github/workflows/relay.yml", "Cargo.lock", "**/Cargo.toml") ||
-    files.some((file) => !file.endsWith(".md") && relay.match(file));
+  const desktop = cargo || changed("apps/desktop/src-tauri/**");
+  // The CLI has its own Bun tests but no Turbo workspace. Core integration
+  // tests exercise it against the real socket and the local relay binary.
+  const cli = changed("apps/cli/**");
+  const core =
+    shared ||
+    cargo ||
+    cli ||
+    changed(
+      "apps/core/**",
+      "packages/plugin-host/**",
+      "packages/transport/{src/**,Cargo.toml}",
+    );
 
-  const cargo = changed("Cargo.toml", "Cargo.lock", ".cargo/**");
+  const workspaces: string[] = [];
+  const tests: string[] = [];
+  if (core) tests.push("./apps/core/tests");
+  if (shared || cli) tests.push("./apps/cli");
+  if (shared || changed("apps/desktop/**")) {
+    workspaces.push("app-desktop");
+    tests.push("./apps/desktop/release.test.ts");
+  }
+  if (shared || changed("apps/mobile/**", "packages/transport/include/**")) {
+    workspaces.push("app-mobile");
+    tests.push("./apps/mobile");
+  }
+  if (shared || changed("apps/web/**")) {
+    workspaces.push("web");
+    tests.push("./apps/web/tests");
+  }
+  if (shared) tests.push("./packages", "./plugins");
+  else if (changed("packages/transport/**/*.ts"))
+    tests.push("./packages/transport");
+
+  // relay.yml runs the relay and transport Rust suites. sites.yml owns the
+  // site image builds. A mixed PR still needs the checks for the app itself.
   const crates: string[] = [];
-
-  if (cargo || changed("plugins/providers/engine/**")) crates.push("providers");
-  if (
-    cargo ||
-    changed(
-      "apps/app-mobile/**/rust/**",
-      "packages/app/bridge/{Cargo.toml,src/lib.rs}",
-    )
-  )
-    crates.push("mobile", "bridge");
-  if (
-    !relayVerified &&
-    changed(
-      ".cargo/**",
-      "packages/relay/sync/**",
-      "packages/relay/production-url.txt",
-    )
-  )
-    crates.push("sync", "relay");
-  // Only the full workspace check enables the desktop feature and Tauri.
-  const plugin = new Bun.Glob("plugins/*/*.rs");
-  if (
-    cargo ||
-    files.some((file) => !file.endsWith("/desktop.rs") && plugin.match(file)) ||
-    changed(
-      "apps/server/**",
-      "packages/app/runtime/**",
-      "plugins/*/instructions.md",
-      "plugins/*/schema.*",
-      "plugins/voice/fixtures/**",
-    )
-  )
-    crates.push("runtime", "server");
-
-  const rust =
-    ci ||
-    crates.length > 0 ||
-    changed("**/*.rs", "**/Cargo.toml", "apps/app-desktop/src-tauri/**");
-  return { ci, shared, workspaces, tests, rust, crates, tinyasr };
+  if (core) crates.push("inf-core", "inf-plugin-host");
+  if (desktop) crates.push("inf-desktop");
+  const compile = crates.length > 0;
+  const rust = compile || changed("**/*.rs", "**/Cargo.toml");
+  return {
+    ci,
+    shared,
+    workspaces,
+    tests,
+    core,
+    desktop,
+    compile,
+    rust,
+    crates,
+  };
 }
 
 if (import.meta.main) {
-  const files = (await Bun.stdin.text()).split("\0");
-  const checks = checksFor(files);
+  const checks = checksFor((await Bun.stdin.text()).split("\0"));
   if (Bun.argv.includes("--plan")) {
-    console.log(`compile=${checks.crates.length > 0}`);
+    console.log(`compile=${checks.compile}`);
+    console.log(`desktop=${checks.desktop}`);
     process.exit(0);
   }
   console.log(checks);
 
   if (checks.ci)
     await $`bun test ./.github/quick-checks.test.ts ./.github/workflows.test.ts`;
-  if (checks.tinyasr) {
-    await $`rustfmt --edition 2024 --check plugins/voice/engine/main.rs`;
-    await $`bun run build:tinyasr --test`;
-  }
-  if (checks.shared || checks.workspaces.length) {
+  if (checks.tests.length || checks.desktop) {
     await $`bun install --frozen-lockfile`;
-    const filters = checks.workspaces.map((name) => `--filter=${name}`);
-    await $`bun run check ${checks.shared ? [] : filters}`;
-    if (checks.shared) await $`bun run build:core`;
-    await $`bun test ${checks.shared ? [] : checks.tests}`;
+    if (checks.shared) {
+      await $`bun run check`;
+    } else {
+      await $`bun run biome check .`;
+      if (checks.workspaces.length) {
+        const filters = checks.workspaces.map((name) => `--filter=${name}`);
+        await $`bun run turbo run typecheck ${filters}`;
+      }
+    }
+    // build:core prepares the plugin catalog plus all three test binaries.
+    // Tauri needs the catalog and compiled frontend before generate_context!.
+    if (checks.core) await $`bun run build:core`;
+    else if (checks.desktop) await $`bun run build:plugins`;
+    if (checks.core || checks.desktop) await $`bun run build:frontend`;
+    if (checks.tests.length) await $`bun test ${checks.tests}`;
   }
   if (checks.rust) {
     await $`cargo fmt --all -- --check`;
     await $`cargo metadata --locked --format-version 1 --no-deps > /dev/null`;
-    if (checks.crates.length) {
-      const args = checks.crates.flatMap((name) => ["-p", `inf-codes-${name}`]);
+    if (checks.compile) {
+      const args = checks.crates.flatMap((name) => ["-p", name]);
       await $`cargo test --locked ${args}`;
     }
   }

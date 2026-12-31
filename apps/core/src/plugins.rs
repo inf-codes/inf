@@ -786,7 +786,8 @@ impl Core {
             "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.ask" => {
                 "provider.run"
             }
-            "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => "jobs.run",
+            "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
+            | "jobs.cancel" => "jobs.run",
             "db.run" | "db.batch" | "db.get" | "db.all" => "db.own",
             "values.set" | "values.get" => "values.own",
             "rpc.call" => {

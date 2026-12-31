@@ -399,6 +399,28 @@ test("new worktrees are confined to a fresh sibling path and branch, never scrat
     await expect(
       create("test", { projectId: scratch.project.id }),
     ).rejects.toMatchObject({ code: "invalid_params" });
+    const projects = (await core.call("state.snapshot")).projects;
+    expect(projects).toContainEqual({ ...project, canCreateWorktree: true });
+    expect(projects).toContainEqual({
+      ...scratch.project,
+      canCreateWorktree: false,
+    });
+    const direct = (projectId: string, slug: string) =>
+      core.plugin("inf.projects", "createWorktree", { projectId, slug });
+    await expect(direct(scratch.project.id, "review")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    await expect(direct(project.id, "../escape")).rejects.toMatchObject({
+      code: "invalid_params",
+    });
+    const created = await direct(project.id, "review");
+    expect(created.isWorktree).toBe(true);
+    expect(scratch.workspace.isWorktree).toBe(false);
+    expect(created.path).toBe(`${repo}-review`);
+    expect(git(created.path, "branch", "--show-current")).toBe("inf/review");
+    await expect(direct(project.id, "review")).rejects.toMatchObject({
+      code: "workspace_conflict",
+    });
     const workspace = await create("demo");
     expect(workspace.path).toBe(`${repo}-demo`);
     expect(workspace.projectId).toBe(project.id);

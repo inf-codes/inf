@@ -1,14 +1,20 @@
 {
   "id": "inf.operations",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "name": "Operations",
-  "description": "Manage background jobs and secret access.",
+  "description": "Manage background jobs, shared secrets and access between computers.",
   "author": "inf.codes",
   "category": "Tasks",
   "icon": "ph:wrench",
-  "usage": "Open Settings to review background jobs or manage secrets on the local computer.",
-  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
-  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "usage": "Open Automations → Jobs to review background jobs or Settings → Secrets to manage shared secrets.",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "automations.jobs/v1"]
+  },
+  "entries": {
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
   "permissions": [
     "network.read",
     "jobs.list",
@@ -17,6 +23,7 @@
     "jobs.pause",
     "jobs.cancel",
     "jobs.transfer",
+    "secrets.list",
     "secrets.status",
     "secrets.set",
     "secrets.remove",

@@ -20,6 +20,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/010_binding_revisions.sql"),
     include_str!("../migrations/011_plugin_delivery.sql"),
     include_str!("../migrations/012_unified_releases.sql"),
+    include_str!("../migrations/013_linked_worktrees.sql"),
+    include_str!("../migrations/014_shared_secret_sources.sql"),
 ];
 
 pub(crate) struct Database {
@@ -192,6 +194,29 @@ fn migrate(conn: &mut Connection, dir: &Path, steps: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_workspaces_keep_ids_and_gain_worktree_status() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("inf-workspaces-{}", id()));
+        private_directory(&dir)?;
+        let mut db = Connection::open(dir.join("core.sqlite"))?;
+        migrate(&mut db, &dir, &MIGRATIONS[..12])?;
+        db.execute_batch(
+            "INSERT INTO identity VALUES(1,'network','device','node');
+             INSERT INTO projects VALUES('p','project','/repo','/repo/.git');
+             INSERT INTO workspaces VALUES('main','p','node','/repo'),('linked','p','node','/repo-demo');",
+        )?;
+        migrate(&mut db, &dir, MIGRATIONS)?;
+        for (key, linked) in [("main", false), ("linked", true)] {
+            let actual: bool = db.query_row(
+                "SELECT is_worktree FROM workspaces WHERE id=? AND project_id='p'",
+                [key],
+                |r| r.get(0),
+            )?;
+            assert_eq!(actual, linked);
+        }
+        Ok(())
+    }
 
     #[test]
     fn existing_bindings_survive_revision_migration() -> Result<()> {

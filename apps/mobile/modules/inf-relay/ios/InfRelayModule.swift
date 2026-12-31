@@ -4,6 +4,14 @@ import Foundation
 public final class InfRelayModule: Module {
   public func definition() -> ModuleDefinition {
     Name("InfRelay")
+    Function("installedVersion") { () -> [String: String] in
+      let info = Bundle.main.infoDictionary
+      return [
+        "platform": "ios",
+        "current": info?["CFBundleShortVersionString"] as? String ?? "",
+        "build": info?["CFBundleVersion"] as? String ?? ""
+      ]
+    }
     View(WorkspaceLayoutView.self) {
       Events("onBarChange")
       OnViewDidUpdateProps { (view: WorkspaceLayoutView) in

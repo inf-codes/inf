@@ -1,4 +1,23 @@
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@inf.codes/ui/components/dialog";
+import {
+  LockKeyhole,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Server,
+  Trash2,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import {
@@ -9,66 +28,130 @@ import { type PageProps, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useNetwork } from "./shared";
 
-type Reference = { plugin: string; set: string; key: string };
-type Status = { revision: number; configured: boolean };
-type Node = { deviceId: string; online: boolean };
+type Reference = { set: string; key: string };
+type Entry = Reference & { revision: number; configured: boolean };
+type Peer = { deviceId: string; online: boolean };
+type Action =
+  | { kind: "add"; entry?: undefined }
+  | { kind: "edit" | "remove"; entry: Entry }
+  | { kind: "share"; entry?: Entry };
+type Result = { text: string; removal?: Entry };
 
-function Editor({ reference, peers }: { reference: Reference; peers: Node[] }) {
+const name = (value: string) =>
+  /^[a-zA-Z0-9._-]{1,96}$/.test(value) && value !== "." && value !== "..";
+const label = (entry: Reference) => `${entry.set}/${entry.key}`;
+const access =
+  "Plugins can use a secret only if they declare access to its exact set and key.";
+
+function SecretDialog({
+  action,
+  peers,
+  close,
+  refresh,
+}: {
+  action: Action;
+  peers: Peer[];
+  close: (result?: Result) => void;
+  refresh: () => void;
+}) {
   const { local } = useCore();
-  const input = useRef<HTMLInputElement>(null);
-  const [status, setStatus] = useState<Status>();
-  const [review, setReview] = useState(false);
-  const [target, setTarget] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { entry, kind } = action;
+  const sharing = kind === "share";
+  const [key, setKey] = useState(entry?.key ?? "");
+  const [set, setName] = useState(entry?.set ?? "personal");
+  const [target, setTarget] = useState(peers[0]?.deviceId ?? "");
+  const peer = peers.find((item) => item.deviceId === target);
+  const [status, setStatus] = useState<Entry | undefined>(entry);
   const [notice, setNotice] = useState("");
-  const [failure, setFailure] = useState("");
-  const [revision, reload] = useState(0);
-  const peer = peers.find((item) => item.deviceId === target) ?? peers[0];
-  const { plugin, set, key } = reference;
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+  const [check, setCheck] = useState(0);
+  const writing = useRef(false);
+  const password = useRef<HTMLInputElement>(null);
+  const valid = name(key) && name(set);
+  const invalid = (key && !name(key)) || (set && !name(set));
 
   useEffect(() => {
-    let stopped = false;
+    if (!sharing || !valid) return;
+    let active = true;
     const timer = setTimeout(() => {
-      local<Status>("secrets.status", { plugin, set, key }).then(
-        (metadata) => {
-          if (!stopped) setStatus(metadata);
+      local<Entry>("secrets.status", { set, key }).then(
+        (next) => {
+          if (active) setStatus(next);
         },
         () => {
-          if (!stopped) setFailure("Check the secret name and local store.");
+          if (active) setError("Could not check the local secret.");
         },
       );
-    }, 200);
+    }, 180);
     return () => {
-      stopped = true;
+      active = false;
       clearTimeout(timer);
     };
-  }, [local, plugin, set, key, revision]);
+  }, [sharing, valid, local, key, set, check]);
 
-  async function change(kind: "set" | "remove" | "share" | "grant" | "deny") {
-    if (!status || busy) return;
-    setBusy(true);
-    setReview(false);
-    setFailure("");
+  function reset() {
     setNotice("");
-    const args = { ...reference, expectedRevision: status.revision };
+    setError("");
+    setStatus(undefined);
+  }
+  async function change(
+    operation: "save" | "remove" | "grant" | "revoke" | "share",
+  ) {
+    if (!valid || writing.current || stale) return;
+    writing.current = true;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    const reference = { set, key };
     try {
-      if (kind === "set" && input.current) {
-        // Keep values out of React state, history, status responses and logs.
-        const request = local<Status>("secrets.set", {
-          ...args,
-          value: input.current.value,
+      if (operation === "save") {
+        // A missing value may still have a tombstone revision. Never turn
+        // "Add" into an overwrite, even if another window just created it.
+        const current =
+          entry ?? (await local<Entry>("secrets.status", reference));
+        if (!entry && current.configured) {
+          setError("This key already exists. Use Edit to replace its value.");
+          refresh();
+          return;
+        }
+        const field = password.current;
+        if (!field) return;
+        if (
+          !field.value ||
+          new TextEncoder().encode(field.value).byteLength > 16384
+        ) {
+          setError("Enter a value up to 16 KB.");
+          return;
+        }
+        // Never put values in React state, notifications, or storage.
+        const saved = local<Entry>("secrets.set", {
+          ...reference,
+          expectedRevision: current.revision,
+          value: field.value,
         });
-        input.current.value = "";
-        setStatus(await request);
-        setNotice("Saved on this computer.");
-      } else if (kind === "remove") {
-        setStatus(await local<Status>("secrets.remove", args));
-        setNotice("Removed from this computer.");
-      } else if (kind === "share" && peer) {
-        await local("secrets.share", { ...args, peer: peer.deviceId });
+        field.value = "";
+        await saved;
+        close({ text: `Saved ${label(reference)} on this computer.` });
+      } else if (operation === "remove" && entry) {
+        const removal = await local<Entry>("secrets.remove", {
+          ...reference,
+          expectedRevision: entry.revision,
+        });
+        close({
+          text: `Removed ${label(reference)} from this computer.`,
+          removal,
+        });
+      } else if (operation === "share" && peer?.online && status?.revision) {
+        await local("secrets.share", {
+          ...reference,
+          peer: peer.deviceId,
+          expectedRevision: status.revision,
+        });
         setNotice(`Sent revision ${status.revision} to ${peer.deviceId}.`);
-      } else if (peer) {
-        const enabled = kind === "grant";
+      } else if ((operation === "grant" || operation === "revoke") && peer) {
+        const enabled = operation === "grant";
         await local("secrets.grant", {
           ...reference,
           peer: peer.deviceId,
@@ -81,123 +164,155 @@ function Editor({ reference, peers }: { reference: Reference; peers: Node[] }) {
         );
       }
     } catch (reason) {
-      // The input must never be reflected by an exception from a transport.
-      const conflict =
+      // A transport error may contain request data. Only use its code.
+      if (
         reason &&
         typeof reason === "object" &&
         "code" in reason &&
-        reason.code === "revision_conflict";
-      setFailure(
-        conflict
-          ? "The secret changed. Check its current status before retrying."
-          : kind === "share"
-            ? "Delivery failed. Check the receiving node and its allowed source."
-            : "Operation failed. Check the name, status and local secret store.",
-      );
+        reason.code === "revision_conflict"
+      ) {
+        setStale(!sharing);
+        setError(
+          sharing
+            ? "Revisions differ. Check the key on both computers."
+            : "This key changed. Close this dialog and review the current revision.",
+        );
+        refresh();
+      } else {
+        setError(
+          operation === "share"
+            ? "Delivery failed. Check the receiving computer and its allowed source."
+            : "Could not update this secret. Check the key and local store.",
+        );
+      }
     } finally {
-      if (input.current) input.current.value = "";
+      if (password.current) password.current.value = "";
       setBusy(false);
+      writing.current = false;
     }
   }
 
   return (
-    <>
-      <div className="flex items-center justify-between gap-2 text-[12px]">
-        <span className="text-dim">
-          {status
-            ? `${status.configured ? "Configured" : "Not set"} · Revision ${status.revision}`
-            : "Checking status…"}
-        </span>
-        <Button
-          variant="ghost"
-          type="button"
-          className="shrink-0 text-brand"
-          disabled={busy}
-          onClick={() => {
-            setFailure("");
-            setNotice("");
-            setStatus(undefined);
-            reload((n) => n + 1);
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !writing.current) close();
+      }}
+    >
+      <DialogContent
+        showCloseButton={!busy}
+        className="grid-cols-[minmax(0,1fr)] sm:max-w-md"
+      >
+        <DialogHeader className="pr-6">
+          <DialogTitle>
+            {
+              {
+                add: "Add secret",
+                edit: "Edit secret",
+                remove: "Remove secret?",
+                share: "Secret sharing",
+              }[kind]
+            }
+          </DialogTitle>
+          <DialogDescription className="wrap-anywhere">
+            {kind === "remove"
+              ? `Remove ${label(entry)} from this computer? Other computers keep their copy until you send the removal.`
+              : sharing
+                ? "On the receiving computer, allow the sender as a source for this key before sending it."
+                : kind === "edit"
+                  ? "Enter a replacement. The current value stays hidden."
+                  : access}
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid min-w-0 gap-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!sharing) void change(kind === "remove" ? "remove" : "save");
           }}
         >
-          Check status
-        </Button>
-      </div>
-      {status && (
-        <>
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void change("set");
-            }}
-          >
-            <Label className="flex-col items-stretch gap-1">
-              New value
+          {kind !== "remove" &&
+            (entry ? (
+              <div className="rounded-lg bg-muted/50 px-3 py-2 font-mono text-sm wrap-anywhere select-text">
+                <span className="text-muted-foreground">{set}/</span>
+                {key}
+              </div>
+            ) : (
+              <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
+                <Label className="flex-col items-stretch gap-2">
+                  Key
+                  <Input
+                    placeholder="API_TOKEN"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    maxLength={96}
+                    required
+                    disabled={busy}
+                    value={key}
+                    onChange={(event) => {
+                      reset();
+                      setKey(event.currentTarget.value);
+                    }}
+                  />
+                </Label>
+                <Label className="flex-col items-stretch gap-2">
+                  Set
+                  <Input
+                    placeholder="personal"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    maxLength={96}
+                    required
+                    disabled={busy}
+                    value={set}
+                    onChange={(event) => {
+                      reset();
+                      setName(event.currentTarget.value);
+                    }}
+                  />
+                </Label>
+                {invalid && (
+                  <p className="col-span-2 text-xs text-destructive">
+                    Use letters, numbers, underscores, dots or hyphens.
+                  </p>
+                )}
+              </div>
+            ))}
+          {(kind === "add" || kind === "edit") && (
+            <Label className="flex-col items-stretch gap-2">
+              {entry ? "New value" : "Value"}
               <Input
-                ref={input}
+                ref={password}
                 type="password"
                 autoComplete="new-password"
                 spellCheck={false}
+                autoCapitalize="none"
                 required
-                disabled={busy}
+                disabled={busy || stale}
               />
             </Label>
-            <div className="flex items-center gap-3">
-              <Button type="submit" disabled={busy}>
-                Save secret
-              </Button>
-              {status.configured && (
-                <Button
-                  type="button"
-                  disabled={busy}
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => setReview(true)}
-                >
-                  Remove
-                </Button>
-              )}
-            </div>
-          </form>
-          {review && (
-            <div className="flex flex-wrap gap-3 rounded-lg bg-nav p-3">
-              <p>Remove this value from this computer?</p>
-              <Button
-                type="button"
-                disabled={busy}
-                variant="destructive"
-                size="sm"
-                onClick={() => change("remove")}
-              >
-                Confirm removal
-              </Button>
-              <Button
-                variant="ghost"
-                type="button"
-                onClick={() => setReview(false)}
-              >
-                Cancel
-              </Button>
-            </div>
           )}
-          {peer && (
-            <section className="space-y-2 border-t border-line pt-3">
-              <h4 className="m-0 text-[13px] font-[550]">
-                Share between nodes
-              </h4>
-              <p className="text-[12px] text-dim">
-                On the receiving computer, allow the sender as the source for
-                this key. Then send the current revision from the source.
-              </p>
-              <Label className="flex-col items-stretch gap-1">
-                Other node
+          {sharing && (
+            <>
+              <Label className="flex-col items-stretch gap-2">
+                Other computer
                 <NativeSelect
                   className="w-full"
                   disabled={busy}
-                  value={peer.deviceId}
-                  onChange={(e) => setTarget(e.target.value)}
+                  value={target}
+                  onChange={(event) => {
+                    setTarget(event.currentTarget.value);
+                    setNotice("");
+                    setError("");
+                  }}
                 >
+                  {!peer && (
+                    <NativeSelectOption value={target} disabled>
+                      Select a computer
+                    </NativeSelectOption>
+                  )}
                   {peers.map((item) => (
                     <NativeSelectOption
                       key={item.deviceId}
@@ -209,12 +324,11 @@ function Editor({ reference, peers }: { reference: Reference; peers: Node[] }) {
                   ))}
                 </NativeSelect>
               </Label>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  disabled={busy}
+                  disabled={!valid || busy || !peer}
                   onClick={() => change("grant")}
                 >
                   Allow source
@@ -222,97 +336,286 @@ function Editor({ reference, peers }: { reference: Reference; peers: Node[] }) {
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => change("deny")}
+                  disabled={!valid || busy || !peer}
+                  onClick={() => change("revoke")}
                 >
                   Revoke source
                 </Button>
-                {status.revision > 0 && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy || !peer.online}
-                    onClick={() => change("share")}
-                  >
-                    {status.configured ? "Send secret" : "Send removal"}
-                  </Button>
-                )}
               </div>
-            </section>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {status
+                    ? `${status.configured ? "Configured" : "Not set"} · Revision ${status.revision}`
+                    : valid
+                      ? "Checking status…"
+                      : "Enter a key to check its status."}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !valid}
+                  onClick={() => {
+                    reset();
+                    setCheck((n) => n + 1);
+                    refresh();
+                  }}
+                >
+                  Check status
+                </Button>
+              </div>
+            </>
           )}
-        </>
-      )}
-      {notice && (
-        <p role="status" className="wrap-anywhere text-[12px] text-brand">
-          {notice}
-        </p>
-      )}
-      {failure && (
-        <p role="alert" className="text-[12px] text-danger">
-          {failure}
-        </p>
-      )}
-    </>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          {notice && (
+            <p role="status" className="wrap-anywhere text-sm text-brand">
+              {notice}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose
+              render={
+                <Button type="button" variant="outline" disabled={busy} />
+              }
+            >
+              {sharing || stale ? "Done" : "Cancel"}
+            </DialogClose>
+            {sharing ? (
+              status &&
+              status.revision > 0 && (
+                <Button
+                  type="button"
+                  disabled={busy || !peer?.online}
+                  onClick={() => change("share")}
+                >
+                  <Send aria-hidden />
+                  {status.configured ? "Send secret" : "Send removal"}
+                </Button>
+              )
+            ) : (
+              <Button
+                type="submit"
+                variant={kind === "remove" ? "destructive" : "default"}
+                disabled={busy || stale || !valid}
+              >
+                {kind === "remove" ? "Remove secret" : "Save secret"}
+              </Button>
+            )}
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function SecretForm() {
-  const { state } = useCore();
-  const network = useNetwork(true);
-  const [selected, setSelected] = useState("");
-  const [set, setName] = useState("personal");
-  const [key, setKey] = useState("");
-  if (!state || !network || network.mobile) return null;
-  const plugins = state.plugins.map((p) => p.id).sort();
-  const plugin = selected || plugins[0];
-  const reference = { plugin, set: set.trim(), key: key.trim() };
+function SecretList({ peers }: { peers: Peer[] }) {
+  const { local } = useCore();
+  const [records, setRecords] = useState<Entry[]>();
+  const [problem, setProblem] = useState(false);
+  const [query, search] = useState("");
+  const [action, open] = useState<Action>();
+  const [notice, announce] = useState<Result>();
+  const [generation, reload] = useState(0);
+  const refresh = () => reload((value) => value + 1);
+  useEffect(() => {
+    let active = true;
+    async function read() {
+      try {
+        const list = await local<Entry[]>("secrets.list", {});
+        if (active) {
+          setRecords(
+            list
+              .filter((entry) => entry.configured)
+              .sort(
+                (a, b) =>
+                  a.set.localeCompare(b.set) || a.key.localeCompare(b.key),
+              ),
+          );
+          setProblem(false);
+        }
+      } catch {
+        if (active) setProblem(true);
+      }
+    }
+    void read();
+    const timer = setInterval(read, 8000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [generation, local]);
+  const filter = query.trim().toLowerCase();
+  const groups = new Map<string, Entry[]>();
+  for (const entry of records ?? []) {
+    if (!label(entry).toLowerCase().includes(filter)) continue;
+    if (!groups.has(entry.set)) groups.set(entry.set, []);
+    groups.get(entry.set)?.push(entry);
+  }
+  function finish(result?: Result) {
+    open(undefined);
+    announce(result);
+    if (result && !result.removal) search("");
+    refresh();
+  }
   return (
-    <section className="flex flex-col gap-3">
-      <h3 className="m-0 text-[15px] font-[550]">Secrets</h3>
-      <p className="text-[12px] text-dim">
-        Values stay on this computer until you send a revision to a paired node.
+    <section className="grid min-w-0 gap-5">
+      <p className="ui-hint">
+        {access} Values stay on this computer until you send them.
       </p>
-      <Label className="flex-col items-stretch gap-1">
-        Plugin
-        <NativeSelect
-          className="w-full"
-          value={plugin}
-          onChange={(e) => setSelected(e.target.value)}
-        >
-          {plugins.map((id) => (
-            <NativeSelectOption key={id}>{id}</NativeSelectOption>
-          ))}
-        </NativeSelect>
-      </Label>
-      <div className="grid grid-cols-2 gap-3">
-        <Label className="flex-col items-stretch gap-1">
-          Set
-          <Input value={set} onChange={(e) => setName(e.target.value)} />
-        </Label>
-        <Label className="flex-col items-stretch gap-1">
-          Key
-          <Input
-            autoCapitalize="none"
-            spellCheck={false}
-            value={key}
-            placeholder="TOKEN"
-            onChange={(e) => setKey(e.target.value)}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[10rem] flex-1">
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
           />
-        </Label>
+          <Input
+            type="search"
+            aria-label="Search secrets"
+            placeholder="Search keys or sets"
+            className="pl-8"
+            value={query}
+            onChange={(event) => search(event.currentTarget.value)}
+          />
+        </div>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Refresh secrets"
+          title="Refresh secrets"
+          onClick={refresh}
+        >
+          <RefreshCw />
+        </Button>
+        {!!peers.length && (
+          <Button variant="outline" onClick={() => open({ kind: "share" })}>
+            <Server aria-hidden />
+            Sharing
+          </Button>
+        )}
+        <Button onClick={() => open({ kind: "add" })}>
+          <Plus aria-hidden />
+          Add secret
+        </Button>
       </div>
-      {!!plugin && reference.set && reference.key && (
-        <Editor
-          key={JSON.stringify(reference)}
-          reference={reference}
-          peers={network.peers.filter((item) => item.role === "node")}
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          Could not load secrets. Try refreshing the list.
+        </p>
+      )}
+      {notice && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"
+        >
+          {notice.text}
+          {notice.removal && !!peers.length && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => open({ kind: "share", entry: notice.removal })}
+            >
+              Share removal
+            </Button>
+          )}
+        </div>
+      )}
+      {!records && !problem && <p className="ui-hint">Loading secrets…</p>}
+      {records && !groups.size && (
+        <div className="ui-card grid justify-items-center gap-2 px-4 py-9 text-center">
+          {filter ? (
+            <Search className="size-5 text-muted-foreground" aria-hidden />
+          ) : (
+            <LockKeyhole className="size-5 text-muted-foreground" aria-hidden />
+          )}
+          <p className="font-medium">
+            {filter ? "No matching secrets" : "No secrets yet"}
+          </p>
+          {filter && (
+            <Button variant="link" size="sm" onClick={() => search("")}>
+              Clear search
+            </Button>
+          )}
+        </div>
+      )}
+      {Array.from(groups, ([set, entries]) => (
+        <section key={set} className="grid min-w-0 gap-2">
+          <h3 className="ui-heading wrap-anywhere">{set}</h3>
+          <div className="ui-group">
+            {entries.map((entry) => {
+              const title = label(entry);
+              return (
+                <fieldset key={entry.key} className="ui-row" aria-label={title}>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-mono text-sm font-medium wrap-anywhere select-text">
+                      {entry.key}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      <span className="sr-only">Hidden value</span>
+                      <span className="tracking-wider" aria-hidden>
+                        ••••••••
+                      </span>{" "}
+                      · Revision {entry.revision}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-0.5 text-muted-foreground">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Edit secret"
+                      aria-label={`Edit ${title}`}
+                      onClick={() => open({ kind: "edit", entry })}
+                    >
+                      <Pencil />
+                    </Button>
+                    {!!peers.length && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Share secret"
+                        aria-label={`Share ${title}`}
+                        onClick={() => open({ kind: "share", entry })}
+                      >
+                        <Send />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      title="Remove secret"
+                      aria-label={`Remove ${title}`}
+                      className="hover:text-destructive"
+                      onClick={() => open({ kind: "remove", entry })}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </span>
+                </fieldset>
+              );
+            })}
+          </div>
+        </section>
+      ))}
+      {action && (
+        <SecretDialog
+          action={action}
+          peers={peers}
+          close={finish}
+          refresh={refresh}
         />
       )}
     </section>
   );
 }
+
 export function Secrets({ active }: PageProps) {
   const { selected } = useCore();
-  return active && selected === null ? <SecretForm /> : null;
+  const visible = active && selected === null;
+  const network = useNetwork(visible);
+  return visible && network && !network.mobile ? (
+    <SecretList peers={network.peers.filter((item) => item.role === "node")} />
+  ) : null;
 }

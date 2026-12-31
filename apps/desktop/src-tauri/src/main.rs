@@ -4,6 +4,8 @@ use inf_core::Core;
 use serde_json::Value;
 use tauri::Manager;
 
+mod updates;
+
 // Compatibility with clients that predate node-scoped views.* RPCs.
 #[tauri::command]
 fn view_catalog(core: tauri::State<'_, Core>) -> Result<Vec<String>, inf_core::Error> {
@@ -28,7 +30,9 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .manage(updates::Pending::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let profile = std::env::var_os("INF_PROFILE")
                 .map(std::path::PathBuf::from)
@@ -40,7 +44,13 @@ fn main() {
             app.manage(core);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![call, view_catalog])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            view_catalog,
+            updates::desktop_update_info,
+            updates::check_desktop_update,
+            updates::install_desktop_update,
+        ])
         .run(tauri::generate_context!())
         .expect("Could not start desktop host");
 }

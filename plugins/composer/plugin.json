@@ -1,6 +1,6 @@
 {
   "id": "inf.composer",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "name": "Composer",
   "description": "Send a message to the selected provider.",
   "author": "inf.codes",
@@ -12,6 +12,7 @@
   "permissions": [
     "turns.read",
     "turns.write",
+    "rpc:inf.projects/createWorktree",
     "rpc:inf.conversation/send",
     "rpc:inf.conversation/queue",
     "rpc:inf.conversation/steer",

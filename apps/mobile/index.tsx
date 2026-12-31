@@ -14,8 +14,9 @@ import { createClient } from "./bridge";
 import workbench from "./dist/workbench.json";
 import type { WorkspaceLayout } from "./layout";
 import { Pairing } from "./Pairing";
+import { updates, useAndroidUpdates } from "./update-native";
 
-const client = createClient(requireNativeModule("InfRelay"));
+const client = createClient(requireNativeModule("InfRelay"), updates);
 const origin = "https://mobile.inf.invalid/";
 const source = { html: workbench.html, baseUrl: origin };
 const Layout =
@@ -37,6 +38,15 @@ function Workspace({ session }: { session: number }) {
   useEffect(() => {
     view.current?.injectJavaScript(script);
   }, [script]);
+  useEffect(
+    () =>
+      updates.subscribe(() => {
+        view.current?.injectJavaScript(
+          "window.dispatchEvent(new Event('inf:updates'));true;",
+        );
+      }),
+    [],
+  );
 
   // Measure the whole window, independently of the web content and keyboard.
   // When UIKit provides a bar guide, the workbench owns the horizontal insets.
@@ -65,6 +75,8 @@ function Workspace({ session }: { session: number }) {
           ref={view}
           source={source}
           onLoad={() => view.current?.injectJavaScript(script)}
+          mediaCapturePermissionGrantType="prompt"
+          allowsInlineMediaPlayback
           automaticallyAdjustContentInsets={false}
           contentInsetAdjustmentBehavior="never"
           bounces={false}
@@ -93,6 +105,7 @@ function Workspace({ session }: { session: number }) {
 }
 
 function App() {
+  useAndroidUpdates();
   const state = useSyncExternalStore(client.subscribe, client.snapshot);
   const reconnecting = client.reconnecting();
   const session = client.session();

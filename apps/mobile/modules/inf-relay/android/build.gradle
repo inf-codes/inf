@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'codes.inf.relay'
-version = '0.1.0'
+version = '1.2.0'
 
 android {
   namespace 'codes.inf.relay'
@@ -12,4 +12,7 @@ android {
 
 dependencies {
   implementation 'net.java.dev.jna:jna:5.17.0@aar'
+  implementation 'androidx.core:core:1.17.0'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.json:json:20240303'
 }

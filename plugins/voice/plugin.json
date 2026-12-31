@@ -1,0 +1,22 @@
+{
+  "id": "inf.voice",
+  "version": "1.2.0",
+  "name": "Voice input",
+  "description": "Dictate a message into your chat draft.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:microphone",
+  "usage": "Choose Local or Codex in Settings → Voice input. Record from the microphone in chat, stop to transcribe, then review the draft before sending.",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "composer.voice/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "microphone",
+    "voice.models",
+    "voice.download",
+    "voice.transcribeLocal",
+    "voice.transcribe"
+  ]
+}

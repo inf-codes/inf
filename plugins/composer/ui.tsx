@@ -26,6 +26,7 @@ import {
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
@@ -64,6 +65,7 @@ type Props = {
   store: Drafts;
   draftKey: string;
   selection: Selection;
+  openWorktree: (workspaceId: string) => void;
   chatId: string;
   workspaceId: string;
   turn?: Turn;
@@ -101,6 +103,7 @@ function Editor({
   store,
   draftKey,
   selection,
+  openWorktree,
   chatId,
   workspaceId,
   turn,
@@ -114,6 +117,7 @@ function Editor({
   >(undefined);
   const [composing, setComposing] = useState(false);
   const [reading, setReading] = useState(false);
+  const [recording, setRecording] = useState(false);
   const [stopping, setStopping] = useState(false);
   const preparing = useRef(false);
   const imports = useRef<{ source: File[] | string; replace?: Trigger }[]>([]);
@@ -213,12 +217,13 @@ function Editor({
   const isCodex = available && providerId === codex && !waiting;
   const isAcp = available && usesAcp(providerId);
   const length = lengthOf(draft.text);
-  const locked = !!(
+  const readOnly = !!(
     draft.busy ||
     draft.uncertain ||
     changing ||
     (turn && unconfirmedStop === turn.id)
   );
+  const locked = readOnly || recording;
   const canSend =
     !reading && !locked && !error && available && (waiting || !problem);
   const enabled =
@@ -856,7 +861,11 @@ function Editor({
             if (event.key === "Escape") close();
           }}
         >
-          <div data-prompt-body="" className="min-w-0">
+          <div
+            data-prompt-body=""
+            inert={recording}
+            className="min-w-0 inert:invisible"
+          >
             {suggestions.list}
             {turn && unconfirmedStop === turn.id && (
               <div
@@ -1184,7 +1193,8 @@ function Editor({
             )}
             <div
               data-prompt-toolbar=""
-              className="mt-3.5 flex min-h-8 min-w-0 flex-nowrap items-center gap-0 text-muted-foreground @max-[27rem]/editor:mt-1.5"
+              inert={recording}
+              className="mt-3.5 flex min-h-8 min-w-0 flex-nowrap items-center gap-0 text-muted-foreground inert:invisible @max-[27rem]/editor:mt-1.5"
             >
               {!waiting && (
                 <PromptActions
@@ -1276,7 +1286,32 @@ function Editor({
                 {usage && <Usage {...usage} />}
                 <Slot
                   name="composer.voice/v1"
-                  context={{ chat: selection.chat, turn }}
+                  context={{
+                    chat: selection.chat,
+                    turn,
+                    draftKey,
+                    locked:
+                      readOnly || reading || composing || !!choices.length,
+                    voiceBusy: setRecording,
+                    report: (error: string) => patch({ error }),
+                    insert: (spoken: string) => {
+                      const phrase = spoken.trim();
+                      if (!mounted.current || readOnly || !phrase) return;
+                      const before = store.get(draftKey);
+                      if (before.busy || before.uncertain) return;
+                      const separator =
+                        !before.text || /\s$/.test(before.text) ? "" : " ";
+                      const text = before.text + separator + phrase;
+                      edit({ text, permission: undefined });
+                      undo.current = {
+                        before,
+                        after: store.get(draftKey),
+                        caret: before.text.length,
+                      };
+                      close();
+                      focus(text.length);
+                    },
+                  }}
                 />
                 {steerEligible && (
                   <Button
@@ -1373,7 +1408,13 @@ function Editor({
           data-chat-destination=""
           className="pointer-events-auto flex min-h-[30px] min-w-0 items-center gap-0.5 px-1.5 text-[0.6875rem] leading-4 text-muted-foreground"
         >
-          <Destination selection={selection} disabled={locked || reading} />
+          <Destination
+            selection={selection}
+            disabled={locked || reading}
+            openWorktree={
+              draft.operation || draft.createdChatId ? undefined : openWorktree
+            }
+          />
         </div>
         {length > 3600 && (
           <span
@@ -1410,6 +1451,19 @@ function Composer({
   const { state } = useCore();
   const { chat, draft } = selection;
   const id = chat?.id ?? draft?.id;
+  const node = state?.identity.nodeId;
+  const transfer = useRef<{
+    source: string;
+    workspace: string;
+    node?: string;
+  } | null>(null);
+  useLayoutEffect(() => {
+    const next = transfer.current;
+    if (!next) return;
+    transfer.current = null;
+    if (node === next.node && draft?.workspaceId === next.workspace)
+      store.moveToWorktree(next.source, keyFor(node, draft.id));
+  }, [node, draft?.id, draft?.workspaceId, store]);
   if (!id) return null;
   if (chat?.archived)
     return (
@@ -1426,6 +1480,10 @@ function Composer({
     <Editor
       key={draftKey}
       {...{ store, draftKey, selection, turn }}
+      openWorktree={(workspace) => {
+        transfer.current = { source: draftKey, workspace, node };
+        selection.newChat?.(workspace);
+      }}
       chatId={id}
       workspaceId={chat?.workspaceId ?? draft?.workspaceId ?? ""}
       last={turns.at(-1)}

@@ -327,7 +327,7 @@ impl Session<'_> {
         remaining(deadline)?;
         let secret = endpoint
             .binding()
-            .map(|binding| self.resources.secret(self.plugin, binding))
+            .map(|binding| self.resources.secret(binding))
             .transpose()?;
         let token = secret.as_ref().map(|s| s.as_str());
         let mut request = prepare(endpoint, call.body, token)?;

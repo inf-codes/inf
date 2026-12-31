@@ -46,6 +46,10 @@ fn public(method: &str) -> bool {
     matches!(
         method,
         "network.ping"
+            | "voice.models"
+            | "voice.download"
+            | "voice.transcribeLocal"
+            | "voice.transcribe"
             | "state.snapshot"
             | "events.list"
             | "plugins.list"
@@ -63,6 +67,7 @@ fn public(method: &str) -> bool {
             | "turns.cancel"
             | "turns.respond"
             | "jobs.list"
+            | "jobs.next"
             | "jobs.enqueue"
             | "jobs.pause"
             | "jobs.cancel"
@@ -142,7 +147,7 @@ impl Core {
             }
             "internal.secrets.install" if peer.role == Role::Node => {
                 let db = self.0.db.read()?;
-                let allowed=db.query_row("SELECT EXISTS(SELECT 1 FROM secret_sources WHERE network=(SELECT network_id FROM identity) AND peer=? AND fingerprint=? AND plugin=? AND stack=? AND key=?)",params![sender,peer.fingerprint,field(&params,"plugin")?,field(&params,"set")?,field(&params,"key")?],|r|r.get::<_,bool>(0))?;
+                let allowed=db.query_row("SELECT EXISTS(SELECT 1 FROM shared_secret_sources WHERE network=(SELECT network_id FROM identity) AND peer=? AND fingerprint=? AND stack=? AND key=?)",params![sender,peer.fingerprint,field(&params,"set")?,field(&params,"key")?],|r|r.get::<_,bool>(0))?;
                 if !allowed {
                     return Err(denied());
                 }
@@ -322,7 +327,7 @@ impl Core {
                 node.revoke(id)?;
                 self.0.db.write(|db| {
                     db.execute("DELETE FROM network_cache WHERE peer=?", [id])?;
-                    db.execute("DELETE FROM secret_sources WHERE peer=?", [id])?;
+                    db.execute("DELETE FROM shared_secret_sources WHERE peer=?", [id])?;
                     Ok(())
                 })?;
                 return Ok(Value::Null);
@@ -351,21 +356,26 @@ impl Core {
                 self.remote(&id, method, params["params"].clone())
             }
             "secrets.grant" => {
-                let plugin = field(&params, "plugin")?;
+                if params.as_object().is_none_or(|obj| obj.len() != 4) {
+                    return Err(Error::invalid("Expected peer, set, key and enabled"));
+                }
                 let set = field(&params, "set")?;
                 let key = field(&params, "key")?;
+                if !crate::resources::name(set) || !crate::resources::name(key) {
+                    return Err(Error::invalid("Invalid secret set or key"));
+                }
                 let enabled = params["enabled"]
                     .as_bool()
                     .ok_or_else(|| Error::invalid("Expected enabled"))?;
                 let sql = if enabled {
-                    "INSERT INTO secret_sources SELECT network_id,?,?,?,?,? FROM identity WHERE singleton=1 ON CONFLICT(network,plugin,stack,key) DO UPDATE SET peer=excluded.peer,fingerprint=excluded.fingerprint"
+                    "INSERT INTO shared_secret_sources SELECT network_id,?,?,?,? FROM identity WHERE singleton=1 ON CONFLICT(network,stack,key) DO UPDATE SET peer=excluded.peer,fingerprint=excluded.fingerprint"
                 } else {
-                    "DELETE FROM secret_sources WHERE network=(SELECT network_id FROM identity) AND peer=? AND fingerprint=? AND plugin=? AND stack=? AND key=?"
+                    "DELETE FROM shared_secret_sources WHERE network=(SELECT network_id FROM identity) AND peer=? AND fingerprint=? AND stack=? AND key=?"
                 };
                 self.0
                     .db
                     .read()?
-                    .execute(sql, params![id, peer.fingerprint, plugin, set, key])?;
+                    .execute(sql, params![id, peer.fingerprint, set, key])?;
                 Ok(json!({"enabled":enabled}))
             }
             "secrets.share" => {

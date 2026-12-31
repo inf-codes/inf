@@ -1,5 +1,12 @@
+import { type AndroidUpdater, updateCommand } from "./updates";
+
 interface Native {
   call(request: string): Promise<string>;
+  installedVersion?(): {
+    platform: "ios" | "android";
+    current: string;
+    build: string;
+  };
 }
 type Peer = { deviceId: string; role: string; online: boolean };
 type Result = { deviceId: string };
@@ -36,7 +43,7 @@ function code(error: unknown) {
 
 // Native pairing and the embedded workbench must share one session. Never
 // publish the invitation, raw native errors, profile path, or network keys.
-export function createClient(transport: Native) {
+export function createClient(transport: Native, updates?: AndroidUpdater) {
   async function rpc<T>(method: string, params: Params = {}): Promise<T> {
     const reply: Envelope = JSON.parse(
       await transport.call(JSON.stringify({ method, params })),
@@ -140,6 +147,21 @@ export function createClient(transport: Native) {
     if (source !== undefined && source !== session)
       throw Error("Workspace changed");
     switch (method) {
+      case "updates.info":
+        if (Object.keys(params).length) throw Error("Invalid update request");
+        return (
+          updates?.snapshot() ??
+          (transport.installedVersion
+            ? { ...transport.installedVersion(), enabled: false }
+            : null)
+        );
+      case "updates.action":
+        if (state.phase !== "connected" || !updates?.snapshot())
+          throw Error("Updates unavailable");
+        // Downloads can outlive a WebView request. Send the initial transition
+        // now and deliver subsequent changes through the local update event.
+        void updates.command(updateCommand(params));
+        return updates.snapshot();
       case "network.list":
         return {
           deviceId: state.phase === "connected" ? state.deviceId : "",

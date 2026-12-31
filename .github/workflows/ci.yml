@@ -39,9 +39,10 @@ jobs:
       (github.repository == 'inf-codes/inf' && github.event_name == 'push' &&
        !github.event.deleted && github.ref_type == 'tag')
     runs-on: avrea-ubuntu-24.04-16-vcpu
-    timeout-minutes: 15
+    timeout-minutes: 35
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      ios_build: ${{ steps.tag.outputs.ios_build }}
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,15 +61,18 @@ jobs:
       - name: Select a stable application release tag
         id: tag
         if: github.repository == 'inf-codes/inf' && github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/tags/v')
-        run: bun apps/app-desktop/release.ts version >> "$GITHUB_OUTPUT"
+        run: |
+          bun apps/desktop/release.ts version >> "$GITHUB_OUTPUT"
+          echo "ios_build=$((225 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - run: bun run build:core
       - run: bun run check
-      - run: bun test
-      - run: bun run turbo run build --filter=cli --filter=app-frontend --filter=web --filter=docs
-      - run: bun test ./apps/app-frontend/tests/browser-local.browser.ts ./apps/app-frontend/tests/updates.browser.ts ./apps/app-frontend/tests/devices.browser.ts ./apps/app-frontend/tests/local-plugins.browser.ts
-      - run: bun run turbo run build:mobile --filter=app-frontend
-      - run: bun test ./apps/app-frontend/tests/push-notifications.browser.ts
-      - name: Exercise the packaged WebView composer and terminal in headless Chrome
-        run: bun run --cwd apps/app-frontend test:mobile --parallel=4
+      - run: bun run build:frontend
+      - run: bun run build:web
+      - run: bun test ./apps/core/tests ./packages ./plugins ./apps/cli ./apps/web/tests ./apps/desktop/release.test.ts ./apps/mobile/*.test.ts ./scripts/voice ./.github
+      - name: Exercise packaged desktop and mobile clients in Chrome
+        run: |
+          command -v google-chrome || bun run --cwd packages/ui-runtime playwright-core install chrome
+          bun run test:views
 
   rust:
     name: Rustfmt, Clippy and workspace tests
@@ -85,7 +89,7 @@ jobs:
       - name: Select the iOS build runner by the available SDK
         id: sdk
         run: |
-          if bash apps/app-mobile/scripts/select-xcode.sh --probe; then
+          if bash apps/mobile/scripts/select-xcode.sh --probe; then
             echo 'runner=avrea-macos-27-16-vcpu' >> "$GITHUB_OUTPUT"
           else
             echo "::notice::Using GitHub's Xcode 27 image for compilation until Avrea has iOS SDK 27.2"
@@ -94,12 +98,12 @@ jobs:
       - *bun
       - &rust-cache
         uses: ./.github/actions/rust-cache
-      - run: bun install --frozen-lockfile --ignore-scripts --filter @inf.codes/plugins
+      - run: bun install --frozen-lockfile
+      - run: bun run build:plugins
+      - run: bun run build:frontend
       - run: rustup component add rustfmt clippy
       - run: cargo fmt --all -- --check
-      - run: rustfmt --edition 2024 --check plugins/voice/engine/main.rs
-      - run: bash apps/app-mobile/tests/ios-entitlements.sh
-      - run: bun run build:tinyasr --test
+      - run: bash apps/mobile/tests/ios-entitlements.sh
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
 
@@ -125,6 +129,11 @@ jobs:
           bun .github/quick-checks.ts --plan < "$RUNNER_TEMP/changed" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/rust-cache
         if: steps.plan.outputs.compile == 'true'
+      - name: Install Linux WebView libraries for Tauri checks
+        if: steps.plan.outputs.desktop == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev libxdo-dev
       - name: Check changed components
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -165,19 +174,18 @@ jobs:
             libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev
       - *rust-cache
       - run: bun install --frozen-lockfile
+      - run: bun run build:plugins
       - run: bun run build:frontend
-      - run: bun run build:providers
-      - run: bun run build:tinyasr
       - name: Use a local signature until the separate Apple signing job
         if: runner.os == 'macOS'
         run: echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
       - if: needs.web.outputs.version == ''
-        run: bun run --cwd apps/app-desktop build --bundles ${{ matrix.bundle }}
+        run: bun run --cwd apps/desktop build --bundles ${{ matrix.bundle }}
       - name: Build with the tag version and public verification key
         if: needs.web.outputs.version != ''
         env:
           TAURI_SIGNING_PUBLIC_KEY: ${{ vars.TAURI_SIGNING_PUBLIC_KEY }}
-        run: bun apps/app-desktop/release.ts build ${{ runner.os == 'macOS' && 'app' || matrix.bundle }}
+        run: bun apps/desktop/release.ts build ${{ runner.os == 'macOS' && 'app' || matrix.bundle }}
       - name: Verify the macOS app inside the finished disk image
         if: runner.os == 'macOS' && needs.web.outputs.version == ''
         run: |
@@ -187,17 +195,9 @@ jobs:
           hdiutil attach -nobrowse -readonly -mountpoint "$volume" target/release/bundle/dmg/*.dmg
           trap 'hdiutil detach "$volume"' EXIT
           app="$volume/inf.codes.app"
-          test -x "$app/Contents/MacOS/inf-codes-provider"
+          test -x "$app/Contents/MacOS/inf-desktop"
+          test -s "$app/Contents/Resources/plugins.json"
           codesign --verify --deep --strict --verbose=2 "$app"
-          usage=$(plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist")
-          test -n "$usage"
-          audio_input=$(codesign --display --entitlements - --xml "$app" | plutil -extract 'com\.apple\.security\.device\.audio-input' raw -)
-          test "$audio_input" = true
-          # Tauri signs the worker again after its build-time self-check.
-          "$app/Contents/MacOS/inf-codes-provider" --self-check
-          test "$("$app/Contents/MacOS/inf-codes-tinyasr" --version)" = "$(cat plugins/voice/engine/version.txt)"
-          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$app/Contents/Resources/licenses/tinyasr.txt"
-          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$app/Contents/Resources/licenses/tinyasr-source.tar.gz"
       - name: Preserve executable permissions for the signing runner
         id: macos-input
         if: runner.os == 'macOS' && needs.web.outputs.version != ''
@@ -205,8 +205,8 @@ jobs:
           set -euo pipefail
           cd target/release/bundle/macos
           codesign --verify --deep --strict inf.codes.app
-          inf.codes.app/Contents/MacOS/inf-codes-provider --self-check
-          test "$(inf.codes.app/Contents/MacOS/inf-codes-tinyasr --version)" = "$(cat "$GITHUB_WORKSPACE/plugins/voice/engine/version.txt")"
+          test -x inf.codes.app/Contents/MacOS/inf-desktop
+          test -s inf.codes.app/Contents/Resources/plugins.json
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/desktop-input.tar.gz" inf.codes.app
           echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/desktop-input.tar.gz" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: avrea-com/upload-artifact@2035da04a68654cc5c931c8a44d22d8ab8fbced7 # v1.0.0
@@ -217,7 +217,7 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - name: Verify the application and helpers in the Windows installer
+      - name: Verify the application and plugin catalog in the Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -225,33 +225,17 @@ jobs:
           7z t $installer.FullName
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $files = 7z l -slt $installer.FullName
-          foreach ($binary in 'inf-codes-desktop.exe', 'inf-codes-provider.exe', 'inf-codes-tinyasr.exe') {
-            if ($files -notcontains "Path = $binary") { throw "Missing $binary in NSIS" }
+          foreach ($file in 'inf-desktop.exe', 'inf-voice.exe', 'plugins.json') {
+            if ($files -notcontains "Path = $file") { throw "Missing $file in NSIS" }
           }
-          foreach ($resource in 'tinyasr.txt', 'tinyasr-source.tar.gz') {
-            if ($files -notcontains "Path = licenses\$resource") { throw "Missing $resource in NSIS" }
-          }
-          $output = Join-Path $env:RUNNER_TEMP 'provider-check'
-          7z e $installer.FullName 'inf-codes-provider.exe' 'inf-codes-tinyasr.exe' "-o$output"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $output 'inf-codes-provider.exe') --self-check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $speech = Join-Path $output 'inf-codes-tinyasr.exe'
-          $hash = (Get-Content 'plugins/voice/engine/dist/x86_64-pc-windows-msvc.sha256')[-1]
-          if ((Get-FileHash $speech).Hash -ne $hash) { throw "TinyASR hash mismatch" }
-          if ((& $speech --version) -ne (Get-Content 'plugins/voice/engine/version.txt')) { throw "TinyASR version mismatch" }
-      - name: Verify the application and helpers in the Debian package
+      - name: Verify the application and plugin catalog in the Debian package
         if: runner.os == 'Linux'
         run: |
           set -euo pipefail
           dpkg-deb --extract target/release/bundle/deb/*.deb "$RUNNER_TEMP/deb"
-          test -x "$RUNNER_TEMP/deb/usr/bin/inf-codes-desktop"
-          "$RUNNER_TEMP/deb/usr/bin/inf-codes-provider" --self-check
-          speech="$RUNNER_TEMP/deb/usr/bin/inf-codes-tinyasr"
-          test "$(sha256sum "$speech" | cut -d' ' -f1)" = "$(tail -1 plugins/voice/engine/dist/x86_64-unknown-linux-gnu.sha256)"
-          test "$("$speech" --version)" = "$(cat plugins/voice/engine/version.txt)"
-          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$(find "$RUNNER_TEMP/deb" -path '*/licenses/tinyasr.txt' -print -quit)"
-          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$(find "$RUNNER_TEMP/deb" -path '*/licenses/tinyasr-source.tar.gz' -print -quit)"
+          test -x "$RUNNER_TEMP/deb/usr/bin/inf-desktop"
+          test -x "$RUNNER_TEMP/deb/usr/bin/inf-voice"
+          test -s "$(find "$RUNNER_TEMP/deb" -name plugins.json -print -quit)"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: needs.web.outputs.version == ''
         with:
@@ -268,26 +252,20 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # This tests the runtime with cmd.exe and does not depend on the installer.
-  windows-terminal:
-    name: Windows ConPTY shell lifecycle
+  windows-updater:
+    name: Windows updater checks
     needs: [web, rust]
     if: *build-desktop
     runs-on: avrea-windows-2025-8-vcpu
     timeout-minutes: 30
     steps:
       - *checkout
+      - *bun
       - *rust-cache
-      - name: Exercise a real Windows ConPTY session
-        shell: pwsh
-        run: |
-          $result = cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::shell_lifecycle -- --exact --color never
-          $code = $LASTEXITCODE
-          $result
-          if ($code -ne 0) { exit $code }
-          if (-not ($result -match '^test terminal::tests::shell_lifecycle \.\.\. ok$')) {
-            throw 'The ConPTY lifecycle test did not run'
-          }
+      - run: bun install --frozen-lockfile
+      - run: bun run build:plugins
+      - run: bun run build:frontend
+      - run: cargo test --locked -p inf-desktop updates::tests
 
   # Notarization can run while the Windows and Linux packages finish.
   desktop-macos:
@@ -335,7 +313,7 @@ jobs:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: bash apps/app-desktop/signing-keychain.sh
+        run: bash apps/desktop/signing-keychain.sh
       - name: Staple both tickets and verify the installed and update copies
         env:
           VERSION: ${{ needs.web.outputs.version }}
@@ -343,7 +321,7 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           SIGNING_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
           NOTARY_KEYCHAIN: ${{ runner.temp }}/signing.keychain-db
-        run: bash apps/app-desktop/notarize.sh
+        run: bash apps/desktop/notarize.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dmg
@@ -354,7 +332,7 @@ jobs:
 
   release:
     name: Publish desktop installers, updates and signed Android APK
-    needs: [web, desktop, windows-terminal, macos, android-sign]
+    needs: [web, desktop, windows-updater, macos, android-sign]
     if: needs.web.outputs.version != ''
     runs-on: avrea-ubuntu-24.04-2-vcpu
     timeout-minutes: 15
@@ -378,7 +356,7 @@ jobs:
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName --jq 'map(.tagName)')
-          bun apps/app-desktop/release.ts collect "$previous"
+          bun apps/desktop/release.ts collect "$previous"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends minisign
       - name: Sign the verified installers and update archive
@@ -390,7 +368,7 @@ jobs:
           test -n "$TAURI_SIGNING_PRIVATE_KEY"
           test -n "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD"
           for file in "$PWD"/release/*; do
-            bun run --cwd apps/app-desktop tauri signer sign --app-version "$VERSION" "$file" > /dev/null
+            bun run --cwd apps/desktop tauri signer sign --app-version "$VERSION" "$file" > /dev/null
             test -s "$file.sig"
           done
       - name: Verify each signature and generate latest.json
@@ -403,7 +381,7 @@ jobs:
             base64 --decode "$file" > "$RUNNER_TEMP/updater.sig"
             minisign -Vm "${file%.sig}" -p "$RUNNER_TEMP/updater.pub" -x "$RUNNER_TEMP/updater.sig"
           done
-          bun apps/app-desktop/release.ts manifest
+          bun apps/desktop/release.ts manifest
       - name: Publish only after all assets have been uploaded to the draft
         env:
           GH_TOKEN: ${{ github.token }}
@@ -426,7 +404,7 @@ jobs:
       - name: Select the newest stable Xcode available on the runner
         run: |
           set -euo pipefail
-          bash apps/app-mobile/scripts/select-xcode.sh
+          bash apps/mobile/scripts/select-xcode.sh
           echo "NODE_BINARY=$(command -v node)" >> "$GITHUB_ENV"
           if [[ "${{ needs.rust.outputs.ios_runner }}" == xcode-27 ]]; then
             echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
@@ -437,7 +415,7 @@ jobs:
           path: |
             ~/Library/Caches/CocoaPods
             ~/.cocoapods/repos/trunk
-          key: pods-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/app-mobile/**/*.podspec') }}
+          key: pods-${{ runner.arch }}-${{ hashFiles('bun.lock', 'apps/mobile/**/*.podspec') }}
           restore-keys: pods-${{ runner.arch }}-
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - *rust-cache
@@ -445,9 +423,9 @@ jobs:
       - name: Build and verify the simulator application
         if: needs.web.outputs.version == ''
         run: |
-          bun run build:ios:sim
+          bun run --cwd apps/mobile release:ios:sim
           app=target/inf-ios-simulator/Build/Products/Release-iphonesimulator/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
+          bun apps/mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
           strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
           xcrun lipo "$app/infcodes" -verify_arch arm64
           codesign --verify "$app"
@@ -462,9 +440,9 @@ jobs:
       - name: Build an unsigned device application without distribution credentials
         if: needs.web.outputs.version == ''
         run: |
-          bun run build:ios
+          bun run --cwd apps/mobile release:ios
           app=target/inf-ios/Build/Products/Release-iphoneos/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
+          bun apps/mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
           strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
           xcrun lipo "$app/infcodes" -verify_arch arm64
           ditto -c -k --keepParent "$app" inf-codes-ios-device-unsigned.zip
@@ -478,14 +456,13 @@ jobs:
       - name: Archive the tagged iOS app without signing credentials
         if: needs.web.outputs.version != ''
         env:
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-          INF_IOS_BUILD_NUMBER: ${{ github.run_number }}
+          INF_IOS_BUILD_NUMBER: ${{ needs.web.outputs.ios_build }}
         run: |
           set -euo pipefail
-          bun run --cwd apps/app-mobile build:ios:archive
+          bun run --cwd apps/mobile release:ios:archive
           app=target/infcodes.xcarchive/Products/Applications/infcodes.app
-          bun apps/app-mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
+          bun apps/mobile/scripts/verify-webview.ts < "$app/main.jsbundle"
           strings "$app/infcodes" | grep -Fx 'verticalBarEdge'
           xcrun lipo "$app/infcodes" -verify_arch arm64
           COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/ios-input.tar.gz" -C target infcodes.xcarchive
@@ -510,7 +487,7 @@ jobs:
     steps:
       - *checkout
       - name: Select Xcode for export without rebuilding the app
-        run: bash apps/app-mobile/scripts/select-xcode.sh --export
+        run: bash apps/mobile/scripts/select-xcode.sh --export
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-signing-input
@@ -524,14 +501,13 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ios-input.tar.gz" -C "$RUNNER_TEMP"
       - name: Export a signed IPA and verify the embedded build
         env:
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-          INF_IOS_BUILD_NUMBER: ${{ github.run_number }}
+          INF_IOS_BUILD_NUMBER: ${{ needs.web.outputs.ios_build }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
           IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
           IOS_PROFILE: ${{ secrets.IOS_PROFILE }}
-        run: bash apps/app-mobile/scripts/sign-ios.sh
+        run: bash apps/mobile/scripts/sign-ios.sh
       - name: Validate with Apple and wait for processing in App Store Connect
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -571,30 +547,18 @@ jobs:
       - *rust-cache
       - run: bun install --frozen-lockfile
       - if: needs.web.outputs.version == ''
-        run: bun run build:android
-      - name: Prepare optional Android push configuration for the tagged APK
-        if: needs.web.outputs.version != ''
-        env:
-          GOOGLE_SERVICES: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          set -euo pipefail
-          if [[ -n "$GOOGLE_SERVICES" ]]; then
-            umask 077
-            printf '%s' "$GOOGLE_SERVICES" | base64 --decode > "$RUNNER_TEMP/google-services.json"
-            echo "EXPO_GOOGLE_SERVICES_FILE=$RUNNER_TEMP/google-services.json" >> "$GITHUB_ENV"
-          fi
+        run: bun run --cwd apps/mobile release:android
       - name: Build a versioned APK without access to the release key
         if: needs.web.outputs.version != ''
         env:
-          EXPO_PROJECT_ID: ${{ vars.EXPO_PROJECT_ID }}
           INF_RELEASE_VERSION: ${{ needs.web.outputs.version }}
-        run: bun run --cwd apps/app-mobile build:android
+        run: bun run --cwd apps/mobile release:android
       - name: Check the APK signature, embedded interface and both relay libraries
         env:
           VERSION: ${{ needs.web.outputs.version }}
         run: |
           set -euo pipefail
-          apk=apps/app-mobile/android/app/build/outputs/apk/release/app-release.apk
+          apk=apps/mobile/android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump permissions "$apk" > "$RUNNER_TEMP/permissions"
           if [[ -n "$VERSION" ]]; then
@@ -605,9 +569,9 @@ jobs:
             exit 1
           fi
           unzip -Z1 "$apk" > "$RUNNER_TEMP/apk-files"
-          unzip -p "$apk" assets/index.android.bundle | bun apps/app-mobile/scripts/verify-webview.ts
+          unzip -p "$apk" assets/index.android.bundle | bun apps/mobile/scripts/verify-webview.ts
           for abi in arm64-v8a x86_64; do
-            grep -Fx "lib/$abi/libinf_codes_mobile.so" "$RUNNER_TEMP/apk-files"
+            grep -Fx "lib/$abi/libinf_transport.so" "$RUNNER_TEMP/apk-files"
           done
           cp "$apk" inf-codes-android-test.apk
       - name: Verify 16 KB ZIP and ELF alignment of the packaged Android libraries
@@ -713,30 +677,19 @@ jobs:
       - *rust-cache
       - *bun
       - run: bun install --frozen-lockfile
-      - run: bun run build:providers
-      - run: bun run build:tinyasr
-      - run: cargo build --locked --release -p inf-codes-relay -p inf-codes-server
-      - name: Run 500 live shells on the isolated Linux runner
+      - run: bun run build:plugins
+      - run: bun run build:voice release
+      - run: cargo build --locked --release -p inf-relay -p inf-core
+      - name: Verify the packaged server and built-in plugin catalog
         run: |
-          ulimit -n 4096
-          cargo test --locked --release -p inf-codes-runtime --lib terminal::tests::five_hundred_live_shells -- --ignored --exact
-      # Preserve executable permissions when downloading the binaries.
-      - run: |
-          tar -czf inf-codes-linux-x86_64.tar.gz -C target/release \
-            inf-codes-relay inf-codes-server inf-codes-provider inf-codes-tinyasr \
-            -C ../../plugins/providers/bridge LICENSE.bb \
-            -C ../../voice/engine/dist LICENSE.tinyasr tinyasr-source.tar.gz
-      - name: Verify the shipped server tools
-        run: |
+          set -euo pipefail
+          tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-relay inf-core inf-voice \
+            -C ../../apps/desktop/dist plugins.json catalog -C ../../../scripts/voice LICENSE.bb
           tools=$(mktemp -d "$RUNNER_TEMP/inf-tools.XXXXXXXX")
           tar -xzf inf-codes-linux-x86_64.tar.gz -C "$tools"
-          test -x "$tools/inf-codes-relay"
-          test -x "$tools/inf-codes-server"
-          "$tools/inf-codes-provider" --self-check
-          cmp target/release/inf-codes-tinyasr "$tools/inf-codes-tinyasr"
-          test "$("$tools/inf-codes-tinyasr" --version)" = "$(cat plugins/voice/engine/version.txt)"
-          cmp plugins/voice/engine/dist/LICENSE.tinyasr "$tools/LICENSE.tinyasr"
-          cmp plugins/voice/engine/dist/tinyasr-source.tar.gz "$tools/tinyasr-source.tar.gz"
+          test -x "$tools/inf-relay"
+          test "$("$tools/inf-voice" --self-check)" = inf-voice-v1
+          echo '{"id":1,"method":"state.snapshot"}' | "$tools/inf-core" --profile "$tools/profile" --plugins "$tools/plugins.json" | jq -e '.result.plugins | length > 0'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: inf-codes-linux-x86_64.tar.gz

@@ -16,6 +16,12 @@ export default definePlugin((ctx) => {
       path: text(input, "path"),
     }),
   );
+  ctx.rpc.handle("createWorktree", (input) =>
+    ctx.workspaces.create({
+      projectId: text(input, "projectId"),
+      slug: text(input, "slug"),
+    }),
+  );
   ctx.rpc.handle("chat", (input) =>
     ctx.chats.create({
       operationId: optional(input, "operationId"),

@@ -93,6 +93,10 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.voice",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.workbench",
       "repository": "https://github.com/inf-codes/inf"
     }

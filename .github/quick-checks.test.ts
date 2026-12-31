@@ -1,93 +1,164 @@
 import { expect, test } from "bun:test";
 import { checksFor } from "./quick-checks";
 
-test("developer notes need no install, published guides get their own tests", () => {
-  expect(checksFor(["README.md", "AGENTS.md", "CLAUDE.md"])).toMatchObject({
-    shared: false,
-    workspaces: [],
-    rust: false,
-  });
-  expect(checksFor(["apps/docs/content/docs/mobile.mdx"])).toMatchObject({
-    shared: false,
-    workspaces: ["docs"],
-    tests: ["./apps/docs"],
-    rust: false,
-  });
+test("notes and independent deployment jobs do not trigger app builds", () => {
+  for (const file of [
+    "README.md",
+    "AGENTS.md",
+    ".github/workflows/relay.yml",
+    ".github/workflows/sites.yml",
+    "deployment/relay/Dockerfile",
+    "deployment/sites/compose.yaml",
+    "apps/relay/src/main.rs",
+  ])
+    expect(checksFor([file])).toMatchObject({
+      ci: false,
+      shared: false,
+      workspaces: [],
+      tests: [],
+      compile: false,
+    });
+  expect(checksFor(["apps/relay/src/main.rs"]).rust).toBe(true);
 });
 
-test("mixed changes keep both app checks and include the shared relay address", () => {
-  const checks = checksFor([
-    "apps/cli/src/build.ts",
-    "apps/app-mobile/src/updates.ts",
-    "packages/relay/production-url.txt",
+test("app directory names map to the real Turbo names and Bun test paths", async () => {
+  const files = [
+    "apps/desktop/release.ts",
+    "apps/mobile/updates.ts",
+    "apps/web/app/page.tsx",
+    "apps/mobile/bridge.test.ts",
+  ];
+  const checks = checksFor(files);
+  expect(checks.workspaces).toEqual(["app-desktop", "app-mobile", "web"]);
+  expect(checks.tests).toEqual([
+    "./apps/desktop/release.test.ts",
+    "./apps/mobile",
+    "./apps/web/tests",
   ]);
-  expect(checks.workspaces).toEqual([
-    "app-mobile",
-    "cli",
-    "@inf.codes/pairing",
-  ]);
-  expect(checks.crates).toEqual(["sync", "relay"]);
+  expect(checks.compile).toBe(false);
+  for (const dir of ["desktop", "mobile", "web"]) {
+    const pkg = await Bun.file(
+      `${import.meta.dir}/../apps/${dir}/package.json`,
+    ).json();
+    expect(checks.workspaces).toContain(pkg.name);
+    expect(pkg.scripts.typecheck).toBeTruthy();
+  }
 });
 
-test("common inputs include consumers outside the package graph", () => {
-  for (const path of [
+test("CLI, plugin host and Core changes build the local test binaries", () => {
+  for (const file of [
+    "apps/core/src/turns.rs",
+    "apps/core/tests/network.test.ts",
+    "apps/cli/index.ts",
+    "packages/plugin-host/src/lib.rs",
+    "packages/transport/src/wire.rs",
+  ]) {
+    const checks = checksFor([file]);
+    expect(checks.core).toBe(true);
+    expect(checks.compile).toBe(true);
+    expect(checks.desktop).toBe(false);
+    expect(checks.crates).toEqual(["inf-core", "inf-plugin-host"]);
+    expect(checks.tests).toContain("./apps/core/tests");
+  }
+  const cli = checksFor(["apps/cli/index.ts"]);
+  expect(cli.tests).toContain("./apps/cli");
+  expect(cli.workspaces).toEqual([]);
+});
+
+test("shared inputs cover manifests, skills, bundled media and consumers outside Turbo", () => {
+  for (const file of [
     "bun.lock",
     "package.json",
+    "scripts/catalog.ts",
     "packages/tsconfig/bun.json",
     "packages/ui/src/components/button.tsx",
-    "packages/app/plugin-sdk/index.ts",
-    "plugins/plugins/build.ts",
-    "examples/chat-count/app.tsx",
+    "packages/ui-runtime/distribution.json",
+    "packages/ui-runtime/publisher.pub",
+    "packages/plugin-sdk/src/server.ts",
+    "plugins/provider-codex/plugin.json",
+    "plugins/inf-control/skills/delegate/SKILL.md",
+    "plugins/settings/updates.tsx",
     "plugins-marketplace/marketplace.json",
     "apps/web/app/assets/terminal-phone-en.webp",
-  ])
-    expect(checksFor([path]).shared).toBe(true);
+  ]) {
+    const checks = checksFor([file]);
+    expect(checks.shared).toBe(true);
+    expect(checks.core).toBe(true);
+    expect(checks.tests).toContain("./packages");
+    expect(checks.tests).toContain("./plugins");
+    expect(checks.tests).toContain("./apps/mobile");
+  }
 });
 
-test("Rust inputs include embedded resources and avoid repeating relay.yml", () => {
-  expect(checksFor(["plugins/voice/engine/main.rs"]).tinyasr).toBe(true);
-  expect(checksFor(["plugins/voice/engine/version.txt"]).tinyasr).toBe(true);
-  expect(checksFor(["plugins/voice/recording.ts"]).tinyasr).toBe(false);
-  expect(checksFor(["plugins/memory/instructions.md"]).crates).toContain(
-    "runtime",
-  );
-  expect(checksFor(["plugins/providers/engine/src/lib.rs"]).crates).toEqual([
-    "providers",
-  ]);
-  expect(checksFor(["Cargo.lock"]).crates).toEqual([
-    "providers",
-    "mobile",
-    "bridge",
-    "runtime",
-    "server",
-  ]);
-  expect(checksFor(["apps/relay/src/lib.rs"])).toMatchObject({
-    rust: true,
-    crates: [],
-    shared: false,
+test("native shell builds require Tauri libraries and only requested Cargo suites", () => {
+  const native = checksFor(["apps/desktop/src-tauri/src/updates.rs"]);
+  expect(native).toMatchObject({
+    compile: true,
+    desktop: true,
+    core: false,
+    crates: ["inf-desktop"],
+    workspaces: ["app-desktop"],
   });
-});
-
-test("mixed relay changes and desktop-only modules avoid unrelated Cargo suites", () => {
-  const sync = "packages/relay/sync/src/link.rs";
-  for (const path of [
-    "apps/relay/src/lib.rs",
-    "packages/relay/sync/Cargo.toml",
-    "Cargo.lock",
-    ".github/workflows/relay.yml",
-  ])
-    expect(checksFor([sync, path]).crates).not.toContain("sync");
-  expect(checksFor([sync, "deployment/relay/README.md"]).crates).toContain(
-    "sync",
-  );
+  const crates = ["inf-core", "inf-plugin-host", "inf-desktop"];
+  for (const file of ["Cargo.lock", "Cargo.toml", ".cargo/config.toml"])
+    expect(checksFor([file])).toMatchObject({
+      desktop: true,
+      compile: true,
+      crates,
+    });
   expect(
     checksFor([
-      "plugins/settings/desktop.rs",
-      "packages/app/bridge/src/desktop.rs",
-    ]),
-  ).toMatchObject({ rust: true, crates: [] });
-  expect(checksFor(["plugins/memory/server.rs"]).crates).toContain("runtime");
-  expect(checksFor(["packages/app/bridge/src/lib.rs"]).crates).toContain(
-    "bridge",
-  );
+      "apps/desktop/src-tauri/tauri.conf.json",
+      "apps/core/src/lib.rs",
+    ]).crates,
+  ).toEqual(crates);
+});
+
+test("transport pairing and the native header reach their consumers in mixed PRs", () => {
+  const checks = checksFor([
+    "packages/transport/pairing.ts",
+    "packages/transport/include/inf_transport.h",
+    "apps/relay/src/main.rs",
+    "apps/web/tests/installers.test.ts",
+  ]);
+  expect(checks.workspaces).toEqual(["app-mobile", "web"]);
+  expect(checks.tests).toContain("./packages/transport");
+  expect(checks.compile).toBe(false);
+});
+
+test("CI inputs select the workflow tests and emit both runner decisions from NUL-delimited paths", () => {
+  for (const file of [
+    ".github/quick-checks.ts",
+    ".github/quick-checks.test.ts",
+    ".github/workflows/ci.yml",
+    ".github/workflows.test.ts",
+    ".github/actions/rust-cache/action.yml",
+  ])
+    expect(checksFor([file])).toMatchObject({
+      ci: true,
+      shared: true,
+      compile: true,
+    });
+  const plan = (files: string[]) => {
+    const result = Bun.spawnSync(
+      [process.execPath, `${import.meta.dir}/quick-checks.ts`, "--plan"],
+      {
+        stdin: Buffer.from(`${files.join("\0")}\0`),
+      },
+    );
+    expect(result.exitCode).toBe(0);
+    return result.stdout.toString().trim().split("\n");
+  };
+  expect(plan(["apps/desktop/src-tauri/src/main.rs"])).toEqual([
+    "compile=true",
+    "desktop=true",
+  ]);
+  expect(plan(["notes with spaces.md", "plugins/chat-view/turn.tsx"])).toEqual([
+    "compile=true",
+    "desktop=false",
+  ]);
+  expect(plan(["apps/mobile/updates.ts"])).toEqual([
+    "compile=false",
+    "desktop=false",
+  ]);
 });

@@ -2,6 +2,7 @@ import * as React from "react";
 import * as jsx from "react/jsx-runtime";
 import * as ReactDOM from "react-dom";
 import { createRoot } from "react-dom/client";
+import { type DesktopBridge, desktopUpdates } from "./app-updates";
 import { controls, primitives } from "./controls";
 import * as sdk from "./index";
 import { mobileTransport } from "./mobile";
@@ -64,7 +65,7 @@ Object.assign(window, {
 declare global {
   interface Window {
     __TAURI__?: {
-      core: { invoke(command: string, args: object): Promise<unknown> };
+      core: DesktopBridge;
     };
   }
 }
@@ -80,10 +81,13 @@ document.addEventListener("DOMContentLoaded", async () => {
   ) {
     document.documentElement.dataset.macWindow = "";
   }
+  const updates = mobile ? undefined : desktopUpdates(window.__TAURI__?.core);
   const client = new sdk.Client(
     mobile
       ? mobileTransport()
       : async (method, params) => {
+          if (method === "updates.info") return updates?.read();
+          if (method === "updates.action") return updates?.read(params);
           if (!window.__TAURI__)
             throw Error("Open this workspace in the desktop app.");
           return window.__TAURI__.core.invoke("call", { method, params });
@@ -97,6 +101,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     "pagehide",
     () => {
       unsubscribe();
+      updates?.stop();
       stop();
     },
     { once: true },

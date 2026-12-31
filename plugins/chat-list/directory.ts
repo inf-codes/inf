@@ -19,6 +19,7 @@ export type ProjectOption = {
   source: Source;
   workspace: Workspace;
   name: string;
+  worktree?: { name: string; project?: string };
   key: string;
 };
 export type Row = {
@@ -192,7 +193,11 @@ export function useDirectory() {
     const byId = new Map<string, ProjectOption>();
     for (const workspace of workspaces) {
       const repo = repos.find((item) => item.id === workspace.projectId);
-      const dir = workspace.path.split(/[\\/]/).at(-1) ?? workspace.path;
+      const dir =
+        workspace.path.split(/[\\/]/).filter(Boolean).at(-1) ?? workspace.path;
+      // Older nodes identify linked checkouts only by their distinct path.
+      const linked =
+        workspace.isWorktree ?? (!!repo && repo.path !== workspace.path);
       const name = !repo
         ? dir
         : repo.path === workspace.path
@@ -202,6 +207,7 @@ export function useDirectory() {
         source,
         workspace,
         name,
+        worktree: linked ? { name: dir, project: repo?.name } : undefined,
         key: `${source.index.identity.nodeId}:${workspace.id}`,
       };
       projects.push(item);

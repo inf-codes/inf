@@ -24,6 +24,12 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { Appearance, useAppearance } from "./appearance";
+import {
+  UpdateIndicator,
+  UpdateSettings,
+  useUpdates,
+  useUpdateWatcher,
+} from "./updates";
 
 const pages = "workbench.pages/v1";
 const settings = "settings.pages/v1";
@@ -39,9 +45,9 @@ function General() {
     }
   });
   const [error, warn] = useState(false);
-  if (!state) return null;
   return (
     <>
+      <UpdateSettings />
       <section>
         <h3 className="ui-heading mb-3">Chats</h3>
         <div className="ui-group">
@@ -69,29 +75,33 @@ function General() {
         </div>
         {error && <p role="alert">Could not save your preference.</p>}
       </section>
-      <section>
-        <h3 className="ui-heading mb-3">{selected ?? "This computer"}</h3>
-        <dl className="ui-group m-0">
-          {Object.entries({
-            Device: state.identity.deviceId,
-            Node: state.identity.nodeId,
-            Network: state.identity.networkId,
-          }).map(([label, id]) => (
-            <div key={label} className="ui-row">
-              <dt className="font-medium">{label} ID</dt>
-              <dd className="m-0 select-all font-mono text-xs text-muted-foreground wrap-anywhere">
-                {id}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      </section>
+      {state && (
+        <section>
+          <h3 className="ui-heading mb-3">{selected ?? "This computer"}</h3>
+          <dl className="ui-group m-0">
+            {Object.entries({
+              Device: state.identity.deviceId,
+              Node: state.identity.nodeId,
+              Network: state.identity.networkId,
+            }).map(([label, id]) => (
+              <div key={label} className="ui-row">
+                <dt className="font-medium">{label} ID</dt>
+                <dd className="m-0 select-all font-mono text-xs text-muted-foreground wrap-anywhere">
+                  {id}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
     </>
   );
 }
 
-function SettingsButton({ page }: { page: string }) {
+function SettingsButton({ page, general }: { page: string; general: string }) {
   useAppearance();
+  useUpdateWatcher();
+  const { notice, pending, update, act } = useUpdates();
   const screens = useArea(pages);
   const area = useArea(settings);
   // Sections with their own rail shortcut highlight that button instead.
@@ -99,7 +109,13 @@ function SettingsButton({ page }: { page: string }) {
     (item) => item.page === area.activeId && item.group === "Shortcuts",
   );
   const active = screens.activeId === page && !shortcut;
+  const updates = () => {
+    area.open(general);
+    screens.open(page);
+  };
   const open = () => {
+    if (notice && window.matchMedia("(width < 380px)").matches)
+      return updates();
     if (shortcut || !area.activeId) {
       const first = area.items.find((item) => item.group !== "Shortcuts");
       if (first) area.open(first.page);
@@ -125,31 +141,48 @@ function SettingsButton({ page }: { page: string }) {
     return () => window.removeEventListener("keydown", key);
   });
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            aria-label="Settings"
-            aria-pressed={active}
-            variant="ghost"
-            size="icon"
-            className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:mt-auto md:size-9 md:rounded-lg"
-            onClick={open}
-          />
-        }
-      >
-        {active && (
-          <span className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary" />
-        )}
-        <Gear
-          className="size-5 md:size-[18px] motion-safe:transition-transform in-aria-pressed:scale-110"
-          aria-hidden="true"
+    <>
+      {notice && (
+        <UpdateIndicator
+          notice={notice}
+          pending={pending}
+          onClick={update?.platform === "desktop" ? act : updates}
         />
-      </TooltipTrigger>
-      <TooltipContent side="right" sideOffset={7}>
-        Settings
-      </TooltipContent>
-    </Tooltip>
+      )}
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              aria-label="Settings"
+              aria-pressed={active}
+              variant="ghost"
+              size="icon"
+              className={`relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:size-9 md:rounded-lg ${notice ? "" : "md:mt-auto"}`}
+              onClick={open}
+            />
+          }
+        >
+          {active && (
+            <span className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary" />
+          )}
+          <Gear
+            className="size-5 md:size-[18px] motion-safe:transition-transform in-aria-pressed:scale-110"
+            aria-hidden="true"
+          />
+          {notice && (
+            <span
+              role="status"
+              className="absolute end-1.5 top-1.5 size-2 rounded-full bg-brand min-[380px]:sr-only"
+            >
+              <span className="sr-only">{notice}</span>
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="right" sideOffset={7}>
+          Settings
+        </TooltipContent>
+      </Tooltip>
+    </>
   );
 }
 
@@ -290,5 +323,7 @@ export default defineView((ui) => {
     id: "settings",
     render: Settings,
   });
-  ui.slots.add("workbench.tools/v1", () => <SettingsButton page={screen} />);
+  ui.slots.add("workbench.tools/v1", () => (
+    <SettingsButton page={screen} general={page} />
+  ));
 });

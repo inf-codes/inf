@@ -30,6 +30,7 @@ import { SelectField } from "@inf.codes/ui/components/select";
 import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import { type Network, type Selection, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
+import { NewWorktree } from "./worktree";
 
 function localLabel(id?: string) {
   return id && !/^[0-9a-f-]{36}$/i.test(id) ? id : "This computer";
@@ -150,18 +151,22 @@ const itemStyle =
 
 export function Destination({
   selection,
+  openWorktree,
   disabled = false,
 }: {
   selection: Selection;
+  openWorktree?: (workspaceId: string) => void;
   disabled?: boolean;
 }) {
-  const { state, error } = useCore();
+  const { state, selected, error } = useCore();
   const device = useDevice();
   const editable = !!selection.draft;
   const workspace = selection.workspace;
+  const project = selection.project;
   const name =
-    selection.project?.name ??
-    (workspace ? "Project unavailable" : "No project");
+    project && workspace && workspace.path !== project.path
+      ? `${project.name} · ${workspace.path.split(/[\\/]/).at(-1)}`
+      : (project?.name ?? (workspace ? "Project unavailable" : "No project"));
   const title = editable
     ? `Choose a project on ${device}. Current selection is ${name}`
     : `Working folder · ${name} · ${device}`;
@@ -278,6 +283,23 @@ export function Destination({
           </PopoverContent>
         </Popover>
       )}
+      {editable &&
+        project?.canCreateWorktree &&
+        selection.newChat &&
+        openWorktree && (
+          <NewWorktree
+            key={JSON.stringify([
+              selected,
+              state?.identity.nodeId,
+              project.id,
+              workspace?.id,
+            ])}
+            project={project}
+            device={device}
+            disabled={disabled || !!error}
+            onCreated={openWorktree}
+          />
+        )}
     </>
   );
 }

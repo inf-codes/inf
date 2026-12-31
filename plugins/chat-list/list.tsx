@@ -33,6 +33,7 @@ import {
   useCore,
 } from "@inf.codes/ui-runtime";
 import { Fragment, useEffect, useRef, useState } from "react";
+import { useWorktreeBranches } from "./branches";
 import { groupChats, type Row, useDirectory } from "./directory";
 import { Limits } from "./limits";
 import {
@@ -47,6 +48,7 @@ import { SubagentRows } from "./subagents";
 export function ChatList(context: Selection) {
   const { state, selected } = useCore();
   const { sources, projects, rows, invoke } = useDirectory();
+  const watchBranch = useWorktreeBranches();
   const [device, chooseDevice] = useState("");
   const [workspace, chooseWorkspace] = useState("");
   const [archived, archive] = useState(false);
@@ -582,6 +584,7 @@ export function ChatList(context: Selection) {
                       >
                         <ChatRow
                           row={row}
+                          watchBranch={watchBranch}
                           showComputer={!source && sources.length > 1}
                           showLocation={!byProject || !!row.chat.pinned}
                           dialogOpen={!!dialog}

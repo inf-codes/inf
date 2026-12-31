@@ -24,7 +24,6 @@ pub(super) struct Vault {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Request {
-    plugin: String,
     set: String,
     key: String,
     expected_revision: Option<i64>,
@@ -49,8 +48,7 @@ impl Request {
     fn parse(value: Value) -> Result<Self> {
         // Never reflect malformed credential fields in a transport error.
         let input: Self = serde_json::from_value(value).map_err(|_| invalid())?;
-        if !name(&input.plugin)
-            || !name(&input.set)
+        if !name(&input.set)
             || !name(&input.key)
             || input
                 .value
@@ -64,8 +62,7 @@ impl Request {
 
     fn aad(&self, revision: i64) -> Result<Vec<u8>> {
         Ok(serde_json::to_vec(&(
-            "inf.secret.v1",
-            &self.plugin,
+            "inf.shared-secret.v1",
             &self.set,
             &self.key,
             revision,
@@ -73,7 +70,7 @@ impl Request {
     }
 
     fn status(&self, revision: i64, configured: bool) -> Value {
-        json!({"plugin":self.plugin, "set":self.set, "key":self.key, "revision":revision, "configured":configured})
+        json!({"set":self.set, "key":self.key, "revision":revision, "configured":configured})
     }
 }
 
@@ -125,10 +122,10 @@ impl Vault {
         )?;
         db.execute_batch(
             "PRAGMA trusted_schema = OFF;
-            CREATE TABLE IF NOT EXISTS secrets(
-                plugin TEXT NOT NULL, scope TEXT NOT NULL, name TEXT NOT NULL,
+            CREATE TABLE IF NOT EXISTS shared_secrets(
+                scope TEXT NOT NULL, name TEXT NOT NULL,
                 revision INTEGER NOT NULL CHECK(revision>0), sealed BLOB,
-                PRIMARY KEY(plugin,scope,name)
+                PRIMARY KEY(scope,name)
             ) STRICT;",
         )?;
         Ok(Self { db, key })
@@ -138,8 +135,8 @@ impl Vault {
         Ok(self
             .db
             .query_row(
-                "SELECT revision,sealed FROM secrets WHERE plugin=? AND scope=? AND name=?",
-                params![request.plugin, request.set, request.key],
+                "SELECT revision,sealed FROM shared_secrets WHERE scope=? AND name=?",
+                params![request.set, request.key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
@@ -182,10 +179,12 @@ impl Vault {
             .as_ref()
             .map(|s| self.seal(&request, revision, s))
             .transpose()?;
-        let n=self.db.execute("INSERT INTO secrets(plugin,scope,name,revision,sealed) VALUES(?,?,?,?,?)
-            ON CONFLICT(plugin,scope,name) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed
-            WHERE excluded.revision>secrets.revision",
-            params![request.plugin,request.set,request.key,revision,sealed])?;
+        let n = self.db.execute(
+            "INSERT INTO shared_secrets(scope,name,revision,sealed) VALUES(?,?,?,?)
+            ON CONFLICT(scope,name) DO UPDATE SET revision=excluded.revision,sealed=excluded.sealed
+            WHERE excluded.revision>shared_secrets.revision",
+            params![request.set, request.key, revision, sealed],
+        )?;
         if n != 1 {
             return Err(conflict());
         }
@@ -193,6 +192,19 @@ impl Vault {
     }
 
     pub(super) fn manage(&self, method: &str, params: Value) -> Result<Value> {
+        if method == "secrets.list" {
+            if params != json!({}) {
+                return Err(invalid());
+            }
+            // Only metadata is projected. Ciphertexts and tombstones stay here.
+            let rows = self.db.prepare_cached(
+                "SELECT scope,name,revision FROM shared_secrets WHERE sealed IS NOT NULL ORDER BY scope,name"
+            )?.query_map([], |row| Ok(json!({
+                "set": row.get::<_, String>(0)?, "key": row.get::<_, String>(1)?,
+                "revision": row.get::<_, i64>(2)?, "configured": true
+            })))?.collect::<rusqlite::Result<Vec<_>>>()?;
+            return Ok(Value::Array(rows));
+        }
         let request = Request::parse(params)?;
         if request.revision.is_some() {
             return Err(invalid());
@@ -211,9 +223,8 @@ impl Vault {
         }
     }
 
-    pub(super) fn secret(&self, plugin: &str, binding: &Secret) -> Result<Zeroizing<String>> {
+    pub(super) fn secret(&self, binding: &Secret) -> Result<Zeroizing<String>> {
         let request = Request {
-            plugin: plugin.into(),
             set: binding.set.clone(),
             key: binding.key.clone(),
             expected_revision: None,
@@ -242,10 +253,8 @@ impl Vault {
         let secret = sealed
             .map(|body| self.reveal(&request, revision, &body))
             .transpose()?;
-        Ok(
-            json!({"plugin":request.plugin,"set":request.set,"key":request.key,
-            "value":secret.as_ref().map(|s| s.as_str()),"revision":revision}),
-        )
+        Ok(json!({"set":request.set,"key":request.key,
+            "value":secret.as_ref().map(|s| s.as_str()),"revision":revision}))
     }
 
     pub(super) fn install(&self, params: Value) -> Result<Value> {
@@ -288,7 +297,7 @@ mod tests {
     fn transfer_is_idempotent_and_a_revoked_value_cannot_be_replayed() -> Result<()> {
         let from = open();
         let to = open();
-        let reference = json!({"plugin":"fixture","set":"ci","key":"token"});
+        let reference = json!({"set":"ci","key":"token"});
         let mut input = reference.clone();
         input["value"] = json!("synthetic");
         from.manage("secrets.set", input)?;
@@ -308,15 +317,15 @@ mod tests {
         let vault = open();
         vault.manage(
             "secrets.set",
-            json!({"plugin":"fixture","set":"ci","key":"a","value":"synthetic"}),
+            json!({"set":"ci","key":"a","value":"synthetic"}),
         )?;
-        vault.db.execute("UPDATE secrets SET name='b'", [])?;
-        let swapped = vault.export(json!({"plugin":"fixture","set":"ci","key":"b"}));
+        vault.db.execute("UPDATE shared_secrets SET name='b'", [])?;
+        let swapped = vault.export(json!({"set":"ci","key":"b"}));
         assert_eq!(swapped.unwrap_err().code, "vault_locked");
         vault
             .db
-            .execute("UPDATE secrets SET name='a',revision=2", [])?;
-        let changed = vault.export(json!({"plugin":"fixture","set":"ci","key":"a"}));
+            .execute("UPDATE shared_secrets SET name='a',revision=2", [])?;
+        let changed = vault.export(json!({"set":"ci","key":"a"}));
         assert_eq!(changed.unwrap_err().code, "vault_locked");
         Ok(())
     }

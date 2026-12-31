@@ -98,6 +98,48 @@ export class Drafts {
     this.#all.set(key, draft);
     return draft;
   }
+
+  moveToWorktree(from: string, to: string) {
+    const source = this.get(from);
+    const target = this.get(to);
+    if (
+      source.busy ||
+      source.uncertain ||
+      source.operation ||
+      source.createdChatId ||
+      target.text ||
+      target.attachments.length ||
+      target.busy ||
+      target.operation
+    )
+      return;
+    // The destination is new. Transfer the unsent input and model choice,
+    // never a one-time permission or a request for the previous folder.
+    const {
+      text,
+      attachments,
+      selectedProvider,
+      model,
+      modelName,
+      effort,
+      serviceTier,
+      promptMode,
+      sessionOptions,
+    } = source;
+    this.set(from, { text: "", attachments: [] });
+    this.set(to, {
+      text,
+      attachments,
+      selectedProvider,
+      model,
+      modelName,
+      effort,
+      serviceTier,
+      promptMode,
+      sessionOptions,
+    });
+  }
+
   set(key: string, value: Draft) {
     this.#all.set(key, value);
     try {

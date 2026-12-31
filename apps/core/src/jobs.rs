@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, thread, time::Duration};
 
+mod next;
+
 pub(crate) type Definitions = BTreeMap<String, Schedule>;
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -151,6 +153,9 @@ impl Core {
     }
 
     pub(crate) fn jobs(&self, method: &str, request: Value, owner: Option<&str>) -> Result<Value> {
+        if method == "jobs.next" {
+            return next::calculate(request).map(Value::from);
+        }
         let selected = request
             .get("plugin")
             .map(|_| field(&request, "plugin"))

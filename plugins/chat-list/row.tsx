@@ -1,3 +1,4 @@
+import branchIcon from "@iconify-icons/ph/git-branch";
 import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
@@ -32,9 +33,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { Slot } from "@inf.codes/ui-runtime";
-import { useId, useRef, useState } from "react";
+import { Icon, Slot } from "@inf.codes/ui-runtime";
+import { useEffect, useId, useRef, useState } from "react";
+import type { useWorktreeBranches } from "./branches";
 import { date, type Row } from "./directory";
+import en from "./locales/worktrees.en.json";
+import ru from "./locales/worktrees.ru.json";
 
 export const confirmDeleteKey = "inf.codes.chat-list.confirm-delete";
 function confirmDeletion() {
@@ -84,6 +88,7 @@ export type Change = (row: Row, update: Update, skip?: boolean) => void;
 
 export function ChatRow({
   row,
+  watchBranch,
   showComputer,
   showLocation,
   current,
@@ -95,6 +100,7 @@ export function ChatRow({
   local,
 }: {
   row: Row;
+  watchBranch: ReturnType<typeof useWorktreeBranches>;
   showComputer: boolean;
   showLocation: boolean;
   current: boolean;
@@ -124,6 +130,31 @@ export function ChatRow({
       })
     : "";
   const location = [project?.name ?? "No project", source.name].join(" · ");
+  const tree = project?.worktree;
+  const key = tree && !source.offline ? project.key : undefined;
+  const [branch, setBranch] = useState<string | null>(null);
+  useEffect(() => {
+    setBranch(null);
+    if (!key || !area.current) return;
+    return watchBranch(area.current, {
+      key,
+      peer: source.peer,
+      workspaceId: chat.workspaceId,
+      update: setBranch,
+    });
+  }, [watchBranch, key, source.peer, chat.workspaceId]);
+  const labels =
+    typeof navigator !== "undefined" && navigator.language?.startsWith("ru")
+      ? ru
+      : en;
+  const details = tree
+    ? [
+        `${labels.worktree} · ${project.workspace.path}`,
+        branch && `${labels.branch} · ${branch}`,
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : undefined;
   const lastAgent = turn
     ? [
         "Last agent",
@@ -206,7 +237,9 @@ export function ChatRow({
           variant="ghost"
           className="relative isolate h-auto min-h-11 min-w-0 w-full flex-col items-stretch gap-0.5 border-0 px-2 py-2 text-start font-medium whitespace-normal hover:bg-accent/65 md:pointer-fine:min-h-9 md:pointer-fine:py-[7px]"
           aria-keyshortcuts="Shift+F10 ContextMenu"
-          aria-description={[location, updated].filter(Boolean).join(" · ")}
+          aria-description={[location, details, updated]
+            .filter(Boolean)
+            .join(" · ")}
           aria-current={current ? "page" : undefined}
           aria-label={chat.title}
           data-chat-result=""
@@ -229,13 +262,32 @@ export function ChatRow({
             )}
           </span>
           <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-4 font-normal text-muted-foreground md:pointer-fine:text-xs">
-            {showLocation && (
+            {showLocation && (!tree || tree.project) && (
               <>
                 <Folder className="size-3.5" aria-hidden="true" />
                 <span className="truncate">
-                  {project?.name ?? "No project"}
+                  {tree?.project ?? project?.name ?? "No project"}
                 </span>
               </>
+            )}
+            {tree && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={<span data-chat-worktree="" />}
+                  className="inline-flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 text-foreground/80"
+                >
+                  <Icon glyph={branchIcon} size={14} />
+                  <bdi dir="ltr" className="truncate">
+                    {tree.name}
+                  </bdi>
+                </TooltipTrigger>
+                <TooltipContent
+                  role="tooltip"
+                  className="max-w-[min(22rem,90vw)] whitespace-pre-line [overflow-wrap:anywhere]"
+                >
+                  <bdi dir="ltr">{details}</bdi>
+                </TooltipContent>
+              </Tooltip>
             )}
             {((showLocation && showComputer) || source.offline) && (
               <>
@@ -251,8 +303,16 @@ export function ChatRow({
                 <time
                   className="truncate tabular-nums"
                   dateTime={new Date(time).toISOString()}
+                  title={updated}
                 >
-                  {updated}
+                  {tree
+                    ? new Date(time).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })
+                    : updated}
                 </time>
               )
             )}
@@ -294,6 +354,11 @@ export function ChatRow({
             {chat.title}
           </strong>
           <bdi>{location}</bdi>
+          {details && (
+            <bdi dir="ltr" className="whitespace-pre-line">
+              {details}
+            </bdi>
+          )}
 
           {lastAgent && <span>{lastAgent}</span>}
           {!!time && (

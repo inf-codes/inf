@@ -11,13 +11,17 @@
     },
     "apps/desktop": {
       "name": "app-desktop",
+      "version": "1.2.0",
       "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
         "@tauri-apps/cli": "catalog:",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
       },
     },
     "apps/mobile": {
       "name": "app-mobile",
-      "version": "0.1.0",
+      "version": "1.2.0",
       "dependencies": {
         "expo": "58.1.5",
         "expo-camera": "~58.0.15",
@@ -36,6 +40,7 @@
     },
     "apps/web": {
       "name": "web",
+      "version": "1.2.0",
       "dependencies": {
         "@fontsource-variable/geist": "6.0.0",
         "@inf.codes/ui": "workspace:*",
@@ -56,7 +61,7 @@
     },
     "packages/plugin-sdk": {
       "name": "@inf.codes/plugin-sdk",
-      "version": "0.1.0",
+      "version": "1.2.0",
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -67,6 +72,7 @@
     },
     "packages/ui": {
       "name": "@inf.codes/ui",
+      "version": "1.2.0",
       "dependencies": {
         "@base-ui/react": "1.10.0",
         "@floating-ui/dom": "1.8.1",
@@ -102,6 +108,7 @@
     },
     "packages/ui-runtime": {
       "name": "@inf.codes/ui-runtime",
+      "version": "1.2.0",
       "dependencies": {
         "@inf.codes/ui": "workspace:*",
         "react": "catalog:",
@@ -122,7 +129,7 @@
     },
     "plugins/automation": {
       "name": "@inf.codes/plugin-automation",
-      "version": "0.1.0",
+      "version": "1.2.0",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },
@@ -297,7 +304,7 @@
     },
     "plugins/projects": {
       "name": "@inf.codes/plugin-projects",
-      "version": "0.1.0",
+      "version": "1.2.0",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },
@@ -406,6 +413,23 @@
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
         "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "plugins/voice": {
+      "name": "@inf.codes/voice",
+      "dependencies": {
+        "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/ui": "workspace:*",
+        "@inf.codes/ui-runtime": "workspace:*",
+        "motion": "15.0.3",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -795,6 +819,8 @@
     "@inf.codes/ui": ["@inf.codes/ui@workspace:packages/ui"],
 
     "@inf.codes/ui-runtime": ["@inf.codes/ui-runtime@workspace:packages/ui-runtime"],
+
+    "@inf.codes/voice": ["@inf.codes/voice@workspace:plugins/voice"],
 
     "@inf.codes/workbench": ["@inf.codes/workbench@workspace:plugins/workbench"],
 

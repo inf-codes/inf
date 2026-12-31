@@ -1,17 +1,22 @@
 {
   "id": "inf.projects",
-  "version": "0.1.0",
+  "version": "1.2.0",
   "name": "Projects",
   "description": "Open repositories and create workspaces and chats.",
   "author": "inf.codes",
   "category": "Projects",
   "icon": "ph:folder-open",
-  "usage": "Choose Open repository in Chats and enter a Git working directory on the selected computer.",
+  "usage": "Choose Open repository in Chats and enter a Git working directory on the selected computer. In a new chat, choose New worktree next to a Git project to start a separate branch.",
   "entries": {
     "server": "server.ts"
   },
-  "permissions": ["projects.write", "workspaces.write", "chats.write"],
-  "methods": ["create", "attach", "chat", "open"],
+  "permissions": [
+    "projects.write",
+    "workspaces.write",
+    "workspaces.create",
+    "chats.write"
+  ],
+  "methods": ["create", "attach", "createWorktree", "chat", "open"],
   "schemas": {
     "create": {
       "type": "object",
@@ -38,6 +43,15 @@
         }
       },
       "required": ["projectId", "path"]
+    },
+    "createWorktree": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "projectId": { "type": "string" },
+        "slug": { "type": "string" }
+      },
+      "required": ["projectId", "slug"]
     },
     "chat": {
       "type": "object",

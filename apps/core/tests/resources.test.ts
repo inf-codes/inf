@@ -37,7 +37,7 @@ native(
     const target = `${arch}-${process.platform === "darwin" ? "apple-darwin" : "unknown-linux-gnu"}`;
     const plugin = "demo.native";
     const binding = { set: "ci", key: "token" };
-    const secret = { plugin, ...binding };
+    const secret = binding;
     const value = `synthetic-${crypto.randomUUID()}`;
     const operations = {
       check: { args: ["check"], secretEnv: { CI_TOKEN: binding } },
@@ -91,6 +91,10 @@ native(
   `,
     );
     const { file, manifest } = await packageCatalog(directory);
+    const second = "demo.second";
+    const entries = await Bun.file(file).json();
+    entries.push({ ...entries.at(-1), manifest: { ...manifest, id: second } });
+    await Bun.write(file, JSON.stringify(entries));
     const grants = Object.entries(operations).map(([operation, policy]) => ({
       plugin,
       version: manifest.version,
@@ -107,7 +111,10 @@ native(
       await expect(original.plugin(plugin, "run", run)).rejects.toMatchObject({
         code: "binary_untrusted",
       });
-      await ownerGrant(profile, grants);
+      await ownerGrant(profile, [
+        ...grants,
+        ...grants.map((grant) => ({ ...grant, plugin: second })),
+      ]);
       await expect(original.plugin(plugin, "run", run)).rejects.toMatchObject({
         code: "secret_missing",
       });
@@ -126,9 +133,17 @@ native(
       expect(await original.plugin(plugin, "status", binding)).toEqual(
         metadata,
       );
-      expect(
-        await original.call("secrets.status", { ...secret, plugin: "other" }),
-      ).toMatchObject({ configured: false });
+      expect(await original.plugin(second, "status", binding)).toEqual(
+        metadata,
+      );
+      expect(await original.plugin(second, "run", run)).toEqual({
+        exitCode: 0,
+        stdout: null,
+      });
+      expect(await original.call("secrets.list")).toEqual([metadata]);
+      await expect(
+        original.call("secrets.status", { ...secret, plugin: "other" }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
       await expect(
         original.call("secrets.set", { ...secret, value, expectedRevision: 0 }),
       ).rejects.toMatchObject({ code: "revision_conflict" });
@@ -170,6 +185,7 @@ native(
           expectedRevision: 1,
         }),
       ).toMatchObject({ revision: 2, configured: false });
+      expect(await reopened.call("secrets.list")).toEqual([]);
       await expect(reopened.plugin(plugin, "run", run)).rejects.toMatchObject({
         code: "secret_missing",
       });

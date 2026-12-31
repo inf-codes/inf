@@ -102,7 +102,7 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                         |
 | `values.own`                         | `values.get`, `values.set` scoped to the plugin                                  |
 | `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                    |
-| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`                     |
+| `jobs.run`                           | `jobs.register`, `next`, `list`, `pause`, `run`, `enqueue`, `cancel`             |
 | `http.request:updates`               | `http.request` for a named endpoint during a job                                 |
 | `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                    |
 | `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                        |
@@ -153,6 +153,8 @@ ctx.jobs.register("report", ({ runId, scheduledAt }) => {
 });
 ```
 
+Use `await ctx.jobs.next({ timezone: "Europe/Berlin", after: Date.now(), cron: "0 9 * * 1-5" })` to calculate the next local occurrence without scheduling a job. Pass either a five-field `cron` or a local `once` date in `YYYY-MM-DDTHH:mm` format. The result is a Unix timestamp in milliseconds strictly after `after`. Cron skips missing minutes during daylight saving changes and uses only the first occurrence of repeated minutes. A one-off date must be unambiguous and in the future.
+
 Only the scheduler can call `worker.*`. Public RPC methods can wrap `ctx.jobs.run({ job: "report" })` or `ctx.jobs.enqueue({ job: "report", dueAt, operationId })`. Times use Unix milliseconds. Reuse an operation ID only with identical input. Params and results each have an 8 KiB limit. `pause` affects future schedule ticks, and `cancel` affects queued work. Core serializes executions per plugin and job, with up to four concurrent jobs per profile. It coalesces missed ticks and marks unfinished claims interrupted after a restart. External side effects require their own idempotency strategy. The [automation plugin](../../plugins/automation/server.ts) records recurring reports in its own SQLite database.
 
 ## Worker HTTPS
@@ -195,7 +197,7 @@ For granular manual grants use `<profile>/trusted-binaries.json`, a private file
 
 Native programs run with the node user's OS access. Core clears the environment, restores selected profile and system variables for local owner bindings, and discards stderr. A `run` operation may bind `secretEnv: { SERVICE_TOKEN: { set: "bot", key: "token" } }`. It then receives only an exit status and `stdout: null` in the SDK. Streaming operations accept newline-delimited JSON and cannot bind secrets. Keep prompts in the protocol payload, outside the argument list.
 
-The trusted host provisions secrets with `secrets.set` scoped to plugin, set and key. The plugin can check configuration and revision with `ctx.secrets.status`. Raw vault access stays in Core. The local vault uses a private key file next to the encrypted database. Protect the entire profile and its backups.
+Settings → Secrets and the trusted host use one shared key-value vault per computer. `secrets.set` addresses a value by set and key. Every plugin declaring the matching `secrets.use:<set>/<key>` can bind that same value. `secrets.list` returns metadata only. To copy a revision between paired computers, authorize the source on the receiving computer and send it from the source. The plugin can check configuration and revision with `ctx.secrets.status`. Raw vault access stays in Core. The local vault uses a private key file next to the encrypted database. Protect the entire profile and its backups.
 
 ## Agent providers
 

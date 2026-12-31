@@ -1,12 +1,16 @@
 {
   "name": "app-mobile",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.2.0",
   "main": "index.tsx",
   "scripts": {
     "build:ui": "bun embed.ts",
     "build:ios": "bun native.ts ios",
     "build:android": "bun native.ts android",
+    "release:ios": "bun scripts/build.ts ios",
+    "release:ios:archive": "bun scripts/build.ts archive",
+    "release:ios:sim": "bun scripts/build.ts simulator",
+    "release:android": "bun scripts/build.ts android",
     "typecheck": "bun embed.ts && tsc --noEmit"
   },
   "dependencies": {

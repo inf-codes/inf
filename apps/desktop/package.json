@@ -1,11 +1,18 @@
 {
   "name": "app-desktop",
+  "version": "1.2.0",
   "private": true,
   "scripts": {
     "dev": "tauri dev --no-dev-server",
-    "build:plugins": "bun run --cwd ../.. build:plugins"
+    "build:plugins": "bun run --cwd ../.. build:plugins && bun ../../scripts/voice/build.ts debug",
+    "build": "bun ../../scripts/voice/build.ts && tauri build --config src-tauri/tauri.voice.conf.json",
+    "tauri": "tauri",
+    "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@tauri-apps/cli": "catalog:"
+    "@tauri-apps/cli": "catalog:",
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
   }
 }

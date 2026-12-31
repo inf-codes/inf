@@ -27,6 +27,7 @@ export type Json =
 export type Input = Record<string, unknown>;
 export type Project = { id: string; name: string; path: string };
 export type Workspace = {
+  isWorktree?: boolean;
   id: string;
   projectId: string;
   nodeId: string;
@@ -350,6 +351,13 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         });
       },
       list: () => call<JobList>("jobs.list", {}),
+      /** First occurrence strictly after the given Unix milliseconds, in an IANA time zone. */
+      next: (
+        input: { timezone: string; after: number } & (
+          | { cron: string; once?: never }
+          | { once: string; cron?: never }
+        ),
+      ) => call<number>("jobs.next", input),
       pause: (input: { job: string; paused: boolean }) =>
         call<Schedule>("jobs.pause", input),
       run: (input: { job: string; operationId?: string; params?: Input }) =>

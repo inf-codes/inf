@@ -1,6 +1,6 @@
 {
   "id": "inf.settings",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "name": "Settings",
   "description": "Browse settings pages contributed by plugins.",
   "author": "inf.codes",

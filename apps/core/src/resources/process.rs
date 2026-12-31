@@ -407,7 +407,7 @@ impl Session<'_> {
             }
         }
         for (env, binding) in &op.secret_env {
-            let value = self.resources.secret(self.plugin, binding)?;
+            let value = self.resources.secret(binding)?;
             command.env(env, value.as_str());
         }
         #[cfg(unix)]

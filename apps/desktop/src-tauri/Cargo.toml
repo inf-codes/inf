@@ -1,20 +1,21 @@
 [package]
 name = "inf-desktop"
-version = "0.1.0"
+version = "1.2.0"
 edition = "2024"
 publish = false
 
 [[bin]]
 name = "inf-desktop"
 path = "src/main.rs"
-test = false
 bench = false
 
 [build-dependencies]
 tauri-build.workspace = true
 
 [dependencies]
+reqwest = { version = "0.13", default-features = false }
 tauri-plugin-dialog = "2.9.0"
+tauri-plugin-updater = { version = "2.13.1", default-features = false, features = ["rustls-tls", "system-proxy"] }
 tauri = { workspace = true, features = ["custom-protocol"] }
 inf-core.workspace = true
 serde_json.workspace = true

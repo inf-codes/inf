@@ -446,7 +446,7 @@ mod tests {
             assert_eq!(bind(&too_large, None).unwrap_err().code, "skill_limit");
             db.execute_batch(
                 "INSERT INTO projects VALUES('p','project','project','repo');
-                 INSERT INTO workspaces SELECT 'w','p',node_id,'path' FROM identity;
+                 INSERT INTO workspaces(id,project_id,node_id,path) SELECT 'w','p',node_id,'path' FROM identity;
                  INSERT INTO chats(id,workspace_id,title) VALUES('c','w','chat');",
             )?;
             db.execute(

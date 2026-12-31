@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
 const PROJECTS: &str = "SELECT json_object('id',id,'name',name,'path',path) FROM projects";
-const WORKSPACES: &str = "SELECT json_object('id',id,'projectId',project_id,'nodeId',node_id,'path',path) FROM workspaces";
+const WORKSPACES: &str =
+    "SELECT json_object('id',id,'projectId',project_id,'nodeId',node_id,'path',path,
+ 'isWorktree',json(iif(is_worktree,'true','false'))) FROM workspaces";
 const CHATS: &str =
     "SELECT json_object('id',id,'workspaceId',workspace_id,'title',title,'revision',revision,
   'pinned',json(iif(pinned,'true','false')),'archived',json(iif(archived,'true','false')),
@@ -79,7 +81,7 @@ fn git() -> Command {
     cmd
 }
 
-fn repository(input: &Value) -> Result<(String, String)> {
+fn repository(input: &Value) -> Result<(String, String, bool)> {
     let path = Path::new(field(input, "path")?);
     if !path.is_absolute() {
         return Err(Error::invalid("Expected an absolute working directory"));
@@ -93,6 +95,7 @@ fn repository(input: &Value) -> Result<(String, String)> {
             "--path-format=absolute",
             "--show-toplevel",
             "--git-common-dir",
+            "--absolute-git-dir",
         ])
         .output()?;
     let invalid = || {
@@ -108,12 +111,14 @@ fn repository(input: &Value) -> Result<(String, String)> {
     let mut lines = stdout.lines();
     let root = Path::new(lines.next().ok_or_else(invalid)?).canonicalize()?;
     let common = Path::new(lines.next().ok_or_else(invalid)?).canonicalize()?;
+    let git_dir = Path::new(lines.next().ok_or_else(invalid)?).canonicalize()?;
     if root != path || lines.next().is_some() || !common.is_dir() {
         return Err(invalid());
     }
     Ok((
         path.to_str().ok_or_else(invalid)?.into(),
         common.to_str().ok_or_else(invalid)?.into(),
+        git_dir != common,
     ))
 }
 
@@ -176,6 +181,11 @@ fn history(c: &Connection, chat: Option<&str>, before: i64, limit: usize) -> Res
 }
 
 impl Core {
+    fn permits_worktree(&self, root: &str, common: &str) -> bool {
+        let scratch = self.0.resources.workspace_root().join("scratch");
+        !Path::new(root).starts_with(&scratch) && !Path::new(common).starts_with(&scratch)
+    }
+
     fn create_worktree(&self, input: &Value) -> Result<Value> {
         let project_id = field(input, "projectId")?;
         let slug = field(input, "slug")?;
@@ -196,11 +206,10 @@ impl Core {
             [project_id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
-        let scratch = self.0.resources.workspace_root().join("scratch");
-        if Path::new(&root).starts_with(&scratch) || Path::new(&expected).starts_with(&scratch) {
+        if !self.permits_worktree(&root, &expected) {
             return Err(Error::invalid("Scratch projects cannot create worktrees"));
         }
-        let (path, common) = repository(&json!({"path":root}))?;
+        let (path, common, _) = repository(&json!({"path":root}))?;
         if path != root || common != expected || Path::new(&root).file_name().is_none() {
             return Err(Error::new(
                 "repository_mismatch",
@@ -294,10 +303,23 @@ impl Core {
                 }
             }
         }
+        // The client must not infer the private scratch repository from a
+        // display name. Keep git_dir local and recheck the project on create.
+        let projects = c
+            .prepare_cached("SELECT id,name,path,git_dir FROM projects ORDER BY rowid")?
+            .query_map([], |row| {
+                let root: String = row.get(2)?;
+                let common: String = row.get(3)?;
+                Ok(json!({
+                    "id":row.get::<_, String>(0)?, "name":row.get::<_, String>(1)?,
+                    "path":root, "canCreateWorktree": self.permits_worktree(&root, &common)
+                }))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(json!({
             "identity":{"networkId":network,"deviceId":device,"nodeId":node},
             "viewsRevision":crate::views::revision(&c)?,
-            "projects":list(&c,PROJECTS,[])?, "workspaces":list(&c,WORKSPACES,[])?,
+            "projects":projects, "workspaces":list(&c,WORKSPACES,[])?,
             "chats":chats,"messages":page.messages,"turns":page.turns, "cursor":cursor,"plugins":self.plugin_info(&c)?
         }))
     }
@@ -337,7 +359,7 @@ impl Core {
                 )
             }
             "projects.create" => {
-                let (path, common) = repository(p)?;
+                let (path, common, _) = repository(p)?;
                 let name = optional(p, "name")?.unwrap_or_else(|| {
                     path.rsplit(std::path::MAIN_SEPARATOR)
                         .next()
@@ -364,17 +386,31 @@ impl Core {
             }
             "workspaces.attach" => {
                 let project = field(p, "projectId")?;
-                let (path, common) = repository(p)?;
-                db.write(|c|{
-                    let expected:String=c.query_row("SELECT git_dir FROM projects WHERE id=?",[project],|r| r.get(0))?;
-                    if common!=expected {return Err(Error::new("repository_mismatch","Working tree belongs to a different project"))}
-                    if let Some((key,owner))=c.query_row("SELECT id,project_id FROM workspaces WHERE path=?",[&path],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
-                        if owner!=project{return Err(Error::new("workspace_conflict","Path already attached to another project"))}
-                        return get(c,WORKSPACES,&key);
+                let (path, common, linked) = repository(p)?;
+                db.write(|c| {
+                    let expected: String = c.query_row("SELECT git_dir FROM projects WHERE id=?", [project], |r| r.get(0))?;
+                    if common != expected {
+                        return Err(Error::new("repository_mismatch", "Working tree belongs to a different project"));
                     }
-                    let key=id();
-                    c.execute("INSERT INTO workspaces(id,project_id,node_id,path) SELECT ?,?,node_id,? FROM identity",params![key,project,path])?;
-                    let workspace=get(c,WORKSPACES,&key)?;
+                    let prior = c.query_row(
+                        "SELECT id,project_id,is_worktree FROM workspaces WHERE path=?", [&path],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?))
+                    ).optional()?;
+                    let key = if let Some((key,owner,was_linked)) = prior {
+                        if owner != project {
+                            return Err(Error::new("workspace_conflict","Path already attached to another project"));
+                        }
+                        if linked == was_linked {
+                            return get(c,WORKSPACES,&key);
+                        }
+                        c.execute("UPDATE workspaces SET is_worktree=? WHERE id=?", params![linked,key])?;
+                        key
+                    } else {
+                        let key = id();
+                        c.execute("INSERT INTO workspaces(id,project_id,node_id,path,is_worktree) SELECT ?,?,node_id,?,? FROM identity",params![key,project,path,linked])?;
+                        key
+                    };
+                    let workspace = get(c,WORKSPACES,&key)?;
                     emit(c,"workspace.attached",&workspace)?;
                     Ok(workspace)
                 })

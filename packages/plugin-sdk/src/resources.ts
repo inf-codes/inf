@@ -19,7 +19,6 @@ export type NativeStream = {
 };
 type SecretRef = { set: string; key: string };
 export type SecretStatus = SecretRef & {
-  plugin: string;
   configured: boolean;
   revision: number;
 };

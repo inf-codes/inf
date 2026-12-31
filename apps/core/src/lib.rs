@@ -18,6 +18,8 @@ mod transfer;
 mod transport;
 mod turns;
 mod views;
+mod voice;
+mod voice_cloud;
 
 use database::Database;
 pub use inf_plugin_host::worker_main;
@@ -37,6 +39,8 @@ struct Inner {
     views: views::Views,
     resources: resources::Resources,
     mesh: network::Mesh,
+    voice: voice::Voice,
+    cloud_recording: std::sync::Mutex<()>,
 }
 
 /// One active owner per profile. All transports share the same state and authority.
@@ -60,6 +64,8 @@ impl Core {
             views,
             resources: resources::Resources::open(profile)?,
             mesh: network::Mesh::new(profile),
+            voice: voice::Voice::new(profile),
+            cloud_recording: std::sync::Mutex::new(()),
         }));
         core.restore_marketplace()?;
         core.restore_unified()?;
@@ -101,6 +107,10 @@ impl Core {
                 self.network(method, params)
             }
             "state.snapshot" => self.snapshot(),
+            "voice.transcribe" => self.dictate(params),
+            "voice.transcribeLocal" | "voice.models" | "voice.download" => {
+                self.0.voice.call(method, params)
+            }
             "binaries.discover" if local => {
                 self.discover_providers(None)?;
                 self.bindings("binaries.list", params)
@@ -113,9 +123,8 @@ impl Core {
                 self.views(method, params)
             }
             "jobs.transfer" => self.transfer(params),
-            "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => {
-                self.jobs(method, params, None)
-            }
+            "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
+            | "jobs.cancel" => self.jobs(method, params, None),
             "events.list" => Ok(Value::Array(
                 self.0.db.events(
                     params["after"]
@@ -131,7 +140,7 @@ impl Core {
                 Ok(result)
             }
             "plugins.list" => Ok(json!(self.plugin_info(&*self.0.db.read()?)?)),
-            "secrets.set" | "secrets.status" | "secrets.remove" => {
+            "secrets.list" | "secrets.set" | "secrets.status" | "secrets.remove" if local => {
                 self.0.resources.manage(method, params)
             }
             "plugin.call" => self.invoke(serde_json::from_value(params)?, &[]),

@@ -22,6 +22,7 @@ import {
   useNavigationArea,
 } from "./navigation";
 
+export type { AppUpdate, AppUpdateAction } from "./app-updates";
 export * from "./client";
 export { type Area, PageOutlet, type PageProps } from "./navigation";
 export * from "./updates";

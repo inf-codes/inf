@@ -137,7 +137,7 @@ test.skipIf(process.platform === "win32")(
   "secret delivery requires a specific source and replicates rotation and tombstones outside snapshots",
   async () => {
     await cluster(async (a, b) => {
-      const ref = { plugin: "inf.automation", set: "personal", key: "TOKEN" };
+      const ref = { set: "personal", key: "TOKEN" };
       const grant = { ...ref, peer: "desk", enabled: true };
       const share = { ...ref, peer: "laptop" };
       const token = "canary-" + crypto.randomUUID();
@@ -150,6 +150,13 @@ test.skipIf(process.platform === "win32")(
           peer: "laptop",
           method: "secrets.grant",
           params: grant,
+        }),
+      ).rejects.toMatchObject({ code: "permission_denied" });
+      await expect(
+        a.call("network.call", {
+          peer: "laptop",
+          method: "secrets.list",
+          params: {},
         }),
       ).rejects.toMatchObject({ code: "permission_denied" });
       await b.call("secrets.grant", grant);

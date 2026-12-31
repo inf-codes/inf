@@ -81,7 +81,7 @@ struct Secret {
     key: String,
 }
 
-fn name(s: &str) -> bool {
+pub(crate) fn name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 96
         && s.bytes()
@@ -242,8 +242,8 @@ impl Resources {
         self.with_vault(|vault| vault.install(params))
     }
 
-    fn secret(&self, plugin: &str, binding: &Secret) -> Result<Zeroizing<String>> {
-        self.with_vault(|vault| vault.secret(plugin, binding))
+    fn secret(&self, binding: &Secret) -> Result<Zeroizing<String>> {
+        self.with_vault(|vault| vault.secret(binding))
     }
 }
 
@@ -257,9 +257,7 @@ impl Session<'_> {
             {
                 return Err(denied());
             }
-            return self
-                .resources
-                .manage(method, json!({"plugin":self.plugin, "set":set, "key":key}));
+            return self.resources.manage(method, json!({"set":set, "key":key}));
         }
         self.process_call(method, params)
     }
