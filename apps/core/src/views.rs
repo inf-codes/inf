@@ -23,7 +23,7 @@ const MAX_FILES: usize = 32;
 const POLICY: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled-views.json"));
 const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"));
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 struct Bundled {
     required: bool,
     unified: bool,
@@ -39,6 +39,7 @@ pub(crate) struct Views {
     profile: PathBuf,
     bases: BTreeMap<String, Value>,
     reserved: BTreeSet<String>,
+    distribution: std::sync::Mutex<distribution::Watch>,
 }
 
 struct Release {
@@ -117,6 +118,7 @@ impl Views {
             profile: profile.to_owned(),
             bases: BTreeMap::new(),
             reserved: BTreeSet::new(),
+            distribution: Default::default(),
         })
     }
 
@@ -260,45 +262,46 @@ impl Views {
         self.verify(text)
     }
 
+    fn catalog_files(&self) -> impl Iterator<Item = fs::DirEntry> {
+        self.folders
+            .iter()
+            .filter(|folder| !folder.is_symlink() && folder.is_dir())
+            .filter_map(|folder| fs::read_dir(folder).ok())
+            .flat_map(|entries| {
+                entries
+                    .flatten()
+                    .filter(|entry| {
+                        entry.path().extension().is_some_and(|ext| ext == "json")
+                            && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    })
+                    .take(MAX_FILES)
+            })
+    }
+
     // Scan outside the SQLite lock. A malformed artifact cannot disable the
     // bundled policy or prevent use of an already installed release.
     fn catalog(&self, exact: Option<(&str, &str)>) -> BTreeMap<String, Release> {
         let mut catalog: BTreeMap<String, Release> = BTreeMap::new();
-        for folder in &self.folders {
-            if folder.is_symlink() || !folder.is_dir() {
-                continue;
-            }
-            let Ok(entries) = fs::read_dir(folder) else {
+        for entry in self.catalog_files() {
+            let Some(release) = self.read_file(&entry.path()) else {
                 continue;
             };
-            for entry in entries
-                .flatten()
-                .filter(|entry| {
-                    entry.path().extension().is_some_and(|ext| ext == "json")
-                        && entry.file_type().is_ok_and(|kind| kind.is_file())
-                })
-                .take(MAX_FILES)
+            let id = release.manifest["id"].as_str().unwrap();
+            if let Some((wanted, version)) = exact
+                && (id != wanted || release.manifest["version"] != version)
             {
-                let Some(release) = self.read_file(&entry.path()) else {
-                    continue;
-                };
-                let id = release.manifest["id"].as_str().unwrap();
-                if let Some((wanted, version)) = exact
-                    && (id != wanted || release.manifest["version"] != version)
-                {
-                    continue;
-                }
-                if self.bundled.get(id).is_some_and(|base| {
-                    Version::parse(&base.version).is_ok_and(|version| release.version < version)
-                }) {
-                    continue;
-                }
-                if catalog
-                    .get(id)
-                    .is_none_or(|old| old.version < release.version)
-                {
-                    catalog.insert(id.to_owned(), release);
-                }
+                continue;
+            }
+            if self.bundled.get(id).is_some_and(|base| {
+                Version::parse(&base.version).is_ok_and(|version| release.version < version)
+            }) {
+                continue;
+            }
+            if catalog
+                .get(id)
+                .is_none_or(|old| old.version < release.version)
+            {
+                catalog.insert(id.to_owned(), release);
             }
         }
         catalog
@@ -640,6 +643,7 @@ fn recovery_required() -> Error {
     )
 }
 
+mod distribution;
 mod unified;
 
 #[cfg(test)]
@@ -668,6 +672,106 @@ mod tests {
         .to_string();
         let signature = key.sign(&SystemRandom::new(), payload.as_bytes()).unwrap();
         json!({"payload":payload,"signature":STANDARD.encode(signature.as_ref())}).to_string()
+    }
+
+    #[test]
+    fn upgrades_and_policy_changes_wake_connected_clients_once() -> Result<()> {
+        let profile = std::env::temp_dir().join(id());
+        let host = |version: &str| -> Result<Views> {
+            let mut views = Views::new(&profile, &profile.join("plugins.json"))?;
+            views.folders.clear();
+            views.bundled.get_mut("inf.chat-view").unwrap().version = version.into();
+            Ok(views)
+        };
+        let db = Database::open(&profile)?;
+        let original = host("1.0.0")?;
+        // Simulate an existing profile from before distribution tracking.
+        db.write(|db| {
+            original.change(
+                db,
+                "views.enable",
+                &json!({"id":"inf.chat-assist","enabled":false}),
+                None,
+            )
+        })?;
+        let old = revision(&*db.read()?)?;
+        original.refresh_distribution(&db)?;
+        let initial = revision(&*db.read()?)?;
+        assert_eq!(initial, old + 1);
+        drop(db);
+
+        let db = Database::open(&profile)?;
+        host("1.0.0")?.refresh_distribution(&db)?;
+        assert!(db.events(initial)?.is_empty());
+        let updated = host("1.1.0")?;
+        updated.refresh_distribution(&db)?;
+        let changed = db.events(initial)?;
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0]["kind"], "view.changed");
+        assert_eq!(
+            changed[0]["seq"],
+            updated.list(&*db.read()?, &BTreeMap::new())?["revision"]
+        );
+        assert!(!updated.selection(&*db.read()?, "inf.chat-assist")?.enabled);
+        let mut retired = host("1.1.0")?;
+        retired.bundled.remove("inf.chat-assist");
+        retired.retired.insert("inf.chat-assist".to_owned());
+        retired.refresh_distribution(&db)?;
+        assert_eq!(revision(&*db.read()?)?, initial + 2);
+        Ok(())
+    }
+
+    #[test]
+    fn only_a_verified_matching_ui_published_late_wakes_pollers() -> Result<()> {
+        use std::time::{Duration, Instant};
+        let profile = std::env::temp_dir().join(id());
+        let db = Database::open(&profile)?;
+        let folder = profile.join("catalog");
+        let key = signer();
+        let mut views = Views::new(&profile, &profile.join("plugins.json"))?;
+        views.folders = vec![folder.clone()];
+        views.publisher = key.public_key().as_ref().to_vec();
+        let plugin = "inf.chat-assist";
+        let version = &views.bundled[plugin].version;
+        let now = Instant::now();
+        let poll = |seconds| views.refresh_at(&db, now + Duration::from_secs(seconds));
+        poll(0)?;
+        db.write(|db| {
+            views.change(
+                db,
+                "views.enable",
+                &json!({"id":plugin,"enabled":false}),
+                None,
+            )
+        })?;
+        let cursor = revision(&*db.read()?)?;
+
+        private_directory(&folder)?;
+        let file = folder.join("package.json");
+        fs::write(&file, envelope(&signer(), plugin, version))?;
+        fs::write(
+            folder.join("candidate.json"),
+            envelope(&key, plugin, "999.0.0"),
+        )?;
+        poll(3)?;
+        assert!(db.events(cursor)?.is_empty());
+        fs::write(&file, "{}")?;
+        poll(6)?;
+        assert!(db.events(cursor)?.is_empty());
+        fs::write(&file, envelope(&key, plugin, version))?;
+        poll(6)?;
+        assert!(db.events(cursor)?.is_empty());
+        poll(9)?;
+        assert_eq!(db.events(cursor)?[0]["kind"], "view.changed");
+        fs::write(&file, envelope(&key, plugin, version))?;
+        poll(12)?;
+        poll(15)?;
+        assert_eq!(db.events(cursor)?.len(), 1);
+        assert_eq!(revision(&*db.read()?)?, cursor + 1);
+        let selected = views.selection(&*db.read()?, plugin)?;
+        assert!(!selected.enabled && selected.active.is_none());
+        assert!(views.catalog(Some((plugin, version))).contains_key(plugin));
+        Ok(())
     }
 
     #[test]

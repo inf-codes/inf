@@ -69,6 +69,7 @@ impl Core {
         }));
         core.restore_marketplace()?;
         core.restore_unified()?;
+        core.0.views.refresh_distribution(&core.0.db)?;
         core.discover_providers(None)?;
         core.connect()?;
         core.start_jobs()?;
@@ -127,13 +128,13 @@ impl Core {
             "jobs.transfer" => self.transfer(params),
             "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
             | "jobs.cancel" => self.jobs(method, params, None),
-            "events.list" => Ok(Value::Array(
-                self.0.db.events(
-                    params["after"]
-                        .as_i64()
-                        .ok_or_else(|| Error::invalid("Missing cursor"))?,
-                )?,
-            )),
+            "events.list" => {
+                let after = params["after"]
+                    .as_i64()
+                    .ok_or_else(|| Error::invalid("Missing cursor"))?;
+                self.0.views.refresh_distribution(&self.0.db)?;
+                Ok(Value::Array(self.0.db.events(after)?))
+            }
             "plugins.enable" => {
                 let result = self.enable_plugin(&params)?;
                 if local && params["enabled"] == true {

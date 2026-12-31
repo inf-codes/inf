@@ -281,7 +281,8 @@ test("failed migration rolls back schema, rows and code before a corrected relea
 test("a node without signed UI resources retains builtins and blocks plugin administration from JS workers", async () => {
   const market = mirror();
   const core = market.launch();
-  const { views } = await core.call("views.list");
+  const { views, revision } = await core.call("views.list");
+  expect(revision).toBeGreaterThan(0);
   expect(views.some((entry: { version?: string }) => entry.version)).toBe(
     false,
   );
@@ -324,7 +325,7 @@ test("a node without signed UI resources retains builtins and blocks plugin admi
   expect(await core.plugin(id, "list")).toEqual(
     methods.map(() => "permission_denied"),
   );
-  expect((await core.call("views.list")).revision).toBe(0);
+  expect(await core.call("views.list")).toEqual({ views, revision });
 });
 
 test("a paired phone can manage a node's releases through the native relay", async () => {
