@@ -93,9 +93,10 @@ function Questionnaire({ turn, fields }: { turn: Turn; fields: Question[] }) {
   }
   return (
     <fieldset
+      data-slot="chat-questions"
       aria-label={turn.question ?? "Questions"}
       disabled={busy}
-      className="mx-auto max-h-[60%] w-full min-w-0 max-w-3xl shrink-0 overflow-y-auto overscroll-contain px-3 pb-3 sm:px-5"
+      className="mx-auto max-h-[85%] w-full min-w-0 max-w-3xl shrink-0 overflow-y-auto overscroll-contain px-3 pb-3 sm:px-5"
     >
       <ApprovalCard
         className="wrap-anywhere"

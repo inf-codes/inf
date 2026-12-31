@@ -414,7 +414,7 @@ export function ApprovalCard({
         className={cn(
           "flex items-start gap-3",
           questionMode &&
-            "max-h-[min(50dvh,calc(60dvh-4.5rem))] scroll-pb-16 overflow-x-hidden overflow-y-auto p-3 sm:p-4",
+            "max-h-[min(64dvh,calc(80dvh-6rem))] scroll-pb-16 overflow-x-hidden overflow-y-auto p-3 sm:p-4",
           questionMode && interactive && "pb-0 sm:pb-0",
         )}
       >

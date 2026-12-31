@@ -33,8 +33,15 @@ struct Field {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Items {
+    Scalar(Scalar),
+    Object(Input),
+}
+
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Items {
+struct Scalar {
     #[serde(rename = "type")]
     kind: Kind,
 }
@@ -52,7 +59,12 @@ enum Kind {
 
 impl Input {
     pub fn valid(&self) -> bool {
-        self.kind == "object"
+        self.valid_at(0)
+    }
+
+    fn valid_at(&self, depth: usize) -> bool {
+        depth <= 4
+            && self.kind == "object"
             && !self.additional_properties
             && self
                 .required
@@ -65,7 +77,11 @@ impl Input {
                     && (field.max_length.is_none() || matches!(field.kind, Kind::String))
                     && (field.minimum.is_none() || matches!(field.kind, Kind::Integer))
                     && field.items.as_ref().is_none_or(|items| {
-                        matches!(field.kind, Kind::Array) && matches!(items.kind, Kind::String)
+                        matches!(field.kind, Kind::Array)
+                            && match items {
+                                Items::Scalar(item) => matches!(item.kind, Kind::String),
+                                Items::Object(schema) => schema.valid_at(depth + 1),
+                            }
                     })
             })
     }
@@ -96,8 +112,10 @@ impl Input {
                 Kind::Boolean => value.is_boolean(),
                 Kind::Number => value.is_number(),
                 Kind::Object => value.is_object(),
-                Kind::Array => value.as_array().is_some_and(|values| {
-                    field.items.is_none() || values.iter().all(Value::is_string)
+                Kind::Array => value.as_array().is_some_and(|values| match &field.items {
+                    None => true,
+                    Some(Items::Scalar(_)) => values.iter().all(Value::is_string),
+                    Some(Items::Object(schema)) => values.iter().all(|v| schema.check(v).is_ok()),
                 }),
             };
             if !valid {
@@ -112,6 +130,42 @@ impl Input {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn object_array_items_are_closed_and_depth_limited() {
+        let rows = |item: Value| {
+            json!({
+                "type":"object","additionalProperties":false,"required":["rows"],
+                "properties":{"rows":{"type":"array","items":item}}
+            })
+        };
+        let leaf = json!({
+            "type":"object","additionalProperties":false,"required":["name"],
+            "properties":{"name":{"type":"string","maxLength":5}}
+        });
+        let parse = |value| serde_json::from_value::<Input>(value).unwrap();
+        let schema = parse(rows(rows(leaf.clone())));
+        assert!(schema.valid());
+        assert!(
+            schema
+                .check(&json!({"rows":[{"rows":[{"name":"test"}]}]}))
+                .is_ok()
+        );
+        for invalid in [
+            json!("text"),
+            json!({}),
+            json!({"name":"too long"}),
+            json!({"name":"test","extra":false}),
+        ] {
+            assert!(schema.check(&json!({"rows":[{"rows":[invalid]}]})).is_err());
+        }
+        let mut open = leaf.clone();
+        open["additionalProperties"] = json!(true);
+        assert!(!parse(rows(open)).valid());
+        let nested = rows(rows(rows(rows(leaf))));
+        assert!(parse(nested.clone()).valid());
+        assert!(!parse(rows(nested)).valid());
+    }
 
     #[test]
     fn optional_string_items_apply_only_to_array_fields() {

@@ -1,6 +1,6 @@
 {
   "id": "inf.ask-user-question",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Ask User Question",
   "description": "Let agents pause for a decision, show options and continue with your answers in the same chat.",
   "author": "inf.codes",
@@ -15,7 +15,7 @@
   "tool": {
     "name": "inf_ask_user_question",
     "fallbackFor": "questions",
-    "description": "Ask the user to resolve a decision that changes the next step. Present 1–10 questions with 2–4 distinct choices each. The user can also type a custom answer.",
+    "description": "Open an interactive form when the user asks for a question or a decision changes the next step. Present 1–10 questions with 2–4 distinct choices each. The user can also type a custom answer.",
     "inputSchema": {
       "type": "object",
       "additionalProperties": false,
@@ -23,10 +23,40 @@
       "properties": {
         "questions": {
           "type": "array",
-          "description": "Supply 1–10 objects shaped like {\"header\":\"Storage\",\"question\":\"Where should drafts live?\",\"options\":[{\"label\":\"On device\",\"description\":\"Available offline.\",\"preview\":\"drafts/local\"},{\"label\":\"In the cloud\",\"description\":\"Sync across devices.\"}],\"multiSelect\":false}. Each prompt must be unique. Use a short header and 2–4 options with distinct labels and nonempty descriptions. multiSelect defaults to false. preview is optional for single choices only, up to 4096 characters."
+          "description": "Ask 1–10 distinct questions. Each needs a short header, a unique question and 2–4 options with distinct labels and nonempty descriptions.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["header", "question", "options"],
+            "properties": {
+              "header": { "type": "string" },
+              "question": { "type": "string" },
+              "multiSelect": {
+                "type": "boolean",
+                "description": "Allow several choices. Defaults to false."
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["label", "description"],
+                  "properties": {
+                    "label": { "type": "string" },
+                    "description": { "type": "string" },
+                    "preview": {
+                      "type": "string",
+                      "maxLength": 4096,
+                      "description": "Optional plain-text preview for a single choice."
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     },
-    "instructions": "## Questions in Inf\n\nUse inf_ask_user_question only when a decision belongs to the user and the answer will change your work. Check available facts first and use sensible defaults for routine choices. Ask related questions together in the user's language. Never invent filler choices or add an Other option. Inf accepts custom answers automatically. Put a recommended choice first and mark it (Recommended). Use multiSelect only for compatible options. For single choices, use a short plain-text preview to compare code, layouts or examples. Never request secrets or substitute a preference for a permission approval. Wait for the submitted answers before acting on the decision. A timeout or closed form supplies no consent."
+    "instructions": "## Questions in Inf\n\nCall inf_ask_user_question when the user explicitly asks for an interactive question, a poll, Ask a Question or Ask User Question, including a demonstration. Use the tool directly. Do not search the workspace for it or present the choices as a plain text list. Otherwise ask only when the decision belongs to the user and the answer will change your work. Check available facts first and use sensible defaults for routine choices. Ask related questions together in the user's language. Never invent filler choices or add an Other option. Inf accepts custom answers automatically. Put a recommended choice first and mark it (Recommended). Use multiSelect only for compatible options. For single choices, use a short plain-text preview to compare code, layouts or examples. Never request secrets or substitute a preference for a permission approval. Wait for the submitted answers before acting on the decision. A timeout or closed form supplies no consent."
   }
 }

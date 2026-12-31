@@ -1,6 +1,6 @@
 # Ask User Question
 
-Enable **Ask User Question** in **Plugins** on the computer running your chat. Try asking an agent to compare two layouts and let you choose one before it starts editing. Providers with native questions, including Codex, keep their own controls.
+Enable **Ask User Question** in **Plugins** on the computer running your chat. Try asking an agent to compare two layouts and let you choose one before it starts editing. In a Codex chat, try “Use Ask User Question to ask me whether to export as SVG or PNG.” The form appears in the chat and waits for your response.
 
 ## Answer in chat
 
@@ -49,7 +49,7 @@ The result includes the normalized `questions` and an `answers` object keyed by 
 ## How Inf handles the request
 
 - The only permission is `turn.ask`. Core binds the request to the active provider turn. The tool uses `ctx.turn.askForm` and the [shared Chat View form](../chat-view/questions.tsx) with React, Tailwind and the `@inf.codes/ui` approval card.
-- Core hides this fallback from providers that declare `nativeQuestions`. A direct tool call returns the result to the caller. The ACP adapter can continue once in the same session with the submitted answers. A one-shot text provider can only display the summary.
+- Core hides this fallback from providers that declare `nativeQuestions`. Codex offers the plugin in ordinary chats and also accepts native question requests. A direct tool call returns the result to the caller. The ACP adapter can continue once in the same session with the submitted answers. A one-shot text provider can only display the summary.
 - Core controls the timeout, up to four minutes or the remaining provider budget, whichever is shorter. Expiry and cancellation return no answers. The plugin never starts another turn or retries the request.
 - Single-choice previews are plain text up to 4,096 UTF-16 code units. The serialized questions must fit in 32 KiB. Each option label and custom answer can use up to 4,096 UTF-8 bytes. Inf treats text matching a listed label as that choice.
 

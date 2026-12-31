@@ -153,6 +153,96 @@ const native = test.skipIf(
 );
 const shebang = "#!" + process.execPath + " --no-env-file\n";
 native(
+  "Codex offers Ask User Question outside plan mode and receives the selected answer in the same turn",
+  async () => {
+    const profile = newProfile();
+    const path = join(profile, "codex");
+    const providerId = "inf.provider-codex";
+    await Bun.write(
+      path,
+      shebang +
+        String.raw`
+import assert from "node:assert/strict";
+const emit = frame => console.log(JSON.stringify(frame));
+const threadId = "thread", turnId = "turn", tool = "inf_ask_user_question";
+const question = "Which format?";
+for await (const line of console) {
+  const { method, id, params, result } = JSON.parse(line);
+  const reply = result => emit({id, result});
+  if (method === "initialize") reply({});
+  if (method === "thread/start") {
+    const ask = params.dynamicTools.find(t => t.name === tool);
+    assert.equal(ask.deferLoading, false);
+    const questions = ask.inputSchema.properties.questions;
+    assert.equal(questions.type, "array");
+    assert.equal(questions.items.type, "object");
+    assert.equal(questions.items.properties.options.items.properties.label.type, "string");
+    reply({thread:{id:threadId}, model:"local"});
+  }
+  if (method === "turn/start") {
+    assert.equal(params.threadId, threadId);
+    assert.notEqual(params.collaborationMode?.mode, "plan");
+    reply({turn:{id:turnId}});
+    emit({id:42, method:"item/tool/call", params:{
+      threadId, turnId, tool, callId:"format",
+      arguments:{questions:[{header:"Format", question, options:[
+        {label:"SVG", description:"Vector"}, {label:"PNG", description:"Raster"}
+      ]}]}
+    }});
+  }
+  if (id === 42) {
+    assert.equal(result.success, true);
+    const [item] = result.contentItems;
+    assert.equal(item.type, "inputText");
+    const { answers } = JSON.parse(item.text);
+    assert.deepEqual(answers, {[question]:"PNG"});
+    emit({method:"item/agentMessage/delta", params:{threadId, turnId, itemId:"reply", delta:"Selected " + answers[question]}});
+    emit({method:"turn/completed", params:{threadId, turn:{id:turnId, status:"completed"}}});
+  }
+}
+`,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile);
+    try {
+      await core.call("binaries.bind", {
+        plugin: providerId,
+        binary: "codex",
+        path,
+      });
+      const { chat } = await core.open();
+      const { id } = await core.conversation("send", {
+        providerId,
+        chatId: chat.id,
+        operationId: "ask",
+        text: "Ask me to choose a format.",
+      });
+      const form = await core.waitFor(id, "waiting_for_input");
+      const [question] = form.questions;
+      expect(question).toMatchObject({
+        prompt: "Which format?",
+        options: [{ label: "SVG" }, { label: "PNG" }],
+      });
+      await core.conversation("respond", {
+        turnId: id,
+        interactionId: form.interactionId,
+        answer: JSON.stringify({ [question.id]: [question.options[1].value] }),
+      });
+      await core.waitFor(id, "completed");
+      const snapshot = await core.call("state.snapshot");
+      expect(snapshot.turns).toHaveLength(1);
+      expect(snapshot.messages.at(-1)).toMatchObject({
+        turnId: id,
+        text: "Selected PNG",
+      });
+    } finally {
+      await core.stop();
+    }
+  },
+  12000,
+);
+
+native(
   "Codex only accepts acknowledged steering, keeps tool positions and branches through the chosen turn",
   async () => {
     const profile = newProfile();

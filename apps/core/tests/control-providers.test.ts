@@ -137,7 +137,7 @@ const runCodex = () =>
   codex("provider.run", { ...request, providerId: "inf.provider-codex" });
 
 async function draftTool(
-  plugin: "theme-assist" | "automation",
+  plugin: "theme-assist" | "automation" | "ask-user-question",
 ): Promise<ProviderTool> {
   const manifest = await Bun.file(
     new URL(`../../../plugins/${plugin}/plugin.json`, import.meta.url),
@@ -166,6 +166,56 @@ const end = (status = "completed") => ({
 function complete(text: string) {
   return [delta("reply", text), message("reply", "final_answer", text), end()];
 }
+
+test("Codex offers native input to old threads only while the question plugin is available", async () => {
+  const ask = await draftTool("ask-user-question");
+  const stream = simulate([...start, ...complete("Done")], true, [], [ask]);
+  await runCodex();
+  expect(stream.writes[2]).toMatchObject({
+    method: "thread/resume",
+    params: { config: { features: { default_mode_request_user_input: true } } },
+  });
+  const context = JSON.stringify(stream.writes[3].params);
+  expect(context).toContain("request_user_input");
+  expect(context).toContain(ask.name);
+  expect(stream.calls).toBeEmpty();
+
+  const disabled = simulate([...start, ...complete("Done")], true, [], []);
+  await runCodex();
+  expect(disabled.writes[2].params).not.toHaveProperty("config");
+  expect(JSON.stringify(disabled.writes)).not.toContain(ask.name);
+});
+
+test("Codex accepts an exact question fallback after commentary on an older thread", async () => {
+  const ask = await draftTool("ask-user-question");
+  const args = {
+    questions: [
+      {
+        header: "Type",
+        question: "Which font?",
+        options: [
+          { label: "Serif", description: "For print" },
+          { label: "Sans", description: "For screens" },
+        ],
+      },
+    ],
+  };
+  const stream = simulate(
+    [
+      ...start,
+      message("intro", "commentary", "One question."),
+      ...complete(`INF_ASK_USER_QUESTION ${nonce} ${JSON.stringify(args)}`),
+    ],
+    true,
+    [],
+    [ask],
+  );
+  await runCodex();
+  expect(stream.calls).toEqual([
+    { name: ask.name, callId: "fallback", arguments: args, fallback: true },
+  ]);
+  expect(stream.output()).not.toContain(nonce);
+});
 
 test("Codex accepts a single unphased message but requires an explicit final answer after commentary", async () => {
   const proposal = await draftTool("theme-assist");

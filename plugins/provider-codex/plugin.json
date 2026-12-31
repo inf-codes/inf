@@ -1,6 +1,6 @@
 {
   "id": "inf.provider-codex",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "name": "Codex",
   "description": "Connect to the local Codex app server.",
   "author": "inf.codes",
@@ -23,7 +23,6 @@
     "turns.read"
   ],
   "provider": {
-    "nativeQuestions": true,
     "id": "inf.provider-codex",
     "name": "Codex",
     "optional": true

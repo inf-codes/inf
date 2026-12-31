@@ -180,11 +180,13 @@ Use up to eight unique lowercase names per plugin, starting with a letter and co
 
 ## Provider tools
 
+For an array of objects, declare an explicit `items` schema with `type: "object"`, `additionalProperties: false`, `properties` and any `required` keys. Core validates up to four levels of nested object arrays. Some providers interpret arrays without an item schema as lists of strings.
+
 A trusted bundled plugin declares a `tool` and the private `tool.run` method. Register the handler with `ctx.tools.register`. A provider discovers tools through `ctx.turn.tools()` and invokes one through `ctx.turn.callTool` during its own turn. Core supplies the caller identity and routes the operation to the tool owner. Public RPC cannot invoke `tool.run`. See [Inf Control](../../plugins/inf-control/README.md) and the [provider adapter](src/tools.ts). Use `ctx.runtime.sessionId()` to scope temporary approvals to the current activation.
 
 Grant `turn.ask` to let a trusted tool call `ctx.turn.askForm({ question, questions })` during its invocation. Core binds the form to the active chat and returns selected values by question ID. The wait ends after 240 seconds or at the provider session deadline, whichever comes first. Cancellation and expiry supply no answer. A tool with this permission has the provider's 305-second worker timeout. Public RPCs and jobs cannot open a form.
 
-Use `"fallbackFor": "questions"` inside `tool` for a questionnaire that supplements providers without native support. Providers with `"nativeQuestions": true` in `provider` cannot discover or call that fallback. The [Ask User Question plugin](../../plugins/ask-user-question/) returns the questions and an `answers` object keyed by prompt. The ACP adapter can continue once in its existing session with the submitted answers.
+Use `"fallbackFor": "questions"` inside `tool` for a questionnaire that supplements providers without native support. Providers with `"nativeQuestions": true` in `provider` cannot discover or call that fallback. Only declare it if interactive questions are available in every mode. Codex handles native questions and keeps the optional tool available for ordinary conversations. The [Ask User Question plugin](../../plugins/ask-user-question/) returns the questions and an `answers` object keyed by prompt. The ACP adapter can continue once in its existing session with the submitted answers.
 
 ## Automatic turn context
 

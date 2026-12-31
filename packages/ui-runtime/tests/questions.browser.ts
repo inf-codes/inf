@@ -18,6 +18,14 @@ test("the shared ApprovalCard submits a real multi-field provider question once"
     const page = browser.pages()[0];
     await connect(page, core.call);
     const form = page.getByRole("group", { name: "Choose a test setup" });
+    // Missing shared control styles leave the labels clickable but collapse
+    // the checkboxes and run the answers together as a line of plain text.
+    const choices = form.getByRole("checkbox");
+    await choices.first().waitFor();
+    const first = await choices.nth(0).boundingBox();
+    const second = await choices.nth(1).boundingBox();
+    expect(first?.width).toBeGreaterThanOrEqual(16);
+    expect(second?.y).toBeGreaterThanOrEqual((first?.y ?? 0) + 16);
     await form.getByText("Desktop", { exact: true }).click();
     await form.getByText("Phone", { exact: true }).click();
     if (process.env.INF_UI_EVIDENCE)

@@ -842,6 +842,9 @@ async function prompt(
     const bridge = await providerTools(ctx, input, () =>
       listModels(server, pending),
     );
+    const questionnaires = bridge.definitions
+      .filter((tool) => tool.fallbackFor === "questions")
+      .map((tool) => tool.name);
     await initialize(server, plan || !!bridge.definitions.length);
     const model = input.model ?? (await preferences(ctx)).model;
     if (
@@ -861,6 +864,12 @@ async function prompt(
     const selected = model ? { model } : {};
     const key = { scope: "chat", id: input.chatId, key: "threadId" } as const;
     const prior = await ctx.values.get(key);
+    // Codex fixes dynamic tools at thread/start. Older threads can use its
+    // own question RPC on resume without starting a new conversation.
+    const questionConfig =
+      questionnaires.length && !plan
+        ? { config: { features: { default_mode_request_user_input: true } } }
+        : {};
     const policy = {
       ...selected,
       cwd: server.cwd,
@@ -903,6 +912,7 @@ async function prompt(
       try {
         opened = await request(server, 2, "thread/resume", {
           ...policy,
+          ...questionConfig,
           excludeTurns: true,
           threadId: prior.value,
         });
@@ -934,6 +944,7 @@ async function prompt(
         forked = true;
         opened = await request(server, 2, "thread/fork", {
           ...policy,
+          ...questionConfig,
           excludeTurns: true,
           threadId: fork.threadId,
           lastTurnId: fork.turnId,
@@ -962,7 +973,14 @@ async function prompt(
               additionalContext: {
                 inf_scheduling: {
                   kind: "application",
-                  value: bridge.instructions,
+                  value: [
+                    questionnaires.length
+                      ? `For interactive questions, use the registered Inf tool (${questionnaires.join(", ")}). If it is missing from this thread, call message_user.request_user_input (or request_user_input) when available. Ask once and wait for the user's response.`
+                      : "",
+                    bridge.instructions,
+                  ]
+                    .filter(Boolean)
+                    .join("\n\n"),
                 },
               },
             }
@@ -1054,10 +1072,12 @@ async function prompt(
     async function append(id: string, value: string) {
       if (lastMessage && lastMessage !== id) {
         // Only a closed commentary item can precede a reviewable draft.
-        // All other tools still require a single message for the whole turn.
+        // Only proposals and interactive questions can follow commentary.
         if (!commentary || streamed.has(id)) complete = false;
         await bridge.nextMessage(
-          complete ? ["propose_theme", "propose_automation"] : [],
+          complete
+            ? ["propose_theme", "propose_automation", ...questionnaires]
+            : [],
         );
         commentary = false;
       } else if (commentary || finalText !== undefined) {

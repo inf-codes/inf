@@ -67,7 +67,7 @@ function call(args: Input, fallback = false) {
 test("registers one optional, permission-scoped fallback for providers without native questions", () => {
   expect(manifest).toMatchObject({
     id: "inf.ask-user-question",
-    version: "1.0.0",
+    version: "1.0.1",
     optional: true,
     methods: ["tool.run"],
     permissions: ["turn.ask"],
