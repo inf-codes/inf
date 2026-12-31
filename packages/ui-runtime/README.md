@@ -22,6 +22,10 @@ Run `bun run test:views` with Chrome installed to exercise a signed replacement 
 
 ## Updating clients that are already installed
 
+Publish a new version for each JavaScript or CSS change. A connected client follows the active version on the selected computer. For a bundled view the host needs the matching signed package in its catalog. Installing a release or rolling it back also changes the active version. A newer offer in the marketplace still requires an explicit update.
+
+Core emits `view.changed` when the bundled policy changes across restarts or a matching signed package appears or disappears. While clients poll for events, Core checks catalog file metadata at most once every two seconds across all clients. The UI refreshes on reconnect and foregrounding and retries failed transfers. Older hosts are covered by a periodic check while the remote client is visible. The client verifies the package before swapping the view and its stylesheet in the open application.
+
 Keep the plugin type and contributed slots stable across signed updates. Older clients compare both before replacing a view. A removed action can leave its slot registered with a component that returns `null`.
 
 When retiring an entire optional view, remove it from `views` and add its ID to `retired` in `distribution.json`. Core reports that ID as disabled so a paired client stops rendering its bundled copy. An absent catalog entry alone leaves the local copy active.

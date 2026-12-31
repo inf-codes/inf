@@ -24,7 +24,7 @@ function release(id: string, version: string, serverDigest?: string) {
   const payload = JSON.stringify({
     manifest,
     js: `window.__INF_UI__.stage(${JSON.stringify(manifest)}, ui => ui.slots.add("workbench.tools/v1", () => "${id}@${version}"))`,
-    css: "",
+    css: `:root { --${id.replaceAll(".", "-")}-version: "${version}"; }`,
     serverDigest,
   });
   const signature = sign("sha256", Buffer.from(payload), {
@@ -176,6 +176,9 @@ async function exercise(unified: boolean) {
     let revision = 0;
     let bad = true;
     const bundled = "studio.bundled";
+    let activeBundle = "1.0.0";
+    let failOnce = false;
+    let reads = 0;
     const remote = (
       peer: string,
       method: string,
@@ -226,10 +229,10 @@ async function exercise(unified: boolean) {
                 {
                   id: bundled,
                   bundled: true,
-                  bundledVersion: "1.0.0",
+                  bundledVersion: activeBundle,
                   required: false,
                   enabled: true,
-                  version: "1.0.0",
+                  version: activeBundle,
                   permissions,
                 },
                 {
@@ -258,6 +261,13 @@ async function exercise(unified: boolean) {
         };
       if (method === "views.get") {
         expect(!!params.unified).toBe(params.id === id && unified);
+        if (params.id === bundled) {
+          reads++;
+          if (failOnce) {
+            failOnce = false;
+            return { envelope: "{}" };
+          }
+        }
         const envelope =
           params.id === id
             ? releaseText(String(params.version))
@@ -354,6 +364,31 @@ async function exercise(unified: boolean) {
     const rail = page.getByRole("navigation", { name: "Tools" });
     const plugins = rail.getByRole("button", { name: "Plugins", exact: true });
     await rail.getByText(`${bundled}@1.0.0`).waitFor();
+    if (!unified) {
+      // A host upgrade replaces a bundled view without an explicit install.
+      // Even if the first fetch fails, the open phone must retry on its own.
+      const style = () =>
+        page.evaluate(() =>
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--studio-bundled-version")
+            .trim(),
+        );
+      expect(await style()).toBe('"1.0.0"');
+      failOnce = true;
+      activeBundle = "1.1.0";
+      revision++;
+      await rail.getByText(`${bundled}@1.1.0`).waitFor();
+      expect(reads).toBe(3);
+      expect(await style()).toBe('"1.1.0"');
+      // Older hosts can resume with unchanged event and view cursors.
+      activeBundle = "1.2.0";
+      await page.evaluate(() =>
+        document.dispatchEvent(new Event("visibilitychange")),
+      );
+      await rail.getByText(`${bundled}@1.2.0`).waitFor();
+      expect(await style()).toBe('"1.2.0"');
+      expect(calls).toEqual([]);
+    }
     await plugins.click();
     await page.getByText(/Invalid publisher signature/).waitFor();
     expect(await button(`Details for ${id}`).count()).toBe(0);

@@ -6,7 +6,9 @@ The Expo client embeds the same React distribution as the desktop app in a WebVi
 
 Select a computer in **Devices** and open **Plugins**. Install, update, disable and roll back releases on that computer. Required plugins stay on. A [combined release](../../packages/plugin-sdk/README.md#release-a-server-and-ui-together) has one card and one switch. The phone verifies the signed UI against its pinned publisher and runs that JavaScript in the WebView. Only the computer receives the server program and opens the plugin database.
 
-An app build with this runtime is required once. Compatible signed plugin updates then work through the connected host. Changes to the native bridge, embedded host APIs or pinned publisher still require a new app build. Keep the matching signed UI available in the host catalog when its bundled version differs from the phone's.
+An app build with this runtime is required once. Compatible signed plugin updates then appear in the open WebView. Keep the matching signed UI in the host catalog when its bundled version differs from the phone's. The phone follows the computer's active plugin version and checks again when the app returns to the foreground. Changes to the native bridge, embedded host APIs or pinned publisher still require a new app build.
+
+Open **Settings → Chat suggestions** on two devices connected to the same computer. Saving a change updates the other open page. If the other page has unsaved edits, it keeps them visible and offers **Reload settings** to load the saved version. Each computer has its own Codex preferences.
 
 ## Building
 

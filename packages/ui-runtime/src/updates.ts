@@ -223,14 +223,27 @@ export class LocalViews {
   }
 
   connect(client: Client) {
-    const refresh = () => {
+    let stopped = false;
+    let reconnect = false;
+    let syncing: Profile | undefined;
+    let queued = false;
+    let retry = 1000;
+    let timer: number | undefined;
+    const wake = () => {
+      if (!document.hidden) refresh(true);
+    };
+    const refresh = (force = false) => {
       const { state, selected, error } = client.getSnapshot();
-      if (!state || error) return;
+      if (!state || error) {
+        reconnect = true;
+        return;
+      }
       const prefix = `inf.views.v1.${state.identity.nodeId}.`;
       const previous = this.#profile;
       const changed =
         !previous || previous.prefix !== prefix || previous.peer !== selected;
       if (changed) {
+        retry = 1000;
         this.#profile = {
           client,
           prefix,
@@ -251,17 +264,58 @@ export class LocalViews {
             );
         }
         this.#notify();
-      } else if (previous.revision === state.viewsRevision) return;
+      } else {
+        if (!force && !reconnect && previous.revision === state.viewsRevision)
+          return;
+        if (syncing === previous) {
+          queued = true;
+          return;
+        }
+      }
+      if (timer !== undefined) window.clearTimeout(timer);
+      reconnect = false;
+      queued = false;
+      const current = this.#profile;
+      syncing = current;
+      let success = false;
       void this.#enqueue(async (profile) => {
         profile.revision = state.viewsRevision;
         await this.#sync(profile, false, changed);
-      }).catch(() => {
-        // Retry on the next snapshot, even if the server revision didn't change.
-        if (this.#profile?.prefix === prefix) this.#profile.revision = -1;
-      });
+        success = !this.notice;
+      })
+        .catch(() => {
+          // #enqueue records the failure. A reconnect or retry can recover
+          // even when a quiet computer has no more events to deliver.
+        })
+        .finally(() => {
+          if (stopped || this.#profile !== current) return;
+          syncing = undefined;
+          if (queued) return refresh(true);
+          if (typeof window === "undefined") return;
+          // Older hosts don't emit view.changed for a new bundled catalog.
+          // Only reconcile their active selections, never install offers.
+          if (!success || selected !== null)
+            timer = window.setTimeout(wake, success ? 60_000 : retry);
+          retry = success ? 1000 : Math.min(retry * 2, 60_000);
+        });
     };
     refresh();
-    return client.subscribe(refresh);
+    const unsubscribe = client.subscribe(refresh);
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", wake);
+      window.addEventListener("pageshow", wake);
+      document.addEventListener("visibilitychange", wake);
+    }
+    return () => {
+      stopped = true;
+      unsubscribe();
+      if (typeof window !== "undefined") {
+        window.clearTimeout(timer);
+        window.removeEventListener("focus", wake);
+        window.removeEventListener("pageshow", wake);
+        document.removeEventListener("visibilitychange", wake);
+      }
+    };
   }
 
   #assert(profile: Profile) {
