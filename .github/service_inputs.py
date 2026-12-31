@@ -46,20 +46,19 @@ def graph(lock):
 
     # Include the test suite as well as the production binary. The lock
     # deliberately overestimates this set across features and platforms.
-    relay = resolve("inf-codes-relay")
-    sync = resolve("inf-codes-sync")
-    protocol = resolve("inf-codes-protocol")
-    if any("source" in packages[key] for key in (relay, sync, protocol)):
+    relay = resolve("inf-relay")
+    transport = resolve("inf-transport")
+    if any("source" in packages[key] for key in (relay, transport)):
         raise ValueError("expected local relay crates")
-    pending = [relay, sync]
+    pending = [relay]
     reachable = set()
     while pending:
         key = pending.pop()
         if key not in reachable:
             reachable.add(key)
             pending.extend(edges[key])
-    if protocol not in reachable:
-        raise ValueError("missing protocol")
+    if transport not in reachable:
+        raise ValueError("missing transport")
     return packages, reachable
 
 
@@ -147,7 +146,7 @@ def cargo_inputs(changes):
 
 
 def needs_relay(changes, before, after):
-    direct = ("apps/relay/", "packages/relay/protocol/", "deployment/relay/")
+    direct = ("apps/relay/", "packages/transport/", "deployment/relay/", ".cargo/")
     if "Cargo.toml" in changes or any(
         path.startswith(direct) and not path.endswith(".md") for path in changes
     ):
@@ -156,29 +155,19 @@ def needs_relay(changes, before, after):
     cargo = cargo_inputs(changes)
     if not cargo:
         return False
-    for path, status in changes.items():
-        # Quick checks delegates mixed Cargo + sync changes to this job.
-        if (
-            path.startswith(("packages/relay/sync/", ".cargo/"))
-            or path == "packages/relay/production-url.txt"
-        ):
-            return True
-        # The Dockerfile also needs the other members' target files to exist.
-        if status != "M" and (
-            path in cargo
-            or path.endswith(("/src/lib.rs", "/src/main.rs", "/tests/wire.rs"))
-        ):
-            return True
+    if any(changes[path] != "M" for path in cargo):
+        return True
     try:
         return not app_only(cargo - {"Cargo.lock"}, before, after)
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         print(f"Uncertain Cargo inputs ({type(error).__name__}), verifying relay", file=sys.stderr)
         return True
 
 
 def services(event, changes, before, after):
     workflow = event == "pull_request" and any(
-        p == ".github/workflows/relay.yml" or p.startswith(".github/actions/rust-cache/")
+        p in (".github/workflows/relay.yml", ".github/workflows.test.ts")
+        or p.startswith((".github/actions/rust-cache/", ".github/service_inputs"))
         for p in changes
     )
     # Docs imports globals.css, whose Tailwind @source scans all of ui/src.

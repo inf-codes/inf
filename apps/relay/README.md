@@ -6,6 +6,11 @@ public keys, subscriptions, packet sizes, timing and network addresses. Device
 names, Noise identities, membership changes and application data travel inside
 authenticated peer sessions.
 
+The shared production address for this protocol is `wss://relay.inf.codes/v1`.
+The older `/v1/state` endpoint serves a separate protocol. See
+[production deployment and migration](../../deployment/relay/README.md)
+for the Linux runner, nginx route, health checks and rollback.
+
 ## Local use
 
 ```sh

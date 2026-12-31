@@ -5,13 +5,15 @@ on:
     branches: [main]
     paths: &paths
       - ".github/workflows/relay.yml"
+      - ".github/workflows.test.ts"
       - ".github/actions/rust-cache/**"
       - ".github/service_inputs*.py"
+      - ".cargo/**"
       - "deployment/relay/**"
       - "Cargo.lock"
       - "**/Cargo.toml"
       - "apps/relay/**"
-      - "packages/relay/protocol/**"
+      - "packages/transport/**"
       - "deployment/sites/**"
       - "apps/web/**"
       - "apps/docs/**"
@@ -22,7 +24,7 @@ on:
       - "!deployment/sites/**/*.md"
       - "!deployment/relay/**/*.md"
       - "!apps/relay/**/*.md"
-      - "!packages/relay/protocol/**/*.md"
+      - "!packages/transport/**/*.md"
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -90,8 +92,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/rust-cache
-      - name: Test relay and sync
-        run: cargo test --locked -p inf-codes-relay -p inf-codes-sync
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Test the relay, transport and release boundary
+        run: |
+          set -euo pipefail
+          python3 -B .github/service_inputs_test.py -b
+          python3 -B deployment/relay/host/deploy_test.py -b
+          bun test ./.github/workflows.test.ts ./apps/mobile/bridge.test.ts
+          cargo test --locked -p inf-relay -p inf-transport
       - &buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: Build the relay image
@@ -99,23 +109,20 @@ jobs:
         with:
           context: .
           file: deployment/relay/Dockerfile
-          tags: inf-codes-relay:${{ github.sha }}
+          tags: inf-relay-v1:${{ github.sha }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
           load: true
           cache-from: type=gha,url_v2=https://cache.avrea.com/,scope=relay
           cache-to: type=gha,url_v2=https://cache.avrea.com/,scope=relay,mode=max
-      - name: Verify Compose with synthetic credentials
+      - name: Verify the loopback listener and v1 WebSocket challenge
         run: |
           set -euo pipefail
           export RELAY_TAG="$GITHUB_SHA"
-          export RELAY_CONFIG_FILE="$RUNNER_TEMP/relay-verify.json"
-          printf '[{"left":"%064d","right":"%064d"}]\n' 1 2 > "$RELAY_CONFIG_FILE"
-          chmod 0444 "$RELAY_CONFIG_FILE"
           export COMPOSE_FILE=deployment/relay/compose.yaml
           docker compose config --quiet
           docker compose up --detach --no-build --wait --wait-timeout 45
-          test "$(docker compose port relay 8787)" = "127.0.0.1:8787"
           test "$(docker compose exec -T relay id -u)" = 10001
-          cargo test --locked -p inf-codes-relay --test public compose_accepts_new_public_pairs -- --ignored
+          python3 -I deployment/relay/host/probe.py --loopback
 
   verify-sites:
     needs: changes
@@ -187,22 +194,19 @@ jobs:
       labels: [self-hosted, linux, x64, inf-relay]
     timeout-minutes: 17
     steps:
-      - name: Deploy through the local relay service
-        env:
-          RELAY_CONFIG_JSON: ${{ secrets.RELAY_CONFIG_JSON }}
+      - name: Request the verified v1 relay revision
         shell: python3 -I {0}
         run: |
-          import json, os, socket
+          import os, socket
 
           revision = os.environ["GITHUB_SHA"]
-          rooms = json.dumps(json.loads(os.environ.pop("RELAY_CONFIG_JSON")), separators=(",", ":"))
           with socket.socket(socket.AF_UNIX) as client:
               client.settimeout(930)
-              client.connect("/run/inf-relay-deploy.sock")
-              client.sendall(f"{revision}\n{rooms}\n".encode())
+              client.connect("/run/inf-relay-v1-deploy.sock")
+              client.sendall(f"{revision}\n".encode())
               client.shutdown(socket.SHUT_WR)
               if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
-                  raise SystemExit("Deployment failed. Check inf-relay-deploy on the host.")
+                  raise SystemExit("Deployment failed. Check inf-relay-v1-deploy on the host.")
           print(f"Relay ready at {revision}")
 
   deploy-sites:

@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!apps/relay/Cargo.toml
+!apps/relay/src/**/*.rs
+!apps/core/Cargo.toml
+!apps/desktop/src-tauri/Cargo.toml
+!packages/plugin-host/Cargo.toml
+!packages/transport/Cargo.toml
+!packages/transport/src/**/*.rs

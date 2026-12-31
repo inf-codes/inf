@@ -7,14 +7,14 @@ from unittest.mock import patch
 from service_inputs import classify, deployed_relay, services
 
 
-PROVIDER = "plugins/providers/engine/Cargo.toml"
-BRIDGE = "packages/app/bridge/Cargo.toml"
-RUNTIME = "packages/app/runtime/Cargo.toml"
+CORE = "apps/core/Cargo.toml"
+DESKTOP = "apps/desktop/src-tauri/Cargo.toml"
+HOST = "packages/plugin-host/Cargo.toml"
 
 
 def crate(name, *edges, version="1.0.0"):
     entry = {"name": name, "version": version, "dependencies": list(edges)}
-    if not name.startswith("inf-codes-"):
+    if not name.startswith("inf-"):
         entry["source"] = "registry+https://example.invalid"
     return entry
 
@@ -22,23 +22,22 @@ def crate(name, *edges, version="1.0.0"):
 class ServiceInputs(unittest.TestCase):
     def setUp(self):
         packages = [
-            crate("inf-codes-relay", "inf-codes-protocol", "inf-codes-sync"),
-            crate("inf-codes-sync", "transport"),
-            crate("inf-codes-protocol", "codec"),
+            crate("inf-relay", "inf-transport"),
+            crate("inf-transport", "transport", "codec"),
             crate("codec", "shared 2.0.0"),
             crate("shared"), crate("shared", version="2.0.0"), crate("transport"),
-            crate("inf-codes-providers"), crate("inf-codes-bridge", "open"),
-            crate("inf-codes-runtime", "rustix", "tempfile", "dunce"),
+            crate("inf-core"), crate("inf-desktop", "open"),
+            crate("inf-plugin-host", "rustix", "tempfile", "dunce"),
             crate("open"), crate("rustix", version="1.0.1"), crate("tempfile"),
             crate("winapi-util"), crate("dunce"),
         ]
-        members = [p.removesuffix("/Cargo.toml") for p in (PROVIDER, BRIDGE, RUNTIME)]
+        members = [p.removesuffix("/Cargo.toml") for p in (CORE, DESKTOP, HOST)]
         self.base = {
             "Cargo.toml": {"workspace": {"members": members}},
             "Cargo.lock": {"version": 4, "package": packages},
-            PROVIDER: {"package": crate("inf-codes-providers")},
-            BRIDGE: {"package": crate("inf-codes-bridge"), "dependencies": {"open": "1.0.0"}},
-            RUNTIME: {"package": crate("inf-codes-runtime")},
+            CORE: {"package": crate("inf-core")},
+            DESKTOP: {"package": crate("inf-desktop"), "dependencies": {"open": "1.0.0"}},
+            HOST: {"package": crate("inf-plugin-host")},
         }
         self.head = deepcopy(self.base)
         self.edges = {p["name"]: p["dependencies"] for p in self.head["Cargo.lock"]["package"]}
@@ -57,53 +56,53 @@ class ServiceInputs(unittest.TestCase):
     def test_shared_cache_action_verifies_containers_without_deploying(self):
         self.check(".github/actions/rust-cache/action.yml", workflow=True)
 
-    def test_provider_dependencies_do_not_ship_but_prompt_classes_reach_docs(self):
-        self.head[PROVIDER]["dev-dependencies"] = {"tempfile": "1.0.0"}
-        self.head[PROVIDER]["target"] = {"cfg(unix)": {"dependencies": {
+    def test_core_dependencies_do_not_ship_but_prompt_classes_reach_docs(self):
+        self.head[CORE]["dev-dependencies"] = {"tempfile": "1.0.0"}
+        self.head[CORE]["target"] = {"cfg(unix)": {"dependencies": {
             "rustix": {"version": "1.0.0", "features": ["fs"]},
         }}}
-        self.edges["inf-codes-providers"].extend(["tempfile", "rustix"])
-        paths = (PROVIDER, "Cargo.lock", "plugins/providers/engine/src/lib.rs",
-                 "plugins/providers/engine/tests/wire.rs")
+        self.edges["inf-core"].extend(["tempfile", "rustix"])
+        paths = (CORE, "Cargo.lock", "apps/core/src/lib.rs",
+                 "apps/core/tests/wire.rs")
         self.check(*paths)
         self.check(*paths, "packages/ui/src/beui/components/agents/prompt-editor.tsx", sites=True)
         self.check(*paths, "apps/docs/content/docs/chats.en.mdx", sites=True)
-        self.check(*paths, "packages/relay/sync/src/link.rs", relay=True)
-        self.check(*paths, "packages/relay/production-url.txt", relay=True)
+        self.check(*paths, "packages/transport/src/link.rs", relay=True)
+        self.check(*paths, "packages/transport/src/wire.rs", relay=True)
         self.check(*paths, ".cargo/config.toml", relay=True)
         self.check(*paths, "deployment/relay/Dockerfile", relay=True)
 
     def test_storage_changes_only_add_app_edges(self):
-        self.head[BRIDGE]["dependencies"]["open"] = {"version": "1.0.0", "features": ["shell"]}
-        self.head[RUNTIME]["target"] = {"cfg(windows)": {"dependencies": {"winapi-util": "1.0.0"}}}
-        self.edges["inf-codes-runtime"].append("winapi-util")
+        self.head[DESKTOP]["dependencies"]["open"] = {"version": "1.0.0", "features": ["shell"]}
+        self.head[HOST]["target"] = {"cfg(windows)": {"dependencies": {"winapi-util": "1.0.0"}}}
+        self.edges["inf-plugin-host"].append("winapi-util")
         self.edges["open"].append("dunce")
-        self.check("Cargo.lock", BRIDGE, RUNTIME)
-        self.check("Cargo.lock", BRIDGE, RUNTIME, "apps/docs/content/docs/settings.mdx", sites=True)
+        self.check("Cargo.lock", DESKTOP, HOST)
+        self.check("Cargo.lock", DESKTOP, HOST, "apps/docs/content/docs/settings.mdx", sites=True)
 
-    def test_transitive_protocol_and_sync_changes_still_build(self):
+    def test_transitive_transport_changes_still_build(self):
         for name in ("shared", "transport"):
             self.edges[name].append("tempfile")
             self.check("Cargo.lock", relay=True)
             self.edges[name].clear()
-        self.edges["inf-codes-protocol"].append("inf-codes-providers")
-        self.check("Cargo.lock", PROVIDER, relay=True)
+        self.edges["inf-transport"].append("inf-core")
+        self.check("Cargo.lock", CORE, relay=True)
 
     def test_ambiguous_or_incomplete_inputs_still_build(self):
         for edge in ("missing", "shared"):
-            self.edges["inf-codes-providers"].append(edge)
+            self.edges["inf-core"].append(edge)
             self.check("Cargo.lock", relay=True)
-            self.edges["inf-codes-providers"].clear()
+            self.edges["inf-core"].clear()
         for status in ("A", "D", "T"):
-            self.check(PROVIDER, status=status, relay=True)
+            self.check(CORE, status=status, relay=True)
             self.check("Cargo.lock", status=status, relay=True)
-        self.head[PROVIDER]["package"]["build"] = "build.rs"
-        self.check(PROVIDER, relay=True)
+        self.head[CORE]["package"]["build"] = "build.rs"
+        self.check(CORE, relay=True)
         self.head["Cargo.lock"]["version"] = 999
         self.check("Cargo.lock", relay=True)
 
-    def test_git_history_and_renamed_docker_targets(self):
-        diff = b"M\0Cargo.lock\0D\0apps/server/src/main.rs\0A\0apps/server/src/bin/new.rs\0"
+    def test_git_history_and_added_cargo_members(self):
+        diff = b"M\0Cargo.lock\0D\0apps/core/Cargo.toml\0A\0apps/replacement/Cargo.toml\0"
         for event in ("pull_request", "push"):
             for base in ("0" * 40, "f" * 40):
                 self.assertEqual(classify(event, base, "HEAD"), {
@@ -118,10 +117,13 @@ class ServiceInputs(unittest.TestCase):
     @patch("service_inputs.deployed_relay")
     @patch("service_inputs.changed_files")
     @patch("service_inputs.read")
-    def test_push_cannot_strand_an_earlier_relay_change(self, read, diff, deployed):
+    @patch("service_inputs.subprocess.run")
+    def test_push_cannot_strand_an_earlier_relay_change(self, run, read, diff, deployed):
         # A changes relay. B touches app dependencies and can cause the host
         # to reject A before the deploy job has even started.
-        self.edges["inf-codes-providers"].append("tempfile")
+        # A shallow CI checkout need not contain the simulated HEAD^.
+        run.return_value.returncode = 0
+        self.edges["inf-core"].append("tempfile")
         read.side_effect = lambda rev, path: (self.head if rev == "B" else self.base)[path]
         app = {"Cargo.lock": "M"}
         diff.return_value = app
@@ -159,12 +161,15 @@ class ServiceInputs(unittest.TestCase):
         ):
             self.check(path, sites=True)
         for path in (
-            "Cargo.toml", "apps/relay/src/main.rs", "packages/relay/protocol/src/lib.rs",
+            "Cargo.toml", "apps/relay/src/main.rs", "packages/transport/src/lib.rs",
             "deployment/relay/compose.yaml", "deployment/relay/Dockerfile.dockerignore",
         ):
             self.check(path, relay=True)
         self.check("deployment/sites/README.md", "deployment/relay/README.md")
         self.check(".github/workflows/relay.yml", workflow=True)
+        self.check(".github/service_inputs.py", workflow=True)
+        self.check(".github/workflows.test.ts", workflow=True)
+        self.check("packages/transport/README.md", "apps/relay/README.md")
 
 
 if __name__ == "__main__":
