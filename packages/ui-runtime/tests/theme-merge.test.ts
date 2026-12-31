@@ -19,9 +19,10 @@ test("conflicting palette edits preserve both copies and remap the local choice 
       ...local,
       name: "Evening (2)",
       installedAs: "Evening",
-      id: aliases.get(local.id),
+      id: expect.any(String),
     },
   ]);
+  expect(aliases.get(local.id)).toBe(themes[1].id);
   expect(mergeLibrary([original], [local], themes)).toEqual({
     themes,
     aliases,
@@ -33,8 +34,7 @@ test("deletions propagate unless another client edited the same palette offline"
   expect(mergeLibrary([original], [], [original]).themes).toEqual([]);
   expect(mergeLibrary([original], [], [remote]).themes).toEqual([remote]);
   const result = mergeLibrary([original], [local], []);
-  expect(result.themes).toEqual([
-    { ...local, id: result.aliases.get(local.id) },
-  ]);
+  expect(result.themes).toEqual([{ ...local, id: expect.any(String) }]);
+  expect(result.aliases.get(local.id)).toBe(result.themes[0].id);
   expect(result.themes[0].id).not.toBe(local.id);
 });
