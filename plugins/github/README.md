@@ -1,6 +1,6 @@
 # GitHub for Inf
 
-Open **GitHub** in the workbench on desktop or a paired phone. The selected computer runs the plugin and sends GitHub requests. This optional plugin is `inf.github` version `1.2.0`.
+Open **GitHub** in the workbench on desktop or a paired phone. The selected computer runs the plugin and sends GitHub requests. This optional plugin is `inf.github` version `1.2.1`.
 
 ## Connect
 
@@ -19,6 +19,8 @@ The picker lists Inf projects on the selected computer. It matches each projectâ
 Choose **All projects** to search across repositories, or search for a project by name, local path or repository. Multiple clones of one repository share a single set of results. GitHub only returns items visible to your account. Search accepts up to 256 repositories and pages through groups of 20 repositories, sorted within each group. Each page contains up to 25 items.
 
 ## Use
+
+Switching to Chats or another tool preserves the open item, tab, unsent comment and scroll position in this session. PRs and Issues keep separate filters and pagination. Leaving the connection form clears any unsaved token. Changing computers or GitHub accounts starts a new view.
 
 - Switch between **PRs** and **Issues** and select a status. Search GitHub by title or use qualifiers such as `author:@me`, `label:"good first issue"` and `review-requested:@me`. Use the project selector to set the scope. The server rejects changes to the project scope in search text and checks every result against the selected repositories. Up to 256 characters of search terms are accepted. Merged and closed pull requests have separate filters.
 - Select an item to read the description, comments and current labels and assignees. Pull requests also show branches, change counts, mergeability, reviews and changed files. Open the item link for inline review threads or a full diff. The conversation renders GitHub Flavored Markdown without embedded resources or raw HTML. **Checks** lists up to 100 results from the latest commit. **Files** lists changes by path.

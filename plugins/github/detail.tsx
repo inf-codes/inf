@@ -16,7 +16,13 @@ import { Label } from "@inf.codes/ui/components/label";
 import { NativeSelect } from "@inf.codes/ui/components/native-select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { useCore } from "@inf.codes/ui-runtime";
-import { useId, useRef, useState } from "react";
+import {
+  type RefObject,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Body, Checks } from "./conversation";
 import {
   type ChangedFile,
@@ -29,7 +35,7 @@ import {
   type Reference,
   type Targets,
 } from "./model";
-import { Feedback, useAction, usePage, useRead } from "./session";
+import { Feedback, TabPanel, useAction, usePage, useRead } from "./session";
 
 type Props = {
   target: Reference;
@@ -421,25 +427,43 @@ function Discussion({
           </Button>
         </form>
       )}
-      <Timeline key={section + stamp} target={target} section={section} />
+      {(["comments", "reviews"] as const).map((name) => (
+        <TabPanel key={name + stamp} active={section === name}>
+          <Timeline target={target} section={name} />
+        </TabPanel>
+      ))}
     </>
   );
 }
+
+type Section = "Conversation" | "Files" | "Checks";
 
 export function DetailView({
   target,
   openChat,
   initialLaunch = false,
   back,
+  scroller,
   workspaceId,
-}: Props & { initialLaunch?: boolean; back: () => void }) {
+}: Props & {
+  initialLaunch?: boolean;
+  back: () => void;
+  scroller: RefObject<HTMLElement | null>;
+}) {
   const { data, loading, error, refresh } = useRead<Detail>("detail", target);
   const { state } = useCore();
   const { busy, submit, notice } = useAction();
   const [launch, show] = useState(initialLaunch);
-  const [tab, setTab] = useState<"Conversation" | "Files" | "Checks">(
-    "Conversation",
-  );
+  const [tab, chooseTab] = useState<Section>("Conversation");
+  const offsets = useRef<Partial<Record<Section, number>>>({});
+  const setTab = (next: Section) => {
+    offsets.current[tab] = scroller.current?.scrollTop ?? 0;
+    chooseTab(next);
+  };
+  useLayoutEffect(() => {
+    if (scroller.current)
+      scroller.current.scrollTop = offsets.current[tab] ?? 0;
+  }, [tab, scroller]);
   const [stamp, reload] = useState(0);
   const update = () => {
     refresh();
@@ -608,95 +632,101 @@ export function DetailView({
             expanded
           />
         )}
-        {tab === "Files" && <Files key={stamp} target={target} />}
-        <div className="gh-columns" hidden={tab !== "Conversation"}>
-          <div className="gh-conversation">
-            <article className="gh-post">
-              <header>
-                <strong>{data.author}</strong>
-                <time
-                  dateTime={data.updatedAt}
-                  title={updated.toLocaleString()}
-                >
-                  updated {when.toLowerCase()}
-                </time>
-              </header>
-              <Body text={data.body || "No description provided."} />
-            </article>
-            <Discussion
-              target={target}
-              itemId={data.id}
-              stamp={stamp}
-              refresh={update}
-            />
-          </div>
-          <aside aria-label="Item metadata">
-            <Metadata
-              data={data}
-              repo={target.repo}
-              disabled={disabled}
-              change={(field, choiceId, action) =>
-                void submit(
-                  "edit",
-                  { ...base, field, choiceId, action },
-                  refresh,
-                )
-              }
-            />
-            {pull && (
-              <>
-                <section>
-                  <h3 className="gh-side-label">Reviewers</h3>
-                  <span className="text-muted-foreground">
-                    {pull.reviewers?.join(", ") || "No reviewers requested."}
-                  </span>
-                </section>
-                <Checks
-                  target={target}
-                  pull={pull}
-                  refresh={refresh}
-                  busy={disabled}
-                  more={() => setTab("Checks")}
-                />
-              </>
-            )}
-            {data.state !== "MERGED" && (
-              <Button
-                variant="outline"
+        <TabPanel key={stamp} active={tab === "Files"}>
+          <Files target={target} />
+        </TabPanel>
+        <TabPanel active={tab === "Conversation"}>
+          <div className="gh-columns">
+            <div className="gh-conversation">
+              <article className="gh-post">
+                <header>
+                  <strong>{data.author}</strong>
+                  <time
+                    dateTime={data.updatedAt}
+                    title={updated.toLocaleString()}
+                  >
+                    updated {when.toLowerCase()}
+                  </time>
+                </header>
+                <Body text={data.body || "No description provided."} />
+              </article>
+              <Discussion
+                target={target}
+                itemId={data.id}
+                stamp={stamp}
+                refresh={update}
+              />
+            </div>
+            <aside aria-label="Item metadata">
+              <Metadata
+                data={data}
+                repo={target.repo}
                 disabled={disabled}
-                onClick={() =>
+                change={(field, choiceId, action) =>
                   void submit(
-                    "changeState",
-                    {
-                      ...base,
-                      state: data.state === "OPEN" ? "CLOSED" : "OPEN",
-                    },
+                    "edit",
+                    { ...base, field, choiceId, action },
                     refresh,
                   )
                 }
-              >
-                {data.state === "OPEN" ? "Close" : "Reopen"}{" "}
-                {pull ? "pull request" : "issue"}
-              </Button>
-            )}
-            {data.chats.map((id) => {
-              const chat = state?.chats.find((c) => c.id === id && !c.archived);
-              return (
-                chat && (
-                  <Button
-                    key={id}
-                    className="max-w-full"
-                    variant="ghost"
-                    onClick={() => openChat(id)}
-                  >
-                    <span className="truncate">Open chat · {chat.title}</span>
-                    <ArrowUpRight />
-                  </Button>
-                )
-              );
-            })}
-          </aside>
-        </div>
+              />
+              {pull && (
+                <>
+                  <section>
+                    <h3 className="gh-side-label">Reviewers</h3>
+                    <span className="text-muted-foreground">
+                      {pull.reviewers?.join(", ") || "No reviewers requested."}
+                    </span>
+                  </section>
+                  <Checks
+                    target={target}
+                    pull={pull}
+                    refresh={refresh}
+                    busy={disabled}
+                    more={() => setTab("Checks")}
+                  />
+                </>
+              )}
+              {data.state !== "MERGED" && (
+                <Button
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() =>
+                    void submit(
+                      "changeState",
+                      {
+                        ...base,
+                        state: data.state === "OPEN" ? "CLOSED" : "OPEN",
+                      },
+                      refresh,
+                    )
+                  }
+                >
+                  {data.state === "OPEN" ? "Close" : "Reopen"}{" "}
+                  {pull ? "pull request" : "issue"}
+                </Button>
+              )}
+              {data.chats.map((id) => {
+                const chat = state?.chats.find(
+                  (c) => c.id === id && !c.archived,
+                );
+                return (
+                  chat && (
+                    <Button
+                      key={id}
+                      className="max-w-full"
+                      variant="ghost"
+                      onClick={() => openChat(id)}
+                    >
+                      <span className="truncate">Open chat · {chat.title}</span>
+                      <ArrowUpRight />
+                    </Button>
+                  )
+                );
+              })}
+            </aside>
+          </div>
+        </TabPanel>
       </div>
     </div>
   );

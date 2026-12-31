@@ -11,13 +11,20 @@ import {
   useArea,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useId, useLayoutEffect, useState } from "react";
+import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { Board } from "./board";
 import { Connect } from "./connect";
 import { DetailView } from "./detail";
 import { pluginId, type Reference, type Status } from "./model";
 import { usePreload } from "./preload";
-import { Feedback, Revision, useAction, useRead, WorkChanged } from "./session";
+import {
+  Feedback,
+  Revision,
+  useAction,
+  useRead,
+  Visible,
+  WorkChanged,
+} from "./session";
 
 const area = "workbench.pages/v1";
 type OpenChat = (id: string) => void;
@@ -80,28 +87,41 @@ function CreateIssue({
   );
 }
 
+type PanelProps = {
+  openChat: OpenChat;
+  initialProject?: string;
+};
+
+function Session(props: PanelProps) {
+  const status = useRead<Status>("status", {});
+  return (
+    <Panel
+      {...props}
+      key={status.data?.configured ? status.data.revision : "connect"}
+      status={status}
+    />
+  );
+}
+
 function Panel({
   openChat,
   initialProject,
-}: {
-  openChat: OpenChat;
-  initialProject?: string;
-}) {
+  status,
+}: PanelProps & { status: ReturnType<typeof useRead<Status>> }) {
   const { state, error, selected } = useCore();
   const screens = useArea(area);
-  const {
-    data,
-    loading,
-    error: failure,
-    refresh,
-    run,
-  } = useRead<Status>("status", {});
+  const { data, loading, error: failure, refresh, run } = status;
+  const active = useContext(Visible);
+  const scroller = useRef<HTMLElement>(null);
   const [item, select] = useState<
     | { target: Reference; start: boolean; workspaceId?: string }
     | { create: string }
   >();
   const [changes, changed] = useState(0);
   const [manage, setManage] = useState(false);
+  useLayoutEffect(() => {
+    if (!active) setManage(false);
+  }, [active]);
   const back = () =>
     manage ? setManage(false) : item ? select(undefined) : screens.back();
   const enabled = state?.plugins.some(
@@ -146,6 +166,7 @@ function Panel({
       </header>
       <div className="workspace-panels bg-canvas">
         <main
+          ref={scroller}
           className="github-page min-w-0 flex-1 overflow-y-auto overscroll-contain"
           aria-label="GitHub"
         >
@@ -160,63 +181,71 @@ function Panel({
               <p role="alert">{error || "Enable GitHub on this computer."}</p>
             ) : !data || failure ? (
               <Feedback loading={loading} error={failure} retry={refresh} />
-            ) : !data.configured || manage ? (
-              <Connect
-                key={data.revision}
-                status={data}
-                checking={loading}
-                check={async () => {
-                  await run();
-                  setManage(false);
-                }}
-              />
             ) : (
-              <Revision.Provider value={data.revision} key={data.revision}>
-                <WorkChanged.Provider value={() => changed((n) => n + 1)}>
-                  <div hidden={!!item} className="h-full">
-                    <Board
-                      changes={changes}
-                      initialProject={initialProject}
-                      inspect={(target, start, workspaceId) =>
-                        select({ target, start, workspaceId })
-                      }
-                      create={(repo) => select({ create: repo })}
-                    />
-                  </div>
-                  {item && (
-                    <div
-                      className={
-                        "create" in item ? "gh-detail" : "gh-detail-page"
-                      }
-                    >
-                      {"create" in item ? (
-                        <CreateIssue
-                          repo={item.create}
-                          cancel={back}
-                          created={(number) =>
-                            select({
-                              target: {
-                                repo: item.create,
-                                number,
-                                kind: "issue",
-                              },
-                              start: false,
-                            })
+              <>
+                {active && (!data.configured || manage) && (
+                  <Connect
+                    key={data.revision}
+                    status={data}
+                    checking={loading}
+                    check={async () => {
+                      await run();
+                      setManage(false);
+                    }}
+                  />
+                )}
+                {data.configured && (
+                  <Revision.Provider value={data.revision}>
+                    <WorkChanged.Provider value={() => changed((n) => n + 1)}>
+                      <div hidden={!!item || manage} className="h-full">
+                        <Visible.Provider value={active && !item && !manage}>
+                          <Board
+                            changes={changes}
+                            initialProject={initialProject}
+                            inspect={(target, start, workspaceId) =>
+                              select({ target, start, workspaceId })
+                            }
+                            create={(repo) => select({ create: repo })}
+                          />
+                        </Visible.Provider>
+                      </div>
+                      {item && (
+                        <div
+                          className={
+                            "create" in item ? "gh-detail" : "gh-detail-page"
                           }
-                        />
-                      ) : (
-                        <DetailView
-                          back={back}
-                          target={item.target}
-                          initialLaunch={item.start}
-                          workspaceId={item.workspaceId}
-                          openChat={openChat}
-                        />
+                        >
+                          {"create" in item ? (
+                            <CreateIssue
+                              repo={item.create}
+                              cancel={back}
+                              created={(number) =>
+                                select({
+                                  target: {
+                                    repo: item.create,
+                                    number,
+                                    kind: "issue",
+                                  },
+                                  start: false,
+                                })
+                              }
+                            />
+                          ) : (
+                            <DetailView
+                              scroller={scroller}
+                              back={back}
+                              target={item.target}
+                              initialLaunch={item.start}
+                              workspaceId={item.workspaceId}
+                              openChat={openChat}
+                            />
+                          )}
+                        </div>
                       )}
-                    </div>
-                  )}
-                </WorkChanged.Provider>
-              </Revision.Provider>
+                    </WorkChanged.Provider>
+                  </Revision.Provider>
+                )}
+              </>
             )}
           </div>
         </main>
@@ -231,18 +260,23 @@ export default defineView((ui) => {
   const page = ui.pages.register({
     area,
     id: "github",
+    keepMounted: true,
     render: function GitHub({ active }) {
-      const { state } = useCore();
-      return active ? (
-        <Panel
-          key={JSON.stringify([
-            state?.identity.networkId,
-            state?.identity.nodeId,
-          ])}
-          initialProject={initialProject}
-          openChat={(id) => navigate?.(id)}
-        />
-      ) : null;
+      const { state, metadata } = useCore();
+      const plugin = state?.plugins.find((p) => p.id === pluginId);
+      return (
+        <Visible.Provider value={active}>
+          <Session
+            key={
+              state && plugin
+                ? metadata.key(state.identity, plugin, "github")
+                : ""
+            }
+            initialProject={initialProject}
+            openChat={(id) => navigate?.(id)}
+          />
+        </Visible.Provider>
+      );
     },
   });
   ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
@@ -251,6 +285,7 @@ export default defineView((ui) => {
     usePreload(selection.project?.id);
     useLayoutEffect(() => {
       navigate = (id) => {
+        if (screens.activeId !== page) return;
         screens.clear();
         selection.openChat(id);
       };

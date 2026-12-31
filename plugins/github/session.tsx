@@ -2,6 +2,7 @@ import { Button } from "@inf.codes/ui/components/button";
 import { errorMessage, useCore } from "@inf.codes/ui-runtime";
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
@@ -20,6 +21,32 @@ import {
 
 import { useListings } from "./preload";
 export const WorkChanged = createContext(() => {});
+export const Visible = createContext(true);
+
+// Mount a tab on first use, then keep its DOM (including scroll and loaded
+// pages) until its parent or query changes. Inactive tabs do not start reads.
+export function TabPanel({
+  active,
+  children,
+}: {
+  active: boolean;
+  children: ReactNode;
+}) {
+  const visible = useContext(Visible);
+  const [visited, visit] = useState(active);
+  useLayoutEffect(() => {
+    if (active) visit(true);
+  }, [active]);
+  if (!active && !visited) return null;
+  return (
+    <Visible.Provider value={visible && active}>
+      <div hidden={!active} className="gh-tab-panel">
+        {children}
+      </div>
+    </Visible.Provider>
+  );
+}
+
 export const Revision = createContext<Status["revision"] | undefined>(
   undefined,
 );
@@ -29,6 +56,7 @@ type Params = Record<string, unknown>;
 // page. A late reply cannot replace a different list or open a remote chat.
 export function useRead<T>(method: string, params: Params) {
   const revision = useContext(Revision);
+  const visible = useContext(Visible);
   const { query } = useCore();
   const listings = useListings();
   const key = JSON.stringify(
@@ -80,13 +108,20 @@ export function useRead<T>(method: string, params: Params) {
     },
     [method, key, query, listing, id],
   );
+  const started = useRef(false);
   useEffect(() => {
-    receive(undefined);
-    void run(undefined, undefined, false);
     return () => {
+      started.current = false;
       sequence.current++;
     };
   }, [run]);
+  useEffect(() => {
+    if (!visible || (started.current && !listing)) return;
+    started.current = true;
+    // On return, recheck the account and list cache without resetting
+    // cursor-based contents such as Files or a discussion thread.
+    void run(undefined, undefined, false);
+  }, [visible, run, listing]);
   return { data, error, loading, failedPage, refresh: () => void run(), run };
 }
 

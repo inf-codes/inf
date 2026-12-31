@@ -5,6 +5,9 @@
   overflow-wrap: anywhere;
   padding-bottom: env(safe-area-inset-bottom);
 }
+.gh-tab-panel:not([hidden]) {
+  display: contents;
+}
 
 .github-page .grid:not([class*="grid-cols-"]),
 .github-box {

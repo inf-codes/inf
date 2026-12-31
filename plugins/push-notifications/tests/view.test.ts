@@ -27,5 +27,5 @@ test("the public UI registry mounts settings, a chat action and the overlay only
   expect(registry.get("workbench.overlay/v1")).toHaveLength(0);
   expect(registry.get("workbench.header.actions/v1")).toHaveLength(0);
   for (const panel of panels)
-    expect(panel.get(area)).toEqual({ items: [], routes: [] });
+    expect(panel.get(area)).toEqual({ items: [], routes: [], mounted: [] });
 });

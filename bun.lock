@@ -326,7 +326,7 @@
     },
     "plugins/github": {
       "name": "@inf.codes/plugin-github",
-      "version": "1.2.0",
+      "version": "1.2.1",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",

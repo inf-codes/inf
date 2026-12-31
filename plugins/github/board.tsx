@@ -18,9 +18,9 @@ import {
 } from "@inf.codes/ui/components/popover";
 import { Icon } from "@inf.codes/ui-runtime";
 import { type ReactElement, useEffect, useRef, useState } from "react";
-import type { ProjectRepo } from "./model";
+import type { Kind, ProjectRepo } from "./model";
 import { repoScope, useListings } from "./preload";
-import { Feedback, useRead } from "./session";
+import { Feedback, TabPanel, useRead } from "./session";
 import {
   initialFilter,
   parseSearch,
@@ -219,8 +219,18 @@ export function Board({
   const projects = data?.projects ?? [];
   const [projectId, select] = useState(initialProject);
   const project = projects.find((p) => p.id === projectId);
-  const [filter, setFilter] = useState<WorkFilter>(initialFilter);
-  const [input, edit] = useState(searchText(initialFilter));
+  const [kind, setKind] = useState<Kind>(initialFilter.kind);
+  const [filters, setFilters] = useState<Record<Kind, WorkFilter>>({
+    pr: initialFilter,
+    issue: { ...initialFilter, kind: "issue" },
+  });
+  const [queries, setQueries] = useState(() => ({
+    pr: searchText(filters.pr),
+    issue: searchText(filters.issue),
+  }));
+  const filter = filters[kind];
+  const input = queries[kind];
+  const edit = (value: string) => setQueries({ ...queries, [kind]: value });
   const [directory, showProjects] = useState(false);
   const [projectQuery, searchProjects] = useState("");
   const [revision, reload] = useState(0);
@@ -229,8 +239,9 @@ export function Board({
   const repos = repoScope(projects, project);
   const apply = (value: WorkFilter) => {
     showProjects(false);
-    setFilter(value);
-    edit(searchText(value));
+    setKind(value.kind);
+    setFilters({ ...filters, [value.kind]: value });
+    setQueries({ ...queries, [value.kind]: searchText(value) });
   };
   const choose = (value?: ProjectRepo) => {
     select(value?.id);
@@ -330,23 +341,17 @@ export function Board({
       </div>
       <div className="gh-controls">
         <nav aria-label="GitHub work" className="gh-tabs">
-          {(["pr", "issue"] as const).map((kind) => (
+          {(["pr", "issue"] as const).map((tab) => (
             <button
               type="button"
-              key={kind}
-              aria-pressed={!directory && filter.kind === kind}
-              onClick={() =>
-                apply({
-                  ...filter,
-                  kind,
-                  state:
-                    kind === "issue" && filter.state === "MERGED"
-                      ? "OPEN"
-                      : filter.state,
-                })
-              }
+              key={tab}
+              aria-pressed={!directory && kind === tab}
+              onClick={() => {
+                showProjects(false);
+                setKind(tab);
+              }}
             >
-              {kind === "pr" ? "PRs" : "Issues"}
+              {tab === "pr" ? "PRs" : "Issues"}
             </button>
           ))}
           <button
@@ -440,43 +445,54 @@ export function Board({
             Open a project with a GitHub origin on this computer, then refresh.
           </p>
         </div>
-      ) : directory ? (
-        <div className="gh-results">
-          {projectList.map((p) => (
-            <button
-              className="gh-project-row"
-              key={p.id}
-              type="button"
-              onClick={() => choose(p)}
-            >
-              <ProjectIcon project={p} />
-              <span className="grid min-w-0 gap-1">
-                <strong className="truncate font-medium">{p.name}</strong>
-                <span className="truncate text-xs text-muted-foreground">
-                  {p.path}
-                </span>
-              </span>
-              <span className="truncate text-xs text-muted-foreground">
-                {p.repo}
-              </span>
-            </button>
-          ))}
-          {!projectList.length && (
-            <div className="gh-response">No matching projects.</div>
-          )}
-        </div>
-      ) : repos.length > 256 ? (
-        <div className="gh-response">
-          Select a project to search up to 256 repositories at once.
-        </div>
       ) : (
-        <WorkTable
-          key={JSON.stringify([repos, filter, revision, changes])}
-          filter={filter}
-          repos={repos}
-          project={project}
-          inspect={inspect}
-        />
+        <>
+          <TabPanel active={directory}>
+            <div className="gh-results">
+              {projectList.map((p) => (
+                <button
+                  className="gh-project-row"
+                  key={p.id}
+                  type="button"
+                  onClick={() => choose(p)}
+                >
+                  <ProjectIcon project={p} />
+                  <span className="grid min-w-0 gap-1">
+                    <strong className="truncate font-medium">{p.name}</strong>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {p.path}
+                    </span>
+                  </span>
+                  <span className="truncate text-xs text-muted-foreground">
+                    {p.repo}
+                  </span>
+                </button>
+              ))}
+              {!projectList.length && (
+                <div className="gh-response">No matching projects.</div>
+              )}
+            </div>
+          </TabPanel>
+          {repos.length > 256
+            ? !directory && (
+                <div className="gh-response">
+                  Select a project to search up to 256 repositories at once.
+                </div>
+              )
+            : (["pr", "issue"] as const).map((tab) => (
+                <TabPanel
+                  key={JSON.stringify([repos, filters[tab], revision, changes])}
+                  active={!directory && kind === tab}
+                >
+                  <WorkTable
+                    filter={filters[tab]}
+                    repos={repos}
+                    project={project}
+                    inspect={inspect}
+                  />
+                </TabPanel>
+              ))}
+        </>
       )}
     </section>
   );

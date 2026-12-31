@@ -10,6 +10,42 @@ import {
   useArea,
 } from "../src";
 
+test("retained pages stay out of Back history and are discarded on disable", () => {
+  const registry = new Registry("shell");
+  registry.register("shell", (ui) => {
+    ui.slots.add("app.root/v1", () => null);
+    ui.navigation.defineArea("tools");
+  });
+  registry.register("view", (ui) => {
+    ui.pages.register({
+      id: "board",
+      area: "tools",
+      keepMounted: true,
+      validate: ({ id }) => typeof id === "number",
+      render: () => null,
+    });
+    ui.pages.register({ id: "other", area: "tools", render: () => null });
+  });
+  const history = registry.historyFor("local:desktop");
+  const board = "view/board";
+  const panel = () => history.get("tools");
+  expect(panel().mounted).toHaveLength(0);
+  history.open("tools", board, { id: 1 });
+  history.open("tools", "view/other", {});
+  history.set("tools", []);
+  expect(panel().routes).toEqual([]);
+  expect(panel().mounted).toEqual([{ page: board, params: { id: 1 } }]);
+  expect(registry.historyFor("remote:phone").get("tools").mounted).toEqual([]);
+  history.open("tools", "view/other", {});
+  history.open("tools", board, { id: 2 });
+  expect(panel().mounted).toHaveLength(2);
+  expect(panel().mounted[0]).toEqual({ page: board, params: { id: 2 } });
+  history.set("tools", []);
+  registry.setEnabled("view", false);
+  registry.setEnabled("view", true);
+  expect(panel().mounted).toEqual([]);
+});
+
 test("areas enforce ownership, validate routes and keep independent history across updates", () => {
   const registry = new Registry("shell");
   const areas: Record<string, Area> = {};

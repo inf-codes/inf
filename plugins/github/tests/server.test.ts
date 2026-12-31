@@ -200,7 +200,7 @@ afterEach(() => {
 test("declares one fixed POST, a Core bearer binding and a view RPC for every method", () => {
   expect(manifest).toMatchObject({
     id: "inf.github",
-    version: "1.2.0",
+    version: "1.2.1",
     optional: true,
   });
   expect(manifest.http).toEqual({

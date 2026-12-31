@@ -1,6 +1,6 @@
 {
   "id": "inf.github",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "GitHub",
   "description": "Browse pull requests and issues for your Inf projects and start an agent in a matching checkout.",
   "author": "inf.codes",
@@ -53,7 +53,7 @@
       "method": "POST",
       "authorization": { "set": "github", "key": "token" },
       "authorizationScheme": "Bearer",
-      "userAgent": "Inf-GitHub/1.2.0 (https://inf.codes)"
+      "userAgent": "Inf-GitHub/1.2.1 (https://inf.codes)"
     }
   },
   "methods": [

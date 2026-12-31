@@ -14,6 +14,9 @@ interface Page {
   id: string;
   area: string;
   localOnly?: boolean;
+  // Keep the visited page hidden when Back or Home removes its route.
+  // The view still receives active=false and must drop transient secrets.
+  keepMounted?: boolean;
   render: ComponentType<PageProps>;
   validate?: (params: Params) => boolean;
 }
@@ -94,8 +97,9 @@ export function describePages(
 interface Panel {
   items: MenuItem[];
   routes: readonly Route[];
+  mounted: readonly Route[];
 }
-const empty: Panel = { items: [], routes: [] };
+const empty: Panel = { items: [], routes: [], mounted: [] };
 
 function accepts(page: Page, params: Params) {
   try {
@@ -124,6 +128,23 @@ export class PageHistory {
     return this.#panels.get(area) ?? empty;
   }
 
+  // A retained page is not a Back destination. Keep one instance per page
+  // in stable DOM order, replacing its parameters on an explicit reopen.
+  #mounted(name: string, routes: readonly Route[]) {
+    const mounted = new Map<string, Route>();
+    for (const route of this.get(name).mounted) {
+      const page = this.#pages.get(route.page);
+      if (
+        page?.keepMounted &&
+        page.area === name &&
+        accepts(page, route.params)
+      )
+        mounted.set(route.page, route);
+    }
+    for (const route of routes) mounted.set(route.page, route);
+    return [...mounted.values()];
+  }
+
   reconcile(sources: Definitions[]) {
     const areas = new Set(sources.flatMap((source) => source.areas));
     this.#pages.clear();
@@ -148,6 +169,7 @@ export class PageHistory {
       this.#panels.set(name, {
         items: items.filter((item) => item.area === name),
         routes,
+        mounted: this.#mounted(name, routes),
       });
     }
     for (const notify of this.#subscriptions) notify();
@@ -173,7 +195,11 @@ export class PageHistory {
   set(name: string, routes: readonly Route[]) {
     const panel = this.#panels.get(name);
     if (!panel) return;
-    this.#panels.set(name, { ...panel, routes });
+    this.#panels.set(name, {
+      ...panel,
+      routes,
+      mounted: this.#mounted(name, routes),
+    });
     for (const notify of this.#subscriptions) notify();
   }
 }
@@ -203,7 +229,7 @@ export function PageOutlet({
   area: Area;
   visible?: boolean;
 }) {
-  return area.routes.map(({ page, params }) => {
+  return area.mounted.map(({ page, params }) => {
     const active = visible && area.activeId === page;
     return (
       <div key={page} style={{ display: active ? "contents" : "none" }}>

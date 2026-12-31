@@ -36,6 +36,7 @@ function desktop(method: string, active?: ProjectRepo) {
   ];
   if (method === "network.list")
     return { ...identity, configured: false, peers: [] };
+  if (method === "market.list") return { revision: 1, plugins: [] };
   if (method === "state.snapshot")
     return {
       identity,
@@ -85,7 +86,7 @@ function desktop(method: string, active?: ProjectRepo) {
   return [];
 }
 
-test("GitHub scopes work to local projects across the picker, filters and compact layout", async () => {
+test("GitHub keeps project filters, PR tabs, drafts and position across navigation and layout changes", async () => {
   const { home, browser, connect, errors } = await desktopHarness();
   const page = browser.pages()[0];
   const button = (name: string) =>
@@ -164,7 +165,7 @@ test("GitHub scopes work to local projects across the picker, filters and compac
                 row.title.toLowerCase().includes(args.query.toLowerCase()),
             );
           const offset = args.after === "older" ? 6 : 0;
-          first = nodes[0];
+          if (args.kind === "pr") first = nodes[0];
           return {
             nodes: nodes.slice(offset, offset + 6),
             next: nodes.length > offset + 6 ? "older" : null,
@@ -206,10 +207,11 @@ test("GitHub scopes work to local projects across the picker, filters and compac
         case "files":
           return {
             nodes: [
-              { path: "src/editor.ts", additions: 8, deletions: 4 },
-              { path: "src/storage.ts", additions: 4, deletions: 4 },
+              request.params.after === "more-files"
+                ? { path: "src/storage.ts", additions: 4, deletions: 4 }
+                : { path: "src/editor.ts", additions: 8, deletions: 4 },
             ],
-            next: null,
+            next: request.params.after ? null : "more-files",
           };
         case "comments":
           return { nodes: [], next: null };
@@ -269,6 +271,15 @@ test("GitHub scopes work to local projects across the picker, filters and compac
     await button("Next").click();
     await table.getByText(pulls[6], { exact: true }).waitFor();
     expect(requests.at(-1)?.after).toBe("older");
+    await button("Projects").click();
+    await page.getByLabel("Search project list").waitFor();
+    await button("Issues").click();
+    await page.getByText(issue, { exact: true }).waitFor();
+    await search.fill("is:issue is:open Files");
+    await button("PRs").click();
+    expect(await search.inputValue()).toBe("is:pr");
+    await table.getByText(pulls[6], { exact: true }).waitFor();
+    expect(await button("2").getAttribute("aria-current")).toBe("page");
     await button("Previous").click();
     await table.getByText(pulls[0], { exact: true }).waitFor();
     await page.mouse.move(0, 0);
@@ -283,24 +294,50 @@ test("GitHub scopes work to local projects across the picker, filters and compac
     await page.getByText("All checks passing").waitFor();
     expect(await page.locator(".gh-md img").count()).toBe(0);
     await shot("detail");
+    const rail = page.getByRole("navigation", { name: "Tools" });
+    const tool = (name: string) =>
+      rail.getByRole("button", { name, exact: true });
+    const github = page.getByRole("main", { name: "GitHub" });
+    const comment = page.getByLabel("Write a comment");
+    await comment.fill("Unsaved comment");
+    await button("Files 2").click();
+    await button("Load more").click();
+    const secondFile = page.getByText("src/storage.ts", { exact: true });
+    await secondFile.waitFor();
+    await tool("Plugins").click();
+    await page.getByRole("main", { name: "Plugins" }).waitFor();
+    await tool("GitHub").click();
+    await secondFile.waitFor();
+    expect(await button("Files 2").getAttribute("aria-pressed")).toBe("true");
+    await button("Conversation").click();
+    expect(await comment.inputValue()).toBe("Unsaved comment");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(
-      await page
-        .getByRole("main", { name: "GitHub" })
-        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+      await github.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
     await shot("detail-phone");
-    await page.getByLabel("Write a comment").fill("Unsaved comment");
+    // The Chats button clears page history, unlike switching to another tool.
+    const offset = await github.evaluate((el) => {
+      el.scrollTop = 90;
+      return el.scrollTop;
+    });
+    expect(offset).toBeGreaterThan(0);
+    await tool("Chats").click();
+    await github.waitFor({ state: "hidden" });
+    await tool("GitHub").click();
+    await comment.waitFor();
+    await expect.poll(() => github.evaluate((el) => el.scrollTop)).toBe(offset);
     await button("Checks 3").click();
     await page.getByText("Quick checks").filter({ visible: true }).waitFor();
     await button("Files 2").click();
     await page.getByText("src/editor.ts").waitFor();
+    await secondFile.waitFor();
     await button("Conversation").click();
-    expect(await page.getByLabel("Write a comment").inputValue()).toBe(
-      "Unsaved comment",
-    );
+    expect(await comment.inputValue()).toBe("Unsaved comment");
     await page.setViewportSize({ width: 1440, height: 900 });
     await button("Back to results").click();
+    expect(await search.inputValue()).toBe("is:pr");
+    expect(await project.innerText()).toContain(repositories[0].name);
     // The chosen project takes precedence over a previously used worktree.
     // The user must still confirm before an agent receives any data.
     await table.getByRole("button", { name: "Start" }).first().click();
@@ -452,7 +489,10 @@ test("GitHub saves an inline token locally and never echoes a host error or forw
       if (request.method === "projects") return { projects: [] };
       throw Error("Unexpected GitHub request");
     });
-    await page.getByRole("button", { name: "GitHub", exact: true }).click();
+    const rail = page.getByRole("navigation", { name: "Tools" });
+    const tool = (name: string) =>
+      rail.getByRole("button", { name, exact: true });
+    await tool("GitHub").click();
     await page.getByText("Use an access token", { exact: true }).click();
     const input = page.getByLabel("GitHub access token", { exact: true });
     const submit = page.getByRole("button", {
@@ -469,6 +509,23 @@ test("GitHub saves an inline token locally and never echoes a host error or forw
     await input.fill(value);
     await submit.click();
     await page.getByText(/Saved token/).waitFor();
+    // A view with a password field must never follow the draft retention path.
+    const connection = page.getByRole("button", {
+      name: "Connection",
+      exact: true,
+    });
+    await connection.click();
+    await input.fill(value);
+    await tool("Plugins").click();
+    await page.getByRole("main", { name: "Plugins" }).waitFor();
+    expect(
+      await input.evaluateAll((fields) =>
+        fields.every((field) => !(field as HTMLInputElement).value),
+      ),
+    ).toBe(true);
+    await tool("GitHub").click();
+    await connection.click();
+    expect(await input.inputValue()).toBe("");
     expect(writes).toEqual([secret, secret]);
     expect(await visibleState()).not.toContain(value);
     expect(leaks).toEqual([]);

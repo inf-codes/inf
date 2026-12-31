@@ -20,7 +20,7 @@ test("the settings page is available on desktop and a paired device only while M
   }
   registry.setEnabled(manifest.id, false);
   for (const history of clients) {
-    expect(history.get(area)).toEqual({ items: [], routes: [] });
+    expect(history.get(area)).toEqual({ items: [], routes: [], mounted: [] });
     expect(history.canOpen(area, page)).toBe(false);
   }
 });
