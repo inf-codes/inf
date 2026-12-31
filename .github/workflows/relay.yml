@@ -80,7 +80,6 @@ jobs:
           set -euo pipefail
           python3 -B .github/service_inputs_test.py -b
           python3 -B deployment/relay/host/deploy_test.py -b
-          python3 -B deployment/relay/host/install_test.py -b
           bun test ./.github/relay-workflow.test.ts ./apps/mobile/bridge.test.ts
           cargo test --locked -p inf-relay -p inf-transport
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -132,8 +131,8 @@ jobs:
               except (FileNotFoundError, ConnectionRefusedError):
                   raise SystemExit(
                       "The v1 deployment socket is unavailable. On the runner host, "
-                      "run sudo /usr/bin/python3 -I deployment/relay/host/install.py "
-                      "from the reviewed main revision, then retry Relay."
+                      "check systemctl status inf-relay-v1-deploy.socket and "
+                      "follow deployment/relay/README.md before retrying Relay."
                   ) from None
               except PermissionError:
                   raise SystemExit(

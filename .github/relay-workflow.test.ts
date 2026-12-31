@@ -71,8 +71,8 @@ test("the new relay uses an isolated Compose project and only the exact v1 route
   const steps = verify.steps.map((step) => step.run).join("\n");
   expect(steps).toContain("cargo test --locked -p inf-relay -p inf-transport");
   expect(steps).toContain("deployment/relay/host/probe.py --loopback");
-  expect(steps).toContain("deployment/relay/host/install_test.py");
-  expect(deploy.steps[0].run).toContain("deployment/relay/host/install.py");
+  expect(steps).toContain("deployment/relay/host/deploy_test.py");
+  expect(deploy.steps[0].run).toContain("inf-relay-v1-deploy.socket");
   const read = (file: string) =>
     Bun.file(`${import.meta.dir}/../deployment/relay/${file}`).text();
   const config = Bun.YAML.parse(await read("compose.yaml")) as {

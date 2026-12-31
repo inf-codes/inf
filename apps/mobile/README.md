@@ -24,7 +24,7 @@ pod install
 In `infcodes.xcworkspace`, sign the `infcodes` scheme with the team for
 `codes.inf.mobile`. Use the Release configuration for a standalone device build.
 The new transport stores its own profile in Application Support. Pair again
-when upgrading from the legacy `/v1/state` client.
+when upgrading from the previous relay protocol.
 
 ## Pairing
 

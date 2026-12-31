@@ -279,7 +279,7 @@ Leave inf.codes running on your computer and keep it online.
 2. Open the [mobile app](apps/mobile/README.md), tap **Scan QR code**, scan the computer screen, then tap **Connect**. You can also choose an image or enter the invitation manually.
 3. Compare the fingerprints on both screens. If they match, select **The fingerprints match** and **Approve pairing** on the computer. Choose an online computer to open its chats.
 
-**Keep the QR code private.** It expires in two minutes. A paired phone can read chats and run commands on the computers in the network. To revoke access, choose **Revoke** next to the phone in **Devices** and confirm. If you used the legacy `/v1/state` service, pair again with the new app.
+**Keep the QR code private.** It expires in two minutes. A paired phone can read chats and run commands on the computers in the network. To revoke access, choose **Revoke** next to the phone in **Devices** and confirm. Pair again after upgrading from the previous relay protocol.
 
 ## What to try next
 
