@@ -10,6 +10,14 @@ function glyph(id: string) {
   const Glyph = id === notes ? MessageSquareOff : Bot;
   return providerMark(id) ?? <Glyph aria-hidden className="size-4 shrink-0" />;
 }
+
+// Some adapters fill an absent display name with the wire identifier.
+// Old drafts can also contain that placeholder in their modelName field.
+function displayName(id?: string, name?: string) {
+  const label = name?.trim();
+  return id && label && label !== id ? label : undefined;
+}
+
 export function useProvider(
   provider: string,
   value: Options,
@@ -64,17 +72,20 @@ export function useProvider(
     available && provider === codex
       ? saved || (last?.providerId === provider ? last.model : "") || ""
       : "";
-  const { load, commands } = useModelLoader(core, provider, fallback);
+  const { load, commands, models } = useModelLoader(core, provider, fallback);
   useWarmModels(load, node, providers, provider, !error);
-  const selected = load
-    .peek?.(node, provider)
-    ?.find((m) => (value.model ? m.id === value.model : m.default));
+  const selected = models?.find((m) =>
+    value.model ? m.id === value.model : m.default,
+  );
+  // Prefer refreshed names. Only reuse a saved name for an explicit draft
+  // selection. Defaults can change with the provider and have no saved name.
+  const label =
+    displayName(selected?.id, selected?.name) ??
+    displayName(value.model, value.modelName);
   const choice: Choice = {
     provider,
     model: value.model,
-    modelName: available
-      ? selected?.name || value.modelName || value.model || fallback
-      : undefined,
+    modelName: available ? label : undefined,
     effort: value.effort,
     serviceTier: value.serviceTier,
     promptMode: value.promptMode,

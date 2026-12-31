@@ -109,6 +109,18 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("Group by project").click();
     await button("Close filters").waitFor({ state: "detached" });
     await button("Migrate to SQLite").press("Shift+F10");
+    const actions = page.getByRole("menu", {
+      name: "Actions for Migrate to SQLite",
+    });
+    await actions.getByText("Migrate to SQLite", { exact: true }).waitFor();
+    await actions.getByText(/· desk$/).waitFor();
+    expect(await actions.getByRole("menuitem").allTextContents()).toEqual([
+      "Rename",
+      "Pin",
+      "Archive",
+      "Delete…",
+    ]);
+    expect(await actions.getByRole("separator").count()).toBe(2);
     await menu("Pin").click();
     await page.getByRole("heading", { name: "Pinned" }).waitFor();
     await button("Migrate to SQLite").click({ button: "right" });
@@ -129,12 +141,19 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
       .getByRole("heading", { name: "Pinned" })
       .waitFor({ state: "hidden" });
     await button("Actions for Migration plan").click();
-    await menu("Delete").click();
+    await menu("Delete…").click();
+    await page.getByRole("checkbox", { name: "Don't ask again" }).click();
     await button("Cancel").click();
     await button("Actions for Migration plan").click();
-    await menu("Delete").click();
-    await button("Delete chat").click();
+    await menu("Delete…").click();
+    const skip = page.getByRole("checkbox", { name: "Don't ask again" });
+    expect(await skip.isChecked()).toBe(false);
+    await skip.click();
+    await button("Delete permanently").click();
     await button("Migration plan").waitFor({ state: "hidden" });
+    await button("Actions for Keyboard shortcuts").click();
+    await menu("Delete permanently").waitFor();
+    await page.keyboard.press("Escape");
     expect((await a.call("state.snapshot")).chats).toHaveLength(4);
     await page
       .locator('[role="dialog"], [role="menu"]')
@@ -177,6 +196,11 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("Chats").click();
     await button("Migrate to SQLite").waitFor({ state: "hidden" });
     await button("Mobile navigation").waitFor();
+    await button("Actions for Mobile navigation").click();
+    await menu("Rename").waitFor();
+    await page.keyboard.press("Escape");
+    await menu("Rename").waitFor({ state: "hidden" });
+    expect(await button("Mobile navigation").isVisible()).toBe(true);
     await shot("drawer");
     await button("Mobile navigation").click();
     await header.getByText("Mobile navigation").waitFor();
@@ -270,12 +294,15 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
   });
   const identity = {
     nodeId: "studio",
-    deviceId: "studio",
+    deviceId: "00000000-0000-4000-8000-000000000001",
     networkId: "sample",
   };
   const time = Date.now();
   try {
     await page.emulateMedia({ colorScheme: "dark" });
+    await page.addInitScript(() =>
+      localStorage.setItem("inf.codes.theme", "oled"),
+    );
     await connect(page, async (method, raw) => {
       if (method === "network.list")
         return { ...identity, peers: [], configured: false };
@@ -339,6 +366,7 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
           limits++;
           return {
             windows: [
+              { name: "5 hours", usedPercent: 14 },
               {
                 name: "Weekly",
                 usedPercent: 32,
@@ -351,6 +379,7 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
       return [];
     });
     const side = page.locator("aside");
+    await page.locator('html[data-theme="oled"]').waitFor();
     const branch = side.getByRole("list", { name: "Subagents" });
     await branch.waitFor();
     expect(await side.locator('[data-slot="provider-icon"]').count()).toBe(1);
@@ -371,6 +400,34 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
     await side.getByRole("button", { name: "Limits", exact: true }).click();
     const progress = page.getByRole("progressbar", { name: "Weekly" });
     await progress.waitFor();
+    const popup = page.locator(
+      '[data-slot="popover-content"][aria-label="Provider limits"]',
+    );
+    await popup.getByText("This computer", { exact: true }).waitFor();
+    const styles = await popup.evaluate((el) => {
+      const header = el.querySelector(".border-b");
+      if (!header) throw Error("Missing limits header");
+      const lists = Array.from(el.querySelectorAll("ul"), (list) => {
+        const style = getComputedStyle(list);
+        return [style.margin, style.paddingInlineStart, style.paddingInlineEnd];
+      });
+      return {
+        divider: getComputedStyle(header).borderBottom,
+        lists,
+        markers: Array.from(
+          el.querySelectorAll("li"),
+          (item) => getComputedStyle(item).listStyleType,
+        ),
+      };
+    });
+    expect(styles).toEqual({
+      divider: "1px solid rgb(26, 26, 26)",
+      lists: [
+        ["0px", "16px", "16px"],
+        ["0px", "0px", "0px"],
+      ],
+      markers: ["none", "none", "none"],
+    });
     expect(await progress.getAttribute("aria-valuetext")).toBe("32% used");
     expect(limits).toBe(1);
     await page.getByRole("button", { name: "Refresh limits" }).click();

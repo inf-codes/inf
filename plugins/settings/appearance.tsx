@@ -56,6 +56,7 @@ function paint(theme: Theme, scheme: string) {
   if (custom)
     for (const [key, value] of Object.entries(custom.variables))
       html.style.setProperty(key, value);
+  html.toggleAttribute("data-custom-frame", !!custom);
   html.classList.toggle("dark", resolved !== "light");
   if (theme === "system") html.removeAttribute("data-theme");
   else html.dataset.theme = resolved;

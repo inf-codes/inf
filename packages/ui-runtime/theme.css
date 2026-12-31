@@ -13,6 +13,5 @@
   --color-brand: var(--brand);
   --color-selected: var(--selected);
   --color-danger: var(--danger);
-  --font-mono: var(--mono);
   --shadow-panel: var(--shadow);
 }

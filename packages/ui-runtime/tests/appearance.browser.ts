@@ -12,6 +12,23 @@ test("appearance and syntax choices survive navigation, media changes and reload
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
     await button("Settings").waitFor();
+    expect(
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        const body = getComputedStyle(document.body);
+        const list = document.createElement("ul");
+        document.body.append(list);
+        const styles = getComputedStyle(list);
+        return [
+          body.fontFamily.includes("Geist Variable"),
+          (await document.fonts.load('13px "Geist Variable"', "Чаты Chats"))
+            .length > 0,
+          styles.listStyleType,
+          styles.margin,
+          styles.padding,
+        ];
+      }),
+    ).toEqual([true, true, "none", "0px", "0px"]);
     await page.keyboard.press("ControlOrMeta+Comma");
     await button("Appearance").click();
     await page.waitForTimeout(330);

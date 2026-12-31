@@ -4,17 +4,22 @@ import fork from "@iconify-icons/ph/git-fork";
 import globe from "@iconify-icons/ph/globe";
 import stopped from "@iconify-icons/ph/minus-circle";
 import spinner from "@iconify-icons/ph/spinner-gap";
-import terminal from "@iconify-icons/ph/terminal-window";
 import failed from "@iconify-icons/ph/warning-circle";
-import offlineIcon from "@iconify-icons/ph/wifi-slash";
 import { AgentActivity } from "@inf.codes/ui/agents/agent-activity";
 import { type CitationItem, Citations } from "@inf.codes/ui/agents/citations";
 import { FileDiff, sourceFilename } from "@inf.codes/ui/agents/file-diff";
 import { ImageGeneration } from "@inf.codes/ui/agents/image-generation";
 import { ThinkingShimmer } from "@inf.codes/ui/agents/loading-states/thinking-shimmer";
+import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { type TodoItem, TodoList } from "@inf.codes/ui/agents/todo-list";
 import { ToolResult, ToolResultOutput } from "@inf.codes/ui/agents/tool-result";
 import { Button } from "@inf.codes/ui/components/button";
+import {
+  ChevronDown,
+  LoaderCircle,
+  SquareTerminal,
+  WifiOff,
+} from "@inf.codes/ui/components/icons";
 import {
   type Activity,
   Icon,
@@ -23,7 +28,6 @@ import {
   useCore,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useState } from "react";
-import { Copy } from "./actions";
 import {
   elapsed,
   interleave,
@@ -114,6 +118,7 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
             <span className="hidden sm:inline">{duration}</span>
           ) : undefined
         }
+        defaultOpen={false}
         collapseOnComplete={false}
         copyText={output || command || item.title}
         labels={
@@ -128,16 +133,13 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
             ? "min-w-0 [&_[data-icon=check-circle]]:hidden"
             : "min-w-0"
         }
-        contentClassName="min-w-0 space-y-2 wrap-anywhere"
+        contentClassName="min-w-0 space-y-2 [overflow-wrap:anywhere]"
       >
         {item.cwd && (
           <p className="font-mono text-[11px] text-dim">{item.cwd}</p>
         )}
         {command && (
-          <ToolResultOutput
-            language="bash"
-            className="rounded-lg bg-foreground/5 px-2.5 py-2"
-          >
+          <ToolResultOutput language="bash" className="rounded-lg px-2.5 py-2">
             {command}
           </ToolResultOutput>
         )}
@@ -174,26 +176,29 @@ function Commands({ turn, items }: GroupProps) {
         : "") +
     count +
     " commands";
+  const expanded = disclosure.open;
   if (count === 1) return <Result turn={turn} item={items[0]} standalone />;
   return (
     <div data-commands={count} className="min-w-0">
-      <Button
-        size="sm"
-        variant="ghost"
-        className="-ml-1 h-auto min-h-8 max-w-full gap-1.5 px-1 text-[13px] font-normal whitespace-normal text-dim"
+      <button
+        type="button"
+        className="flex min-h-8 max-w-full items-center gap-1.5 rounded-sm text-(length:--text-ui) text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+        aria-expanded={expanded}
         aria-controls={id}
-        aria-expanded={disclosure.open}
-        onClick={() => disclosure.onOpenChange(!disclosure.open)}
+        onClick={() => disclosure.onOpenChange(!expanded)}
       >
-        <Icon glyph={terminal} size={15} />
-        {running ? <ThinkingShimmer>{summary}</ThinkingShimmer> : summary}
+        <SquareTerminal className="size-3.5 shrink-0" aria-hidden="true" />
+        <span>{summary}</span>
         {errors > 0 ? (
-          <span className="text-danger">· {errors} failed</span>
+          <span>· {errors} failed</span>
         ) : (
           statuses.includes("cancelled") && <span>· Stopped</span>
         )}
-        <Arrow open={disclosure.open} />
-      </Button>
+        <ChevronDown
+          aria-hidden="true"
+          className={`size-3.5 shrink-0 transition-transform motion-reduce:transition-none ${expanded ? "rotate-180" : ""}`}
+        />
+      </button>
       <div id={id} hidden={!disclosure.open}>
         {disclosure.open &&
           items.map((item) => <Result key={item.id} turn={turn} item={item} />)}
@@ -216,6 +221,8 @@ function ToolGroup({ turn, items }: GroupProps) {
     <AgentActivity
       {...disclosure}
       summary={label}
+      maxHeight={220}
+      className="w-full min-w-0 text-(length:--text-ui)"
       status={running ? "working" : "complete"}
       renderWorkingStatus={() => <ThinkingShimmer>{label}</ThinkingShimmer>}
       items={items.map((item) => ({
@@ -260,7 +267,14 @@ function Plan({ turn, item }: Props) {
     items.some((step) => step.status !== "completed") || !items.length,
   );
   if (items.length && items.length === lines.length)
-    return <TodoList title="Plan" items={items} {...disclosure} />;
+    return (
+      <TodoList
+        title="Plan"
+        items={items}
+        className="min-w-0 grayscale"
+        {...disclosure}
+      />
+    );
   return (
     <div className="min-w-0">
       <Button
@@ -378,10 +392,21 @@ function Agent({
           {agent.task && (
             <p className="whitespace-pre-wrap text-dim">{agent.task}</p>
           )}
-          <Stream turn={turn} items={items} text={agent.result ?? ""} />
-          {agent.result && (
-            <Copy text={agent.result} label="Copy agent response" />
-          )}
+          <StreamingResponse
+            announce={false}
+            status={
+              status === "running"
+                ? "streaming"
+                : status === "error"
+                  ? "error"
+                  : "complete"
+            }
+            copyText={agent.result}
+            labels={{ copy: "Copy agent response" }}
+            showActions={!!agent.result}
+          >
+            <Stream turn={turn} items={items} text={agent.result ?? ""} />
+          </StreamingResponse>
         </div>
       )}
     </div>
@@ -580,14 +605,14 @@ function Stream({
   );
   return (
     <>
-      {segments.map((segment) => {
+      {segments.map((segment, index) => {
         switch (segment.kind) {
           case "text":
             return (
               <Markdown
                 key={segment.key}
                 text={segment.text}
-                streaming={turn.status === "running"}
+                streaming={live(turn) && index === segments.length - 1}
               />
             );
           case "command":
@@ -620,78 +645,86 @@ function LongCommands({ items, turn }: GroupProps) {
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [error]);
-  const long = items.filter((c) => c.startedAt && now - c.startedAt >= 5000);
-  if (!long.length) return null;
+  const online = !error;
+  const running = items.filter((c) => c.startedAt && now - c.startedAt >= 5000);
+  if (!running.length) return null;
+  const first = running[0];
   return (
-    <div
+    <details
       data-running-commands=""
-      className="min-w-0 rounded-2xl bg-foreground/[0.045] text-[13px] text-dim"
+      open={disclosure.open}
+      onToggle={(event) => {
+        if (event.currentTarget.open !== disclosure.open)
+          disclosure.onOpenChange(event.currentTarget.open);
+      }}
+      className="group/commands @container/commands ui-card w-full text-(length:--text-ui) text-muted-foreground"
     >
-      <Button
-        variant="ghost"
-        className="h-10 w-full min-w-0 gap-2 rounded-2xl px-3 text-[13px]"
-        aria-expanded={disclosure.open}
-        onClick={() => disclosure.onOpenChange(!disclosure.open)}
-      >
-        <Icon glyph={terminal} size={14} />
-        <span>Long commands · {long.length}</span>
-        {error ? (
+      <summary className="flex min-h-10 cursor-pointer list-none select-none items-center gap-2 rounded-2xl px-4 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring sm:min-h-9 [&::-webkit-details-marker]:hidden">
+        <SquareTerminal aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="shrink-0 font-medium text-foreground/85 @max-[20rem]/commands:shrink @max-[20rem]/commands:truncate">
+          Long-running commands · {running.length}
+        </span>
+        {online ? (
           <>
-            <Icon glyph={offlineIcon} size={14} />
-            Offline
+            <LoaderCircle
+              aria-hidden="true"
+              className="size-3.5 shrink-0 motion-safe:animate-spin"
+            />
+            <code
+              className="min-w-0 flex-1 truncate text-xs group-open/commands:invisible @max-[20rem]/commands:hidden"
+              dir="auto"
+            >
+              {first.command ?? first.title}
+            </code>
+            <span className="tabular-nums">
+              {elapsed(now - (first.startedAt ?? now))}
+            </span>
           </>
         ) : (
           <>
-            <Mark status="running" />
-            <code className="min-w-0 flex-1 truncate text-left text-xs">
-              {long[0].title}
-            </code>
-            <span className="tabular-nums">
-              {elapsed(now - (long[0].startedAt ?? now))}
-            </span>
+            <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">Offline</span>
           </>
         )}
-        <Arrow open={disclosure.open} />
-      </Button>
-      {disclosure.open && (
-        <div className="space-y-2 px-3 pb-3">
-          {long.map((c) => (
-            <div key={JSON.stringify([c.agentId, c.id])}>
-              <div className="flex items-start gap-2">
-                <code className="min-w-0 flex-1 wrap-anywhere">
-                  {c.command ?? c.title}
-                </code>
-                {!error && long.length > 1 && c.startedAt && (
-                  <span className="shrink-0 tabular-nums">
-                    {elapsed(now - c.startedAt)}
-                  </span>
-                )}
-              </div>
-              {c.detail && (
-                <pre className="m-0 max-h-36 overflow-auto text-[12px] leading-5 whitespace-pre-wrap">
-                  {c.detail}
-                </pre>
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 shrink-0 transition-transform group-open/commands:rotate-180 motion-reduce:transition-none"
+        />
+      </summary>
+      <ul className="divide-y px-4 pb-1">
+        {running.map((item) => (
+          <li
+            key={JSON.stringify([item.agentId, item.id])}
+            className="space-y-1 py-2 [overflow-wrap:anywhere]"
+          >
+            <div className="flex items-start gap-2">
+              <code className="min-w-0 flex-1 text-foreground/90" dir="auto">
+                {item.command ?? item.title}
+              </code>
+              {online && running.length > 1 && (
+                <span className="shrink-0 tabular-nums">
+                  {elapsed(now - (item.startedAt ?? now))}
+                </span>
               )}
             </div>
-          ))}
-        </div>
-      )}
-    </div>
+            {item.detail && (
+              <p
+                className="font-mono max-h-36 overflow-auto whitespace-pre-wrap"
+                dir="auto"
+              >
+                {item.detail}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
-export function ActivityLog({
-  turn,
-  text = "",
-}: {
-  turn: Turn;
-  text?: string;
-}) {
+export function ActivityWidgets({ turn }: { turn: Turn }) {
   const agents = turn.subagents ?? [];
   const activities = mergeInvocations(turn.activities ?? []);
-  const main = activities.filter(
-    (item) => !item.agentId || !agents.some((a) => a.id === item.agentId),
-  );
   const commands = activities.filter(
     (item) =>
       item.kind.toLowerCase() === "command" &&
@@ -699,23 +732,41 @@ export function ActivityLog({
       phase(item.status, turn) === "running",
   );
   return (
-    <div data-slot="turn-activity" className="min-w-0 space-y-3">
-      {turn.steers?.map((message, i) => (
+    <>
+      {turn.steers?.map((message, index) => (
         <p
-          key={i + ":" + message.slice(0, 20)}
-          className="rounded-lg bg-subtle px-3 py-2 whitespace-pre-wrap"
+          key={index + ":" + message.slice(0, 20)}
+          dir="auto"
+          className="rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap"
         >
-          <span className="mr-2 text-dim">Steered</span>
+          <span className="mr-2 font-medium text-muted-foreground">
+            Steered
+          </span>
           {message}
         </p>
       ))}
       {!!agents.length && (
         <Agents turn={turn} agents={agents} items={activities} />
       )}
-      <Stream turn={turn} items={main} text={text} />
       {live(turn) && !!commands.length && (
         <LongCommands turn={turn} items={commands} />
       )}
+    </>
+  );
+}
+
+export function ActivityLog({ turn, text }: { turn: Turn; text: string }) {
+  const main = (turn.activities ?? []).filter(
+    (item) =>
+      !item.agentId || !turn.subagents?.some((a) => a.id === item.agentId),
+  );
+  if (!text && !main.length) return null;
+  return (
+    <div
+      data-slot="turn-activity"
+      className="min-w-0 space-y-3 [overflow-wrap:anywhere]"
+    >
+      <Stream turn={turn} items={main} text={text} />
     </div>
   );
 }

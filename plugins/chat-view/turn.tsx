@@ -21,7 +21,7 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Action, Copy, compose } from "./actions";
-import { ActivityLog, citationSources } from "./activity";
+import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
 import { AnnotatedText, Files, loadFiles } from "./attachments";
 import { useDisclosure } from "./disclosure";
 import { Forward, Incoming } from "./incoming";
@@ -237,7 +237,7 @@ export function TurnRow({
             <MessageBubble variant="soft" animateIn={false}>
               <MessageBubbleContent
                 dir="auto"
-                className="whitespace-pre-wrap max-sm:max-w-full"
+                className="rounded-ee-md whitespace-pre-wrap max-sm:max-w-full"
               >
                 <AnnotatedText
                   text={message.text}
@@ -306,7 +306,9 @@ export function TurnRow({
               {provider}
             </span>
             {turn.model && <span className="truncate">{turn.model}</span>}
-            {turn.effort && <span className="truncate">{turn.effort}</span>}
+            {turn.effort && (
+              <span className="chat-extra truncate">{turn.effort}</span>
+            )}
             {turn.createdAt && (
               <time
                 className="chat-extra shrink-0"
@@ -321,6 +323,7 @@ export function TurnRow({
           </MessageHeader>
         )}
         <div className="w-full min-w-0 space-y-3 text-(length:--text-ui)">
+          {firstReply && <ActivityWidgets turn={turn} />}
           <StreamingResponse
             status={status}
             announce={false}

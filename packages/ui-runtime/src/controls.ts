@@ -18,6 +18,7 @@ import * as toolResult from "@inf.codes/ui/agents/tool-result";
 import * as badge from "@inf.codes/ui/components/badge";
 import * as button from "@inf.codes/ui/components/button";
 import * as checkbox from "@inf.codes/ui/components/checkbox";
+import * as contextMenu from "@inf.codes/ui/components/context-menu";
 import * as dialog from "@inf.codes/ui/components/dialog";
 import * as menu from "@inf.codes/ui/components/dropdown-menu";
 import * as icons from "@inf.codes/ui/components/icons";
@@ -69,6 +70,7 @@ export const controls = {
   "@inf.codes/ui/components/button": button,
   "@inf.codes/ui/components/badge": badge,
   "@inf.codes/ui/components/checkbox": checkbox,
+  "@inf.codes/ui/components/context-menu": contextMenu,
   "@inf.codes/ui/components/dialog": dialog,
   "@inf.codes/ui/components/dropdown-menu": menu,
   "@inf.codes/ui/components/input": input,

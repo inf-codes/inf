@@ -105,10 +105,10 @@ export function useModelLoader(
     );
   }, [node, keys, metadata, query, fallback, error]);
 
-  const selectedKey = keys.get(provider);
-  const snapshot = () =>
-    selectedKey ? metadata.peek<Catalog>(selectedKey) : undefined;
-  useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
+  // Read the same normalized rows as the picker, including its preferred
+  // default. A refresh keeps the current rows until its replacement arrives.
+  const snapshot = () => load.peek?.(node, provider);
+  const models = useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
 
   const commands = useMemo(
     () => async () => {
@@ -118,7 +118,7 @@ export function useModelLoader(
     },
     [keys, metadata, query, error],
   );
-  return { load, commands };
+  return { load, commands, models };
 }
 
 // Claim no more than half of the host's four metadata slots. Search,

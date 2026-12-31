@@ -353,7 +353,7 @@ function Feed({
           className="gap-0"
           style={{ paddingBottom: after }}
         >
-          <ol className="m-0 flex list-none flex-col p-0 [&>[data-from=user]+[data-from=user]_[data-slot=message-bubble-content]]:rounded-se-md">
+          <ol className="m-0 flex list-none flex-col p-0 [&>[data-from=user]+[data-from=user]_[data-slot=message-bubble-content]]:rounded-se-md [&>[data-from=assistant]+[data-from=assistant]_[data-slot=message-bubble-content]]:rounded-ss-md">
             {rows.map(({ index, before }) => {
               const item = items[index];
               const { turn } = item.row;

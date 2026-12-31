@@ -49,29 +49,43 @@ export function Code({
   language,
   file,
   streaming = false,
+  fence = false,
 }: {
   value: string;
   language: string;
   file?: string;
   streaming?: boolean;
+  fence?: boolean;
 }) {
+  const resolved = codeLanguage(language) ?? "text";
   return (
-    <div dir="ltr" data-slot="reply-code" className="min-w-0">
+    <div
+      dir="ltr"
+      data-slot="reply-code"
+      className={fence ? "my-3 min-w-0 max-w-full" : "min-w-0"}
+    >
       {/^(diff|patch|changes)$/i.test(language) ? (
         <FileDiff
           patch={value}
           file={file}
           copyText={value}
+          maxHeight={fence ? 440 : undefined}
           status={streaming ? "streaming" : "complete"}
           labels={{ applied: "File changes" }}
         />
       ) : (
         <CodeBlock
           code={value}
-          language={codeLanguage(language) ?? "text"}
-          filename={file}
+          language={resolved}
+          filename={
+            file ??
+            (fence && resolved === "text" && language
+              ? language.slice(0, 40)
+              : undefined)
+          }
           status={streaming ? "streaming" : "complete"}
-          wrap
+          maxHeight={fence ? 440 : undefined}
+          wrap={!fence}
           labels={{ copy: "Copy code" }}
         />
       )}

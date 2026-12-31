@@ -35,7 +35,13 @@ import {
 import { Fragment, useEffect, useRef, useState } from "react";
 import { groupChats, type Row, useDirectory } from "./directory";
 import { Limits } from "./limits";
-import { type Action, type Change, ChatRow, EditChat } from "./row";
+import {
+  type Action,
+  type Change,
+  ChatRow,
+  confirmDeleteKey,
+  EditChat,
+} from "./row";
 import { SubagentRows } from "./subagents";
 
 export function ChatList(context: Selection) {
@@ -166,7 +172,7 @@ export function ChatList(context: Selection) {
     archive(false);
     fold([]);
   }
-  const change: Change = async (row, update) => {
+  const change: Change = async (row, update, skip) => {
     if (busy) return;
     working(true);
     fail("");
@@ -181,6 +187,13 @@ export function ChatList(context: Selection) {
           ...update,
         },
       );
+      // Only a confirmed deletion can change this preference. Cancelling or
+      // failing to reach a remote computer must leave it untouched.
+      if ("deleted" in update && skip) {
+        try {
+          localStorage.setItem(confirmDeleteKey, "false");
+        } catch {}
+      }
       edit(undefined);
     } catch (reason) {
       fail(errorMessage(reason));
@@ -511,7 +524,7 @@ export function ChatList(context: Selection) {
           </div>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-3">
+        <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 [overflow-anchor:none]">
           {grouped.map((section) => {
             const hidden = !query && collapsed.includes(section.key);
             const pinned = section.key === "Pinned";
@@ -571,6 +584,7 @@ export function ChatList(context: Selection) {
                           row={row}
                           showComputer={!source && sources.length > 1}
                           showLocation={!byProject || !!row.chat.pinned}
+                          dialogOpen={!!dialog}
                           current={
                             row.source.peer === selected &&
                             context.chat?.id === row.chat.id
@@ -580,18 +594,6 @@ export function ChatList(context: Selection) {
                           open={() => open(row)}
                           edit={(action) => {
                             fail("");
-                            if (action.action === "delete") {
-                              try {
-                                if (
-                                  localStorage.getItem(
-                                    "inf.codes.chat-list.confirm-delete",
-                                  ) === "false"
-                                ) {
-                                  change(row, { deleted: true });
-                                  return;
-                                }
-                              } catch {}
-                            }
                             edit(action);
                           }}
                           change={change}

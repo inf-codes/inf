@@ -36,7 +36,7 @@ html = html
   .replace("</body>", () => scripts.join("") + "</body>");
 html = html.replace(
   "<head>",
-  `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">`,
+  `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">`,
 );
 if (!scripts.length || html.includes('src="./'))
   throw Error("Incomplete mobile WebView bundle");

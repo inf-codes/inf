@@ -12,7 +12,7 @@ test("configured models are warm across chats and Settings, keep rows during ref
     projects: [{ id: "repo", path: "/repo", name: "Atlas" }],
     workspaces: [{ id: "ws", projectId: "repo", path: "/repo" }],
     chats: ["First chat", "Second chat"].map((title, index) => ({
-      id: "chat-" + index,
+      id: `chat-${index}`,
       title,
       workspaceId: "ws",
       revision: 1,
@@ -36,6 +36,18 @@ test("configured models are warm across chats and Settings, keep rows during ref
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const trigger = page.locator("[data-chat-model]");
+  const wireId = "gpt-6.3-astra";
+  const name = "GPT-6.3-Astra";
+  const first = Promise.withResolvers<void>();
+  const rebind = Promise.withResolvers<void>();
+  async function expectLabel(label: string) {
+    expect(await trigger.innerText()).toBe(label);
+    for (const prop of ["title", "aria-description"]) {
+      const description = await trigger.getAttribute(prop);
+      expect(description).toContain(label);
+      expect(description).not.toContain(wireId);
+    }
+  }
   let calls = 0;
   const gate = Promise.withResolvers<void>();
   try {
@@ -62,34 +74,55 @@ test("configured models are warm across chats and Settings, keep rows during ref
       if (method !== "plugin.call") return [];
       if (params.method === "getProvider")
         return { providerId: id, revision: 0, defaultRevision: 0 };
-      if (params.method === "preferences") return { model: "", revision: 0 };
+      if (params.method === "preferences")
+        return { model: wireId, revision: 0 };
       if (params.method === "check") {
         const serial = ++calls;
+        if (serial === 1) await first.promise;
         if (serial === 2) await gate.promise;
+        if (serial === 4) await rebind.promise;
         return {
           connected: true,
           signedIn: true,
           models: [
-            { id: "model-" + serial, name: "Model " + serial, default: true },
+            { id: "other", name: "Provider default", default: true },
+            {
+              id: wireId,
+              name:
+                serial === 1 ? name : serial === 5 ? wireId : `Model ${serial}`,
+              default: false,
+            },
           ],
         };
       }
       return [];
     });
-    await trigger.filter({ hasText: "Model 1" }).waitFor();
-    await button("First chat").click();
-    await trigger.filter({ hasText: "Model 1" }).waitFor();
+    await button("Read only").waitFor();
     await trigger.click();
+    await page.getByText("Loading models…", { exact: true }).waitFor();
+    await expectLabel("Codex");
+    first.resolve();
     const rows = page.locator("[data-model-position]");
-    await rows.filter({ hasText: "Model 1" }).waitFor();
+    await rows.filter({ hasText: name }).waitFor();
+    await expectLabel(name);
+    await page.keyboard.press("Escape");
+    await page.getByRole("searchbox").waitFor({ state: "hidden" });
+    await button("First chat").click();
+    await trigger.filter({ hasText: name }).waitFor();
+    await trigger.click();
+    await rows.filter({ hasText: name }).waitFor();
     expect(calls).toBe(1);
     await button("Refresh models").click();
     await page
       .locator('button[aria-label="Refresh models"]:disabled')
       .waitFor();
-    expect(await rows.first().innerText()).toContain("Model 1");
+    expect(
+      await rows.filter({ hasText: name }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    await expectLabel(name);
     gate.resolve();
     await rows.filter({ hasText: "Model 2" }).waitFor();
+    await expectLabel("Model 2");
     await page.keyboard.press("Escape");
     await page.getByRole("searchbox").waitFor({ state: "hidden" });
     await button("Settings").click();
@@ -105,10 +138,29 @@ test("configured models are warm across chats and Settings, keep rows during ref
     expect(calls).toBe(3);
     state.plugins[0].bindingRevision = 2;
     state.cursor++;
+    await expect.poll(() => calls).toBe(4);
+    await expectLabel("Codex");
+    rebind.resolve();
     await trigger.filter({ hasText: "Model 4" }).waitFor();
     expect(calls).toBe(4);
+    await trigger.click();
+    await button("Refresh models").click();
+    await rows.filter({ hasText: wireId }).waitFor();
+    await expectLabel("Codex");
+    await button("Refresh models").click();
+    await rows.filter({ hasText: "Model 6" }).click();
+    await page.getByRole("searchbox").waitFor({ state: "hidden" });
+    await expectLabel("Model 6");
+    // An explicit choice also has a stored local name. Refresh should win.
+    await trigger.click();
+    await button("Refresh models").click();
+    await rows.filter({ hasText: "Model 7" }).waitFor();
+    await expectLabel("Model 7");
+    expect(calls).toBe(7);
     expect(errors).toEqual([]);
   } finally {
+    first.resolve();
+    rebind.resolve();
     gate.resolve();
     await browser.close();
   }

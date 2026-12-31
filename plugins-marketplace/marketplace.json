@@ -116,8 +116,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-list/directory.ts",
-          "sha256": "97a4ee81131814a5add6199fcaf8209e8a1b71aae359bb16469725cc682c02f8",
-          "bytes": 7589
+          "sha256": "99758ec2956e1a632d73fd36ee403c086e17855dc2a57d15f96e24bdc0b842ef",
+          "bytes": 7740
         },
         {
           "kind": "source",
@@ -128,14 +128,14 @@
         {
           "kind": "source",
           "url": "plugins/chat-list/limits.tsx",
-          "sha256": "7bd7494028bd7540c8c07852b8beb574dd26d90db706181ee1ba05ec4e7554ca",
-          "bytes": 7808
+          "sha256": "293574b92a235f07ff881eeb2514d0a72b7b4e2bdf38877b1979c8d3b9ae6406",
+          "bytes": 7782
         },
         {
           "kind": "source",
           "url": "plugins/chat-list/list.tsx",
-          "sha256": "1ca5baf3750750cdec1152f47030d0ada17ab295af57899dce06448d320f8999",
-          "bytes": 22939
+          "sha256": "2f457d3634101d1a270a55df28fbd0ef52ef5438dcbd836cf967d65b4ecb44ff",
+          "bytes": 22771
         },
         {
           "kind": "source",
@@ -146,8 +146,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-list/row.tsx",
-          "sha256": "e639eb2ba745f37b4d939de02ac2357a698c79bf3e78c690cb5e4806ad5b9066",
-          "bytes": 9430
+          "sha256": "597bfd4e8cbcbec4cbfac16a1c7b259b6e5b1b4452ecc99bf30a3fe6cd567210",
+          "bytes": 13570
         },
         {
           "kind": "source",
@@ -158,8 +158,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-list/subagents.tsx",
-          "sha256": "18800328bebc1372f29d9c86227142f5abe2695b3672af885ab291b58351efaf",
-          "bytes": 4595
+          "sha256": "e16e0ffbd293475d2d00bcab259f3c92d2dcdcbe34851b43e3a5d541a7ac7a73",
+          "bytes": 4864
         },
         {
           "kind": "source",
@@ -214,8 +214,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-view/activity.tsx",
-          "sha256": "61404db025b406c8b45fd567849af493678f5b85567d0d84b9f7f49c85a22d5a",
-          "bytes": 21464
+          "sha256": "737cda9fa4b91c1593212322450a29b1cac20c5c0a397b64336e2ea0b88ada4f",
+          "bytes": 23449
         },
         {
           "kind": "source",
@@ -232,8 +232,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-view/code.tsx",
-          "sha256": "590388c4bd7ddeab9c9f0db41fb2db44ab919e6dcdf7d42e63032334061bff2d",
-          "bytes": 2091
+          "sha256": "d1f47600ea4f031ea5e2c7ec54abaf861d25b165991cf9a4452c11f1569279c2",
+          "bytes": 2464
         },
         {
           "kind": "source",
@@ -250,14 +250,14 @@
         {
           "kind": "source",
           "url": "plugins/chat-view/incoming.tsx",
-          "sha256": "fe9fad547e6df9ebe16d47999c58598eef98a671b3836b4f6b8facf9ddb7cab3",
-          "bytes": 9179
+          "sha256": "1b7426349ac4b6122d7298e4a284feda2b50b12ffa2bb8f2fd30e0b475f311df",
+          "bytes": 10808
         },
         {
           "kind": "source",
           "url": "plugins/chat-view/markdown.tsx",
-          "sha256": "3703176921d4601c31babe7a3ecee1c83fedb11a7cd30129760a331e120016e9",
-          "bytes": 4724
+          "sha256": "60b097e91c9424bd3d353d38a116579e729923ef95472df5a53ad6b7a2e30754",
+          "bytes": 4985
         },
         {
           "kind": "source",
@@ -286,8 +286,8 @@
         {
           "kind": "source",
           "url": "plugins/chat-view/style.css",
-          "sha256": "a33c1bb8e6cb1a0215310ee24df7f2cc92b6e0953b08b313abe8d470d082f2ef",
-          "bytes": 6430
+          "sha256": "dcc08ab558e98e179f40b70c6e0c1d557ab49ae66cb1bcaaa3364cd1236acb58",
+          "bytes": 6592
         },
         {
           "kind": "source",
@@ -298,14 +298,14 @@
         {
           "kind": "source",
           "url": "plugins/chat-view/timeline.tsx",
-          "sha256": "5a66ed1f98b96f0e7e86a6514c7cf2703fe76d894f68d66476ff36aaa9c35676",
-          "bytes": 13314
+          "sha256": "a74cc38f81ca844b0ccf09ac79353b6fd99e949e924eb9c7f8ce55d351fadd73",
+          "bytes": 13411
         },
         {
           "kind": "source",
           "url": "plugins/chat-view/turn.tsx",
-          "sha256": "ca02f9ed47fba82c18de9d8308bbded48e16c4b600cadf98301bdefc3b21e9bc",
-          "bytes": 10817
+          "sha256": "9a80eb391eb98bb35d7df67fe142c11b15e060ee804df4b075baa95cc5c6c829",
+          "bytes": 10947
         },
         {
           "kind": "source",
@@ -352,8 +352,8 @@
         {
           "kind": "source",
           "url": "plugins/composer/catalog.ts",
-          "sha256": "3c978758bc850e4851fae0a5912327d92b3af2bf18b03a7250c8694b20ee7460",
-          "bytes": 5436
+          "sha256": "1af35abe88282362414bff72e83fc01896ff9b1e7c95caca656d1fad5f49b6aa",
+          "bytes": 5531
         },
         {
           "kind": "source",
@@ -430,8 +430,8 @@
         {
           "kind": "source",
           "url": "plugins/composer/provider.tsx",
-          "sha256": "3cf2bd97c3e95ec072ecb88ef94822e61088b353a4068e2cf347349da20e42c5",
-          "bytes": 3066
+          "sha256": "31a990bfd8306f3d6a2380b2e4b4168247a4f559f161f0c7fcbb9add6b57aa9a",
+          "bytes": 3535
         },
         {
           "kind": "source",
@@ -650,8 +650,8 @@
         {
           "kind": "source",
           "url": "plugins/marketplace/presentation.tsx",
-          "sha256": "7a52b6b1b8d10955971e98fd33d7322665b53722f9ad162bf6f10338751e0331",
-          "bytes": 19337
+          "sha256": "43257bf3243ab660554e3ce542b36932d9c3289be2dbd9fc4285acf213dcecf5",
+          "bytes": 19466
         },
         {
           "kind": "source",
@@ -1007,8 +1007,8 @@
         {
           "kind": "source",
           "url": "plugins/settings/appearance.tsx",
-          "sha256": "13099f1016ad8820fa6a165285149a24474917e8129176c58cfa115cef2a7077",
-          "bytes": 6424
+          "sha256": "7e1d8e4d053656f49b4ff8b7546e076f211d080ac0775ce6bbe026c0cf366410",
+          "bytes": 6479
         },
         {
           "kind": "source",
@@ -1191,8 +1191,8 @@
         {
           "kind": "source",
           "url": "plugins/workbench/style.css",
-          "sha256": "31bbac77ee5fb34d682457ffd683aefd688a9f30a4e52b9947979006d75df20c",
-          "bytes": 5971
+          "sha256": "5e8aa8fe69d9b6f51038ca6e75fcc1a64424fc9f685ca927e6ed977895767837",
+          "bytes": 10353
         },
         {
           "kind": "source",

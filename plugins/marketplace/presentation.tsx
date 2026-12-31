@@ -57,7 +57,7 @@ export function Toolbar({
             placeholder="Search plugins"
             value={filters.query}
             onChange={(event) => update({ query: event.target.value })}
-            className="h-11 bg-card pl-9 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 md:h-9 pointer-coarse:min-h-11"
+            className="h-11 bg-card pl-9 focus-visible:border-ring/50 focus-visible:ring-1 focus-visible:ring-ring/20 md:h-9 md:text-(length:--text-ui) pointer-coarse:min-h-11"
           />
         </div>
         <DropdownMenu>
@@ -160,7 +160,7 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
   const { offer, view, installed, enabled, required, id } = entry;
   const { busy, change } = controls;
   return (
-    <div className="relative flex flex-wrap items-center justify-end gap-2 text-xs">
+    <div className="flex flex-wrap items-center justify-end gap-2 text-xs [&>button]:relative [&>button]:z-20">
       {view?.restore && (
         <Button
           size="sm"
@@ -288,21 +288,25 @@ export function Collection({
         {(preview && !expanded ? items.slice(0, 6) : items).map((entry) => (
           <li
             key={entry.id}
-            className="ui-card group/plugin relative flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-4 transition-colors has-[:focus-visible]:border-foreground/40 hover:border-foreground/25"
+            className="ui-card group/plugin relative isolate flex min-w-0 flex-col gap-3 p-4 transition-colors has-[:focus-visible]:border-foreground/40 hover:border-foreground/25"
           >
-            <h3 className="m-0 flex min-w-0 items-center gap-3 text-[15px] font-semibold tracking-tight">
+            <h3 className="m-0 flex min-w-0 items-center gap-3 text-(length:--text-message) font-semibold tracking-tight">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] motion-safe:transition-transform motion-safe:group-hover/plugin:scale-105">
                 <Icon glyph={entry.icon} size={18} />
               </span>
-              <Button
-                variant="ghost"
+              <button
+                type="button"
                 id={`plugin-card-${entry.id}`}
                 aria-label={`Details for ${entry.title}`}
-                className="static block h-auto min-w-0 shrink truncate p-0 text-left text-[15px] font-semibold tracking-tight after:absolute after:inset-0 after:rounded-2xl hover:bg-transparent"
+                className="min-w-0 cursor-pointer truncate text-left outline-none focus-visible:[&>span]:ring-2 focus-visible:[&>span]:ring-ring"
                 onClick={() => controls.open(entry)}
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute inset-0 z-10 rounded-2xl"
+                />
                 {entry.title}
-              </Button>
+              </button>
             </h3>
             <p className="line-clamp-3 min-h-10 wrap-anywhere text-[13px] leading-5 text-muted-foreground">
               {entry.description}

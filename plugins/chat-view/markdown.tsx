@@ -1,4 +1,5 @@
 import { Button } from "@inf.codes/ui/components/button";
+import { forwardChatWheel } from "@inf.codes/ui/lib/chat-wheel";
 import {
   createContext,
   memo,
@@ -17,25 +18,20 @@ const Syntax = createContext<{
 }>({ streaming: false });
 function Fence({ language, code }: { language: string; code: string }) {
   const { streaming } = useContext(Syntax);
-  return <Code language={language} value={code} streaming={streaming} />;
+  return <Code language={language} value={code} streaming={streaming} fence />;
 }
 function InlineCode({
   children,
   offset,
+  end,
 }: {
   children: ReactNode;
   offset?: number;
+  end?: number;
 }) {
   const { math } = useContext(Syntax);
-  return (
-    (offset !== undefined
-      ? math?.byOffset.get(offset)?.content
-      : undefined) ?? (
-      <code className="rounded-[4px] bg-subtle px-1 py-[2px] font-mono text-[0.93em]">
-        {children}
-      </code>
-    )
-  );
+  const part = offset === undefined ? undefined : math?.byOffset.get(offset);
+  return part && part.end === end ? part.content : <code>{children}</code>;
 }
 
 // A message never navigates the WebView, invokes a URL scheme or fetches
@@ -74,6 +70,19 @@ function LinkText({ url, children }: { url?: string; children: ReactNode }) {
   );
 }
 
+// A horizontal table can latch a trackpad gesture on the first nonzero
+// deltaX, even if almost all the movement is vertical. Leave one-axis
+// wheels, horizontal pans, touch scrolling and zoom native.
+function scrollTable(node: HTMLDivElement | null) {
+  const viewport = node?.closest<HTMLElement>('[data-slot="message-viewport"]');
+  if (!node || !viewport) return;
+  return forwardChatWheel(
+    node,
+    viewport,
+    (event) => !!event.deltaX && node.scrollWidth > node.clientWidth,
+  );
+}
+
 const components: Components = {
   a: ({ href, children }) => <LinkText url={href}>{children}</LinkText>,
   img: ({ alt }) => <span className="text-dim">[{alt || "Image"}]</span>,
@@ -81,10 +90,10 @@ const components: Components = {
     const child = node?.children[0];
     if (child?.type !== "element" || child.tagName !== "code")
       return <pre>{children}</pre>;
-    const label = String(child.properties.className ?? "").replace(
-      /^language-/,
-      "",
-    );
+    const label =
+      /language-([\w.+#-]+)/i
+        .exec(String(child.properties.className))?.[1]
+        ?.toLowerCase() ?? "";
     const code = child.children
       .map((part) => (part.type === "text" ? part.value : ""))
       .join("")
@@ -92,31 +101,23 @@ const components: Components = {
     return <Fence code={code} language={label} />;
   },
   code: ({ children, node }) => (
-    <InlineCode offset={node?.position?.start.offset}>{children}</InlineCode>
+    <InlineCode
+      offset={node?.position?.start.offset}
+      end={node?.position?.end.offset}
+    >
+      {children}
+    </InlineCode>
   ),
   table: ({ children }) => (
-    <div className="overflow-x-auto rounded-lg border border-border">
-      <table className="w-full border-collapse text-left text-[14px] [&_tr+tr]:border-t [&_th]:bg-subtle [&_th]:p-2 [&_td]:p-2 [&_tr]:border-border">
+    <div
+      ref={scrollTable}
+      className="my-3 max-w-full overflow-x-auto wrap-normal"
+    >
+      <table className="min-w-full text-left text-[13px] [&_th]:font-medium [&_td]:px-2 [&_th]:px-2 [&_tr]:border-b [&_td]:py-1.5 [&_th]:py-1.5">
         {children}
       </table>
     </div>
   ),
-  blockquote: ({ children }) => (
-    <blockquote className="m-0 border-l-2 border-dim/50 pl-3 text-dim">
-      {children}
-    </blockquote>
-  ),
-  ul: ({ children }) => <ul className="m-0 list-disc pl-5">{children}</ul>,
-  ol: ({ children, start }) => (
-    <ol start={start} className="m-0 list-decimal pl-5">
-      {children}
-    </ol>
-  ),
-  li: ({ children }) => (
-    <li className="my-1 first:mt-0 last:mb-0">{children}</li>
-  ),
-  hr: () => <hr className="border-t border-border" />,
-  input: ({ checked }) => <span aria-hidden="true">{checked ? "☑" : "☐"}</span>,
 };
 
 export const Markdown = memo(function Markdown({
@@ -138,7 +139,7 @@ export const Markdown = memo(function Markdown({
     <div
       data-answer=""
       dir="auto"
-      className="min-w-0 space-y-3 [&_h1]:text-[22px] [&_h2]:text-[19px] [&_h3]:text-[17px] [&_:is(h1,h2,h3,h4,h5,h6)]:my-2 [&_p]:whitespace-pre-wrap"
+      className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
       <Syntax.Provider value={{ streaming, math }}>
         <ReactMarkdown

@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Scanner } from "@tailwindcss/oxide";
 import postcss from "postcss";
@@ -9,12 +9,44 @@ const defaults = await Bun.file(
 ).text();
 const theme = await Bun.file(join(import.meta.dir, "theme.css")).text();
 const uiFolder = join(import.meta.dir, "../ui");
+const preflight = await Bun.file(
+  fileURLToPath(import.meta.resolve("tailwindcss/preflight.css")),
+).text();
+const animations = await Bun.file(
+  Bun.resolveSync("tw-animate-css", uiFolder),
+).text();
+const editor = await Bun.file(
+  Bun.resolveSync("prosemirror-view/style/prosemirror.css", uiFolder),
+).text();
+
+// Desktop and Expo load the same offline Latin and Cyrillic font subsets.
+// Keep @font-face weights and unicode ranges synchronized with packages/ui.
+async function fontStyles() {
+  const path = Bun.resolveSync(
+    "@fontsource-variable/geist/index.css",
+    uiFolder,
+  );
+  let css = await Bun.file(path).text();
+  for (const [url, file] of css.matchAll(
+    /url\(\.\/(files\/[\w-]+\.woff2)\)/g,
+  )) {
+    const bytes = await Bun.file(join(dirname(path), file)).bytes();
+    css = css.replace(
+      url,
+      `url(data:font/woff2;base64,${Buffer.from(bytes).toString("base64")})`,
+    );
+  }
+  return css;
+}
+
 const globalStyles = postcss.parse(
   await Bun.file(join(uiFolder, "src/styles/globals.css")).text(),
 );
 const tokens = globalStyles.nodes
   .filter(
-    (n) => n.type === "atrule" && ["theme", "custom-variant"].includes(n.name),
+    (n) =>
+      n.type === "atrule" &&
+      ["theme", "custom-variant", "utility"].includes(n.name),
   )
   .map((n) => n.toString() + (n.type === "atrule" && !n.nodes ? ";" : ""))
   .join("\n");
@@ -24,6 +56,7 @@ const shadcn = await Bun.file(
 const baseTheme = `@layer theme,base,ui-base,components,controls,utilities;
 @layer theme { ${defaults} }
 ${tokens}
+${animations}
 ${shadcn}
 ${theme}`;
 
@@ -35,6 +68,23 @@ export const componentNames = new Set(
     (m) => m[1],
   ),
 );
+
+// Tailwind can put responsive utilities inside a grouping rule. Leaving
+// those unscoped lets a later view's sm: padding overwrite lg: in another.
+function scopeUtilities(css: postcss.Root, name: string, scope: string) {
+  css.walkAtRules("layer", (layer) => {
+    if (layer.params !== name) return;
+    layer.walkRules((rule) => {
+      if (!rule.selector.startsWith(".")) return;
+      // Preserve the inner selector of a nested variant.
+      let parent = rule.parent;
+      while (parent?.type === "atrule" && parent !== layer)
+        parent = parent.parent;
+      if (parent !== layer) return;
+      rule.selector = `:where(${scope})${rule.selector}`;
+    });
+  });
+}
 
 // Keep shared component rules below each view's utilities. The app supplies
 // the same token roles as packages/ui without pulling in web-only assets.
@@ -76,26 +126,17 @@ export async function sharedStyles() {
   const compiler = await compile(
     `${baseTheme}
     @layer base {
-      /* Tailwind's box and border preflight, once for every view and portal. */
-      *, ::before, ::after, ::backdrop, ::file-selector-button {
-        box-sizing: border-box;
-        border: 0 solid;
-      }
+      ${preflight}
       ${themes}\n${mascot}
     }
+    ${editor}
     ${common}
     @layer controls { @tailwind utilities; }`,
     { base: uiFolder },
   );
   const css = postcss.parse(compiler.build(scanner.scan()));
-  css.walkAtRules("layer", (layer) => {
-    if (layer.params !== "controls") return;
-    layer.each((rule) => {
-      if (rule.type === "rule" && rule.selector.startsWith("."))
-        rule.selector = `:where([data-slot],[data-slot] *)${rule.selector}`;
-    });
-  });
-  return css.toString();
+  scopeUtilities(css, "controls", "[data-slot],[data-slot] *");
+  return [await fontStyles(), css.toString()].join("\n");
 }
 
 // A release is built in isolation. Never scan the host, another package or
@@ -117,12 +158,10 @@ export async function stylesheet(dir: string, style: string, id: string) {
     { base: dir },
   );
   const root = postcss.parse(compiler.build(scanner.scan()));
-  root.walkAtRules("layer", (layer) => {
-    if (layer.params !== "utilities") return;
-    layer.each((rule) => {
-      if (rule.type === "rule" && rule.selector.startsWith("."))
-        rule.selector = `:where([data-inf-view="${id}"],[data-slot="native-select-wrapper"]:has(>[data-inf-view="${id}"]))${rule.selector}`;
-    });
-  });
+  scopeUtilities(
+    root,
+    "utilities",
+    `[data-inf-view="${id}"],[data-slot="native-select-wrapper"]:has(>[data-inf-view="${id}"])`,
+  );
   return root.toString();
 }

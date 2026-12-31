@@ -54,6 +54,11 @@ function summarize(state: Snapshot) {
     projects,
     cursor,
     last,
+    providers: new Map(
+      state.plugins.flatMap(({ provider }) =>
+        provider ? [[provider.id, provider.name] as const] : [],
+      ),
+    ),
     codex: state.plugins.find((item) => item.id === "inf.provider-codex"),
   };
 }

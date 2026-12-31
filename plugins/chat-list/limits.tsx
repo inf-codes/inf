@@ -91,7 +91,7 @@ export function Limits({ sources }: { sources: Source[] }) {
   return (
     <div
       data-chat-list-actions=""
-      className="grid min-w-0 shrink-0 snap-y snap-mandatory items-center gap-x-1 overflow-y-auto overscroll-contain border-t border-border px-2.5"
+      className="grid min-w-0 shrink-0 snap-y snap-mandatory items-center gap-x-1 overflow-y-auto overscroll-contain border-t px-2.5"
     >
       <Popover
         open={open}
@@ -120,7 +120,7 @@ export function Limits({ sources }: { sources: Source[] }) {
           >
             <ChartPie className="size-[var(--sidebar-icon-size,20px)]" />
           </TooltipTrigger>
-          <TooltipContent side="top" sideOffset={7}>
+          <TooltipContent role="tooltip" side="top" sideOffset={7}>
             Limits
           </TooltipContent>
         </Tooltip>
@@ -139,7 +139,7 @@ export function Limits({ sources }: { sources: Source[] }) {
               items={sources.map((item) => ({
                 label: item.name,
                 value: item.index.identity.nodeId,
-                icon: <Monitor />,
+                icon: <Monitor aria-hidden="true" />,
               }))}
               onValueChange={(value) => void read(value)}
             />
@@ -162,7 +162,7 @@ export function Limits({ sources }: { sources: Source[] }) {
           {available ? (
             <ul
               key={selected}
-              className="min-h-0 divide-y overflow-y-auto overscroll-contain px-4"
+              className="m-0 min-h-0 list-none divide-y overflow-y-auto overscroll-contain px-4 py-0"
               aria-busy={loading}
             >
               <li className="space-y-2.5 py-3.5 [overflow-wrap:anywhere]">
@@ -179,10 +179,7 @@ export function Limits({ sources }: { sources: Source[] }) {
               </li>
             </ul>
           ) : (
-            <p
-              role="status"
-              className="ui-empty px-4 py-3.5 text-xs text-muted-foreground"
-            >
+            <p role="status" className="ui-empty">
               {status || "Computer offline"}
             </p>
           )}
@@ -204,7 +201,7 @@ function Usage({ windows }: { windows: WindowLimit[] }) {
     minute: "2-digit",
   });
   return (
-    <ul className="ui-reveal space-y-3 text-(length:--text-ui)">
+    <ul className="ui-reveal m-0 list-none space-y-3 p-0 text-(length:--text-ui)">
       {windows.map(({ name: label, usedPercent, resetsAt }, index) => (
         <li
           className="space-y-1"

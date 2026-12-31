@@ -29,7 +29,7 @@
   max-width: 48rem;
   margin-inline: auto;
 }
-.chat-content > * + * {
+.chat-history .chat-content > * + * {
   margin-top: 1.25rem;
 }
 .chat-history .chat-viewport {
@@ -41,8 +41,8 @@
 }
 .chat-prompt-actions {
   position: absolute;
-  left: 0;
-  top: 6px;
+  right: 0;
+  bottom: calc(100% - 0.375rem);
   max-width: 100%;
   border-radius: 1rem;
   background: var(--background);
@@ -73,6 +73,13 @@
   .chat-prompt-actions,
   .chat-export {
     opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-extra,
+  .chat-prompt-actions,
+  .chat-export {
+    transition: none;
   }
 }
 @container editor-pane (height < 17rem) {

@@ -104,10 +104,17 @@ export function SubagentRows({
                 variant="ghost"
                 title={agent.task ?? name}
                 disabled={row.source.offline}
-                className="h-10 w-full min-w-0 justify-start gap-1.5 px-2 text-xs font-normal hover:bg-accent/65 md:pointer-fine:h-7"
+                className="h-auto min-h-11 w-full justify-start gap-2 rounded-md px-2 py-1 text-left text-xs font-normal transition-colors hover:bg-accent/65 md:pointer-fine:min-h-7"
                 onClick={() => void select(agent.id)}
               >
-                <span dir="auto" className="min-w-0 truncate">
+                <span
+                  dir="auto"
+                  className={
+                    status === "completed"
+                      ? "min-w-0 truncate"
+                      : "min-w-0 max-w-1/2 shrink-0 truncate"
+                  }
+                >
                   {name}
                 </span>
                 <span
@@ -122,8 +129,8 @@ export function SubagentRows({
                 <Mark
                   className={
                     status === "running"
-                      ? "size-3.5 animate-spin text-muted-foreground"
-                      : "size-3.5 text-muted-foreground"
+                      ? "ml-auto size-3.5 animate-spin text-muted-foreground"
+                      : "ml-auto size-3.5 text-muted-foreground"
                   }
                 />
               </Button>

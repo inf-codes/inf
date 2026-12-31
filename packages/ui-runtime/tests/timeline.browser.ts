@@ -199,6 +199,46 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     await page.evaluate(async () => {
       await document.fonts.ready;
     });
+    const prompt = log.locator('[data-slot="message-bubble-content"]').first();
+    const geometry = await prompt.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const surface = el.querySelector(":scope > [aria-hidden=true]");
+      if (!surface || !el.parentElement) throw Error("Missing message bubble");
+      return {
+        line: style.lineHeight,
+        padding: style.padding,
+        whiteSpace: style.whiteSpace,
+        corner:
+          parseFloat(style.borderEndEndRadius) <
+          parseFloat(style.borderStartEndRadius),
+        border: style.borderTopWidth,
+        background: getComputedStyle(surface).backgroundColor,
+        aligned:
+          Math.abs(
+            el.getBoundingClientRect().right -
+              el.parentElement.getBoundingClientRect().right,
+          ) < 1,
+      };
+    });
+    expect(geometry).toMatchObject({
+      line: "24px",
+      padding: "10px 14px",
+      whiteSpace: "pre-wrap",
+      corner: true,
+      border: "0px",
+      aligned: true,
+    });
+    expect(geometry.background).not.toBe("rgba(0, 0, 0, 0)");
+    expect(
+      await log
+        .locator("[data-answer] p code")
+        .evaluate((el) => getComputedStyle(el).padding),
+    ).toBe("2px 4px");
+    expect(
+      await log
+        .locator("[data-answer] div:has(>pre)")
+        .evaluate((el) => getComputedStyle(el).maxHeight),
+    ).toBe("440px");
     await shot("timeline-desktop");
     const savedReply = state.messages[1].text;
     state.messages[1].text =
@@ -207,6 +247,24 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     await log.getByText(/Search is ready/).waitFor();
     await page.setViewportSize({ width: 390, height: 794 });
     await page.mouse.move(1, 1);
+    expect(await prompt.evaluate((el) => getComputedStyle(el).maxWidth)).toBe(
+      "100%",
+    );
+    expect(
+      await log.locator("[data-answer] ul").evaluate((el) => {
+        const style = getComputedStyle(el);
+        if (!el.firstElementChild || !el.lastElementChild)
+          throw Error("Missing list items");
+        return [
+          style.listStyleType,
+          style.paddingLeft,
+          style.marginTop,
+          style.marginBottom,
+          el.lastElementChild.getBoundingClientRect().top -
+            el.firstElementChild.getBoundingClientRect().bottom,
+        ];
+      }),
+    ).toEqual(["disc", "20px", "12px", "12px", 4]);
     await shot("timeline-phone");
     state.messages[1].text = savedReply;
     state.cursor++;
@@ -262,7 +320,7 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     output = [{ name: "sample.png", mime: "image/png", data }];
     const input = add(
       "Check [File #1]",
-      "|A|B|\n|-|-|\n|ok|**yes**|\n\n![tracker](https://tracker.invalid/image) [bad](javascript:alert(1)) <img src='https://tracker.invalid/fake' onerror='alert(1)'>\n\n- One\n- Two",
+      "# Heading\n\n> Review only\n\n|A|B|\n|-|-|\n|ok|**yes**|\n\n![tracker](https://tracker.invalid/image) [bad](javascript:alert(1)) <img src='https://tracker.invalid/fake' onerror='alert(1)'>\n\n- One\n- Two\n\n4. Review\n5. Release",
       {
         attachments: [{ name: "notes.txt", mime: "text/plain" }],
         images: [{ name: "sample.png", mime: "image/png" }],
@@ -297,7 +355,46 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     );
     await page.reload();
     await log.getByRole("table").waitFor();
-    expect(await log.locator("[data-answer] li").count()).toBe(2);
+    expect(
+      await log.getByRole("table").evaluate((el) => {
+        const header = el.querySelector("th");
+        if (!header?.parentElement) throw Error("Missing table heading");
+        const row = getComputedStyle(header.parentElement);
+        const cell = getComputedStyle(header);
+        return [
+          row.borderBottomWidth,
+          row.borderBottomStyle,
+          cell.fontWeight,
+          cell.padding,
+        ];
+      }),
+    ).toEqual(["1px", "solid", "500", "6px 8px"]);
+    expect(await log.locator("[data-answer] li").count()).toBe(4);
+    expect(
+      await log.locator("[data-answer] h1").evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.marginTop, style.marginBottom, style.fontWeight];
+      }),
+    ).toEqual(["0px", "8px", "600"]);
+    expect(
+      await log.locator("[data-answer] blockquote").evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [
+          style.borderLeftWidth,
+          style.borderLeftStyle,
+          style.paddingLeft,
+        ];
+      }),
+    ).toEqual(["2px", "solid", "12px"]);
+    expect(
+      await log
+        .locator("[data-answer] ol")
+        .evaluate((el) => [
+          el.getAttribute("start"),
+          getComputedStyle(el).listStyleType,
+          getComputedStyle(el).marginBottom,
+        ]),
+    ).toEqual(["4", "decimal", "0px"]);
     expect(await log.locator("img, a, script").count()).toBe(0);
     expect(blocked).toEqual([]);
     expect(fileRequests).toEqual([]);
@@ -521,7 +618,28 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     const active = commands.locator("[data-activity=tests]");
     await active.getByRole("button").first().click();
     await active.getByText("12 tests passed").waitFor();
-    await log.locator("[data-running-commands]").waitFor();
+    const running = log.locator("[data-running-commands]");
+    await running.waitFor();
+    expect(
+      await running.evaluate((el) => {
+        const card = getComputedStyle(el);
+        return [
+          card.borderLeftWidth,
+          card.borderLeftStyle,
+          card.borderLeftColor ===
+            getComputedStyle(document.body).borderLeftColor,
+        ];
+      }),
+    ).toEqual(["1px", "solid", true]);
+    await running.locator("summary").click();
+    await running.getByText("12 tests passed", { exact: true }).waitFor();
+    expect(
+      await running
+        .locator("ul")
+        .evaluate((el) => getComputedStyle(el).listStyleType),
+    ).toBe("none");
+    await running.locator("summary").press("Enter");
+    await running.locator("ul").waitFor({ state: "hidden" });
     expect(
       await commands
         .locator("[data-activity]")
@@ -576,6 +694,11 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     await page.setViewportSize({ width: 320, height: 680 });
     await child.scrollIntoViewIfNeeded();
     await shot("timeline-agent");
+    expect(
+      await running
+        .locator("summary")
+        .evaluate((el) => el.clientWidth >= el.scrollWidth),
+    ).toBe(true);
     expect(
       await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
