@@ -96,11 +96,40 @@ test("opt-in chat assistance waits for a visible empty composer, then inserts wi
     await input.fill("Keep my draft");
     await button("Settings").click();
     await button("Chat suggestions").click();
+    const save = button("Save changes");
+    const limit = page.getByLabel("Context limit in characters");
+    const titles = page.getByRole("switch", { name: "Automatic titles" });
+    await limit.waitFor();
+    expect(await save.isDisabled()).toBe(true);
+    await titles.click();
+    expect(await save.isEnabled()).toBe(true);
+    await titles.click();
+    expect(await save.isDisabled()).toBe(true);
     await page.getByRole("switch", { name: "Suggest a follow-up" }).click();
-    await page.getByLabel("Context limit in characters").fill("12000");
-    await button("Save changes").click();
+    for (const invalid of ["", "3999", "120001", "4500.5"]) {
+      await limit.fill(invalid);
+      expect(await limit.getAttribute("aria-invalid")).toBe("true");
+      expect(await save.isDisabled()).toBe(true);
+    }
+    await limit.fill("12000");
+    await expect
+      .poll(() => page.getByText(/billable request/).isVisible())
+      .toBe(true);
+    await save.click();
     await page.getByText("Saved", { exact: true }).waitFor();
+    expect(await save.isDisabled()).toBe(true);
     await shot("settings");
+    await page.setViewportSize({ width: 320, height: 640 });
+    await save.scrollIntoViewIfNeeded();
+    await page.getByText(/Other sensitive text may remain/).waitFor();
+    expect(
+      await save.evaluate((element) => {
+        const form = element.closest("form");
+        return form && form.scrollWidth <= form.clientWidth;
+      }),
+    ).toBe(true);
+    await shot("compact");
+    await page.setViewportSize({ width: 1200, height: 800 });
     expect(requests()).toBe(0);
     await button("Close settings").click();
     expect(await input.inputValue()).toBe("Keep my draft");

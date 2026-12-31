@@ -1,6 +1,6 @@
 {
   "id": "inf.chat-assist",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Chat suggestions",
   "description": "Suggest follow-up messages and short titles after Codex replies.",
   "author": "inf.codes",

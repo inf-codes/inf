@@ -1,5 +1,7 @@
+import sparkle from "@iconify-icons/ph/sparkle";
 import close from "@iconify-icons/ph/x";
 import { Button } from "@inf.codes/ui/components/button";
+import { CircleCheck } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { Switch } from "@inf.codes/ui/components/switch";
@@ -45,8 +47,23 @@ type Result = {
 };
 
 function PreferencesPage({ active }: PageProps) {
-  const { plugin, query } = useCore();
-  const [values, set] = useState<Preferences>();
+  const { plugin, query, state } = useCore();
+  const settings = useArea("settings.pages/v1");
+  const node = state?.identity.nodeId;
+  const [stored, store] = useState<Preferences>();
+  const [draft, setDraft] = useState<Preferences>();
+  const values = draft ?? stored;
+  const dirty =
+    values &&
+    stored &&
+    (values.enabled !== stored.enabled ||
+      values.titles !== stored.titles ||
+      values.limit !== stored.limit);
+  const invalid =
+    values &&
+    (!Number.isInteger(values.limit) ||
+      values.limit < 4000 ||
+      values.limit > 120000);
   const [version, refresh] = useState(0);
   const [busy, working] = useState(false);
   const [error, fail] = useState("");
@@ -55,6 +72,9 @@ function PreferencesPage({ active }: PageProps) {
   useEffect(() => {
     if (!active || !available) return;
     let current = true;
+    store(undefined);
+    setDraft(undefined);
+    confirm(false);
     fail("");
     query<Preferences>("plugin.call", {
       plugin: provider,
@@ -62,7 +82,7 @@ function PreferencesPage({ active }: PageProps) {
       params: {},
     }).then(
       (result) => {
-        if (current) set(result);
+        if (current) store(result);
       },
       (reason) => {
         if (current) fail(errorMessage(reason));
@@ -71,19 +91,19 @@ function PreferencesPage({ active }: PageProps) {
     return () => {
       current = false;
     };
-  }, [active, available, query, version]);
+  }, [active, available, node, query, version]);
   function update(patch: Partial<Preferences>) {
     if (!values) return;
-    set({ ...values, ...patch });
+    setDraft({ ...values, ...patch });
     confirm(false);
   }
   async function save() {
-    if (!values || busy) return;
+    if (!values || busy || invalid || !dirty) return;
     working(true);
     fail("");
     try {
       const { enabled, titles, limit, revision } = values;
-      set(
+      store(
         await plugin<Preferences>(provider, "configureAssist", {
           enabled,
           titles,
@@ -91,6 +111,7 @@ function PreferencesPage({ active }: PageProps) {
           expectedRevision: revision,
         }),
       );
+      setDraft(undefined);
       confirm(true);
     } catch (reason) {
       fail(errorMessage(reason));
@@ -100,99 +121,181 @@ function PreferencesPage({ active }: PageProps) {
   }
   if (!available)
     return (
-      <p className="text-sm text-muted-foreground">
-        Connect and enable Codex in Providers to use chat suggestions.
-      </p>
+      <div className="ui-group">
+        <div className="ui-row">
+          <div className="min-w-0 flex-1 basis-44">
+            <p className="font-medium">Codex is unavailable</p>
+            <p className="mt-0.5 text-(length:--text-ui) text-muted-foreground">
+              Enable and connect Codex in Providers to use chat suggestions.
+            </p>
+          </div>
+          {settings.canOpen("inf.providers/providers") && (
+            <Button
+              type="button"
+              variant="outline"
+              className="pointer-coarse:h-11"
+              onClick={() => settings.open("inf.providers/providers")}
+            >
+              Open providers
+            </Button>
+          )}
+        </div>
+      </div>
     );
   return (
     <form
-      className="flex max-w-xl flex-col gap-5"
+      className="flex min-w-0 flex-col gap-5 md:gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         void save();
       }}
     >
-      <p className="text-sm leading-5 text-muted-foreground">
-        Enabling either option can make an additional billable request to the
-        selected Codex model after a reply. Both are off by default.
-      </p>
       {values ? (
         <>
-          <div className="flex items-center justify-between gap-5">
-            <div className="space-y-1.5">
-              <Label htmlFor="assist-followup">Suggest a follow-up</Label>
-              <p className="text-sm text-muted-foreground">
-                Press Tab or the right arrow to insert a suggestion into an
-                empty draft. You decide when to send it.
-              </p>
+          <section>
+            <h3 className="ui-heading mb-3">After a Codex reply</h3>
+            <div className="ui-group">
+              <Label
+                htmlFor="assist-followup"
+                className="ui-row cursor-pointer flex-nowrap gap-4 leading-5"
+              >
+                <span className="min-w-0">
+                  Suggest a follow-up
+                  <span
+                    id="assist-followup-hint"
+                    className="mt-0.5 block text-(length:--text-ui) leading-5 font-normal text-pretty text-muted-foreground"
+                  >
+                    <span className="pointer-coarse:hidden">
+                      Press Tab or →
+                    </span>
+                    <span className="hidden pointer-coarse:inline">
+                      Swipe right
+                    </span>{" "}
+                    to insert a draft. You decide when to send it.
+                  </span>
+                </span>
+                <Switch
+                  id="assist-followup"
+                  aria-label="Suggest a follow-up"
+                  aria-describedby="assist-followup-hint assist-cost"
+                  disabled={busy}
+                  checked={values.enabled}
+                  onCheckedChange={(enabled) => update({ enabled })}
+                />
+              </Label>
+              <Label
+                htmlFor="assist-titles"
+                className="ui-row cursor-pointer flex-nowrap gap-4 leading-5"
+              >
+                <span className="min-w-0">
+                  Automatic titles
+                  <span
+                    id="assist-titles-hint"
+                    className="mt-0.5 block text-(length:--text-ui) leading-5 font-normal text-pretty text-muted-foreground"
+                  >
+                    Name new chats in the language of the conversation.
+                  </span>
+                </span>
+                <Switch
+                  id="assist-titles"
+                  aria-label="Automatic titles"
+                  aria-describedby="assist-titles-hint assist-cost"
+                  disabled={busy}
+                  checked={values.titles}
+                  onCheckedChange={(titles) => update({ titles })}
+                />
+              </Label>
             </div>
-            <Switch
-              id="assist-followup"
-              aria-label="Suggest a follow-up"
-              disabled={busy}
-              checked={values.enabled}
-              onCheckedChange={(enabled) => update({ enabled })}
-            />
-          </div>
-          <div className="flex items-center justify-between gap-5 border-t border-border pt-5">
-            <div className="space-y-1.5">
-              <Label htmlFor="assist-titles">Automatic titles</Label>
-              <p className="text-sm text-muted-foreground">
-                Ask Codex for a short title in the language of the conversation.
-              </p>
-            </div>
-            <Switch
-              id="assist-titles"
-              aria-label="Automatic titles"
-              disabled={busy}
-              checked={values.titles}
-              onCheckedChange={(titles) => update({ titles })}
-            />
-          </div>
-          <div className="space-y-2 border-t border-border pt-5">
-            <Label htmlFor="assist-limit">Context limit in characters</Label>
-            <Input
-              id="assist-limit"
-              className="max-w-40"
-              type="number"
-              disabled={busy}
-              min={4000}
-              max={120000}
-              step={1}
-              required
-              value={values.limit || ""}
-              onChange={(event) =>
-                update({ limit: Number(event.target.value) })
-              }
-            />
-            <p className="text-sm leading-5 text-muted-foreground">
-              Choose 4,000–120,000 characters from up to 400 recent messages.
-              Drafts and files are excluded. Common key formats are masked, but
-              sensitive text may remain.
+            <p
+              id="assist-cost"
+              className="ui-hint mt-2 text-(length:--text-ui)"
+            >
+              Both options are off by default. Enabling either may add a
+              billable request to the selected Codex model.
             </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={busy}>
-              Save changes
-            </Button>
+          </section>
+          <section>
+            <h3 className="ui-heading mb-3">Context and privacy</h3>
+            <div className="ui-group">
+              <div className="ui-row flex-nowrap gap-3">
+                <div className="min-w-0">
+                  <Label className="leading-5" htmlFor="assist-limit">
+                    Context limit<span className="sr-only"> in characters</span>
+                  </Label>
+                  <p
+                    id="assist-range"
+                    className={`mt-0.5 text-(length:--text-ui) leading-5 ${invalid ? "text-destructive" : "text-muted-foreground"}`}
+                  >
+                    4,000–120,000 characters
+                  </p>
+                </div>
+                <Input
+                  id="assist-limit"
+                  className="w-24 shrink-0 text-right tabular-nums pointer-coarse:h-11 sm:w-28"
+                  inputMode="numeric"
+                  type="number"
+                  aria-invalid={invalid}
+                  aria-describedby="assist-range assist-privacy"
+                  disabled={busy}
+                  min={4000}
+                  max={120000}
+                  step={1}
+                  required
+                  value={values.limit || ""}
+                  onChange={(event) =>
+                    update({ limit: Number(event.target.value) })
+                  }
+                />
+              </div>
+            </div>
+            <p
+              id="assist-privacy"
+              className="ui-hint mt-2 text-(length:--text-ui)"
+            >
+              Codex receives text from up to 400 recent messages. Inf excludes
+              drafts and files and masks common key formats. Other sensitive
+              text may remain.
+            </p>
+          </section>
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {saved && (
-              <span role="status" className="text-sm text-brand">
+              <span
+                role="status"
+                className="flex items-center gap-1.5 text-(length:--text-ui) text-muted-foreground"
+              >
+                <CircleCheck aria-hidden="true" className="size-4 text-brand" />
                 Saved
               </span>
             )}
+            <Button
+              className="pointer-coarse:h-11"
+              type="submit"
+              disabled={busy || invalid || !dirty}
+            >
+              {busy ? "Saving…" : "Save changes"}
+            </Button>
           </div>
         </>
       ) : (
-        !error && <p className="text-sm text-muted-foreground">Loading…</p>
+        !error && (
+          <p className="ui-hint" role="status">
+            Loading…
+          </p>
+        )
       )}
       {error && (
-        <div className="flex flex-wrap items-center gap-2">
-          <p role="alert" className="wrap-anywhere text-sm text-danger">
+        <div className="ui-row">
+          <p
+            role="alert"
+            className="min-w-0 flex-1 basis-44 wrap-anywhere text-sm text-danger"
+          >
             {error}
           </p>
           <Button
             type="button"
             variant="outline"
+            disabled={busy}
+            className="pointer-coarse:h-11"
             onClick={() => {
               confirm(false);
               refresh((v) => v + 1);
@@ -576,6 +679,7 @@ export default defineView((ui) => {
     id: "preferences",
     page,
     label: "Chat suggestions",
+    icon: sparkle,
     order: 45,
   });
   ui.slots.add("composer.suggestion/v1", (context: Context) => {
