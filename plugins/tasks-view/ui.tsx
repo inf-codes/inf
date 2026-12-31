@@ -1,7 +1,7 @@
 import left from "@iconify-icons/ph/arrow-left";
-import tasks from "@iconify-icons/ph/list-checks";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
+import { CalendarClock } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import {
   NativeSelect,
@@ -12,10 +12,14 @@ import {
   errorMessage,
   Icon,
   type PageProps,
+  type Selection,
+  Slot,
   useArea,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import { Manager } from "./manager";
+import { AutomationProposals } from "./proposal";
 
 type Status = "active" | "archived";
 type Priority = "high" | "normal" | "low";
@@ -29,8 +33,7 @@ type Task = {
 };
 type Preferences = { priority: Priority; revision: number };
 type Page = { items: Task[]; nextCursor: number | null };
-const sidebar = "workbench.sidebar.pages/v1";
-const settings = "settings.pages/v1";
+const screens = "workbench.pages/v1";
 
 function useQuery<T>(method: string, params: object, active: boolean) {
   const { plugin, state } = useCore();
@@ -84,7 +87,7 @@ function Failure({ message, retry }: { message: string; retry(): void }) {
 }
 
 function TaskList({ status, active }: { status: Status; active: boolean }) {
-  const area = useArea(sidebar);
+  const area = useArea(screens);
   const { state } = useCore();
   const [chatId, filter] = useState("");
   const [cursors, setCursors] = useState<number[]>([]);
@@ -189,7 +192,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
 }
 
 function TaskDetail({ params, active }: PageProps) {
-  const area = useArea(sidebar);
+  const area = useArea(screens);
   const { plugin, state } = useCore();
   const { value: task, error, reload } = useQuery<Task>("get", params, active);
   const [failure, setFailure] = useState("");
@@ -356,44 +359,193 @@ function TaskSettings({ active }: PageProps) {
   );
 }
 
+const sections = [
+  ["scheduled", "Scheduled"],
+  ["active", "Active"],
+  ["archived", "Archive"],
+  ["jobs", "Jobs"],
+  ["settings", "Preferences"],
+] as const;
+type Section = (typeof sections)[number][0];
+
+function Page({
+  section,
+  active,
+  children,
+}: {
+  section: Section | "detail";
+  active: boolean;
+  children: ReactNode;
+}) {
+  const area = useArea(screens);
+  const { selected } = useCore();
+  useEffect(() => {
+    if (!active) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        document.querySelector('[role="dialog"], [role="listbox"]')
+      )
+        return;
+      event.preventDefault();
+      area.clear();
+    }
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [active, area]);
+  return (
+    <>
+      <header className="workspace-titlebar" data-tauri-drag-region="">
+        <div className="workspace-navigation">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 gap-1 px-2 text-muted-foreground md:h-7"
+            aria-label="Close Automations"
+            onClick={area.clear}
+          >
+            <Icon glyph={left} size={16} />
+            Back
+          </Button>
+        </div>
+        <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+          <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
+          <span className="truncate">Automations</span>
+        </h1>
+      </header>
+      <div className="workspace-panels bg-canvas">
+        <main
+          className="mx-auto flex min-h-0 min-w-0 max-w-[86rem] flex-1 flex-col text-sm"
+          aria-label="Automations"
+        >
+          <nav
+            aria-label="Automation sections"
+            className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line p-2 sm:px-4"
+          >
+            {sections.map(([key, label]) => (
+              <Button
+                key={key}
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground"
+                aria-current={section === key ? "page" : undefined}
+                onClick={() => area.open(`inf.tasks-view/${key}`)}
+              >
+                {label}
+              </Button>
+            ))}
+            <span className="ml-auto hidden max-w-48 truncate px-2 text-xs text-muted-foreground md:block">
+              {selected ?? "This computer"}
+            </span>
+          </nav>
+          {section === "scheduled" ? (
+            children
+          ) : (
+            <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto p-3 sm:p-5">
+              {children}
+            </div>
+          )}
+        </main>
+      </div>
+    </>
+  );
+}
+
 export default defineView((ui) => {
-  const prefs = ui.pages.register({
-    id: "settings",
-    area: settings,
-    render: TaskSettings,
+  ui.slots.add("chat.widgets/v1", AutomationProposals);
+  let navigate: Selection["openChat"] | undefined;
+  const scheduled = ui.pages.register({
+    area: screens,
+    id: "scheduled",
+    validate: (p) =>
+      Object.keys(p).every(
+        (k) => k === "source" && typeof p.source === "string",
+      ),
+    render: ({ params, active }) => (
+      <Page section="scheduled" active={active}>
+        {active && (
+          <Manager
+            key={params.source}
+            source={
+              typeof params.source === "string" ? params.source : undefined
+            }
+            create={!!params.source}
+            openChat={(id, peer) => navigate?.(id, peer)}
+          />
+        )}
+      </Page>
+    ),
   });
-  ui.navigation.add(settings, {
-    id: "settings",
-    label: "Tasks",
-    page: prefs,
-    order: 10,
+  ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
+    const area = useArea(screens);
+    useLayoutEffect(() => {
+      navigate = (id, peer) => {
+        area.clear();
+        selection.openChat(id, peer);
+      };
+      return () => {
+        navigate = undefined;
+      };
+    }, [selection, area]);
+    return (
+      <Button
+        data-rail-key="inf.tasks-view/active"
+        aria-label="Automations"
+        aria-pressed={area.activeId?.startsWith("inf.tasks-view/")}
+        title="Automations"
+        variant="ghost"
+        size="icon"
+        className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
+        onClick={() => area.open(scheduled)}
+      >
+        <CalendarClock className="size-5" />
+      </Button>
+    );
   });
   ui.pages.register({
     id: "detail",
-    area: sidebar,
+    area: screens,
     validate: (params) =>
       Object.keys(params).length === 1 &&
       typeof params.taskId === "number" &&
       Number.isSafeInteger(params.taskId) &&
       params.taskId > 0,
-    render: (props) => <TaskDetail key={props.params.taskId} {...props} />,
+    render: (props) => (
+      <Page section="detail" active={props.active}>
+        <TaskDetail key={props.params.taskId} {...props} />
+      </Page>
+    ),
   });
-  for (const [status, label, order] of [
-    ["active", "Active", 10],
-    ["archived", "Archive", 20],
-  ] as const) {
-    const page = ui.pages.register({
+  for (const status of ["active", "archived"] as const) {
+    ui.pages.register({
+      area: screens,
       id: status,
-      area: sidebar,
-      render: ({ active }) => <TaskList active={active} status={status} />,
-    });
-    ui.navigation.add(sidebar, {
-      id: status,
-      group: "Tasks",
-      icon: tasks,
-      label,
-      page,
-      order,
+      render: ({ active }) => (
+        <Page section={status} active={active}>
+          <TaskList active={active} status={status} />
+        </Page>
+      ),
     });
   }
+  ui.pages.register({
+    area: screens,
+    id: "settings",
+    render: (props) => (
+      <Page section="settings" active={props.active}>
+        <TaskSettings {...props} />
+      </Page>
+    ),
+  });
+  ui.pages.register({
+    area: screens,
+    id: "jobs",
+    render: (props) => (
+      <Page section="jobs" active={props.active}>
+        <div className="empty:after:content-['Enable_Operations_to_manage_jobs.']">
+          <Slot name="automations.jobs/v1" context={props} />
+        </div>
+      </Page>
+    ),
+  });
 });

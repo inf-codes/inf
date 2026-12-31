@@ -217,8 +217,18 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
     expect(await phone.getByRole("option", { name: "Secrets" }).count()).toBe(
       0,
     );
-    await phone.getByRole("option", { name: "Jobs", exact: true }).click();
-    await settings.getByRole("combobox", { name: "Worker" }).waitFor();
+    expect(
+      await phone.getByRole("option", { name: "Jobs", exact: true }).count(),
+    ).toBe(0);
+    await phone.getByRole("option", { name: "General", exact: true }).click();
+    await phone
+      .getByRole("button", { name: "Close settings", exact: true })
+      .click();
+    await phone
+      .getByRole("button", { name: "Automations", exact: true })
+      .click();
+    await phone.getByRole("button", { name: "Jobs", exact: true }).click();
+    await phone.getByRole("combobox", { name: "Worker" }).waitFor();
     if (process.env.INF_UI_EVIDENCE)
       await phone.screenshot({
         path: join(home, "mobile-jobs.png"),

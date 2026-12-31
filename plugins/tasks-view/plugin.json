@@ -1,23 +1,46 @@
 {
   "id": "inf.tasks-view",
-  "version": "1.0.0",
-  "name": "Task list",
-  "description": "Review tasks and change their status.",
+  "version": "1.2.0",
+  "name": "Automations",
+  "description": "Schedule agent tasks, follow their runs and manage plugin jobs.",
   "author": "inf.codes",
   "category": "Tasks",
-  "icon": "ph:list-checks",
-  "usage": "Open Tasks to browse the active list, filter by chat or restore tasks from the archive.",
+  "icon": "ph:calendar-plus",
+  "usage": "Open Automations to schedule a task from a chat, check run history or manage background jobs.",
   "requires": {
     "uiApi": "^1.0.0",
-    "slots": ["workbench.sidebar.pages/v1", "settings.pages/v1"]
+    "slots": [
+      "workbench.pages/v1",
+      "workbench.tools/v1",
+      "automations.jobs/v1",
+      "chat.widgets/v1"
+    ]
   },
-  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "entries": {
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
   "permissions": [
     "chats.read",
     "rpc:inf.tasks/list",
     "rpc:inf.tasks/get",
     "rpc:inf.tasks/setStatus",
     "rpc:inf.tasks/preferences",
-    "rpc:inf.tasks/setPreferences"
+    "rpc:inf.tasks/setPreferences",
+    "network.read",
+    "network.call",
+    "turns.read",
+    "rpc:inf.automation/history",
+    "rpc:inf.automation/tasks",
+    "rpc:inf.automation/preview",
+    "rpc:inf.automation/proposals",
+    "rpc:inf.automation/confirmProposal",
+    "rpc:inf.automation/dismissProposal",
+    "rpc:inf.automation/create",
+    "rpc:inf.automation/edit",
+    "rpc:inf.automation/restart",
+    "rpc:inf.automation/setPaused",
+    "rpc:inf.automation/runNow",
+    "rpc:inf.automation/archive"
   ]
 }

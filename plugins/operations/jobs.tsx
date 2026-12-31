@@ -295,7 +295,13 @@ export function Jobs({ active }: PageProps) {
     let cancelled = false;
     call<Overview>("jobs.list", {}).then(
       (value) => {
-        if (!cancelled) setOverview(value);
+        if (!cancelled) {
+          const visible = (job: Job) => key(job) !== "inf.automation/tick";
+          setOverview({
+            schedules: value.schedules.filter(visible),
+            runs: value.runs.filter(visible),
+          });
+        }
       },
       (reason) => {
         if (!cancelled) setError(errorMessage(reason));

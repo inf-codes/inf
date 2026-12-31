@@ -1,13 +1,24 @@
 {
   "id": "inf.task-button",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "name": "Task button",
   "description": "Create a task from a chat.",
   "author": "inf.codes",
   "category": "Tasks",
   "icon": "ph:plus-circle",
-  "usage": "Choose Create task in the open chat header and enter a title and priority.",
-  "requires": { "uiApi": "^1.0.0", "slots": ["workbench.header.actions/v1"] },
-  "entries": { "view": "ui.tsx", "style": "style.css" },
-  "permissions": ["rpc:inf.tasks/create", "navigation:inf.tasks-view/detail"]
+  "usage": "Choose Create task in the chat header to schedule an agent task or add a checklist item.",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.header.actions/v1"]
+  },
+  "entries": {
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "permissions": [
+    "rpc:inf.tasks/create",
+    "navigation:inf.tasks-view/detail",
+    "navigation:inf.tasks-view/active",
+    "navigation:inf.tasks-view/scheduled"
+  ]
 }

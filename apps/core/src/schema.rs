@@ -20,6 +20,8 @@ pub(crate) struct Input {
 struct Field {
     #[serde(rename = "type")]
     kind: Kind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    items: Option<Items>,
     #[serde(rename = "enum", default, skip_serializing_if = "Vec::is_empty")]
     choices: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -28,6 +30,13 @@ struct Field {
     max_length: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     minimum: Option<i64>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Items {
+    #[serde(rename = "type")]
+    kind: Kind,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -55,6 +64,9 @@ impl Input {
                     && (field.choices.is_empty() || matches!(field.kind, Kind::String))
                     && (field.max_length.is_none() || matches!(field.kind, Kind::String))
                     && (field.minimum.is_none() || matches!(field.kind, Kind::Integer))
+                    && field.items.as_ref().is_none_or(|items| {
+                        matches!(field.kind, Kind::Array) && matches!(items.kind, Kind::String)
+                    })
             })
     }
 
@@ -84,12 +96,43 @@ impl Input {
                 Kind::Boolean => value.is_boolean(),
                 Kind::Number => value.is_number(),
                 Kind::Object => value.is_object(),
-                Kind::Array => value.is_array(),
+                Kind::Array => value.as_array().is_some_and(|values| {
+                    field.items.is_none() || values.iter().all(Value::is_string)
+                }),
             };
             if !valid {
                 return Err(Error::invalid(format!("Invalid field {key}")));
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn optional_string_items_apply_only_to_array_fields() {
+        let schema = |field: Value| {
+            serde_json::from_value::<Input>(json!({
+                "type":"object","additionalProperties":false,"properties":{"steps":field}
+            }))
+            .unwrap()
+        };
+        let field = json!({"type":"array","items":{"type":"string"}});
+        let input = schema(field.clone());
+        assert!(input.valid());
+        assert_eq!(json!(input)["properties"]["steps"], field);
+        assert!(input.check(&json!({"steps":["one","two"]})).is_ok());
+        assert!(input.check(&json!({"steps":["one",2]})).is_err());
+        assert!(!schema(json!({"type":"string","items":{"type":"string"}})).valid());
+        assert!(!schema(json!({"type":"array","items":{"type":"object"}})).valid());
+        assert!(
+            schema(json!({"type":"array"}))
+                .check(&json!({"steps":[1,2]}))
+                .is_ok()
+        );
     }
 }

@@ -38,10 +38,11 @@ Install inf.codes on your computer first. You can [pair a phone or tablet](#cont
 | Android · arm64 or x86_64     | [Download APK](https://inf.codes/download/android)       |
 | iPhone and iPad               | [TestFlight](https://testflight.apple.com/join/Cdt2XC8z) |
 
-Starting with 0.1.1, the Android app checks GitHub Releases and downloads
-verified APKs on unmetered connections. Android asks you to confirm installation.
-If you're on 0.1.0, install the new APK over the existing app once.
-The iOS beta opens after Apple approves the first build.
+Open **Settings → General** to see the version of the device in your hands.
+Signed desktop releases check for updates at startup and every six hours.
+After a verified download, save your work before confirming the restart.
+Release APKs can download updates on unmetered connections. Android asks
+you to confirm installation. On iOS, use TestFlight or the App Store.
 
 [All releases and signatures](https://github.com/inf-codes/inf/releases) ·
 [How to update](https://docs.inf.codes/en/settings#desktop-updates)
@@ -53,44 +54,20 @@ The iOS beta opens after Apple approves the first build.
 
 Install the Bun version in [package.json](package.json), stable Rust, CMake 3.16 or later,
 a C++17 compiler and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
-To build a desktop installer, run these commands from the repository root.
+Build the desktop executable and its plugin catalog from the repository root.
 
 ```sh
 bun install --frozen-lockfile
 bun run build
 ```
 
-Use `bun run start` to run the desktop app directly. The first build needs an internet
-connection to fetch the agent adapters and the pinned sources for the
-[standalone TinyASR filter](plugins/voice/engine/BUILD.md).
+For a local installer, follow that build with `bun run --cwd apps/desktop build`.
+Local builds without the release verification key show the installed version only.
+Use `bun run build:core` to build the headless server and relay. See the
+[mobile build instructions](apps/mobile/README.md) for Expo, Xcode and Android.
 
-Run `bun run build:providers` once to prepare the provider hosts for a manual
-build. After that, `cargo build --locked -p inf-codes-desktop` checks the
-worker against its current sources and rebuilds stale copies from the cached
-hosts offline. Debug builds prefer the workspace worker. Packaged apps use
-the worker shipped beside the executable. Run `bun run build:providers --check`
-to verify the desktop copies, chat handshakes and private text pipe without
-changing files, connecting to a provider or sending a model request.
-
-Desktop and server builds include the filter, its GPL licence and corresponding
-source archive. Desktop tasks prepare the filter automatically, including
-for local debug builds. `bun run build:tinyasr --test` verifies the sources and
-builds the filter for `target/debug` and `target/release` with Rust.
-For a manual server build, run it before
-`cargo build --locked --release -p inf-codes-server` and keep
-`inf-codes-tinyasr` next to the server. Plain Cargo builds also work without
-the filter. The remaining speech models do not depend on it. Weights are
-downloaded only when someone selects **Download** in Voice input.
-
-- **iOS** requires Xcode, CocoaPods and the `aarch64-apple-ios` Rust target.
-  Set `APPLE_DEVELOPMENT_TEAM` and configure signing in Xcode for `bun run build:ios`.
-  For the simulator, use `bun run build:ios:sim` with the matching simulator target.
-- **Android** requires a JDK, the Android SDK and NDK, `ANDROID_NDK_HOME` and the
-  `aarch64-linux-android` and `x86_64-linux-android` Rust targets.
-  Run `bun run build:android` for a test APK.
-
-Before committing, run `bun run check` and `bun run test`. Build the website and help center
-separately with `bun run build:web` and `bun run build:docs`.
+Run `bun run check` and `bun run test` before committing. Build the website
+separately with `bun run build:web`.
 
 Import interface icons by name from `@inf.codes/ui/components/icons`. Both layers
 inherit `currentColor` so selection, status and disabled colors come from the control.
@@ -101,8 +78,7 @@ Run `bun test ./packages/ui` to check the SVG layers. Keep brand marks separate.
 The app documents include the [Phosphor MIT notice](packages/ui/src/lib/icon-license.ts).
 The website serves the Phosphor and Radix notices at `/icon-licenses.txt`.
 
-See the [architecture overview](AGENTS.md#architecture), [checks](AGENTS.md#verification)
-and [release workflow](.github/workflows/ci.yml).
+See the [release workflow](.github/workflows/ci.yml).
 
 ### CI and release checks
 
@@ -121,9 +97,9 @@ choose `main`. The self-hosted runner contacts a separate local socket for
 each deployment. See the [Relay](deployment/relay/README.md) and
 [Sites](deployment/sites/README.md) instructions for runner configuration.
 
-The Windows ConPTY test runs in parallel with desktop packaging. It opens
-real shells on a separate Windows runner and must pass before publication.
-The installer job still extracts the NSIS package and checks its contents.
+The Windows updater tests run in parallel with desktop packaging. The installer
+jobs check for the executable and plugin catalog. The release job verifies
+the versioned signatures before generating `latest.json` for desktop and Android.
 
 Avrea supplies the Bun and Cargo package proxies, [Turbo remote cache](https://docs.avrea.com/cache/build-cache/turborepo/),
 [Xcode compilation cache](https://docs.avrea.com/cache/build-cache/xcode/) and
@@ -143,18 +119,13 @@ The iOS transfer and all downloadable packages stay on GitHub. Signing runs
 in fresh jobs with no compiler cache steps. No extra tokens or cache settings
 are needed locally.
 
-For TestFlight builds with push enabled, the signing runner checks the embedded
-Expo project and gives the unsigned archive an ad hoc signature requesting
-production APNs. Xcode carries this capability into the distribution signature.
-Both the profile and exported IPA must allow production push. On a Mac with
-Xcode, run `bash apps/app-mobile/tests/ios-entitlements.sh` to test this
-preparation without signing credentials.
+On a Mac with Xcode, run `bash apps/mobile/tests/ios-entitlements.sh` to check
+the TestFlight entitlements without signing credentials.
 
 Run `bun test ./.github`, `python3 -B .github/service_inputs_test.py` and
 `actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml` after
-editing the workflows. To reproduce the browser suite, build the desktop
-frontend and mobile document first, then run
-`bun run --cwd apps/app-frontend test:mobile --parallel=4` with Chrome installed.
+editing the workflows. To reproduce the browser suite, run `bun run test:views`
+with Chrome installed.
 
 </details>
 
@@ -170,6 +141,11 @@ adapter. Each runs on the computer that owns the workspace.
 4. Choose a model, review any permission options your agent offers and ask a question about your code.
 
    > Where does this project handle keyboard shortcuts? Show me how to add one for project search.
+
+To work on a separate branch, select an existing Git project under the new
+chat composer, then choose **New worktree**. Review the computer, sibling
+folder and `inf/<name>` branch before creating it. The branch starts at the
+registered project's HEAD. Personal chats have no worktree action.
 
 For Antigravity, run `agy login` on the computer that hosts your workspace.
 Choose Antigravity in the model picker. Its limits appear in the sidebar's **Limits** panel.
@@ -303,6 +279,16 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
   Set a cap or turn messaging off in **Settings → Inf Control**.
 - [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
   agent to check a build in an hour, then confirm the proposed time and chat.
+  Or open **Automations → Scheduled → Create task**. Choose a chat with a
+  successful agent turn, enter up to eight steps, and choose a delay, a local
+  date or a recurring schedule. The selected computer runs steps in order
+  with read-only access. Keep Inf running there. Use **Automations → Jobs**
+  to inspect plugin workers or transfer a queued job between computers.
+- To start a branch, select a Git project under the new-chat composer and choose
+  **New worktree**. Chats in linked worktrees show a branch marker in the list.
+- **Settings → Secrets** stores named key-value sets shared by plugins with
+  the matching permission. To share a revision over the relay, allow its source
+  on the receiving computer, then send it from the computer that stores it.
 
 <details>
 <summary>How the phone preview works and how to measure it</summary>
@@ -390,11 +376,10 @@ bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
 bun apps/cli/index.ts --profile "$INF_PROFILE" --node laptop plugin list
 ```
 
-[Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·
-[Automations](plugins/automations) ·
-[Inf Control and Worktrees](plugins/inf-control) ·
-[Agent memory](plugins/memory) · [Secrets](plugins/secrets) ·
-[Inline visualizations](plugins/inline-vis) · [LaTeX](plugins/latex) · [Providers](plugins/providers)
+[Plugin SDK](packages/plugin-sdk) · [Automations](plugins/automation) ·
+[Inf Control](plugins/inf-control) · [Worktrees](plugins/projects) ·
+[Secrets](packages/plugin-sdk/README.md#native-operations-and-secrets) ·
+[Dictation](plugins/voice) · [Providers](plugins/providers)
 
 Desktop and mobile publish immutable network snapshots to one store per bridge.
 The host reuses unchanged JSON branches and indexes the latest revisions by
@@ -416,7 +401,7 @@ reconnect or a changed chat version, the client verifies the latest page and
 reads around the saved row directly. A gap between those pages has a separate
 load button. Reading positions and message text never go to local storage.
 
-The [iPhone configuration](apps/app-mobile/app.json) opts into
+The [iPhone configuration](apps/mobile/app.json) opts into
 [ProMotion](https://developer.apple.com/documentation/quartzcore/optimizing-iphone-and-ipad-apps-to-support-promotion-displays).
 WebView callbacks and the native compositor can run at different rates.
 When profiling production builds, measure the visible document's

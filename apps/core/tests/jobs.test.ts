@@ -37,14 +37,9 @@ async function packageFile(interval = false) {
     `,
     );
   } else {
-    await Bun.write(
-      join(dir, "server.ts"),
-      Bun.file(join(original, "server.ts")),
-    );
-    await Bun.write(
-      join(dir, "migrations.ts"),
-      Bun.file(join(original, "migrations.ts")),
-    );
+    for await (const name of new Bun.Glob("*.ts").scan(original)) {
+      await Bun.write(join(dir, name), Bun.file(join(original, name)));
+    }
   }
   await Bun.write(join(dir, "plugin.json"), JSON.stringify(manifest));
   await buildPlugin(dir);

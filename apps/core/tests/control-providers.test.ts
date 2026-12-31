@@ -150,6 +150,44 @@ function complete(text: string) {
 const runCodex = () =>
   codex("provider.run", { ...request, providerId: "inf.provider-codex" });
 
+test("Codex exposes automation drafts alongside Inf Control and preserves ordered prompts", async () => {
+  const manifest = await Bun.file(
+    new URL("../../../plugins/automation/plugin.json", import.meta.url),
+  ).json();
+  const proposal = { ...manifest.tool, marker };
+  const args = {
+    title: "Daily status",
+    target: "source",
+    timezone: "local",
+    schedule: { kind: "delay", minutes: 15 },
+    steps: ["Read the log", "Summarize failures"],
+  };
+  const stream = simulate(
+    [
+      ...start,
+      call(21, { tool: proposal.name, arguments: args }),
+      ...complete("Review in Inf"),
+    ],
+    false,
+    [],
+    [proposal, tool],
+  );
+  expect(await runCodex()).toEqual({ status: "completed" });
+  const thread = stream.writes[2].params as Input;
+  expect(thread.dynamicTools).toMatchObject([
+    {
+      name: "propose_automation",
+      inputSchema: {
+        properties: { steps: { type: "array", items: { type: "string" } } },
+      },
+    },
+    { name: "inf_control" },
+  ]);
+  expect(stream.calls).toEqual([
+    { name: "propose_automation", callId: "call", arguments: args },
+  ]);
+});
+
 test("Codex only dispatches active root calls once and returns receipts and denials", async () => {
   const stream = simulate([
     ...start,

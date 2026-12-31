@@ -20,19 +20,19 @@ test("settings, task pages and an independent chat action share a real Core", as
         animations: "disabled",
       });
     await message.fill("Keep this draft");
-    await button("Settings").click();
-    const settings = page.getByRole("main", { name: "Settings" });
-    await settings.getByRole("button", { name: "Tasks" }).click();
+    await button("Automations").click();
+    await button("Preferences").click();
+    const settings = page.getByRole("main", { name: "Automations" });
     await settings.getByLabel("Default priority").selectOption("high");
-    await settings.getByRole("button", { name: "General" }).click();
-    await settings.getByRole("button", { name: "Tasks" }).click();
+    await button("Active").click();
+    await button("Preferences").click();
     expect(await settings.getByLabel("Default priority").inputValue()).toBe(
       "high",
     );
     await button("Save changes").click();
     await settings.getByText("Saved", { exact: true }).waitFor();
     await shot("task-settings");
-    await button("Close settings").click();
+    await button("Close Automations").click();
     const create = async (title: string) => {
       await button("Create task").click();
       const dialog = page.getByRole("dialog", { name: "Create task" });
@@ -71,6 +71,7 @@ test("settings, task pages and an independent chat action share a real Core", as
     await button("Previous").click();
     await page.getByText("External task 10", { exact: true }).waitFor();
     await shot("task-list");
+    await button("Close Automations").click();
     await button("Plugins").click();
     const toggle = (name: string) =>
       page.getByRole("switch", { name, exact: true });
@@ -78,12 +79,12 @@ test("settings, task pages and an independent chat action share a real Core", as
     await toggle("Disable inf.tasks-view").click();
     await button("Close plugins").click();
     expect(await button("Create task").count()).toBe(0);
-    expect(await button("Tasks").count()).toBe(0);
+    expect(await button("Automations").count()).toBe(0);
     await button("Plugins").click();
     await toggle("Enable inf.task-button").click();
     await button("Close plugins").click();
     await create("No duplicate after navigation failure");
-    await page.getByText("Enable Tasks to open the task.").waitFor();
+    await page.getByText("Enable Automations to open the task.").waitFor();
     await button("Open task").click();
     await button("Done").click();
     const tasks = await core.plugin("inf.tasks", "list", {});

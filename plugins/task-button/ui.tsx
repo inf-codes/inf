@@ -24,7 +24,7 @@ import { useState } from "react";
 
 function TaskButton({ chat }: Selection) {
   const { plugin, state } = useCore();
-  const area = useArea("workbench.sidebar.pages/v1");
+  const area = useArea("workbench.pages/v1");
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState("");
@@ -58,8 +58,8 @@ function TaskButton({ chat }: Selection) {
       }
       // A missed navigation may be retried without resubmitting the task.
       if (!area.canOpen("inf.tasks-view/detail"))
-        throw Error("Enable Tasks to open the task.");
-      if (!area.activeId) area.open("inf.tasks-view/active");
+        throw Error("Enable Automations to open the task.");
+      area.open("inf.tasks-view/active");
       area.open("inf.tasks-view/detail", { taskId });
       setOpen(false);
       setTitle("");
@@ -111,6 +111,18 @@ function TaskButton({ chat }: Selection) {
           <p className="truncate text-[12px] text-dim">{chat.title}</p>
           {!created && (
             <>
+              {area.canOpen("inf.tasks-view/scheduled") && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    area.open("inf.tasks-view/scheduled", { source: chatId });
+                  }}
+                >
+                  Schedule agent task
+                </Button>
+              )}
               <Label className="flex-col items-stretch gap-1.5">
                 Task title
                 <Input

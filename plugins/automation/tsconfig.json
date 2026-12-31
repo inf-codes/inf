@@ -1,4 +1,5 @@
 {
   "extends": "@inf.codes/tsconfig/base.json",
-  "include": ["server.ts"]
+  "include": ["*.ts"],
+  "compilerOptions": { "allowImportingTsExtensions": true }
 }

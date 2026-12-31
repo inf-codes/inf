@@ -5,6 +5,8 @@ import {
   PluginError,
   text,
 } from "@inf.codes/plugin-sdk/server";
+import { registerProposals } from "./proposal.ts";
+import { registerAutomations } from "./tasks.ts";
 
 const job = "report";
 function options(input: Input) {
@@ -15,6 +17,8 @@ function options(input: Input) {
 }
 
 export default definePlugin((ctx) => {
+  registerAutomations(ctx);
+  registerProposals(ctx);
   ctx.jobs.register(job, async ({ runId, scheduledAt, params }) => {
     const chats = await ctx.chats.list();
     const label =
@@ -25,7 +29,13 @@ export default definePlugin((ctx) => {
     });
     return { label, chatCount: chats.length };
   });
-  ctx.rpc.handle("list", () => ctx.jobs.list());
+  ctx.rpc.handle("list", async () => {
+    const { schedules, runs } = await ctx.jobs.list();
+    return {
+      schedules: schedules.filter((item) => item.job === job),
+      runs: runs.filter((item) => item.job === job),
+    };
+  });
   ctx.rpc.handle("pause", (input) => {
     if (typeof input.paused !== "boolean")
       throw new PluginError("invalid_params", "Expected paused flag");
