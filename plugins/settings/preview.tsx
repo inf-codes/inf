@@ -1,5 +1,5 @@
+import type { Palette } from "@inf.codes/plugin-theme-assist/palette";
 import type { CSSProperties } from "react";
-import type { Palette } from "./palette";
 
 type Theme = "light" | "dark" | "oled";
 

@@ -20,6 +20,24 @@ The local publisher uses P-256 through Node crypto in Bun and Web Crypto in the 
 
 Run `bun run test:views` with Chrome installed to exercise a signed replacement and a tampered package against the headless Core. The test supplies its own publisher, profile and local Git repository.
 
+## Updating clients that are already installed
+
+Keep the plugin type and contributed slots stable across signed updates. Older clients compare both before replacing a view. A removed action can leave its slot registered with a component that returns `null`.
+
+When retiring an entire optional view, remove it from `views` and add its ID to `retired` in `distribution.json`. Core reports that ID as disabled so a paired client stops rendering its bundled copy. An absent catalog entry alone leaves the local copy active.
+
+## Custom themes
+
+Open **Settings → Appearance → New theme** to start with the current palette. The editor previews the colors and adjusts contrast for readability. Saved themes and the active selection belong to this device.
+
+The optional **Theme suggestions** plugin provides the `propose_theme` tool and its chat widget together. Ask an agent to make a theme for Inf, for example “Design a dark ocean theme with mint highlights.” Each proposal contains a name and hex colors. The computer saves suggestions with the originating chat. **Install theme** adds a copy to **My themes** on the current device. **Apply theme** switches to it. Disabling suggestions leaves saved palettes available in Settings.
+
+## Drafts in saved replies
+
+Older Codex replies can end with a redacted proposal. Chat passes the last line of a completed assistant reply to `chat.widgets/v1` as `preview` with `tag`, `data`, `chatId`, `turnId` and `archived`. The usual composer context has `chat` and `turn` instead. Widgets should render nothing for unknown tags and treat the payload as untrusted input. Opening a chat never replays a tool.
+
+For automation drafts, the source computer checks the schedule and resolves the original agent. Select **Review automation** to edit the instructions. **Confirm and schedule** starts the delay. The source turn identifies the request so another attempt after a disconnect reuses the saved task.
+
 ## Contributing to a slot
 
 Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. Workbench measures the space available after the sidebar and system insets. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.

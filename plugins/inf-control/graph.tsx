@@ -202,9 +202,8 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
             <>
               <h2 className="text-base font-semibold">No chat tasks yet</h2>
               <p className="leading-relaxed text-muted-foreground">
-                Use Delegate task in a chat or ask an agent to delegate work to
-                another chat on this computer. Assignments and replies will
-                appear here.
+                Ask an agent to delegate work to another chat on this computer.
+                Assignments and replies will appear here.
               </p>
             </>
           )}

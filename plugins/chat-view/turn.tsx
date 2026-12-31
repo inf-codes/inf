@@ -29,6 +29,25 @@ import { ControlMessage, Forward, Incoming } from "./incoming";
 import { Markdown } from "./markdown";
 import { Retry } from "./retry";
 
+// A legacy provider may have displayed a redacted fallback as its final line.
+// Only offer it to passive preview renderers. History is never a tool call.
+function replyPreview(text: string) {
+  if (!text.includes(" [redacted] {")) return;
+  const end = text.trimEnd();
+  const start = end.lastIndexOf("\n") + 1;
+  if (end.length - start > 24 * 1024) return;
+  const line = end.slice(start);
+  const match = /^(PROPOSE_[A-Z0-9_]{1,56}) \[redacted\] (\{.*\})$/.exec(line);
+  if (!match) return;
+  const body = end.slice(0, start).trimEnd();
+  if (/^[\t ]*(?:```|~~~)/m.test(body)) return;
+  try {
+    return { body, line, tag: match[1], data: JSON.parse(match[2]) };
+  } catch {
+    return;
+  }
+}
+
 export function Status({ turn }: { turn: Turn }) {
   switch (turn.status) {
     case "failed":
@@ -271,6 +290,11 @@ export function TurnRow({
     );
   }
   const text = message?.text ?? "";
+  const preview =
+    message?.role === "assistant" && turn.status === "completed"
+      ? replyPreview(text)
+      : undefined;
+  const body = preview?.body ?? text;
   const busy = turn.status === "running" || turn.status === "waiting_for_input";
   const sources = firstReply
     ? citationSources((turn.activities ?? []).filter((item) => !item.agentId))
@@ -347,12 +371,31 @@ export function TurnRow({
             trailingActions={footer}
           >
             {firstReply ? (
-              <>
-                <ActivityLog turn={turn} text={text} />
-                <Files turn={turn} archived={chat.archived} output />
-              </>
+              <ActivityLog turn={turn} text={body} />
             ) : (
-              <Markdown text={text} streaming={busy} />
+              <Markdown text={body} streaming={busy} />
+            )}
+            {preview && (
+              <div className="mt-3 min-w-0">
+                <Slot
+                  name="chat.widgets/v1"
+                  context={{
+                    preview: {
+                      tag: preview.tag,
+                      data: preview.data,
+                      chatId: chat.id,
+                      turnId: turn.id,
+                      archived: chat.archived,
+                    },
+                  }}
+                />
+                <div className="hidden first:block">
+                  <Markdown text={preview.line} streaming={false} />
+                </div>
+              </div>
+            )}
+            {firstReply && (
+              <Files turn={turn} archived={chat.archived} output />
             )}
           </StreamingResponse>
           {last &&

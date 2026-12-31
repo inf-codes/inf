@@ -25,6 +25,8 @@ export type Proposal = Origin & {
   proof: string;
   confirmed: boolean;
 };
+export type Review = Proposal | (Origin & { plan: Plan; fromMessage: true });
+
 export type Run = {
   id: string;
   chatId: string;

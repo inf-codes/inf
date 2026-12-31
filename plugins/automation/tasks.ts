@@ -87,6 +87,16 @@ export function parsePlan(raw: unknown): Plan {
   return { title, steps, timezone, target, schedule: schedule(input.schedule) };
 }
 
+export function parseDraft(raw: unknown) {
+  const draft = object(raw);
+  if (
+    Object.keys(draft).length !== 5 ||
+    Object.keys(object(draft.schedule)).length !== 2
+  )
+    invalid("Only supply the draft fields and one schedule.");
+  return parsePlan(draft);
+}
+
 async function sourceTurn(
   ctx: PluginContext,
   chatId: string,
@@ -245,14 +255,44 @@ async function change(ctx: PluginContext, action: string, input: Input) {
   return getTask(ctx, id);
 }
 
+// Old replies may contain a redacted draft instead of a tool result. Treat
+// the payload as editable input only. Read the origin and receipt on the
+// computer that owns the chat, without writing or issuing a review proof.
+async function previewDraft(ctx: PluginContext, input: Input) {
+  const plan = parseDraft(input.draft);
+  const source = text(input, "source");
+  const turnId = text(input, "turnId");
+  const turn = await sourceTurn(ctx, source, turnId);
+  if (
+    turn.initiator?.split("/").includes("inf.automation") ||
+    (await ctx.db.get({
+      sql: "SELECT 1 FROM proposals WHERE turnId=?",
+      params: [turnId],
+    }))
+  )
+    invalid("This turn cannot supply a message draft");
+  const agent = { provider: turn.providerId, model: turn.model };
+  const saved = await ctx.db.get<{ plan: string }>({
+    sql: "SELECT plan FROM automations WHERE source=? AND requestId=?",
+    params: [source, `message:${turnId}`],
+  });
+  if (saved) return { plan: JSON.parse(saved.plan), agent, created: true };
+  if (plan.timezone === "local") plan.timezone = text(input, "timezone");
+  await nextAt(ctx, plan);
+  return { plan, agent, created: false };
+}
+
 export function registerAutomations(ctx: PluginContext) {
   ctx.jobs.register("tick", () => tick(ctx));
-  ctx.rpc.handle("preview", async (input) => ({
-    nextAt: await nextAt(ctx, {
-      schedule: schedule(input.schedule),
-      timezone: text(input, "timezone"),
-    }),
-  }));
+  ctx.rpc.handle("preview", async (input) => {
+    if (input.draft !== undefined) return previewDraft(ctx, input);
+    return {
+      nextAt: await nextAt(ctx, {
+        schedule: schedule(input.schedule),
+        timezone: text(input, "timezone"),
+      }),
+    };
+  });
   ctx.rpc.handle("tasks", () => listTasks(ctx));
   ctx.rpc.handle("history", async (input) => {
     const run = await ctx.db.get<{

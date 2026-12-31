@@ -1,12 +1,11 @@
 import {
-  type Input,
   type PluginContext,
   PluginError,
   type ToolRequest,
   text,
 } from "@inf.codes/plugin-sdk/server";
 import { nextAt, type Plan } from "./scheduler.ts";
-import { create, parsePlan } from "./tasks.ts";
+import { create, parseDraft } from "./tasks.ts";
 
 type DraftRow = {
   cursor: number;
@@ -31,9 +30,7 @@ async function propose(ctx: PluginContext, tool: ToolRequest) {
       "permission_denied",
       "Scheduled runs cannot propose automations.",
     );
-  const draft = parsePlan(tool.arguments);
-  if (Object.keys(tool.arguments.schedule as Input).length !== 2)
-    throw new PluginError("invalid_params", "Choose a single schedule.");
+  const draft = parseDraft(tool.arguments);
   if (draft.timezone !== "local") await nextAt(ctx, draft);
   else if (draft.schedule.kind !== "delay") {
     // The reviewing device resolves local wall time before confirmation.
@@ -56,6 +53,8 @@ async function propose(ctx: PluginContext, tool: ToolRequest) {
       "duplicate_proposal",
       "This turn already has a draft.",
     );
+  if (tool.fallback)
+    return "Review and confirm the draft in Inf to schedule it.";
   return {
     scheduled: false,
     status: "awaiting_user_confirmation",

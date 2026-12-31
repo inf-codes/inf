@@ -9,7 +9,6 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect } from "react";
 import { GraphPage, type OpenChat, pages } from "./graph";
-import { Delegate } from "./request";
 import { useTarget } from "./session";
 import { Settings } from "./settings";
 import { ChatTasks } from "./tasks";
@@ -74,9 +73,8 @@ export default defineView((ui) => {
       </span>
     );
   });
-  ui.slots.add<Selection>("workbench.header.actions/v1", ({ chat }) =>
-    chat ? <Delegate key={chat.id} chat={chat} /> : null,
-  );
+  // Older clients accept signed updates only when the slot set is unchanged.
+  ui.slots.add("workbench.header.actions/v1", () => null);
   ui.slots.add<{ chat?: Chat }>("chat.widgets/v1", ({ chat }) =>
     chat ? (
       <ChatTasks key={chat.id} chat={chat} openChat={openChat} page={page} />

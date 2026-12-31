@@ -81,15 +81,15 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
-      "id": "inf.task-button",
-      "repository": "https://github.com/inf-codes/inf"
-    },
-    {
       "id": "inf.tasks",
       "repository": "https://github.com/inf-codes/inf"
     },
     {
       "id": "inf.tasks-view",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.theme-assist",
       "repository": "https://github.com/inf-codes/inf"
     },
     {

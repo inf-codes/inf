@@ -13,14 +13,12 @@ import {
   GitFork,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
-import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { SelectField } from "@inf.codes/ui/components/select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { type Chat, useCore } from "@inf.codes/ui-runtime";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actions, type Delivery, graphChats, type Proposal } from "./model";
-import { Notice, type Session, useOverview, useTarget } from "./session";
+import { Notice, type Session, useTarget } from "./session";
 
 type ReviewProps = {
   draft: Proposal;
@@ -201,39 +199,7 @@ export function Review({
   );
 }
 
-export function Delegate({ chat }: { chat: Chat }) {
-  const [open, setOpen] = useState(false);
-  const { online, enabled } = useTarget();
-  const session = useOverview(open);
-  if (!enabled || chat.archived) return null;
-  return (
-    <>
-      <Button
-        size="icon-sm"
-        className="max-md:size-10"
-        variant="ghost"
-        title="Delegate task"
-        aria-label="Delegate task"
-        disabled={!online}
-        onClick={() => {
-          session.dismiss();
-          setOpen(true);
-        }}
-      >
-        <GitFork aria-hidden="true" />
-      </Button>
-      {open && (
-        <RequestForm
-          source={chat}
-          session={session}
-          close={() => setOpen(false)}
-        />
-      )}
-    </>
-  );
-}
-
-export function RequestForm({
+export function ReplyForm({
   source,
   session,
   close,
@@ -242,25 +208,16 @@ export function RequestForm({
   source: Chat;
   session: Session;
   close(): void;
-  reply?: Delivery;
+  reply: Delivery;
 }) {
   const { state } = useCore();
   const { busy, submit, data } = session;
   const { online } = useTarget();
-  const id = useId();
-  const [target, select] = useState("");
   const [message, setMessage] = useState("");
-  const [title, setTitle] = useState("");
   const submitted = useRef<{ key: string; operationId: string } | null>(null);
   const chats = graphChats(state?.chats ?? []);
-  const options = Array.from(chats.values()).filter(
-    (item) => !item.archived && item.id !== source.id,
-  );
-  const valid =
-    !!message.trim() &&
-    (reply ||
-      (target ? options.some((item) => item.id === target) : !!title.trim()));
-  const to = reply && (reply.from === source.id ? reply.to : reply.from);
+  const valid = !!message.trim();
+  const to = reply.from === source.id ? reply.to : reply.from;
   return (
     <Dialog
       open
@@ -270,18 +227,11 @@ export function RequestForm({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>
-            {reply ? "Reply to agent" : "Delegate task"}
-          </DialogTitle>
+          <DialogTitle>Reply to agent</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            From <bdi>{source.title}</bdi>
-            {to && (
-              <>
-                {" "}
-                to <bdi>{chats.get(to)?.label ?? to}</bdi>
-              </>
-            )}
-            . Each message and reply runs a model and may cost money.
+            From <bdi>{source.title}</bdi> to{" "}
+            <bdi>{chats.get(to)?.label ?? to}</bdi>. Each reply runs a model and
+            may cost money.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -289,15 +239,7 @@ export function RequestForm({
           onSubmit={(event) => {
             event.preventDefault();
             if (!valid || !data?.limit || !online) return;
-            const fields = reply
-              ? {
-                  action: "reply",
-                  task: reply.taskId,
-                }
-              : target
-                ? { action: "send", chat: target }
-                : { action: "start", title: title.trim() };
-            const args = { ...fields, message };
+            const args = { action: "reply", task: reply.taskId, message };
             const key = JSON.stringify(args);
             if (submitted.current?.key !== key) {
               submitted.current = {
@@ -318,43 +260,6 @@ export function RequestForm({
             );
           }}
         >
-          {!reply && (
-            <>
-              <div className="grid gap-2">
-                <Label htmlFor={id}>Destination chat</Label>
-                <SelectField
-                  id={id}
-                  className="h-10 w-full"
-                  value={target || "new"}
-                  virtualized
-                  items={[
-                    { value: "new", label: "New chat" },
-                    ...options.map((item) => ({
-                      value: item.id,
-                      label: item.label,
-                    })),
-                  ]}
-                  disabled={busy}
-                  onValueChange={(value) =>
-                    select(value === "new" ? "" : value)
-                  }
-                />
-              </div>
-              {!target && (
-                <Label className="flex-col items-stretch gap-2">
-                  Title
-                  <Input
-                    className="h-10"
-                    required
-                    maxLength={240}
-                    value={title}
-                    disabled={busy}
-                    onChange={(event) => setTitle(event.target.value)}
-                  />
-                </Label>
-              )}
-            </>
-          )}
           <Label className="flex-col items-stretch gap-2">
             Message
             <Textarea
@@ -385,7 +290,7 @@ export function RequestForm({
               type="submit"
               disabled={!online || busy || !valid || !data?.limit}
             >
-              {reply ? "Send reply" : "Send task"}
+              Send reply
             </Button>
           </DialogFooter>
         </form>

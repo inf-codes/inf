@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { start } from "../../../apps/core/tests/harness";
 import { desktopHarness } from "./browser";
 
-test("settings, task pages and an independent chat action share a real Core", async () => {
+test("Automations manages plugin-created tasks without a chat header action", async () => {
   const { home, browser, errors, connect } = await desktopHarness();
   const core = start();
   try {
@@ -33,13 +33,18 @@ test("settings, task pages and an independent chat action share a real Core", as
     await settings.getByText("Saved", { exact: true }).waitFor();
     await shot("task-settings");
     await button("Close Automations").click();
-    const create = async (title: string) => {
-      await button("Create task").click();
-      const dialog = page.getByRole("dialog", { name: "Create task" });
-      await dialog.getByLabel("Task title").fill(title);
-      await dialog.getByRole("button", { name: "Create task" }).click();
+    const openTask = async (title: string) => {
+      expect(await button("Create task").count()).toBe(0);
+      await core.plugin("inf.tasks", "create", {
+        chatId: chat.id,
+        title,
+        operationId: crypto.randomUUID(),
+      });
+      await button("Automations").click();
+      await button("Active").click();
+      await page.getByRole("button", { name: new RegExp(title) }).click();
     };
-    await create("Review workbench");
+    await openTask("Review workbench");
     const details = page.getByRole("region", { name: "Task details" });
     await details.getByText("Review workbench").waitFor();
     await details.getByText("high", { exact: true }).waitFor();
@@ -75,25 +80,10 @@ test("settings, task pages and an independent chat action share a real Core", as
     await button("Plugins").click();
     const toggle = (name: string) =>
       page.getByRole("switch", { name, exact: true });
-    await toggle("Disable inf.task-button").click();
     await toggle("Disable inf.tasks-view").click();
     await button("Close plugins").click();
     expect(await button("Create task").count()).toBe(0);
     expect(await button("Automations").count()).toBe(0);
-    await button("Plugins").click();
-    await toggle("Enable inf.task-button").click();
-    await button("Close plugins").click();
-    await create("No duplicate after navigation failure");
-    await page.getByText("Enable Automations to open the task.").waitFor();
-    await button("Open task").click();
-    await button("Done").click();
-    const tasks = await core.plugin("inf.tasks", "list", {});
-    expect(
-      tasks.items.filter(
-        (item: { title: string }) =>
-          item.title === "No duplicate after navigation failure",
-      ),
-    ).toHaveLength(1);
     await button("Plugins").click();
     await toggle("Enable inf.tasks-view").click();
     await button("Close plugins").click();
@@ -102,7 +92,7 @@ test("settings, task pages and an independent chat action share a real Core", as
     await page.emulateMedia({ colorScheme: "dark" });
     await page.locator("aside").waitFor({ state: "hidden" });
     expect(await page.locator("aside").isVisible()).toBe(false);
-    await create("Review mobile navigation");
+    await openTask("Review mobile navigation");
     await details.getByText("Review mobile navigation").waitFor();
     expect(
       await page.evaluate(

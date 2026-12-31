@@ -34,7 +34,7 @@ import {
   type GraphChat,
   graphChats,
 } from "./model";
-import { RequestForm, ReviewPrompt } from "./request";
+import { ReplyForm, ReviewPrompt } from "./request";
 import { Notice, useOverview, useTarget } from "./session";
 
 // The overview is newest first. Page whole tasks so a reply and its assignment
@@ -553,7 +553,7 @@ export function ChatTasks({
         </SheetContent>
       </Sheet>
       {reply && (
-        <RequestForm
+        <ReplyForm
           source={chat}
           reply={reply}
           session={session}

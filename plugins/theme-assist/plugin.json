@@ -1,0 +1,141 @@
+{
+  "id": "inf.theme-assist",
+  "version": "1.3.0",
+  "name": "Theme suggestions",
+  "description": "Let agents propose color palettes for Inf in chat.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:palette",
+  "usage": "Ask an agent to design a theme for Inf. Preview suggestions in chat, then install and apply a theme on this device. Manage saved themes in Settings → Appearance.",
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "optional": true,
+  "permissions": ["db.own", "turns.read"],
+  "methods": ["tool.run", "proposals"],
+  "schemas": {
+    "proposals": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source"],
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 256
+        }
+      }
+    }
+  },
+  "tool": {
+    "name": "propose_theme",
+    "description": "Offer one named Inf color palette for the user to preview and install from chat. Supply flat six-digit #rrggbb colors. This only saves a suggestion.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "background",
+        "canvas",
+        "frame",
+        "sidebar",
+        "card",
+        "popover",
+        "foreground",
+        "secondary",
+        "primary",
+        "selection",
+        "border"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "maxLength": 48,
+          "description": "A unique short theme name using letters, numbers, spaces, dots, underscores, hyphens or parentheses."
+        },
+        "background": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Main content surface. Sets dark or light mode."
+        },
+        "canvas": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Base workspace behind content panels."
+        },
+        "frame": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Outer window frame and navigation rail."
+        },
+        "sidebar": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Sidebar and chat list surface."
+        },
+        "card": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Raised content cards and grouped rows."
+        },
+        "popover": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Floating menus, pickers and popovers."
+        },
+        "foreground": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "High-contrast main text and icons on every surface."
+        },
+        "secondary": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Readable muted labels and supporting text."
+        },
+        "primary": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Accent color for primary actions and highlights."
+        },
+        "selection": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Selected row background. Distinguish it from the sidebar."
+        },
+        "border": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Subtle outlines around panels and cards."
+        },
+        "control": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Optional outline of inputs and controls. Defaults to border."
+        },
+        "separator": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Optional dividers between rows. Defaults to border."
+        },
+        "focus": {
+          "type": "string",
+          "maxLength": 7,
+          "description": "Optional keyboard focus ring. Defaults to primary."
+        }
+      }
+    },
+    "instructions": "## Inf themes\n\nUse propose_theme only when the user explicitly asks for a theme for the Inf app. Design a palette matching their preferences with readable text across all surfaces. Send one flat object per distinct palette with a short name in the user's language and only #rrggbb color values. For requested alternatives make up to six calls with different names and colors, if supported. Never include code, CSS, URLs or secrets. Ask the user to choose a suggestion in chat. Only the user can install or apply a theme. Do not claim to have installed or applied it."
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["chat.widgets/v1"]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "chats.read",
+    "turns.read",
+    "rpc:inf.theme-assist/proposals"
+  ]
+}

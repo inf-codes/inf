@@ -6,7 +6,7 @@
   "author": "inf.codes",
   "category": "Tasks",
   "icon": "ph:list-checks",
-  "usage": "Create tasks in a chat. Review their status in Tasks.",
+  "usage": "Review tasks created by plugins or the CLI in Automations → Active or Archive.",
   "entries": {
     "server": "server.ts"
   },

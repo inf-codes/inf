@@ -3,7 +3,14 @@ import { CalendarClock, ChevronRight, X } from "@inf.codes/ui/components/icons";
 import { type Chat, errorMessage, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { Editor } from "./editor";
-import { localZone, type Plan, type Proposal } from "./model";
+import {
+  type Agent,
+  localZone,
+  type Plan,
+  type Proposal,
+  type Review,
+  type Task,
+} from "./model";
 
 const backend = "inf.automation";
 
@@ -22,18 +29,23 @@ function Draft({
   proposal,
   resolved,
 }: {
-  proposal: Proposal;
-  resolved(): void;
+  proposal: Review;
+  resolved(saved?: Task): void;
 }) {
   const { plugin } = useCore();
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { plan, proof, source, turnId } = proposal;
+  const { plan, source, turnId } = proposal;
   async function dismiss() {
+    if (!("proof" in proposal)) return;
     setBusy(true);
     try {
-      await plugin(backend, "dismissProposal", { source, turnId, proof });
+      await plugin(backend, "dismissProposal", {
+        source,
+        turnId,
+        proof: proposal.proof,
+      });
       resolved();
     } catch (e) {
       setError(errorMessage(e));
@@ -52,21 +64,26 @@ function Draft({
           aria-hidden="true"
         />
         <div className="min-w-0 flex-1 text-start">
-          <div className="text-xs text-muted-foreground">Automation draft</div>
+          <div className="text-xs text-muted-foreground">
+            Automation draft
+            {"fromMessage" in proposal && " · From saved message"}
+          </div>
           <div className="truncate text-sm font-medium" dir="auto">
             {plan.title}
           </div>
         </div>
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className="text-muted-foreground pointer-coarse:size-10"
-          disabled={busy}
-          onClick={dismiss}
-          aria-label="Dismiss automation draft"
-        >
-          <X />
-        </Button>
+        {"proof" in proposal && (
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground pointer-coarse:size-10"
+            disabled={busy}
+            onClick={dismiss}
+            aria-label="Dismiss automation draft"
+          >
+            <X />
+          </Button>
+        )}
       </div>
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 ps-7.5">
         <div className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
@@ -92,7 +109,7 @@ function Draft({
           proposal={proposal}
           close={(result) => {
             setReview(false);
-            if (result) resolved();
+            if (result) resolved(result);
           }}
         />
       )}
@@ -150,17 +167,112 @@ function Pending({ source, last }: { source: string; last?: string }) {
   ));
 }
 
-export function AutomationProposals({ chat }: { chat?: Chat }) {
+type MessagePreview = {
+  tag: string;
+  data: Record<string, unknown>;
+  chatId: string;
+  turnId: string;
+  archived?: boolean;
+};
+
+type CheckedDraft = { plan: Plan; agent: Agent; created: boolean };
+
+function SavedDraft({ preview }: { preview: MessagePreview }) {
+  const { query } = useCore();
+  const [params] = useState(() => ({
+    draft: preview.data,
+    timezone: localZone(),
+    source: preview.chatId,
+    turnId: preview.turnId,
+  }));
+  const [draft, setDraft] = useState<CheckedDraft | null>();
+  useEffect(() => {
+    let live = true;
+    // The owner validates the untrusted message and supplies its own agent.
+    // No tool invocation or proposal proof is recovered from a transcript.
+    void query<CheckedDraft>("plugin.call", {
+      plugin: backend,
+      method: "preview",
+      params,
+    }).then(
+      (result) => {
+        if (live)
+          setDraft(result?.plan && result.agent?.provider ? result : null);
+      },
+      () => {
+        if (live) setDraft(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [query, params]);
+  if (draft === undefined)
+    return (
+      <span aria-busy="true" className="text-sm text-muted-foreground">
+        Checking draft…
+      </span>
+    );
+  if (!draft) return null;
+  if (draft.created)
+    return (
+      <p
+        role="status"
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+      >
+        <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
+        Task created · <bdi>{draft.plan.title}</bdi>
+      </p>
+    );
+  return (
+    <Draft
+      proposal={{
+        fromMessage: true,
+        source: params.source,
+        turnId: params.turnId,
+        agent: draft.agent,
+        plan: draft.plan,
+      }}
+      resolved={(task) => {
+        if (task) setDraft({ ...draft, created: true, plan: task.plan });
+      }}
+    />
+  );
+}
+
+export function AutomationProposals({
+  chat,
+  preview,
+}: {
+  chat?: Chat;
+  preview?: MessagePreview;
+}) {
   const { state, error } = useCore();
   if (
-    !chat ||
-    chat.archived ||
     error ||
     !state?.plugins.some(
       (item) => item.id === backend && item.enabled !== false,
     )
   )
     return null;
+  if (preview) {
+    if (
+      chat ||
+      preview.tag !== "PROPOSE_AUTOMATION" ||
+      preview.archived ||
+      !preview.chatId ||
+      !preview.turnId ||
+      !state.chats.some((item) => item.id === preview.chatId && !item.archived)
+    )
+      return null;
+    return (
+      <SavedDraft
+        key={`${state.identity.nodeId}/${preview.chatId}/${preview.turnId}`}
+        preview={preview}
+      />
+    );
+  }
+  if (!chat || chat.archived) return null;
   const last = state.turns
     .slice()
     .reverse()

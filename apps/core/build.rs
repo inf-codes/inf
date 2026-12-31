@@ -27,7 +27,18 @@ fn main() {
         });
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    fs::write(out.join("bundled-views.json"), bundled.to_string()).unwrap();
+    let retired = policy["retired"].as_array().unwrap();
+    for id in retired {
+        assert!(
+            bundled.get(id.as_str().unwrap()).is_none(),
+            "Retired view is still bundled: {id}"
+        );
+    }
+    fs::write(
+        out.join("bundled-views.json"),
+        json!([bundled, retired]).to_string(),
+    )
+    .unwrap();
 
     // Pin discovery to the installed CLI and operation policy shipped with
     // this host. Runtime catalogs and downloaded plugins cannot opt themselves in.

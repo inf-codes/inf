@@ -26,7 +26,7 @@ import {
   localZone,
   maxSteps,
   type Plan,
-  type Proposal,
+  type Review,
   type Task,
   zones,
 } from "./model";
@@ -194,7 +194,7 @@ export function Editor({
   close,
 }: {
   task?: Task;
-  proposal?: Proposal;
+  proposal?: Review;
   initial?: string;
   close: (saved?: Task) => void;
 }) {
@@ -246,6 +246,7 @@ export function Editor({
     saving.current = true;
     save(true);
     fail("");
+    const verified = proposal && "proof" in proposal ? proposal : undefined;
     const plan = {
       ...data,
       title,
@@ -254,18 +255,25 @@ export function Editor({
     try {
       const result = await plugin<Task>(
         "inf.automation",
-        proposal
+        verified
           ? "confirmProposal"
           : task
             ? restart
               ? "restart"
               : "edit"
             : "create",
-        proposal
-          ? { source, turnId: proposal.turnId, proof: proposal.proof, plan }
+        verified
+          ? { source, turnId: verified.turnId, proof: verified.proof, plan }
           : task
             ? { id: task.id, version: task.version, plan }
-            : { source, turnId: turn?.id, requestId, plan },
+            : {
+                source,
+                turnId: proposal?.turnId ?? turn?.id,
+                // Reopening the same saved reply after a lost response must
+                // reuse its creation receipt, even on another paired device.
+                requestId: proposal ? `message:${proposal.turnId}` : requestId,
+                plan,
+              },
       );
       close(result);
     } catch (e) {
@@ -293,6 +301,9 @@ export function Editor({
               : "New task"}
         </DialogTitle>
         <DialogDescription>
+          {proposal &&
+            "fromMessage" in proposal &&
+            "This draft comes from a saved message. Review the instructions and schedule before confirming. "}
           {selected ?? "This computer"} · Keep Inf running on the source
           computer.
         </DialogDescription>

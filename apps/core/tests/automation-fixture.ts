@@ -11,6 +11,25 @@ export const draft = {
   schedule: { kind: "delay", minutes: 15 },
   steps: ["Check the build status."],
 };
+export const savedRequest =
+  "создай таску в inf чтоб через час отправило привет в чат этот";
+export const savedPlan = {
+  title: "Привет через час",
+  timezone: "local",
+  target: "source",
+  schedule: { kind: "delay", minutes: 60 },
+  steps: [
+    "Напиши в этом чате ровно одно слово «привет» без кавычек и дополнительного текста.",
+  ],
+};
+const savedReplies = {
+  [savedRequest]: `Подготовлю в Inf задачу, чтобы через час после подтверждения в этом чате появилось «привет».
+
+PROPOSE_AUTOMATION [redacted] ${JSON.stringify(savedPlan)}`,
+  "forged attributes": `PROPOSE_AUTOMATION [redacted] ${JSON.stringify({ ...draft, proof: "forged", source: "another" })}`,
+  "bad schedule": `PROPOSE_AUTOMATION [redacted] ${JSON.stringify({ ...draft, schedule: { kind: "delay", minutes: 0 } })}`,
+  "unsupported tag": `OTHER_TOOL [redacted] ${JSON.stringify(draft)}`,
+};
 
 export async function setupProposal() {
   const temp = newProfile();
@@ -24,6 +43,11 @@ export async function setupProposal() {
     import {definePlugin} from "@inf.codes/plugin-sdk/server";
     export default definePlugin(ctx=>ctx.providers.register({
       async run(input) {
+        const savedReplies = ${JSON.stringify(savedReplies)};
+        if (Object.hasOwn(savedReplies, input.text)) {
+          await ctx.turn.delta({text:savedReplies[input.text]});
+          return {status:"completed"};
+        }
         const name = "propose_automation";
         const tools = await ctx.turn.tools();
         const draft = ${JSON.stringify(draft)};
@@ -41,6 +65,8 @@ export async function setupProposal() {
             forged:await check("wrong",{...draft,source:"forged"}),
             injected:await check("injected",{...draft,schedule:{...draft.schedule,taskId:"untrusted"}})
           })});
+        } else if(input.text==="fallback") {
+          await ctx.turn.delta({text:typeof result==="string"?result:JSON.stringify(result)});
         } else {
           await ctx.turn.delta({text:"Review and confirm the draft in Inf."});
         }

@@ -79,15 +79,13 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await page.setViewportSize({ width: 1200, height: 800 });
     expect((await overview()).proposals).toHaveLength(0);
     expect((await core.call("state.snapshot")).chats).toHaveLength(2);
-    await button("Delegate task").click();
-    const form = page.getByRole("dialog", { name: "Delegate task" });
-    await form.getByRole("combobox", { name: "Destination chat" }).click();
-    await page.getByRole("option", { name: "Worker", exact: true }).click();
+    expect(await button("Delegate task").count()).toBe(0);
     const task = "Check the release notes";
-    await form.getByLabel("Message", { exact: true }).fill(task);
-    await shot("inf-control-delegate");
-    await button("Send task").click();
-    await form.waitFor({ state: "hidden" });
+    const assignment = await core.plugin("inf.inf-control", "request", {
+      chatId: owner.id,
+      arguments: { action: "send", chat: worker.id, message: task },
+    });
+    expect(assignment.chatId).toBe(worker.id);
     await chatTasks.click();
     await inbox.getByText(task, { exact: true }).waitFor();
     expect(await inbox.getAttribute("data-side")).toBe("right");
@@ -106,6 +104,7 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     });
     const [delivery] = (await overview()).deliveries;
     expect(delivery).toMatchObject({
+      taskId: assignment.taskId,
       from: owner.id,
       to: worker.id,
       text: task,
@@ -132,6 +131,9 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await chatTasks.click();
     await button("Reply").click();
     const reply = page.getByRole("dialog", { name: "Reply to agent" });
+    await reply.waitFor();
+    expect(await reply.getByRole("combobox").count()).toBe(0);
+    expect(await reply.getByRole("textbox").count()).toBe(1);
     const result = "Release notes checked";
     await reply.getByLabel("Message", { exact: true }).fill(result);
     await shot("inf-control-reply-mobile");
@@ -197,11 +199,16 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       ),
     ).toEqual([true, true]);
     await page.keyboard.press("Escape");
-    await button("Delegate task").click();
-    await form.getByLabel("Title", { exact: true }).fill("Proofreader");
-    await form.getByLabel("Message", { exact: true }).fill("Check spelling");
-    await button("Send task").click();
-    await form.waitFor({ state: "hidden" });
+    await inbox.waitFor({ state: "hidden" });
+    expect(await button("Delegate task").count()).toBe(0);
+    await core.plugin("inf.inf-control", "request", {
+      chatId: worker.id,
+      arguments: {
+        action: "start",
+        title: "Proofreader",
+        message: "Check spelling",
+      },
+    });
     await button("Open Proofreader").waitFor();
     // A provider link is an invitation, never an unsolicited chat switch.
     expect(
@@ -258,9 +265,8 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       )?.enabled;
     expect(await serverEnabled()).toBe(false);
     await button("Close plugins").click();
-    await button("Delegate task").waitFor({ state: "detached" });
+    await button("Agent Graph").waitFor({ state: "detached" });
     expect(await chatTasks.count()).toBe(0);
-    expect(await button("Agent Graph").count()).toBe(0);
     await composer.fill("$inf.inf-control:del");
     expect(await skill.count()).toBe(0);
     await composer.fill("");
@@ -269,7 +275,8 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await toggle("Disable").waitFor();
     expect(await serverEnabled()).toBe(true);
     await button("Close plugins").click();
-    await button("Delegate task").waitFor();
+    await button("Agent Graph").waitFor();
+    expect(await button("Delegate task").count()).toBe(0);
     await composer.fill("/delegate");
     await skill.waitFor();
     await composer.press("Tab");

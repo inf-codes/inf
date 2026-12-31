@@ -1,0 +1,25 @@
+{
+  "name": "@inf.codes/plugin-theme-assist",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./palette": "./palette.ts",
+    "./themes": "./themes.ts"
+  },
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "typescript": "catalog:",
+    "@types/react": "catalog:"
+  }
+}

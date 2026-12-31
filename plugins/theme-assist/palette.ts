@@ -1,53 +1,6 @@
-export const baseRoles = [
-  "background",
-  "canvas",
-  "frame",
-  "sidebar",
-  "card",
-  "popover",
-  "foreground",
-  "secondary",
-  "primary",
-  "selection",
-  "border",
-] as const;
-export const optionalRoles = ["control", "separator", "focus"] as const;
-export const roles = [...baseRoles, ...optionalRoles] as const;
-export type Role = (typeof roles)[number];
-export type Colors = Record<(typeof baseRoles)[number], string> &
-  Partial<Record<(typeof optionalRoles)[number], string>>;
-export type NamedTheme = { name: string; colors: Colors };
-export const hex = /^#[\da-f]{6}$/i;
-export const validName = (value: string) =>
-  value === value.trim() && /^[\p{L}\p{M}\p{N} ._()-]{1,48}$/u.test(value);
+import { type Colors, roles } from "./contract";
 
-function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && !!value && !Array.isArray(value);
-}
-
-export function validTheme(value: unknown): value is NamedTheme {
-  if (
-    !record(value) ||
-    Object.keys(value).length !== 2 ||
-    typeof value.name !== "string" ||
-    !validName(value.name)
-  )
-    return false;
-  return validColors(value.colors);
-}
-
-export function validColors(colors: unknown): colors is Colors {
-  return (
-    record(colors) &&
-    baseRoles.every((role) => Object.hasOwn(colors, role)) &&
-    Object.entries(colors).every(
-      ([key, value]) =>
-        roles.some((role) => role === key) &&
-        typeof value === "string" &&
-        hex.test(value),
-    )
-  );
-}
+export * from "./contract";
 
 export function sameColors(a: Colors, b: Colors) {
   return roles.every(
@@ -94,32 +47,6 @@ export const presets = {
     primary: "#f4f4f4",
     selection: "#242424",
     border: "#1a1a1a",
-  },
-  purple: {
-    background: "#1e172c",
-    canvas: "#211932",
-    frame: "#140f20",
-    sidebar: "#1a1328",
-    card: "#2b2140",
-    popover: "#33274a",
-    foreground: "#f5eeff",
-    secondary: "#c7b7dc",
-    primary: "#ceafff",
-    selection: "#493168",
-    border: "#503d69",
-  },
-  red: {
-    background: "#fff9f7",
-    canvas: "#fdf2ef",
-    frame: "#f5e1dc",
-    sidebar: "#f9eae6",
-    card: "#ffffff",
-    popover: "#fffdfc",
-    foreground: "#351416",
-    secondary: "#5f3b3c",
-    primary: "#891020",
-    selection: "#f6c6c5",
-    border: "#e6b5b4",
   },
 } satisfies Record<string, Colors>;
 

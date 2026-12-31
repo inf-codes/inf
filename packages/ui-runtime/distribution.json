@@ -1,5 +1,6 @@
 {
   "root": "inf.workbench",
+  "retired": ["inf.task-button"],
   "required": [
     "inf.workbench",
     "inf.marketplace",
@@ -21,8 +22,8 @@
     "inf.chat-assist": "chat-assist",
     "inf.files-view": "files-view",
     "inf.tasks-view": "tasks-view",
-    "inf.task-button": "task-button",
     "inf.devices": "devices",
+    "inf.theme-assist": "theme-assist",
     "inf.voice": "voice",
     "inf.operations": "operations"
   }

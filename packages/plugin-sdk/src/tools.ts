@@ -124,7 +124,13 @@ export async function providerTools(
       }
       if (withdrawn?.())
         throw new PluginError("tool_cancelled", "The request was withdrawn");
-      text = JSON.stringify(await ctx.turn.callTool(call));
+      const result = await ctx.turn.callTool(call);
+      // Fallback replies go directly to chat. A tool can return plain text
+      // there while native calls and structured results retain their JSON.
+      text =
+        call.fallback && typeof result === "string"
+          ? result
+          : JSON.stringify(result);
       success = true;
     } catch (error) {
       text =
@@ -188,6 +194,22 @@ export async function providerTools(
     await display(text);
   }
 
+  // Only a provider with explicit message boundaries may open a fresh
+  // candidate after commentary. Keep redacting all current nonces, but
+  // narrow the eligible prefixes and never reset the turn's call history.
+  async function nextMessage(allowedFallbacks: readonly string[] = []) {
+    const previous = candidate;
+    await display(`${previous ?? ""}\n\n`, true);
+    if (
+      previous &&
+      Array.from(prefixes.keys()).some((p) => previous.startsWith(p))
+    )
+      prefixes.clear();
+    for (const [prefix, name] of prefixes)
+      if (!allowedFallbacks.includes(name)) prefixes.delete(prefix);
+    candidate = prefixes.size && !calls.size ? "" : null;
+  }
+
   // Invoke only on a successful, complete provider response. If the provider
   // sends an authoritative final text, it must agree with the streamed bytes.
   async function finish(complete: boolean, finalText?: string) {
@@ -220,5 +242,13 @@ export async function providerTools(
     }
     await display(value ?? "", true);
   }
-  return { definitions, instructions, skillPrompt, invoke, delta, finish };
+  return {
+    definitions,
+    instructions,
+    skillPrompt,
+    invoke,
+    delta,
+    nextMessage,
+    finish,
+  };
 }

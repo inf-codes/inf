@@ -1018,11 +1018,22 @@ async function prompt(
     const tools = new Map<string, Tool>();
     let lastMessage: string | undefined;
     let finalText: string | undefined;
+    let commentary = false;
     let complete = true;
     async function append(id: string, value: string) {
-      await bridge.delta(
-        (lastMessage && lastMessage !== id ? "\n\n" : "") + value,
-      );
+      if (lastMessage && lastMessage !== id) {
+        // Only a closed commentary item can precede a reviewable draft.
+        // All other tools still require a single message for the whole turn.
+        if (!commentary || streamed.has(id)) complete = false;
+        await bridge.nextMessage(
+          complete ? ["propose_theme", "propose_automation"] : [],
+        );
+        commentary = false;
+      } else if (commentary || finalText !== undefined) {
+        // A late delta on an already completed item is ambiguous.
+        complete = false;
+      }
+      await bridge.delta(value);
       lastMessage = id;
       streamed.add(id);
     }
@@ -1207,9 +1218,26 @@ async function prompt(
           continue;
         }
         if (done && item.type === "agentMessage") {
-          if (item.phase === "commentary" || finalText !== undefined)
+          const id = params.item.id;
+          if (typeof item.text === "string" && item.text && !streamed.has(id))
+            await append(id, item.text);
+          if (
+            lastMessage !== id ||
+            commentary ||
+            finalText !== undefined ||
+            typeof item.text !== "string"
+          )
             complete = false;
-          if (typeof item.text === "string") finalText = item.text;
+          else if (item.phase === "commentary") commentary = true;
+          // Codex can omit the phase on a single standalone response.
+          // After commentary only an explicit final answer is eligible.
+          else if (
+            item.phase === "final_answer" ||
+            (streamed.size === 1 && item.phase == null)
+          )
+            finalText = item.text;
+          else complete = false;
+          continue;
         }
         if (item.type === "commandExecution" || item.type === "fileChange") {
           if (done) {
@@ -1237,15 +1265,6 @@ async function prompt(
           }
         }
         await activity(session, item, done, agentId);
-        if (
-          done &&
-          item.type === "agentMessage" &&
-          !streamed.has(params.item.id) &&
-          typeof item.text === "string" &&
-          item.text
-        ) {
-          await append(params.item.id, item.text);
-        }
       }
     }
   } finally {

@@ -4,7 +4,7 @@ Inf Control is an optional [combined plugin](../../packages/plugin-sdk/README.md
 
 ## Use it
 
-- Choose **Delegate task** in a chat to address another chat or create a worker. For example, ask the coordinator to have a separate chat inspect a failing test and report its findings. Each delivery starts a model turn and may cost money.
+- Ask the agent to delegate work to an existing chat or start a new worker. For example, ask it to have a separate chat inspect a failing test and report its findings. Each delivery starts a model turn and may cost money.
 - Open **Chat tasks** above the composer to see assignments and replies grouped by task. Expand **Details** for delivery information. You can jump to the other chat, reply, open the graph or stop the chain from the side panel.
 - Open **Agent Graph** for the most recent 64 deliveries, related chats, progress and stop controls. A completed delivery means a turn ran. A worker reports completion by calling `reply` with `final: true` during its assigned turn.
 - In **Settings → Inf Control**, set the per-request message limit to off, 4, 8, 16 or unlimited (default). The original assignment, follow-ups and replies share a one-hour deadline. Up to 64 deliveries can be active per profile and 12 per recipient. Changing the limit invalidates the previous chains.

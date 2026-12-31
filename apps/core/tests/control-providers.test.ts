@@ -10,6 +10,7 @@ import acp from "../../../plugins/provider-acp/server";
 import antigravity from "../../../plugins/provider-antigravity/server";
 import claude from "../../../plugins/provider-claude/server";
 import codex from "../../../plugins/provider-codex/server";
+import { presets } from "../../../plugins/theme-assist/palette";
 
 const marker = "8235bca4-67f3-4f15-9cbb-33a39ff1d0fe";
 const nonce = marker.replaceAll("-", "");
@@ -89,6 +90,10 @@ function simulate(
             error: { code: "permission_denied", message: "Denied" },
           });
         value = { result: input.arguments.action, chat: "A" };
+        if (input.fallback && input.name === "propose_theme")
+          value = "Theme ready.";
+        if (input.fallback && input.name === "propose_automation")
+          value = "Review the automation.";
         break;
       case "turn.delta":
         output += input.text;
@@ -123,38 +128,218 @@ function call(id: number, patch: Input = {}) {
     },
   };
 }
-function complete(text: string) {
-  return [
-    {
-      method: "item/agentMessage/delta",
-      params: { ...active, itemId: "reply", delta: text },
-    },
-    {
-      method: "item/completed",
-      params: {
-        ...active,
-        item: {
-          id: "reply",
-          type: "agentMessage",
-          phase: "final_answer",
-          text,
-        },
-      },
-    },
-    {
-      method: "turn/completed",
-      params: { ...active, turn: { id: active.turnId, status: "completed" } },
-    },
-  ];
-}
 const runCodex = () =>
   codex("provider.run", { ...request, providerId: "inf.provider-codex" });
 
-test("Codex exposes automation drafts alongside Inf Control and preserves ordered prompts", async () => {
+async function draftTool(
+  plugin: "theme-assist" | "automation",
+): Promise<ProviderTool> {
   const manifest = await Bun.file(
-    new URL("../../../plugins/automation/plugin.json", import.meta.url),
+    new URL(`../../../plugins/${plugin}/plugin.json`, import.meta.url),
   ).json();
-  const proposal = { ...manifest.tool, marker };
+  return { ...manifest.tool, marker };
+}
+
+const palette = { name: "Moon garden", ...presets.dark };
+const themeLine = `PROPOSE_THEME ${nonce} ${JSON.stringify(palette)}`;
+const delta = (itemId: string, text: string) => ({
+  method: "item/agentMessage/delta",
+  params: { ...active, itemId, delta: text },
+});
+const message = (
+  id: string,
+  phase: string | null | undefined,
+  text: string,
+) => ({
+  method: "item/completed",
+  params: { ...active, item: { id, type: "agentMessage", phase, text } },
+});
+const end = (status = "completed") => ({
+  method: "turn/completed",
+  params: { ...active, turn: { id: active.turnId, status } },
+});
+function complete(text: string) {
+  return [delta("reply", text), message("reply", "final_answer", text), end()];
+}
+
+test("Codex accepts a single unphased message but requires an explicit final answer after commentary", async () => {
+  const proposal = await draftTool("theme-assist");
+  for (const phase of [null, undefined]) {
+    const stream = simulate([
+      ...start,
+      ...(phase === null ? [delta("only", line())] : []),
+      message("only", phase, line()),
+      end(),
+    ]);
+    await runCodex();
+    expect(stream.calls).toEqual([
+      {
+        name: "inf_control",
+        callId: "fallback",
+        arguments: { action: "info" },
+        fallback: true,
+      },
+    ]);
+    const preview = simulate(
+      [
+        ...start,
+        message("one", "commentary", "Preparing a preview."),
+        message("two", phase, themeLine),
+        end(),
+      ],
+      true,
+      [],
+      [proposal],
+    );
+    await runCodex();
+    expect(preview.calls).toBeEmpty();
+    expect(preview.output()).not.toContain(nonce);
+  }
+});
+
+test("Codex isolates the exact final theme request after completed commentary, with or without deltas", async () => {
+  const proposal = await draftTool("theme-assist");
+  for (const resumed of [true, false]) {
+    const stream = simulate(
+      [
+        ...start,
+        delta("one", "Соберу "),
+        delta("one", "палитру."),
+        message("one", "commentary", "Соберу палитру."),
+        message("two", "commentary", "Проверю контраст."),
+        ...(resumed
+          ? [
+              delta("final", themeLine.slice(0, 20)),
+              delta("final", themeLine.slice(20)),
+            ]
+          : []),
+        message("final", "final_answer", themeLine),
+        end(),
+      ],
+      resumed,
+      [],
+      [tool, proposal],
+    );
+    expect(await runCodex()).toEqual({ status: "completed" });
+    expect(stream.calls).toEqual([
+      {
+        name: "propose_theme",
+        callId: "fallback",
+        arguments: palette,
+        fallback: true,
+      },
+    ]);
+    expect(stream.output()).toBe(
+      "Соберу палитру.\n\nПроверю контраст.\n\nTheme ready.",
+    );
+  }
+});
+
+test("Codex never runs commentary, mixed text, stale or ambiguous finals, or other tools after commentary", async () => {
+  const proposal = await draftTool("theme-assist");
+  const update = message("one", "commentary", "Checking.");
+  const final = message("final", "final_answer", themeLine);
+  const cases = [
+    [message("one", "commentary", themeLine)],
+    [message("one", "commentary", themeLine), final],
+    [update, message("final", "commentary", themeLine)],
+    [update, message("final", "unknown", themeLine)],
+    [update, message("one", "final_answer", themeLine)],
+    [update, message("final", "final_answer", line("start"))],
+    [
+      update,
+      message(
+        "final",
+        "final_answer",
+        themeLine.replace(nonce, "0".repeat(32)),
+      ),
+    ],
+    [update, message("final", "final_answer", `> ${themeLine}`)],
+    [update, message("final", "final_answer", `Checking.\n\n${themeLine}`)],
+    [update, message("final", "final_answer", `${themeLine} extra`)],
+    [update, message("final", "final_answer", `${themeLine}\n${themeLine}`)],
+    [update, delta("final", themeLine.slice(0, -1)), final],
+    [update, delta("final", themeLine)],
+    [update, delta("other", themeLine), final],
+    [delta("one", "Unfinished commentary."), final],
+    [update, final, delta("final", " extra")],
+    [update, final, final],
+    [update, final, message("later", "commentary", "One more.")],
+  ];
+  for (const frames of cases) {
+    const stream = simulate(
+      [...start, ...frames, end()],
+      true,
+      [],
+      [tool, proposal],
+    );
+    await runCodex();
+    expect(stream.calls).toBeEmpty();
+    expect(stream.output()).not.toContain(nonce);
+  }
+  const failed = simulate(
+    [...start, update, final, end("failed")],
+    true,
+    [],
+    [proposal],
+  );
+  await expect(runCodex()).rejects.toMatchObject({ code: "codex_stopped" });
+  expect(failed.calls).toBeEmpty();
+  const native = simulate(
+    [...start, update, call(21), final, end()],
+    true,
+    [],
+    [tool, proposal],
+  );
+  await runCodex();
+  expect(native.calls.map((call) => call.name)).toEqual(["inf_control"]);
+});
+
+test("Codex delivers distinct theme proposals from one reply without repeating a tool call", async () => {
+  const proposal = await draftTool("theme-assist");
+  const alternatives = [
+    { name: "Late evening", ...presets.dark },
+    { name: "Early morning", ...presets.light },
+  ];
+  const frame = (id: number, index: number) =>
+    call(id, {
+      tool: proposal.name,
+      callId: `palette-${index}`,
+      arguments: alternatives[index],
+    });
+  const stream = simulate(
+    [
+      ...start,
+      frame(20, 0),
+      frame(21, 0),
+      frame(22, 1),
+      ...complete("Pick a theme in chat."),
+    ],
+    false,
+    [],
+    [tool, proposal],
+  );
+  expect(await runCodex()).toEqual({ status: "completed" });
+  expect(stream.writes[2]).toMatchObject({
+    method: "thread/start",
+    params: {
+      dynamicTools: [
+        { name: "inf_control" },
+        { name: "propose_theme", inputSchema: proposal.inputSchema },
+      ],
+    },
+  });
+  expect(stream.calls).toEqual(
+    alternatives.map((args, index) => ({
+      name: "propose_theme",
+      callId: `palette-${index}`,
+      arguments: args,
+    })),
+  );
+});
+
+test("Codex exposes automation drafts alongside Inf Control and preserves ordered prompts", async () => {
+  const proposal = await draftTool("automation");
   const args = {
     title: "Daily status",
     target: "source",
@@ -186,6 +371,30 @@ test("Codex exposes automation drafts alongside Inf Control and preserves ordere
   expect(stream.calls).toEqual([
     { name: "propose_automation", callId: "call", arguments: args },
   ]);
+
+  const answer = `PROPOSE_AUTOMATION ${nonce} ${JSON.stringify(args)}`;
+  const fallback = simulate(
+    [
+      ...start,
+      message("before", "commentary", "Preparing a schedule."),
+      ...complete(answer),
+    ],
+    true,
+    [],
+    [tool, await draftTool("theme-assist"), proposal],
+  );
+  await runCodex();
+  expect(fallback.calls).toEqual([
+    {
+      name: "propose_automation",
+      callId: "fallback",
+      arguments: args,
+      fallback: true,
+    },
+  ]);
+  expect(fallback.output()).toBe(
+    "Preparing a schedule.\n\nReview the automation.",
+  );
 });
 
 test("Codex only dispatches active root calls once and returns receipts and denials", async () => {
@@ -451,6 +660,7 @@ test("Claude accepts one complete split line and suppresses forged, quoted, trun
   expect(stream.calls).toHaveLength(1);
   expect(stream.calls[0].fallback).toBe(true);
   expect(stream.output()).not.toContain(nonce);
+  expect(JSON.parse(stream.output())).toEqual({ result: "info", chat: "A" });
   for (const invalid of [
     `> ${answer}`,
     `\u0060${answer}\u0060`,

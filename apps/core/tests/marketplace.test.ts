@@ -292,6 +292,17 @@ test("a node without signed UI resources retains builtins and blocks plugin admi
       bundled: true,
     }),
   );
+  // An older phone still has the former task shortcut bundled. Absence alone
+  // would keep it mounted, even with no signed release on the computer.
+  expect(views).toContainEqual({
+    id: "inf.task-button",
+    enabled: false,
+    required: false,
+    bundled: false,
+  });
+  await expect(
+    core.call("views.enable", { id: "inf.task-button", enabled: true }),
+  ).rejects.toMatchObject({ code: "view_invalid" });
   const methods = [
     "market.list",
     "market.install",

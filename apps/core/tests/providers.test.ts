@@ -251,6 +251,7 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
       "inf.provider-antigravity",
       "inf.provider-claude",
       codex,
+      "inf.theme-assist",
     ]);
     expect(
       bundled.find((p) => p.id === "inf.provider-antigravity"),

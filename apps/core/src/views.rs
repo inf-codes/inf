@@ -34,6 +34,7 @@ struct Bundled {
 pub(crate) struct Views {
     folders: Vec<PathBuf>,
     bundled: BTreeMap<String, Bundled>,
+    retired: BTreeSet<String>,
     publisher: Vec<u8>,
     profile: PathBuf,
     bases: BTreeMap<String, Value>,
@@ -107,9 +108,11 @@ impl Views {
         if local != folders[0] {
             folders.push(local);
         }
+        let (bundled, retired) = serde_json::from_str(POLICY)?;
         Ok(Self {
             folders,
-            bundled: serde_json::from_str(POLICY)?,
+            bundled,
+            retired,
             publisher: publisher_point(),
             profile: profile.to_owned(),
             bases: BTreeMap::new(),
@@ -188,7 +191,8 @@ impl Views {
         {
             return None;
         }
-        if self.reserved.contains(id) && !self.bases.contains_key(id)
+        if self.retired.contains(id)
+            || self.reserved.contains(id) && !self.bases.contains_key(id)
             || self
                 .bundled
                 .get(id)
@@ -362,6 +366,7 @@ impl Views {
         let mut ids = self
             .bundled
             .keys()
+            .chain(&self.retired)
             .chain(catalog.keys())
             .cloned()
             .collect::<BTreeSet<_>>();
@@ -371,6 +376,12 @@ impl Views {
         }
         let mut views = Vec::new();
         for id in ids {
+            // Older clients keep their local copy when a view is simply
+            // absent. An explicit disabled row retires it without an app update.
+            if self.retired.contains(&id) {
+                views.push(json!({"id":id,"enabled":false,"required":false,"bundled":false}));
+                continue;
+            }
             if market_owns(db, &id)? || pending(db, &id)? {
                 continue;
             }
@@ -561,6 +572,9 @@ impl Core {
             return views.list(&*db.read()?, &catalog);
         }
         let id = field(&params, "id")?;
+        if views.retired.contains(id) {
+            return Err(invalid());
+        }
         if method == "views.get" {
             let version = field(&params, "version")?;
             let active = {
@@ -664,13 +678,19 @@ mod tests {
         views.folders = vec![folder.join("catalog")];
         assert_eq!(views.publisher.len(), 65);
         let list = views.list(&*db.read()?, &views.catalog(None))?;
-        assert!(
-            list["views"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|row| row["bundled"] == true && row.get("version").is_none())
-        );
+        let rows = list["views"].as_array().unwrap();
+        assert_eq!(rows.len(), views.bundled.len() + views.retired.len());
+        for row in rows {
+            let id = row["id"].as_str().unwrap();
+            assert!(row.get("version").is_none());
+            if views.retired.contains(id) {
+                assert_eq!(row["enabled"], false);
+                assert_eq!(row["bundled"], false);
+            } else {
+                assert_eq!(row["bundled"], true);
+                assert!(views.bundled.contains_key(id));
+            }
+        }
         let disable = |id: &str| {
             db.write(|db| views.change(db, "views.enable", &json!({"id":id,"enabled":false}), None))
         };
@@ -696,6 +716,12 @@ mod tests {
         views.publisher = key.public_key().as_ref().to_vec();
         let plugin = "example.new";
         let initial = envelope(&key, plugin, "1.0.0");
+        views.retired.insert("example.old".to_owned());
+        assert!(
+            views
+                .verify(envelope(&key, "example.old", "1.0.0"))
+                .is_none()
+        );
         assert!(views.verify(envelope(&signer(), plugin, "1.0.0")).is_none());
         assert!(
             views
