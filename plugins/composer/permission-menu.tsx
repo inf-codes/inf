@@ -18,9 +18,9 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
-import type { Options } from "./drafts";
+import type { Draft } from "./drafts";
 
-export type Permission = NonNullable<Options["permission"]>;
+export type Permission = NonNullable<Draft["permission"]>;
 const permissions = [
   {
     value: "read-only",
@@ -42,7 +42,7 @@ const permissions = [
   },
   {
     value: "full",
-    label: "Full access for this message",
+    label: "Full access for this chat",
     short: "Full",
     detail:
       "Allow commands, network access and edits outside the workspace without approval.",
@@ -157,16 +157,17 @@ export function FullAccess({
       <DialogContent>
         <DialogTitle>Give Codex full access?</DialogTitle>
         <p>
-          For this message, Codex can run commands, access the network and
-          change files anywhere on <strong>{device}</strong> without asking.
-          Access returns to read only after this request.
+          For every message you send in this chat, Codex can run commands,
+          access the network and change files anywhere on{" "}
+          <strong>{device}</strong> without asking. Full access ends when you
+          change permissions, switch providers, disconnect or reload.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button type="button" variant="destructive" onClick={allow}>
-            Allow once
+            Allow for this chat
           </Button>
         </div>
       </DialogContent>

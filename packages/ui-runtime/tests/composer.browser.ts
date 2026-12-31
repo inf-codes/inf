@@ -557,9 +557,9 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await page.getByRole("menuitemradio", { name: /Full access/ }).click();
     await page
       .getByRole("dialog", { name: "Give Codex full access?" })
-      .getByRole("button", { name: "Allow once" })
+      .getByRole("button", { name: "Allow for this chat" })
       .click();
-    await button("Full access for this message").waitFor();
+    await button("Full access for this chat").waitFor();
     offline = true;
     await page.locator('button[aria-label="Queue message"]:disabled').waitFor();
     const sent = submissions.length;
@@ -568,7 +568,10 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     expect(await input.inputValue()).toBe("Return to me");
     offline = false;
     await page.locator('button[aria-label="Queue message"]:enabled').waitFor();
-    await button("Read only").waitFor();
+    await button("Read only").click();
+    await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+    await button("Allow for this chat").click();
+    await button("Full access for this chat").waitFor();
     Object.assign(state.turns[0], {
       status: "waiting_for_input",
       interactionId: "request",
@@ -582,6 +585,25 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await button("Allow once").click();
     await input.waitFor();
     expect(await input.inputValue()).toBe("Return to me");
+    await button("Full access for this chat").waitFor();
+    await button("Send message").click();
+    await button("Stop").waitFor();
+    expect(submissions.at(-1)?.permission).toBe("full");
+    await input.fill("Follow up with the same permissions");
+    await button("Queue message").click();
+    await button("Remove from queue").waitFor();
+    expect(submissions.at(-1)).toMatchObject({
+      permission: "full",
+      text: "Follow up with the same permissions",
+    });
+    await button("Full access for this chat").click();
+    await page.getByRole("menuitemradio", { name: /Read only/ }).click();
+    await button("Remove from queue").click();
+    await button("Remove from queue").waitFor({ state: "detached" });
+    await input.fill("Inspect only");
+    await button("Queue message").click();
+    await button("Remove from queue").waitFor();
+    expect(submissions.at(-1)?.permission).toBe("read-only");
     state.chats[0].archived = true;
     state.cursor++;
     await input.waitFor({ state: "detached" });
@@ -594,6 +616,111 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await browser.close();
   }
 }, 45000);
+
+test("full access moves from a fresh draft to the created chat only, and cannot be restored by a late receipt", async () => {
+  const { browser, connect, errors } = await desktopHarness();
+  const page = browser.pages()[0];
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  const full = button("Full access for this chat");
+  const id = "inf.provider-codex";
+  const state: Snapshot = {
+    identity: { networkId: "n", nodeId: "owner", deviceId: "Mac" },
+    projects: [{ id: "repo", path: "/Atlas", name: "Atlas" }],
+    workspaces: [{ id: "ws", projectId: "repo", path: "/Atlas" }],
+    chats: [{ id: "old", title: "Other chat", workspaceId: "ws", revision: 1 }],
+    messages: [],
+    turns: [],
+    cursor: 1,
+    plugins: [
+      { id, version: "1", permissions: [], provider: { id, name: "Codex" } },
+    ],
+  };
+  const sent: Submission[] = [];
+  const receipt = Promise.withResolvers<void>();
+  try {
+    await connect(page, async (method, payload) => {
+      if (method === "network.list") return { configured: false, peers: [] };
+      if (method === "events.list")
+        return (payload as { after: number }).after < state.cursor
+          ? [{ seq: state.cursor }]
+          : [];
+      if (method === "state.snapshot") return state;
+      if (method !== "plugin.call") return [];
+      const rpc = payload as { method: string; params: Submission };
+      switch (rpc.method) {
+        case "getProvider":
+          return { providerId: id, revision: 0 };
+        case "preferences":
+          return { model: "", revision: 0 };
+        case "check":
+          return { models: [] };
+        case "chat": {
+          const created = {
+            id: "created",
+            title: "Created chat",
+            workspaceId: "ws",
+            revision: 1,
+          };
+          state.chats.push(created);
+          state.cursor++;
+          return created;
+        }
+        case "send":
+          sent.push(rpc.params);
+          if (sent.length === 1) throw Error("Rejected by provider");
+          if (sent.length === 3) await receipt.promise;
+          return { id: `turn-${sent.length}`, chatId: "created" };
+      }
+      return [];
+    });
+    await button("New chat in Atlas").click();
+    await page.getByPlaceholder("Start a new chat…").waitFor();
+    await button("Read only").click();
+    await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+    await button("Allow for this chat").click();
+    await input.fill("First message");
+    await button("Send message").click();
+    await page.getByText(/Rejected by provider/).waitFor();
+    await full.waitFor();
+    await button("Send message").click();
+    await page.getByRole("heading", { name: "Created chat" }).waitFor();
+    await full.waitFor();
+    expect(sent[0]).toMatchObject({ chatId: "created", permission: "full" });
+    expect(sent[1]).toEqual(sent[0]);
+    await button("New chat in Atlas").click();
+    await page.getByPlaceholder("Start a new chat…").waitFor();
+    await button("Read only").waitFor();
+    await button("Other chat").click();
+    await button("Read only").waitFor();
+    await button("Created chat").click();
+    await full.waitFor();
+    await input.fill("Second message");
+    await button("Send message").click();
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent[2]).toMatchObject({ chatId: "created", permission: "full" });
+    state.plugins[0].enabled = false;
+    state.cursor++;
+    await page.getByText(/Provider unavailable/).waitFor();
+    receipt.resolve();
+    await expect.poll(() => input.inputValue()).toBe("");
+    state.plugins[0].enabled = true;
+    state.cursor++;
+    await button("Read only").click();
+    await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+    await button("Allow for this chat").click();
+    await full.waitFor();
+    await input.fill("Keep the words only");
+    await page.reload();
+    await button("Read only").waitFor();
+    expect(await input.inputValue()).toBe("Keep the words only");
+    expect(errors).toEqual([]);
+  } finally {
+    receipt.resolve();
+    await browser.close();
+  }
+}, 30000);
 
 test("the composer queues follow-ups while another chat holds the only execution slot", async () => {
   const { browser, connect, errors } = await desktopHarness();

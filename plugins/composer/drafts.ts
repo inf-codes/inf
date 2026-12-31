@@ -7,9 +7,9 @@ export type Options = {
   serviceTier?: string;
   promptMode?: "plan";
   sessionOptions?: Record<string, boolean | string>;
-  permission?: "workspace-write" | "read-only" | "full" | "auto";
 };
 export type Draft = Options & {
+  permission?: "workspace-write" | "read-only" | "full" | "auto";
   text: string;
   attachments: Attachment[];
   operation?: {
@@ -34,14 +34,18 @@ const empty: Draft = { text: "", attachments: [] };
 export class Drafts {
   #all = new Map<string, Draft>();
   #connection?: string;
-  // Grants belong to one unsent draft on one live connection. Switching
-  // chats on that connection is harmless. Never restore grants from storage.
+  // Full access follows the chat on this live connection. Other write modes
+  // belong to one unsent draft. Never restore grants from storage.
   bindConnection(connection?: string) {
     if (connection && this.#connection === connection) return;
     this.#connection = connection;
     for (const [key, draft] of this.#all) {
       if (draft.permission) this.set(key, { ...draft, permission: undefined });
     }
+  }
+  // Read the live grant, not the snapshot captured before an async request.
+  chatPermission(key: string): "full" | undefined {
+    return this.get(key).permission === "full" ? "full" : undefined;
   }
   #listeners = new Set<() => void>();
   subscribe = (notify: () => void) => {
@@ -124,7 +128,7 @@ export class Drafts {
     )
       return;
     // The destination is new. Transfer the unsent input and model choice,
-    // never a one-time permission or a request for the previous folder.
+    // never a permission or a request for the previous folder.
     const {
       text,
       attachments,

@@ -224,18 +224,13 @@ export function Picker({
       saved,
       provider.id === agent?.id ? fallback : undefined,
     );
-    choose({
-      ...next,
-      permission:
-        provider.id === choice?.provider ? choice.permission : undefined,
-    });
+    choose(next);
   }
   function update(next: Choice) {
     if (!agent || missing || !models) return;
     const saved = modelChoice(agent, selected, next, fallback);
     setPending(saved);
-    if (choice?.provider === agent.id)
-      adjust?.({ ...saved, permission: choice.permission });
+    if (choice?.provider === agent.id) adjust?.(saved);
   }
   function renderRow(index: number) {
     const row = rows[index];

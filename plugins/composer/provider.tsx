@@ -99,7 +99,6 @@ export function useProvider(
         : value.serviceTier,
     promptMode: value.promptMode,
     sessionOptions: value.sessionOptions,
-    permission: value.permission,
   };
   function manage() {
     if (pages.canOpen("inf.settings/settings"))

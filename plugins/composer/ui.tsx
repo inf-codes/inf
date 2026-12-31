@@ -196,7 +196,7 @@ function Editor({
     revision,
   );
   const { providers, available } = catalog;
-  const [confirm, review] = useState<Choice>();
+  const [confirm, review] = useState(false);
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
   useEffect(() => {
     // On navigation getProvider has not resolved on the first render.
@@ -206,7 +206,7 @@ function Editor({
       problem ||
       ((providerId || provider) && (!available || providerId !== codex))
     ) {
-      review(undefined);
+      review(false);
       const current = store.get(draftKey);
       if (current.permission)
         store.set(draftKey, { ...current, permission: undefined });
@@ -320,11 +320,13 @@ function Editor({
     !!draft.text.trim() &&
     !/(?:^|\s)\$[\p{L}_]/u.test(draft.text);
   async function send(answer?: string, steer = false) {
+    const live = store.get(draftKey);
     if (
       !canSend ||
       preparing.current ||
       (!answer && !enabled) ||
-      store.get(draftKey).busy ||
+      live.busy ||
+      live.permission !== draft.permission ||
       (steer && !steerEligible)
     )
       return;
@@ -373,6 +375,8 @@ function Editor({
         patch({ createdChatId: destination, inFlight: "send" });
         if (!mounted.current)
           throw Error("Chat created. Return to this draft to send.");
+        if (store.get(draftKey).permission !== draft.permission)
+          throw Error("Permissions changed. Check this draft before sending.");
         phase = "send";
       }
       if (waiting) {
@@ -430,6 +434,7 @@ function Editor({
         serviceTier: draft.serviceTier,
         promptMode: draft.promptMode,
         sessionOptions: draft.sessionOptions,
+        permission: isCodex ? store.chatPermission(draftKey) : undefined,
       };
       if (fresh) {
         const key = keyFor(state?.identity.nodeId, destination);
@@ -439,6 +444,8 @@ function Editor({
           !existing.attachments.length &&
           !existing.busy &&
           !existing.operation &&
+          !existing.permission &&
+          !existing.selectedProvider &&
           !existing.model
         )
           store.set(key, next);
@@ -454,9 +461,7 @@ function Editor({
         inFlight: undefined,
         error: unknown ? undefined : message,
         uncertain: unknown ? phase : undefined,
-        ...(unknown || draft.permission === "full"
-          ? { permission: undefined }
-          : {}),
+        ...(unknown ? { permission: store.chatPermission(draftKey) } : {}),
       });
     }
   }
@@ -498,7 +503,7 @@ function Editor({
       promptMode: next?.promptMode,
       serviceTier: next?.serviceTier,
       sessionOptions: next?.sessionOptions,
-      permission: next?.permission,
+      ...(id !== providerId ? { permission: undefined } : {}),
     };
     if (selection.draft) {
       edit({ ...options, selectedProvider: id });
@@ -520,10 +525,7 @@ function Editor({
         },
       );
       choose({ providerId: id, revision: saved.revision });
-      edit({
-        ...options,
-        permission: mounted.current ? options.permission : undefined,
-      });
+      edit(options);
     } catch (reason) {
       patch({ error: errorMessage(reason) });
     } finally {
@@ -641,7 +643,7 @@ function Editor({
         : detail.text;
       const text = [draft.text, incoming].filter(Boolean).join("\n\n");
       check(attachments, text);
-      edit({ text, attachments, permission: undefined });
+      edit({ text, attachments, permission: store.chatPermission(draftKey) });
       close();
       focus(text.length);
       event.preventDefault();
@@ -1269,21 +1271,22 @@ function Editor({
               {isCodex && (
                 <PermissionMenu
                   value={draft.permission}
-                  disabled={locked || !!error}
+                  disabled={locked || !!error || !!problem}
                   onChange={(permission) =>
                     permission === "full" && draft.permission !== "full"
-                      ? review({ ...catalog.choice, permission })
+                      ? review(true)
                       : edit({ permission })
                   }
                 />
               )}
               <FullAccess
                 device={device}
-                open={!!confirm}
-                close={() => review(undefined)}
+                open={confirm}
+                close={() => review(false)}
                 allow={() => {
-                  if (confirm) void setProvider(confirm.provider, confirm);
-                  review(undefined);
+                  if (confirm && isCodex && !locked && !error && !problem)
+                    edit({ permission: "full" });
+                  review(false);
                 }}
               />
               <Slot
@@ -1298,19 +1301,11 @@ function Editor({
                   <ModelButton
                     selector={{
                       ...catalog,
-                      choose: (choice) => {
-                        if (
-                          choice?.permission === "full" &&
-                          (draft.permission !== "full" ||
-                            choice.provider !== providerId)
-                        )
-                          review(choice);
-                        else
-                          void setProvider(
-                            choice?.provider ?? notes,
-                            choice ?? undefined,
-                          );
-                      },
+                      choose: (choice) =>
+                        void setProvider(
+                          choice?.provider ?? notes,
+                          choice ?? undefined,
+                        ),
                     }}
                     device={device}
                     nodeId={catalog.node}
@@ -1340,7 +1335,10 @@ function Editor({
                       const separator =
                         !before.text || /\s$/.test(before.text) ? "" : " ";
                       const text = before.text + separator + phrase;
-                      edit({ text, permission: undefined });
+                      edit({
+                        text,
+                        permission: store.chatPermission(draftKey),
+                      });
                       undo.current = {
                         before,
                         after: store.get(draftKey),
@@ -1528,7 +1526,7 @@ function Composer({
   const draftKey = keyFor(state?.identity.nodeId, id, turn?.interactionId);
   return (
     <Editor
-      key={draftKey}
+      key={JSON.stringify([state?.identity.networkId, draftKey])}
       {...{ store, draftKey, selection, turn }}
       openWorktree={(workspace) => {
         transfer.current = { source: draftKey, workspace, node };

@@ -250,7 +250,7 @@ test("the prompt menu and context meter animate in both directions and respect r
   }
 }, 40000);
 
-test("the historical editor keeps typed text, queues concurrent attachment reads, preserves one-shot permissions and adapts to a narrow pane", async () => {
+test("the historical editor keeps typed text, queues concurrent attachment reads, preserves chat and one-shot permissions and adapts to a narrow pane", async () => {
   const { home, browser, errors, connect } = await desktopHarness();
   const page = browser.pages()[0];
   const id = "inf.provider-codex";
@@ -325,24 +325,24 @@ test("the historical editor keeps typed text, queues concurrent attachment reads
     const approval = page.getByRole("dialog", {
       name: "Give Codex full access?",
     });
-    await approval.getByRole("button", { name: "Allow once" }).click();
+    await approval.getByRole("button", { name: "Allow for this chat" }).click();
     await approval.waitFor({ state: "hidden" });
-    await button("Full access for this message").waitFor();
+    await button("Full access for this chat").waitFor();
     await button("Model and reasoning").click();
     const slider = page.getByRole("slider", { name: "Reasoning effort" });
     await slider.press("End");
     await expect.poll(() => slider.inputValue()).toBe("2");
     expect(await approval.count()).toBe(0);
     await page.keyboard.press("Escape");
-    await button("Full access for this message").waitFor();
+    await button("Full access for this chat").waitFor();
     await input.fill("Keep");
     await button("New chat in Atlas").click();
     await page.getByPlaceholder("Start a new chat…").waitFor();
     await button("Read only").waitFor();
     await button("Review the changes").click();
-    await button("Full access for this message").waitFor();
+    await button("Full access for this chat").waitFor();
     expect(await input.inputValue()).toBe("Keep");
-    await button("Full access for this message").click();
+    await button("Full access for this chat").click();
     await page.getByRole("menuitemradio", { name: /Workspace write/ }).click();
     await button("New chat in Atlas").click();
     await button("Read only").waitFor();
