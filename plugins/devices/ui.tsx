@@ -1,17 +1,19 @@
-import desktop from "@iconify-icons/ph/desktop";
-import mobile from "@iconify-icons/ph/device-mobile";
 import devices from "@iconify-icons/ph/devices";
-import x from "@iconify-icons/ph/x";
 import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
   Dialog,
-  DialogClose,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
-import { QrCode } from "@inf.codes/ui/components/icons";
+import {
+  ChevronRight,
+  MonitorSmartphone,
+  QrCode,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import {
@@ -22,13 +24,14 @@ import { Textarea } from "@inf.codes/ui/components/textarea";
 import {
   defineView,
   errorMessage,
-  Icon,
   type Network,
   type PageProps,
+  useArea,
   useCore,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 
+import { Machines, PhoneList } from "./machines";
 import { PhonePairing } from "./phone";
 
 type Peer = Network["peers"][number];
@@ -55,11 +58,11 @@ function Approval({
 }) {
   const [verified, verify] = useState(false);
   return (
-    <section className="space-y-2 rounded-[10px] border border-line bg-nav p-3">
-      <h3 className="m-0 wrap-anywhere text-[14px] font-[550]">
+    <section className="ui-card space-y-3 p-4">
+      <h3 className="ui-heading wrap-anywhere">
         Pair {item.deviceId} · {item.role}
       </h3>
-      <p className="text-[12px] text-dim">
+      <p className="text-xs text-muted-foreground">
         Compare this fingerprint with the one displayed on the joining device.
       </p>
       <code className="block wrap-anywhere font-mono text-[14px] font-[600] tracking-[0.5px]">
@@ -129,52 +132,23 @@ function Connecting({ token, clear }: { token: string; clear(): void }) {
   );
 }
 
-function Ping({ peer }: { peer: string | null }) {
-  const { local } = useCore();
-  const [result, display] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="flex items-center gap-2 sm:pl-7">
-      <Button
-        size="sm"
-        variant="outline"
-        type="button"
-        className="min-h-10 sm:min-h-8"
-        disabled={busy}
-        onClick={async () => {
-          const start = performance.now();
-          setBusy(true);
-          try {
-            const identity = await local<{ deviceId: string }>(
-              peer === null ? "network.ping" : "network.call",
-              peer === null ? {} : { peer, method: "network.ping", params: {} },
-            );
-            if (!identity.deviceId || (peer && identity.deviceId !== peer))
-              throw Error("Identity mismatch");
-            display(`${Math.round(performance.now() - start)} ms`);
-          } catch {
-            display("Could not reach this computer.");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? "Waiting…" : "Ping"}
-      </Button>
-      <span role="status" className="text-xs text-muted-foreground">
-        {result}
-      </span>
-    </div>
-  );
-}
+const settingsPage = "inf.settings/settings";
+const settingsArea = "settings.pages/v1";
+
 function Devices({
+  page,
   closeDrawer,
   inline = false,
 }: {
+  page: string;
   inline?: boolean;
   closeDrawer(): void;
 }) {
   const { local, state, selected, selectNode, error } = useCore();
+  const screens = useArea("workbench.pages/v1");
+  const settings = useArea(settingsArea);
+  const showing =
+    screens.activeId === settingsPage && settings.activeId === page;
   const [dialogOpen, setOpen] = useState(false);
   const open = inline || dialogOpen;
   const [busy, setBusy] = useState(false);
@@ -210,16 +184,41 @@ function Devices({
     };
   }, [open, local]);
   const active = network?.peers.find((peer) => peer.deviceId === selected);
-  const offline = !!error || (!!selected && network && !active?.online);
+  const offline = !!error || active?.online === false;
   const name =
     selected ?? (network?.mobile ? "Choose a node" : "This computer");
   const prompted = useRef(false);
   useEffect(() => {
     if (inline) return;
-    const show = () => setOpen(true);
+    function shortcut(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.shiftKey &&
+        !event.altKey &&
+        !event.isComposing &&
+        !event.defaultPrevented &&
+        event.code === "KeyD" &&
+        !document.querySelector('[role="dialog"], [role="menu"]')
+      ) {
+        event.preventDefault();
+        show();
+      }
+    }
+    window.addEventListener("keydown", shortcut);
     window.addEventListener("inf:devices", show);
-    return () => window.removeEventListener("inf:devices", show);
-  }, [inline]);
+    return () => {
+      window.removeEventListener("keydown", shortcut);
+      window.removeEventListener("inf:devices", show);
+    };
+  });
+  function show() {
+    closeDrawer();
+    // Devices is required even if the user disabled the settings plugin.
+    if (screens.canOpen(settingsPage) && settings.canOpen(page)) {
+      settings.open(page);
+      screens.open(settingsPage);
+    } else setOpen(true);
+  }
   useEffect(() => {
     if (inline) return;
     if (network?.mobile && !selected && !prompted.current) {
@@ -338,6 +337,7 @@ function Devices({
   function switchTo(peer: string | null) {
     return run(async () => {
       await selectNode(peer);
+      if (inline) screens.clear();
       setOpen(false);
       closeDrawer();
     });
@@ -368,152 +368,109 @@ function Devices({
     );
   }
   const phoneRequest = pending.find((item) => item.id === phone?.id);
-  const peers = network?.peers ?? [];
+  const phones = network?.peers.filter((peer) => peer.role === "client") ?? [];
+  const onRevoke = network?.owner ? setRevoke : undefined;
   const content = (
-    <div className="min-w-0 space-y-4 [&_form]:flex [&_form]:flex-col [&_form]:items-start [&_form]:gap-3">
-      {inline && (
-        <p className="ui-hint md:-mt-3">
-          Select a computer to open its projects and chats.
-        </p>
+    <>
+      {network && (
+        <>
+          {!network.mobile || network.configured ? (
+            <p className={inline ? "ui-hint md:-mt-3" : "ui-hint"}>
+              {network.mobile
+                ? "Select a computer to open its projects and chats."
+                : "Select a computer, check connections and pair phones."}
+            </p>
+          ) : null}
+          <Machines
+            network={network}
+            onSelect={switchTo}
+            busy={busy}
+            onRevoke={onRevoke}
+          />
+          {network.mobile && network.configured ? (
+            <section className="space-y-3">
+              <h3 className="ui-heading">This phone</h3>
+              <PhoneList
+                phones={[{ deviceId: network.deviceId }]}
+                busy={busy}
+              />
+            </section>
+          ) : !network.mobile &&
+            (phones.length > 0 || network.owner || !network.configured) ? (
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="ui-heading">Phones</h3>
+                {(network.owner || !network.configured) && (
+                  <Button
+                    type="button"
+                    className="min-h-10 sm:min-h-8"
+                    disabled={
+                      busy ||
+                      !!invitation ||
+                      !!fingerprint ||
+                      (!network.configured && !endpoint.trim())
+                    }
+                    onClick={() => run(() => invite("client", true))}
+                  >
+                    <QrCode aria-hidden="true" />
+                    Connect phone
+                  </Button>
+                )}
+              </div>
+              <PhoneList phones={phones} busy={busy} onRevoke={onRevoke} />
+            </section>
+          ) : null}
+        </>
       )}
-      <div className={inline ? "ui-group" : "space-y-1"}>
-        {!network?.mobile && (
-          <div className={inline ? "space-y-3 py-4" : "contents"}>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={busy || !selected}
-              aria-label="Use this computer"
-              aria-current={!selected ? "true" : undefined}
-              className="flex w-full items-center justify-start gap-3 p-2 text-left hover:bg-hover disabled:opacity-100 aria-current:bg-selected aria-current:text-brand"
-              onClick={() => switchTo(null)}
-            >
-              <Icon glyph={desktop} size={19} />
-              <span className="truncate">
-                {network?.configured ? network.deviceId : "This computer"}
-              </span>
-              <span className="ml-auto text-[11px] text-dim">Local</span>
-            </Button>
-            {inline && <Ping peer={null} />}
-          </div>
-        )}
-        {network?.mobile && network.configured && (
-          <p className="text-dim">
-            Choose a computer to open its projects and chats.
-          </p>
-        )}
-        {peers.map((peer) => (
-          <div
-            key={peer.deviceId}
-            className={inline ? "space-y-3 py-4" : "contents"}
-          >
-            <div className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                type="button"
-                disabled={
-                  busy ||
-                  peer.role !== "node" ||
-                  !peer.online ||
-                  peer.deviceId === selected
-                }
-                aria-label={`Use ${peer.deviceId}`}
-                aria-current={peer.deviceId === selected ? "true" : undefined}
-                className="flex min-w-0 flex-1 items-center justify-start gap-3 p-2 text-left enabled:hover:bg-hover aria-current:bg-selected aria-current:text-brand aria-current:opacity-100"
-                onClick={() => switchTo(peer.deviceId)}
-              >
-                <Icon
-                  glyph={peer.role === "node" ? desktop : mobile}
-                  size={19}
-                />
-                <span className="truncate">{peer.deviceId}</span>
-                <span className="ml-auto text-[11px] text-dim">
-                  {peer.role} · {peer.online ? "Online" : "Offline"}
-                </span>
-              </Button>
-              {network?.owner && (
-                <Button
-                  variant="ghost"
-                  type="button"
-                  disabled={busy}
-                  className="shrink-0 p-1 text-[12px] text-danger hover:bg-hover"
-                  aria-label={`Revoke ${peer.deviceId}`}
-                  onClick={() => setRevoke(peer.deviceId)}
-                >
-                  Revoke
-                </Button>
-              )}
-            </div>
-            {inline && peer.role === "node" && peer.online && (
-              <Ping peer={peer.deviceId} />
-            )}
-          </div>
-        ))}
-      </div>
       {revoke && (
-        <section className="space-y-2 rounded-[10px] bg-nav p-3">
-          <p className="wrap-anywhere">Remove {revoke} from this network?</p>
-          <div className="flex gap-4">
-            <Button
-              type="button"
-              disabled={busy}
-              variant="destructive"
-              size="sm"
-              onClick={() =>
-                run(async () => {
-                  if (selected === revoke) await selectNode(null);
-                  await local("network.revoke", { deviceId: revoke });
-                  setRevoke(undefined);
-                })
-              }
-            >
-              Revoke access
-            </Button>
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={busy}
-              onClick={() => setRevoke(undefined)}
-            >
-              Cancel
-            </Button>
-          </div>
-        </section>
-      )}
-      {network?.configured && (
-        <p className="wrap-anywhere text-[12px] text-dim">
-          Network · {network.networkId}
-          {network.relayUrl && (
-            <span className="block">
-              {network.relayUrl} ·{" "}
-              {network.relayConnected ? "Connected" : "Connecting…"}
-            </span>
-          )}
-        </p>
-      )}
-      {network &&
-        !network.mobile &&
-        !invitation &&
-        !fingerprint &&
-        (network.owner || (!network.configured && mode === "create")) && (
-          <div className="space-y-2">
-            <Button
-              type="button"
-              className="min-h-10 sm:min-h-8"
-              disabled={busy || (!network.configured && !endpoint.trim())}
-              onClick={() => run(() => invite("client", true))}
-            >
-              <QrCode aria-hidden="true" />
-              Connect phone
-            </Button>
-            {!network.configured && (
-              <p className="text-xs text-muted-foreground wrap-anywhere">
-                Create a private network on {endpoint} and scan a one-time QR
-                code.
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!busy && !open) setRevoke(undefined);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="wrap-anywhere">
+                Revoke access for {revoke}?
+              </DialogTitle>
+              <DialogDescription>
+                This device will lose access to the network. To reconnect, it
+                will need a new invitation.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={() => setRevoke(undefined)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={busy}
+                variant="destructive"
+                onClick={() =>
+                  run(async () => {
+                    if (selected === revoke) await selectNode(null);
+                    await local("network.revoke", { deviceId: revoke });
+                    setRevoke(undefined);
+                  })
+                }
+              >
+                Revoke access
+              </Button>
+            </DialogFooter>
+            {notice && (
+              <p role="alert" className="text-destructive">
+                {notice}
               </p>
             )}
-          </div>
-        )}
+          </DialogContent>
+        </Dialog>
+      )}
       {network?.owner && (
         <>
           {pending.filter((item) => item.id !== phone?.id).map(approval)}
@@ -543,223 +500,245 @@ function Devices({
                 clear={() => resolvePairing(invitation.id)}
               />
             )
-          ) : (
-            <form
-              className="border-t border-line pt-4"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void run(() => invite(role));
-              }}
-            >
-              <h3 className="m-0 text-[14px] font-[550]">Invite a device</h3>
-              <Label className="w-full flex-col items-stretch gap-1.5">
-                New device name
-                <Input
-                  required
-                  value={device}
-                  onChange={(event) => setDevice(event.target.value)}
-                  placeholder="laptop"
-                />
-              </Label>
-              <Label className="w-full flex-col items-stretch gap-1.5">
-                Role
-                <NativeSelect
-                  className="w-full"
-                  value={role}
-                  onChange={(event) =>
-                    setRole(event.target.value === "node" ? "node" : "client")
-                  }
-                >
-                  <NativeSelectOption value="node">
-                    Node · execute actions
-                  </NativeSelectOption>
-                  <NativeSelectOption value="client">
-                    Client · control nodes
-                  </NativeSelectOption>
-                </NativeSelect>
-              </Label>
-              <Button type="submit" disabled={busy || !device.trim()}>
-                Create invitation
-              </Button>
-            </form>
-          )}
+          ) : null}
         </>
       )}
-      {network &&
-        !network.configured &&
-        (fingerprint ? (
-          <div className="space-y-2 rounded-[10px] bg-nav p-3">
-            <p>
-              Compare this fingerprint with the one on the network owner’s
-              device before approving.
-            </p>
-            <code className="block wrap-anywhere font-mono font-[600]">
-              {fingerprint}
-            </code>
-            <p className="text-[12px] text-dim" role="status">
-              Waiting for approval…
-            </p>
-          </div>
-        ) : (
-          <>
-            {network.mobile ? (
-              <p>Join a network with a client invitation from your computer.</p>
-            ) : (
-              <nav
-                aria-label="Network setup"
-                className="flex gap-1 border-b border-line"
-              >
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="rounded-none border-b-2 border-transparent px-2 py-2 aria-current:border-b-brand aria-current:text-brand"
-                  aria-current={mode === "create" ? "true" : undefined}
-                  onClick={() => setMode("create")}
-                >
-                  Create network
-                </Button>
-                <Button
-                  variant="ghost"
-                  type="button"
-                  className="rounded-none border-b-2 border-transparent px-2 py-2 aria-current:border-b-brand aria-current:text-brand"
-                  aria-current={mode === "join" ? "true" : undefined}
-                  onClick={() => setMode("join")}
-                >
-                  Join network
-                </Button>
-              </nav>
+      {network && !network.configured && fingerprint && (
+        <div className="ui-card space-y-2 p-4">
+          <p>
+            Compare this fingerprint with the one on the network owner’s device
+            before approving.
+          </p>
+          <code className="block wrap-anywhere font-mono font-[600]">
+            {fingerprint}
+          </code>
+          <p className="text-xs text-muted-foreground" role="status">
+            Waiting for approval…
+          </p>
+        </div>
+      )}
+      {network && !fingerprint && (
+        <details
+          className="group min-w-0 space-y-4 text-sm [&_form]:flex [&_form]:flex-col [&_form]:items-start [&_form]:gap-3"
+          open={network.mobile && !network.configured ? true : undefined}
+          hidden={network.mobile && network.configured}
+        >
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+            <ChevronRight
+              className="size-4 group-open:rotate-90"
+              aria-hidden="true"
+            />
+            Network settings
+          </summary>
+          <div className="ui-card space-y-4 p-4">
+            {network.configured && (
+              <p className="wrap-anywhere text-xs text-muted-foreground">
+                Network · {network.networkId}
+                {network.relayUrl && (
+                  <span className="block">
+                    {network.relayUrl} ·{" "}
+                    {network.relayConnected ? "Connected" : "Connecting…"}
+                  </span>
+                )}
+              </p>
             )}
-            {mode === "create" && !network.mobile ? (
+            {network.owner && !invitation && (
               <form
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void run(async () => {
-                    await createNetwork();
-                  });
+                  void run(() => invite(role));
                 }}
               >
+                <h3 className="ui-heading">Invite a device</h3>
                 <Label className="w-full flex-col items-stretch gap-1.5">
-                  Device name
+                  New device name
                   <Input
+                    required
                     value={device}
                     onChange={(event) => setDevice(event.target.value)}
-                    required
-                    placeholder="desktop"
+                    placeholder="laptop"
                   />
                 </Label>
                 <Label className="w-full flex-col items-stretch gap-1.5">
-                  Relay URL
-                  <Input
-                    type="url"
-                    required
-                    spellCheck={false}
-                    value={endpoint}
-                    onChange={(event) => setRelay(event.target.value)}
-                  />
+                  Role
+                  <NativeSelect
+                    className="w-full"
+                    value={role}
+                    onChange={(event) =>
+                      setRole(event.target.value === "node" ? "node" : "client")
+                    }
+                  >
+                    <NativeSelectOption value="node">
+                      Node · execute actions
+                    </NativeSelectOption>
+                    <NativeSelectOption value="client">
+                      Client · control nodes
+                    </NativeSelectOption>
+                  </NativeSelect>
                 </Label>
-                <Button
-                  type="submit"
-                  disabled={busy || !device.trim() || !endpoint.trim()}
-                >
-                  Create
-                </Button>
-              </form>
-            ) : (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void run(async () => {
-                    const result = await local<{ fingerprint: string }>(
-                      "network.join",
-                      { token: token.trim() },
-                    );
-                    setFingerprint(result.fingerprint);
-                    setToken("");
-                  });
-                }}
-              >
-                <Label className="w-full flex-col items-stretch gap-1.5">
-                  Invitation token
-                  <Input
-                    type="password"
-                    autoComplete="off"
-                    required
-                    value={token}
-                    onChange={(event) => setToken(event.target.value)}
-                  />
-                </Label>
-                <Button type="submit" disabled={busy || !token.trim()}>
-                  Join
+                <Button type="submit" disabled={busy || !device.trim()}>
+                  Create invitation
                 </Button>
               </form>
             )}
-          </>
-        ))}
+            {!network.configured && (
+              <>
+                {network.mobile ? (
+                  <p>
+                    Join a network with a client invitation from your computer.
+                  </p>
+                ) : (
+                  <nav aria-label="Network setup" className="ui-segments">
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="ui-segment h-9 aria-current:bg-background aria-current:text-foreground aria-current:shadow-sm"
+                      aria-current={mode === "create" ? "true" : undefined}
+                      onClick={() => setMode("create")}
+                    >
+                      Create network
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      className="ui-segment h-9 aria-current:bg-background aria-current:text-foreground aria-current:shadow-sm"
+                      aria-current={mode === "join" ? "true" : undefined}
+                      onClick={() => setMode("join")}
+                    >
+                      Join network
+                    </Button>
+                  </nav>
+                )}
+                {mode === "create" && !network.mobile ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void run(async () => {
+                        await createNetwork();
+                      });
+                    }}
+                  >
+                    <Label className="w-full flex-col items-stretch gap-1.5">
+                      Device name
+                      <Input
+                        value={device}
+                        onChange={(event) => setDevice(event.target.value)}
+                        required
+                        placeholder="desktop"
+                      />
+                    </Label>
+                    <Label className="w-full flex-col items-stretch gap-1.5">
+                      Relay URL
+                      <Input
+                        type="url"
+                        required
+                        spellCheck={false}
+                        value={endpoint}
+                        onChange={(event) => setRelay(event.target.value)}
+                      />
+                    </Label>
+                    <Button
+                      type="submit"
+                      disabled={busy || !device.trim() || !endpoint.trim()}
+                    >
+                      Create
+                    </Button>
+                  </form>
+                ) : (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void run(async () => {
+                        const result = await local<{ fingerprint: string }>(
+                          "network.join",
+                          { token: token.trim() },
+                        );
+                        setFingerprint(result.fingerprint);
+                        setToken("");
+                      });
+                    }}
+                  >
+                    <Label className="w-full flex-col items-stretch gap-1.5">
+                      Invitation token
+                      <Input
+                        type="password"
+                        autoComplete="off"
+                        required
+                        value={token}
+                        onChange={(event) => setToken(event.target.value)}
+                      />
+                    </Label>
+                    <Button type="submit" disabled={busy || !token.trim()}>
+                      Join
+                    </Button>
+                  </form>
+                )}
+              </>
+            )}
+          </div>
+        </details>
+      )}
       {(notice || failure || network?.pairingError) && (
         <p className="wrap-anywhere text-danger" role="alert">
           {notice || failure || network?.pairingError}
         </p>
       )}
-    </div>
+    </>
   );
   if (inline) return content;
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-pressed={open}
-            className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-          />
-        }
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-pressed={open || showing}
+        className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
         aria-label="Devices"
         title={`Devices · ${name} · ${offline ? "Offline" : state ? "Connected" : "Connecting"}`}
+        onClick={show}
       >
-        {open && (
+        {(open || showing) && (
           <span className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary" />
         )}
-        <Icon glyph={devices} size={18} />
+        <MonitorSmartphone
+          className="size-5 md:size-[18px] motion-safe:transition-transform in-aria-pressed:scale-110"
+          aria-hidden="true"
+        />
         {offline && (
           <span className="absolute right-1 bottom-1 size-2 rounded-full bg-danger" />
         )}
-      </DialogTrigger>
-      <DialogContent
-        showCloseButton={false}
-        className="max-h-[85dvh] gap-0 overflow-y-auto p-0 sm:max-w-[500px]"
-      >
-        <header className="sticky top-0 z-1 flex items-center justify-between border-b border-line bg-canvas px-5 py-3">
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent closeLabel="Close devices" className="sm:max-w-lg">
           <DialogTitle>Devices</DialogTitle>
-          <DialogClose
-            render={<Button variant="ghost" size="icon-sm" />}
-            aria-label="Close devices"
-          >
-            <Icon glyph={x} />
-          </DialogClose>
-        </header>
-        <div className="min-w-0 p-5">{content}</div>
-      </DialogContent>
-    </Dialog>
+          {content}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
-function DevicesSettings({ active }: PageProps) {
-  return active ? <Devices inline closeDrawer={() => {}} /> : null;
-}
 export default defineView((ui) => {
-  ui.slots.add("workbench.node/v1", Devices);
-  const area = "settings.pages/v1";
   const page = ui.pages.register({
-    area,
+    area: settingsArea,
     id: "devices",
-    render: DevicesSettings,
+    render: function DevicesSettings({ active }: PageProps) {
+      return active ? (
+        <Devices page={page} inline closeDrawer={() => {}} />
+      ) : null;
+    },
   });
-  ui.navigation.add(area, {
+  ui.slots.add<{ closeDrawer(): void }>(
+    "workbench.node/v1",
+    ({ closeDrawer }) => <Devices page={page} closeDrawer={closeDrawer} />,
+  );
+  ui.navigation.add(settingsArea, {
     id: "devices",
-    label: "Devices",
+    label: "Inf Devices",
+    group: "Shortcuts",
     icon: devices,
     page,
-    order: 4,
+    order: -20,
   });
 });

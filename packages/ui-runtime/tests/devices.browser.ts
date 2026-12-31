@@ -27,6 +27,24 @@ test("pair two independent nodes, switch without losing drafts and recover when 
       a.screenshot({ path: join(home, `${name}.png`), animations: "disabled" });
     await message.fill("Local draft");
     await button(a, "Devices").click();
+    const settings = (page: Page) =>
+      page.getByRole("main", { name: "Settings" });
+    await settings(a).getByRole("heading", { name: "Inf Devices" }).waitFor();
+    expect(await button(a, "Settings").getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(await button(a, "Devices").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(await a.getByRole("dialog").count()).toBe(0);
+    await button(a, "Check connection").click();
+    await settings(a)
+      .getByText(/^Latency \d+ ms$/)
+      .waitFor();
+    await button(a, "Connect phone").waitFor();
+    expect(await settings(a).getByLabel("Relay URL").isVisible()).toBe(false);
+    await shot("unpaired");
+    await settings(a).getByText("Network settings").click();
     await a.getByLabel("Device name").fill("desktop");
     expect(await a.getByLabel("Relay URL").inputValue()).toBe(
       "wss://relay.inf.codes/v1",
@@ -36,25 +54,18 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await a.getByLabel("New device name").fill("laptop");
     await button(a, "Create invitation").click();
     const token = await a.getByLabel("Invitation token").inputValue();
-    await button(b, "Devices").click();
+    await b.keyboard.press("ControlOrMeta+Shift+d");
+    await settings(b).getByText("Network settings").click();
     await button(b, "Join network").click();
     await b.getByLabel("Invitation token").fill(token);
     await button(b, "Join").click();
-    const fingerprint = await b
-      .getByRole("dialog", { name: "Devices" })
-      .locator("code")
-      .innerText();
-    expect(
-      await a
-        .getByRole("dialog", { name: "Devices" })
-        .locator("code")
-        .innerText(),
-    ).toBe(fingerprint);
+    const fingerprint = await settings(b).locator("code").innerText();
+    expect(await settings(a).locator("code").innerText()).toBe(fingerprint);
     expect(await button(a, "Approve pairing").isDisabled()).toBe(true);
     await a.getByRole("checkbox", { name: "The fingerprints match" }).click();
     await button(a, "Approve pairing").click();
     await button(b, "Use desktop").waitFor();
-    await button(b, "Close devices").click();
+    await button(b, "Close settings").click();
     await button(a, "Use laptop").click();
     await button(a, "Open repository").waitFor();
     await laptop.useEchoFixture();
@@ -67,6 +78,9 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await a.getByText("Echo: From another computer", { exact: true }).waitFor();
     await message.fill("Laptop draft");
     await button(a, "Devices").click();
+    await button(a, "Use laptop")
+      .getByText("Online", { exact: true })
+      .waitFor();
     await shot("connected");
     await button(a, "Use this computer").click();
     await button(a, "This computer chat").waitFor();
@@ -80,8 +94,8 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await b.close();
     await laptop.stop();
     await button(a, "Devices").click();
-    await a
-      .getByText("node · Offline", { exact: true })
+    await button(a, "Use laptop")
+      .getByText("Offline", { exact: true })
       .waitFor({ timeout: 15000 });
     await shot("offline");
     await button(a, "Use this computer").click();
@@ -89,6 +103,9 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     expect(await message.inputValue()).toBe("Local draft");
     await button(a, "Devices").click();
     await button(a, "Revoke laptop").click();
+    await a
+      .getByRole("dialog", { name: "Revoke access for laptop?" })
+      .waitFor();
     await button(a, "Revoke access").click();
     await button(a, "Use laptop").waitFor({ state: "detached" });
     expect(errors).toEqual([]);

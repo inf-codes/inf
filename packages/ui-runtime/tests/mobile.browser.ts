@@ -121,12 +121,18 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
       .click();
     await approve.click();
     await pairing.waitFor({ state: "hidden" });
-    const peer = desktop.getByRole("button", {
-      name: "Use phone",
-      exact: true,
-    });
-    await peer.waitFor();
-    expect(await peer.isDisabled()).toBe(true);
+    await desktop.getByText("phone", { exact: true }).waitFor();
+    expect(
+      await desktop
+        .getByRole("button", {
+          name: "Use phone",
+          exact: true,
+        })
+        .count(),
+    ).toBe(0);
+    await desktop
+      .getByRole("button", { name: "Revoke phone", exact: true })
+      .waitFor();
     for (let i = 0; i < 100 && client.snapshot().phase === "pending"; i++)
       await Bun.sleep(50);
     expect(client.snapshot()).toEqual({
@@ -142,7 +148,7 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
     await desktop.getByRole("img", { name: "QR code for phone-2" }).waitFor();
     await desktop.keyboard.press("Escape");
     await pairing.waitFor({ state: "hidden" });
-    await desktop.getByRole("button", { name: "Close devices" }).click();
+    await desktop.getByRole("button", { name: "Close settings" }).click();
     const phone = await browser.newPage();
     phone.on("pageerror", (e) => errors.push(e.message));
     phone.setDefaultTimeout(9500);
@@ -189,8 +195,21 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
       });
     await phone.getByRole("button", { name: "Toggle sidebar" }).click();
     await phone.getByRole("button", { name: "Close sidebar" }).click();
-    await phone.getByRole("button", { name: "Settings", exact: true }).click();
+    await phone.getByRole("button", { name: "Devices", exact: true }).click();
     const settings = phone.getByRole("main", { name: "Settings" });
+    await settings.getByRole("heading", { name: "This phone" }).waitFor();
+    await settings.getByText("phone", { exact: true }).waitFor();
+    await settings.getByRole("button", { name: "Check connection" }).click();
+    await settings.getByText(/^Latency \d+ ms$/).waitFor();
+    expect(
+      await settings.getByRole("button", { name: "Connect phone" }).count(),
+    ).toBe(0);
+    if (process.env.INF_UI_EVIDENCE)
+      await phone.screenshot({
+        path: join(home, "mobile-devices.png"),
+        animations: "disabled",
+      });
+    await phone.getByRole("button", { name: "Settings", exact: true }).click();
     await settings.getByLabel("Settings section").click();
     expect(await phone.getByRole("option", { name: "Secrets" }).count()).toBe(
       0,

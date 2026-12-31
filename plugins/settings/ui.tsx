@@ -93,8 +93,19 @@ function General() {
 function SettingsButton({ page }: { page: string }) {
   useAppearance();
   const screens = useArea(pages);
-  const active = screens.activeId === page;
-  const open = () => screens.open(page);
+  const area = useArea(settings);
+  // Sections with their own rail shortcut highlight that button instead.
+  const shortcut = area.items.some(
+    (item) => item.page === area.activeId && item.group === "Shortcuts",
+  );
+  const active = screens.activeId === page && !shortcut;
+  const open = () => {
+    if (shortcut || !area.activeId) {
+      const first = area.items.find((item) => item.group !== "Shortcuts");
+      if (first) area.open(first.page);
+    }
+    screens.open(page);
+  };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
