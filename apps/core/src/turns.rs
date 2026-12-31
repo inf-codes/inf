@@ -76,8 +76,8 @@ impl Core {
         let target = field(p, "chatId")?;
         let source = field(p, "messageId")?;
         let operation = field(p, "operationId")?;
-        let provider = field(p, "providerId")?;
-        self.require_provider(&*self.0.db.read()?, provider)?;
+        // A forwarded note never starts a provider. Preserve its provenance
+        // even when the adapter that produced the source has been retired.
         self.0.db.write(|c|{
             if let Some(key)=c.query_row("SELECT id FROM turns WHERE initiator=? AND operation_id=?",params![initiator,operation],|r|r.get::<_,String>(0)).optional()?{
                 let stored=turn(c,&key)?;
@@ -86,7 +86,7 @@ impl Core {
                 }
                 return Ok(stored);
             }
-            let (chat,title,text):(String,String,String)=c.query_row("SELECT c.id,c.title,m.text FROM messages m JOIN chats c ON m.chat_id=c.id JOIN turns t ON t.id=m.turn_id WHERE m.id=? AND c.deleted=0 AND t.status NOT IN ('running','waiting_for_input')",[source],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+            let (chat,title,text,provider):(String,String,String,String)=c.query_row("SELECT c.id,c.title,m.text,t.provider_id FROM messages m JOIN chats c ON m.chat_id=c.id JOIN turns t ON t.id=m.turn_id WHERE m.id=? AND c.deleted=0 AND t.status NOT IN ('running','waiting_for_input')",[source],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
             if chat==target{return Err(Error::invalid("Choose another chat"))}
             let info=crate::entities::chat(c,target)?;
             if info["archived"]==true{return Err(Error::new("archived","Restore the destination chat first"))}
@@ -120,7 +120,12 @@ impl Core {
         })
     }
 
-    pub(crate) fn retry(&self, p: &Value, initiator: &str) -> Result<Value> {
+    pub(crate) fn retry(
+        &self,
+        p: &Value,
+        initiator: &str,
+        tool_owner: Option<&str>,
+    ) -> Result<Value> {
         let key = field(p, "turnId")?;
         let (chat,provider,input,options):(String,String,String,String)=self.0.db.read()?.query_row(
             "SELECT chat_id,provider_id,input,options FROM turns WHERE id=? AND status IN ('failed','interrupted','cancelled') AND initiator=? AND json_extract(report,'$.origin') IS NULL",
@@ -131,11 +136,23 @@ impl Core {
         args["providerId"] = json!(provider);
         args["text"] = json!(input);
         args["operationId"] = json!(field(p, "operationId")?);
-        self.submit(&args, initiator, false, Some(key))
+        self.submit(
+            &args,
+            initiator,
+            false,
+            Some(key),
+            args["toolOwner"].as_str().or(tool_owner),
+        )
     }
 
-    pub(crate) fn start(&self, p: &Value, initiator: &str, queue: bool) -> Result<Value> {
-        self.submit(p, initiator, queue, None)
+    pub(crate) fn start(
+        &self,
+        p: &Value,
+        initiator: &str,
+        queue: bool,
+        tool_owner: Option<&str>,
+    ) -> Result<Value> {
+        self.submit(p, initiator, queue, None, tool_owner)
     }
 
     fn submit(
@@ -144,12 +161,13 @@ impl Core {
         initiator: &str,
         queue: bool,
         retry_of: Option<&str>,
+        tool_owner: Option<&str>,
     ) -> Result<Value> {
         let chat = field(p, "chatId")?;
         let text = field(p, "text")?;
         let provider = field(p, "providerId")?;
         let operation = field(p, "operationId")?;
-        let options = crate::chat::options(p, retry_of)?;
+        let options = crate::chat::options(p, retry_of, tool_owner)?;
         let (current,fresh)=self.0.db.write(|c|{
             let previous=c.query_row("SELECT id, (chat_id=?1 AND input=?2 AND provider_id=?3 AND options=?4 AND json_extract(report,'$.origin') IS NULL),0 FROM turns WHERE initiator=?5 AND operation_id=?6
             UNION ALL SELECT id,(chat_id=?1 AND input=?2 AND provider_id=?3 AND options=?4),1 FROM pending_turns WHERE initiator=?5 AND operation_id=?6",
@@ -160,6 +178,10 @@ impl Core {
             }
             self.require_provider(c,provider)?;
             let info=crate::entities::chat(c,chat)?;
+            crate::chat::check_position(c,chat,p)?;
+            if let Some(revision)=p.get("expectedChatRevision") && info["revision"]!=*revision {
+                return Err(Error::new("revision_conflict","Chat has changed"));
+            }
             if info["archived"]==true{return Err(Error::new("archived","Restore this chat before sending"))}
             let key=id();
             if c.prepare("SELECT 1 FROM turns WHERE chat_id=? AND status IN ('running','waiting_for_input')")?.exists([chat])?{
@@ -284,7 +306,9 @@ impl Core {
             .as_object()
             .ok_or_else(|| Error::invalid("Invalid stored options"))?
         {
-            args[k] = v.clone();
+            if k != "toolOwner" {
+                args[k] = v.clone();
+            }
         }
         if let Some(files) = args["attachments"].as_array_mut() {
             use base64::{Engine, engine::general_purpose::STANDARD};

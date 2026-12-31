@@ -17,6 +17,7 @@ mod socket;
 mod transfer;
 mod transport;
 mod turns;
+mod views;
 
 use database::Database;
 pub use inf_plugin_host::worker_main;
@@ -33,6 +34,7 @@ struct Inner {
     worker: PathBuf,
     plugins: Registry,
     market: marketplace::Marketplace,
+    views: views::Views,
     resources: resources::Resources,
     mesh: network::Mesh,
 }
@@ -54,6 +56,7 @@ impl Core {
             worker,
             plugins,
             market: marketplace::Marketplace::new(profile),
+            views: views::Views::new(profile, catalog)?,
             resources: resources::Resources::open(profile)?,
             mesh: network::Mesh::new(profile),
         }));
@@ -65,8 +68,23 @@ impl Core {
 
     /// Trusted local client interface. Plugin callbacks use the narrower SDK dispatcher.
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
-        if !params.is_object() {
-            return Err(Error::invalid("Expected params object"));
+        let object = params
+            .as_object()
+            .ok_or_else(|| Error::invalid("Expected params object"))?;
+        // Catalog locations, verification keys, binary paths and code are
+        // exclusively host inputs. Never accept them in release requests.
+        let fields: Option<&[&str]> = match method {
+            "views.list" | "market.list" => Some(&[]),
+            "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
+            "views.get" | "views.rollback" | "market.rollback" => Some(&["id", "version"]),
+            "views.install" => Some(&["id", "version", "digest"]),
+            "market.install" => Some(&["id", "version", "revision"]),
+            _ => None,
+        };
+        if let Some(fields) = fields
+            && object.keys().any(|key| !fields.contains(&key.as_str()))
+        {
+            return Err(Error::invalid("Unexpected plugin parameter"));
         }
         match method {
             "network.ping" | "network.list" | "network.call" | "network.sync" | "secrets.grant"
@@ -76,7 +94,12 @@ impl Core {
             }
             "state.snapshot" => self.snapshot(),
             "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
-            "market.list" | "market.install" | "market.enable" => self.marketplace(method, params),
+            "market.list" | "market.install" | "market.enable" | "market.rollback" => {
+                self.marketplace(method, params)
+            }
+            "views.list" | "views.get" | "views.install" | "views.enable" | "views.rollback" => {
+                self.views(method, params)
+            }
             "jobs.transfer" => self.transfer(params),
             "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => {
                 self.jobs(method, params, None)
@@ -93,7 +116,7 @@ impl Core {
             "secrets.set" | "secrets.status" | "secrets.remove" => {
                 self.0.resources.manage(method, params)
             }
-            "plugin.call" => self.invoke(serde_json::from_value(params)?, &[], None),
+            "plugin.call" => self.invoke(serde_json::from_value(params)?, &[]),
             "turns.cancel" => self.cancel(&params),
             "turns.respond" => self.respond(&params),
             _ => Err(Error::new("method_not_found", "Unknown Core method")),

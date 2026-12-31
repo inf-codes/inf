@@ -118,6 +118,7 @@ export interface PluginMetadata {
 }
 export interface Snapshot {
   identity: { nodeId: string; deviceId: string; networkId: string };
+  viewsRevision?: number;
   projects: Project[];
   workspaces: Workspace[];
   chats: Chat[];

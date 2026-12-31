@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { start } from "../../../apps/core/tests/harness";
+import { withNotebook } from "../../../apps/core/tests/harness";
 import type { Attachment, Snapshot, Turn } from "../src/client";
 import { desktopHarness } from "./browser";
 
@@ -597,7 +597,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
 
 test("the local Core resumes a paused queue and stores a note with an attachment", async () => {
   const { browser, connect, errors, home } = await desktopHarness();
-  const core = start();
+  const core = await withNotebook();
   const page = browser.pages()[0];
   const input = page.getByRole("textbox", { name: "Message", exact: true });
   const button = (name: string) =>

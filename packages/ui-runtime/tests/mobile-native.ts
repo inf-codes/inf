@@ -16,6 +16,7 @@ const { symbols } = dlopen(library, {
   inf_transport_free: { args: ["ptr"], returns: "void" },
 });
 for await (const line of console) {
+  if (!line.trim()) continue;
   const request = JSON.parse(line);
   request.params.profile = profile;
   const bytes = Buffer.from(`${JSON.stringify(request)}\0`);

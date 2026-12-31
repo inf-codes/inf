@@ -32,6 +32,8 @@ function sources(directory: string): Bun.BunPlugin {
         ) {
           return { path: sdk };
         }
+        if (path === "@inf.codes/plugin-sdk/tools")
+          return { path: join(import.meta.dir, "src/tools.ts") };
         if (importer === sdk && (path === "./resources" || path === "./files"))
           return { path: join(import.meta.dir, `src/${path.slice(2)}.ts`) };
         if (importer && !path.startsWith("./") && !path.startsWith("../")) {

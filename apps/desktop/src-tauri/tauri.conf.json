@@ -32,7 +32,8 @@
   "bundle": {
     "active": true,
     "resources": {
-      "../dist/plugins.json": "plugins.json"
+      "../dist/plugins.json": "plugins.json",
+      "../dist/catalog/": "catalog/"
     },
     "icon": [
       "icons/32x32.png",

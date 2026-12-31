@@ -1,0 +1,381 @@
+import { expect, test } from "bun:test";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { newProfile, root } from "../../../apps/core/tests/harness";
+import { Client, LocalViews, Registry } from "../src";
+
+const id = "studio.panel";
+const permissions = ["chats.read"];
+const { publicKey, privateKey } = generateKeyPairSync("ec", {
+  namedCurve: "prime256v1",
+});
+
+function release(id: string, version: string) {
+  const manifest = {
+    id,
+    name: id,
+    version,
+    permissions,
+    requires: { uiApi: "^1.0.0", slots: ["workbench.tools/v1"] },
+  };
+  const payload = JSON.stringify({
+    manifest,
+    js: `window.__INF_UI__.stage(${JSON.stringify(manifest)}, ui => ui.slots.add("workbench.tools/v1", () => "${id}@${version}"))`,
+    css: "",
+  });
+  const signature = sign("sha256", Buffer.from(payload), {
+    key: privateKey,
+    dsaEncoding: "ieee-p1363",
+  }).toString("base64");
+  return JSON.stringify({ payload, signature });
+}
+
+const digest = (text: string) =>
+  createHash("sha256").update(text).digest("hex");
+
+test("a delayed view catalog from a previous node cannot alter the current workspace", async () => {
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const client = new Client(async (method, { peer, method: routed }) => {
+    expect(method).toBe("network.call");
+    if (routed === "state.snapshot")
+      return { identity: { nodeId: peer }, viewsRevision: 0 };
+    if (routed !== "views.list") throw Error("Unexpected request");
+    if (peer === "laptop") await delayed;
+    return {
+      revision: 0,
+      views: [
+        { id, enabled: peer === "desktop", required: false, bundled: true },
+      ],
+    };
+  });
+  const registry = new Registry("inf.workbench");
+  const views = new LocalViews(registry, "", async () => []);
+  views.register(
+    {
+      id,
+      version: "1.0.0",
+      permissions: [],
+      requires: { uiApi: "^1.0.0", slots: [] },
+    },
+    () => {},
+  );
+  await client.selectNode("laptop");
+  const stop = views.connect(client);
+  const old = views.scan().catch((error) => error);
+  await client.selectNode("desktop");
+  await views.scan();
+  release();
+  expect(String(await old)).toContain("Computer changed");
+  expect(views.list()[0].enabled).toBe(true);
+  expect(views.notice).toBe("");
+  stop();
+});
+
+test("phone installs, disables and rolls back server and signed UI plugins on the selected node", async () => {
+  const home = newProfile();
+  await Bun.write(
+    join(home, "publisher.pub"),
+    publicKey.export({ format: "der", type: "spki" }).toString("base64"),
+  );
+  const build = Bun.spawnSync(["bun", "apps/mobile/embed.ts"], {
+    cwd: root,
+    env: { ...process.env, INF_VIEW_KEY_DIR: home, INF_MOBILE_DIST: home },
+  });
+  if (build.exitCode) throw Error(build.stderr.toString());
+  const { html } = await Bun.file(join(home, "workbench.json")).json();
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(4500);
+    const origin = "https://mobile.inf.invalid/";
+    await page.route(origin, (route) =>
+      route.fulfill({ contentType: "text/html", body: html }),
+    );
+    const plugin = {
+      id: "studio.server",
+      version: "2.0.0",
+      name: "Lookup",
+      source: "community",
+      description: "Test",
+      publisher: "Studio",
+      permissions,
+      installed: null as null | string,
+      enabled: false,
+      rollback: null as null | { version: string; permissions: string[] },
+    };
+    const builtin = {
+      id: "inf.provider-acp",
+      name: "ACP",
+      version: "1.0.0",
+      permissions,
+      enabled: true,
+      required: false,
+    };
+    const calls: object[] = [];
+    let version = "1.0.0";
+    let installed: string | null = null;
+    let enabled = false;
+    let revision = 0;
+    let bad = true;
+    const bundled = "studio.bundled";
+    const remote = (
+      peer: string,
+      method: string,
+      params: Record<string, unknown>,
+    ) => {
+      const laptop = peer === "laptop";
+      if (method === "events.list")
+        return laptop && params.after !== revision ? [{ seq: revision }] : [];
+      if (method === "state.snapshot")
+        return {
+          identity: { networkId: "demo", nodeId: peer, deviceId: peer },
+          projects: [],
+          workspaces: [],
+          chats: [],
+          messages: [],
+          turns: [],
+          plugins: laptop ? [builtin] : [],
+          cursor: laptop ? revision : 0,
+          viewsRevision: laptop ? revision : 0,
+        };
+      if (method === "views.list")
+        return {
+          revision: laptop ? revision : 0,
+          views: laptop
+            ? [
+                {
+                  id: "inf.marketplace",
+                  bundled: true,
+                  required: false,
+                  enabled: false,
+                },
+                {
+                  id: bundled,
+                  bundled: true,
+                  bundledVersion: "1.0.0",
+                  required: false,
+                  enabled: true,
+                  version: "1.0.0",
+                  permissions,
+                },
+                {
+                  id,
+                  bundled: false,
+                  required: false,
+                  enabled,
+                  installed,
+                  version,
+                  permissions,
+                  rollback: installed
+                    ? {
+                        version: installed === "1.0.0" ? null : "1.0.0",
+                        permissions,
+                      }
+                    : null,
+                  digest: digest(releaseText(version)),
+                },
+              ]
+            : [],
+        };
+      if (method === "views.get") {
+        const envelope =
+          params.id === id
+            ? releaseText(String(params.version))
+            : release(String(params.id), String(params.version));
+        return {
+          envelope:
+            bad && params.id === id
+              ? envelope.replace("chats.read", "chats.write")
+              : envelope,
+        };
+      }
+      if (method === "market.list")
+        return { revision: 7, plugins: laptop ? [plugin] : [] };
+      if (
+        [
+          "views.install",
+          "views.enable",
+          "views.rollback",
+          "market.install",
+          "market.enable",
+          "market.rollback",
+          "plugins.enable",
+        ].includes(method)
+      ) {
+        calls.push({ peer, method, params });
+        if (!laptop) throw Error("Wrong target");
+        if (method === "views.install" || method === "views.rollback") {
+          installed = params.version as string | null;
+          enabled = !!installed;
+        } else if (method === "views.enable") enabled = !!params.enabled;
+        else if (method === "market.install") {
+          plugin.installed = plugin.version;
+          plugin.enabled = true;
+          plugin.rollback = { version: "1.0.0", permissions };
+        } else if (method === "market.rollback") {
+          plugin.installed = "1.0.0";
+          plugin.rollback = null;
+        } else if (method === "market.enable")
+          plugin.enabled = !!params.enabled;
+        else builtin.enabled = !!params.enabled;
+        revision++;
+        return {};
+      }
+      return [];
+    };
+    const releases = new Map(
+      ["1.0.0", "1.1.0"].map((v) => [v, release(id, v)]),
+    );
+    function releaseText(version: string) {
+      const signed = releases.get(version);
+      if (!signed) throw Error(`No signed release for ${version}`);
+      return signed;
+    }
+    await page.exposeFunction("infPost", (message: string) => {
+      const { id, method, params } = JSON.parse(message);
+      if (method === "network.list")
+        return {
+          id,
+          result: {
+            mobile: true,
+            configured: true,
+            owner: false,
+            deviceId: "phone",
+            peers: ["laptop", "desktop"].map((deviceId) => ({
+              deviceId,
+              role: "node",
+              online: true,
+            })),
+          },
+        };
+      if (method !== "network.call") return { id, error: "Select a node" };
+      return { id, result: remote(params.peer, params.method, params.params) };
+    });
+    await page.addInitScript(() => {
+      const view = window as unknown as Window & {
+        infPost(
+          message: string,
+        ): Promise<{ id: number; result?: unknown; error?: string }>;
+      };
+      view.ReactNativeWebView = {
+        postMessage(message) {
+          void view.infPost(message).then((reply) => view.__infReply?.(reply));
+        },
+      };
+    });
+    await page.goto(origin);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const toggle = (name: string) =>
+      page.getByRole("switch", { name, exact: true });
+    const rail = page.getByRole("navigation", { name: "Tools" });
+    const plugins = rail.getByRole("button", { name: "Plugins", exact: true });
+    await rail.getByText(`${bundled}@1.0.0`).waitFor();
+    await plugins.click();
+    await page.getByText(/Invalid publisher signature/).waitFor();
+    expect(await button(`Details for ${id}`).count()).toBe(0);
+    expect(await toggle("Disable inf.marketplace").count()).toBe(0);
+    await toggle("Disable inf.provider-acp").click();
+    await toggle("Enable inf.provider-acp").waitFor();
+    bad = false;
+    await button("Check for updates").click();
+    await button(`Details for ${id}`).click();
+    await button("Install").click();
+    const badge = rail.getByText(`${id}@1.0.0`);
+    await badge.waitFor();
+    await toggle(`Disable ${id}`).click();
+    await badge.waitFor({ state: "detached" });
+    await toggle(`Enable ${id}`).click();
+    await badge.waitFor();
+    version = "1.1.0";
+    await button("Back to plugins").click();
+    await button("Check for updates").click();
+    await button("Update to 1.1.0").click();
+    await rail.getByText(`${id}@1.1.0`).waitFor();
+    await button("Roll back").click();
+    await badge.waitFor();
+    await button("Details for Lookup").click();
+    await button("Install").click();
+    await toggle("Disable studio.server").click();
+    await toggle("Enable studio.server").click();
+    await button("Roll back").click();
+    await button("Update").waitFor();
+    expect(calls).toEqual([
+      {
+        peer: "laptop",
+        method: "plugins.enable",
+        params: { id: builtin.id, enabled: false },
+      },
+      {
+        peer: "laptop",
+        method: "views.install",
+        params: {
+          id,
+          version: "1.0.0",
+          digest: digest(releaseText("1.0.0")),
+        },
+      },
+      {
+        peer: "laptop",
+        method: "views.enable",
+        params: { id, enabled: false },
+      },
+      { peer: "laptop", method: "views.enable", params: { id, enabled: true } },
+      {
+        peer: "laptop",
+        method: "views.install",
+        params: { id, version, digest: digest(releaseText(version)) },
+      },
+      {
+        peer: "laptop",
+        method: "views.rollback",
+        params: { id, version: "1.0.0" },
+      },
+      {
+        peer: "laptop",
+        method: "market.install",
+        params: { id: plugin.id, version: plugin.version, revision: 7 },
+      },
+      {
+        peer: "laptop",
+        method: "market.enable",
+        params: { id: plugin.id, enabled: false },
+      },
+      {
+        peer: "laptop",
+        method: "market.enable",
+        params: { id: plugin.id, enabled: true },
+      },
+      {
+        peer: "laptop",
+        method: "market.rollback",
+        params: { id: plugin.id, version: "1.0.0" },
+      },
+    ]);
+    await button("Close plugins").click();
+    enabled = false;
+    revision++;
+    await badge.waitFor({ state: "detached" });
+    enabled = true;
+    revision++;
+    await badge.waitFor();
+    await button("Devices").click();
+    await button("Use desktop").click();
+    await badge.waitFor({ state: "detached" });
+    await plugins.click();
+    await page.getByText("Managing plugins on desktop").waitFor();
+    expect(await button("Details for Lookup").count()).toBe(0);
+    expect(await button(`Details for ${id}`).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 30000);

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { start } from "../../../apps/core/tests/harness";
+import { withNotebook } from "../../../apps/core/tests/harness";
 import type { Attachment, Snapshot, Turn } from "../src/client";
 import { desktopHarness } from "./browser";
 
@@ -857,7 +857,7 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
 
 test("real Core returns archived notebook content and preserves a fork without resubmitting its prompt", async () => {
   const { home, browser, connect, errors } = await desktopHarness();
-  const core = start();
+  const core = await withNotebook();
   const page = browser.pages()[0];
   try {
     const { chat } = await core.open("Notebook");

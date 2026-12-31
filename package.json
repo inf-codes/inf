@@ -29,6 +29,7 @@
     "build:frontend": "bun packages/ui-runtime/build.ts",
     "views:keygen": "bun packages/ui-runtime/publisher.ts",
     "views:pack": "bun --no-macros packages/ui-runtime/build.ts --pack",
+    "views:publish": "bun --no-macros packages/ui-runtime/publish.ts",
     "build:desktop": "bun run build:plugins && bun run build:frontend && cargo build --locked --release -p inf-desktop",
     "build:web": "turbo run build --filter=web",
     "market:check": "bun test ./apps/core/tests/repositories.test.ts",

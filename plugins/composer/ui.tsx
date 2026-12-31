@@ -54,7 +54,7 @@ import { useProvider } from "./provider";
 import { Queue } from "./queue";
 import { type Trigger, trigger, useSuggestions } from "./suggestions";
 
-type Preference = { providerId: string; revision: number };
+type Preference = { providerId: string; model?: string; revision: number };
 type Props = {
   store: Drafts;
   draftKey: string;
@@ -173,7 +173,14 @@ function Editor({
   const providerId =
     turn?.providerId ?? draft.selectedProvider ?? provider?.providerId ?? "";
   const device = useDevice();
-  const catalog = useProvider(providerId, draft, last, revision);
+  const savedModel =
+    providerId === provider?.providerId ? provider.model : undefined;
+  const catalog = useProvider(
+    providerId,
+    !draft.model && savedModel ? { ...draft, model: savedModel } : draft,
+    last,
+    revision,
+  );
   const { providers, available } = catalog;
   const [confirm, review] = useState<Choice>();
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
@@ -366,7 +373,7 @@ function Editor({
             ...(attachments.length ? { attachments } : {}),
             ...(isCodex || providerId === acp
               ? {
-                  model: draft.model,
+                  model: draft.model ?? savedModel,
                   effort: draft.effort,
                   serviceTier: draft.serviceTier,
                   promptMode: draft.promptMode,

@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createPublicKey, generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -11,8 +11,11 @@ const secret = join(home, "publisher.pem");
 const publicFile = join(home, "publisher.pub");
 
 export async function publisher() {
-  const file = Bun.file(publicFile);
-  if (!(await file.exists())) return "";
+  const file = Bun.file(
+    process.env.INF_VIEW_KEY_DIR
+      ? publicFile
+      : join(import.meta.dir, "publisher.pub"),
+  );
   const key = (await file.text()).trim();
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(key))
     throw Error("Invalid publisher public key");
@@ -21,8 +24,14 @@ export async function publisher() {
 
 export async function pack(id: string, value: unknown) {
   const payload = JSON.stringify(value);
+  const key = await Bun.file(secret).text();
+  const publicKey = createPublicKey(key)
+    .export({ format: "der", type: "spki" })
+    .toString("base64");
+  if (publicKey !== (await publisher()))
+    throw Error("Signing key does not match the pinned UI publisher");
   const signature = sign("sha256", Buffer.from(payload), {
-    key: await Bun.file(secret).text(),
+    key,
     dsaEncoding: "ieee-p1363",
   }).toString("base64");
   const file = join(

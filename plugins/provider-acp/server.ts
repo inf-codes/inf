@@ -8,6 +8,7 @@ import {
   type ProviderRequest,
   type ProviderResult,
 } from "@inf.codes/plugin-sdk/server";
+import { providerTools } from "@inf.codes/plugin-sdk/tools";
 
 function object(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -158,11 +159,13 @@ function connection(
   stream: NativeStream,
   ctx: PluginContext,
   commands: { name: string; description: string }[] = [],
+  reply?: Awaited<ReturnType<typeof providerTools>>,
 ) {
   let seq = 0;
   return async (method: string, params: Input) => {
     const id = ++seq;
     let configOptions: unknown;
+    let textOnly = true;
     await stream.write({ jsonrpc: "2.0", id, method, params });
     while (true) {
       const frame = await stream.read();
@@ -212,6 +215,11 @@ function connection(
           const event = object(frame.params);
           if (event.sessionId !== params.sessionId) continue;
           const update = object(event.update);
+          if (
+            update.sessionUpdate === "tool_call" ||
+            update.sessionUpdate === "tool_call_update"
+          )
+            textOnly = false;
           if (
             (update.sessionUpdate === "tool_call" ||
               update.sessionUpdate === "tool_call_update") &&
@@ -264,12 +272,13 @@ function connection(
           }
           if (update.sessionUpdate !== "agent_message_chunk") continue;
           const content = object(update.content);
+          if (content.type !== "text") textOnly = false;
           if (
             content.type === "text" &&
             typeof content.text === "string" &&
             content.text
           ) {
-            await ctx.turn.delta({ text: content.text });
+            await reply?.delta(content.text);
           }
         }
         continue;
@@ -284,6 +293,8 @@ function connection(
         );
       }
       const response = object(frame.result ?? {});
+      if (method === "session/prompt" && response.stopReason === "end_turn")
+        await reply?.finish(textOnly);
       if (!response.configOptions && configOptions)
         response.configOptions = configOptions;
       return response;
@@ -300,7 +311,9 @@ async function prompt(
     operation: "session",
   });
   try {
-    const request = connection(agent, ctx);
+    let session: Input;
+    const tools = await providerTools(ctx, input, () => catalog(session));
+    const request = connection(agent, ctx, [], tools);
     const capabilities = await initialize(request);
     const canLoad = capabilities.loadSession === true;
     if (
@@ -320,7 +333,6 @@ async function prompt(
     } as const;
     const previous = canLoad ? await ctx.values.get(key) : null;
     const setup = { cwd: agent.cwd, mcpServers: [] };
-    let session: Input;
     let sessionId = previous?.value;
     if (typeof sessionId === "string" && sessionId) {
       // Ignore replayed message history during load. Never retry a failed prompt.
@@ -357,6 +369,9 @@ async function prompt(
             : { type: "image", mimeType: file.mime, data: file.data },
         ),
         { type: "text", text: input.text },
+        ...(tools.instructions
+          ? [{ type: "text", text: tools.instructions }]
+          : []),
       ],
     });
     if (result.stopReason !== "end_turn")

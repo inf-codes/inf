@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { start } from "./harness";
+import { start, withNotebook } from "./harness";
 
 function request(chatId: string, text: string) {
   return {
@@ -120,7 +120,7 @@ test("queued input is claimed once after completion, supports cancellation, fork
 });
 
 test("notebook attachments are validated, loaded separately and survive a restart at the size limit", async () => {
-  let core = start();
+  let core = await withNotebook();
   try {
     const { chat } = await core.open();
     const attachment = {
@@ -147,7 +147,7 @@ test("notebook attachments are validated, loaded separately and survive a restar
     const turn = await send(input.attachments);
     await core.waitFor(turn.id, "completed");
     await core.stop();
-    core = start(core.profile);
+    core = await withNotebook(core.profile);
     const snapshot = await core.call("state.snapshot");
     expect(snapshot.turns[0].attachments).toEqual([
       { name: attachment.name, mime: attachment.mime },

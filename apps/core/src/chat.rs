@@ -44,8 +44,40 @@ fn validate_file(file: &Value, image_only: bool) -> Result<usize> {
     Ok(bytes.len())
 }
 
-pub(crate) fn options(p: &Value, retry_of: Option<&str>) -> Result<String> {
+// A caller that inspected a conversation can bind a subsequent write to the
+// same last turn. Run this inside the transaction performing the mutation.
+pub(crate) fn check_position(c: &rusqlite::Connection, chat_id: &str, p: &Value) -> Result<()> {
+    let Some(value) = p.get("expectedLastTurnId") else {
+        return Ok(());
+    };
+    let expected = if value.is_null() {
+        None
+    } else {
+        Some(field(p, "expectedLastTurnId")?)
+    };
+    let actual: Option<String> = c
+        .query_row(
+            "SELECT id FROM turns WHERE chat_id=? ORDER BY rowid DESC LIMIT 1",
+            [chat_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if expected != actual.as_deref() {
+        return Err(Error::new("revision_conflict", "Conversation has advanced"));
+    }
+    Ok(())
+}
+
+pub(crate) fn options(
+    p: &Value,
+    retry_of: Option<&str>,
+    tool_owner: Option<&str>,
+) -> Result<String> {
     let mut result = json!({});
+    // This scope is derived by Core, never copied from submitted JSON.
+    if let Some(owner) = tool_owner {
+        result["toolOwner"] = json!(owner);
+    }
     if let Some(source) = retry_of {
         result["retryOf"] = json!(source);
     }
@@ -134,6 +166,7 @@ impl Core {
         }
         self.0.db.write(|c|{
             let current=chat(c,key)?;
+            check_position(c,key,p)?;
             if current["revision"]!=revision {return Err(Error::new("revision_conflict","Chat has changed"))}
             if (archived==Some(true) || deleted==Some(true)) && c.prepare("SELECT 1 FROM turns WHERE chat_id=?1 AND status IN ('running','waiting_for_input') UNION ALL SELECT 1 FROM pending_turns WHERE chat_id=?1")?.exists([key])? {
                 return Err(Error::new("chat_busy","Stop the active turn and remove queued messages first"));

@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     ".": "./src/server.ts",
-    "./server": "./src/server.ts"
+    "./server": "./src/server.ts",
+    "./tools": "./src/tools.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit"

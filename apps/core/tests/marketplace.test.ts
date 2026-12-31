@@ -3,7 +3,8 @@ import { afterEach, expect, test } from "bun:test";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { newProfile, start } from "./harness";
+import { createClient } from "../../mobile/bridge";
+import { newProfile, productionCatalog, root, start, target } from "./harness";
 
 type Instance = ReturnType<typeof start>;
 const active = new Set<Instance>();
@@ -267,11 +268,244 @@ test("failed migration rolls back schema, rows and code before a corrected relea
   core = market.launch();
   expect(await core.plugin(id, "list")).toEqual(before);
   await market.publish(3, "1.1.1").install(core);
+  expect((await core.call("market.list")).plugins[0].rollback).toBeNull();
+  await expect(
+    core.call("market.rollback", { id, version: "1.0.0" }),
+  ).rejects.toEqual(error("market_invalid"));
   expect(await core.plugin(id, "list")).toEqual({
     version: "1.1.1",
     notes: [{ body: "Preserved", pinned: 0 }],
   });
 });
+
+test("a node without signed UI resources retains builtins and blocks plugin administration from JS workers", async () => {
+  const market = mirror();
+  const core = market.launch();
+  const { views } = await core.call("views.list");
+  expect(views.some((entry: { version?: string }) => entry.version)).toBe(
+    false,
+  );
+  expect(views).toContainEqual(
+    expect.objectContaining({
+      id: "inf.workbench",
+      required: true,
+      bundled: true,
+    }),
+  );
+  const methods = [
+    "market.list",
+    "market.install",
+    "market.enable",
+    "market.rollback",
+    "views.enable",
+    "views.get",
+    "views.install",
+    "views.rollback",
+    "plugins.enable",
+  ];
+  const release = market.publish(1, "1.0.0", {
+    source: `export default function(method) {
+      if (!method) return null;
+      return ${JSON.stringify(methods)}.map(op => JSON.parse(__infCall(op,'{"id":"inf.chat-assist","enabled":false}')).error.code);
+    }`,
+  });
+  await release.install(core);
+  expect(await core.plugin(id, "list")).toEqual(
+    methods.map(() => "permission_denied"),
+  );
+  expect((await core.call("views.list")).revision).toBe(0);
+});
+
+test("a paired phone can manage a node's releases through the native relay", async () => {
+  const market = mirror();
+  const first = market.publish(1, "1.1.0");
+  const profile = newProfile();
+  const relay = join(
+    target,
+    "debug",
+    process.platform === "win32" ? "inf-relay.exe" : "inf-relay",
+  );
+  const server = Bun.spawn([relay, "serve", "127.0.0.1:0"], { stdout: "pipe" });
+  try {
+    const url = new TextDecoder()
+      .decode((await server.stdout.getReader().read()).value)
+      .trim();
+    expect(
+      Bun.spawnSync([
+        relay,
+        "provision",
+        url,
+        `node:desk=${market.profile}`,
+        `client:phone=${profile}`,
+      ]).exitCode,
+    ).toBe(0);
+    const core = start(market.profile, productionCatalog);
+    active.add(core);
+    const phone = Bun.spawn(
+      [
+        "bun",
+        join(root, "packages/ui-runtime/tests/mobile-native.ts"),
+        profile,
+      ],
+      {
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "inherit",
+      },
+    );
+    try {
+      const reader = phone.stdout
+        .pipeThrough(new TextDecoderStream())
+        .getReader();
+      const client = createClient({
+        async call(request) {
+          phone.stdin.write(`${request}\n`);
+          await phone.stdin.flush();
+          let data = "";
+          while (!data.endsWith("\n")) {
+            const chunk = await reader.read();
+            if (chunk.done) throw Error("Native bridge stopped");
+            data += chunk.value;
+          }
+          return data;
+        },
+      });
+      await client.open();
+      expect(client.snapshot()).toEqual({
+        phase: "connected",
+        deviceId: "phone",
+      });
+      for (
+        let i = 0;
+        i < 200 && !(await core.call("network.list")).peers[0].online;
+        i++
+      )
+        await Bun.sleep(25);
+      let requestId = 0;
+      const call = async <T = unknown>(method: string, params: object = {}) => {
+        const reply = await client.send(
+          JSON.stringify({
+            id: ++requestId,
+            method: "network.call",
+            params: { peer: "desk", method, params },
+          }),
+        );
+        if (reply.error) throw Error(reply.error);
+        return reply.result as T;
+      };
+      expect(await call("market.list")).toMatchObject({
+        configured: true,
+        revision: 1,
+      });
+      await expect(
+        call("market.install", { ...first.args, url: "file:///untrusted" }),
+      ).rejects.toThrow("Unexpected plugin parameter");
+      await call("market.install", first.args);
+      await core.plugin(id, "add", { body: "saved" });
+      await call("market.enable", { id, enabled: false });
+      await expect(core.plugin(id, "list")).rejects.toEqual(
+        error("plugin_not_found"),
+      );
+      await call("market.enable", { id, enabled: true });
+      const next = market.publish(2, "1.2.0");
+      await call("market.install", next.args);
+      expect(await call("market.list")).toMatchObject({
+        plugins: [
+          {
+            installed: "1.2.0",
+            rollback: { version: "1.1.0", permissions: ["db.own"] },
+          },
+        ],
+      });
+      await expect(
+        call("market.rollback", { id, version: "1.0.0" }),
+      ).rejects.toThrow("Untrusted");
+      await call("market.rollback", { id, version: "1.1.0" });
+      expect(await core.plugin(id, "list")).toEqual({
+        version: "1.1.0",
+        notes: [{ body: "saved", pinned: 0 }],
+      });
+      expect(await call("market.list")).toMatchObject({
+        revision: 2,
+        plugins: [{ installed: "1.1.0", rollback: null }],
+      });
+      const plugin = { id: "inf.provider-codex", enabled: false };
+      expect(await call("plugins.enable", plugin)).toEqual(plugin);
+      await expect(
+        call("plugins.enable", { id: "inf.projects", enabled: false }),
+      ).rejects.toThrow("required");
+      const optional = { id: "inf.chat-assist", enabled: false };
+      expect(await call("views.enable", optional)).toEqual(optional);
+      await expect(
+        call("views.enable", { id: "inf.workbench", enabled: false }),
+      ).rejects.toThrow("required");
+      const state = await call<{
+        views: { id: string; version?: string; digest?: string }[];
+        revision: number;
+        publisher?: string;
+      }>("views.list");
+      expect(state.views).toContainEqual(
+        expect.objectContaining({
+          ...optional,
+          bundled: true,
+          required: false,
+        }),
+      );
+      expect((await core.call("state.snapshot")).viewsRevision).toEqual(
+        state.revision,
+      );
+      expect(state.revision).toBeGreaterThan(0);
+      expect(JSON.stringify(state)).not.toContain(market.profile);
+      expect(state.publisher).toBeUndefined();
+      // Distributions built without the private signing key have no fetchable UI.
+      const bundled = state.views.find((v) => v.id === "inf.chat-view");
+      expect(bundled).toBeDefined();
+      if (bundled?.version) {
+        const { envelope } = await call<{ envelope: string }>("views.get", {
+          id: bundled.id,
+          version: bundled.version,
+        });
+        expect(
+          new Bun.CryptoHasher("sha256").update(envelope).digest("hex"),
+        ).toEqual(bundled.digest);
+        expect(JSON.parse(JSON.parse(envelope).payload).manifest.id).toBe(
+          bundled.id,
+        );
+      }
+      await expect(
+        call("views.get", { id: "../mesh.json", version: "1.0.0" }),
+      ).rejects.toThrow("Unknown");
+      await expect(
+        call("views.install", {
+          id: optional.id,
+          version: "2.0.0",
+          envelope: "injected",
+        }),
+      ).rejects.toThrow("Unexpected plugin parameter");
+      for (const method of [
+        "secrets.set",
+        "binaries.bind",
+        "network.call",
+        "market.trust",
+        "views.publish",
+      ]) {
+        await expect(call(method)).rejects.toThrow("not authorized");
+      }
+      await stop(core);
+      const restored = market.launch(true);
+      expect((await restored.call("views.list")).views).toContainEqual(
+        expect.objectContaining(optional),
+      );
+      expect((await restored.plugin(id, "list")).version).toBe("1.1.0");
+    } finally {
+      phone.kill();
+      await phone.exited;
+    }
+  } finally {
+    server.kill();
+    await server.exited;
+  }
+}, 25000);
 
 test("tampered active bytes fail closed when restoring the signed installation", async () => {
   const market = mirror();

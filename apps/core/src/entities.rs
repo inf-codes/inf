@@ -176,6 +176,75 @@ fn history(c: &Connection, chat: Option<&str>, before: i64, limit: usize) -> Res
 }
 
 impl Core {
+    fn create_worktree(&self, input: &Value) -> Result<Value> {
+        let project_id = field(input, "projectId")?;
+        let slug = field(input, "slug")?;
+        if input.as_object().is_none_or(|o| o.len() != 2)
+            || slug.len() > 63
+            || slug.starts_with('-')
+            || slug.ends_with('-')
+            || !slug
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        {
+            return Err(Error::invalid(
+                "Expected projectId and a short lowercase worktree slug",
+            ));
+        }
+        let (root, expected): (String, String) = self.0.db.read()?.query_row(
+            "SELECT path, git_dir FROM projects WHERE id=?",
+            [project_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let scratch = self.0.resources.workspace_root().join("scratch");
+        if Path::new(&root).starts_with(&scratch) || Path::new(&expected).starts_with(&scratch) {
+            return Err(Error::invalid("Scratch projects cannot create worktrees"));
+        }
+        let (path, common) = repository(&json!({"path":root}))?;
+        if path != root || common != expected || Path::new(&root).file_name().is_none() {
+            return Err(Error::new(
+                "repository_mismatch",
+                "The project working tree changed",
+            ));
+        }
+        let destination = format!("{root}-{slug}");
+        if Path::new(&destination).try_exists()? || Path::new(&destination).is_symlink() {
+            return Err(Error::new(
+                "workspace_conflict",
+                "Worktree destination already exists",
+            ));
+        }
+        // Never reuse a branch or replace a directory, even on retries. Leave
+        // any failed Git operation for inspection instead of removing data.
+        let result = git()
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "-C",
+                &root,
+                "-c",
+                "core.hooksPath=/dev/null",
+                "worktree",
+                "add",
+                "--no-track",
+                "-b",
+                &format!("inf/{slug}"),
+                "--",
+                &destination,
+                "HEAD",
+            ])
+            .output()?;
+        if !result.status.success() {
+            return Err(Error::new(
+                "git_error",
+                "Could not create a new worktree and branch",
+            ));
+        }
+        self.entity(
+            "workspaces.attach",
+            &json!({"projectId":project_id,"path":destination}),
+        )
+    }
+
     pub(crate) fn snapshot(&self) -> Result<Value> {
         let c = self.0.db.read()?;
         let (network, device, node): (String, String, String) = c.query_row(
@@ -227,6 +296,7 @@ impl Core {
         }
         Ok(json!({
             "identity":{"networkId":network,"deviceId":device,"nodeId":node},
+            "viewsRevision":crate::views::revision(&c)?,
             "projects":list(&c,PROJECTS,[])?, "workspaces":list(&c,WORKSPACES,[])?,
             "chats":chats,"messages":page.messages,"turns":page.turns, "cursor":cursor,"plugins":self.plugin_info(&c)?
         }))
@@ -235,6 +305,13 @@ impl Core {
     pub(crate) fn entity(&self, method: &str, p: &Value) -> Result<Value> {
         let db = &self.0.db;
         match method {
+            "projects.list" => list(&*db.read()?, PROJECTS, []),
+            "workspaces.list" => list(
+                &*db.read()?,
+                &format!("{WORKSPACES} WHERE (?1 IS NULL OR project_id=?1)"),
+                [optional(p, "projectId")?],
+            ),
+            "workspaces.create" => self.create_worktree(p),
             "projects.scratch" => {
                 // Use a private, persistent working tree. Never initialize the
                 // user's current directory or write into a selected checkout.
@@ -370,6 +447,16 @@ impl Core {
                 [field(p, "chatId")?],
             ),
             "turns.get" => turn(&*db.read()?, field(p, "turnId")?),
+            "turns.last" => {
+                let c = db.read()?;
+                let chat_id = field(p, "chatId")?;
+                chat(&c, chat_id)?;
+                let key: Option<String> = c.query_row(
+                    "SELECT id FROM turns WHERE chat_id=? ORDER BY rowid DESC LIMIT 1",
+                    [chat_id], |r| r.get(0),
+                ).optional()?;
+                key.map_or(Ok(Value::Null), |id| turn(&c, &id))
+            }
             _ => Err(Error::new("method_not_found", "Unknown entity operation")),
         }
     }

@@ -242,6 +242,27 @@
         "typescript": "catalog:",
       },
     },
+    "plugins/inf-control": {
+      "name": "@inf.codes/plugin-inf-control",
+      "version": "0.1.0",
+      "dependencies": {
+        "@inf.codes/plugin-sdk": "workspace:*",
+      },
+    },
+    "plugins/inf-control-view": {
+      "name": "@inf.codes/inf-control-view",
+      "dependencies": {
+        "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/ui": "workspace:*",
+        "@inf.codes/ui-runtime": "workspace:*",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/react": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "plugins/marketplace": {
       "name": "@inf.codes/marketplace",
       "dependencies": {
@@ -724,6 +745,8 @@
 
     "@inf.codes/files-view": ["@inf.codes/files-view@workspace:plugins/files-view"],
 
+    "@inf.codes/inf-control-view": ["@inf.codes/inf-control-view@workspace:plugins/inf-control-view"],
+
     "@inf.codes/marketplace": ["@inf.codes/marketplace@workspace:plugins/marketplace"],
 
     "@inf.codes/operations": ["@inf.codes/operations@workspace:plugins/operations"],
@@ -733,6 +756,8 @@
     "@inf.codes/plugin-conversation": ["@inf.codes/plugin-conversation@workspace:plugins/conversation"],
 
     "@inf.codes/plugin-files": ["@inf.codes/plugin-files@workspace:plugins/files"],
+
+    "@inf.codes/plugin-inf-control": ["@inf.codes/plugin-inf-control@workspace:plugins/inf-control"],
 
     "@inf.codes/plugin-notes": ["@inf.codes/plugin-notes@workspace:plugins/notes"],
 

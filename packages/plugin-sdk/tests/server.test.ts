@@ -59,6 +59,25 @@ test("chat preference is resolved by the plugin and an explicit provider wins", 
   ]);
 });
 
+test("a per-chat default model follows its provider and does not override an explicit choice", async () => {
+  const input = { chatId: "c", text: "hello", operationId: "send" };
+  const calls = mockHost((method) =>
+    method === "chats.get"
+      ? { id: "c", title: "Existing chat", revision: 1 }
+      : { value: { providerId: "agent", model: "chosen" } },
+  );
+  await conversation("send", input);
+  expect(calls.at(-1)).toEqual([
+    "turns.start",
+    { ...input, providerId: "agent", model: "chosen" },
+  ]);
+  await conversation("send", { ...input, operationId: "next", model: "other" });
+  expect(calls.at(-1)).toEqual([
+    "turns.start",
+    { ...input, operationId: "next", providerId: "agent", model: "other" },
+  ]);
+});
+
 test("invalid inputs and unknown methods do not reach the host", async () => {
   const calls = mockHost(() => null);
   await expect(

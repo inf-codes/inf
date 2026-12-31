@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { start } from "../../../apps/core/tests/harness";
+import { withNotebook } from "../../../apps/core/tests/harness";
 import type { Snapshot } from "../src/client";
 import { desktopHarness } from "./browser";
 
 test("forwarding a settled message creates one collapsible note per receipt, even after a lost response", async () => {
   const { home, browser, errors, connect } = await desktopHarness();
-  const core = start();
+  const core = await withNotebook();
   const page = browser.pages()[0];
   const shot = async (name: string) =>
     process.env.INF_UI_EVIDENCE &&
@@ -153,7 +153,7 @@ test("forwarding a settled message creates one collapsible note per receipt, eve
         (t) =>
           t.origin?.chatId === sender.id &&
           t.status === "completed" &&
-          t.providerId === "inf.provider-notes" &&
+          t.providerId === "inf.provider-test" &&
           !t.attachments?.length,
       ),
     ).toBe(true);

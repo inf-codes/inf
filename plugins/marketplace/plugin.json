@@ -6,7 +6,7 @@
   "author": "inf.codes",
   "category": "Workspace",
   "icon": "ph:plug",
-  "usage": "Browse categories or search by name. Open a card to check permissions and updates.",
+  "usage": "Choose a computer in Devices, then open a plugin card to check permissions, install an update or manage that computer’s plugins.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.tools/v1", "workbench.pages/v1"]
@@ -16,7 +16,11 @@
     "plugins.read",
     "plugins.enable",
     "views.update",
+    "views.enable",
+    "views.install",
+    "views.rollback",
     "market.install",
+    "market.rollback",
     "market.enable"
   ]
 }

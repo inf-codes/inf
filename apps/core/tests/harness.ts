@@ -36,6 +36,31 @@ export function newProfile() {
   return path;
 }
 
+// Exercise the historical no-assistant path without shipping Notebook in
+// the app, the default test catalog or the public directory.
+export async function withNotebook(profile = newProfile()) {
+  const file = join(profile, "notebook.json");
+  const id = "inf.provider-notes";
+  await Bun.write(
+    file,
+    JSON.stringify([
+      ...(await Bun.file(catalog).json()),
+      {
+        manifest: {
+          id,
+          version: "1.0.0",
+          entries: { server: "server.js" },
+          permissions: ["provider.run"],
+          provider: { id, name: "No assistant" },
+          methods: ["provider.run", "provider.respond"],
+        },
+        source: 'export default async () => ({status:"completed"})',
+      },
+    ]),
+  );
+  return start(profile, file);
+}
+
 export function start(
   profile = newProfile(),
   plugins = catalog,

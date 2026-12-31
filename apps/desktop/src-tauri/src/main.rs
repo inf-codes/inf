@@ -2,40 +2,12 @@
 
 use inf_core::Core;
 use serde_json::Value;
-use std::path::PathBuf;
 use tauri::Manager;
 
-struct ViewCatalog(PathBuf);
-
-/// Read a fixed local distribution directory. The client verifies the publisher
-/// and package identity before evaluating any of these opaque envelopes.
+// Compatibility with clients that predate node-scoped views.* RPCs.
 #[tauri::command]
-fn view_catalog(catalog: tauri::State<'_, ViewCatalog>) -> Result<Vec<String>, inf_core::Error> {
-    let root = &catalog.0;
-    if !root.exists() {
-        return Ok(Vec::new());
-    }
-    if root.is_symlink() || !root.is_dir() {
-        return Err(inf_core::Error::new(
-            "invalid_catalog",
-            "Expected a local catalog directory",
-        ));
-    }
-    let mut packages = Vec::new();
-    for entry in std::fs::read_dir(root)? {
-        let entry = entry?;
-        if !entry.file_type()?.is_file() || entry.path().extension().is_none_or(|s| s != "json") {
-            continue;
-        }
-        if packages.len() >= 32 || entry.metadata()?.len() > 1024 * 1024 {
-            return Err(inf_core::Error::new(
-                "invalid_catalog",
-                "Local catalog exceeds the size limit",
-            ));
-        }
-        packages.push(std::fs::read_to_string(entry.path())?);
-    }
-    Ok(packages)
+fn view_catalog(core: tauri::State<'_, Core>) -> Result<Vec<String>, inf_core::Error> {
+    core.view_catalog()
 }
 
 #[tauri::command]
@@ -65,11 +37,6 @@ fn main() {
             let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
             #[cfg(unix)]
             core.listen(&profile)?;
-            app.manage(ViewCatalog(
-                std::env::var_os("INF_VIEW_CATALOG")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| profile.join("catalog")),
-            ));
             app.manage(core);
             Ok(())
         })

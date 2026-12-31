@@ -1,0 +1,151 @@
+import { Button } from "@inf.codes/ui/components/button";
+import { Monitor } from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Switch } from "@inf.codes/ui/components/switch";
+import { useId, useState } from "react";
+import { GraphLink } from "./graph";
+import { type Limit, limits } from "./model";
+import { Review } from "./request";
+import { Notice, useOverview, useTarget } from "./session";
+
+export function Settings({ page }: { page: string }) {
+  const { device, deviceId, online } = useTarget();
+  const session = useOverview(true);
+  const { data, busy, submit } = session;
+  const [next, change] = useState<Limit>();
+  const id = useId();
+  const archiveId = useId();
+  return (
+    <div className="grid min-w-0 gap-5">
+      {online && <GraphLink page={page} />}
+      {data?.proposals.map((draft) => (
+        <Review key={draft.id} draft={draft} session={session} />
+      ))}
+      <Notice session={session} />
+      <section>
+        <h3 className="ui-heading">Try asking</h3>
+        <ul className="mt-2 grid list-disc gap-2 ps-5 text-sm leading-5 text-foreground marker:text-muted-foreground">
+          <li>Rename this chat to “Release plan” and pin it.</li>
+          <li>
+            Ask two agents in new chats to review the UI and the tests.
+            Summarize their reports here.
+          </li>
+          <li>
+            Create a chat to check the form in a separate worktree of this
+            project.
+          </li>
+        </ul>
+      </section>
+      <fieldset className="min-w-0">
+        <legend className="ui-heading">Messages between chats</legend>
+        <p className="ui-hint mt-1 mb-3">
+          All tasks from one request share a limit on this computer. Unlimited
+          allows any number of messages within one hour. Each delivered message,
+          including a reply, runs a model and may cost money.
+        </p>
+        {!online ? (
+          <p className="ui-empty">
+            Check the connection and enable Inf Control on this computer.
+          </p>
+        ) : data ? (
+          <section className="ui-group" aria-label={device}>
+            <div className="ui-row">
+              <Label htmlFor={id} className="min-w-0 flex-1 wrap-anywhere">
+                <Monitor aria-hidden="true" className="size-4 shrink-0" />
+                <bdi title={deviceId}>{device}</bdi>
+              </Label>
+              <SelectField
+                id={id}
+                value={String(next ?? data.limit)}
+                aria-label="Message limit"
+                disabled={busy}
+                className="h-10 w-full sm:h-8 sm:w-48"
+                items={limits.map((value) => ({
+                  value: String(value),
+                  label:
+                    value === "unlimited"
+                      ? "Unlimited"
+                      : value === 0
+                        ? "Messaging off"
+                        : `Up to ${value} messages`,
+                }))}
+                onValueChange={(value) => {
+                  session.dismiss();
+                  change(limits.find((item) => String(item) === value));
+                }}
+              />
+              {next !== undefined && next !== data.limit && (
+                <div className="grid w-full min-w-0 gap-2">
+                  <p className="ui-hint wrap-anywhere">
+                    Changing the limit stops all current task chains on {device}
+                    . Other chats keep running.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      className="min-h-10"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => {
+                        session.dismiss();
+                        change(undefined);
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      size="sm"
+                      className="min-h-10"
+                      disabled={busy}
+                      onClick={() =>
+                        submit(
+                          "configure",
+                          { limit: next, expectedRevision: data.revision },
+                          () => change(undefined),
+                        )
+                      }
+                    >
+                      {next === 0 ? "Turn off messaging" : "Change limit"}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="grid min-w-0 gap-1 py-3">
+              <Label
+                className="min-h-7 justify-between gap-4 leading-5"
+                htmlFor={archiveId}
+              >
+                Auto-archive worker chats
+                <Switch
+                  id={archiveId}
+                  checked={data.autoArchive}
+                  disabled={busy}
+                  onCheckedChange={(autoArchive) =>
+                    void submit("configure", {
+                      expectedRevision: data.revision,
+                      autoArchive,
+                    })
+                  }
+                />
+              </Label>
+              <p className="ui-hint max-w-prose">
+                When the coordinator accepts the final report without a
+                follow-up, Inf archives the chat it created for the task. Pinned
+                chats stay in the list.
+              </p>
+            </div>
+          </section>
+        ) : (
+          !session.loadError && <p role="status">Loading settings…</p>
+        )}
+        <p className="ui-hint mt-3">
+          Agents send only the messages they compose. Chat history stays in its
+          original chat. To stop work, open Chat tasks above the composer.
+          Selecting or creating a worktree requires confirmation.
+        </p>
+      </fieldset>
+    </div>
+  );
+}

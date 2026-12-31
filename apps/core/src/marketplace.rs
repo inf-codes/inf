@@ -241,26 +241,73 @@ impl Marketplace {
     }
 }
 
-impl Core {
-    fn activate(&self, trust: &Trust, id: &str, data: &str, validate: bool) -> Result<Plugin> {
-        let release: Release = serde_json::from_str(data)?;
-        let index = release.signed.verify(trust)?;
+impl Release {
+    fn verified_manifest(&self, trust: &Trust, id: &str) -> Result<Value> {
+        let index = self.signed.verify(trust)?;
         let entry = index
             .plugins
             .iter()
             .find(|e| e.id == id)
             .ok_or_else(invalid)?;
         entry.server()?;
-        entry.artifact("manifest")?.check(&release.manifest)?;
-        entry.artifact("server")?.check(&release.source)?;
-        let manifest: Value = serde_json::from_str(&release.manifest)?;
-        if self.0.plugins.contains_key(id)
-            || manifest["id"] != id
+        entry.artifact("manifest")?.check(&self.manifest)?;
+        entry.artifact("server")?.check(&self.source)?;
+        let manifest: Value = serde_json::from_str(&self.manifest)?;
+        if manifest["id"] != id
             || manifest["version"] != entry.version
             || manifest["permissions"] != json!(entry.permissions)
         {
             return Err(invalid());
         }
+        Ok(manifest)
+    }
+}
+
+// Rollback is a one-step selection of a previously installed signed package,
+// never a rollback of the trusted index or the user's SQLite database.
+fn rollback_candidate(
+    db: &rusqlite::Connection,
+    trust: &Trust,
+    id: &str,
+) -> Result<Option<(String, Value)>> {
+    let Some((manifest, data)) = db
+        .query_row(
+            "SELECT json_extract(active,'$.manifest'), previous FROM market_packages
+         WHERE id=? AND enabled=1 AND active IS NOT NULL AND previous IS NOT NULL",
+            [id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+        )
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let current: Value = serde_json::from_str(&manifest)?;
+    let Some(old) = serde_json::from_str::<Release>(&data)
+        .ok()
+        .and_then(|r| r.verified_manifest(trust, id).ok())
+    else {
+        return Ok(None);
+    };
+    let version = |manifest: &Value| {
+        semver::Version::parse(manifest["version"].as_str().unwrap_or_default())
+            .map_err(|_| invalid())
+    };
+    if current["migrations"] != old["migrations"] || version(&old)? >= version(&current)? {
+        return Ok(None);
+    }
+    Ok(Some((
+        data,
+        json!({"version":old["version"],"permissions":old["permissions"]}),
+    )))
+}
+
+impl Core {
+    fn activate(&self, trust: &Trust, id: &str, data: &str, validate: bool) -> Result<Plugin> {
+        if self.0.plugins.contains_key(id) {
+            return Err(invalid());
+        }
+        let release: Release = serde_json::from_str(data)?;
+        release.verified_manifest(trust, id)?;
         if validate {
             inf_plugin_host::invoke(&self.0.worker, &release.source, "", json!({}), |_, _| {
                 Err(json!({"code":"permission_denied"}))
@@ -313,9 +360,15 @@ impl Core {
     }
 
     fn commit_release(&self, id: &str, success: bool) -> Result<()> {
-        self.0.db.write(|db|{
-            db.execute("UPDATE market_packages SET active=CASE WHEN ? THEN pending ELSE active END,pending=NULL WHERE id=?",params![success,id])?;
-            if success {emit(db,"plugin.installed",json!({"plugin":id}))?;}
+        self.0.db.write(|db| {
+            db.execute(
+                "UPDATE market_packages SET previous=CASE WHEN ?1 THEN active ELSE previous END,
+                 active=CASE WHEN ?1 THEN pending ELSE active END,pending=NULL WHERE id=?2",
+                params![success, id],
+            )?;
+            if success {
+                emit(db, "plugin.installed", json!({"plugin":id}))?;
+            }
             Ok(())
         })
     }
@@ -366,6 +419,16 @@ impl Core {
             })?;
             return Ok(json!({"enabled":enabled}));
         }
+        if method == "market.rollback" {
+            let id = field(&params, "id")?;
+            let version = field(&params, "version")?;
+            let (data, previous) =
+                rollback_candidate(&*self.0.db.read()?, &trust, id)?.ok_or_else(invalid)?;
+            if previous["version"] != version {
+                return Err(invalid());
+            }
+            return self.replace_release(&trust, id, version, data);
+        }
         let signed = market.scan(&trust)?;
         let index = signed.verify(&trust)?;
         let db = self.0.db.read()?;
@@ -381,6 +444,8 @@ impl Core {
                 let mut data = json!(entry);
                 data["installed"] = json!(local.as_ref().map(|(v, _)| v));
                 data["enabled"] = json!(market.plugin(&entry.id).is_some());
+                data["rollback"] =
+                    json!(rollback_candidate(&db, &trust, &entry.id)?.map(|(_, info)| info));
                 plugins.push(data);
             }
             return Ok(json!({"configured":true,"revision":index.revision,"plugins":plugins}));
@@ -408,6 +473,17 @@ impl Core {
             source: entry.artifact("server")?.read(market, &trust)?,
             signed,
         })?;
+        self.replace_release(&trust, id, &entry.version, data)
+    }
+
+    fn replace_release(
+        &self,
+        trust: &Trust,
+        id: &str,
+        version: &str,
+        data: String,
+    ) -> Result<Value> {
+        let market = &self.0.market;
         let previous = {
             let mut entries = market.installed.write().unwrap();
             if entries.get(id).is_some_and(|p| Arc::strong_count(p) > 1) {
@@ -417,7 +493,7 @@ impl Core {
         };
         let result = (|| -> Result<Plugin> {
             self.0.db.read()?.execute("INSERT INTO market_packages(id,pending) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET pending=excluded.pending",params![id,data])?;
-            let plugin = self.activate(&trust, id, &data, true);
+            let plugin = self.activate(trust, id, &data, true);
             self.commit_release(id, plugin.is_ok())?;
             plugin
         })();
@@ -425,7 +501,7 @@ impl Core {
         match result {
             Ok(plugin) => {
                 entries.insert(id.to_owned(), Arc::new(plugin));
-                Ok(json!({"id":id,"version":entry.version}))
+                Ok(json!({"id":id,"version":version}))
             }
             Err(error) => {
                 if let Some(old) = previous {

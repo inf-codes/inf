@@ -4,7 +4,9 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    sync::Mutex,
 };
+mod tools;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +41,9 @@ struct Manifest {
     #[serde(default)]
     jobs: crate::jobs::Definitions,
     provider: Option<Provider>,
+    tool: Option<tools::Definition>,
+    #[serde(default)]
+    optional: bool,
     #[serde(default)]
     migrations: Vec<Value>,
 }
@@ -65,6 +70,7 @@ struct Provider {
 }
 
 pub(crate) struct Plugin {
+    session_id: Mutex<String>,
     manifest: Manifest,
     source: String,
     storage: Option<PluginStorage>,
@@ -72,7 +78,7 @@ pub(crate) struct Plugin {
 
 impl Plugin {
     fn optional(&self) -> bool {
-        self.manifest.provider.as_ref().is_some_and(|p| p.optional)
+        self.manifest.optional || self.manifest.provider.as_ref().is_some_and(|p| p.optional)
     }
     pub(crate) fn installed_tools(&self) -> Option<&crate::resources::Binaries> {
         self.manifest
@@ -95,7 +101,14 @@ pub(crate) struct Request {
     params: Value,
 }
 
-fn valid_name(s: &str) -> bool {
+enum Invocation<'a> {
+    Rpc { worker: Option<&'a str> },
+    Worker,
+    Provider(&'a str),
+    Tool { turn: &'a str, provider: &'a str },
+}
+
+pub(crate) fn valid_name(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= 96
         && s.split('.').all(|segment| {
@@ -110,11 +123,14 @@ fn valid_permission(s: &str) -> bool {
     crate::resources::valid_permission(s)
         || matches!(
             s,
-            "projects.write"
+            "projects.read"
+                | "projects.write"
                 | "files.read"
                 | "files.write"
                 | "git.read"
+                | "workspaces.read"
                 | "workspaces.write"
+                | "workspaces.create"
                 | "chats.read"
                 | "chats.write"
                 | "messages.read"
@@ -190,6 +206,14 @@ impl Manifest {
         if !self.migrations.is_empty() && !self.has("db.own") {
             return Err(denied());
         }
+        if self.tool.is_some() != self.methods.iter().any(|name| name == "tool.run")
+            || self
+                .tool
+                .as_ref()
+                .is_some_and(|tool| !tool.valid() || self.provider.is_some())
+        {
+            return Err(Error::new("invalid_manifest", "Invalid tool registration"));
+        }
         if self.provider.is_some() != self.has("provider.run")
             || self.provider.as_ref().is_some_and(|p| {
                 p.id != self.id
@@ -213,8 +237,14 @@ pub(crate) type Registry = BTreeMap<String, Plugin>;
 pub(crate) fn load(profile: &Path, catalog: &Path) -> Result<Registry> {
     let mut entries: Vec<Package> = serde_json::from_slice(&std::fs::read(catalog)?)?;
     let mut names = BTreeSet::new();
+    let mut tools = BTreeSet::new();
     for package in &entries {
         package.manifest.validate()?;
+        if let Some(tool) = &package.manifest.tool
+            && !tools.insert(&tool.name)
+        {
+            return Err(Error::new("invalid_manifest", "Duplicate tool name"));
+        }
         if !names.insert(&package.manifest.id)
             || package.source.trim().is_empty()
             || package.source.len() > 1024 * 1024
@@ -257,6 +287,7 @@ impl Package {
             None
         };
         Ok(Plugin {
+            session_id: Mutex::new(crate::database::id()),
             manifest,
             storage,
             source,
@@ -272,6 +303,8 @@ pub(crate) fn community(folder: &Path, manifest: &str, source: String) -> Result
     if source.trim().is_empty()
         || source.len() > 1024 * 1024
         || manifest.id.starts_with("inf.")
+        || manifest.tool.is_some()
+        || manifest.optional
         || manifest.permissions.iter().any(|p| {
             !matches!(
                 p.as_str(),
@@ -312,7 +345,11 @@ impl Core {
                 let methods = m
                     .methods
                     .iter()
-                    .filter(|name| !name.starts_with("provider.") && !name.starts_with("worker."))
+                    .filter(|name| {
+                        !name.starts_with("provider.")
+                            && !name.starts_with("worker.")
+                            && *name != "tool.run"
+                    })
                     .collect::<Vec<_>>();
                 let provider = m
                     .provider
@@ -364,7 +401,7 @@ impl Core {
         if self.0.plugins.get(id).is_some_and(Plugin::optional) && !Self::enabled(c, id)? {
             return Err(Error::new(
                 "plugin_disabled",
-                "Enable this provider in Plugins first",
+                "Enable this plugin in Plugins first",
             ));
         }
         Ok(())
@@ -400,10 +437,12 @@ impl Core {
                 if active_work.exists([id])? {
                     return Err(Error::new(
                         "plugin_busy",
-                        "Finish active work and remove queued messages before disabling this provider",
+                        "Finish active work and remove queued messages before disabling this plugin",
                     ));
                 }
                 c.execute("INSERT INTO disabled_plugins(id) VALUES(?)", [id])?;
+                // Invalidate pending decisions and in-flight callbacks before re-enabling.
+                *plugin.session_id.lock().unwrap() = crate::database::id();
             }
             crate::database::emit(c, "plugin.changed", &result)?;
             Ok(result)
@@ -436,24 +475,19 @@ impl Core {
         params: Value,
     ) -> Result<Value> {
         self.require_provider(&*self.0.db.read()?, provider)?;
-        self.invoke(
+        self.invoke_method(
             Request {
                 plugin: provider.into(),
                 method: method.into(),
                 params,
             },
             &[],
-            Some(turn_id),
+            Invocation::Provider(turn_id),
         )
     }
 
-    pub(crate) fn invoke(
-        &self,
-        request: Request,
-        ancestors: &[String],
-        turn_id: Option<&str>,
-    ) -> Result<Value> {
-        self.invoke_method(request, ancestors, turn_id, false)
+    pub(crate) fn invoke(&self, request: Request, ancestors: &[String]) -> Result<Value> {
+        self.invoke_method(request, ancestors, Invocation::Rpc { worker: None })
     }
 
     pub(crate) fn worker_call(&self, plugin: &str, job: &str, params: Value) -> Result<Value> {
@@ -465,8 +499,7 @@ impl Core {
                 params,
             },
             &[],
-            None,
-            true,
+            Invocation::Worker,
         )
     }
 
@@ -474,8 +507,7 @@ impl Core {
         &self,
         request: Request,
         ancestors: &[String],
-        turn_id: Option<&str>,
-        worker: bool,
+        invocation: Invocation<'_>,
     ) -> Result<Value> {
         let Request {
             plugin: id,
@@ -488,8 +520,14 @@ impl Core {
         if ancestors.len() >= 8 || ancestors.contains(&id) {
             return Err(Error::new("rpc_cycle", "RPC cycle or depth limit"));
         }
-        if method.starts_with("provider.") && turn_id.is_none()
+        let worker = matches!(invocation, Invocation::Worker);
+        let turn_id = match invocation {
+            Invocation::Provider(turn) => Some(turn),
+            _ => None,
+        };
+        if method.starts_with("provider.") != turn_id.is_some()
             || method.starts_with("worker.") != worker
+            || (method == "tool.run") != matches!(invocation, Invocation::Tool { .. })
         {
             return Err(denied());
         }
@@ -500,9 +538,19 @@ impl Core {
             .get(&id)
             .or(extra.as_deref())
             .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
-        if plugin.optional() {
-            self.require_enabled(&*self.0.db.read()?, &id)?;
+        // A tool's public controls belong to clients, including paired devices.
+        // A nested plugin call cannot stand in for the user making a decision.
+        if plugin.manifest.tool.is_some()
+            && matches!(invocation, Invocation::Rpc { .. })
+            && ancestors.iter().any(|id| !id.starts_with("device:"))
+        {
+            return Err(denied());
         }
+        let session_id = {
+            let c = self.0.db.read()?;
+            self.require_enabled(&c, &id)?;
+            plugin.session_id.lock().unwrap().clone()
+        };
         if !plugin.manifest.methods.contains(&method) {
             return Err(Error::new("method_not_found", "Method is not exported"));
         }
@@ -520,13 +568,19 @@ impl Core {
         );
         let timeout = if turn_id.is_some() {
             305
-        } else if m.binaries.is_empty() && (!worker || m.http.is_empty()) {
+        } else if m.binaries.is_empty() && m.tool.is_none() && (!worker || m.http.is_empty()) {
             5
         } else {
             35
         };
         let mut chain = ancestors.to_vec();
         chain.push(id);
+        let worker_owner = match invocation {
+            Invocation::Worker => Some(m.id.as_str()),
+            Invocation::Rpc { worker } => worker,
+            _ => None,
+        };
+        let mut tools = turn_id.map(|turn| tools::Session::new(turn, &m.id));
         inf_plugin_host::invoke_with_timeout(
             &self.0.worker,
             &plugin.source,
@@ -534,13 +588,29 @@ impl Core {
             params,
             std::time::Duration::from_secs(timeout),
             |op, args| {
+                if plugin.optional() && session_id != *plugin.session_id.lock().unwrap() {
+                    return Err(json!(denied()));
+                }
+                if op == "runtime.sessionId" {
+                    return Ok(json!(session_id));
+                }
+                if matches!(op, "turn.tools" | "turn.callTool") {
+                    return tools
+                        .as_mut()
+                        .ok_or_else(denied)
+                        .and_then(|session| session.call(self, op, args, &chain))
+                        .map_err(|e| json!(e));
+                }
+                if let Invocation::Tool { turn, provider } = invocation {
+                    tools::active_chat(self, turn, provider, Some(&m.id)).map_err(|e| json!(e))?;
+                }
                 if op == "http.request" && worker {
                     return res.http(&m.http, args).map_err(|e| json!(e));
                 }
                 if op.starts_with("process.") || op.starts_with("secrets.") {
                     return res.call(op, args).map_err(|e| json!(e));
                 }
-                self.callback(plugin, op, args, &chain, turn_id)
+                self.callback(plugin, op, args, &chain, turn_id, worker_owner)
                     .map_err(|e| json!(e))
             },
         )
@@ -559,13 +629,17 @@ impl Core {
         params: Value,
         chain: &[String],
         turn_id: Option<&str>,
+        worker_owner: Option<&str>,
     ) -> Result<Value> {
         let permission = match method {
             "providers.list" => "providers.read",
             "files.list" | "files.read" => "files.read",
             "files.write" => "files.write",
             "git.status" | "git.diff" => "git.read",
+            "projects.list" => "projects.read",
             "projects.create" | "projects.scratch" => "projects.write",
+            "workspaces.list" => "workspaces.read",
+            "workspaces.create" => "workspaces.create",
             "workspaces.attach" => "workspaces.write",
             "chats.create" | "chats.rename" | "chats.update" | "chats.fork" => "chats.write",
             "chats.get" | "chats.list" => "chats.read",
@@ -574,7 +648,7 @@ impl Core {
             }
             "turns.steer" | "turns.retry" | "turns.start" | "turns.queue" | "turns.dequeue"
             | "turns.cancel" | "turns.respond" => "turns.write",
-            "turns.get" | "turns.queued" => "turns.read",
+            "turns.get" | "turns.queued" | "turns.last" => "turns.read",
             "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.ask" => {
                 "provider.run"
             }
@@ -589,7 +663,13 @@ impl Core {
                 {
                     return Err(denied());
                 }
-                return self.invoke(call, chain, None);
+                return self.invoke_method(
+                    call,
+                    chain,
+                    Invocation::Rpc {
+                        worker: worker_owner,
+                    },
+                );
             }
             _ => return Err(denied()),
         };
@@ -600,26 +680,35 @@ impl Core {
         // approve a prompt through a nested call to a trusted plugin.
         let untrusted = chain
             .iter()
-            .any(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(id));
-        if untrusted
+            .find(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(*id));
+        if untrusted.is_some()
             && ((matches!(method, "turns.start" | "turns.queue")
                 && params.get("permission").is_some_and(|v| v != "read-only"))
                 || matches!(method, "turns.respond" | "turns.steer" | "turns.retry"))
         {
             return Err(denied());
         }
+        // A worker can only delegate to its own tool. An untrusted caller
+        // cannot gain any bundled tools by going through another plugin.
+        let tool_owner = untrusted.map(String::as_str).or(worker_owner);
         match method {
             _ if matches!(permission, "files.read" | "files.write" | "git.read") => {
                 self.workspace_files(method, &params)
             }
-            "providers.list" => Ok(json!(
-                self.0
-                    .plugins
-                    .values()
-                    .filter_map(|plugin| plugin.manifest.provider.as_ref())
-                    .map(|p| json!({"id":p.id,"name":p.name}))
-                    .collect::<Vec<_>>()
-            )),
+            "providers.list" => {
+                let c = self.0.db.read()?;
+                let mut providers = vec![];
+                for plugin in self.0.plugins.values() {
+                    if let Some(p) = &plugin.manifest.provider {
+                        providers.push(json!({
+                            "id": p.id, "name": p.name,
+                            "enabled": !plugin.optional() || Self::enabled(&c, &p.id)?,
+                            "configured": self.provider_configured(&c, &p.id, plugin)?,
+                        }));
+                    }
+                }
+                Ok(Value::Array(providers))
+            }
             "messages.page" if !plugin.manifest.has("turns.read") => Err(denied()),
             "messages.forward"
                 if plugin.manifest.has("turns.write") && plugin.manifest.has("chats.read") =>
@@ -633,9 +722,12 @@ impl Core {
                 Err(denied())
             }
             "chats.fork" => self.fork(&params, &chain.join("/")),
-            "turns.start" | "turns.queue" => {
-                self.start(&params, &chain.join("/"), method == "turns.queue")
-            }
+            "turns.start" | "turns.queue" => self.start(
+                &params,
+                &chain.join("/"),
+                method == "turns.queue",
+                tool_owner,
+            ),
             "chats.create" => {
                 let mut args = params;
                 args["initiator"] = json!(chain.join("/"));
@@ -645,7 +737,7 @@ impl Core {
             "turns.retry"
                 if plugin.manifest.has("messages.read") && plugin.manifest.has("turns.read") =>
             {
-                self.retry(&params, &chain.join("/"))
+                self.retry(&params, &chain.join("/"), tool_owner)
             }
             "turns.retry" => Err(denied()),
             "turn.steered" => self.steered(turn_id.ok_or_else(denied)?, &params),

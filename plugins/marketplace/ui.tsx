@@ -60,7 +60,17 @@ function Launcher({ page }: { page: string }) {
   );
 }
 
-function Packages({ active }: PageProps) {
+function Packages(props: PageProps) {
+  const { selected, state } = useCore();
+  return (
+    <NodePackages
+      key={JSON.stringify([selected, state?.identity.nodeId])}
+      {...props}
+    />
+  );
+}
+
+function NodePackages({ active }: PageProps) {
   const areaState = useArea(area);
   const { state, query, call, selected } = useCore();
   const views = useViews();
@@ -72,18 +82,23 @@ function Packages({ active }: PageProps) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [installed, setInstalled] = useState(() => views?.list() ?? []);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [filters, setFilters] = useState<Filters>(initial);
   const [selectedId, select] = useState("");
   const [opened, tabs] = useState<string[]>([]);
   const list = useRef<HTMLElement>(null);
   const strip = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const source = selected === null ? catalog : undefined;
   const all = entries(
-    installed,
+    views?.list() ?? [],
     state?.plugins ?? [],
-    source,
+    catalog,
     directory,
     metadata,
   );
@@ -115,9 +130,10 @@ function Packages({ active }: PageProps) {
     if (id === selectedId) select(rest[index] ?? rest.at(-1) ?? "");
   }
   async function check(report = false) {
+    if (!mounted.current || !state) return;
     if (report) loadDirectory(true);
     const [server, local] = await Promise.allSettled([
-      selected === null ? query<Catalog>("market.list", {}) : undefined,
+      query<Catalog>("market.list", {}),
       views?.scan(),
     ]);
     const feed = server.status === "fulfilled" ? server.value : undefined;
@@ -131,8 +147,9 @@ function Packages({ active }: PageProps) {
       feed,
     ).filter(
       (item) =>
-        item.view?.candidate ||
-        (item.installed && item.offer && item.version !== item.offer.version),
+        item.installed &&
+        (item.view?.candidate ||
+          (item.offer && item.version !== item.offer.version)),
     ).length;
     const status = available
       ? [
@@ -144,9 +161,7 @@ function Packages({ active }: PageProps) {
       status +
         (feed?.configured === false
           ? " No server package feed configured."
-          : selected !== null
-            ? " Community updates require a local connection."
-            : ""),
+          : ""),
     );
   }
   async function run(action: () => Promise<void> | void) {
@@ -159,7 +174,6 @@ function Packages({ active }: PageProps) {
     } catch (e) {
       setError(errorMessage(e));
     } finally {
-      setInstalled(views?.list() ?? []);
       setBusy(false);
     }
   }
@@ -168,20 +182,29 @@ function Packages({ active }: PageProps) {
     open,
     change: (entry, action) =>
       void run(async () => {
-        if (entry.kind === "Repository") return;
+        if (entry.kind === "Repository" || !state || !mounted.current) return;
         const { view, id, offer } = entry;
         if (view && views) {
-          if (action === "toggle") views.setEnabled(id, !view.enabled);
-          else if (action === "rollback") view.restore?.();
-          else if (action === "update") await views.update(id);
-        } else if (offer && source && selected === null) {
+          if (action === "toggle") await views.setEnabled(id, !view.enabled);
+          else if (action === "rollback") {
+            if (view.rollback) await views.rollback(id, view.rollback.version);
+            else view.restore?.();
+          } else if (action === "update" || action === "install") {
+            await views.update(id, view.candidate?.version);
+          }
+        } else if (offer && catalog) {
           if (action === "toggle")
             await call("market.enable", { id, enabled: !offer.enabled });
           else if (action === "install")
             await call("market.install", {
               id,
               version: offer.version,
-              revision: source.revision,
+              revision: catalog.revision,
+            });
+          else if (action === "rollback" && offer.rollback)
+            await call("market.rollback", {
+              id,
+              version: offer.rollback.version,
             });
           await check();
         } else if (!view && !offer && !entry.required && action === "toggle") {
@@ -306,6 +329,12 @@ function Packages({ active }: PageProps) {
         </nav>
       </header>
       <div className="workspace-panels flex-col bg-canvas">
+        {selected && (
+          <div className="truncate border-b border-border px-5 py-2 text-xs text-muted-foreground">
+            Managing plugins on{" "}
+            <strong className="text-foreground">{selected}</strong>
+          </div>
+        )}
         {(error || views?.notice) && (
           <p
             role="alert"

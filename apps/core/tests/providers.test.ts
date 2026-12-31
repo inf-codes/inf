@@ -34,11 +34,12 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
       ),
     ).not.toContain("inf.provider-test");
     expect(ids(bundled.filter((p) => !p.required)).sort()).toEqual([
+      "inf.inf-control",
       "inf.provider-acp",
       "inf.provider-claude",
       codex,
     ]);
-    for (const id of ["inf.projects", notes])
+    for (const id of ["inf.projects", "inf.conversation"])
       await expect(flip(id, false)).rejects.toMatchObject({
         code: "plugin_required",
       });

@@ -3,6 +3,11 @@ import { join } from "node:path";
 
 // Assemble only built server entries from this checkout. Never execute a plugin in Bun.
 const root = join(import.meta.dir, "..");
+// Keep a valid, empty resource directory for builds without a signing key.
+await Bun.write(
+  join(root, "apps/desktop/dist/catalog/README.txt"),
+  "Signed UI releases for paired clients. Build with bun run views:publish.\n",
+);
 const catalog = [];
 for (const folder of readdirSync(join(root, "plugins"), {
   withFileTypes: true,

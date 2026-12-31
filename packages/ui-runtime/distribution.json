@@ -14,6 +14,7 @@
     "inf.chat-view": "chat-view",
     "inf.composer": "composer",
     "inf.marketplace": "marketplace",
+    "inf.inf-control-view": "inf-control-view",
     "inf.settings": "settings",
     "inf.providers": "providers",
     "inf.chat-assist": "chat-assist",

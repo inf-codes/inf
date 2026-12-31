@@ -117,6 +117,9 @@
         "providerId": {
           "type": "string"
         },
+        "model": {
+          "type": "string"
+        },
         "expectedRevision": {
           "type": "integer"
         }

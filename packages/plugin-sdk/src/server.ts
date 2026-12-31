@@ -133,6 +133,8 @@ export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
 };
 export type TurnRequest = TurnOptions & {
   chatId: string;
+  expectedLastTurnId?: string | null;
+  expectedChatRevision?: number;
   providerId: string;
   text: string;
   operationId: string;
@@ -168,6 +170,31 @@ export type Provider = {
   respond(
     input: ProviderRequest & { answer: string },
   ): ProviderResult | Promise<ProviderResult>;
+};
+/** Definitions are supplied only in a live provider invocation. Never persist the marker. */
+export type ProviderTool = {
+  name: string;
+  description: string;
+  inputSchema: Record<string, Json>;
+  instructions: string;
+  marker: string;
+};
+export type ToolCall = {
+  name: string;
+  callId: string;
+  arguments: Input;
+  models?: { id: string; name: string }[];
+  fallback?: boolean;
+};
+/** Core supplies the origin. Fields in arguments are always untrusted model input. */
+export type ToolRequest = {
+  turnId: string;
+  chatId: string;
+  providerId: string;
+  callId: string;
+  arguments: Input;
+  models?: { id: string; name: string }[];
+  fallback: boolean;
 };
 export type ValueKey = { key: string } & (
   | { scope: "profile" }
@@ -285,6 +312,10 @@ function createContext(handle: (method: string, handler: Handler) => void) {
   return {
     ...resources(call),
     ...files(call),
+    runtime: {
+      /** Stable across worker processes until the plugin is disabled or Core restarts. */
+      sessionId: () => call<string>("runtime.sessionId", {}),
+    },
     jobs: {
       register(job: string, worker: (input: WorkerInput) => unknown) {
         handle(`worker.${job}`, (input) => {
@@ -322,12 +353,17 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       cancel: (input: { id: string }) => call<JobRun>("jobs.cancel", input),
     },
     projects: {
+      list: () => call<Project[]>("projects.list", {}),
       scratch: (input: { name: string }) =>
         call<Project>("projects.scratch", input),
       create: (input: { path: string; name?: string }) =>
         call<Project>("projects.create", input),
     },
     workspaces: {
+      list: (input: { projectId?: string } = {}) =>
+        call<Workspace[]>("workspaces.list", input),
+      create: (input: { projectId: string; slug: string }) =>
+        call<Workspace>("workspaces.create", input),
       attach: (input: { projectId: string; path: string }) =>
         call<Workspace>("workspaces.attach", input),
     },
@@ -343,6 +379,7 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       update: (input: {
         chatId: string;
         expectedRevision: number;
+        expectedLastTurnId?: string | null;
         pinned?: boolean;
         archived?: boolean;
         deleted?: boolean;
@@ -372,7 +409,7 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       forward: (input: {
         messageId: string;
         chatId: string;
-        providerId: string;
+        providerId?: string;
         operationId: string;
       }) => call<Turn>("messages.forward", input),
       list: (input: { chatId: string }) =>
@@ -396,6 +433,8 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         call<Attachment[]>("turns.attachments", input),
       start: (input: TurnRequest) => call<Turn>("turns.start", input),
       get: (input: { turnId: string }) => call<Turn>("turns.get", input),
+      last: (input: { chatId: string }) =>
+        call<Turn | null>("turns.last", input),
       cancel: (input: { turnId: string }) => call<Turn>("turns.cancel", input),
       respond: (input: {
         turnId: string;
@@ -404,7 +443,10 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       }) => call<Turn>("turns.respond", input),
     },
     providers: {
-      list: () => call<{ id: string; name: string }[]>("providers.list", {}),
+      list: () =>
+        call<
+          { id: string; name: string; enabled: boolean; configured: boolean }[]
+        >("providers.list", {}),
       register(provider: Provider) {
         handle("provider.run", (input) => provider.run(providerRequest(input)));
         handle("provider.respond", (input) =>
@@ -415,7 +457,32 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         );
       },
     },
+    tools: {
+      register(handler: (input: ToolRequest) => unknown) {
+        handle("tool.run", (input) => {
+          if (
+            !input.arguments ||
+            typeof input.arguments !== "object" ||
+            Array.isArray(input.arguments) ||
+            typeof input.fallback !== "boolean"
+          ) {
+            throw new PluginError("invalid_params", "Invalid tool invocation");
+          }
+          return handler({
+            turnId: text(input, "turnId"),
+            chatId: text(input, "chatId"),
+            providerId: text(input, "providerId"),
+            callId: text(input, "callId"),
+            arguments: input.arguments as Input,
+            models: input.models as ToolRequest["models"],
+            fallback: input.fallback,
+          });
+        });
+      },
+    },
     turn: {
+      tools: () => call<ProviderTool[]>("turn.tools", {}),
+      callTool: (input: ToolCall) => call<Json>("turn.callTool", input),
       report: (input: {
         model?: string;
         activity?: Activity;

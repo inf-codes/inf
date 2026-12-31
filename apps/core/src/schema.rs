@@ -16,12 +16,18 @@ pub(crate) struct Input {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Field {
     #[serde(rename = "type")]
     kind: Kind,
     #[serde(rename = "enum", default, skip_serializing_if = "Vec::is_empty")]
     choices: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_length: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    minimum: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,6 +53,8 @@ impl Input {
                 name.starts_with(|c: char| c.is_ascii_lowercase())
                     && name.chars().all(|c| c.is_ascii_alphanumeric())
                     && (field.choices.is_empty() || matches!(field.kind, Kind::String))
+                    && (field.max_length.is_none() || matches!(field.kind, Kind::String))
+                    && (field.minimum.is_none() || matches!(field.kind, Kind::Integer))
             })
     }
 
@@ -66,11 +74,13 @@ impl Input {
                 .ok_or_else(|| Error::invalid(format!("Unknown field {key}")))?;
             let valid = match field.kind {
                 Kind::String => value.as_str().is_some_and(|s| {
-                    field.choices.is_empty() || field.choices.iter().any(|v| v == s)
+                    (field.choices.is_empty() || field.choices.iter().any(|v| v == s))
+                        && field.max_length.is_none_or(|max| s.chars().count() <= max)
                 }),
-                Kind::Integer => value
-                    .as_i64()
-                    .is_some_and(|n| n.unsigned_abs() <= 9_007_199_254_740_991),
+                Kind::Integer => value.as_i64().is_some_and(|n| {
+                    n.unsigned_abs() <= 9_007_199_254_740_991
+                        && field.minimum.is_none_or(|min| n >= min)
+                }),
                 Kind::Boolean => value.is_boolean(),
                 Kind::Number => value.is_number(),
                 Kind::Object => value.is_object(),

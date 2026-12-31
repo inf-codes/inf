@@ -27,8 +27,7 @@ const views = new sdk.LocalViews(
   },
 );
 
-// The desktop distribution only loads the local, trusted views selected by
-// build.ts. A remote transport can supply the same Client API to Runtime.
+// The build pins the publisher for both local and relayed view releases.
 Object.assign(window, {
   __INF_UI__: {
     // Independent bundles may emit the same utility at different positions.
@@ -92,10 +91,16 @@ document.addEventListener("DOMContentLoaded", async () => {
     mobile,
   );
   await client.refresh();
-  const node = mobile ? "mobile" : client.getSnapshot().state?.identity.nodeId;
-  if (node) await views.restoreProfile(node);
+  const unsubscribe = views.connect(client);
   const stop = client.start();
-  window.addEventListener("pagehide", stop, { once: true });
+  window.addEventListener(
+    "pagehide",
+    () => {
+      unsubscribe();
+      stop();
+    },
+    { once: true },
+  );
   createRoot(container).render(
     <sdk.Runtime client={client} registry={registry} views={views} />,
   );

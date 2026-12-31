@@ -11,6 +11,23 @@ const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
 const defaultProvider = { scope: "profile", key: "providerId" } as const;
 
+// Plain provider IDs predate per-chat model selection. Keep the two values
+// under one revision to avoid applying a model to a different provider.
+function selection(value: unknown) {
+  if (typeof value === "string") return { providerId: value };
+  if (
+    value &&
+    typeof value === "object" &&
+    "providerId" in value &&
+    typeof value.providerId === "string" &&
+    "model" in value &&
+    typeof value.model === "string"
+  ) {
+    return { providerId: value.providerId, model: value.model };
+  }
+  return undefined;
+}
+
 export default definePlugin((ctx) => {
   ctx.rpc.handle("getProvider", async (input) => {
     const stored =
@@ -20,11 +37,13 @@ export default definePlugin((ctx) => {
     const fallback = await ctx.values.get(defaultProvider);
     // Retired providers can remain in older chat preferences. Use the local
     // notebook for a missing adapter, never silently send to another model.
-    const preferred = stored?.value ?? fallback?.value;
+    const preferenceValue = selection(stored?.value ?? fallback?.value);
+    const preferred = preferenceValue?.providerId;
     const available =
       preferred && (await ctx.providers.list()).some((p) => p.id === preferred);
     return {
       providerId: available ? preferred : "inf.provider-notes",
+      model: available ? preferenceValue?.model : undefined,
       revision: stored?.revision ?? 0,
       defaultRevision: fallback?.revision ?? 0,
     };
@@ -39,7 +58,13 @@ export default definePlugin((ctx) => {
   ctx.rpc.handle("setProvider", (input) =>
     ctx.values.set({
       ...preference(text(input, "chatId")),
-      value: text(input, "providerId"),
+      value:
+        input.model === undefined
+          ? text(input, "providerId")
+          : {
+              providerId: text(input, "providerId"),
+              model: text(input, "model"),
+            },
       expectedRevision:
         input.expectedRevision === undefined
           ? undefined
@@ -48,9 +73,13 @@ export default definePlugin((ctx) => {
   );
   const submit = async (input: Input, queued: boolean) => {
     const chatId = text(input, "chatId");
+    const selected =
+      input.providerId === undefined
+        ? selection((await ctx.values.get(preference(chatId)))?.value)
+        : undefined;
     const providerId =
       input.providerId === undefined
-        ? ((await ctx.values.get(preference(chatId)))?.value ??
+        ? (selected?.providerId ??
           (await ctx.values.get(defaultProvider))?.value)
         : text(input, "providerId");
     if (typeof providerId !== "string" || !providerId.trim()) {
@@ -63,7 +92,9 @@ export default definePlugin((ctx) => {
     const message = text(input, "text");
     const options = input as TurnOptions;
     const result = await (queued ? ctx.turns.queue : ctx.turns.start)({
-      model: options.model,
+      model:
+        options.model ??
+        (selected?.providerId === providerId ? selected.model : undefined),
       effort: options.effort,
       permission: options.permission,
       serviceTier: options.serviceTier,
@@ -150,7 +181,6 @@ export default definePlugin((ctx) => {
       messageId: text(input, "messageId"),
       chatId: text(input, "chatId"),
       operationId: text(input, "operationId"),
-      providerId: "inf.provider-notes",
     }),
   );
   ctx.rpc.handle("get", (input) =>

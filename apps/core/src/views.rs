@@ -1,0 +1,577 @@
+//! UI distribution for desktop and headless nodes. An enrolled client may
+//! select a release by id and version. Only the host chooses files and keys.
+use crate::{Core, Error, Result, database::emit, entities::field};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+use rusqlite::{Connection, OptionalExtension, params};
+use semver::Version;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, OpenOptions},
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+const MAX_RELEASE: usize = 1024 * 1024;
+const MAX_FILES: usize = 32;
+const POLICY: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled-views.json"));
+const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"));
+
+#[derive(Deserialize)]
+struct Bundled {
+    required: bool,
+    version: String,
+    permissions: Vec<String>,
+}
+
+pub(crate) struct Views {
+    folders: Vec<PathBuf>,
+    bundled: BTreeMap<String, Bundled>,
+    publisher: Vec<u8>,
+}
+
+struct Release {
+    version: Version,
+    manifest: Value,
+    envelope: String,
+}
+
+impl Release {
+    fn digest(&self) -> String {
+        format!("{:x}", Sha256::digest(self.envelope.as_bytes()))
+    }
+}
+
+struct Selection {
+    enabled: bool,
+    active: Option<Release>,
+    previous: Option<Release>,
+}
+
+fn invalid() -> Error {
+    Error::new("view_invalid", "Unknown, stale or incompatible UI release")
+}
+
+pub(crate) fn revision(db: &Connection) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT coalesce(max(seq),0) FROM events WHERE kind='view.changed'",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+fn publisher_point() -> Vec<u8> {
+    // WebCrypto imports the publisher's DER SubjectPublicKeyInfo. ring
+    // consumes the uncompressed SEC1 point after the P-256 algorithm header.
+    const HEADER: &[u8] = &[
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06, 0x08,
+        0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+    ];
+    STANDARD
+        .decode(PUBLISHER.trim())
+        .ok()
+        .and_then(|key| key.strip_prefix(HEADER).map(Vec::from))
+        .filter(|key| key.len() == 65 && key[0] == 4)
+        .unwrap_or_default()
+}
+
+impl Views {
+    pub fn new(profile: &Path, plugins: &Path) -> Result<Self> {
+        let local = std::env::var_os("INF_VIEW_CATALOG")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| profile.join("catalog"));
+        let mut folders = vec![plugins.with_file_name("catalog")];
+        if local != folders[0] {
+            folders.push(local);
+        }
+        Ok(Self {
+            folders,
+            bundled: serde_json::from_str(POLICY)?,
+            publisher: publisher_point(),
+        })
+    }
+
+    fn verify(&self, envelope: String) -> Option<Release> {
+        if envelope.len() > MAX_RELEASE {
+            return None;
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Envelope {
+            payload: String,
+            signature: String,
+        }
+        let signed: Envelope = serde_json::from_str(&envelope).ok()?;
+        let signature = STANDARD.decode(signed.signature).ok()?;
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &self.publisher)
+            .verify(signed.payload.as_bytes(), &signature)
+            .ok()?;
+        let mut payload: Value = serde_json::from_str(&signed.payload).ok()?;
+        let manifest = payload.get_mut("manifest")?.take();
+        let id = manifest["id"].as_str()?;
+        let version = Version::parse(manifest["version"].as_str()?).ok()?;
+        if !crate::plugins::valid_name(id)
+            || !id.contains('.')
+            || !version.pre.is_empty()
+            || !version.build.is_empty()
+            || version.major.max(version.minor).max(version.patch) > 99_999_999
+            || payload["js"].as_str()?.is_empty()
+            || !payload["css"].is_string()
+            || manifest["requires"]["uiApi"] != "^1.0.0"
+            || !manifest["requires"]["slots"]
+                .as_array()?
+                .iter()
+                .all(Value::is_string)
+            || !manifest["permissions"]
+                .as_array()?
+                .iter()
+                .all(Value::is_string)
+            || manifest.to_string().len() > 32 * 1024
+        {
+            return None;
+        }
+        Some(Release {
+            envelope,
+            manifest,
+            version,
+        })
+    }
+
+    fn read_file(&self, path: &Path) -> Option<Release> {
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        let file = options.read(true).open(path).ok()?;
+        let metadata = file.metadata().ok()?;
+        if !metadata.is_file() || metadata.len() > MAX_RELEASE as u64 {
+            return None;
+        }
+        let mut text = String::new();
+        file.take(MAX_RELEASE as u64 + 1)
+            .read_to_string(&mut text)
+            .ok()?;
+        self.verify(text)
+    }
+
+    // Scan outside the SQLite lock. A malformed artifact cannot disable the
+    // bundled policy or prevent use of an already installed release.
+    fn catalog(&self, exact: Option<(&str, &str)>) -> BTreeMap<String, Release> {
+        let mut catalog: BTreeMap<String, Release> = BTreeMap::new();
+        for folder in &self.folders {
+            if folder.is_symlink() || !folder.is_dir() {
+                continue;
+            }
+            let Ok(entries) = fs::read_dir(folder) else {
+                continue;
+            };
+            for entry in entries
+                .flatten()
+                .filter(|entry| {
+                    entry.path().extension().is_some_and(|ext| ext == "json")
+                        && entry.file_type().is_ok_and(|kind| kind.is_file())
+                })
+                .take(MAX_FILES)
+            {
+                let Some(release) = self.read_file(&entry.path()) else {
+                    continue;
+                };
+                let id = release.manifest["id"].as_str().unwrap();
+                if let Some((wanted, version)) = exact
+                    && (id != wanted || release.manifest["version"] != version)
+                {
+                    continue;
+                }
+                if self.bundled.get(id).is_some_and(|base| {
+                    Version::parse(&base.version).is_ok_and(|version| release.version < version)
+                }) {
+                    continue;
+                }
+                if catalog
+                    .get(id)
+                    .is_none_or(|old| old.version < release.version)
+                {
+                    catalog.insert(id.to_owned(), release);
+                }
+            }
+        }
+        catalog
+    }
+
+    fn selection(&self, db: &Connection, id: &str) -> Result<Selection> {
+        let bundled = self.bundled.get(id);
+        let (enabled, active, previous) = db
+            .query_row(
+                "SELECT enabled,active,previous FROM view_packages WHERE id=?",
+                [id],
+                |row| {
+                    Ok((
+                        row.get::<_, bool>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )
+            .optional()?
+            .unwrap_or((true, None, None));
+        // Revalidate disk contents on every read, including the id binding.
+        let restore = |data: String| {
+            self.verify(data).filter(|r| {
+                r.manifest["id"] == id
+                    && bundled.is_none_or(|base| {
+                        Version::parse(&base.version).is_ok_and(|version| r.version > version)
+                    })
+            })
+        };
+        let active = active.and_then(restore);
+        let previous = previous.and_then(restore).filter(|r| {
+            active
+                .as_ref()
+                .is_some_and(|current| r.version < current.version)
+        });
+        Ok(Selection {
+            enabled: bundled.is_some_and(|entry| entry.required)
+                || (enabled && (active.is_some() || bundled.is_some())),
+            active,
+            previous,
+        })
+    }
+
+    fn list(&self, db: &Connection, catalog: &BTreeMap<String, Release>) -> Result<Value> {
+        let mut ids = self
+            .bundled
+            .keys()
+            .chain(catalog.keys())
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        let mut query = db.prepare("SELECT id FROM view_packages WHERE active IS NOT NULL")?;
+        for id in query.query_map([], |row| row.get::<_, String>(0))? {
+            ids.insert(id?);
+        }
+        let mut views = Vec::new();
+        for id in ids {
+            let state = self.selection(db, &id)?;
+            let base = self.bundled.get(&id);
+            let latest = catalog
+                .get(&id)
+                .into_iter()
+                .chain(state.active.as_ref())
+                .max_by_key(|r| &r.version);
+            if latest.is_none() && base.is_none() {
+                continue;
+            }
+            let mut item = json!({
+                "id": id, "bundled": base.is_some(), "enabled": state.enabled,
+                "required": base.is_some_and(|v| v.required)
+            });
+            if let Some(base) = base {
+                item["bundledVersion"] = json!(base.version);
+                item["bundledPermissions"] = json!(base.permissions);
+            }
+            if let Some(release) = latest {
+                for key in [
+                    "name",
+                    "description",
+                    "author",
+                    "category",
+                    "icon",
+                    "usage",
+                    "readme",
+                    "keywords",
+                    "screenshots",
+                    "requires",
+                    "permissions",
+                    "version",
+                ] {
+                    if let Some(value) = release.manifest.get(key) {
+                        item[key] = value.clone();
+                    }
+                }
+                item["digest"] = json!(release.digest());
+            }
+            if let Some(active) = &state.active {
+                item["installed"] = active.manifest["version"].clone();
+                item["rollback"] = match state.previous {
+                    Some(old) => {
+                        json!({"version": old.manifest["version"],"permissions": old.manifest["permissions"]})
+                    }
+                    None => {
+                        json!({"version":null,"permissions":base.map(|v| &v.permissions).cloned().unwrap_or_default()})
+                    }
+                };
+            }
+            views.push(item);
+        }
+        let reply = json!({"views":views,"revision":revision(db)?});
+        if reply.to_string().len() > 2 * 1024 * 1024 {
+            return Err(invalid());
+        }
+        Ok(reply)
+    }
+
+    fn change(
+        &self,
+        db: &Connection,
+        method: &str,
+        params: &Value,
+        candidate: Option<&Release>,
+    ) -> Result<Value> {
+        let id = field(params, "id")?;
+        let base = self.bundled.get(id);
+        let state = self.selection(db, id)?;
+        let result = if method == "views.enable" {
+            if base.is_some_and(|v| v.required) {
+                return Err(Error::new("plugin_required", "This plugin is required"));
+            }
+            if base.is_none() && state.active.is_none() {
+                return Err(invalid());
+            }
+            let enabled = params["enabled"].as_bool().ok_or_else(invalid)?;
+            let result = json!({"id":id,"enabled":enabled});
+            if state.enabled == enabled {
+                return Ok(result);
+            }
+            db.execute("INSERT INTO view_packages(id,enabled) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled",params![id,enabled])?;
+            result
+        } else {
+            let version = params.get("version").ok_or_else(invalid)?;
+            if method == "views.install" {
+                let release = candidate.ok_or_else(invalid)?;
+                if release.manifest["version"] != *version
+                    || params
+                        .get("digest")
+                        .is_some_and(|digest| *digest != release.digest())
+                    || base.is_some_and(|v| v.version == *version)
+                    || state
+                        .active
+                        .as_ref()
+                        .is_some_and(|r| release.version <= r.version)
+                {
+                    return Err(invalid());
+                }
+                let enabled = state.enabled || (base.is_none() && state.active.is_none());
+                db.execute(
+                    "INSERT INTO view_packages(id,enabled,active) VALUES(?,?,?)
+                     ON CONFLICT(id) DO UPDATE SET previous=active,active=excluded.active,enabled=excluded.enabled",
+                    params![id, enabled, release.envelope],
+                )?;
+            } else {
+                if state.active.is_none()
+                    || state
+                        .previous
+                        .as_ref()
+                        .map_or(&Value::Null, |v| &v.manifest["version"])
+                        != version
+                {
+                    return Err(invalid());
+                }
+                db.execute(
+                    "UPDATE view_packages SET active=?,previous=NULL WHERE id=?",
+                    params![state.previous.map(|r| r.envelope), id],
+                )?;
+            }
+            json!({"id":id,"version":version})
+        };
+        emit(db, "view.changed", &result)?;
+        Ok(result)
+    }
+}
+
+impl Core {
+    pub fn view_catalog(&self) -> Result<Vec<String>> {
+        Ok(self
+            .0
+            .views
+            .catalog(None)
+            .into_values()
+            .map(|r| r.envelope)
+            .collect())
+    }
+
+    pub(crate) fn views(&self, method: &str, params: Value) -> Result<Value> {
+        let views = &self.0.views;
+        let db = &self.0.db;
+        if method == "views.list" {
+            let catalog = views.catalog(None);
+            return views.list(&*db.read()?, &catalog);
+        }
+        let id = field(&params, "id")?;
+        if method == "views.get" {
+            let version = field(&params, "version")?;
+            let active = views.selection(&*db.read()?, id)?.active;
+            let exact = views
+                .bundled
+                .get(id)
+                .filter(|base| base.version == version)
+                .map(|_| (id, version));
+            let release = active
+                .filter(|r| r.manifest["version"] == version)
+                .or_else(|| {
+                    views
+                        .catalog(exact)
+                        .remove(id)
+                        .filter(|r| r.manifest["version"] == version)
+                })
+                .ok_or_else(invalid)?;
+            return Ok(json!({"envelope":release.envelope}));
+        }
+        let release = if method == "views.install" {
+            views.catalog(None).remove(id)
+        } else {
+            None
+        };
+        db.write(|db| views.change(db, method, &params, release.as_ref()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::{Database, id, private_directory};
+    use ring::{
+        rand::SystemRandom,
+        signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair},
+    };
+
+    fn signer() -> EcdsaKeyPair {
+        let random = SystemRandom::new();
+        let algorithm = &ECDSA_P256_SHA256_FIXED_SIGNING;
+        let key = EcdsaKeyPair::generate_pkcs8(algorithm, &random).unwrap();
+        EcdsaKeyPair::from_pkcs8(algorithm, key.as_ref(), &random).unwrap()
+    }
+
+    fn envelope(key: &EcdsaKeyPair, id: &str, version: &str) -> String {
+        let payload = json!({
+            "manifest":{"id":id,"version":version,"name":"Example","permissions":["rpc:demo/list"],
+                "requires":{"uiApi":"^1.0.0","slots":[]},
+                "required": true, "enabled": true, "installed": "forged"},
+            "js":"example()", "css":""
+        })
+        .to_string();
+        let signature = key.sign(&SystemRandom::new(), payload.as_bytes()).unwrap();
+        json!({"payload":payload,"signature":STANDARD.encode(signature.as_ref())}).to_string()
+    }
+
+    #[test]
+    fn fresh_install_without_releases_still_enforces_local_policy() -> Result<()> {
+        let folder = std::env::temp_dir().join(id());
+        let db = Database::open(&folder)?;
+        let mut views = Views::new(&folder, &folder.join("plugins.json"))?;
+        views.folders = vec![folder.join("catalog")];
+        assert_eq!(views.publisher.len(), 65);
+        let list = views.list(&*db.read()?, &views.catalog(None))?;
+        assert!(
+            list["views"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["bundled"] == true && row.get("version").is_none())
+        );
+        let disable = |id: &str| {
+            db.write(|db| views.change(db, "views.enable", &json!({"id":id,"enabled":false}), None))
+        };
+        assert_eq!(
+            disable("inf.workbench").unwrap_err().code,
+            "plugin_required"
+        );
+        assert_eq!(disable("example.unknown").unwrap_err().code, "view_invalid");
+        disable("inf.chat-assist")?;
+        assert!(!views.selection(&*db.read()?, "inf.chat-assist")?.enabled);
+        Ok(())
+    }
+
+    #[test]
+    fn signed_views_require_opt_in_bind_to_identity_and_survive_catalog_changes() -> Result<()> {
+        let folder = std::env::temp_dir().join(id());
+        let catalog = folder.join("catalog");
+        private_directory(&catalog)?;
+        let db = Database::open(&folder)?;
+        let mut views = Views::new(&folder, &folder.join("plugins.json"))?;
+        views.folders = vec![catalog.clone()];
+        let key = signer();
+        views.publisher = key.public_key().as_ref().to_vec();
+        let plugin = "example.new";
+        let initial = envelope(&key, plugin, "1.0.0");
+        assert!(views.verify(envelope(&signer(), plugin, "1.0.0")).is_none());
+        assert!(
+            views
+                .verify(initial.replace("example()", "injected()"))
+                .is_none()
+        );
+        assert!(views.verify(envelope(&key, plugin, "1.0.0-beta")).is_none());
+        assert!(views.verify(envelope(&key, "../bad", "1.0.0")).is_none());
+        fs::write(catalog.join("a.json"), &initial)?;
+        fs::write(catalog.join("b.json"), "{}")?;
+        fs::write(catalog.join("c.json"), envelope(&signer(), plugin, "3.0.0"))?;
+        let candidates = views.catalog(None);
+        assert_eq!(candidates.len(), 1);
+        let list = views.list(&*db.read()?, &candidates)?;
+        let entry = list["views"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == plugin)
+            .unwrap();
+        for field in ["enabled", "required", "bundled"] {
+            assert_eq!(entry[field], false);
+        }
+        assert!(entry.get("installed").is_none());
+        let first = &candidates[plugin];
+        let install = |release: &Release, digest: &str| {
+            db.write(|db| {
+                views.change(
+                    db,
+                    "views.install",
+                    &json!({"id":plugin,"version":release.version.to_string(),"digest":digest}),
+                    Some(release),
+                )
+            })
+        };
+        assert!(install(first, "mismatched").is_err());
+        install(first, &first.digest())?;
+        assert!(install(first, &first.digest()).is_err());
+        assert!(views.selection(&*db.read()?, plugin)?.enabled);
+        let upgraded = views.verify(envelope(&key, plugin, "2.0.0")).unwrap();
+        install(&upgraded, &upgraded.digest())?;
+        fs::write(catalog.join("a.json"), "replaced")?;
+        drop(db);
+        let db = Database::open(&folder)?;
+        let state = views.selection(&*db.read()?, plugin)?;
+        assert_eq!(state.active.unwrap().envelope, upgraded.envelope);
+        assert_eq!(state.previous.unwrap().envelope, initial);
+        let rollback = |version: Value| {
+            db.write(|db| {
+                views.change(
+                    db,
+                    "views.rollback",
+                    &json!({"id":plugin,"version":version}),
+                    None,
+                )
+            })
+        };
+        assert!(rollback(Value::Null).is_err());
+        rollback(json!("1.0.0"))?;
+        assert_eq!(
+            views
+                .selection(&*db.read()?, plugin)?
+                .active
+                .unwrap()
+                .envelope,
+            initial
+        );
+        rollback(Value::Null)?;
+        assert!(!views.selection(&*db.read()?, plugin)?.enabled);
+        assert_eq!(revision(&*db.read()?)?, 4);
+        db.read()?.execute(
+            "UPDATE view_packages SET active=? WHERE id=?",
+            params![envelope(&key, "example.other", "1.0.0"), plugin],
+        )?;
+        assert!(views.selection(&*db.read()?, plugin)?.active.is_none());
+        Ok(())
+    }
+}

@@ -1,6 +1,6 @@
 import { join, resolve } from "node:path";
 
-const out = join(import.meta.dir, "dist");
+const out = process.env.INF_MOBILE_DIST ?? join(import.meta.dir, "dist");
 const root = resolve(import.meta.dir, "../..");
 const build = Bun.spawnSync(["bun", "packages/ui-runtime/build.ts"], {
   cwd: root,

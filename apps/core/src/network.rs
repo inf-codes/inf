@@ -40,7 +40,8 @@ fn denied() -> Error {
     Error::new("permission_denied", "Device or method not authorized")
 }
 
-// Administrative calls, secret values and nested forwarding never travel via public RPC.
+// Enrolled devices may manage releases from this node's trusted catalogs.
+// Key management, native bindings, secrets and nested forwarding stay local.
 fn public(method: &str) -> bool {
     matches!(
         method,
@@ -49,6 +50,15 @@ fn public(method: &str) -> bool {
             | "events.list"
             | "plugins.list"
             | "plugins.enable"
+            | "market.list"
+            | "market.install"
+            | "market.enable"
+            | "market.rollback"
+            | "views.list"
+            | "views.get"
+            | "views.install"
+            | "views.enable"
+            | "views.rollback"
             | "plugin.call"
             | "turns.cancel"
             | "turns.respond"
@@ -141,9 +151,16 @@ impl Core {
             "plugin.call" => self.invoke(
                 serde_json::from_value(params)?,
                 &[format!("device:{sender}")],
-                None,
             ),
-            _ if public(method) => self.call(method, params),
+            _ if public(method) => self.call(method, params).map_err(|err| {
+                if (method.starts_with("market.") || method.starts_with("views."))
+                    && matches!(err.code.as_str(), "io_error" | "db_error")
+                {
+                    Error::new(&err.code, "Cannot access the node's plugin storage")
+                } else {
+                    err
+                }
+            }),
             _ => Err(denied()),
         }
     }

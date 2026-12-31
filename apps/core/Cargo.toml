@@ -27,3 +27,6 @@ rustls = {version = "0.23", default-features = false, features = ["ring","std","
 
 [dev-dependencies]
 inf-relay = { path = "../relay" }
+
+[build-dependencies]
+serde_json.workspace = true

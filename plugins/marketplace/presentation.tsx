@@ -161,9 +161,10 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
   if (entry.kind === "Repository") return null;
   const { offer, view, installed, enabled, required, id } = entry;
   const { busy, change } = controls;
+  const rollback = view?.rollback ?? offer?.rollback;
   return (
     <div className="flex flex-wrap items-center justify-end gap-2 text-xs [&>button]:relative [&>button]:z-20">
-      {view?.restore && (
+      {(view?.restore || rollback) && (
         <Button
           size="sm"
           variant="outline"
@@ -177,9 +178,9 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
         <Button
           size="sm"
           disabled={busy}
-          onClick={() => change(entry, "update")}
+          onClick={() => change(entry, installed ? "update" : "install")}
         >
-          Update to {view.candidate.version}
+          {installed ? `Update to ${view.candidate.version}` : "Install"}
         </Button>
       )}
       {offer &&
@@ -204,7 +205,7 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
         installed && (
           <Switch
             checked={enabled}
-            disabled={busy}
+            disabled={busy || view?.immutable}
             aria-label={`${enabled ? "Disable" : "Enable"} ${id}`}
             onCheckedChange={() => change(entry, "toggle")}
           />
@@ -251,6 +252,19 @@ function Permissions({
 }) {
   if (entry.kind === "Repository") return null;
   const after = entry.view?.candidate?.permissions ?? entry.offer?.permissions;
+  const rollback = entry.view?.rollback ?? entry.offer?.rollback;
+  const previous = rollback && summary && (
+    <p className="wrap-anywhere text-xs text-muted-foreground">
+      {rollback.version
+        ? `Rollback to ${rollback.version}`
+        : entry.view?.bundled
+          ? "Restore bundled version"
+          : "Undo installation"}
+      {rollback.permissions.length
+        ? ` grants ${rollback.permissions.join(" · ")}`
+        : ""}
+    </p>
+  );
   if (
     !after ||
     (entry.installed &&
@@ -258,16 +272,19 @@ function Permissions({
       entry.version === entry.offer?.version) ||
     (!summary && after.join() === entry.permissions.join())
   )
-    return null;
+    return previous || null;
   return (
-    <p className="wrap-anywhere text-xs text-muted-foreground">
-      {after.length
-        ? entry.installed
-          ? "Update grants"
-          : "Install grants"
-        : ""}{" "}
-      {after.join(" · ") || "No permissions"}
-    </p>
+    <>
+      {previous}
+      <p className="wrap-anywhere text-xs text-muted-foreground">
+        {after.length
+          ? entry.installed
+            ? "Update grants"
+            : "Install grants"
+          : ""}{" "}
+        {after.join(" · ") || "No permissions"}
+      </p>
+    </>
   );
 }
 

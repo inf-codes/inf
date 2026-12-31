@@ -6,9 +6,14 @@ import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
 const requested = Bun.argv[2] === "--pack" ? Bun.argv[3] : undefined;
-if (Bun.argv[2] && (!requested || !Object.hasOwn(policy.views, requested)))
-  throw Error("Pass --pack <trusted view ID>");
+if (
+  Bun.argv[2] &&
+  (!requested || !/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$/.test(requested))
+)
+  throw Error("Pass --pack <view ID> [source directory]");
 const sourceDir = requested && Bun.argv[4] ? resolve(Bun.argv[4]) : undefined;
+if (requested && !sourceDir && !Object.hasOwn(policy.views, requested))
+  throw Error("An additional view requires a source directory");
 const out = requested
   ? join(
       sourceDir ??
@@ -110,7 +115,9 @@ if (!requested) {
   await Bun.write(join(out, "ui.css"), await sharedStyles());
   styles.push('<link rel="stylesheet" href="./ui.css" data-view="ui">');
 }
-for (const [id, folder] of Object.entries(policy.views)) {
+const entries =
+  sourceDir && requested ? { [requested]: "external" } : policy.views;
+for (const [id, folder] of Object.entries(entries)) {
   if (requested && requested !== id) continue;
   if (!/^[\w.-]+$/.test(id) || !/^[\w-]+$/.test(folder))
     throw Error("Invalid UI policy");

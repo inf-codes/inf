@@ -12,6 +12,7 @@ import {
   type Subagent,
   text,
 } from "@inf.codes/plugin-sdk/server";
+import { providerTools } from "@inf.codes/plugin-sdk/tools";
 
 import { installAssist } from "./assist.ts";
 
@@ -22,9 +23,9 @@ function object(value: unknown): Input {
   return value as Input;
 }
 
-async function initialize(server: NativeStream, plan = false) {
+async function initialize(server: NativeStream, experimental = false) {
   await request(server, 1, "initialize", {
-    ...(plan ? { capabilities: { experimentalApi: true } } : {}),
+    ...(experimental ? { capabilities: { experimentalApi: true } } : {}),
     clientInfo: { name: "inf_codes", title: "Inf", version: "0.1.0" },
   });
   await server.write({ method: "initialized" });
@@ -41,7 +42,7 @@ async function preferences(ctx: PluginContext) {
   };
 }
 
-async function listModels(server: NativeStream) {
+async function listModels(server: NativeStream, pending?: Input[]) {
   const models: {
     id: string;
     name: string;
@@ -53,11 +54,17 @@ async function listModels(server: NativeStream) {
   const seen = new Set<string>();
   let cursor: string | undefined;
   for (let page = 0; page < 8; page++) {
-    const result = await request(server, 3 + page, "model/list", {
-      cursor,
-      limit: 100,
-      includeHidden: false,
-    });
+    const result = await request(
+      server,
+      pending ? `models-${page}` : 3 + page,
+      "model/list",
+      {
+        cursor,
+        limit: 100,
+        includeHidden: false,
+      },
+      pending,
+    );
     if (!Array.isArray(result.data) || result.data.length > 100)
       throw new PluginError("codex_protocol", "Invalid model list");
     for (const raw of result.data) {
@@ -200,13 +207,37 @@ type Session = {
   write: boolean;
   steering: Map<string, string>;
   agents: Map<string, Subagent>;
+  pending: Input[];
+  tools: Awaited<ReturnType<typeof providerTools>>;
 };
+
+// A model lookup may receive a withdrawal before the matching response.
+// Check queued frames before submitting an action to Core.
+function withdrawn(session: Session, requestId: unknown) {
+  return session.pending.some(({ method, params }) => {
+    if (!record(params)) return false;
+    if (
+      method === "notifications/cancelled" ||
+      method === "serverRequest/resolved"
+    )
+      return params.requestId === requestId;
+    return (
+      method === "turn/completed" &&
+      params.threadId === session.threadId &&
+      record(params.turn) &&
+      params.turn.id === session.turnId
+    );
+  });
+}
 
 async function next(server: NativeStream, session?: Session): Promise<Input> {
   while (true) {
-    const event = session
-      ? await server.readEvent()
-      : { frame: await server.read() };
+    const queued = session?.pending.shift();
+    const event = queued
+      ? { frame: queued }
+      : session
+        ? await server.readEvent()
+        : { frame: await server.read() };
     if ("steer" in event) {
       if (!session)
         throw new PluginError("codex_protocol", "Missing active turn");
@@ -241,12 +272,38 @@ async function next(server: NativeStream, session?: Session): Promise<Input> {
     const approval =
       frame.method === "item/commandExecution/requestApproval" ||
       frame.method === "item/fileChange/requestApproval";
-    const params = frame.params ? object(frame.params) : {};
+    const params = record(frame.params) ? frame.params : {};
     const active =
       session &&
       params.threadId === session.threadId &&
       params.turnId === session.turnId;
-    if (approval) {
+    if (frame.method === "item/tool/call") {
+      const { tool, callId, arguments: args } = params;
+      const valid =
+        active &&
+        (identifier(frame.id) || Number.isSafeInteger(frame.id)) &&
+        identifier(callId) &&
+        identifier(tool) &&
+        record(args) &&
+        params.namespace == null &&
+        params.parentRef == null &&
+        params.parentThreadId == null &&
+        params.parentToolUseId == null &&
+        params.parent_tool_use_id == null;
+      const result = valid
+        ? await session.tools.invoke(
+            { name: tool, callId, arguments: args },
+            () => withdrawn(session, frame.id),
+          )
+        : { success: false, text: "Invalid or inactive tool call" };
+      await server.write({
+        id: frame.id,
+        result: {
+          success: result.success,
+          contentItems: [{ type: "inputText", text: result.text }],
+        },
+      });
+    } else if (approval) {
       let decision = "decline";
       if (active && session.write) {
         const change = frame.method === "item/fileChange/requestApproval";
@@ -325,15 +382,21 @@ async function next(server: NativeStream, session?: Session): Promise<Input> {
 
 async function request(
   server: NativeStream,
-  id: number,
+  id: number | string,
   method: string,
   params: Input,
   pending?: Input[],
 ) {
   await server.write({ id, method, params });
   while (true) {
-    const frame = await next(server);
-    if (frame.id === undefined) {
+    // A model lookup can be nested in a live dynamic tool call. Preserve
+    // notifications, requests and steering acknowledgements in wire order.
+    const nested = method === "model/list" && !!pending;
+    const frame = nested ? await server.read() : await next(server);
+    if (
+      frame.id === undefined ||
+      (nested && (frame.method || frame.id !== id))
+    ) {
       if (pending) {
         if (pending.length >= 128)
           throw new PluginError(
@@ -735,7 +798,11 @@ async function prompt(
   });
   try {
     const plan = input.promptMode === "plan";
-    await initialize(server, plan);
+    const pending: Input[] = [];
+    const bridge = await providerTools(ctx, input, () =>
+      listModels(server, pending),
+    );
+    await initialize(server, plan || !!bridge.definitions.length);
     const model = input.model ?? (await preferences(ctx)).model;
     if (
       (model && !modelId.test(model)) ||
@@ -765,6 +832,24 @@ async function prompt(
           ? "workspace-write"
           : "read-only",
     };
+    const begin = (id: number) =>
+      request(server, id, "thread/start", {
+        ...policy,
+        ...(bridge.definitions.length
+          ? {
+              developerInstructions: bridge.instructions,
+              dynamicTools: bridge.definitions.map(
+                ({ name, description, inputSchema }) => ({
+                  type: "function",
+                  name,
+                  description,
+                  inputSchema,
+                  deferLoading: false,
+                }),
+              ),
+            }
+          : {}),
+      });
     // Older builds stored a thread ID before the first turn was accepted.
     // Codex only creates its rollout at the first successful turn/start.
     // Reopen only on its explicit missing-rollout response, before submitting
@@ -785,7 +870,7 @@ async function prompt(
           error.code !== "codex_missing_thread"
         )
           throw error;
-        opened = await request(server, 5, "thread/start", policy);
+        opened = await begin(5);
       }
     } else {
       const fork = input.forkFrom
@@ -809,7 +894,7 @@ async function prompt(
           threadId: fork.threadId,
           lastTurnId: fork.turnId,
         });
-      } else opened = await request(server, 2, "thread/start", policy);
+      } else opened = await begin(2);
     }
     const threadId = text(object(opened.thread), "id");
     if (resumed && prior?.value !== threadId)
@@ -818,7 +903,6 @@ async function prompt(
     const actual = short(opened.model, 192) || model;
     if (plan && !actual)
       throw new PluginError("invalid_params", "Choose a model to start a plan");
-    const pending: Input[] = [];
     const started = await request(
       server,
       3,
@@ -828,6 +912,16 @@ async function prompt(
         threadId,
         effort: input.effort,
         serviceTierForTurn: input.serviceTier,
+        ...((resumed || forked) && bridge.instructions
+          ? {
+              additionalContext: {
+                inf_scheduling: {
+                  kind: "application",
+                  value: bridge.instructions,
+                },
+              },
+            }
+          : {}),
         ...(plan
           ? {
               collaborationMode: {
@@ -900,19 +994,23 @@ async function prompt(
       write,
       steering: new Map(),
       agents: new Map(),
+      pending,
+      tools: bridge,
     };
     const streamed = new Set<string>();
     const tools = new Map<string, Tool>();
     let lastMessage: string | undefined;
+    let finalText: string | undefined;
+    let complete = true;
     async function append(id: string, value: string) {
-      await ctx.turn.delta({
-        text: (lastMessage && lastMessage !== id ? "\n\n" : "") + value,
-      });
+      await bridge.delta(
+        (lastMessage && lastMessage !== id ? "\n\n" : "") + value,
+      );
       lastMessage = id;
       streamed.add(id);
     }
     while (true) {
-      const frame = pending.shift() ?? (await next(server, session));
+      const frame = await next(server, session);
       if (
         ![
           "item/agentMessage/delta",
@@ -972,6 +1070,7 @@ async function prompt(
             hint[info] ?? "Codex did not complete the turn",
           );
         }
+        await bridge.finish(complete && finalText !== undefined, finalText);
         return { status: "completed" };
       }
       if (!agentId && params.turnId !== turnId) continue;
@@ -1082,6 +1181,19 @@ async function prompt(
         )
           continue;
         const done = frame.method === "item/completed";
+        if (
+          !agentId &&
+          item.type === "dynamicToolCall" &&
+          bridge.definitions.some(({ name }) => name === item.tool)
+        ) {
+          // The authenticated request, not the echoed notification, owns the activity.
+          continue;
+        }
+        if (done && item.type === "agentMessage") {
+          if (item.phase === "commentary" || finalText !== undefined)
+            complete = false;
+          if (typeof item.text === "string") finalText = item.text;
+        }
         if (item.type === "commandExecution" || item.type === "fileChange") {
           if (done) {
             const partial = tools.get(item.id);

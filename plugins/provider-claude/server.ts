@@ -7,6 +7,7 @@ import {
   type ProviderRequest,
   type ProviderResult,
 } from "@inf.codes/plugin-sdk/server";
+import { providerTools } from "@inf.codes/plugin-sdk/tools";
 
 function object(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -21,6 +22,7 @@ async function prompt(
   ctx: PluginContext,
   input: ProviderRequest,
 ): Promise<ProviderResult> {
+  const tools = await providerTools(ctx, input);
   const claude = await ctx.process.spawn({
     binary: "claude",
     operation: "prompt",
@@ -49,17 +51,26 @@ async function prompt(
                 },
           ),
           { type: "text", text: input.text },
+          ...(tools.instructions
+            ? [{ type: "text", text: tools.instructions }]
+            : []),
         ],
       },
     });
     await claude.closeInput();
     let streamed = false;
+    let complete = true;
     while (true) {
       const frame = await claude.read();
       if (frame.type === "stream_event" && !frame.parent_tool_use_id) {
         const event = object(frame.event);
+        if (event.type === "message_delta") {
+          const reason = object(event.delta).stop_reason;
+          if (reason && reason !== "end_turn") complete = false;
+        }
         if (event.type === "content_block_start") {
           const block = object(event.content_block);
+          if (block.type === "tool_use") complete = false;
           if (
             block.type === "tool_use" &&
             typeof block.name === "string" &&
@@ -76,7 +87,7 @@ async function prompt(
           typeof delta.text === "string" &&
           delta.text
         ) {
-          await ctx.turn.delta({ text: delta.text });
+          await tools.delta(delta.text);
           streamed = true;
         }
       } else if (frame.type === "control_request") {
@@ -92,8 +103,14 @@ async function prompt(
           );
         }
         if (!streamed && typeof frame.result === "string" && frame.result) {
-          await ctx.turn.delta({ text: frame.result });
+          await tools.delta(frame.result);
         }
+        await tools.finish(
+          complete &&
+            (!frame.stop_reason || frame.stop_reason === "end_turn") &&
+            typeof frame.result === "string",
+          typeof frame.result === "string" ? frame.result : undefined,
+        );
         return { status: "completed" };
       }
     }

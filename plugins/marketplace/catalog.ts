@@ -25,6 +25,7 @@ export type Catalog = {
     permissions: string[];
     installed: string | null;
     enabled: boolean;
+    rollback?: { version: string; permissions: string[] } | null;
     repository?: string;
     commit?: string | null;
   }[];
@@ -130,7 +131,7 @@ export function entries(
       version: offer?.installed ?? data.version,
       permissions: data.permissions,
       required: view?.required ?? (!offer && data.required !== false),
-      installed: !offer || !!offer.installed,
+      installed: view?.installed ?? (!offer || !!offer.installed),
       enabled: offer?.enabled ?? data.enabled !== false,
       view,
       offer,

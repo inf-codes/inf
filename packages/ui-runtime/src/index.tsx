@@ -148,8 +148,11 @@ export class Registry {
     else this.#disabled.add(id);
     this.#publish(id, views);
   }
-  #publish(id: string, views: Contributions) {
-    this.#installed.set(id, views);
+  #publish(id: string, views: Contributions, remove = false) {
+    if (remove) {
+      this.#installed.delete(id);
+      this.#disabled.delete(id);
+    } else this.#installed.set(id, views);
     for (const name of views.keys()) {
       const current: Contribution[] = [];
       for (const [owner, contributions] of this.#installed) {
@@ -171,7 +174,12 @@ export class Registry {
 
   register = (id: string, setup: View) => {
     if (this.#installed.has(id)) throw Error(`Duplicate UI plugin: ${id}`);
-    this.#publish(id, this.#stage(id, setup));
+    const views = this.#stage(id, setup);
+    this.#publish(id, views);
+    return () => {
+      if (this.#installed.get(id) === views && !this.isRequired(id))
+        this.#publish(id, views, true);
+    };
   };
 
   replace = (id: string, setup: View): (() => void) => {
@@ -259,8 +267,16 @@ export function useCore() {
   };
 }
 
+const ignoreChanges = () => () => {};
+const emptyRevision = () => 0;
 export function useViews() {
-  return useSession().views;
+  const views = useSession().views;
+  useSyncExternalStore(
+    views?.subscribe ?? ignoreChanges,
+    views?.snapshot ?? emptyRevision,
+    views?.snapshot ?? emptyRevision,
+  );
+  return views;
 }
 
 export function useArea(name: string) {
