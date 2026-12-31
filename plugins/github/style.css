@@ -1,0 +1,51 @@
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
+@tailwind utilities;
+
+.github-page {
+  overflow-wrap: anywhere;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.github-page .grid:not([class*="grid-cols-"]),
+.github-box,
+.github-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.github-box {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  background: var(--background);
+}
+
+.github-page [data-slot="badge"] {
+  max-width: 100%;
+  white-space: normal;
+  height: auto;
+  min-height: 1.25rem;
+}
+
+.github-row {
+  width: 100%;
+  padding: 0.875rem 1rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.github-row:is(:hover, :focus-visible) {
+  background: var(--muted);
+}
+
+.github-row:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  .github-page :is(button, input, select) {
+    min-height: 2.75rem;
+  }
+}

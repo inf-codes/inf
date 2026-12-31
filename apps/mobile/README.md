@@ -65,7 +65,13 @@ On either display, the workbench places navigation in the free part of the syste
 
 After `bun run build:core`, run `bun test ./packages/ui-runtime/tests/duo*.browser.ts` from the repository root with Chrome installed. The tests inject both bar positions, a fold and a reduced viewport into the embedded frontend. On the Duo simulator, also open **Devices**, partially fold the display, rotate it and switch to the cover display while editing a draft to check the native handoff.
 
+## Push notifications
+
+Set `EXPO_PROJECT_ID` to the Expo project UUID before the native build and configure its push credentials. Android also requires `EXPO_GOOGLE_SERVICES_FILE` pointing to the matching Google services JSON. Keep this file outside Git. Builds without a project ID leave remote notifications disabled. After installing a configured build, open **Settings → Push Notifications** to [register the phone and send a test alert](../../plugins/push-notifications/README.md).
+
 ## Pairing
+
+For a LAN invitation, the network owner can enable **Settings → Local Network → Allow local connections** and choose **Use local network** when connecting a phone. Keep both devices on the same private network. If the owner's address changes, pair again with a fresh QR code. See [Local Network](../../plugins/local-network/README.md) for the address format and limitations.
 
 1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use and shows the QR code. An existing network retains its relay. A loopback URL is only suitable for a local test.
 2. On the phone, tap **Scan QR code** and point the camera at the computer screen. You can also choose a photo containing a single code or paste the invitation using **Enter invitation code**. Keep the one-time invitation private.

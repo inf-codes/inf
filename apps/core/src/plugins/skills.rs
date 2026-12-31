@@ -48,6 +48,8 @@ impl Definition {
                     && !method.starts_with("provider.")
                     && !method.starts_with("worker.")
                     && method != "tool.run"
+                    && !m.is_context_method(method)
+                    && !m.is_admission(method)
                     && m.methods.contains(method)
                     && m.schemas.contains_key(method)
             })
@@ -450,7 +452,8 @@ mod tests {
                  INSERT INTO chats(id,workspace_id,title) VALUES('c','w','chat');",
             )?;
             db.execute(
-                "INSERT INTO pending_turns VALUES ('t','c','fixture','user','op','$test.notes:read',?)",
+                "INSERT INTO pending_turns(id,chat_id,provider_id,initiator,operation_id,input,options)
+                 VALUES ('t','c','fixture','user','op','$test.notes:read',?)",
                 [&options],
             )?;
             Ok(options)
@@ -458,16 +461,20 @@ mod tests {
         drop(core);
         let reopened = open()?;
         let db = reopened.0.db.read()?;
-        db.execute(
-            "INSERT INTO turns(id,chat_id,execution_node_id,provider_id,status,initiator,operation_id,input,options)
-             SELECT id,chat_id,node_id,provider_id,'running',initiator,operation_id,input,options FROM pending_turns,identity",
-            [],
-        )?;
+        // Recovery preserves the queued request as interrupted. Simulate a
+        // running provider with those stored options to test stale authority.
+        assert_eq!(
+            db.execute(
+                "UPDATE turns SET status='running' WHERE id='t' AND status='interrupted'",
+                [],
+            )?,
+            1
+        );
         let actual: String =
             db.query_row("SELECT options FROM turns WHERE id='t'", [], |r| r.get(0))?;
         assert_eq!(actual, options);
         drop(db);
-        // A restart leaves the queued request runnable but does not restore authority.
+        // A restart never restores authority.
         assert!(selected(&reopened, "t", "fixture", None)?.is_empty());
         reopened.0.db.write(|db| {
             let fresh = reopened.bind_skills(db, "$test.notes:read", None, "{}".into())?;

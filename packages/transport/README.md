@@ -1,6 +1,6 @@
 # Inf transport
 
-The synchronous Rust API owns one outbound WebSocket per registered device.
+The synchronous Rust API normally owns one outbound WebSocket per registered device.
 The host supplies a thread-safe RPC handler and decides which application
 methods, scopes and resources each authenticated device can use. The relay has
 no application permissions. See the [relay setup](../../apps/relay/README.md).
@@ -27,6 +27,31 @@ online flags for authenticated peers. Existing profiles keep their URL.
 4. Bind local permissions and caches to the peer fingerprint. It covers the
    network, device ID, role and both public keys. A replacement device using
    the same name receives a different fingerprint.
+
+## Optional local network
+
+The network owner can enable the Local Network plugin's listener in Settings.
+It binds one private IPv4 address and preserves the selected port in the Core
+profile. The owner keeps its primary relay connection. On the owner, a running
+listener adds `lanAddress` to `network.list`. Pass `lan: true` to
+`network.invite` to issue a signed QR code or manual invitation for that
+listener. Omitting the flag keeps the normal relay path.
+
+A LAN invitation uses `ws://<private IPv4>:<port>/v1/lan`. WebSocket routing
+metadata is visible on the local network. Application data stays inside the
+same mutually authenticated Noise sessions. The listener accepts only signed
+registrations from the owner's roster and its live LAN invitations. Pairing
+still requires the owner to confirm the new device's fingerprint.
+
+LAN-paired devices keep the IP and port in their profile and have no automatic
+public relay fallback. If the owner changes IP, pair again. Disabling the
+listener or its plugin closes active LAN connections and pending LAN invites.
+The standalone relay and existing devices using it remain independent.
+
+For integration testing on a trusted network, set `INF_TEST_LAN_IP` to the
+owner's private IPv4 address when running `cargo test --locked -p inf-transport`
+or `bun test apps/core/tests/lan.test.ts` with Core and the catalog built.
+Without that flag the tests do not expose a LAN listener.
 
 ## Enroll and revoke
 
@@ -67,8 +92,9 @@ Each pair uses Snow's Noise KK exchange with pinned X25519 public keys,
 ChaChaPoly and SHA-256. The prologue binds the device identities. No command
 travels in a handshake. Noise's ordered record counters reject replay and
 new sessions use fresh handshakes. RPC envelopes up to 4 MiB are divided
-into 60 KiB chunks inside the encrypted channel. A node permits 32 pending
-requests, eight concurrent handlers and 32 trusted peers.
+into 60 KiB chunks inside the encrypted channel. Each connection permits 32
+pending requests. A node shares eight concurrent handlers and 32 trusted
+peers across its connections.
 
 The native ABI in [inf_transport.h](include/inf_transport.h) exposes
 `inf_transport_call` and `inf_transport_free` from the static and dynamic

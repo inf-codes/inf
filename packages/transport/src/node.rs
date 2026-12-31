@@ -50,7 +50,9 @@ struct State {
     changed: watch::Sender<u64>,
     relay_connected: AtomicBool,
     handler: Arc<Handler>,
-    online: RwLock<HashMap<String, Uuid>>,
+    // A peer can have two independent sessions during a LAN transition.
+    // Bind each queued call to the original session. Never replay it elsewhere.
+    online: RwLock<HashMap<(String, Uuid), mpsc::Sender<Command>>>,
     workers: Arc<Semaphore>,
 }
 
@@ -58,7 +60,10 @@ pub struct Node {
     device_id: String,
     pub(crate) invites: Mutex<HashMap<String, Enrollment>>,
     state: Arc<State>,
-    commands: mpsc::Sender<Command>,
+    _primary: Connection,
+}
+
+pub(crate) struct Connection {
     stop: Option<oneshot::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -84,9 +89,24 @@ impl Node {
             online: RwLock::new(HashMap::new()),
             workers: Arc::new(Semaphore::new(8)),
         });
+        let primary = Connection::start(state.clone(), None, expires)?;
+        Ok(Self {
+            device_id,
+            invites: Mutex::default(),
+            state,
+            _primary: primary,
+        })
+    }
+
+    pub(crate) fn attach(&self, url: String) -> Result<Connection> {
+        Connection::start(self.state.clone(), Some(url), None)
+    }
+}
+
+impl Connection {
+    fn start(shared: Arc<State>, url: Option<String>, expires: Option<Duration>) -> Result<Self> {
         let (commands, mut receiver) = mpsc::channel(MAX_PENDING);
         let (stop, shutdown) = oneshot::channel();
-        let shared = state.clone();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -97,21 +117,19 @@ impl Node {
                     tokio::select! {
                         _=shutdown=>(),
                         _=sleep(expires.unwrap_or_default()), if expires.is_some()=>(),
-                        _=reconnect(&shared,&mut receiver)=>(),
+                        _=reconnect(&shared, url.as_deref(), &commands, &mut receiver)=>(),
                     }
                 });
                 runtime.shutdown_background();
             })?;
         Ok(Self {
-            device_id,
-            invites: Mutex::default(),
-            state,
-            commands,
             stop: Some(stop),
             worker: Some(worker),
         })
     }
+}
 
+impl Node {
     pub fn device_id(&self) -> &str {
         &self.device_id
     }
@@ -133,6 +151,16 @@ impl Node {
         self.state.config.read().unwrap().clone()
     }
 
+    pub(crate) fn member_route(&self, network: &str, route: &str) -> Option<bool> {
+        let config = self.state.config.read().unwrap();
+        (config.network_id == network).then(|| {
+            config
+                .membership
+                .as_ref()
+                .is_some_and(|roster| roster.members.iter().any(|member| member.route == route))
+        })
+    }
+
     pub(crate) fn install(&self, membership: Membership) -> Result<()> {
         self.state.install(membership)
     }
@@ -147,7 +175,7 @@ impl Node {
                 device_id: p.device_id.clone(),
                 fingerprint: p.fingerprint(),
                 role: p.role,
-                online: online.contains_key(&p.route),
+                online: online.keys().any(|(route, _)| route == &p.route),
                 owner: config
                     .membership
                     .as_ref()
@@ -171,12 +199,14 @@ impl Node {
             .find(|p| p.device_id == peer)
             .map(|p| p.route.clone())
             .ok_or(Error::Untrusted)?;
-        let session = *self
+        let (session, commands) = self
             .state
             .online
             .read()
             .unwrap()
-            .get(&route)
+            .iter()
+            .find(|((r, _), _)| r == &route)
+            .map(|((_, id), tx)| (*id, tx.clone()))
             .ok_or(Error::Offline)?;
         let id = Uuid::new_v4().to_string();
         let data = serde_json::to_vec(&Rpc::Call {
@@ -192,7 +222,7 @@ impl Node {
             reply,
             started: Instant::now(),
         };
-        self.commands
+        commands
             .try_send(Command {
                 session,
                 id,
@@ -220,7 +250,7 @@ impl State {
     }
 }
 
-impl Drop for Node {
+impl Drop for Connection {
     fn drop(&mut self) {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -266,6 +296,7 @@ struct Channel {
 
 struct Connected<'a> {
     state: &'a State,
+    commands: &'a mpsc::Sender<Command>,
     config: &'a Config,
     socket: Socket,
     channels: HashMap<String, Channel>,
@@ -273,7 +304,22 @@ struct Connected<'a> {
     answers: mpsc::Sender<Answer>,
 }
 
-async fn reconnect(state: &State, commands: &mut mpsc::Receiver<Command>) {
+impl Drop for Connected<'_> {
+    fn drop(&mut self) {
+        self.state
+            .online
+            .write()
+            .unwrap()
+            .retain(|_, tx| !tx.same_channel(self.commands));
+    }
+}
+
+async fn reconnect(
+    state: &State,
+    url: Option<&str>,
+    sender: &mpsc::Sender<Command>,
+    commands: &mut mpsc::Receiver<Command>,
+) {
     let mut backoff = Duration::from_millis(100);
     let mut changes = state.changed.subscribe();
     loop {
@@ -281,10 +327,11 @@ async fn reconnect(state: &State, commands: &mut mpsc::Receiver<Command>) {
         tokio::select! {
             biased;
             _=changes.changed()=>(),
-            _=connected(state,commands)=>(),
+            _=connected(state,url,sender,commands)=>(),
         }
-        state.relay_connected.store(false, Ordering::Relaxed);
-        state.online.write().unwrap().clear();
+        if url.is_none() {
+            state.relay_connected.store(false, Ordering::Relaxed);
+        }
         while let Ok(c) = commands.try_recv() {
             let _ = c.pending.reply.send(Err(Error::Offline));
         }
@@ -336,15 +383,26 @@ async fn join(config: &Config) -> Result<Socket> {
     Ok(socket)
 }
 
-async fn connected(state: &State, commands: &mut mpsc::Receiver<Command>) -> Result<()> {
-    let config = state.config.read().unwrap().clone();
+async fn connected(
+    state: &State,
+    url: Option<&str>,
+    sender: &mpsc::Sender<Command>,
+    commands: &mut mpsc::Receiver<Command>,
+) -> Result<()> {
+    let mut config = state.config.read().unwrap().clone();
+    if let Some(url) = url {
+        config.relay_url = url.into();
+    }
     let socket = timeout(Duration::from_secs(8), join(&config))
         .await
         .map_err(|_| Error::Offline)??;
-    state.relay_connected.store(true, Ordering::Relaxed);
+    if url.is_none() {
+        state.relay_connected.store(true, Ordering::Relaxed);
+    }
     let (answers, mut incoming) = mpsc::channel(8);
     let mut session = Connected {
         state,
+        commands: sender,
         config: &config,
         socket,
         answers,
@@ -396,8 +454,13 @@ impl Connected<'_> {
             return Ok(());
         };
         if !presence.online {
-            self.state.online.write().unwrap().remove(&route);
-            self.channels.remove(&route);
+            if let Some(channel) = self.channels.remove(&route) {
+                self.state
+                    .online
+                    .write()
+                    .unwrap()
+                    .remove(&(route.clone(), channel.session));
+            }
             // Dropping a pending sender wakes the caller with outcome_unknown.
             self.pending.retain(|_, p| p.route != route);
         } else if config.identity().route < route && !self.channels.contains_key(&route) {
@@ -500,7 +563,7 @@ impl Connected<'_> {
                             .online
                             .write()
                             .unwrap()
-                            .insert(route.into(), session);
+                            .insert((route.into(), session), self.commands.clone());
                     }
                 } else if let Some(registry) = registry
                     && registry.version > self.config.version()
@@ -510,7 +573,15 @@ impl Connected<'_> {
                     let _ = self.state.install(registry);
                 }
             }
-            _ if self.state.online.read().unwrap().get(route) != Some(&session) => return Ok(()),
+            _ if !self
+                .state
+                .online
+                .read()
+                .unwrap()
+                .contains_key(&(route.into(), session)) =>
+            {
+                return Ok(());
+            }
             Rpc::Call { id, value } => {
                 if Uuid::parse_str(&id).is_err() {
                     return Ok(());

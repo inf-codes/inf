@@ -48,7 +48,7 @@ export function elapsed(ms: number) {
   );
 }
 type Segment =
-  | { kind: "text"; key: string; text: string }
+  | { kind: "text"; key: string; offset: number; text: string }
   | { kind: "command" | "trace"; key: string; items: Activity[] }
   | { kind: "item"; key: string; item: Activity };
 
@@ -92,7 +92,12 @@ export function interleave(answer: string, activities: Activity[]) {
     if (end <= cursor) return;
     const text = answer.slice(cursor, end);
     if (text.trim())
-      segments.push({ kind: "text", key: "text-" + cursor, text });
+      segments.push({
+        kind: "text",
+        key: "text-" + cursor,
+        offset: cursor,
+        text,
+      });
     cursor = end;
   }
   for (const item of entries) {

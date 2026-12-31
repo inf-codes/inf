@@ -1,0 +1,18 @@
+{
+  "id": "inf.slot-overlay",
+  "version": "1.0.0",
+  "name": "Slot Inspector",
+  "description": "Locate extension slots in the workspace and copy slot names and plugin IDs.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:scan",
+  "readme": "README.md",
+  "usage": "Open Settings → Slot Inspector to search by slot or owner. Toggle highlights there or press Cmd/Ctrl + Shift + L. Open the floating catalog to inspect the current screen.",
+  "optional": true,
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "workbench.overlay/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": []
+}

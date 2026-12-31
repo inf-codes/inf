@@ -23,6 +23,7 @@
     "turns.read"
   ],
   "provider": {
+    "nativeQuestions": true,
     "id": "inf.provider-codex",
     "name": "Codex",
     "optional": true

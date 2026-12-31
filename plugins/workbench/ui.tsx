@@ -123,9 +123,12 @@ function Workbench() {
       : [],
   );
   useEffect(() => {
-    if (chat && selected !== chat.id)
-      select((all) => ({ ...all, [peer ?? ""]: chat.id }));
-  }, [chat, selected, peer]);
+    if (!chat || selected === chat.id) return;
+    // A notification can open a specific chat as the new node mounts.
+    // Apply the fallback only if the selection still matches this render.
+    const key = peer ?? "";
+    select((all) => (all[key] === current ? { ...all, [key]: chat.id } : all));
+  }, [chat, current, selected, peer]);
 
   function closeDrawer() {
     if (compact()) setNavigation(false);
@@ -410,6 +413,7 @@ function Workbench() {
           <Slot name="workbench.tools/v1" context={context} />
         </ToolRail>
         <PageOutlet area={screens} />
+        <Slot name="workbench.overlay/v1" context={context} />
         <main
           hidden={!!screens.activeId}
           className="[&:not([hidden])]:contents"

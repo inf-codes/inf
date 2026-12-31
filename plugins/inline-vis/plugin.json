@@ -1,0 +1,36 @@
+{
+  "id": "inf.inline-vis",
+  "version": "1.0.0",
+  "name": "Inline Vis",
+  "description": "Preview HTML charts, mockups and workspace reports inside chat replies.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:chart-bar",
+  "readme": "README.md",
+  "usage": "Select $inf.inline-vis:inline-vis in the composer to request a visual or preview a workspace HTML or Markdown file. Use the preview controls to inspect or copy the source.",
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "optional": true,
+  "skills": ["skills/inline-vis/SKILL.md"],
+  "permissions": ["skills.provide", "chats.read", "files.read"],
+  "methods": ["preview"],
+  "schemas": {
+    "preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chatId", "file"],
+      "properties": {
+        "chatId": { "type": "string", "maxLength": 256 },
+        "file": { "type": "string", "maxLength": 1024 }
+      }
+    }
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["chat.widgets/v1"]
+  },
+  "viewPermissions": ["identity.read", "rpc:inf.inline-vis/preview"]
+}

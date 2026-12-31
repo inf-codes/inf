@@ -6,6 +6,8 @@ use crate::{
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
+mod queue;
+pub(crate) use queue::{interrupt_queue, receipt};
 
 #[derive(Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
@@ -49,26 +51,6 @@ impl Submission<'_> {
     }
 }
 
-// Claim the next request in the very transaction that completes its predecessor.
-// A crash never resends input to an agent, even between claiming and launching.
-fn advance(c: &Connection, previous: &str) -> Result<Option<String>> {
-    let next=c.query_row("SELECT id,chat_id,provider_id,initiator,operation_id,input,options FROM pending_turns WHERE chat_id=(SELECT chat_id FROM turns WHERE id=?) ORDER BY rowid LIMIT 1",[previous],|row|Ok((row.get::<_,String>(0)?,row.get::<_,String>(1)?,row.get::<_,String>(2)?,row.get::<_,String>(3)?,row.get::<_,String>(4)?,row.get::<_,String>(5)?,row.get::<_,String>(6)?))).optional()?;
-    let Some((id, chat, provider, initiator, operation, text, options)) = next else {
-        return Ok(None);
-    };
-    Submission {
-        chat: &chat,
-        provider: &provider,
-        initiator: &initiator,
-        operation: &operation,
-        text: &text,
-        options: &options,
-    }
-    .insert(c, &id)?;
-    c.execute("DELETE FROM pending_turns WHERE id=?", [&id])?;
-    Ok(Some(id))
-}
-
 impl Core {
     /// Snapshot a settled message into a separate conversation. The sender
     /// provides a reference, never a self-asserted origin or message body.
@@ -76,6 +58,7 @@ impl Core {
         let target = field(p, "chatId")?;
         let source = field(p, "messageId")?;
         let operation = field(p, "operationId")?;
+        let _gate = self.admission_lock()?;
         // A forwarded note never starts a provider. Preserve its provenance
         // even when the adapter that produced the source has been retired.
         self.0.db.write(|c|{
@@ -90,7 +73,11 @@ impl Core {
             if chat==target{return Err(Error::invalid("Choose another chat"))}
             let info=crate::entities::chat(c,target)?;
             if info["archived"]==true{return Err(Error::new("archived","Restore the destination chat first"))}
-            if c.prepare("SELECT 1 FROM turns WHERE chat_id=? AND status IN ('running','waiting_for_input')")?.exists([target])?{
+            if c.prepare("SELECT 1 FROM pending_turns WHERE initiator=?1 AND operation_id=?2
+                UNION ALL SELECT 1 FROM cancelled_queue WHERE initiator=?1 AND operation_id=?2")?.exists(params![initiator,operation])? {
+                return Err(Error::new("operation_conflict","Operation ID reused for different input"))
+            }
+            if queue::busy(c,target)? {
                 return Err(Error::new("chat_busy","Destination is busy"));
             }
             let key=id();
@@ -108,14 +95,9 @@ impl Core {
         let chat = field(p, "chatId")?;
         let key = field(p, "id")?;
         self.0.db.write(|c| {
-            if c.execute(
-                "DELETE FROM pending_turns WHERE id=? AND chat_id=?",
-                params![key, chat],
-            )? == 0
-            {
+            if !queue::withdraw(c, key, Some(chat))? {
                 return Err(Error::new("not_queued", "Message no longer queued"));
             }
-            emit(c, "turn.dequeued", json!({"id":key,"chatId":chat}))?;
             Ok(json!({"id":key}))
         })
     }
@@ -168,16 +150,24 @@ impl Core {
         let provider = field(p, "providerId")?;
         let operation = field(p, "operationId")?;
         let options = crate::chat::options(p, retry_of, tool_owner)?;
-        let (current,fresh)=self.0.db.write(|c|{
-            // Generation pins are created by Core after deduplication. Retrying
-            // an operation must never rebind it to a newer plugin.
-            let previous=c.query_row("SELECT id, (chat_id=?1 AND input=?2 AND provider_id=?3 AND json_remove(options,'$.skillBindings')=?4 AND json_extract(report,'$.origin') IS NULL),0 FROM turns WHERE initiator=?5 AND operation_id=?6
-            UNION ALL SELECT id,(chat_id=?1 AND input=?2 AND provider_id=?3 AND json_remove(options,'$.skillBindings')=?4),1 FROM pending_turns WHERE initiator=?5 AND operation_id=?6",
-                params![chat,text,provider,options,initiator,operation],|r|Ok((r.get::<_,String>(0)?,r.get::<_,bool>(1)?,r.get::<_,bool>(2)?))).optional()?;
-            if let Some((key,same,pending))=previous {
-                if !same{return Err(Error::new("operation_conflict","Operation ID reused for different input"))}
-                return Ok((if pending{json!({"id":key,"status":"queued"})}else{turn(c,&key)?},false));
+        let gate = self.admission_lock()?;
+        let request = Submission {
+            chat,
+            provider,
+            operation,
+            initiator,
+            text,
+            options: &options,
+        };
+        let (busy, older) = {
+            let db = self.0.db.read()?;
+            if let Some(previous) = request.previous(&db)? {
+                return Ok(previous);
             }
+            (queue::busy(&db, chat)?, queue::next(&db)?.is_some())
+        };
+        let allowed = !busy && !older && self.admits_turn(&gate)?;
+        let (current,fresh)=self.0.db.write(|c|{
             self.require_provider(c,provider)?;
             let info=crate::entities::chat(c,chat)?;
             crate::chat::check_position(c,chat,p)?;
@@ -187,20 +177,25 @@ impl Core {
             if info["archived"]==true{return Err(Error::new("archived","Restore this chat before sending"))}
             let options = self.bind_skills(c,text,tool_owner,options)?;
             let key=id();
-            if c.prepare("SELECT 1 FROM turns WHERE chat_id=? AND status IN ('running','waiting_for_input')")?.exists([chat])?{
-                if !queue{return Err(Error::new("chat_busy","A turn is already active"));}
+            // An earlier chat may have finished while the policy was running.
+            // Its completion will drain the queue as soon as we release the gate.
+            if !allowed || queue::next(c)?.is_some() {
+                if busy && !queue{return Err(Error::new("chat_busy","A turn is already active or queued"));}
                 let count:i64=c.query_row("SELECT count(*) FROM pending_turns WHERE chat_id=?",[chat],|r|r.get(0))?;
                 if count>=12{return Err(Error::new("queue_full","Chat queue is full"))}
                 c.execute("INSERT INTO pending_turns(id,chat_id,provider_id,initiator,operation_id,input,options) VALUES(?,?,?,?,?,?,?)",params![key,chat,provider,initiator,operation,text,options])?;
                 emit(c,"turn.queued",json!({"id":key,"chatId":chat}))?;
-                return Ok((json!({"id":key,"status":"queued"}),false));
+                return Ok((receipt(c,&key)?,false));
             }
             let request=Submission{chat,provider,operation,initiator,text,options:&options};
             Ok((request.insert(c,&key)?,true))
         })?;
         // Never hold a transaction across process startup or a callback.
+        drop(gate);
         if fresh {
             self.launch(field(&current, "id")?, "provider.run")?
+        } else if older {
+            self.wake_turns();
         }
         Ok(current)
     }
@@ -241,18 +236,26 @@ impl Core {
 
     pub(crate) fn cancel(&self, p: &Value) -> Result<Value> {
         let key = field(p, "turnId")?;
-        self.0.db.write(|c| {
+        let (current, released) = self.0.db.write(|c| {
+            if queue::withdraw(c,key,None)? {
+                return Ok((receipt(c,key)?,false));
+            }
             let n = c.execute(
                 "UPDATE turns SET status='cancelled',question=NULL,interaction_id=NULL,live_question=0,report=json_remove(report,'$.choices','$.questions','$.canSteer')
                 WHERE id=? AND status IN ('running','waiting_for_input')",
                 [key],
             )?;
-            let current = turn(c, key)?;
+            let current = receipt(c, key)?;
             if n == 1 {
+                queue::pause(c,key,true)?;
                 emit(c, "turn.cancelled", &current)?
             }
-            Ok(current)
-        })
+            Ok((current,n == 1))
+        })?;
+        if released {
+            self.wake_turns();
+        }
+        Ok(current)
     }
 
     pub(crate) fn delta(&self, key: &str, p: &Value) -> Result<Value> {
@@ -362,20 +365,22 @@ impl Core {
             }
             Err(e) => ("failed", None, None, Some(e.to_string())),
         };
-        let next=self.0.db.write(|c| {
+        let released=self.0.db.write(|c| {
             let n = c.execute(
                 "UPDATE turns SET status=?,interaction_id=?,question=?,error=?,live_question=0,report=json_remove(report,'$.choices','$.questions','$.canSteer')
                 WHERE id=? AND (status='running' OR (status='waiting_for_input' AND live_question))",
                 params![status, interaction, question, error, key],
             )?;
             if n == 1 {
+                if status!="waiting_for_input" {
+                    queue::pause(c,key,status!="completed")?;
+                }
                 emit(c, &format!("turn.{status}"), turn(c, key)?)?;
-                if status=="completed" {return advance(c,key)}
             }
-            Ok(None)
+            Ok(n==1 && status!="waiting_for_input")
         })?;
-        if let Some(id) = next {
-            self.launch(&id, "provider.run")?
+        if released {
+            self.wake_turns();
         }
         Ok(())
     }

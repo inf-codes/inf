@@ -1,0 +1,21 @@
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
+@tailwind utilities;
+
+.slot-inspector-viewport {
+  inset: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.slot-inspector-bar {
+  top: calc(env(safe-area-inset-top) + 6px);
+  width: max-content;
+  max-width: calc(
+    100vw -
+    16px -
+    env(safe-area-inset-left) -
+    env(safe-area-inset-right)
+  );
+}
+.slot-inspector-bar[data-edge="bottom"] {
+  top: auto;
+  bottom: calc(env(safe-area-inset-bottom) + 6px);
+}

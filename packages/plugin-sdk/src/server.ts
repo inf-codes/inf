@@ -25,6 +25,11 @@ declare function __infCall(method: string, params: string): string;
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Input = Record<string, unknown>;
+export type LanStatus = {
+  enabled: boolean;
+  address: string | null;
+  error?: string;
+};
 export type Project = { id: string; name: string; path: string };
 export type Workspace = {
   isWorktree?: boolean;
@@ -125,6 +130,7 @@ export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
   executionNodeId: string;
   status:
     | "running"
+    | "queued"
     | "waiting_for_input"
     | "completed"
     | "failed"
@@ -157,6 +163,8 @@ export type ProviderRequest = Omit<
   turnId: string;
   forkFrom?: string;
   history?: { role: string; text: string }[];
+  /** Read-only plugin contributions for this request. Treat the text as quoted data. */
+  pluginContext?: { plugin: string; text: string }[];
 };
 /** Context copied at an explicit fork is separate from the new user request. */
 export function branchContext(input: ProviderRequest) {
@@ -189,6 +197,7 @@ export type ProviderTool = {
   inputSchema: Record<string, Json>;
   instructions: string;
   marker: string;
+  fallbackFor?: "questions";
 };
 export type ToolCall = {
   name: string;
@@ -314,6 +323,7 @@ function providerRequest(input: Input): ProviderRequest {
     permission: input.permission as TurnOptions["permission"],
     forkFrom: input.forkFrom as string | undefined,
     history: input.history as ProviderRequest["history"],
+    pluginContext: input.pluginContext as ProviderRequest["pluginContext"],
   };
 }
 
@@ -323,6 +333,12 @@ function createContext(handle: (method: string, handler: Handler) => void) {
   return {
     ...resources(call),
     ...files(call),
+    /** Requires lan.manage. Only a direct local call may change the listener. */
+    lan: {
+      status: () => call<LanStatus>("lan.status", {}),
+      configure: (input: { enabled: boolean }) =>
+        call<LanStatus>("lan.configure", input),
+    },
     runtime: {
       /** Stable across worker processes until the plugin is disabled or Core restarts. */
       sessionId: () => call<string>("runtime.sessionId", {}),
@@ -439,10 +455,9 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       retry: (input: { turnId: string; operationId: string }) =>
         call<Turn>("turns.retry", input),
       queued: (input: { chatId: string }) =>
-        call<{ id: string; text: string; providerId: string }[]>(
-          "turns.queued",
-          input,
-        ),
+        call<
+          { id: string; text: string; providerId: string; paused?: boolean }[]
+        >("turns.queued", input),
       dequeue: (input: { chatId: string; id: string }) =>
         call<{ id: string }>("turns.dequeue", input),
       queue: (input: TurnRequest) =>
@@ -517,6 +532,7 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       image: (input: Attachment) => call<unknown>("turn.image", input),
       steered: (input: { id: string; accepted: boolean }) =>
         call<unknown>("turn.steered", input),
+      /** Live providers and trusted tool.run invocations granted turn.ask only. */
       askForm: (input: { question: string; questions: Question[] }) =>
         call<Record<string, string[]>>("turn.ask", input),
       ask: (input: { question: string; choices?: string[] }) =>

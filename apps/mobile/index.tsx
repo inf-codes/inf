@@ -13,10 +13,15 @@ import { WebView } from "react-native-webview";
 import { createClient } from "./bridge";
 import workbench from "./dist/workbench.json";
 import type { WorkspaceLayout } from "./layout";
+import { notifications } from "./notifications";
 import { Pairing } from "./Pairing";
 import { updates, useAndroidUpdates } from "./update-native";
 
-const client = createClient(requireNativeModule("InfRelay"), updates);
+const client = createClient(
+  requireNativeModule("InfRelay"),
+  updates,
+  notifications,
+);
 const origin = "https://mobile.inf.invalid/";
 const source = { html: workbench.html, baseUrl: origin };
 const Layout =
@@ -88,7 +93,9 @@ function Workspace({ session }: { session: number }) {
           javaScriptCanOpenWindowsAutomatically={false}
           setSupportMultipleWindows={false}
           onShouldStartLoadWithRequest={(req) =>
-            req.url === origin || req.url === "about:blank"
+            req.url === origin ||
+            req.url === "about:blank" ||
+            (!req.isTopFrame && req.url === "about:srcdoc")
           }
           onMessage={async (event) => {
             const { url, data } = event.nativeEvent;

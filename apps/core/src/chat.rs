@@ -309,7 +309,17 @@ impl Core {
 
     // Interactive protocols must reply on the original connection. Keep that
     // worker alive without holding a SQLite transaction while the user decides.
-    pub(crate) fn ask(&self, key: &str, p: &Value) -> Result<Value> {
+    pub(crate) fn ask_until(
+        &self,
+        key: &str,
+        p: &Value,
+        deadline: Instant,
+        active: impl Fn() -> bool,
+    ) -> Result<Value> {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(240));
+        if Instant::now() >= deadline {
+            return Err(Error::new("timeout", "Interaction expired"));
+        }
         let question = field(p, "question")?;
         let choices = p.get("choices").cloned().unwrap_or(json!([]));
         if !choices.as_array().is_some_and(|a| {
@@ -330,15 +340,34 @@ impl Core {
         }
         let interaction = id();
         self.0.db.write(|c|{
+            if !active() { return Err(Error::new("turn_closed", "Interaction closed")); }
             let n=c.execute("UPDATE turns SET live_question=1,status='waiting_for_input',interaction_id=?,question=?,answer=NULL,report=json_set(report,'$.choices',json(?)) WHERE id=? AND status='running'",params![interaction,question,choices.to_string(),key])?;
             if n==0{return Err(Error::new("turn_closed","Turn is no longer active"))}
             if let Some(value)=questions{c.execute("UPDATE turns SET report=json_set(report,'$.questions',json(?)) WHERE id=?",params![value.to_string(),key])?;}
             emit(c,"turn.waiting_for_input",turn(c,key)?)
         })?;
-        let started = Instant::now();
         loop {
-            if started.elapsed() > Duration::from_secs(240) {
-                return Err(Error::new("timeout", "Interaction expired"));
+            // A tool failure can be caught by the provider. Withdraw only this
+            // pending form, and preserve a concurrent response or cancellation.
+            if !active() || Instant::now() >= deadline {
+                let withdrawn = self.0.db.write(|c| {
+                    let changed = c.execute(
+                        "UPDATE turns SET status='running', live_question=0, question=NULL, interaction_id=NULL,
+                         report=json_remove(report,'$.choices','$.questions')
+                         WHERE id=? AND interaction_id=? AND status='waiting_for_input' AND live_question=1",
+                        params![key, interaction],
+                    )?;
+                    if changed == 1 {
+                        emit(c, "turn.resumed", turn(c, key)?)?;
+                    }
+                    Ok(changed == 1)
+                })?;
+                if !active() {
+                    return Err(Error::new("turn_closed", "Interaction closed"));
+                }
+                if withdrawn {
+                    return Err(Error::new("timeout", "Interaction expired"));
+                }
             }
             let (status, answer): (String, Option<String>) = self.0.db.read()?.query_row(
                 "SELECT status,answer FROM turns WHERE id=?",
@@ -347,6 +376,9 @@ impl Core {
             )?;
             match status.as_str() {
                 "waiting_for_input" => std::thread::sleep(Duration::from_millis(80)),
+                "running" if !active() => {
+                    return Err(Error::new("turn_closed", "Interaction closed"));
+                }
                 "running" if questions.is_some() => {
                     return Ok(serde_json::from_str(answer.as_deref().unwrap_or("{}"))?);
                 }
@@ -354,5 +386,44 @@ impl Core {
                 _ => return Err(Error::new("turn_closed", "Interaction closed")),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expired_tool_form_returns_control_without_an_answer() -> Result<()> {
+        let profile = std::env::temp_dir().join(format!("inf-form-{}", id()));
+        crate::database::private_directory(&profile)?;
+        let catalog = profile.join("plugins.json");
+        std::fs::write(&catalog, "[]")?;
+        let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
+        core.0.db.write(|db| {
+            db.execute_batch(
+                "INSERT INTO projects VALUES('p','project','project','repo');
+                 INSERT INTO workspaces(id,project_id,node_id,path) SELECT 'w','p',node_id,'path' FROM identity;
+                 INSERT INTO chats(id,workspace_id,title) VALUES('c','w','chat');
+                 INSERT INTO turns(id,chat_id,execution_node_id,provider_id,status,initiator,operation_id,input)
+                 SELECT 't','c',node_id,'fixture','running','user','op','test' FROM identity;",
+            )?;
+            Ok(())
+        })?;
+        let result = core.ask_until(
+            "t",
+            &json!({"question":"Format","questions":[{"id":"format","prompt":"Format?",
+                "required":true,"allowFreeText":true,"multiSelect":false,"options":[]}]}),
+            Instant::now() + Duration::from_millis(40),
+            || true,
+        );
+        assert_eq!(result.unwrap_err().code, "timeout");
+        let db = core.0.db.read()?;
+        let current = turn(&db, "t")?;
+        assert_eq!(current["status"], "running");
+        assert!(current["interactionId"].is_null() && current["question"].is_null());
+        assert!(current.get("questions").is_none());
+        assert!(!db.prepare("SELECT 1 FROM messages")?.exists([])?);
+        Ok(())
     }
 }

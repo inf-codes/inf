@@ -1,0 +1,23 @@
+{
+  "name": "@inf.codes/plugin-slot-overlay",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test ./tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/ui": "workspace:*",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

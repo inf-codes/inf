@@ -246,13 +246,27 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
       ),
     ).not.toContain("inf.provider-test");
     expect(ids(bundled.filter((p) => !p.required)).sort()).toEqual([
+      "inf.ask-user-question",
+      "inf.concurrency-limit",
+      "inf.dots",
+      "inf.git",
+      "inf.github",
       "inf.inf-control",
+      "inf.inline-vis",
+      "inf.local-network",
+      "inf.mcp",
+      "inf.memory",
       "inf.provider-acp",
       "inf.provider-antigravity",
       "inf.provider-claude",
       codex,
+      "inf.push-notifications",
       "inf.theme-assist",
     ]);
+    expect(bundled.find((p) => p.id === "inf.dots")).toMatchObject({
+      configured: false,
+      provider: { id: "inf.dots", name: "Dots" },
+    });
     expect(
       bundled.find((p) => p.id === "inf.provider-antigravity"),
     ).toMatchObject({

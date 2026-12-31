@@ -1,0 +1,79 @@
+{
+  "id": "inf.dots",
+  "version": "1.0.0",
+  "name": "Dots",
+  "description": "Message a personal Dot and review recent replies through your own Dots gateway.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:dots-three-circle",
+  "usage": "Requires a build pinned to an authorized Dots gateway. Save its token as dots/token on the host computer. In Settings → Dots, load your directory and choose a Dot. Send plain text from a private chat.",
+  "readme": "README.md",
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "optional": true,
+  "provider": {
+    "id": "inf.dots",
+    "name": "Dots",
+    "optional": true,
+    "configuredKey": "configured"
+  },
+  "permissions": [
+    "provider.run",
+    "turns.read",
+    "values.own",
+    "http.direct",
+    "secrets.use:dots/token"
+  ],
+  "http": {},
+  "methods": [
+    "provider.run",
+    "provider.respond",
+    "catalog",
+    "status",
+    "refresh",
+    "configure",
+    "history"
+  ],
+  "schemas": {
+    "catalog": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "refresh": {
+      "type": "object",
+      "properties": { "expectedRevision": { "type": "integer", "minimum": 0 } },
+      "required": ["expectedRevision"],
+      "additionalProperties": false
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "model": { "type": "string", "maxLength": 192 },
+        "expectedRevision": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["model", "expectedRevision"],
+      "additionalProperties": false
+    },
+    "configure": {
+      "type": "object",
+      "properties": {
+        "model": { "type": "string", "maxLength": 192 },
+        "expectedRevision": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["model", "expectedRevision"],
+      "additionalProperties": false
+    }
+  },
+  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
+  "viewPermissions": [
+    "rpc:inf.dots/status",
+    "rpc:inf.dots/configure",
+    "rpc:inf.dots/refresh",
+    "rpc:inf.dots/history"
+  ]
+}

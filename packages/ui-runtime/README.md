@@ -58,6 +58,10 @@ For automation drafts, the source computer checks the schedule and resolves the 
 
 ## Contributing to a slot
 
+Open **Settings → Slot Inspector** to search for a slot or the plugins that contribute to it. Press **Cmd/Ctrl + Shift + L** to highlight mounted slots, including empty ones. The [inspector](../../plugins/slot-overlay/README.md) uses `useSlotCatalog()` to observe the registry and `useSlotInspection(active)` to request paired markers without remounting slot content.
+
+`workbench.overlay/v1` receives the current selection even while settings are open. Use it for cross-page controls and notification listeners. `composer.context/v1` sits above the draft and provides `insertText(text)` alongside the selection. Check the return value before showing a success message.
+
 Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. Workbench measures the space available after the sidebar and system insets. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.
 
 A view exports a setup function. Plugins choose the slots they expose and the props they pass. The runtime only requires the root slot. For example, a trusted view can add a button to every chat row by exporting this from its view entry.

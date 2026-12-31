@@ -8,6 +8,7 @@ mod entities;
 mod files;
 mod interactions;
 mod jobs;
+mod lan;
 mod marketplace;
 mod network;
 mod plugins;
@@ -33,12 +34,14 @@ pub use transport::{is_worker, serve};
 
 struct Inner {
     db: Database,
+    admission: std::sync::Mutex<()>,
     worker: PathBuf,
     plugins: Registry,
     market: marketplace::Marketplace,
     views: views::Views,
     resources: resources::Resources,
     mesh: network::Mesh,
+    lan: std::sync::Mutex<Option<inf_relay::Relay>>,
     voice: voice::Voice,
     cloud_recording: std::sync::Mutex<()>,
 }
@@ -58,12 +61,14 @@ impl Core {
         let plugins = plugins::load(profile, catalog, &mut views)?;
         let core = Self(Arc::new(Inner {
             db,
+            admission: std::sync::Mutex::new(()),
             worker,
             plugins,
             market: marketplace::Marketplace::new(profile),
             views,
             resources: resources::Resources::open(profile)?,
             mesh: network::Mesh::new(profile),
+            lan: std::sync::Mutex::default(),
             voice: voice::Voice::new(profile),
             cloud_recording: std::sync::Mutex::new(()),
         }));
@@ -72,6 +77,7 @@ impl Core {
         core.0.views.refresh_distribution(&core.0.db)?;
         core.discover_providers(None)?;
         core.connect()?;
+        core.restore_lan()?;
         core.start_jobs()?;
         Ok(core)
     }

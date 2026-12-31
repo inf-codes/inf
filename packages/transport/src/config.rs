@@ -144,6 +144,9 @@ impl Config {
             .chain(clients.iter().map(|id| (*id, Role::Client)))
             .map(|(id, role)| Self::new(relay_url, &network, id, role))
             .collect::<Result<Vec<_>>>()?;
+        if configs[0].endpoint()?.path() != "/v1" {
+            return Err(Error::Config("a LAN route requires a signed invitation"));
+        }
         let identities: Vec<_> = configs.iter().map(Self::identity).collect();
         let membership = Membership::issue(&configs[0], identities)?;
         for config in &mut configs {
@@ -240,8 +243,14 @@ impl Config {
             url::Url::parse(&self.relay_url).map_err(|_| Error::Config("invalid relay URL"))?;
         let local = matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
             || matches!(url.host(), Some(url::Host::Ipv6(ip)) if ip.is_loopback());
-        if !(url.scheme() == "wss" || url.scheme() == "ws" && local)
-            || url.path() != "/v1"
+        // The separate LAN route is used by signed invitations only. Do not
+        // relax the existing TLS requirement for normal relay endpoints.
+        let lan = url.scheme() == "ws"
+            && url.path() == "/v1/lan"
+            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_private())
+            && url.port().is_some_and(|port| port >= 1024);
+        let relay = url.path() == "/v1" && (url.scheme() == "wss" || url.scheme() == "ws" && local);
+        if !(relay || lan)
             || url.host().is_none()
             || url.query().is_some()
             || url.fragment().is_some()
@@ -345,11 +354,18 @@ mod tests {
         for url in [
             "ws://example.test/v1",
             "ws://192.168.10.1/v1",
+            "ws://example.test:7766/v1/lan",
+            "ws://203.0.113.1:7766/v1/lan",
+            "ws://0.0.0.0:7766/v1/lan",
+            "ws://192.168.10.1/v1/lan",
+            "ws://192.168.10.1:7766/v1/lan?token=x",
             "wss://example.test/v2",
             "wss://user@host/v1",
         ] {
             assert!(Config::mesh(url, &["a"], &[]).is_err());
+            assert!(Config::new(url, &Uuid::new_v4().to_string(), "phone", Role::Client).is_err());
         }
         assert!(Config::mesh("wss://example.test/v1", &["a"], &["a"]).is_err());
+        assert!(Config::owner("ws://192.168.10.1:7766/v1/lan", "a").is_err());
     }
 }

@@ -136,9 +136,9 @@ impl Endpoint {
 pub(crate) fn validate_http(
     endpoints: &Endpoints,
     permissions: &[String],
-    has_jobs: bool,
+    can_request: bool,
 ) -> Result<()> {
-    if endpoints.len() > 16 || (!has_jobs && !endpoints.is_empty()) {
+    if endpoints.len() > 16 || (!can_request && !endpoints.is_empty()) {
         return Err(invalid());
     }
     for (id, endpoint) in endpoints {
@@ -323,7 +323,10 @@ impl Session<'_> {
             return Err(Error::new("http_limit", "Too many HTTPS requests"));
         }
         self.http_requests += 1;
-        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(10));
+        let timeout_secs = if self.turn_id.is_some() { 90 } else { 10 };
+        let deadline = self
+            .deadline
+            .min(Instant::now() + Duration::from_secs(timeout_secs));
         remaining(deadline)?;
         let secret = endpoint
             .binding()

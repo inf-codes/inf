@@ -98,6 +98,9 @@ test("the desktop checks and confirms updates locally even while using another c
       page.locator("body").getAttribute(`data-${name}`);
     await button("Devices").click();
     await button("Use laptop").click();
+    // Settings navigation is scoped to the node. Wait for the remote
+    // snapshot to replace the local Devices page before opening it again.
+    await button("Close settings").waitFor({ state: "hidden" });
     await open();
     await page.getByRole("heading", { name: "laptop", exact: true }).waitFor();
     await panel.getByText("inf.codes 1.0.0").waitFor();

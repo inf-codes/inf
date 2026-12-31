@@ -6,6 +6,8 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, RwLock},
 };
+mod admission;
+mod context;
 mod skills;
 mod tools;
 
@@ -37,6 +39,10 @@ struct Manifest {
     schemas: BTreeMap<String, crate::schema::Input>,
     #[serde(default, deserialize_with = "skills::present")]
     skills: Option<Vec<skills::Definition>>,
+    #[serde(default, deserialize_with = "skills::present")]
+    admission: Option<admission::Definition>,
+    #[serde(default, deserialize_with = "skills::present")]
+    context: Option<context::Definition>,
     #[serde(default)]
     binaries: crate::resources::Binaries,
     #[serde(default)]
@@ -68,6 +74,10 @@ struct Entries {
 struct Provider {
     #[serde(default)]
     optional: bool,
+    #[serde(default, rename = "nativeQuestions")]
+    native_questions: bool,
+    #[serde(default, rename = "configuredKey")]
+    configured_key: Option<String>,
     id: String,
     name: String,
 }
@@ -81,6 +91,10 @@ pub(crate) struct Plugin {
 }
 
 impl Plugin {
+    pub(crate) fn manages_lan(&self) -> bool {
+        self.manifest.has("lan.manage")
+    }
+
     fn optional(&self) -> bool {
         self.manifest.optional || self.manifest.provider.as_ref().is_some_and(|p| p.optional)
     }
@@ -89,6 +103,22 @@ impl Plugin {
             .provider
             .as_ref()
             .map(|_| &self.manifest.binaries)
+    }
+    pub(crate) fn configured_by_plugin(&self) -> Result<bool> {
+        let Some(key) = self
+            .manifest
+            .provider
+            .as_ref()
+            .and_then(|p| p.configured_key.as_ref())
+        else {
+            return Ok(true);
+        };
+        let state = self
+            .storage
+            .as_ref()
+            .ok_or_else(denied)?
+            .call("values.get", json!({"scope":"profile","key":key}))?;
+        Ok(state["value"] == true)
     }
     pub(crate) fn version(&self) -> &str {
         &self.manifest.version
@@ -113,9 +143,15 @@ struct RpcScope<'a> {
 
 enum Invocation<'a> {
     Rpc(RpcScope<'a>),
+    Admission,
     Worker,
+    Context,
     Provider(&'a str),
-    Tool { turn: &'a str, provider: &'a str },
+    Tool {
+        turn: &'a str,
+        provider: &'a str,
+        deadline: std::time::Instant,
+    },
 }
 
 pub(crate) fn valid_name(s: &str) -> bool {
@@ -138,6 +174,7 @@ fn valid_permission(s: &str) -> bool {
                 | "files.read"
                 | "files.write"
                 | "git.read"
+                | "lan.manage"
                 | "workspaces.read"
                 | "workspaces.write"
                 | "workspaces.create"
@@ -146,12 +183,16 @@ fn valid_permission(s: &str) -> bool {
                 | "messages.read"
                 | "turns.read"
                 | "turns.write"
+                | "turns.admit"
                 | "db.own"
                 | "values.own"
                 | "providers.read"
                 | "provider.run"
                 | "jobs.run"
+                | "http.direct"
                 | "skills.provide"
+                | "context.provide"
+                | "turn.ask"
         )
         || s.strip_prefix("rpc:")
             .and_then(|v| v.split_once('/'))
@@ -172,7 +213,11 @@ impl Manifest {
 
     fn validate(&self) -> Result<()> {
         crate::resources::validate(&self.binaries, &self.permissions)?;
-        crate::resources::validate_http(&self.http, &self.permissions, !self.jobs.is_empty())?;
+        crate::resources::validate_http(
+            &self.http,
+            &self.permissions,
+            !self.jobs.is_empty() || self.provider.is_some() || self.has("http.direct"),
+        )?;
         if self.jobs.len() > 64 || !self.jobs.is_empty() && !self.has("jobs.run") {
             return Err(Error::new(
                 "invalid_manifest",
@@ -218,11 +263,14 @@ impl Manifest {
             return Err(denied());
         }
         skills::validate(self)?;
+        admission::validate(self)?;
+        context::validate(self)?;
         if self.tool.is_some() != self.methods.iter().any(|name| name == "tool.run")
+            || (self.has("turn.ask") && self.tool.is_none())
             || self
                 .tool
                 .as_ref()
-                .is_some_and(|tool| !tool.valid() || self.provider.is_some())
+                .is_some_and(|tool| !tool.valid(self.has("turn.ask")) || self.provider.is_some())
         {
             return Err(Error::new("invalid_manifest", "Invalid tool registration"));
         }
@@ -230,6 +278,9 @@ impl Manifest {
             || self.provider.as_ref().is_some_and(|p| {
                 p.id != self.id
                     || p.name.trim().is_empty()
+                    || p.configured_key
+                        .as_deref()
+                        .is_some_and(|k| !self.has("values.own") || !valid_name(k))
                     || !["provider.run", "provider.respond"]
                         .iter()
                         .all(|m| self.methods.iter().any(|name| name == m))
@@ -388,10 +439,19 @@ pub(crate) fn check_unified(data: &Value, base: Option<&Value>) -> Result<()> {
     let new = &data["manifest"];
     if package.source.trim().is_empty()
         || package.source.len() > 1024 * 1024
-        || ["binaries", "provider", "http", "jobs", "optional"]
-            .iter()
-            .any(|k| new[*k] != old[*k])
+        || [
+            "binaries",
+            "provider",
+            "http",
+            "jobs",
+            "optional",
+            "context",
+            "admission",
+        ]
+        .iter()
+        .any(|k| new[*k] != old[*k])
         || old["tool"]["name"] != new["tool"]["name"]
+        || old["tool"]["fallbackFor"] != new["tool"]["fallbackFor"]
         || new["permissions"]
             .as_array()
             .unwrap()
@@ -440,6 +500,8 @@ impl Core {
                         !name.starts_with("provider.")
                             && !name.starts_with("worker.")
                             && *name != "tool.run"
+                            && !m.is_admission(name)
+                            && !m.is_context_method(name)
                     })
                     .collect::<Vec<_>>();
                 let provider = m
@@ -522,7 +584,9 @@ impl Core {
         if !plugin.optional() {
             return Err(Error::new("plugin_required", "This plugin is required"));
         }
-        self.0.db.write(|c| {
+        let admission = plugin.manifest.admission.is_some();
+        let gate = admission.then(|| self.admission_lock()).transpose()?;
+        let result = self.0.db.write(|c| {
             let result = json!({"id": id, "enabled": enabled});
             if Self::enabled(c, id)? == enabled {
                 return Ok(result);
@@ -535,6 +599,7 @@ impl Core {
                     return Err(Error::new("plugin_busy", "In-flight RPC"));
                 }
                 c.execute("INSERT INTO disabled_plugins(id) VALUES(?)", [id])?;
+                self.stop_lan(c, id)?;
                 // Invalidate pending decisions and in-flight callbacks before re-enabling.
                 *plugin.session_id.lock().unwrap() = crate::database::id();
             }
@@ -548,7 +613,12 @@ impl Core {
             }
             crate::database::emit(c, "plugin.changed", &result)?;
             Ok(result)
-        })
+        })?;
+        drop(gate);
+        if admission {
+            self.wake_turns();
+        }
+        Ok(result)
     }
 
     pub(crate) fn check_plugin_idle(c: &rusqlite::Connection, id: &str) -> Result<()> {
@@ -592,9 +662,10 @@ impl Core {
         provider: &str,
         turn_id: &str,
         method: &str,
-        params: Value,
+        mut params: Value,
     ) -> Result<Value> {
         self.require_provider(&*self.0.db.read()?, provider)?;
+        self.add_turn_context(turn_id, provider, &mut params)?;
         self.invoke_method(
             Request {
                 plugin: provider.into(),
@@ -657,6 +728,13 @@ impl Core {
             .get(&id)
             .or_else(|| self.0.market.plugin(&id))
             .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
+        let context = matches!(invocation, Invocation::Context);
+        let admission = matches!(invocation, Invocation::Admission);
+        if plugin.manifest.is_context_method(&method) != context
+            || plugin.manifest.is_admission(&method) != admission
+        {
+            return Err(denied());
+        }
         // A tool's public controls belong to clients, including paired devices.
         // A nested plugin call cannot stand in for the user making a decision.
         if plugin.manifest.tool.is_some()
@@ -685,9 +763,13 @@ impl Core {
             &m.permissions,
             turn_id,
         );
-        let timeout = if turn_id.is_some() {
+        let timeout = if context || admission {
+            2
+        } else if turn_id.is_some()
+            || (matches!(invocation, Invocation::Tool { .. }) && m.has("turn.ask"))
+        {
             305
-        } else if m.binaries.is_empty() && m.tool.is_none() && (!worker || m.http.is_empty()) {
+        } else if m.binaries.is_empty() && m.tool.is_none() && m.http.is_empty() {
             5
         } else {
             35
@@ -705,7 +787,14 @@ impl Core {
         if let Some(skill) = scope.skill {
             skill.check(self)?;
         }
-        let mut tools = turn_id.map(|turn| tools::Session::new(turn, &m.id));
+        let mut tools = turn_id.map(|turn| {
+            tools::Session::new(
+                turn,
+                &m.id,
+                m.provider.as_ref().is_some_and(|p| p.native_questions),
+                res.deadline(),
+            )
+        });
         let output = inf_plugin_host::invoke_with_timeout(
             &self.0.worker,
             &plugin.source,
@@ -722,6 +811,26 @@ impl Core {
                 if op == "runtime.sessionId" {
                     return Ok(json!(session_id));
                 }
+                if matches!(op, "lan.status" | "lan.configure") {
+                    // A remote device can inspect status, but neither a phone
+                    // nor nested RPC, job, provider or tool may expose a port.
+                    let local = ancestors.is_empty();
+                    let phone = matches!(ancestors, [origin] if origin.starts_with("device:"));
+                    if !plugin.manages_lan()
+                        || !matches!(invocation, Invocation::Rpc(_))
+                        || scope.skill.is_some()
+                        || scope.worker.is_some()
+                        || !(local || phone && op == "lan.status")
+                    {
+                        return Err(json!(denied()));
+                    }
+                    return self.lan(&m.id, op, args, local).map_err(|e| json!(e));
+                }
+                // Admission runs under the scheduler lock. Never let a policy
+                // re-enter scheduling or change state while deciding.
+                if (context || admission) && !matches!(op, "db.get" | "db.all" | "values.get") {
+                    return Err(json!(denied()));
+                }
                 if matches!(op, "turn.tools" | "turn.callTool" | "turn.skills") {
                     return tools
                         .as_mut()
@@ -729,10 +838,31 @@ impl Core {
                         .and_then(|session| session.call(self, op, args, &chain))
                         .map_err(|e| json!(e));
                 }
-                if let Invocation::Tool { turn, provider } = invocation {
+                if let Invocation::Tool { turn, provider, .. } = invocation {
                     tools::active_chat(self, turn, provider, Some(&m.id)).map_err(|e| json!(e))?;
                 }
-                if op == "http.request" && worker {
+                if op == "turn.ask" {
+                    let (turn, deadline) = match invocation {
+                        Invocation::Provider(turn) => (turn, res.deadline()),
+                        Invocation::Tool { turn, deadline, .. } if m.has("turn.ask") => {
+                            (turn, deadline)
+                        }
+                        _ => return Err(json!(denied())),
+                    };
+                    return self
+                        .ask_until(turn, &args, deadline, || {
+                            session_id == *plugin.session_id.lock().unwrap()
+                        })
+                        .map_err(|e| json!(e));
+                }
+                if op == "http.request"
+                    && (worker
+                        || turn_id.is_some()
+                        || (matches!(invocation, Invocation::Rpc(_))
+                            && m.has("http.direct")
+                            && ancestors.iter().all(|id| id.starts_with("device:"))
+                            && scope.skill.is_none()))
+                {
                     return res.http(&m.http, args).map_err(|e| json!(e));
                 }
                 if op.starts_with("process.") || op.starts_with("secrets.") {
@@ -753,6 +883,11 @@ impl Core {
         if let Some(skill) = scope.skill {
             skill.check(self)?;
         }
+        if matches!(invocation, Invocation::Tool { .. })
+            && session_id != *plugin.session_id.lock().unwrap()
+        {
+            return Err(denied());
+        }
         Ok(output)
     }
 
@@ -769,7 +904,7 @@ impl Core {
             "providers.list" => "providers.read",
             "files.list" | "files.read" => "files.read",
             "files.write" => "files.write",
-            "git.branch" | "git.status" | "git.diff" => "git.read",
+            "git.branch" | "git.status" | "git.diff" | "git.history" => "git.read",
             "projects.list" => "projects.read",
             "projects.create" | "projects.scratch" => "projects.write",
             "workspaces.list" => "workspaces.read",
@@ -783,9 +918,7 @@ impl Core {
             "turns.steer" | "turns.retry" | "turns.start" | "turns.queue" | "turns.dequeue"
             | "turns.cancel" | "turns.respond" => "turns.write",
             "turns.get" | "turns.queued" | "turns.last" => "turns.read",
-            "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.ask" => {
-                "provider.run"
-            }
+            "turn.steered" | "turn.delta" | "turn.report" | "turn.image" => "provider.run",
             "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
             | "jobs.cancel" => "jobs.run",
             "db.run" | "db.batch" | "db.get" | "db.all" => "db.own",
@@ -873,19 +1006,21 @@ impl Core {
             "turns.retry" => Err(denied()),
             "turn.steered" => self.steered(turn_id.ok_or_else(denied)?, &params),
             "turn.report" => self.report(turn_id.ok_or_else(denied)?, &params),
-            "turn.ask" => self.ask(turn_id.ok_or_else(denied)?, &params),
             "turn.image" => self.image(turn_id.ok_or_else(denied)?, &params),
             "turns.cancel" => self.cancel(&params),
             "turns.respond" => self.respond(&params),
             "turn.delta" => self.delta(turn_id.ok_or_else(denied)?, &params),
             _ if permission == "jobs.run" => self.jobs(method, params, Some(&plugin.manifest.id)),
             _ if matches!(permission, "db.own" | "values.own") => {
+                let write = matches!(method, "db.run" | "db.batch" | "values.set");
+                let admission = write && plugin.manifest.admission.is_some();
+                let gate = admission.then(|| self.admission_lock()).transpose()?;
                 let result = plugin
                     .storage
                     .as_ref()
                     .ok_or_else(denied)?
                     .call(method, params)?;
-                if matches!(method, "db.run" | "db.batch" | "values.set") {
+                if write {
                     self.0.db.write(|conn| {
                         crate::database::emit(
                             conn,
@@ -893,6 +1028,10 @@ impl Core {
                             json!({"plugin":plugin.manifest.id}),
                         )
                     })?;
+                }
+                drop(gate);
+                if admission {
+                    self.wake_turns();
                 }
                 Ok(result)
             }

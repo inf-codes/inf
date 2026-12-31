@@ -1,0 +1,28 @@
+{
+  "name": "@inf.codes/plugin-inline-vis",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts .",
+    "test": "bun test ./tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "dompurify": "3.4.17",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "playwright-core": "1.66.1",
+    "react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

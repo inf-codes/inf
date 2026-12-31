@@ -23,6 +23,8 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/013_linked_worktrees.sql"),
     include_str!("../migrations/014_shared_secret_sources.sql"),
     include_str!("../migrations/015_device_names.sql"),
+    include_str!("../migrations/016_lan.sql"),
+    include_str!("../migrations/017_queue_receipts.sql"),
 ];
 
 pub(crate) struct Database {
@@ -93,6 +95,7 @@ impl Database {
                 serde_json::json!({"turnId":turn_id}),
             )?;
         }
+        crate::turns::interrupt_queue(&tx)?;
         tx.commit()?;
         Ok(Self {
             conn: Mutex::new(conn),

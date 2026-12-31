@@ -1,0 +1,75 @@
+{
+  "id": "inf.git",
+  "version": "1.0.0",
+  "name": "Git",
+  "description": "Review changes, compare branches and add selected diff lines to a chat draft.",
+  "author": "inf.codes",
+  "category": "Projects",
+  "icon": "ph:git-diff",
+  "usage": "Select Changes in the chat header or above the composer. Choose a file to review, select line numbers and use Add to chat. Mark the file Viewed when you're done.",
+  "readme": "README.md",
+  "optional": true,
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["git.read", "rpc:inf.files/diff", "db.own"],
+  "methods": ["status", "history", "diff", "viewed"],
+  "schemas": {
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId"],
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "base": { "type": "string", "maxLength": 1024 },
+        "commit": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId"],
+      "properties": { "workspaceId": { "type": "string" } }
+    },
+    "diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId", "path"],
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "base": { "type": "string", "maxLength": 1024 },
+        "commit": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "revisionOnly": { "type": "boolean" }
+      }
+    },
+    "viewed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId", "path", "revision", "viewed"],
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "base": { "type": "string", "maxLength": 1024 },
+        "commit": { "type": "string", "maxLength": 64 },
+        "path": { "type": "string", "maxLength": 1024 },
+        "revision": { "type": "string", "maxLength": 64 },
+        "viewed": { "type": "boolean" }
+      }
+    }
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": [
+      "workbench.header.trailing/v1",
+      "workbench.right/v1",
+      "composer.context/v1"
+    ]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "workspaces.read",
+    "chats.read",
+    "rpc:inf.git/status",
+    "rpc:inf.git/history",
+    "rpc:inf.git/diff",
+    "rpc:inf.git/viewed"
+  ]
+}

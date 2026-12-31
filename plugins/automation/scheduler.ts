@@ -310,7 +310,11 @@ async function progress(ctx: PluginContext, run: Attempt) {
   if (run.stopping) {
     if (run.turnId) {
       const turn = await ctx.turns.get({ turnId: run.turnId });
-      if (turn.status === "waiting_for_input" || turn.status === "running")
+      if (
+        turn.status === "queued" ||
+        turn.status === "waiting_for_input" ||
+        turn.status === "running"
+      )
         await ctx.turns.cancel({ turnId: turn.id });
     }
     return finish(ctx, run, "cancelled");
@@ -320,7 +324,7 @@ async function progress(ctx: PluginContext, run: Attempt) {
   const turn = await ctx.turns.get({ turnId: run.turnId });
   if (turn.chatId !== run.chatId)
     return finish(ctx, run, "failed", "context_changed");
-  if (turn.status === "running") {
+  if (turn.status === "running" || turn.status === "queued") {
     await ctx.db.run({
       sql: "UPDATE attempts SET checkedAt=? WHERE id=?",
       params: [Date.now(), run.id],

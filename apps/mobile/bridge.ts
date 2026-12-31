@@ -43,7 +43,11 @@ function code(error: unknown) {
 
 // Native pairing and the embedded workbench must share one session. Never
 // publish the invitation, raw native errors, profile path, or network keys.
-export function createClient(transport: Native, updates?: AndroidUpdater) {
+export function createClient(
+  transport: Native,
+  updates?: AndroidUpdater,
+  notifications?: (method: string, params: Params) => Promise<unknown>,
+) {
   async function rpc<T>(method: string, params: Params = {}): Promise<T> {
     const reply: Envelope = JSON.parse(
       await transport.call(JSON.stringify({ method, params })),
@@ -147,6 +151,13 @@ export function createClient(transport: Native, updates?: AndroidUpdater) {
     if (source !== undefined && source !== session)
       throw Error("Workspace changed");
     switch (method) {
+      case "notifications.request":
+      case "notifications.status":
+      case "notifications.take":
+      case "notifications.dismiss":
+        if (state.phase !== "connected" || !notifications)
+          throw Error("Notifications unavailable");
+        return notifications(method, params);
       case "updates.info":
         if (Object.keys(params).length) throw Error("Invalid update request");
         return (

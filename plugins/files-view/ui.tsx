@@ -5,7 +5,6 @@ import folder from "@iconify-icons/ph/folder-simple";
 import branchIcon from "@iconify-icons/ph/git-branch";
 import sidebar from "@iconify-icons/ph/sidebar-simple";
 import closeIcon from "@iconify-icons/ph/x";
-import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   NativeSelect,
@@ -37,69 +36,54 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { type Change, ChangesButton, statusLabel } from "./changes";
 import { DocumentPane, type Drafts } from "./document";
 
 type Entry = { name: string; path: string; kind: "file" | "directory" };
-type Row = Entry | Change;
-type Result = { key: string; entries?: Row[]; error?: string };
+type Result = { key: string; entries?: Entry[]; error?: string };
 
 const id = "inf.files-view";
-const changesId = `${id}/changes`;
 type Locations = Map<string, { path?: string; directory: string }>;
-interface Mode {
-  changes: boolean;
-  showChanges(value: boolean): void;
-  locations: Locations;
-}
 
 function Explorer({
   workspaceId,
   drafts,
   scope,
-  changes,
-  showChanges,
   locations,
-}: Mode & {
+}: {
+  locations: Locations;
   workspaceId: string;
   drafts: Drafts;
   scope: string;
 }) {
   const { query, state } = useCore();
-  const location = scope + (changes ? "/diff" : "/edit");
   const [path, open] = useState(
-    () =>
-      locations.get(location)?.path ??
-      (changes ? undefined : drafts.get(scope)?.file.path),
+    () => locations.get(scope)?.path ?? drafts.get(scope)?.file.path,
   );
   const [directory, browse] = useState(
     () =>
-      locations.get(location)?.directory ??
+      locations.get(scope)?.directory ??
       path?.split("/").slice(0, -1).join("/") ??
       "",
   );
   useLayoutEffect(() => {
-    locations.delete(location);
-    locations.set(location, { path, directory });
+    locations.delete(scope);
+    locations.set(scope, { path, directory });
     if (locations.size > 256)
       locations.delete(locations.keys().next().value ?? "");
-  }, [locations, location, path, directory]);
+  }, [locations, scope, path, directory]);
   const [result, setResult] = useState<Result>();
   const [version, refreshList] = useState(0);
-  const key = changes ? "status" : `list:${directory}`;
+  const key = directory;
   const current = result?.key === key ? result : null;
   const cursor = state?.cursor;
   useEffect(() => {
     if (path) return;
     let cancelled = false;
     const load = () => {
-      query<Row[]>("plugin.call", {
+      query<Entry[]>("plugin.call", {
         plugin: "inf.files",
-        method: changes ? "status" : "list",
-        params:
-          changes || !directory
-            ? { workspaceId }
-            : { workspaceId, path: directory },
+        method: "list",
+        params: directory ? { workspaceId, path: directory } : { workspaceId },
       }).then(
         (entries) => {
           if (!cancelled) setResult({ key, entries });
@@ -115,39 +99,9 @@ function Explorer({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [workspaceId, key, changes, directory, path, cursor, version, query]);
+  }, [workspaceId, key, directory, path, cursor, version, query]);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="flex items-center gap-1 border-b px-2 py-2">
-        <Button
-          size="sm"
-          variant={changes ? "ghost" : "secondary"}
-          aria-pressed={!changes}
-          onClick={() => showChanges(false)}
-        >
-          Browse
-        </Button>
-        <Button
-          size="sm"
-          variant={changes ? "secondary" : "ghost"}
-          aria-pressed={changes}
-          onClick={() => showChanges(true)}
-        >
-          Changes
-        </Button>
-        {!path && (
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            className="ml-auto"
-            aria-label="Refresh files"
-            title="Refresh files"
-            onClick={() => refreshList((v) => v + 1)}
-          >
-            <Icon glyph={refresh} />
-          </Button>
-        )}
-      </div>
       {path ? (
         <DocumentPane
           key={path}
@@ -155,26 +109,39 @@ function Explorer({
           path={path}
           scope={scope}
           drafts={drafts}
-          diff={changes}
           close={() => open(undefined)}
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-          {!changes && directory && (
+          <div className="flex items-center gap-1">
+            {directory ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-w-0 flex-1 justify-start text-muted-foreground"
+                aria-label="Parent directory"
+                title={directory}
+                onClick={() =>
+                  browse(directory.split("/").slice(0, -1).join("/"))
+                }
+              >
+                <Icon glyph={up} />
+                <span className="truncate">{directory}</span>
+              </Button>
+            ) : (
+              <span className="px-2 text-sm font-medium">Files</span>
+            )}
             <Button
+              size="icon-sm"
               variant="ghost"
-              size="sm"
-              className="w-full justify-start text-muted-foreground"
-              aria-label="Parent directory"
-              title={directory}
-              onClick={() =>
-                browse(directory.split("/").slice(0, -1).join("/"))
-              }
+              className="ml-auto"
+              aria-label="Refresh files"
+              title="Refresh files"
+              onClick={() => refreshList((v) => v + 1)}
             >
-              <Icon glyph={up} />
-              <span className="truncate">{directory}</span>
+              <Icon glyph={refresh} />
             </Button>
-          )}
+          </div>
           <div
             key={key}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -190,40 +157,26 @@ function Explorer({
               <p className="p-2 text-sm text-muted-foreground">Loading…</p>
             ) : current.entries.length === 0 ? (
               <p className="p-2 text-sm text-muted-foreground">
-                {changes ? "Working tree clean" : "No files to display"}
+                No files to display
               </p>
             ) : (
               current.entries.map((row) => {
-                const isFolder = "kind" in row && row.kind === "directory";
-                const status = "status" in row ? row.status : "";
-                const label = "name" in row ? row.name : row.path;
-                const meaning = statusLabel(status);
+                const isFolder = row.kind === "directory";
                 return (
                   <Button
                     key={row.path}
                     variant="ghost"
                     className="w-full justify-start gap-2 px-2 font-normal pointer-coarse:min-h-11"
-                    title={status ? `${row.path} · ${meaning}` : row.path}
-                    aria-label={status ? `Diff ${row.path}` : label}
+                    title={row.path}
+                    aria-label={row.name}
                     onClick={() =>
                       isFolder ? browse(row.path) : open(row.path)
                     }
                   >
                     <Icon glyph={isFolder ? folder : file} />
-                    <span
-                      className="min-w-0 truncate text-left"
-                      dir={status ? "rtl" : undefined}
-                    >
-                      <bdi dir="ltr">{label}</bdi>
+                    <span className="min-w-0 truncate text-left">
+                      <bdi dir="ltr">{row.name}</bdi>
                     </span>
-                    {status && (
-                      <Badge
-                        variant="outline"
-                        className={`ml-auto shrink-0 text-[11px] font-normal ${meaning.startsWith("Deleted") ? "text-destructive" : meaning === "New" || meaning.startsWith("Added") ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}
-                      >
-                        {meaning}
-                      </Badge>
-                    )}
                   </Button>
                 );
               })
@@ -282,23 +235,19 @@ function Browser({
   drafts,
   close,
   node,
-  ...mode
-}: Mode & {
+  locations,
+}: {
+  locations: Locations;
   current?: Workspace;
   drafts: Drafts;
   close: () => void;
   node: string;
 }) {
   const { state } = useCore();
-  const [override, select] = useState<{ id: string; changes: boolean }>();
-  // Only the pane's own tabs carry a manual workspace selection across
-  // modes. A header shortcut always targets the worktree of this chat.
-  if (override && override.changes !== mode.changes) select(undefined);
+  const [override, select] = useState<string>();
   const workspaces = state?.workspaces ?? [];
   const workspace =
-    workspaces.find((item) => item.id === override?.id) ??
-    current ??
-    workspaces[0];
+    workspaces.find((item) => item.id === override) ?? current ?? workspaces[0];
   const enabled = state?.plugins.some(
     (item) => item.id === "inf.files" && item.enabled !== false,
   );
@@ -315,9 +264,7 @@ function Browser({
               aria-label="Workspace"
               title={workspace.path}
               value={workspace.id}
-              onChange={(event) =>
-                select({ id: event.target.value, changes: mode.changes })
-              }
+              onChange={(event) => select(event.target.value)}
             >
               {workspaces.map((item) => (
                 <NativeSelectOption key={item.id} value={item.id}>
@@ -348,12 +295,8 @@ function Browser({
         </p>
       ) : (
         <Explorer
-          key={scope + mode.changes}
-          {...mode}
-          showChanges={(changes) => {
-            if (override) select({ ...override, changes });
-            mode.showChanges(changes);
-          }}
+          key={scope}
+          locations={locations}
           workspaceId={workspace.id}
           drafts={drafts}
           scope={scope}
@@ -465,12 +408,7 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
   const { state } = useCore();
   const [drafts] = useState<Drafts>(() => new Map());
   const [locations] = useState<Locations>(() => new Map());
-  if (
-    !state ||
-    !rightPanel ||
-    (rightPanel.active !== id && rightPanel.active !== changesId)
-  )
-    return null;
+  if (!state || rightPanel?.active !== id) return null;
   const node = JSON.stringify([
     state.identity.networkId,
     state.identity.nodeId,
@@ -481,8 +419,6 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
     <Panel compact={rightPanel.compact} close={close}>
       <Browser
         key={node}
-        changes={rightPanel.active === changesId}
-        showChanges={(changes) => rightPanel.show(changes ? changesId : id)}
         locations={locations}
         current={workspace}
         drafts={drafts}
@@ -494,56 +430,34 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
 }
 
 function Toggle({ rightPanel, workspace }: Selection) {
-  const { state } = useCore();
   if (!rightPanel) return null;
   const active = rightPanel.active === id;
   const label = "Open chat files";
   return (
-    <>
-      {workspace &&
-        state?.plugins.some(
-          (item) => item.id === "inf.files" && item.enabled !== false,
-        ) && (
-          <ChangesButton
-            key={JSON.stringify([
-              state.identity.networkId,
-              state.identity.nodeId,
-              workspace.id,
-            ])}
-            workspaceId={workspace.id}
-            active={rightPanel.active === changesId}
-            toggle={() =>
-              rightPanel.show(
-                rightPanel.active === changesId ? undefined : changesId,
-              )
-            }
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            aria-label={label}
+            aria-pressed={active}
+            variant="ghost"
+            size="icon"
+            className="size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
+            onClick={() => rightPanel.show(active ? undefined : id)}
           />
-        )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              aria-label={label}
-              aria-pressed={active}
-              variant="ghost"
-              size="icon"
-              className="size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
-              onClick={() => rightPanel.show(active ? undefined : id)}
-            />
-          }
-        >
-          <Icon glyph={sidebar} size={16} />
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {active
-            ? "Close files"
-            : workspace
-              ? `Files · ${workspace.path}`
-              : label}
-        </TooltipContent>
-      </Tooltip>
-    </>
+        }
+      >
+        <Icon glyph={sidebar} size={16} />
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {active
+          ? "Close files"
+          : workspace
+            ? `Files · ${workspace.path}`
+            : label}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 

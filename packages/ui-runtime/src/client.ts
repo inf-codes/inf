@@ -74,6 +74,7 @@ export interface Turn {
   chatId: string;
   status:
     | "running"
+    | "queued"
     | "waiting_for_input"
     | "completed"
     | "cancelled"
@@ -147,6 +148,7 @@ export interface Snapshot {
 type Params = Record<string, unknown>;
 export type Transport = (method: string, params: Params) => Promise<unknown>;
 export interface Network {
+  lanAddress?: string;
   deviceId: string;
   displayName?: string;
   joinOnOpen?: boolean;

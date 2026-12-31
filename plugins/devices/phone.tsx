@@ -109,6 +109,7 @@ export function PhonePairing({
   busy,
   cancel,
   error,
+  lan,
   loopback,
   connected,
 }: {
@@ -120,6 +121,7 @@ export function PhonePairing({
   busy: boolean;
   cancel(): void;
   error: string;
+  lan: boolean;
   loopback: boolean;
   connected?: boolean;
 }) {
@@ -151,16 +153,23 @@ export function PhonePairing({
               : "Use this one-time code only on a phone you trust."}
           </DialogDescription>
         </DialogHeader>
-        {(loopback || connected === false) && (
-          <p
-            role="status"
-            className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs leading-4"
-          >
-            <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
-            {loopback
-              ? "This relay only works on this computer. Use a relay your phone can reach."
-              : "Waiting for the relay connection…"}
+        {lan ? (
+          <p className="ui-hint">
+            Local network only. Keep the phone on the same network as this
+            computer.
           </p>
+        ) : (
+          (loopback || connected === false) && (
+            <p
+              role="status"
+              className="flex items-start gap-2 rounded-lg bg-muted px-3 py-2 text-xs leading-4"
+            >
+              <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
+              {loopback
+                ? "This relay only works on this computer. Use a relay your phone can reach."
+                : "Waiting for the relay connection…"}
+            </p>
+          )
         )}
         {approval ?? (
           <div

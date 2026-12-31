@@ -25,6 +25,16 @@
     "inf.devices": "devices",
     "inf.theme-assist": "theme-assist",
     "inf.voice": "voice",
-    "inf.operations": "operations"
+    "inf.operations": "operations",
+    "inf.slot-overlay": "slot-overlay",
+    "inf.mcp": "mcp",
+    "inf.github": "github",
+    "inf.memory": "memory",
+    "inf.dots": "dots",
+    "inf.inline-vis": "inline-vis",
+    "inf.concurrency-limit": "concurrency-limit",
+    "inf.push-notifications": "push-notifications",
+    "inf.git": "git",
+    "inf.local-network": "local-network"
   }
 }

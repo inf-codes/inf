@@ -3,7 +3,13 @@ use super::{Core, Error, Invocation, Request, Result, RpcScope, denied, skills};
 use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, time::Instant};
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Fallback {
+    Questions,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -13,11 +19,18 @@ pub(super) struct Definition {
     input_schema: crate::schema::Input,
     #[serde(default)]
     instructions: String,
+    #[serde(
+        default,
+        deserialize_with = "skills::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    fallback_for: Option<Fallback>,
 }
 
 impl Definition {
-    pub(super) fn valid(&self) -> bool {
-        !self.name.is_empty()
+    pub(super) fn valid(&self, can_ask: bool) -> bool {
+        (self.fallback_for.is_none() || can_ask)
+            && !self.name.is_empty()
             && self.name.len() <= 64
             && !self.name.to_ascii_lowercase().starts_with(skills::PREFIX)
             && self
@@ -70,16 +83,25 @@ pub(super) fn active_chat(
 pub(super) struct Session<'a> {
     turn: &'a str,
     provider: &'a str,
+    native_questions: bool,
+    deadline: Instant,
     marker: String,
     calls: BTreeSet<String>,
     used_fallback: bool,
 }
 
 impl<'a> Session<'a> {
-    pub(super) fn new(turn: &'a str, provider: &'a str) -> Self {
+    pub(super) fn new(
+        turn: &'a str,
+        provider: &'a str,
+        native_questions: bool,
+        deadline: Instant,
+    ) -> Self {
         Self {
             turn,
             provider,
+            native_questions,
+            deadline,
             marker: crate::database::id(),
             calls: BTreeSet::new(),
             used_fallback: false,
@@ -106,6 +128,9 @@ impl<'a> Session<'a> {
     ) -> Result<Value> {
         let (chat, owner) = active_chat(core, self.turn, self.provider, None)?;
         let allowed = |id: &str| owner.as_deref().is_none_or(|required| required == id);
+        let supported = |tool: &Definition| {
+            !(self.native_questions && matches!(tool.fallback_for, Some(Fallback::Questions)))
+        };
         if matches!(op, "turn.tools" | "turn.skills") {
             if !input.as_object().is_some_and(|o| o.is_empty()) {
                 return Err(Error::invalid("Tool discovery takes no parameters"));
@@ -121,6 +146,7 @@ impl<'a> Session<'a> {
             for (id, plugin) in &core.0.plugins.snapshot() {
                 if let Some(tool) = &plugin.manifest.tool
                     && allowed(id)
+                    && supported(tool)
                     && (!plugin.optional() || Core::enabled(&c, id)?)
                 {
                     let mut descriptor = json!(tool);
@@ -179,7 +205,7 @@ impl<'a> Session<'a> {
                         .manifest
                         .tool
                         .as_ref()
-                        .is_some_and(|tool| tool.name == call.name)
+                        .is_some_and(|tool| tool.name == call.name && supported(tool))
             })
             .ok_or_else(denied)?;
         let tool = selected.manifest.tool.as_ref().ok_or_else(denied)?;
@@ -202,6 +228,7 @@ impl<'a> Session<'a> {
             Invocation::Tool {
                 turn: self.turn,
                 provider: self.provider,
+                deadline: self.deadline,
             },
         )
     }

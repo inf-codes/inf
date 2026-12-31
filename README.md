@@ -271,7 +271,7 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
   and tap **Go**. A separate session opens immediately. **Send to phone** still works from the computer.
 - [Dictate a message](https://docs.inf.codes/en/settings#voice-input). Choose a local speech model or Codex
   in **Settings → Voice input**, then tap the microphone in chat.
-- [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
+- [Get notified](plugins/push-notifications/README.md). Open **Settings → Push Notifications**
   on your phone, select the computer running the agent and allow notifications. Use the bell
   in a chat to choose which events to receive.
 - [Manage plugins](packages/plugin-sdk/README.md#release-a-server-and-ui-together). Install,
@@ -294,6 +294,23 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
 - **Settings → Secrets** stores named key-value sets shared by plugins with
   the matching permission. To share a revision over the relay, allow its source
   on the receiving computer, then send it from the computer that stores it.
+
+<details>
+<summary>Explore optional plugins</summary>
+
+- Review diffs, compare branches and quote changed lines with [Git](plugins/git/README.md).
+  Connect [GitHub](plugins/github/README.md) to work with issues and pull requests.
+- Use [Memory](plugins/memory/README.md) to keep project and personal notes across chats.
+  [Ask User Question](plugins/ask-user-question/README.md) adds forms for agents without native questions.
+  [Inline Vis](plugins/inline-vis/README.md) displays static HTML and Markdown previews.
+- Connect a local [MCP client](plugins/mcp/README.md) to a running profile or configure
+  [Dots](plugins/dots/README.md) with an operator-provided gateway.
+- Set a [Concurrency Limit](plugins/concurrency-limit/README.md) for each computer.
+  To pair devices on the same private network, enable [Local Network](plugins/local-network/README.md).
+- Open **Settings → [Slot Inspector](plugins/slot-overlay/README.md)** to find extension points,
+  search by plugin ID or highlight empty slots with **Cmd/Ctrl + Shift + L**.
+
+</details>
 
 <details>
 <summary>How the phone preview works and how to measure it</summary>

@@ -12,10 +12,13 @@ use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString},
     path::Path,
-    sync::Arc,
+    sync::{Arc, Mutex},
     thread,
     time::{Duration, Instant},
 };
+
+// The native bridge owns one client per process.
+static NATIVE: Mutex<()> = Mutex::new(());
 
 fn wait(mut condition: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(8);
@@ -53,6 +56,7 @@ fn cancelled(profile: &Path) {
 
 #[test]
 fn mobile_qr_invitation_cancellation_restart_and_revocation() {
+    let _guard = NATIVE.lock().unwrap();
     // Re-enter this test in a fresh process, with no inherited Rust globals.
     // Only the native sandbox path is supplied, never a ticket or key.
     const COLD_START: &str = "INF_TEST_NATIVE_QR_COLD_START";
@@ -237,5 +241,101 @@ fn mobile_qr_invitation_cancellation_restart_and_revocation() {
     );
     wait(online);
     assert_eq!(call()["result"]["sender"], "mobile");
+    native(&profile, "close", json!({}));
+}
+
+#[test]
+fn owner_scoped_lan_pairing_and_shutdown() {
+    let _guard = NATIVE.lock().unwrap();
+    let primary = Relay::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let mut configs = Config::mesh(&primary.url(), &["desktop", "laptop"], &[]).unwrap();
+    let desktop = configs.remove(0);
+    let profile = std::env::temp_dir().join(format!("inf-phone-{}", desktop.network_id));
+    let owner = Arc::new(Node::start(desktop, Arc::new(|id, _| json!(id))).unwrap());
+    let laptop = Node::start(configs.remove(0), Arc::new(|_, _| json!(true))).unwrap();
+    assert!(primary.lan().is_none());
+    for bad in ["0.0.0.0:0", "127.0.0.1:0", "203.0.113.1:0"] {
+        assert!(Relay::bind_lan(bad.parse().unwrap(), owner.clone()).is_err());
+    }
+
+    // Exposing a socket on an actual LAN is explicitly opt-in for test runs.
+    let Ok(ip) = std::env::var("INF_TEST_LAN_IP") else {
+        return;
+    };
+    let lan = Relay::bind_lan(format!("{ip}:0").parse().unwrap(), owner.clone()).unwrap();
+    let addr = lan.addr();
+    let stranger = Config::owner(&primary.url(), "other").unwrap();
+    assert!(
+        !lan.lan()
+            .unwrap()
+            .accepts(&stranger.network_id, &stranger.identity().route)
+    );
+    let invite = lan.lan().unwrap().invite("phone", Role::Client).unwrap();
+    let scan = native(&profile, "pair.begin", json!({"token":invite.qr_token}));
+    let fingerprint = scan["result"]["fingerprint"]
+        .as_str()
+        .expect("QR fingerprint");
+    assert!(owner.peers().iter().all(|p| p.device_id != "phone"));
+    assert!(owner.approve(&invite.id, "wrong fingerprint").is_err());
+    owner.approve(&invite.id, fingerprint).unwrap();
+    assert_eq!(
+        native(&profile, "pair.finish", json!({}))["result"]["deviceId"],
+        "phone"
+    );
+    let phone = Config::load(&profile).unwrap();
+    assert!(
+        lan.lan()
+            .unwrap()
+            .accepts(&phone.network_id, &phone.identity().route)
+    );
+    assert!(
+        !lan.lan()
+            .unwrap()
+            .accepts(&phone.network_id, &stranger.identity().route)
+    );
+    let phone_online = || {
+        owner
+            .peers()
+            .iter()
+            .any(|p| p.device_id == "phone" && p.online)
+    };
+    wait(|| phone_online() && owner.peers().iter().all(|p| p.online));
+    assert_eq!(
+        native(&profile, "request", json!({"peer":"desktop","payload":{}}))["result"],
+        "phone"
+    );
+    assert_eq!(laptop.request("desktop", json!({})).unwrap(), "laptop");
+    drop(primary);
+    wait(|| !owner.relay_connected());
+    assert_eq!(
+        native(&profile, "request", json!({"peer":"desktop","payload":{}}))["result"],
+        "phone"
+    );
+    drop(lan);
+    wait(|| !phone_online());
+    assert!(std::net::TcpStream::connect(addr).is_err());
+    let restarted = Relay::bind_lan(
+        format!("{ip}:{}", addr.port()).parse().unwrap(),
+        owner.clone(),
+    )
+    .unwrap();
+    wait(phone_online);
+    owner.revoke("phone").unwrap();
+    assert!(
+        !restarted
+            .lan()
+            .unwrap()
+            .accepts(&phone.network_id, &phone.identity().route)
+    );
+    wait(|| {
+        !native(&profile, "peers", json!({}))["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["online"] == true)
+    });
+    assert!(
+        native(&profile, "request", json!({"peer":"desktop","payload":{}}))["error"].is_object()
+    );
     native(&profile, "close", json!({}));
 }

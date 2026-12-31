@@ -128,6 +128,8 @@ function Editor({
     };
   }, []);
   const running = turn?.status === "running";
+  const [pending, setPending] = useState(false);
+  const queueing = running || pending;
   const waiting = turn?.status === "waiting_for_input";
   const choices = waiting ? (turn.choices ?? []) : [];
   const approval =
@@ -341,7 +343,7 @@ function Editor({
     const unique = () =>
       crypto.randomUUID?.() ??
       crypto.getRandomValues(new Uint32Array(4)).join("-");
-    const method = steer ? "steer" : running ? "queue" : "send";
+    const method = steer ? "steer" : queueing ? "queue" : "send";
     const previous = draft.operation;
     const operation: NonNullable<Draft["operation"]> =
       previous?.provider === providerId &&
@@ -404,6 +406,9 @@ function Editor({
             text,
             operationId: operation.id,
             ...(attachments.length ? { attachments } : {}),
+            ...(providerId === "inf.dots"
+              ? { model: draft.model ?? savedModel }
+              : {}),
             ...(isCodex || isAcp
               ? {
                   model: draft.model ?? savedModel,
@@ -842,9 +847,26 @@ function Editor({
         className="pointer-events-auto relative mx-auto max-h-[35cqh] w-full max-w-3xl space-y-2 overflow-y-auto overscroll-contain empty:hidden"
       >
         <Slot name="chat.widgets/v1" context={{ chat: selection.chat, turn }} />
+        <Slot
+          name="composer.context/v1"
+          context={{
+            ...selection,
+            insertText(text: string) {
+              if (locked || waiting || !text || !input.current) return false;
+              const current = store.get(draftKey);
+              const next = current.text ? current.text + "\n" + text : text;
+              if (lengthOf(next) > 4096 || current.busy || current.uncertain)
+                return false;
+              edit({ text: next });
+              focus(next.length);
+              return true;
+            },
+          }}
+        />
         {!fresh && (
           <Queue
             chatId={chatId}
+            onPending={setPending}
             running={!!turn}
             revision={turn ? queueRevision : (state?.cursor ?? 0)}
             paused={
@@ -1067,7 +1089,7 @@ function Editor({
                   placeholder={
                     waiting
                       ? "Type your reply…"
-                      : running
+                      : queueing
                         ? "Queue a follow-up…"
                         : fresh
                           ? "Start a new chat…"
@@ -1374,14 +1396,14 @@ function Editor({
                       aria-label={
                         waiting
                           ? "Send reply"
-                          : running
+                          : queueing
                             ? "Queue message"
                             : "Send message"
                       }
                       title={
                         waiting
                           ? "Send reply"
-                          : running
+                          : queueing
                             ? "Queue message"
                             : "Send message (Enter)"
                       }
@@ -1391,7 +1413,7 @@ function Editor({
                         id={
                           draft.inFlight
                             ? "sending"
-                            : running
+                            : queueing
                               ? "queue"
                               : "send"
                         }
@@ -1402,7 +1424,7 @@ function Editor({
                             className="size-4 animate-spin motion-reduce:animate-none"
                             aria-hidden
                           />
-                        ) : running ? (
+                        ) : queueing ? (
                           <Icon glyph={enqueue} size={16} />
                         ) : (
                           <ArrowUp className="size-4" aria-hidden />

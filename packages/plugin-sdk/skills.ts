@@ -13,6 +13,8 @@ export interface SkillSource {
   permissions?: string[];
   schemas?: Record<string, unknown>;
   tool?: { name?: string };
+  context?: { method: string };
+  admission?: { method: string };
 }
 
 const grant = "skills.provide";
@@ -100,17 +102,29 @@ function text(value: unknown, bytes: number): value is string {
   );
 }
 
+export function isMethodExport(
+  input: { methods?: string[] },
+  method: unknown,
+): method is string {
+  return (
+    typeof method === "string" &&
+    method.length <= 96 &&
+    /^[a-zA-Z][\w-]*(?:\.[a-zA-Z][\w-]*)*$/.test(method) &&
+    !/^(?:provider\.|worker\.|tool\.run$)/.test(method) &&
+    Array.isArray(input.methods) &&
+    input.methods.includes(method)
+  );
+}
+
 function publicMethod(
   input: SkillSource & { methods: string[] },
   method: unknown,
 ): method is string {
   if (
     input.tool ||
-    typeof method !== "string" ||
-    method.length > 96 ||
-    !/^[a-zA-Z][\w-]*(?:\.[a-zA-Z][\w-]*)*$/.test(method) ||
-    /^(?:provider\.|worker\.|tool\.run$)/.test(method) ||
-    !input.methods.includes(method) ||
+    !isMethodExport(input, method) ||
+    method === input.context?.method ||
+    method === input.admission?.method ||
     !object(input.schemas) ||
     !Object.hasOwn(input.schemas, method)
   )

@@ -11,6 +11,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import {
   checkSkills,
   compileSkills,
+  isMethodExport,
   type Skill,
   type SkillSource,
 } from "./skills";
@@ -86,6 +87,51 @@ export function parseMigrations(source: string): Migration[] {
   return migrations;
 }
 
+// These private hooks run automatically. Validate both the source manifest
+// and direct server builds before any code enters a signed release.
+function checkTurnHooks(
+  input: SkillSource & {
+    entries: { server?: string };
+    methods?: string[];
+    viewPermissions?: string[];
+    provider?: unknown;
+  },
+) {
+  for (const [field, grant] of [
+    ["context", "context.provide"],
+    ["admission", "turns.admit"],
+  ] as const) {
+    const hook = input[field];
+    const granted =
+      Array.isArray(input.permissions) && input.permissions.includes(grant);
+    if (
+      Array.isArray(input.viewPermissions) &&
+      input.viewPermissions.includes(grant)
+    )
+      throw Error(`${grant} is a server permission`);
+    if (hook === undefined && !granted) continue;
+    if (
+      !input.entries.server ||
+      !granted ||
+      !hook ||
+      typeof hook !== "object" ||
+      Array.isArray(hook) ||
+      Object.keys(hook).length !== 1 ||
+      !Object.hasOwn(hook, "method") ||
+      !isMethodExport(input, hook.method)
+    ) {
+      throw Error(
+        `Expected ${grant} and an exported ${field} method on a server plugin`,
+      );
+    }
+  }
+  if (
+    input.context &&
+    (input.provider || input.context.method === input.admission?.method)
+  )
+    throw Error("Context requires a dedicated method on a non-provider plugin");
+}
+
 // A release has one source of identity and metadata. Keep backend declarations
 // out of the WebView, and never turn UI permissions into server capabilities.
 export async function readPlugin(root: string) {
@@ -97,6 +143,7 @@ export async function readPlugin(root: string) {
   if (!entries || (!entries.server && !entries.view))
     throw Error("Expected a server or view entry");
   checkSkills(manifest);
+  checkTurnHooks(manifest);
   if (!("server" in entries) || !("view" in entries || "style" in entries)) {
     if ("viewPermissions" in manifest || (entries.server && requires))
       throw Error(
@@ -173,6 +220,7 @@ export async function buildServer(
 ) {
   const directory = realpathSync(root);
   checkSkills(input);
+  checkTurnHooks(input);
   const { skills, ...rest } = structuredClone(input);
   const manifest: Omit<ServerManifest, "skills"> & { skills?: Skill[] } = rest;
   if (

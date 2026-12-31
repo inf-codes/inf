@@ -1,6 +1,6 @@
 {
   "id": "inf.composer",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "name": "Composer",
   "description": "Send a message to the selected provider.",
   "author": "inf.codes",
@@ -24,6 +24,7 @@
     "rpc:inf.provider-codex/check",
     "rpc:inf.provider-acp/catalog",
     "rpc:inf.provider-antigravity/catalog",
+    "rpc:inf.dots/catalog",
     "rpc:inf.provider-codex/skills",
     "rpc:inf.conversation/getProvider",
     "rpc:inf.conversation/setProvider"

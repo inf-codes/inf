@@ -1,0 +1,52 @@
+{
+  "id": "inf.concurrency-limit",
+  "version": "1.0.0",
+  "name": "Concurrency Limit",
+  "description": "Limit how many agent runs can start in parallel on a computer.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:gauge",
+  "readme": "README.md",
+  "usage": "Select a computer and open Settings → Concurrency Limit. Use Auto for one run per available processor or enter a fixed limit. Extra runs wait in the queue.",
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "optional": true,
+  "permissions": ["db.own", "turns.admit"],
+  "admission": { "method": "admit" },
+  "methods": ["admit", "overview", "configure"],
+  "schemas": {
+    "admit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "running": { "type": "integer", "minimum": 0 },
+        "overallRunning": { "type": "integer", "minimum": 0 },
+        "availableParallelism": { "type": "integer", "minimum": 0 },
+        "nodeId": { "type": "string" }
+      },
+      "required": [
+        "running",
+        "overallRunning",
+        "availableParallelism",
+        "nodeId"
+      ]
+    },
+    "overview": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    }
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1"]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "rpc:inf.concurrency-limit/overview",
+    "rpc:inf.concurrency-limit/configure"
+  ]
+}

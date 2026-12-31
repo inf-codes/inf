@@ -19,7 +19,7 @@ import {
   type Turn,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Copy, compose } from "./actions";
 import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
 import { AnnotatedText, Files, loadFiles } from "./attachments";
@@ -27,7 +27,9 @@ import { useDisclosure } from "./disclosure";
 import type { Delivery } from "./history";
 import { ControlMessage, Forward, Incoming } from "./incoming";
 import { Markdown } from "./markdown";
+import { ReplyMarkdown } from "./reply";
 import { Retry } from "./retry";
+import { visualBlocks } from "./visuals";
 
 // A legacy provider may have displayed a redacted fallback as its final line.
 // Only offer it to passive preview renderers. History is never a tool call.
@@ -229,7 +231,29 @@ export function TurnRow({
   const message = messages[index];
   const shared = { chat, turn, openChat, canForward };
   const sourceState = useDisclosure(turn, "sources", ["main"]);
-  const { error } = useCore();
+  const { error, state } = useCore();
+  const answer =
+    message?.role === "assistant" &&
+    !turn.origin &&
+    message.chatId === chat.id &&
+    message.turnId === turn.id &&
+    message.text.includes("inline-vis") &&
+    state?.plugins.some(
+      (item) => item.id === "inf.inline-vis" && item.enabled !== false,
+    )
+      ? message.text
+      : undefined;
+  const visuals = useMemo(() => {
+    if (!answer) return;
+    const blocks = visualBlocks(answer, turn.status);
+    if (blocks.length)
+      return {
+        blocks,
+        chatId: chat.id,
+        turnId: turn.id,
+        archived: chat.archived,
+      };
+  }, [answer, chat.id, chat.archived, turn.id, turn.status]);
   if (delivery && index === 0 && message)
     return (
       <ControlMessage
@@ -368,9 +392,10 @@ export function TurnRow({
             trailingActions={footer}
           >
             {firstReply ? (
-              <ActivityLog turn={turn} text={body} />
+              <ActivityLog turn={turn} text={body} visuals={visuals} />
             ) : (
-              <Markdown
+              <ReplyMarkdown
+                visuals={visuals}
                 text={body}
                 streaming={busy}
                 disclosureId={message?.id}

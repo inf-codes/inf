@@ -264,6 +264,10 @@ pub(crate) struct Enrollment {
 
 impl Node {
     pub fn invite(&self, device_id: &str, role: Role) -> Result<Invitation> {
+        self.invite_via(device_id, role, &self.relay_url())
+    }
+
+    fn invite_via(&self, device_id: &str, role: Role, url: &str) -> Result<Invitation> {
         let config = self.snapshot();
         if !config.is_owner() {
             return Err(Error::OwnerOnly);
@@ -284,8 +288,8 @@ impl Node {
         crate::config::check_id(device_id)?;
         let id = Uuid::new_v4().to_string();
         let expires_at = now() + TTL.as_secs();
-        let mut issuer = Config::new(&config.relay_url, &id, "issuer", Role::Node)?;
-        let mut guest = Config::new(&config.relay_url, &id, "guest", Role::Client)?;
+        let mut issuer = Config::new(url, &id, "issuer", Role::Node)?;
+        let mut guest = Config::new(url, &id, "guest", Role::Client)?;
         guest.trust(issuer.identity())?;
         issuer.trust(guest.identity())?;
         let ticket = Ticket {
@@ -421,6 +425,62 @@ impl Node {
         self.install(Membership::issue(&config, members)?)?;
         invites.retain(|_, invite| invite.state.lock().unwrap().device != device_id);
         Ok(())
+    }
+}
+
+/// An additional connection to an owner-hosted relay. Both paths use the
+/// same keys, signed roster, revocation notifications and handler limits.
+pub struct Lan {
+    owner: Arc<Node>,
+    url: String,
+    _connection: crate::node::Connection,
+}
+
+impl Lan {
+    pub fn attach(owner: Arc<Node>, addr: std::net::SocketAddrV4) -> Result<Self> {
+        if !owner.is_owner() {
+            return Err(Error::OwnerOnly);
+        }
+        let url = format!("ws://{addr}/v1/lan");
+        let mut config = owner.snapshot();
+        config.relay_url.clone_from(&url);
+        config.endpoint()?;
+        let connection = owner.attach(url.clone())?;
+        Ok(Self {
+            owner,
+            url,
+            _connection: connection,
+        })
+    }
+
+    pub fn invite(&self, device_id: &str, role: Role) -> Result<Invitation> {
+        self.owner.invite_via(device_id, role, &self.url)
+    }
+
+    /// Called only after verifying the registration's proof of key possession.
+    /// A valid key from an unrelated network cannot use this host as a relay.
+    pub fn accepts(&self, network: &str, route: &str) -> bool {
+        if let Some(member) = self.owner.member_route(network, route) {
+            return member;
+        }
+        let invites = self.owner.invites.lock().unwrap();
+        invites.get(network).is_some_and(|invite| {
+            let issuer = invite._channel.snapshot();
+            issuer.relay_url == self.url
+                && invite.state.lock().unwrap().expires > now()
+                && (issuer.identity().route == route
+                    || issuer.trusted.iter().any(|peer| peer.route == route))
+        })
+    }
+}
+
+impl Drop for Lan {
+    fn drop(&mut self) {
+        self.owner
+            .invites
+            .lock()
+            .unwrap()
+            .retain(|_, invitation| invitation._channel.relay_url() != self.url);
     }
 }
 

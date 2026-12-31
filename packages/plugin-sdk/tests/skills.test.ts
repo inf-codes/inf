@@ -161,6 +161,11 @@ test("only a regular exported RPC with a closed schema can back a skill", async 
       { schemas: { search: null } },
       { schemas: { search: { ...schema, additionalProperties: true } } },
       { tool: { name: "private_tool" } },
+      {
+        context: { method },
+        permissions: ["skills.provide", "context.provide"],
+      },
+      { admission: { method }, permissions: ["skills.provide", "turns.admit"] },
     ]) {
       await expect(buildServer(dir, { ...input, ...change })).rejects.toThrow(
         "RPC",

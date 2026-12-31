@@ -4,6 +4,7 @@ use inf_core::Core;
 use serde_json::Value;
 use tauri::Manager;
 
+mod notifications;
 mod profiles;
 mod updates;
 
@@ -21,6 +22,9 @@ async fn call(
     method: String,
     params: Value,
 ) -> Result<Value, inf_core::Error> {
+    if method.starts_with("notifications.") {
+        return notifications::call(&window, &method, params);
+    }
     if matches!(method.as_str(), "network.openProfile" | "network.profiles") {
         updates::local(&window).map_err(|_| {
             inf_core::Error::new(
@@ -48,8 +52,10 @@ fn main() {
     tauri::Builder::default()
         .manage(updates::Pending::default())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            notifications::setup(app)?;
             let profile = std::env::var_os("INF_PROFILE")
                 .map(std::path::PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?.join("default"));

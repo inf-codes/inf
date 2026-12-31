@@ -1,4 +1,5 @@
 import { Button } from "@inf.codes/ui/components/button";
+import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
   ArrowRight,
   Check,
@@ -16,9 +17,23 @@ import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import type { Network } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
+import { localAddress } from "./invitations";
 import { Expiry } from "./phone";
 
-export type Setup = "create" | "join" | "invite";
+export type Setup = "create" | "join" | "invite" | "phone";
+
+const titles = {
+  create: "Create network",
+  join: "Join network",
+  invite: "Add computer or server",
+  phone: "Connect phone",
+};
+const actions = {
+  create: "Create",
+  join: "Join",
+  invite: "Create invitation",
+  phone: "Create QR code",
+};
 
 export function AddDevices({
   configured,
@@ -36,13 +51,13 @@ export function AddDevices({
       <div className="grid gap-3 @lg/devices:grid-cols-2">
         {[
           {
-            title: "Connect phone",
+            title: titles.phone,
             description: "Scan a QR code to control your computers.",
             Icon: QrCode,
             action: phone,
           },
           {
-            title: "Add computer or server",
+            title: titles.invite,
             description: "Run agents on another machine using an invitation.",
             Icon: Server,
             action: () => show("invite"),
@@ -110,14 +125,20 @@ export function SetupForm({
     relay?: string;
     token: string;
     terminal: boolean;
+    lanAddress?: string;
   }): void;
 }) {
   const [name, setName] = useState("");
   const [relay, setRelay] = useState(network.relayUrl ?? "");
   const [token, setToken] = useState("");
   const [terminal, setTerminal] = useState(false);
+  const [lanAddress, selectLan] = useState<string>();
   const joining = mode === "join";
   const creating = mode === "create";
+  const phone = mode === "phone";
+  const available = localAddress(network);
+  const changed = !!lanAddress && lanAddress !== available;
+  const lanHint = useId();
   const device = name.trim();
   const invalid = !!device && !/^[a-zA-Z0-9._-]{1,96}$/.test(device);
   const taken = network.configured
@@ -130,23 +151,19 @@ export function SetupForm({
       className="ui-card space-y-4 p-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (changed || busy) return;
         submit({
           name: device,
           relay: relay === network.relayUrl ? undefined : relay.trim(),
           token: token.trim(),
           terminal,
+          lanAddress,
         });
       }}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
-          <h3 className="ui-heading">
-            {joining
-              ? "Join network"
-              : creating
-                ? "Create network"
-                : "Add computer or server"}
-          </h3>
+          <h3 className="ui-heading">{titles[mode]}</h3>
           <p className="ui-hint">
             {joining
               ? network.mobile
@@ -154,7 +171,9 @@ export function SetupForm({
                 : "On the computer that manages the network, choose Devices → Add computer or server. Paste its one-time code here."
               : creating
                 ? "This computer will approve new devices. Other computers can join with an invitation."
-                : "Choose how you’ll enter the invitation on the new machine."}
+                : phone
+                  ? "Create a one-time QR code to scan in Inf on your phone."
+                  : "Choose how you’ll enter the invitation on the new machine."}
           </p>
         </div>
         {!network.mobile && (
@@ -190,7 +209,7 @@ export function SetupForm({
           })}
         </fieldset>
       )}
-      {joining ? (
+      {joining && (
         <Label className="flex-col items-stretch">
           Invitation token
           <Input
@@ -205,7 +224,8 @@ export function SetupForm({
             className="pointer-coarse:h-11"
           />
         </Label>
-      ) : (
+      )}
+      {!joining && !phone && (
         <div className="space-y-1.5">
           <Label className="flex-col items-stretch">
             {creating ? "Device name" : "New device name"}
@@ -249,6 +269,33 @@ export function SetupForm({
           />
         </Label>
       )}
+      {(mode === "invite" || phone) && (available || lanAddress) && (
+        <div className="space-y-1">
+          <Label className="min-h-9">
+            <Checkbox
+              checked={!!lanAddress}
+              disabled={busy}
+              aria-label="Use local network"
+              aria-describedby={lanHint}
+              onCheckedChange={(checked) =>
+                selectLan(checked ? available : undefined)
+              }
+            />
+            Use local network
+          </Label>
+          <p id={lanHint} className="ui-hint">
+            The new device can connect only on the same network while this
+            computer keeps the same IP address. Leave unchecked to use the usual
+            relay.
+          </p>
+          {changed && (
+            <p className="text-sm text-destructive" role="alert">
+              The LAN address changed. Clear the selection and choose a
+              connection again.
+            </p>
+          )}
+        </div>
+      )}
       {mode === "invite" && (
         <p className="ui-hint text-xs">
           {!network.configured &&
@@ -263,12 +310,14 @@ export function SetupForm({
         className="pointer-coarse:h-11"
         disabled={
           busy ||
+          changed ||
           (joining
             ? !token.trim()
-            : !device || invalid || taken || (creating && !relay.trim()))
+            : !phone &&
+              (!device || invalid || taken || (creating && !relay.trim())))
         }
       >
-        {joining ? "Join" : creating ? "Create" : "Create invitation"}
+        {actions[mode]}
         <ArrowRight aria-hidden="true" />
       </Button>
     </form>
@@ -365,6 +414,7 @@ export function ComputerInvite({
     deviceId: string;
     expiresAt: number;
     terminal?: boolean;
+    lanAddress?: string;
   };
   busy: boolean;
   clear(): void;
@@ -379,6 +429,11 @@ export function ComputerInvite({
         <Expiry expiresAt={invitation.expiresAt} />
       </div>
       <div className="space-y-2">
+        {invitation.lanAddress && (
+          <p className="ui-hint">
+            Local network only. Keep both computers on the same network.
+          </p>
+        )}
         {terminal ? (
           <>
             <p className="ui-hint">

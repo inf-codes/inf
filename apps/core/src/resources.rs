@@ -248,6 +248,10 @@ impl Resources {
 }
 
 impl Session<'_> {
+    pub(crate) fn deadline(&self) -> Instant {
+        self.deadline
+    }
+
     pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
         if method == "secrets.status" {
             let Secret { set, key } = serde_json::from_value(params)?;

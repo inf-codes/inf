@@ -176,7 +176,7 @@ export async function endpoint(profile: string): Promise<string> {
 }
 
 // A fresh local connection per call. Disconnecting leaves the node and its turns running.
-async function request(command: Command): Promise<string> {
+export async function request(command: Command): Promise<string> {
   const path = await endpoint(command.profile);
   const frame = JSON.stringify({
     id: 1,

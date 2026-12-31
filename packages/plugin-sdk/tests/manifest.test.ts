@@ -72,3 +72,61 @@ test("standalone packages keep their original manifest", async () => {
     );
   }
 });
+
+test("automatic turn hooks are private server declarations paired with a grant", async () => {
+  const folder = mkdtempSync(
+    join(process.env.BB_THREAD_STORAGE ?? tmpdir(), "turn-hooks-"),
+  );
+  const file = join(folder, "plugin.json");
+  await Bun.write(join(folder, "server.ts"), "export default () => null");
+  for (const [field, grant, name] of [
+    ["context", "context.provide", "memory"],
+    ["admission", "turns.admit", "concurrency-limit"],
+  ] as const) {
+    const dir = join(plugins, name);
+    const { server, view } = await readPlugin(dir);
+    expect(view).not.toHaveProperty(field);
+    expect(view.permissions).not.toContain(grant);
+    const built = await buildServer(dir, server);
+    expect(built.manifest[field]).toEqual(server[field]);
+    const manifest = {
+      id: "test.hook",
+      version: "1.0.0",
+      entries: { server: "server.ts" },
+      methods: ["hook"],
+      permissions: [grant],
+      [field]: { method: "hook" },
+    };
+    for (const change of [
+      { permissions: [] },
+      { [field]: undefined },
+      { [field]: null },
+      { [field]: { method: "hook", unknown: true } },
+      { entries: { view: "ui.tsx" } },
+      { viewPermissions: [grant] },
+      { methods: ["other"] },
+      {
+        permissions: ["context.provide", "turns.admit"],
+        context: { method: "hook" },
+        admission: { method: "hook" },
+      },
+      ...["provider.run", "worker.check", "tool.run", "not a method"].map(
+        (method) => ({
+          [field]: { method },
+          methods: [method],
+        }),
+      ),
+      ...(field === "context"
+        ? [{ provider: { id: manifest.id, name: "Test" } }]
+        : []),
+    ]) {
+      await Bun.write(file, JSON.stringify({ ...manifest, ...change }));
+      await expect(readPlugin(folder)).rejects.toThrow(
+        /context|admission|turns.admit/i,
+      );
+      await expect(
+        buildServer(folder, await Bun.file(file).json()),
+      ).rejects.toThrow(/context|admission|turns.admit/i);
+    }
+  }
+});

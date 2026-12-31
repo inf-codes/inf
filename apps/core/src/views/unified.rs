@@ -93,6 +93,11 @@ impl Core {
             tx.execute("UPDATE view_packages SET pending=NULL WHERE id=?", [id])?;
             emit(&tx, "plugin.changed", &result)?;
             let plugin = views.open_server(id, target.as_ref())?;
+            if entries.get(id).is_some_and(|p| p.manages_lan())
+                && !plugin.as_ref().is_some_and(|p| p.manages_lan())
+            {
+                self.stop_lan(&tx, id)?;
+            }
             migrated = candidate.is_some();
             tx.commit()?;
             Ok((result, plugin))

@@ -31,7 +31,7 @@ impl Mesh {
             membership: Mutex::new(()),
         }
     }
-    fn node(&self) -> Option<Arc<Node>> {
+    pub(crate) fn node(&self) -> Option<Arc<Node>> {
         self.active.lock().unwrap().clone()
     }
 
@@ -307,6 +307,9 @@ impl Core {
             "owner":active.as_ref().is_some_and(|node|node.is_owner()), "peers":peers, "pairingError":error
         });
         if let Some(active) = active {
+            if let Some(relay) = self.0.lan.lock().unwrap().as_ref() {
+                result["lanAddress"] = json!(relay.url());
+            }
             let names = self.0.mesh.names(&db, &active, &peers)?;
             if let Some(name) = names.get(&id) {
                 result["displayName"] = json!(name);
@@ -468,11 +471,25 @@ impl Core {
         match method {
             "network.rename" => return self.rename_device(&node, &params),
             "network.invite" => {
-                self.check_invited_name(&node, field(&params, "deviceId")?)?;
-                return Ok(json!(node.invite(
-                    field(&params, "deviceId")?,
-                    serde_json::from_value(params["role"].clone())?
-                )?));
+                let id = field(&params, "deviceId")?;
+                self.check_invited_name(&node, id)?;
+                let role = serde_json::from_value(params["role"].clone())?;
+                let invite = match params.get("lan") {
+                    Some(Value::Bool(true)) => self
+                        .0
+                        .lan
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .and_then(inf_relay::Relay::lan)
+                        .ok_or_else(|| {
+                            Error::new("lan_disabled", "Enable the local network first")
+                        })?
+                        .invite(id, role)?,
+                    None | Some(Value::Bool(false)) => node.invite(id, role)?,
+                    _ => return Err(Error::invalid("Expected a boolean lan flag")),
+                };
+                return Ok(json!(invite));
             }
             "network.pending" => return Ok(json!(node.pending())),
             "network.approve" => {

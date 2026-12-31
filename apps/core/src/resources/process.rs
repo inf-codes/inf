@@ -181,6 +181,9 @@ impl Core {
         let Some(tools) = plugin.installed_tools() else {
             return Ok(true);
         };
+        if !plugin.configured_by_plugin()? {
+            return Ok(false);
+        }
         for (name, tool) in tools {
             if tool.source != Source::Installed {
                 continue;

@@ -62,6 +62,34 @@ function fixture(saved?: string) {
   };
 }
 
+test("notifications stay on the paired phone and cannot be requested before pairing", async () => {
+  const calls: string[] = [];
+  const notifications = async (method: string) => {
+    calls.push(method);
+    return { permission: "default" };
+  };
+  const fresh = createClient(fixture().native, undefined, notifications);
+  await fresh.open();
+  expect(
+    (await fresh.send(request("notifications.request"))).error,
+  ).toBeDefined();
+  expect(calls).toEqual([]);
+  const paired = fixture("phone");
+  const client = createClient(paired.native, undefined, notifications);
+  await client.open();
+  for (const action of ["status", "request", "take", "dismiss"]) {
+    const method = `notifications.${action}`;
+    expect((await client.send(request(method))).result).toEqual({
+      permission: "default",
+    });
+    expect(calls.at(-1)).toBe(method);
+  }
+  expect(
+    (await client.send(request("notifications.show"))).error,
+  ).toBeDefined();
+  expect(paired.calls).toEqual(["open"]);
+});
+
 test("pairing accepts a single raw compact QR or manual token only", () => {
   expect(invitation(` ${qr}\n`)).toBe(qr);
   expect(invitation(manual)).toBe(manual);

@@ -4,6 +4,7 @@ import {
   createContext,
   type ReactNode,
   useContext,
+  useEffect,
   useSyncExternalStore,
 } from "react";
 import {
@@ -67,6 +68,7 @@ type Contribution = {
 };
 type Contributions = ReadonlyMap<string, Contribution>;
 const empty: readonly Contribution[] = [];
+export type SlotInfo = { name: string; owners: readonly string[] };
 
 export class Registry {
   readonly #histories = new Map<string, PageHistory>();
@@ -75,6 +77,46 @@ export class Registry {
   readonly #installed = new Map<string, Contributions>();
   readonly #disabled = new Set<string>();
   readonly #listeners = new Set<() => void>();
+  readonly #mounted = new Map<string, number>();
+  #inspectors = 0;
+  #catalog?: readonly SlotInfo[];
+  inspecting = () => this.#inspectors > 0;
+  catalog = (): readonly SlotInfo[] => {
+    if (!this.#catalog) {
+      const names = new Set(this.#mounted.keys());
+      for (const [name, views] of this.#slots) {
+        if (views.length && name !== navigationSlot) names.add(name);
+      }
+      this.#catalog = [...names].sort().map((name) => ({
+        name,
+        owners: this.get(name).map((view) => view.id),
+      }));
+    }
+    return this.#catalog;
+  };
+  #changed() {
+    this.#catalog = undefined;
+    for (const notify of this.#listeners) notify();
+  }
+  inspect() {
+    if (++this.#inspectors === 1) this.#changed();
+    return () => {
+      if (--this.#inspectors === 0) this.#changed();
+    };
+  }
+  mount(name: string) {
+    const count = this.#mounted.get(name) ?? 0;
+    this.#mounted.set(name, count + 1);
+    if (!count && !this.get(name).length) this.#changed();
+    return () => {
+      const remaining = (this.#mounted.get(name) ?? 1) - 1;
+      if (remaining) this.#mounted.set(name, remaining);
+      else {
+        this.#mounted.delete(name);
+        if (!this.get(name).length) this.#changed();
+      }
+    };
+  }
   readonly #failed = new WeakSet<Contributions>();
   #nextKey = 0;
   onRenderError?: (id: string) => void;
@@ -176,7 +218,7 @@ export class Registry {
         history.reconcile(definitions);
     }
     // Publish all slot changes before notifying the first React subscriber.
-    for (const notify of this.#listeners) notify();
+    this.#changed();
   }
 
   register = (id: string, setup: View) => {
@@ -321,6 +363,23 @@ class Boundary extends Component<
   }
 }
 
+export function useSlotCatalog() {
+  const { registry } = useSession();
+  return useSyncExternalStore(
+    registry.subscribe,
+    registry.catalog,
+    registry.catalog,
+  );
+}
+
+export function useSlotInspection(active: boolean) {
+  const { registry } = useSession();
+  useEffect(
+    () => (active ? registry.inspect() : undefined),
+    [registry, active],
+  );
+}
+
 export function Slot<P extends object>({
   name,
   context,
@@ -331,15 +390,27 @@ export function Slot<P extends object>({
   const { registry } = useSession();
   const snapshot = () => registry.get(name);
   const views = useSyncExternalStore(registry.subscribe, snapshot, snapshot);
-  return views.map((view) => (
-    <Boundary
-      key={view.key}
-      plugin={view.id}
-      onError={() => registry.reportRenderError(name, view)}
-    >
-      <view.View {...context} />
-    </Boundary>
-  ));
+  useEffect(() => registry.mount(name), [registry, name]);
+  const inspecting = useSyncExternalStore(
+    registry.subscribe,
+    registry.inspecting,
+    registry.inspecting,
+  );
+  return (
+    <>
+      {inspecting && <template data-inf-slot-start={name} />}
+      {views.map((view) => (
+        <Boundary
+          key={view.key}
+          plugin={view.id}
+          onError={() => registry.reportRenderError(name, view)}
+        >
+          <view.View {...context} />
+        </Boundary>
+      ))}
+      {inspecting && <template data-inf-slot-end={name} />}
+    </>
+  );
 }
 
 export function Runtime(session: Session) {

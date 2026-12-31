@@ -43,7 +43,9 @@ type Delivery = {
 };
 const active = "('pending','starting','admitted')";
 const running = (turn: Turn | null) =>
-  turn?.status === "running" || turn?.status === "waiting_for_input";
+  turn?.status === "queued" ||
+  turn?.status === "running" ||
+  turn?.status === "waiting_for_input";
 const unavailable = () =>
   fail(
     "This assignment has expired or was stopped. Check tasks.",

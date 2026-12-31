@@ -1,0 +1,540 @@
+import reload from "@iconify-icons/ph/arrows-clockwise";
+import check from "@iconify-icons/ph/check-circle";
+import funnel from "@iconify-icons/ph/funnel";
+import branch from "@iconify-icons/ph/git-branch";
+import close from "@iconify-icons/ph/x";
+import { Badge } from "@inf.codes/ui/components/badge";
+import { Button } from "@inf.codes/ui/components/button";
+import { Checkbox } from "@inf.codes/ui/components/checkbox";
+import { Input } from "@inf.codes/ui/components/input";
+import { Label } from "@inf.codes/ui/components/label";
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from "@inf.codes/ui/components/native-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@inf.codes/ui/components/sheet";
+import { Icon, useCore } from "@inf.codes/ui-runtime";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  type Change,
+  type History,
+  type Status,
+  type Target,
+  targetFromKey,
+  targetKey,
+} from "./contract";
+import { Diff } from "./diff";
+import {
+  changeKind,
+  fileType,
+  filtered,
+  noFilters,
+  statusLabel,
+  tally,
+} from "./review";
+import type { Review } from "./session";
+import type { PaneProps } from "./ui";
+import { useRead } from "./use-read";
+
+export function Counts({ files }: { files: Change[] }) {
+  const { added, removed, counted, total } = tally(files);
+  if (!counted) return null;
+  const partial = counted < total;
+  return (
+    <span
+      className="inline-flex shrink-0 gap-1 font-mono text-xs tabular-nums"
+      title={
+        partial
+          ? `Line counts available for ${counted} of ${total} files`
+          : "Lines added and removed"
+      }
+    >
+      <span className="text-emerald-700 dark:text-emerald-300">+{added}</span>
+      <span className="text-destructive">−{removed}</span>
+      {partial && (
+        <span className="text-muted-foreground">
+          ({counted}/{total})
+        </span>
+      )}
+    </span>
+  );
+}
+
+export function FileRow({
+  file,
+  local,
+  viewed,
+  open,
+}: {
+  file: Change;
+  local: boolean;
+  viewed?: boolean;
+  open(): void;
+}) {
+  const label = statusLabel(file.status, local);
+  const kind = changeKind(file.status);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="h-9 w-full min-w-0 justify-start gap-2 px-2 font-normal pointer-coarse:min-h-11"
+      title={`${file.path} · ${label}`}
+      aria-label={`Diff ${file.path}`}
+      aria-description={viewed ? `${label} · Viewed` : label}
+      onClick={open}
+    >
+      {viewed && (
+        <span
+          className="flex text-emerald-700 dark:text-emerald-300"
+          title="Viewed"
+        >
+          <Icon glyph={check} size={16} />
+        </span>
+      )}
+      <span dir="rtl" className="min-w-0 flex-1 truncate text-left">
+        <bdi dir="ltr">{file.path}</bdi>
+      </span>
+      <Counts files={[file]} />
+      <Badge
+        variant="outline"
+        className={`shrink-0 text-[11px] font-normal ${kind === "Deleted" || kind === "Conflict" ? "text-destructive" : kind === "New" || kind === "Added" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}
+      >
+        {label}
+      </Badge>
+    </Button>
+  );
+}
+
+function TargetPicker({
+  review,
+  target,
+  history,
+  current,
+}: {
+  review: Review;
+  target: Target;
+  history?: History;
+  current?: string | null;
+}) {
+  const branches = history?.branches.filter((item) => item !== current) ?? [];
+  const commits = history?.commits ?? [];
+  const key = targetKey(target);
+  return (
+    <NativeSelect
+      className="min-w-0 flex-1 [&_select]:truncate"
+      aria-label="Compare changes"
+      value={key}
+      onChange={(event) => review.open(targetFromKey(event.target.value))}
+    >
+      <NativeSelectOption value="local">Uncommitted changes</NativeSelectOption>
+      {target.base && !branches.includes(target.base) && (
+        <NativeSelectOption value={key}>
+          {target.base}...HEAD
+        </NativeSelectOption>
+      )}
+      {target.commit &&
+        !commits.some((commit) => commit.id === target.commit) && (
+          <NativeSelectOption value={key}>
+            {target.commit.slice(0, 10)}
+          </NativeSelectOption>
+        )}
+      {!!branches.length && (
+        <NativeSelectOptGroup label="Since merge base">
+          {branches.map((base) => (
+            <NativeSelectOption key={base} value={targetKey({ base })}>
+              {base}...HEAD
+            </NativeSelectOption>
+          ))}
+        </NativeSelectOptGroup>
+      )}
+      {!!commits.length && (
+        <NativeSelectOptGroup label="Commit history">
+          {commits.map(({ id, subject }) => (
+            <NativeSelectOption key={id} value={targetKey({ commit: id })}>
+              {id.slice(0, 8)} · {subject}
+            </NativeSelectOption>
+          ))}
+        </NativeSelectOptGroup>
+      )}
+    </NativeSelect>
+  );
+}
+
+function Filters({
+  files,
+  filters,
+  set,
+}: {
+  files: Change[];
+  filters: typeof noFilters;
+  set(filters: typeof noFilters): void;
+}) {
+  const extensions = [
+    ...new Set(files.map((file) => fileType(file.path))),
+  ].sort();
+  const kinds = [
+    ...new Set(files.map((file) => changeKind(file.status))),
+  ].sort();
+  const active = !!(
+    filters.extension ||
+    filters.kind ||
+    filters.hideDeleted ||
+    filters.hideViewed
+  );
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        type="search"
+        aria-label="Filter changed files"
+        placeholder="Filter by path"
+        title="Separate paths with commas. Prefix a term with ! to exclude it."
+        className="h-8 min-w-0 flex-1 max-[721px]:text-base"
+        value={filters.query}
+        onChange={(event) => set({ ...filters, query: event.target.value })}
+      />
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              type="button"
+              size="icon"
+              aria-label="File filters"
+              variant={active ? "secondary" : "ghost"}
+            />
+          }
+        >
+          <Icon glyph={funnel} />
+        </PopoverTrigger>
+        <PopoverContent align="end" className="max-w-[90vw] gap-3 p-3">
+          <PopoverTitle>File filters</PopoverTitle>
+          <p className="text-xs text-muted-foreground">
+            Use commas for multiple paths and ! to exclude a path.
+          </p>
+          <NativeSelect
+            aria-label="File type"
+            className="w-full"
+            value={filters.extension}
+            onChange={(event) =>
+              set({ ...filters, extension: event.target.value })
+            }
+          >
+            <NativeSelectOption value="">All file types</NativeSelectOption>
+            {extensions.map((item) => (
+              <NativeSelectOption key={item} value={item}>
+                {item}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <NativeSelect
+            aria-label="Change type"
+            className="w-full"
+            value={filters.kind}
+            onChange={(event) => set({ ...filters, kind: event.target.value })}
+          >
+            <NativeSelectOption value="">All change types</NativeSelectOption>
+            {kinds.map((item) => (
+              <NativeSelectOption key={item} value={item}>
+                {item}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <Label className="py-1 font-normal">
+            <Checkbox
+              aria-label="Hide deleted"
+              checked={filters.hideDeleted}
+              onCheckedChange={(value) =>
+                set({ ...filters, hideDeleted: value })
+              }
+            />{" "}
+            Hide deleted
+          </Label>
+          <Label className="py-1 font-normal">
+            <Checkbox
+              aria-label="Hide viewed"
+              checked={filters.hideViewed}
+              onCheckedChange={(value) =>
+                set({ ...filters, hideViewed: value })
+              }
+            />{" "}
+            Hide viewed
+          </Label>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => set(noFilters)}
+          >
+            Clear filters
+          </Button>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+function Changes({
+  review,
+  target,
+  files,
+  filters,
+  set,
+}: {
+  review: Review;
+  target: Target;
+  files: Change[];
+  filters: typeof noFilters;
+  set(filters: typeof noFilters): void;
+}) {
+  const [verified, verify] = useState<{
+    files: Change[];
+    paths: Set<string>;
+  }>();
+  useEffect(() => {
+    let live = true;
+    const paths = new Set<string>();
+    // Status has no file revision. Check only previously reviewed paths, one
+    // at a time, sending the small fingerprint instead of the patch to mobile.
+    async function read() {
+      for (const file of files) {
+        if (!live) break;
+        if (!file.saved) continue;
+        try {
+          const { revision } = await review.check(target, file.path);
+          if (live && revision === file.saved) {
+            paths.add(file.path);
+            verify({ files, paths: new Set(paths) });
+          }
+        } catch {
+          // A failed or restricted read must never hide an unverified file.
+        }
+      }
+    }
+    void read();
+    return () => {
+      live = false;
+    };
+  }, [files, review, target]);
+  const viewed = verified?.files === files ? verified.paths : new Set<string>();
+  const visible = filtered(files, filters, viewed);
+  const local = targetKey(target) === "local";
+  if (!files.length)
+    return (
+      <p role="status" className="p-4 text-sm text-muted-foreground">
+        {local ? "Working tree clean" : "No files changed in this comparison."}
+      </p>
+    );
+  return (
+    <>
+      <div className="flex flex-col gap-2 border-b px-3 py-2">
+        <Filters files={files} filters={filters} set={set} />
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span>
+            {visible.length !== files.length && `${visible.length} of `}
+            {files.length} {files.length === 1 ? "file" : "files"}
+          </span>
+          <Counts files={visible} />
+          <span className="ml-auto">{viewed.size} viewed</span>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+        {visible.map((file) => (
+          <FileRow
+            key={file.path}
+            file={file}
+            viewed={viewed.has(file.path)}
+            local={local}
+            open={() => review.open(target, file.path)}
+          />
+        ))}
+        {!visible.length && (
+          <div className="flex flex-col items-start gap-2 p-2 text-sm text-muted-foreground">
+            No files match these filters.
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => set(noFilters)}
+            >
+              Clear filters
+            </Button>
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Body({
+  review,
+  panel,
+  target,
+  path,
+  version,
+  status,
+}: PaneProps & {
+  target: Target;
+  path?: string;
+  version: number;
+  status?: Status;
+}) {
+  const [filters, set] = useState(noFilters);
+  const local = targetKey(target) === "local";
+  const get = useCallback(() => review.status(target), [review, target]);
+  const compared = useRead(local ? undefined : get, version);
+  const current = local ? status : compared.data;
+  if (compared.error)
+    return (
+      <p role="alert" className="wrap-anywhere p-3 text-destructive">
+        {compared.error}
+      </p>
+    );
+  if (!current)
+    return <p className="p-3 text-muted-foreground">Loading changes…</p>;
+  const file = current.files.find((file) => file.path === path);
+  if (file)
+    return (
+      <Diff
+        key={file.path}
+        review={review}
+        panel={panel}
+        file={file}
+        target={target}
+        version={version}
+      />
+    );
+  return (
+    <Changes
+      files={current.files}
+      review={review}
+      target={target}
+      filters={filters}
+      set={set}
+    />
+  );
+}
+
+export function Panel({ review, panel }: PaneProps) {
+  const { error: connection } = useCore();
+  const state = useSyncExternalStore(
+    review.subscribe,
+    review.snapshot,
+    review.snapshot,
+  );
+  const { target, path, status, error, version, refreshing } = state;
+  const [manual, refresh] = useState(0);
+  const history = useRead(
+    useCallback(() => review.history(), [review]),
+    manual,
+  );
+  useEffect(() => {
+    if (!connection) void review.refresh();
+  }, [review, connection]);
+  const content = (
+    <>
+      <header className="flex min-w-0 items-center gap-2 border-b bg-sidebar py-2 ps-3 pe-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-medium">Changes</h2>
+          {status && (
+            <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+              <Icon glyph={branch} size={14} />
+              <bdi
+                dir="ltr"
+                className="truncate"
+                title={status.branch ?? "Detached HEAD"}
+              >
+                {status.branch ?? "Detached HEAD"}
+              </bdi>
+            </span>
+          )}
+        </div>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          title="Refresh Git changes"
+          aria-label="Refresh Git changes"
+          disabled={refreshing}
+          onClick={() => {
+            void review.refresh();
+            refresh((n) => n + 1);
+          }}
+        >
+          <Icon glyph={reload} />
+        </Button>
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          title="Close Git changes"
+          aria-label="Close Git changes"
+          onClick={() => panel.show()}
+        >
+          <Icon glyph={close} />
+        </Button>
+      </header>
+      <div className="flex items-center gap-2 border-b px-3 py-2">
+        <TargetPicker
+          review={review}
+          current={status?.branch}
+          target={target}
+          history={history.data}
+        />
+      </div>
+      {history.error && !error && (
+        <p role="alert" className="px-3 py-1 text-xs text-destructive">
+          History unavailable. {history.error}
+        </p>
+      )}
+      {connection || (error && targetKey(target) === "local") ? (
+        <p role="alert" className="wrap-anywhere p-3 text-sm text-destructive">
+          {connection ?? error}
+        </p>
+      ) : (
+        <Body
+          key={targetKey(target)}
+          review={review}
+          panel={panel}
+          version={version}
+          status={status}
+          target={target}
+          path={path}
+        />
+      )}
+    </>
+  );
+  return panel.compact ? (
+    <Sheet
+      open
+      onOpenChange={(open) => {
+        if (!open) panel.show();
+      }}
+    >
+      <SheetContent
+        data-git-panel=""
+        side="right"
+        showCloseButton={false}
+        className="gap-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
+      >
+        <SheetTitle className="sr-only">Git changes</SheetTitle>
+        {content}
+      </SheetContent>
+    </Sheet>
+  ) : (
+    <aside
+      aria-label="Git changes"
+      className="flex min-h-0 w-[clamp(320px,50%,calc(100%_-_340px))] min-w-0 shrink-0 flex-col overflow-hidden border-s bg-background"
+    >
+      {content}
+    </aside>
+  );
+}

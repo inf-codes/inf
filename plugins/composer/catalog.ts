@@ -51,7 +51,7 @@ export function useModelLoader(
       const id = plugin.provider?.id;
       if (
         !id ||
-        (id !== codex && !usesAcp(id)) ||
+        (id !== codex && !usesAcp(id) && id !== "inf.dots") ||
         plugin.enabled === false ||
         plugin.configured === false
       )

@@ -1,0 +1,8 @@
+{
+  "extends": "@inf.codes/tsconfig/react.json",
+  "include": ["*.ts", "*.tsx", "tests/*.test.ts"],
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "types": ["bun", "react"]
+  }
+}

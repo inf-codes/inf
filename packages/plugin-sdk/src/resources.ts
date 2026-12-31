@@ -28,7 +28,7 @@ export function resources(
 ) {
   return {
     http: {
-      /** Workers may call only named HTTPS endpoints from the manifest. */
+      /** Workers, providers and direct RPCs with http.direct use declared HTTPS endpoints only. */
       request: (input: HttpRequest) =>
         call<HttpResponse>("http.request", input),
     },

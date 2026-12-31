@@ -271,6 +271,7 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     expect(await skill.count()).toBe(0);
     await composer.fill("");
     await button("Plugins").click();
+    await page.getByLabel("Search plugins").fill("Inf Control");
     await toggle("Enable").click();
     await toggle("Disable").waitFor();
     expect(await serverEnabled()).toBe(true);

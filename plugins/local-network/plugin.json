@@ -1,0 +1,42 @@
+{
+  "id": "inf.local-network",
+  "version": "1.0.0",
+  "name": "Local Network",
+  "description": "Pair phones and computers over a trusted local network.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:wifi-high",
+  "readme": "README.md",
+  "usage": "On the network owner, turn on Settings → Local Network. In Inf Devices, choose Connect phone or Add computer or server, then select Use local network. Compare all seven emoji before approving.",
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "optional": true,
+  "permissions": ["lan.manage"],
+  "methods": ["status", "configure"],
+  "schemas": {
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "configure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": { "enabled": { "type": "boolean" } }
+    }
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1"]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "network.read",
+    "rpc:inf.local-network/status",
+    "rpc:inf.local-network/configure"
+  ]
+}

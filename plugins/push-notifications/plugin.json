@@ -1,0 +1,66 @@
+{
+  "id": "inf.push-notifications",
+  "version": "1.0.0",
+  "name": "Push Notifications",
+  "description": "Get private alerts when an agent needs input, finishes a turn or stops with an error.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:bell",
+  "readme": "README.md",
+  "usage": "Open Settings → Push Notifications to allow this device and choose delivery channels. Use the bell in a chat to change its notification level.",
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "optional": true,
+  "permissions": [
+    "db.own",
+    "chats.read",
+    "turns.read",
+    "jobs.run",
+    "http.request:expo",
+    "http.request:receipts"
+  ],
+  "http": {
+    "expo": { "url": "https://exp.host/--/api/v2/push/send", "method": "POST" },
+    "receipts": {
+      "url": "https://exp.host/--/api/v2/push/getReceipts",
+      "method": "POST"
+    }
+  },
+  "jobs": { "deliver": { "intervalSeconds": 30 } },
+  "methods": [
+    "status",
+    "configure",
+    "level",
+    "register",
+    "remove",
+    "sync",
+    "received",
+    "read",
+    "notifications.send",
+    "notifications.test",
+    "worker.deliver"
+  ],
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": [
+      "workbench.overlay/v1",
+      "workbench.header.actions/v1",
+      "settings.pages/v1"
+    ]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "network.read",
+    "chats.read",
+    "turns.read",
+    "notifications",
+    "rpc:inf.push-notifications/status",
+    "rpc:inf.push-notifications/configure",
+    "rpc:inf.push-notifications/level",
+    "rpc:inf.push-notifications/register",
+    "rpc:inf.push-notifications/remove",
+    "rpc:inf.push-notifications/sync",
+    "rpc:inf.push-notifications/received",
+    "rpc:inf.push-notifications/read",
+    "rpc:inf.push-notifications/notifications.test"
+  ]
+}

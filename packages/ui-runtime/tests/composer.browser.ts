@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { withNotebook } from "../../../apps/core/tests/harness";
+import { start, withNotebook } from "../../../apps/core/tests/harness";
 import type { Attachment, Snapshot, Turn } from "../src/client";
 import { desktopHarness } from "./browser";
 
@@ -594,6 +594,53 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await browser.close();
   }
 }, 45000);
+
+test("the composer queues follow-ups while another chat holds the only execution slot", async () => {
+  const { browser, connect, errors } = await desktopHarness();
+  const core = start();
+  try {
+    await core.useEchoFixture();
+    await core.plugin("inf.concurrency-limit", "configure", {
+      limit: 1,
+      expectedRevision: 0,
+    });
+    const first = await core.open("Busy");
+    const busy = await core.conversation("send", {
+      chatId: first.chat.id,
+      providerId: "inf.provider-test",
+      operationId: crypto.randomUUID(),
+      text: "/wait",
+    });
+    const { chat } = await core.open("Waiting");
+    const page = browser.pages()[0];
+    await connect(page, core.call);
+    await page.getByRole("heading", { name: "Waiting", exact: true }).waitFor();
+    const input = page.getByRole("textbox", { name: "Message", exact: true });
+    await input.fill("First pending");
+    await page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click();
+    const queue = page.getByRole("group", { name: "Queued messages" });
+    await queue.getByText("First pending", { exact: true }).waitFor();
+    await input.fill("Second pending");
+    await page
+      .getByRole("button", { name: "Queue message", exact: true })
+      .click();
+    await queue.getByText("Second pending", { exact: true }).waitFor();
+    expect(
+      await core.conversation("queued", { chatId: chat.id }),
+    ).toMatchObject([
+      { text: "First pending", paused: false },
+      { text: "Second pending", paused: false },
+    ]);
+    await core.call("turns.cancel", { turnId: busy.id });
+    await page.getByText("Echo: Second pending", { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+    await core.stop();
+  }
+}, 30000);
 
 test("the local Core resumes a paused queue and stores a note with an attachment", async () => {
   const { browser, connect, errors, home } = await desktopHarness();

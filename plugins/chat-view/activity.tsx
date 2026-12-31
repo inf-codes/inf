@@ -39,6 +39,8 @@ import { Code } from "./code";
 import { useDisclosure } from "./disclosure";
 import { Markdown } from "./markdown";
 import { patchContent, patches, patchFilename } from "./patches";
+import { ReplyMarkdown } from "./reply";
+import type { ReplyVisuals } from "./visuals";
 
 type Props = { turn: Turn; item: Activity };
 type GroupProps = { turn: Turn; items: Activity[] };
@@ -573,10 +575,12 @@ function Stream({
   turn,
   items,
   text,
+  visuals,
 }: {
   turn: Turn;
   items: Activity[];
   text: string;
+  visuals?: ReplyVisuals;
 }) {
   const sources = items.filter((item) => item.kind === "Citation");
   const segments = interleave(
@@ -589,8 +593,10 @@ function Stream({
         switch (segment.kind) {
           case "text":
             return (
-              <Markdown
+              <ReplyMarkdown
                 key={segment.key}
+                offset={segment.offset}
+                visuals={visuals}
                 disclosureId={JSON.stringify([items[0]?.agentId, segment.key])}
                 text={segment.text}
                 streaming={live(turn) && index === segments.length - 1}
@@ -738,7 +744,15 @@ export function ActivityWidgets({ turn }: { turn: Turn }) {
   );
 }
 
-export function ActivityLog({ turn, text }: { turn: Turn; text: string }) {
+export function ActivityLog({
+  turn,
+  text,
+  visuals,
+}: {
+  turn: Turn;
+  text: string;
+  visuals?: ReplyVisuals;
+}) {
   const main = (turn.activities ?? []).filter(
     (item) =>
       !item.agentId || !turn.subagents?.some((a) => a.id === item.agentId),
@@ -749,7 +763,7 @@ export function ActivityLog({ turn, text }: { turn: Turn; text: string }) {
       data-slot="turn-activity"
       className="min-w-0 space-y-3 [overflow-wrap:anywhere]"
     >
-      <Stream turn={turn} items={main} text={text} />
+      <Stream turn={turn} items={main} text={text} visuals={visuals} />
     </div>
   );
 }

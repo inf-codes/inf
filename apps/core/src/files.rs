@@ -429,7 +429,7 @@ mod unix {
             } else {
                 None
             };
-            let patch = |base: &[&str]| {
+            let patch = |base: Option<&str>| {
                 let mut args = vec![
                     "-c",
                     "core.quotePath=false",
@@ -443,24 +443,17 @@ mod unix {
                     "--no-renames",
                     "--ignore-submodules=all",
                 ];
-                args.extend_from_slice(base);
+                args.extend(base);
                 args.extend(["--", path]);
                 git_command(&self.path, git_dir, &args)
             };
             // Show the net edit including the index. Before the first commit
             // there is no HEAD. A working edit can also undo a staged change.
             let head = git_command(&self.path, git_dir, &["rev-parse", "--revs-only", "HEAD"])?;
-            let mut output = if head.is_empty() {
-                patch(&[])?
-            } else {
-                patch(&["HEAD"])?
-            };
+            let [primary, fallback] = comparisons(head.trim());
+            let mut output = patch(primary)?;
             if output.is_empty() {
-                output = if head.is_empty() {
-                    patch(&["--cached"])?
-                } else {
-                    patch(&[])?
-                };
+                output = patch(fallback)?;
             }
             let diff = review_patch(&output, path, file.is_some())?;
             if let Some(file) = file {
@@ -475,11 +468,213 @@ mod unix {
             Ok(json!({"path":path,"diff":diff}))
         }
 
-        fn git(&self, path: Option<&str>) -> Result<Value> {
+        fn branches(&self, git_dir: &Path) -> Result<Vec<(String, String)>> {
+            let refs = git_command(
+                &self.path,
+                git_dir,
+                &[
+                    "for-each-ref",
+                    "--count=256",
+                    "--format=%(objectname)%09%(refname:strip=2)",
+                    "refs/heads/",
+                ],
+            )?;
+            Ok(refs
+                .lines()
+                .filter_map(|line| {
+                    let (oid, name) = line.split_once('\t')?;
+                    (object_id(oid) && !name.starts_with('-') && name.len() <= 1024)
+                        .then(|| (name.to_owned(), oid.to_owned()))
+                })
+                .collect())
+        }
+
+        fn history(&self) -> Result<Value> {
             let git_dir = self.checked_git_dir()?;
-            if let Some(path) = path {
-                return self.diff(&git_dir, path);
+            let branches: Vec<_> = self
+                .branches(&git_dir)?
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect();
+            let mut commits = vec![];
+            let head = git_command(&self.path, &git_dir, &["rev-parse", "--revs-only", "HEAD"])?;
+            if object_id(head.trim()) {
+                let log = git_command(
+                    &self.path,
+                    &git_dir,
+                    &[
+                        "log",
+                        "--no-show-signature",
+                        "--no-notes",
+                        "--no-color",
+                        "--no-decorate",
+                        "-100",
+                        "-z",
+                        "--format=%H%x09%s",
+                        head.trim(),
+                        "--",
+                    ],
+                )?;
+                for record in log.split_terminator('\0') {
+                    if let Some((id, subject)) = record.split_once('\t')
+                        && object_id(id)
+                    {
+                        let subject = subject
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(512)
+                            .collect::<String>();
+                        commits.push(json!({"id":id,"subject":subject}));
+                    }
+                }
             }
+            Ok(json!({"branches":branches,"commits":commits}))
+        }
+
+        // Pin both ends of a comparison to object IDs. Branches may move
+        // while a request is running, and a caller never supplies a revspec.
+        fn compare(&self, p: &Value, path: Option<&str>) -> Result<Value> {
+            let git_dir = self.checked_git_dir()?;
+            let run = |args: &[&str]| git_command(&self.path, &git_dir, args);
+            let mut args = vec![
+                "-c",
+                "core.quotePath=false",
+                "diff-tree",
+                "-r",
+                "--root",
+                "--no-commit-id",
+                "--diff-merges=first-parent",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--ignore-submodules=all",
+                "--raw",
+                "-z",
+            ];
+            let head = run(&["rev-parse", "--revs-only", "HEAD"])?;
+            let head = head.trim();
+            if !object_id(head) {
+                return Err(denied());
+            }
+            let merge_base;
+            if let Some(id) = p.get("commit") {
+                let id = id.as_str().ok_or_else(denied)?;
+                if p.get("base").is_some()
+                    || !object_id(id)
+                    || !run(&["rev-list", "--max-count=100", head, "--"])?
+                        .lines()
+                        .any(|sha| sha == id)
+                {
+                    return Err(denied());
+                }
+                args.push(id);
+            } else {
+                let base = field(p, "base")?;
+                let (_, tip) = self
+                    .branches(&git_dir)?
+                    .into_iter()
+                    .find(|(name, _)| name == base)
+                    .ok_or_else(denied)?;
+                merge_base = run(&["merge-base", &tip, head])?;
+                if !object_id(merge_base.trim()) {
+                    return Err(denied());
+                }
+                args.extend([merge_base.trim(), head]);
+            }
+            if let Some(path) = path {
+                validate(path)?;
+                args.extend(["--patch", "--", path]);
+                let output = run(&args)?;
+                let diff = review_patch(&output, path, true)?;
+                if diff.len() as u64 > FILE_LIMIT {
+                    return Err(limit());
+                }
+                return Ok(json!({"path":path,"diff":diff}));
+            }
+            args.extend(["--numstat", "--"]);
+            let output = run(&args)?;
+            let mut records = output.split_terminator('\0');
+            let mut rows = std::collections::BTreeMap::new();
+            while let Some(record) = records.next() {
+                if let Some(raw) = record.strip_prefix(':') {
+                    let name = records.next().ok_or_else(denied)?;
+                    let mut fields = raw.split(' ');
+                    if validate(name).is_err() || !regular(fields.next()) || !regular(fields.next())
+                    {
+                        continue;
+                    }
+                    if rows.len() >= LIST_LIMIT {
+                        return Err(limit());
+                    }
+                    let status = fields.next_back().ok_or_else(denied)?;
+                    rows.insert(name, json!({"path":name,"status":status}));
+                } else if let Some(stat) = Numstat::parse(record)
+                    && let Some(row) = rows.get_mut(stat.path)
+                {
+                    stat.apply(row);
+                }
+            }
+            Ok(Value::Array(rows.into_values().collect()))
+        }
+
+        // Match the exact net edit shown by diff(), including its fallback
+        // when an unstaged edit cancels a staged one or HEAD is unborn.
+        fn working_stats(&self, git_dir: &Path, rows: &mut [Value]) -> Result<()> {
+            let head = git_command(&self.path, git_dir, &["rev-parse", "--revs-only", "HEAD"])?;
+            let mut budget = GIT_LIMIT;
+            let mut tracked = std::collections::BTreeMap::new();
+            for row in rows {
+                let path = row["path"].as_str().ok_or_else(denied)?;
+                if row["status"] == "??" {
+                    // Git omits untracked additions. Read only validated,
+                    // bounded UTF-8 previews and never return their contents.
+                    if let Ok(mut file) = self.file(path, false)
+                        && let Ok(meta) = file.metadata()
+                        && meta.len() <= budget
+                        && meta.len() <= FILE_LIMIT
+                    {
+                        budget -= meta.len();
+                        if let Ok(content) = text(&mut file) {
+                            row["additions"] = json!(content.lines().count());
+                            row["deletions"] = json!(0);
+                        }
+                    }
+                } else {
+                    tracked.insert(path.to_owned(), row);
+                }
+            }
+            for base in comparisons(head.trim()) {
+                if tracked.is_empty() {
+                    break;
+                }
+                let mut args = vec![
+                    "diff",
+                    "--numstat",
+                    "-z",
+                    "--no-color",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    "--ignore-submodules=all",
+                ];
+                args.extend(base);
+                args.push("--");
+                args.extend(tracked.keys().map(String::as_str));
+                let output = git_command(&self.path, git_dir, &args)?;
+                for record in output.split_terminator('\0') {
+                    if let Some(stat) = Numstat::parse(record)
+                        && let Some(row) = tracked.remove(stat.path)
+                    {
+                        stat.apply(row);
+                    }
+                }
+            }
+            Ok(())
+        }
+
+        fn status(&self, stats: bool) -> Result<Value> {
+            let git_dir = self.checked_git_dir()?;
             let changes = git_command(
                 &self.path,
                 &git_dir,
@@ -507,7 +702,52 @@ mod unix {
                 }
                 rows.push(json!({"path":path,"status":status}));
             }
+            if stats && !rows.is_empty() {
+                self.working_stats(&git_dir, &mut rows)?;
+            }
             Ok(Value::Array(rows))
+        }
+    }
+
+    fn object_id(s: &str) -> bool {
+        matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
+    }
+
+    fn regular(mode: Option<&str>) -> bool {
+        matches!(mode, Some("100644" | "100755" | "000000"))
+    }
+
+    fn comparisons(head: &str) -> [Option<&str>; 2] {
+        if object_id(head) {
+            [Some(head), None]
+        } else {
+            [None, Some("--cached")]
+        }
+    }
+
+    struct Numstat<'a> {
+        path: &'a str,
+        counts: Option<(u32, u32)>,
+    }
+
+    impl<'a> Numstat<'a> {
+        fn parse(record: &'a str) -> Option<Self> {
+            let mut fields = record.splitn(3, '\t');
+            let added = fields.next()?.parse().ok();
+            let deleted = fields.next()?.parse().ok();
+            // A binary file has a record with two dashes. Never replace
+            // this result with line counts from an unrelated staged patch.
+            Some(Self {
+                path: fields.next()?,
+                counts: added.zip(deleted),
+            })
+        }
+
+        fn apply(self, row: &mut Value) {
+            if let Some((added, deleted)) = self.counts {
+                row["additions"] = json!(added);
+                row["deletions"] = json!(deleted);
+            }
         }
     }
 
@@ -520,7 +760,6 @@ mod unix {
         let (raw, body) = output.split_once("\0\0").ok_or_else(denied)?;
         let (meta, name) = raw.split_once('\0').ok_or_else(denied)?;
         let mut modes = meta.strip_prefix(':').ok_or_else(denied)?.split(' ');
-        let regular = |mode: Option<&str>| matches!(mode, Some("100644" | "100755" | "000000"));
         if name != path
             || !regular(modes.next())
             || !regular(modes.next())
@@ -554,6 +793,7 @@ mod unix {
             .env("GIT_WORK_TREE", root)
             .args([
                 "--no-pager",
+                "--no-replace-objects",
                 "--literal-pathspecs",
                 "-c",
                 "core.fsmonitor=false",
@@ -596,6 +836,20 @@ mod unix {
 
     impl Core {
         pub(crate) fn workspace_files(&self, method: &str, p: &Value) -> Result<Value> {
+            if method.starts_with("git.") {
+                let keys: &[&str] = match method {
+                    "git.history" | "git.branch" => &["workspaceId"],
+                    "git.status" => &["workspaceId", "base", "commit", "stats"],
+                    "git.diff" => &["workspaceId", "base", "commit", "path"],
+                    _ => return Err(denied()),
+                };
+                if p.as_object()
+                    .is_none_or(|obj| obj.keys().any(|key| !keys.contains(&key.as_str())))
+                    || p.get("stats").is_some_and(|flag| !flag.is_boolean())
+                {
+                    return Err(Error::invalid("Unexpected Git parameters"));
+                }
+            }
             let workspace_id = field(p, "workspaceId")?;
             let (path, common): (PathBuf, PathBuf) = self.0.db.read()?.query_row(
                 "SELECT w.path,p.git_dir FROM workspaces w JOIN projects p ON p.id=w.project_id
@@ -632,8 +886,15 @@ mod unix {
                     Ok(saved)
                 }
                 "git.branch" => workspace.branch(),
-                "git.status" => workspace.git(None),
-                "git.diff" => workspace.git(Some(field(p, "path")?)),
+                "git.history" => workspace.history(),
+                "git.status" if p.get("base").is_some() || p.get("commit").is_some() => {
+                    workspace.compare(p, None)
+                }
+                "git.diff" if p.get("base").is_some() || p.get("commit").is_some() => {
+                    workspace.compare(p, Some(field(p, "path")?))
+                }
+                "git.status" => workspace.status(p["stats"] == true),
+                "git.diff" => workspace.diff(&workspace.checked_git_dir()?, field(p, "path")?),
                 _ => Err(denied()),
             }
         }

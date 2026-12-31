@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { pairingEmoji } from "../../packages/transport/pairing";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
+import { invitationParams, localAddress } from "./invitations";
 import { Machines, PhoneList, Presence } from "./machines";
 import { ownerNames, useNameSync } from "./names";
 import { PhonePairing } from "./phone";
@@ -49,6 +50,7 @@ interface Invite {
   token: string;
   qrToken: string;
   terminal?: boolean;
+  lanAddress?: string;
   expiresAt: number;
 }
 type Request = Omit<Invite, "token" | "qrToken"> & { fingerprint: string };
@@ -274,6 +276,19 @@ function Devices({
 
   useEffect(() => {
     if (!invitation) return;
+    if (
+      invitation.lanAddress &&
+      invitation.lanAddress !== network?.lanAddress
+    ) {
+      activeInvite.current = undefined;
+      setInvitation(undefined);
+      setPending((items) => items.filter((item) => item.id !== invitation.id));
+      // The address can change while an invitation is being issued. Cancel
+      // it even if the old listener has already discarded its invitations.
+      void local("network.cancel", { id: invitation.id }).catch(() => {});
+      setNotice("The LAN address changed. Create a new invitation.");
+      return;
+    }
     const timeout = setTimeout(
       () => {
         activeInvite.current = undefined;
@@ -283,7 +298,7 @@ function Devices({
       Math.max(0, invitation.expiresAt * 1000 - Date.now()),
     );
     return () => clearTimeout(timeout);
-  }, [invitation]);
+  }, [invitation, network?.lanAddress, local]);
 
   async function run(action: () => Promise<void>) {
     if (busy) return;
@@ -309,7 +324,14 @@ function Devices({
     return created;
   }
 
-  async function invite(role: Peer["role"], name?: string, terminal?: boolean) {
+  async function invite(
+    role: Peer["role"],
+    {
+      name,
+      terminal,
+      lanAddress,
+    }: { name?: string; terminal?: boolean; lanAddress?: string } = {},
+  ) {
     if (!network) return;
     const current = session.current;
     const owner = network.configured ? network : await createNetwork();
@@ -324,13 +346,16 @@ function Devices({
       deviceId = "phone";
       for (let i = 2; taken.has(deviceId); i++) deviceId = `phone-${i}`;
     }
-    const next = await local<Invite>("network.invite", { deviceId, role });
+    const next = await local<Invite>(
+      "network.invite",
+      invitationParams(owner, deviceId, role, lanAddress),
+    );
     if (current !== session.current) {
       await local("network.cancel", { id: next.id });
       return;
     }
     activeInvite.current = next.id;
-    setInvitation({ ...next, terminal });
+    setInvitation({ ...next, terminal, lanAddress });
     setMode(undefined);
   }
 
@@ -489,6 +514,7 @@ function Devices({
               busy={busy}
               cancel={() => resolvePairing(phone.id)}
               error={notice || failure}
+              lan={!!phone.lanAddress}
               connected={network.relayConnected}
               loopback={!!network.relayUrl?.startsWith("ws:")}
             />
@@ -525,7 +551,7 @@ function Devices({
                 network={network}
                 busy={busy}
                 back={() => setup()}
-                submit={({ name, relay, token, terminal }) =>
+                submit={({ name, relay, token, terminal, lanAddress }) =>
                   run(async () => {
                     if (setupMode === "create") {
                       await createNetwork(name, relay);
@@ -540,8 +566,10 @@ function Devices({
                       );
                       setFingerprint(result.fingerprint);
                       setMode(undefined);
+                    } else if (setupMode === "phone") {
+                      await invite("client", { lanAddress });
                     } else {
-                      await invite("node", name, terminal);
+                      await invite("node", { name, terminal, lanAddress });
                     }
                   })
                 }
@@ -551,7 +579,11 @@ function Devices({
                 configured={network.configured}
                 busy={busy}
                 show={setup}
-                phone={() => run(() => invite("client"))}
+                phone={() =>
+                  localAddress(network)
+                    ? setup("phone")
+                    : run(() => invite("client"))
+                }
               />
             ))
           )}

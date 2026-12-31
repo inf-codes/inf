@@ -4,22 +4,26 @@ import { Button } from "@inf.codes/ui/components/button";
 import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
-type Entry = { id: string; text: string };
+type Entry = { id: string; text: string; paused?: boolean };
 export function Queue({
   chatId,
   running,
   revision,
   paused,
+  onPending,
 }: {
   chatId: string;
   running: boolean;
   revision: number;
   paused: boolean;
+  onPending(pending: boolean): void;
 }) {
   const { query, plugin, error } = useCore();
   const [items, setItems] = useState<Entry[]>([]);
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
+  const pending = items.some((item) => !(item.paused ?? paused));
+  useEffect(() => onPending(pending), [pending, onPending]);
   useEffect(() => {
     if (error || busy) return;
     let active = true;
@@ -32,7 +36,11 @@ export function Queue({
           params: { chatId },
         });
         if (active) {
-          setItems(entries);
+          // A resume request can itself be waiting for capacity. Show it
+          // before the older messages that it will eventually unblock.
+          setItems(
+            entries.sort((a, b) => Number(!!a.paused) - Number(!!b.paused)),
+          );
           if (running) timer = setTimeout(load, 2500);
         }
       } catch {
@@ -52,7 +60,7 @@ export function Queue({
       aria-label="Queued messages"
       className="mb-1.5 max-h-[20dvh] min-w-0 overflow-y-auto rounded-xl border border-border bg-card px-3 py-1 text-[13px]"
     >
-      {paused && items.length > 0 && (
+      {!running && !pending && items.length > 0 && (
         <p className="py-1 text-[12px] text-dim" role="status">
           Queue paused. Send a new message to resume after it completes
           successfully.

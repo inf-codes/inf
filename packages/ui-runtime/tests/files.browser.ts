@@ -5,7 +5,7 @@ import { start } from "../../../apps/core/tests/harness";
 import { desktopHarness } from "./browser";
 
 test.skipIf(process.platform === "win32")(
-  "chat files open the selected worktree on the right, preserve Monaco drafts and show diffs",
+  "Files keeps Monaco drafts while Git reviews the chat worktree and adds selected lines to the composer",
   async () => {
     const { home, browser, connect, errors } = await desktopHarness();
     const core = start();
@@ -81,6 +81,9 @@ test.skipIf(process.platform === "win32")(
       const panel = page.getByRole("complementary", {
         name: "Workspace files",
       });
+      const review = page.getByRole("complementary", {
+        name: "Git changes",
+      });
       const selector = panel.getByLabel("Workspace", { exact: true });
       const open = page.locator("main > header").getByRole("button", {
         name: "Open chat files",
@@ -98,31 +101,55 @@ test.skipIf(process.platform === "win32")(
       await button("Close files").click();
       await button("Review release notes").click();
       await changes.getByText("4", { exact: true }).waitFor();
-      await changes.click();
-      await panel.getByText("feature/editor", { exact: true }).waitFor();
+      const summary = button("Review working tree changes");
+      await summary.getByText("feature/editor", { exact: true }).waitFor();
+      await summary.click();
+      await review.getByText("feature/editor", { exact: true }).waitFor();
+      const filter = review.getByLabel("Filter changed files");
+      await filter.fill("example");
+      await button("Diff src/note.txt").waitFor({ state: "hidden" });
       await button("Diff example.txt").waitFor();
+      await filter.fill("");
+      await button("Diff src/note.txt").waitFor();
       await shot("git-changes");
       await button("Diff example.txt").click();
-      await panel
+      await review
         .locator('[data-change="added"]')
         .getByText("<strong>Untracked</strong>", { exact: true })
         .waitFor();
+      await review.getByRole("checkbox", { name: "Viewed" }).click();
+      await review
+        .getByRole("checkbox", { name: "Viewed", checked: true })
+        .waitFor();
+      const composer = page.getByRole("textbox", {
+        name: "Message",
+        exact: true,
+      });
+      await composer.fill("Please review");
+      await button("Select line 1").click();
+      await button("Add to chat").click();
+      expect(await composer.inputValue()).toContain(
+        'Please review\n"example.txt"',
+      );
+      expect(await composer.inputValue()).toContain(
+        "+ new:1 | <strong>Untracked</strong>",
+      );
+      await composer.fill("");
       await button("Close file").click();
+      await review.getByText("1 viewed", { exact: true }).waitFor();
       await changes.click();
-      await panel.waitFor({ state: "hidden" });
+      await review.waitFor({ state: "hidden" });
       await open.click();
       await panel.getByText("feature/editor", { exact: true }).waitFor();
       expect(await selector.inputValue()).toBe(id);
       await selector.selectOption(first.id);
       await panel.getByText("main", { exact: true }).waitFor();
-      await button("Changes").click();
-      await button("Diff src/note.txt").waitFor();
       expect(await selector.inputValue()).toBe(first.id);
-      await button("Browse").click();
+      // Selecting a folder in Files never redirects Git away from this chat.
       await changes.click();
       await button("Diff example.txt").waitFor();
-      expect(await selector.inputValue()).toBe(id);
-      await button("Close files").click();
+      await review.getByText("feature/editor", { exact: true }).waitFor();
+      await button("Close Git changes").click();
       await open.click();
       await panel.getByText("feature/editor", { exact: true }).waitFor();
       expect(await selector.inputValue()).toBe(id);
@@ -168,7 +195,7 @@ test.skipIf(process.platform === "win32")(
       await lines.getByText("Unsaved text", { exact: true }).waitFor();
       await changes.click();
       await button("Diff example.txt").click();
-      await panel.locator('[data-change="added"]').waitFor();
+      await review.locator('[data-change="added"]').waitFor();
       await button("Close file").click();
       await open.click();
       await lines.getByText("Unsaved text", { exact: true }).waitFor();
@@ -209,9 +236,10 @@ test.skipIf(process.platform === "win32")(
       await button("Close file").click();
       await button("Parent directory").click();
       await button("src").waitFor();
-      await button("Changes").click();
+      await changes.click();
       await button("Diff src/note.txt").click();
-      const diff = panel.getByRole("region", { name: "Diff · src/note.txt" });
+      const diff = review.getByRole("region", { name: "Diff · src/note.txt" });
+      await diff.locator('[data-change="removed"]').waitFor();
       expect(
         await diff.locator('[data-change="removed"]').textContent(),
       ).toContain("Original");
@@ -239,12 +267,12 @@ test.skipIf(process.platform === "win32")(
       ).toBe(true);
       await shot("files-mobile");
       await button("Close file").click();
-      await button("Close files").click();
+      await button("Close Git changes").click();
       expect(await button("Files").count()).toBe(0);
       await open.click();
       await page
         .getByRole("dialog")
-        .getByRole("button", { name: "Browse", exact: true })
+        .getByRole("button", { name: "Refresh files", exact: true })
         .waitFor();
       expect(errors).toEqual([]);
     } catch (error) {

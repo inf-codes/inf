@@ -10,6 +10,7 @@
       "buildNumber": "226",
       "supportsTablet": true,
       "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connect to your paired Inf computer on the same local network.",
         "NSMicrophoneUsageDescription": "Record only when you tap the microphone. The selected computer transcribes speech locally or sends it to OpenAI when you choose Codex."
       }
     },
@@ -22,6 +23,7 @@
       ]
     },
     "plugins": [
+      ["expo-notifications", { "enableRemoteNotifications": false }],
       [
         "expo-image-picker",
         {

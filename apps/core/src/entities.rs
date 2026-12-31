@@ -456,7 +456,9 @@ impl Core {
             "turns.attachments" => self.attachments(p),
             "turns.queued" => list(
                 &*db.read()?,
-                "SELECT json_object('id',id,'text',input,'providerId',provider_id) FROM pending_turns WHERE chat_id=?",
+                "SELECT json_object('id',id,'text',input,'providerId',provider_id,
+                        'paused',json(CASE WHEN paused THEN 'true' ELSE 'false' END))
+                 FROM pending_turns WHERE chat_id=?",
                 [field(p, "chatId")?],
             ),
             "turns.dequeue" => self.dequeue(p),
@@ -482,7 +484,7 @@ impl Core {
                 &format!("{MESSAGES} AND chat_id=?"),
                 [field(p, "chatId")?],
             ),
-            "turns.get" => turn(&*db.read()?, field(p, "turnId")?),
+            "turns.get" => crate::turns::receipt(&*db.read()?, field(p, "turnId")?),
             "turns.last" => {
                 let c = db.read()?;
                 let chat_id = field(p, "chatId")?;

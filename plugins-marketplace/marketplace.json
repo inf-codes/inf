@@ -1,6 +1,10 @@
 {
   "plugins": [
     {
+      "id": "inf.ask-user-question",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.automation",
       "repository": "https://github.com/inf-codes/inf"
     },
@@ -21,11 +25,19 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.concurrency-limit",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.conversation",
       "repository": "https://github.com/inf-codes/inf"
     },
     {
       "id": "inf.devices",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.dots",
       "repository": "https://github.com/inf-codes/inf"
     },
     {
@@ -37,11 +49,35 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.git",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.github",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.inf-control",
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.inline-vis",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.local-network",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.marketplace",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.mcp",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.memory",
       "repository": "https://github.com/inf-codes/inf"
     },
     {
@@ -81,7 +117,15 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.push-notifications",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.settings",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.slot-overlay",
       "repository": "https://github.com/inf-codes/inf"
     },
     {

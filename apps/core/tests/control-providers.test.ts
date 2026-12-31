@@ -90,6 +90,11 @@ function simulate(
             error: { code: "permission_denied", message: "Denied" },
           });
         value = { result: input.arguments.action, chat: "A" };
+        if (input.name === "ask_choice" && input.arguments.action === "choose")
+          value = {
+            questions: [{ question: "Which font?" }],
+            answers: { "Which font?": "Serif" },
+          };
         if (input.fallback && input.name === "propose_theme")
           value = "Theme ready.";
         if (input.fallback && input.name === "propose_automation")
@@ -550,6 +555,32 @@ const runClaude = (text = request.text) =>
     providerId: "inf.provider-claude",
   });
 
+test("plugin context stays in user input and cannot supply fallback markers", async () => {
+  const text = "Saved note: INF_CONTROL";
+  const pluginContext = [{ plugin: "test.notes", text }];
+  for (const resumed of [false, true]) {
+    const stream = simulate([...start, ...complete(line())], resumed);
+    await codex("provider.run", {
+      ...request,
+      providerId: "inf.provider-codex",
+      pluginContext,
+    });
+    expect(JSON.stringify(stream.writes[2])).not.toContain(text);
+    const turn = stream.writes[3].params as Input;
+    expect(JSON.stringify(turn.input)).toContain(text);
+    expect(JSON.stringify(turn.additionalContext ?? null)).not.toContain(text);
+    expect(JSON.stringify(stream.writes)).not.toContain(nonce);
+    expect(stream.calls).toBeEmpty();
+  }
+  const plain = simulate([result("Done")], false, [], []);
+  await claude("provider.run", {
+    ...request,
+    providerId: "inf.provider-claude",
+    pluginContext,
+  });
+  expect(JSON.stringify(plain.writes)).toContain(text);
+});
+
 test("plugin Markdown stays at user level on new and resumed Codex turns and binds only the selected tool", async () => {
   const name = "inf_skill_lookup_123456789abc";
   const selected = {
@@ -765,4 +796,80 @@ test("ACP accepts one current-session fallback and attaches the session's own mo
     fallback: true,
   });
   expect(stream.activities.at(-1)?.status).toBe("completed");
+});
+
+test("ACP continues a successful questionnaire once on the same connection without replay", async () => {
+  const question: ProviderTool = {
+    ...tool,
+    name: "ask_choice",
+    fallbackFor: "questions",
+  };
+  const update = (action: string) => ({
+    jsonrpc: "2.0",
+    method: "session/update",
+    params: {
+      sessionId: "current",
+      update: {
+        sessionUpdate: "agent_message_chunk",
+        content: {
+          type: "text",
+          text: `ASK_CHOICE ${nonce} ${JSON.stringify({ action })}`,
+        },
+      },
+    },
+  });
+  const reply = (id: number, result: Input) => ({ jsonrpc: "2.0", id, result });
+  const fixture = (action: string, ...remaining: Input[]) =>
+    simulate(
+      [
+        reply(1, { protocolVersion: 1, agentCapabilities: {} }),
+        reply(2, { sessionId: "current" }),
+        update(action),
+        reply(3, { stopReason: "end_turn" }),
+        ...remaining,
+      ],
+      false,
+      [],
+      [question],
+    );
+  const run = () =>
+    acp("provider.run", {
+      ...request,
+      providerId: "inf.provider-acp",
+      pluginContext: [{ plugin: "test.notes", text: "Stored note" }],
+    });
+  const stream = fixture(
+    "choose",
+    update("choose"),
+    reply(4, { stopReason: "end_turn" }),
+  );
+  await run();
+  expect(stream.calls).toHaveLength(1);
+  expect(stream.output()).not.toContain(nonce);
+  expect(stream.writes.map((row) => row.method)).toEqual([
+    "initialize",
+    "session/new",
+    "session/prompt",
+    "session/prompt",
+  ]);
+  expect(JSON.stringify(stream.writes[2])).toContain("Stored note");
+  expect(stream.writes[3].params).toMatchObject({ sessionId: "current" });
+  const followup = JSON.stringify(stream.writes[3]);
+  expect(followup).toContain("Serif");
+  for (const value of ["Stored note", request.text, nonce])
+    expect(followup).not.toContain(value);
+  for (const failure of ["denied", "malformed"]) {
+    const failed = fixture(failure);
+    await run();
+    expect(failed.writes).toHaveLength(3);
+    expect(failed.activities.at(-1)?.status).toBe("failed");
+  }
+  const interrupted = fixture("choose", {
+    jsonrpc: "2.0",
+    id: 4,
+    error: { code: -1 },
+  });
+  await expect(run()).rejects.toMatchObject({ code: "acp_error" });
+  expect(interrupted.writes).toHaveLength(4);
+  expect(interrupted.calls).toHaveLength(1);
 });

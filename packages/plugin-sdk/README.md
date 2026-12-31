@@ -90,24 +90,42 @@ Named flags pass strings. Use `--json '{"id":1}'` in place of flags for numbers,
 
 The [public types](src/server.ts) describe the method inputs and outputs. A method accepts one object, validates its fields, and returns JSON or a promise for JSON. Throw `PluginError(code, message)` to return a structured error. Core checks every access against the manifest and reports missing permissions as `permission_denied`.
 
-| Permission                           | SDK calls                                                                        |
-| ------------------------------------ | -------------------------------------------------------------------------------- |
-| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                                           |
-| `workspaces.create`                  | `workspaces.create` for a new Git worktree                                       |
-| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`                     |
-| `messages.read`                      | `messages.list`                                                                  |
-| `turns.read`, `turns.write`          | `turns.get`, `turns.last` and `turns.start`, `turns.cancel`, `turns.respond`     |
-| `provider.run`                       | `providers.register`, `turn.delta`, `turn.skills`, `turn.tools`, `turn.callTool` |
-| `skills.provide`                     | Publish a skill and optionally bind it to a declared RPC method                  |
-| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                         |
-| `values.own`                         | `values.get`, `values.set` scoped to the plugin                                  |
-| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                    |
-| `jobs.run`                           | `jobs.register`, `next`, `list`, `pause`, `run`, `enqueue`, `cancel`             |
-| `http.request:updates`               | `http.request` for a named endpoint during a job                                 |
-| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                    |
-| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                        |
+| Permission                           | SDK calls                                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------------- |
+| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                                            |
+| `workspaces.create`                  | `workspaces.create` for a new Git worktree                                        |
+| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`                      |
+| `messages.read`                      | `messages.list`                                                                   |
+| `turns.read`, `turns.write`          | `turns.get`, `turns.last` and `turns.start`, `turns.cancel`, `turns.respond`      |
+| `provider.run`                       | `providers.register`, `turn.delta`, `turn.skills`, `turn.tools`, `turn.callTool`  |
+| `skills.provide`                     | Publish a skill and optionally bind it to a declared RPC method                   |
+| `context.provide`                    | Supply read-only context for a provider request from a trusted local plugin       |
+| `turn.ask`                           | Use `turn.ask` or `turn.askForm` in a trusted tool handler                        |
+| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                          |
+| `values.own`                         | `values.get`, `values.set` scoped to the plugin                                   |
+| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                     |
+| `jobs.run`                           | `jobs.register`, `next`, `list`, `pause`, `run`, `enqueue`, `cancel`              |
+| `lan.manage`                         | `lan.status()` and `lan.configure({ enabled })` for the network owner's LAN relay |
+| `turns.admit`                        | Decide whether an execution node has room for a new turn                          |
+| `git.read`                           | `git.branch`, `git.history`, `git.status` and `git.diff`                          |
+| `http.request:updates`               | Use the declared HTTPS endpoint named `updates`                                   |
+| `http.direct`                        | Allow named HTTPS requests in a direct client RPC                                 |
+| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                     |
+| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                         |
 
 Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
+
+## Git comparisons
+
+Use `ctx.git.history({workspaceId})` to list up to 100 recent commits and 256 local branches. Pass a full `commit` ID from that list or a branch name as `base` to `ctx.git.status` and `ctx.git.diff`. A branch comparison runs from its merge base with HEAD to HEAD. Omit both fields for working tree changes. Set `stats: true` on status to request line counts. A missing count means the file could not be counted. See the [Git plugin](../../plugins/git/README.md) for a review workflow.
+
+## Turn admission and queueing
+
+`turns.start`, `turns.retry` and `turns.queue` can return a turn with status `queued` when the execution node is full. Use `turns.queue` to append another message to a busy chat. Each chat can hold 12 pending messages. Core starts the oldest eligible message when a turn completes, fails or is cancelled. A failed or cancelled turn pauses its own chat's follow-ups until another message succeeds. Other chats can still use the released slot. A turn waiting for input still holds its slot.
+
+Use `turns.get` with the returned ID to track the turn, or `turns.queued` to list pending messages in a chat. Pending messages enter history when started. Calling `turns.cancel` or `turns.dequeue` on a pending message removes it and preserves a cancellation receipt. Repeating the same operation cannot start it again. After restart Core records unstarted messages as `interrupted` in history so they can be retried explicitly with a new operation ID.
+
+Trusted bundled servers can declare `"admission": {"method":"admit"}` with `turns.admit` and list the method in `methods`. Only Core can invoke that method. Each enabled policy receives `{running, overallRunning, availableParallelism, nodeId}` and returns `{allow, limit, overallLimit}` with a boolean decision and integer or null limits. Both counts currently cover a single Core profile on the execution node. No cross-computer limit is enforced. Policies can read their own settings with `db.get`, `db.all` and `values.get`. Changing their saved settings or disabling a policy rechecks pending turns.
 
 ## Ship a skill with a plugin
 
@@ -140,6 +158,16 @@ Use up to eight unique lowercase names per plugin, starting with a letter and co
 
 A trusted bundled plugin declares a `tool` and the private `tool.run` method. Register the handler with `ctx.tools.register`. A provider discovers tools through `ctx.turn.tools()` and invokes one through `ctx.turn.callTool` during its own turn. Core supplies the caller identity and routes the operation to the tool owner. Public RPC cannot invoke `tool.run`. See [Inf Control](../../plugins/inf-control/README.md) and the [provider adapter](src/tools.ts). Use `ctx.runtime.sessionId()` to scope temporary approvals to the current activation.
 
+Grant `turn.ask` to let a trusted tool call `ctx.turn.askForm({ question, questions })` during its invocation. Core binds the form to the active chat and returns selected values by question ID. The wait ends after 240 seconds or at the provider session deadline, whichever comes first. Cancellation and expiry supply no answer. A tool with this permission has the provider's 305-second worker timeout. Public RPCs and jobs cannot open a form.
+
+Use `"fallbackFor": "questions"` inside `tool` for a questionnaire that supplements providers without native support. Providers with `"nativeQuestions": true` in `provider` cannot discover or call that fallback. The [Ask User Question plugin](../../plugins/ask-user-question/) returns the questions and an `answers` object keyed by prompt. The ACP adapter can continue once in its existing session with the submitted answers.
+
+## Automatic turn context
+
+A trusted server plugin can declare `"context": { "method": "context" }`, include `context` in `methods` and grant `context.provide`. Register the private handler with `ctx.rpc.handle`. Core supplies `{ chatId, workspaceId, projectId, turnId }` for a live request. The handler can read its own storage using `db.get`, `db.all` and `values.get` with the corresponding permissions. It has a two-second worker timeout. Return `{ text: string }` with up to 3,900 Unicode characters. An empty string contributes nothing.
+
+Core passes up to eight valid contributions to the provider as `input.pluginContext`. Disabled and failing hooks are skipped. A job can receive context from its own plugin only. The [shared adapter](src/tools.ts) quotes the contributions as reference data in the current user input. Core leaves the saved message untouched. The provider may retain the text in its own session, so avoid secrets and sensitive details. See [Memory](../../plugins/memory/) for a project-scoped example.
+
 ## Background jobs
 
 Use the trusted local catalog for jobs, providers, secret bindings and native executables. The marketplace limits community packages to a smaller set of permissions.
@@ -161,7 +189,9 @@ Only the scheduler can call `worker.*`. Public RPC methods can wrap `ctx.jobs.ru
 
 Declare an exact destination in `http` and grant `http.request:<name>`. Each declaration has a canonical HTTPS URL, a fixed GET or POST method and optionally a single credential binding. Use `authorization: { set, key }` for a bearer token or `pathSecret: { set, key }` for a single `{token}` placeholder in the path. Both require `secrets.use:<set>/<key>`. An endpoint can also specify a fixed `userAgent` or switch the authorization scheme to `"Bot"` via `authorizationScheme`. The CLI's `plugin info` shows the template and binding names. Keep credentials out of templates, plugin code, job parameters and logs.
 
-During a job, `await ctx.http.request({ endpoint: "updates", body: { offset } })` returns `{ status, body }` for a successful JSON response. Only POST accepts a JSON body. The caller cannot supply a URL or headers. Core restricts destinations to public DNS addresses, pins them for the request, and disables proxies, retries and redirects. A job can make eight requests with a ten-second limit per request and a 30-second shared I/O budget. Request and response limits are 64 KiB and 512 KiB respectively.
+`await ctx.http.request({ endpoint: "updates", body: { offset } })` returns `{ status, body }` for a successful JSON response. Workers and live provider turns can use named endpoints. A client RPC also needs `http.direct`. Core rejects nested RPCs and skill calls on this path. Only POST accepts a JSON body. The caller cannot supply a URL or headers. Core restricts destinations to public DNS addresses, pins them for the request, and disables proxies, retries and redirects.
+
+Each invocation can make up to eight requests within its deadline. Each request has a ten-second timeout, extended to 90 seconds for providers. Jobs share a 30-second I/O budget. Request and response limits are 64 KiB and 512 KiB respectively.
 
 Core drops response headers, suppresses transport errors containing URLs and rejects JSON that echoes a bound token literally or through JSON escaping. A service can transform and return data, so only bind credentials to a trusted service. The optional [Telegram](../../examples/telegram-bot/README.md) and [Discord](../../examples/discord-bot/README.md) examples show sender filtering and durable polling cursors.
 

@@ -1,0 +1,70 @@
+{
+  "id": "inf.github",
+  "version": "1.0.0",
+  "name": "GitHub",
+  "description": "Browse GitHub issues and pull requests, manage discussions and launch an agent in a selected workspace.",
+  "author": "inf.codes",
+  "category": "Developer tools",
+  "icon": "ph:github-logo",
+  "readme": "README.md",
+  "usage": "Save github/token in Settings → Secrets on the selected computer. Open GitHub, pick a repository and select an issue or pull request.",
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "optional": true,
+  "permissions": [
+    "http.direct",
+    "http.request:graphql",
+    "secrets.use:github/token",
+    "db.own",
+    "workspaces.read",
+    "providers.read",
+    "chats.write",
+    "turns.write"
+  ],
+  "http": {
+    "graphql": {
+      "url": "https://api.github.com/graphql",
+      "method": "POST",
+      "authorization": { "set": "github", "key": "token" },
+      "authorizationScheme": "Bearer",
+      "userAgent": "Inf-GitHub/1.0.0 (https://inf.codes)"
+    }
+  },
+  "methods": [
+    "status",
+    "repositories",
+    "items",
+    "detail",
+    "comments",
+    "files",
+    "reviews",
+    "choices",
+    "create",
+    "comment",
+    "changeState",
+    "edit",
+    "targets",
+    "launch"
+  ],
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.tools/v1", "workbench.pages/v1"]
+  },
+  "viewPermissions": [
+    "identity.read",
+    "chats.read",
+    "rpc:inf.github/status",
+    "rpc:inf.github/repositories",
+    "rpc:inf.github/items",
+    "rpc:inf.github/detail",
+    "rpc:inf.github/comments",
+    "rpc:inf.github/files",
+    "rpc:inf.github/reviews",
+    "rpc:inf.github/choices",
+    "rpc:inf.github/create",
+    "rpc:inf.github/comment",
+    "rpc:inf.github/changeState",
+    "rpc:inf.github/edit",
+    "rpc:inf.github/targets",
+    "rpc:inf.github/launch"
+  ]
+}

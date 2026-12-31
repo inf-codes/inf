@@ -1,0 +1,345 @@
+import dots from "@iconify-icons/ph/dots-three-circle";
+import { Button } from "@inf.codes/ui/components/button";
+import { Label } from "@inf.codes/ui/components/label";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
+import {
+  defineView,
+  errorMessage,
+  useArea,
+  useCore,
+} from "@inf.codes/ui-runtime";
+import { useCallback, useId, useRef, useState } from "react";
+import { type Entry, record, type Status } from "./protocol";
+
+const id = "inf.dots";
+const area = "settings.pages/v1";
+const secretsPage = "inf.operations/secrets";
+
+function History({ items, name }: { items: Entry[]; name: string }) {
+  if (!items.length)
+    return <p className="ui-empty">No recent text messages.</p>;
+  return (
+    <ol aria-label="Recent messages" className="grid min-w-0 gap-4">
+      {items.map((item) => (
+        <li key={item.id} className="grid min-w-0 gap-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <bdi className="text-sm font-medium wrap-anywhere">
+              {item.mine ? "You" : name}
+            </bdi>
+            <time
+              className="text-xs text-muted-foreground"
+              dateTime={new Date(item.at).toISOString()}
+            >
+              {new Date(item.at).toLocaleString(undefined, {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}
+            </time>
+          </div>
+          <p dir="auto" className="whitespace-pre-wrap text-sm wrap-anywhere">
+            {item.text}
+          </p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Settings({ url }: { url: string }) {
+  const { state, query, plugin, selected, metadata } = useCore();
+  const pages = useArea(area);
+  const selectId = useId();
+  const [data, receive] = useState<Status>();
+  const [draft, choose] = useState<{ revision: number; id: string }>();
+  const [history, show] = useState<{
+    revision: number;
+    dot: string;
+    items: Entry[];
+  }>();
+  const [error, fail] = useState("");
+  const [loadError, failed] = useState(false);
+  const [busy, working] = useState("");
+  const saving = useRef(false);
+  const read = useCallback(
+    () =>
+      query<Status>("plugin.call", {
+        plugin: id,
+        method: "status",
+        params: {},
+      }),
+    [query],
+  );
+  function update(next: Status) {
+    const info = state?.plugins.find((item) => item.id === id);
+    if (info && state && next.revision !== data?.revision)
+      metadata.invalidate(metadata.key(state.identity, info, "catalog"));
+    receive(next);
+    failed(false);
+  }
+  const refresh = useSettingsRefresh({
+    enabled: true,
+    cursor: state?.cursor,
+    read,
+    onData: update,
+    onError() {
+      failed(true);
+      show(undefined);
+    },
+  });
+  const choice =
+    (draft?.revision === data?.revision ? draft?.id : undefined) ??
+    data?.selected;
+  const dot = data?.dots.find((d) => d.id === choice && !d.paused);
+  const showHistory =
+    history && history.dot === choice && history.revision === data?.revision;
+  async function act(
+    method: "refresh" | "configure" | "history",
+    model?: string,
+  ) {
+    if (!data || saving.current) return;
+    saving.current = true;
+    working(method);
+    fail("");
+    show(undefined);
+    const params = {
+      expectedRevision: data.revision,
+      ...(model !== undefined && { model }),
+    };
+    try {
+      if (method === "history" && model) {
+        const items = await query<Entry[]>("plugin.call", {
+          plugin: id,
+          method,
+          params,
+        });
+        show({ revision: data.revision, dot: model, items });
+      } else {
+        update(await plugin<Status>(id, method, params));
+        choose(undefined);
+      }
+    } catch (e) {
+      fail(errorMessage(e));
+    } finally {
+      working("");
+      saving.current = false;
+      refresh();
+    }
+  }
+  return (
+    <div className="@container/dots grid min-w-0 gap-5">
+      <section className="grid min-w-0 gap-2">
+        <h3 className="ui-heading">
+          Gateway on{" "}
+          <bdi className="wrap-anywhere">{selected ?? "this computer"}</bdi>
+        </h3>
+        <p className="ui-hint wrap-anywhere">{url}</p>
+        <p className="ui-hint">
+          Only use a gateway you trust. Your messages go to a personal Dot in
+          its existing room. A Dot can act on your requests.
+        </p>
+        {loadError ? (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center gap-2 text-sm"
+          >
+            Could not read settings.
+            <Button variant="outline" onClick={refresh}>
+              Try again
+            </Button>
+          </div>
+        ) : !data ? (
+          <p role="status" className="ui-hint">
+            Checking gateway token…
+          </p>
+        ) : (
+          <div className="ui-group">
+            <div className="ui-row">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">
+                  {data.token
+                    ? "Gateway token saved"
+                    : "Gateway token required"}
+                </p>
+                <p className="ui-hint">
+                  Use set <code>dots</code> and key <code>token</code> in
+                  Settings → Secrets on the host computer. Use a separate
+                  gateway token, never a ChatGPT login.
+                </p>
+              </div>
+              {!selected && pages.canOpen(secretsPage) && (
+                <Button
+                  className="min-h-11 sm:min-h-9"
+                  variant="outline"
+                  disabled={!!busy}
+                  onClick={() => pages.open(secretsPage)}
+                >
+                  Open Secrets
+                </Button>
+              )}
+            </div>
+            {data.token && (
+              <div className="ui-row">
+                <p className="min-w-0 flex-1 text-sm" role="status">
+                  {data.loaded
+                    ? data.dots.length === 0
+                      ? "No personal Dots with rooms found."
+                      : data.dots.every((item) => item.paused)
+                        ? "All your Dots are paused."
+                        : data.selected
+                          ? "Connected"
+                          : "Choose a default Dot."
+                    : "Load your personal Dots to connect."}
+                </p>
+                <Button
+                  className="min-h-11 sm:min-h-9"
+                  variant={data.loaded ? "outline" : "default"}
+                  disabled={!!busy}
+                  onClick={() => act("refresh")}
+                >
+                  {busy === "refresh"
+                    ? "Loading…"
+                    : data.loaded
+                      ? "Refresh directory"
+                      : "Load Dots"}
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+      {error && (
+        <p role="alert" className="text-sm text-destructive wrap-anywhere">
+          {error}
+        </p>
+      )}
+      {!loadError && data?.loaded && (
+        <section className="grid min-w-0 gap-3">
+          {!!data.dots.length && (
+            <>
+              <Label htmlFor={selectId}>Default Dot</Label>
+              <div className="grid min-w-0 gap-2 @min-[26rem]/dots:grid-cols-[minmax(0,1fr)_auto]">
+                <SelectField
+                  id={selectId}
+                  className="h-11 w-full min-w-0 sm:h-9"
+                  value={choice || null}
+                  placeholder="Choose a Dot"
+                  disabled={!!busy}
+                  items={data.dots.map((d) => ({
+                    value: d.id,
+                    label: d.name + (d.paused ? " (paused)" : ""),
+                    disabled: d.paused,
+                  }))}
+                  onValueChange={(value) => {
+                    choose({ revision: data.revision, id: value });
+                    show(undefined);
+                    fail("");
+                  }}
+                />
+                <Button
+                  disabled={!dot || !!busy || choice === data.selected}
+                  className="min-h-11 sm:min-h-9"
+                  onClick={() => act("configure", choice)}
+                >
+                  {data.selected ? "Save default" : "Connect"}
+                </Button>
+              </div>
+              <p className="ui-hint">
+                You can pick a different Dot in a new chat. Each chat stays
+                linked to its first Dot. Keep the chat private.
+              </p>
+            </>
+          )}
+          {data.selected && dot && (
+            <section className="grid min-w-0 gap-3 border-t border-border pt-4">
+              <h3 className="ui-heading wrap-anywhere">
+                Recent messages with <bdi>{dot.name}</bdi>
+              </h3>
+              <p className="ui-hint">
+                Shows text from the last 20 room messages. Loading history sends
+                no message.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  className="min-h-11 sm:min-h-9"
+                  variant="outline"
+                  disabled={!!busy}
+                  onClick={() => act("history", choice)}
+                >
+                  {busy === "history"
+                    ? "Loading…"
+                    : showHistory
+                      ? "Refresh history"
+                      : "Load history"}
+                </Button>
+                {showHistory && (
+                  <Button
+                    variant="ghost"
+                    className="min-h-11 sm:min-h-9"
+                    onClick={() => show(undefined)}
+                  >
+                    Hide history
+                  </Button>
+                )}
+              </div>
+              {showHistory && <History items={history.items} name={dot.name} />}
+            </section>
+          )}
+          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+            <p className="ui-hint min-w-0 flex-[1_1_12rem]">
+              Disconnecting clears the directory. Your chats and the saved
+              gateway token stay on the computer.
+            </p>
+            <Button
+              className="min-h-11 sm:min-h-9"
+              variant="outline"
+              disabled={!!busy}
+              onClick={() => act("configure", "")}
+            >
+              Disconnect
+            </Button>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export default defineView((ui) => {
+  const page = ui.pages.register({
+    area,
+    id: "settings",
+    render: function Page({ active }) {
+      const { state, error } = useCore();
+      if (!active) return null;
+      const item = state?.plugins.find((p) => p.id === id);
+      if (!state || error || !item || item.enabled === false)
+        return (
+          <p className="ui-empty">
+            Connect to the computer and enable Dots to continue.
+          </p>
+        );
+      const http = "http" in item ? item.http : null;
+      const url = record(http) && record(http.dots) ? http.dots.url : null;
+      if (typeof url !== "string")
+        return (
+          <div className="grid gap-2">
+            <h3 className="ui-heading">Gateway setup required</h3>
+            <p className="ui-hint">
+              This package has no gateway address. Ask your operator to pin the
+              authorized Dots gateway before building Inf. Setup steps are in
+              the Dots README.
+            </p>
+          </div>
+        );
+      return <Settings url={url} key={state.identity.nodeId + url} />;
+    },
+  });
+  ui.navigation.add(area, {
+    id: "settings",
+    label: "Dots",
+    page,
+    icon: dots,
+    order: 7,
+  });
+});

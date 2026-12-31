@@ -1,0 +1,153 @@
+{
+  "id": "inf.mcp",
+  "version": "1.0.0",
+  "name": "MCP",
+  "description": "Let local MCP clients inspect Inf chats, send messages and answer questions.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:plugs-connected",
+  "readme": "README.md",
+  "usage": "Open Settings → MCP on the selected computer. Copy the stdio configuration into a trusted local client. Writes require both the profile switch and the --allow-write flag.",
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "optional": true,
+  "permissions": [
+    "chats.read",
+    "messages.read",
+    "turns.read",
+    "turns.write",
+    "values.own",
+    "rpc:inf.conversation/getProvider"
+  ],
+  "methods": ["search", "read", "run", "status", "configure"],
+  "schemas": {
+    "search": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Find commands by keyword. An empty query lists them all."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Return at most this many commands (1–20)."
+        },
+        "includeWrite": {
+          "type": "boolean",
+          "description": "Include run commands if the profile allows writes."
+        }
+      }
+    },
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": ["chats.list", "chats.overview", "messages.page"]
+        },
+        "query": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "chats.list title or ID filter."
+        },
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Optional workspace filter for chats.list."
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "chats.list archive state. Defaults to false."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "nextOffset from chats.list."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Number of chats or turns (1–20)."
+        },
+        "chatId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Required for chats.overview and messages.page."
+        },
+        "beforeTurnId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "nextBeforeTurnId from messages.page."
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command", "chatId"],
+      "properties": {
+        "command": {
+          "type": "string",
+          "enum": ["turns.start", "turns.respond"]
+        },
+        "chatId": { "type": "string", "maxLength": 256 },
+        "text": {
+          "type": "string",
+          "maxLength": 8192,
+          "description": "Message for turns.start."
+        },
+        "operationId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Unique request ID for turns.start. Keep it for retries of identical input."
+        },
+        "turnId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Waiting turn for turns.respond."
+        },
+        "interactionId": {
+          "type": "string",
+          "maxLength": 256,
+          "description": "Current interaction for turns.respond."
+        },
+        "answer": {
+          "type": "string",
+          "maxLength": 8192,
+          "description": "Text reply for turns.respond."
+        },
+        "answers": {
+          "type": "object",
+          "description": "Form replies for turns.respond, keyed by question ID with arrays of selected values."
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "configure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["allowWrite", "expectedRevision"],
+      "properties": {
+        "allowWrite": { "type": "boolean" },
+        "expectedRevision": { "type": "integer", "minimum": 0 }
+      }
+    }
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1"]
+  },
+  "viewPermissions": ["rpc:inf.mcp/status", "rpc:inf.mcp/configure"]
+}

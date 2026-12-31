@@ -2,7 +2,7 @@
 //! decoding, private keys, persistence or delivery queue for offline devices.
 use futures_util::{SinkExt, StreamExt};
 use inf_transport::{
-    Error, Result,
+    Error, Lan, Node, Result,
     wire::{self, Presence, Registration},
 };
 use std::{
@@ -34,6 +34,7 @@ type Socket = WebSocketStream<TcpStream>;
 
 pub struct Relay {
     addr: SocketAddr,
+    lan: Option<Arc<Lan>>,
     shutdown: Option<oneshot::Sender<()>>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -47,8 +48,31 @@ impl Relay {
                 "Relay requires a loopback address behind a WSS proxy",
             ));
         }
+        Self::listen(addr, None)
+    }
+
+    /// The standalone production relay remains loopback-only. A LAN
+    /// listener is scoped to one owner and a specific private interface.
+    pub fn bind_lan(addr: std::net::SocketAddrV4, owner: Arc<Node>) -> io::Result<Self> {
+        if !addr.ip().is_private() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Expected a private IPv4 interface",
+            ));
+        }
+        Self::listen(addr.into(), Some(owner))
+    }
+
+    fn listen(addr: SocketAddr, owner: Option<Arc<Node>>) -> io::Result<Self> {
         let listener = std::net::TcpListener::bind(addr)?;
         let addr = listener.local_addr()?;
+        let lan = match (owner, addr) {
+            (Some(owner), SocketAddr::V4(addr)) => Some(Arc::new(
+                Lan::attach(owner, addr).map_err(io::Error::other)?,
+            )),
+            _ => None,
+        };
+        let access = lan.clone();
         listener.set_nonblocking(true)?;
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -68,15 +92,19 @@ impl Relay {
                         tokio::select! {
                             _=&mut stop=>break,
                             incoming=listener.accept()=>{
-                                let Ok((stream,_))=incoming else {
+                                let Ok((stream,peer))=incoming else {
                                     tokio::time::sleep(Duration::from_millis(100)).await;
                                     continue;
                                 };
+                                if access.is_some() && !matches!(peer, SocketAddr::V4(addr) if addr.ip().is_private()) {
+                                    continue;
+                                }
+                                let access=access.clone();
                                 let Ok(slot)=slots.clone().try_acquire_owned() else {continue};
                                 let routes=routes.clone();
                                 tokio::spawn(async move {
                                     let _slot=slot;
-                                    let _=connection(stream,routes).await;
+                                    let _=connection(stream,routes,access).await;
                                 });
                             }
                         }
@@ -85,6 +113,7 @@ impl Relay {
             })?;
         Ok(Self {
             addr,
+            lan,
             shutdown: Some(shutdown),
             worker: Some(worker),
         })
@@ -94,8 +123,15 @@ impl Relay {
         self.addr
     }
     pub fn url(&self) -> String {
-        format!("ws://{}/v1", self.addr)
+        format!("ws://{}{}", self.addr, path(self.lan.is_some()))
     }
+    pub fn lan(&self) -> Option<&Lan> {
+        self.lan.as_deref()
+    }
+}
+
+fn path(lan: bool) -> &'static str {
+    if lan { "/v1/lan" } else { "/v1" }
 }
 
 impl Drop for Relay {
@@ -192,7 +228,7 @@ impl Drop for Lease {
     }
 }
 
-async fn handshake(stream: TcpStream) -> Result<(Socket, Registration)> {
+async fn handshake(stream: TcpStream, lan: bool) -> Result<(Socket, Registration)> {
     stream.set_nodelay(true)?;
     let mut socket = accept_hdr_async_with_config(
         stream,
@@ -200,7 +236,7 @@ async fn handshake(stream: TcpStream) -> Result<(Socket, Registration)> {
             if req
                 .uri()
                 .path_and_query()
-                .is_some_and(|p| p.as_str() == "/v1")
+                .is_some_and(|p| p.as_str() == path(lan))
             {
                 Ok(resp)
             } else {
@@ -227,10 +263,18 @@ async fn handshake(stream: TcpStream) -> Result<(Socket, Registration)> {
     Ok((socket, registration))
 }
 
-async fn connection(stream: TcpStream, routes: Routes) -> Result<()> {
-    let (mut socket, join) = timeout(IO_TIMEOUT, handshake(stream))
+async fn connection(stream: TcpStream, routes: Routes, access: Option<Arc<Lan>>) -> Result<()> {
+    let (mut socket, join) = timeout(IO_TIMEOUT, handshake(stream, access.is_some()))
         .await
         .map_err(|_| Error::Offline)??;
+    let revoked = |network: &str, route: &str| {
+        access
+            .as_ref()
+            .is_some_and(|lan| !lan.accepts(network, route))
+    };
+    if revoked(&join.network, &join.route) {
+        return Err(Error::Untrusted);
+    }
     let (out, mut outgoing) = mpsc::channel(64);
     let close = Arc::new(Notify::new());
     let me = Route {
@@ -246,10 +290,11 @@ async fn connection(stream: TcpStream, routes: Routes) -> Result<()> {
         tokio::select! {
             _=close.notified()=>return Err(Error::Busy),
             _=heartbeat.tick()=>{
-                if seen.elapsed()>Duration::from_secs(20){return Err(Error::Offline);}
+                if seen.elapsed()>Duration::from_secs(20) || revoked(&lease.key.0, &lease.key.1) {return Err(Error::Offline);}
                 timeout(IO_TIMEOUT,socket.send(Message::Ping(Default::default()))).await.map_err(|_|Error::Offline)??;
             }
             Some(message)=outgoing.recv()=>{
+                if revoked(&lease.key.0, &lease.key.1) {return Err(Error::Untrusted);}
                 timeout(IO_TIMEOUT,socket.send(message)).await.map_err(|_|Error::Offline)??;
             }
             message=socket.next()=>{
@@ -257,7 +302,10 @@ async fn connection(stream: TcpStream, routes: Routes) -> Result<()> {
                 budget.consume(message.len())?;
                 seen=Instant::now();
                 match message {
-                    Message::Binary(bytes)=>lease.forward(&bytes)?,
+                    Message::Binary(bytes)=>{
+                        if revoked(&lease.key.0, &lease.key.1) {return Err(Error::Untrusted);}
+                        lease.forward(&bytes)?;
+                    }
                     Message::Ping(_)=>{timeout(IO_TIMEOUT,socket.flush()).await.map_err(|_|Error::Offline)??;}
                     Message::Pong(_)=>(),
                     Message::Close(_)=>return Ok(()),
