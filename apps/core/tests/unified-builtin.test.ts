@@ -46,6 +46,10 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
     const builtin = (await Bun.file(productionCatalog).json()).find(
       ({ manifest }: { manifest: { id: string } }) => manifest.id === id,
     );
+    const [major, minor, patch] = builtin.manifest.version
+      .split(".")
+      .map(Number);
+    const upgrade = (step: number) => [major, minor, patch + step].join(".");
     const bundled = join(home, "plugins.json");
     await Bun.write(bundled, JSON.stringify([builtin]));
     const feed = join(home, "catalog");
@@ -122,26 +126,26 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         { jobs: { reconcile: { intervalSeconds: 30 } } },
         { optional: false },
       ]) {
-        const invalid = await publish("1.1.1", patch);
+        const invalid = await publish(upgrade(1), patch);
         await expect(
           core.call("views.install", invalid.request),
         ).rejects.toMatchObject({ code: "view_invalid" });
       }
-      const first = await publish("1.1.1");
+      const first = await publish(upgrade(1));
       const pid = core.proc.pid;
       await core.call("views.install", first.request);
       expect(core.proc.pid).toBe(pid);
       expect(await overview()).toEqual(upgraded);
       expect(await server()).toMatchObject({
         id,
-        version: "1.1.1",
+        version: upgrade(1),
         unified: true,
       });
       await expect(
-        core.call("views.get", { id, version: "1.1.1" }),
+        core.call("views.get", { id, version: upgrade(1) }),
       ).rejects.toMatchObject({ code: "view_invalid" });
       expect(
-        await core.call("views.get", { ...query, version: "1.1.1" }),
+        await core.call("views.get", { ...query, version: upgrade(1) }),
       ).toEqual({ envelope: first.view });
       await expect(
         core.call("views.rollback", { id, version: null }),
@@ -169,7 +173,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       await waitFor("completed");
       await core.call("views.rollback", rollback);
       expect(await overview()).toEqual(initial);
-      const broken = await publish("1.2.0", {
+      const broken = await publish(upgrade(2), {
         migrations: [
           ...builtin.manifest.migrations,
           {
@@ -182,7 +186,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         core.call("views.install", broken.request),
       ).rejects.toMatchObject({ code: "db_error" });
       expect(await overview()).toEqual(initial);
-      const next = await publish("1.3.0", {
+      const next = await publish(upgrade(3), {
         migrations: [
           ...builtin.manifest.migrations,
           { version: 2, sql: ["CREATE TABLE extra(id INTEGER PRIMARY KEY)"] },
@@ -210,7 +214,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       }
       await Bun.write(update, "{}");
       core = launch();
-      expect((await listing()).installed).toBe("1.3.0");
+      expect((await listing()).installed).toBe(upgrade(3));
       expect(await overview()).toEqual(upgraded);
       await core.call("views.enable", { id, enabled: false });
       expect((await server()).enabled).toBe(false);

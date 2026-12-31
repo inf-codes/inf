@@ -24,7 +24,8 @@ import { Action, Copy, compose } from "./actions";
 import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
 import { AnnotatedText, Files, loadFiles } from "./attachments";
 import { useDisclosure } from "./disclosure";
-import { Forward, Incoming } from "./incoming";
+import type { Delivery } from "./history";
+import { ControlMessage, Forward, Incoming } from "./incoming";
 import { Markdown } from "./markdown";
 import { Retry } from "./retry";
 
@@ -181,6 +182,7 @@ function Actions({
 
 export function TurnRow({
   turn,
+  delivery,
   chat,
   openChat,
   messages,
@@ -196,6 +198,7 @@ export function TurnRow({
   toggle,
 }: {
   messages: Message[];
+  delivery?: Delivery;
   provider: string;
   openSource: (origin: NonNullable<Turn["origin"]>) => void;
   index: number;
@@ -210,6 +213,14 @@ export function TurnRow({
   const shared = { chat, turn, openChat, canForward };
   const sourceState = useDisclosure(turn, "sources", ["main"]);
   const { error } = useCore();
+  if (delivery && index === 0 && message)
+    return (
+      <ControlMessage
+        delivery={delivery}
+        message={message}
+        openChat={openChat}
+      />
+    );
   if (turn.origin && message)
     return (
       <Incoming

@@ -220,9 +220,11 @@ function Feed({
       const length = messages.length + Number(extra);
       const entries = Array.from({ length }, (_, i) => {
         const message = messages[i];
-        const from = turn.origin
-          ? ("incoming" as const)
-          : (message?.role ?? "assistant");
+        const delivery = i === 0 && row.delivery;
+        const from =
+          turn.origin || delivery
+            ? ("incoming" as const)
+            : (message?.role ?? "assistant");
         const id = message ? "message-" + message.id : "turn-" + turn.id;
         const firstReply = i === assistant || !message;
         const effectiveId =
@@ -231,7 +233,11 @@ function Feed({
         return {
           id: effectiveId,
           from,
-          text: turn.origin ? "From chat " + turn.origin.title : message?.text,
+          text: delivery
+            ? delivery.label + " " + (delivery.title ?? "another chat")
+            : turn.origin
+              ? "From chat " + turn.origin.title
+              : message?.text,
           row,
           message,
           i,

@@ -142,6 +142,57 @@ test("Inf Control queues busy recipients, refuses fake finals and preserves the 
   }
 }, 15000);
 
+test("turn provenance distinguishes identical prompts and survives nested forks", async () => {
+  const core = start();
+  try {
+    await core.useEchoFixture();
+    const leader = (await core.open("Leader")).chat.id;
+    const worker = (await core.open("Worker")).chat.id;
+    await api(core).request(leader, {
+      action: "send",
+      chat: worker,
+      message: "Check the queue",
+    });
+    const { turns, messages } = await core.call("state.snapshot");
+    const [assigned] = turns;
+    expect(assigned.initiator).toBe(id);
+    await core.waitFor(assigned.id, "completed");
+    const prompt = {
+      chatId: worker,
+      text: messages[0].text,
+      operationId: "private-operation",
+    };
+    await expect(
+      core.conversation("send", { ...prompt, initiator: id }),
+    ).rejects.toMatchObject({ code: "invalid_params" });
+    const copy = await core.conversation("send", prompt);
+    expect(copy.initiator).toBe("inf.conversation");
+    await core.waitFor(copy.id, "completed");
+    let chatId = worker;
+    let turnId = copy.id;
+    for (const operationId of ["branch", "nested-branch"]) {
+      const fork = await core.conversation("fork", {
+        chatId,
+        turnId,
+        operationId,
+      });
+      chatId = fork.id;
+      const page = await core.conversation("page", { chatId });
+      expect(page.turns).toMatchObject([
+        { initiator: id },
+        { initiator: "inf.conversation" },
+      ]);
+      for (const turn of page.turns)
+        expect(turn).not.toHaveProperty("operationId");
+      expect(page.messages[0].text).toBe(messages[0].text);
+      expect(page.messages[2].text).toBe(messages[0].text);
+      turnId = page.turns[1].id;
+    }
+  } finally {
+    await core.stop();
+  }
+});
+
 test("unanswered reviews are invalidated on disable and restart", async () => {
   let core = start();
   try {
@@ -240,6 +291,7 @@ test("a live tool can delegate, receive a bound final report, archive only its o
       await Bun.sleep(100);
     }
     const state = await core.call("state.snapshot");
+    expect(state.turns[1].initiator).toBe(`${provider}/${id}`);
     expect(state.turns.map((t: { status: string }) => t.status)).toEqual([
       "completed",
       "completed",

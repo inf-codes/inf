@@ -65,6 +65,8 @@ export type Subagent = {
   result?: string;
 };
 export interface Turn {
+  /** Core-recorded plugin call chain, separated by "/". Legacy copies report "fork". */
+  initiator?: string;
   origin?: { chatId: string; title: string; messageId: string; taskId: string };
   id: string;
   chatId: string;

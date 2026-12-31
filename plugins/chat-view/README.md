@@ -18,6 +18,12 @@ rest of the conversation, stopping if the dialog closes.
 
 ## Message actions
 
+Inf Control deliveries appear on the left with a link to the source chat.
+Only the first input of a turn attributed to Inf Control by Core is eligible.
+Copy and export omit the routing header. The model still receives the original
+input, and its reply stays in the timeline. Pasted headers and old forks
+without a verifiable initiator remain ordinary messages.
+
 - **Retry in composer** adds the original prompt and its attachments to
   the draft. **Quote in composer** adds the reply as a Markdown quotation.
   Both dispatch a cancelable `inf:compose` event on the window containing

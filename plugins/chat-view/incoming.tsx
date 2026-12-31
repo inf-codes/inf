@@ -1,6 +1,7 @@
 import send from "@iconify-icons/ph/arrow-bend-up-right";
-
+import received from "@iconify-icons/ph/arrow-down-left";
 import link from "@iconify-icons/ph/arrow-up-right";
+import info from "@iconify-icons/ph/info";
 
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { Button } from "@inf.codes/ui/components/button";
@@ -24,13 +25,15 @@ import {
 } from "@inf.codes/ui/components/popover";
 import {
   errorMessage,
+  Icon,
   type Message,
   type Selection,
   type Turn,
   useCore,
 } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
-import { Action } from "./actions";
+import { Action, Copy } from "./actions";
+import type { Delivery } from "./history";
 import { Markdown } from "./markdown";
 
 type Origin = NonNullable<Turn["origin"]>;
@@ -192,19 +195,29 @@ export function Forward({ message, openChat }: Props) {
   );
 }
 
-function TaskId({ id }: { id: string }) {
+function TaskId({ id, compact }: { id: string; compact?: boolean }) {
   const [feedback, setFeedback] = useState<"idCopied" | "copyIdFailed">();
   return (
     <Popover onOpenChange={() => setFeedback(undefined)}>
-      <PopoverTrigger className="min-h-8 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:min-h-7">
-        Task{" "}
-        <code
-          dir="ltr"
-          className="underline decoration-dotted underline-offset-4"
-        >
-          {id.slice(0, 8)}
-        </code>
-        <span className="sr-only">, Show full task ID</span>
+      <PopoverTrigger
+        aria-label={compact ? "Show task ID" : undefined}
+        title={compact ? "Show task ID" : undefined}
+        className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:min-h-7"
+      >
+        {compact ? (
+          <Icon glyph={info} size={16} />
+        ) : (
+          <>
+            Task{" "}
+            <code
+              dir="ltr"
+              className="underline decoration-dotted underline-offset-4"
+            >
+              {id.slice(0, 8)}
+            </code>
+            <span className="sr-only">, Show full task ID</span>
+          </>
+        )}
       </PopoverTrigger>
       <PopoverContent
         aria-label="Task ID"
@@ -244,6 +257,53 @@ function TaskId({ id }: { id: string }) {
         </span>
       </PopoverContent>
     </Popover>
+  );
+}
+
+export function ControlMessage({
+  message,
+  delivery,
+  openChat,
+}: Props & { delivery: Delivery }) {
+  const { state } = useCore();
+  const source = state?.chats.find((c) => c.id === delivery.chatId);
+  return (
+    <article
+      data-slot="message"
+      data-from="incoming"
+      data-delivery=""
+      className="min-w-0 border-s-2 border-brand/60 ps-3 [overflow-wrap:anywhere]"
+    >
+      <header className="flex min-w-0 items-center gap-1.5 text-(length:--text-ui) text-muted-foreground max-[380px]:grid max-[380px]:grid-cols-[minmax(0,1fr)_auto] max-[380px]:gap-y-0">
+        <span className="flex shrink-0 items-center gap-1 text-brand">
+          <Icon glyph={received} size={15} />
+          {delivery.label}
+        </span>
+        {source ? (
+          <button
+            type="button"
+            title={source.title}
+            className="flex min-h-7 min-w-0 items-center gap-1 rounded-sm font-medium text-foreground hover:text-brand focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-10 max-[380px]:col-span-2 max-[380px]:justify-self-start max-[380px]:max-w-full"
+            onClick={() => openChat(source.id)}
+          >
+            <bdi className="truncate">{source.title}</bdi>
+            <Icon glyph={link} size={12} />
+          </button>
+        ) : (
+          <span className="min-w-0 max-[380px]:col-span-2">another chat</span>
+        )}
+        <div className="chat-extra ms-auto flex shrink-0 items-center max-[380px]:col-start-2 max-[380px]:row-start-1">
+          <Copy text={message.text} label="Copy incoming message" />
+          <TaskId id={delivery.taskId} compact />
+        </div>
+      </header>
+      <p
+        dir="auto"
+        className="whitespace-pre-wrap text-(length:--text-message) leading-relaxed"
+      >
+        {message.text}
+      </p>
+    </article>
   );
 }
 

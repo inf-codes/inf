@@ -102,6 +102,8 @@ export type Subagent = {
   result?: string;
 };
 export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
+  /** Core-recorded plugin call chain, separated by "/". Legacy copies report "fork". */
+  initiator?: string;
   origin?: { chatId: string; title: string; messageId: string; taskId: string };
   attachments: Omit<Attachment, "data">[];
   images: Omit<Attachment, "data">[];

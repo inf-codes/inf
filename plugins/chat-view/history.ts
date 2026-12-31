@@ -15,10 +15,48 @@ import {
 } from "react";
 
 type Page = { turns: Turn[]; messages: Message[]; hasMore?: boolean };
-export type Row = { turn: Turn; messages: Message[]; provider: string };
+export type Delivery = {
+  chatId: string;
+  title?: string;
+  taskId: string;
+  label: string;
+};
+export type Row = {
+  turn: Turn;
+  messages: Message[];
+  provider: string;
+  delivery?: Delivery;
+};
 export type History = { rows: Row[]; hasMore: boolean };
 export type Read = (beforeTurnId?: string, limit?: number) => Promise<History>;
 export const pageSize = 20;
+
+// Only the plugin that submitted this turn owns the envelope. Pasting one in
+// a prompt, replying to a question, or quoting it in an answer is ordinary text.
+export function controlInput(turn: Turn, messages: Message[], chats: Chat[]) {
+  const first = messages[0];
+  if (
+    turn.origin ||
+    turn.initiator?.split("/").at(-1) !== "inf.inf-control" ||
+    first?.role !== "user"
+  )
+    return { messages };
+  const header =
+    /^\[Inf Control · (assignment|message) · task ([a-f0-9]{32}) · from chat\/[a-f0-9]{24}\/([a-f0-9-]{36})\]\r?\n/.exec(
+      first.text,
+    );
+  if (!header) return { messages };
+  const [prefix, kind, taskId, chatId] = header;
+  const title = chats.find((c) => c.id === chatId)?.title;
+  const label = kind === "assignment" ? "Task from" : "Message from";
+  return {
+    delivery: { chatId, title, taskId, label },
+    messages: [
+      { ...first, text: first.text.slice(prefix.length) },
+      ...messages.slice(1),
+    ],
+  };
+}
 
 function mergeSnapshot(loaded: History, latest: History): History {
   if (!latest.hasMore) return latest;
@@ -50,7 +88,7 @@ export function useHistory(chat: Chat) {
         .filter((t) => t.chatId === chat.id)
         .map((turn) => ({
           turn,
-          messages: groups.get(turn.id) ?? [],
+          ...controlInput(turn, groups.get(turn.id) ?? [], state?.chats ?? []),
           provider:
             state?.plugins.find((item) => item.provider?.id === turn.providerId)
               ?.provider?.name ??
@@ -58,7 +96,7 @@ export function useHistory(chat: Chat) {
         }));
       return { rows, hasMore: !!data.hasMore };
     },
-    [chat.id, state?.plugins],
+    [chat.id, state?.plugins, state?.chats],
   );
 
   const snapshot = useMemo(
@@ -169,15 +207,17 @@ export async function transcript(
       ...pages
         .reverse()
         .flat()
-        .flatMap(({ messages, turn, provider }) => [
+        .flatMap(({ messages, turn, provider, delivery }) => [
           ...messages.map(
-            (m) =>
+            (m, i) =>
               "## " +
-              (turn.origin
-                ? "From chat " + turn.origin.title
-                : m.role === "user"
-                  ? "You"
-                  : provider) +
+              (delivery && i === 0
+                ? delivery.label + " " + (delivery.title ?? "another chat")
+                : turn.origin
+                  ? "From chat " + turn.origin.title
+                  : m.role === "user"
+                    ? "You"
+                    : provider) +
               "\n\n" +
               m.text,
           ),

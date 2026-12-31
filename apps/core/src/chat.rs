@@ -198,8 +198,12 @@ impl Core {
             for row in query.query_map(params![parent,end],|r|r.get::<_,String>(0))?{
                 let old=row?;
                 let key=id();
+                // The internal 'fork' marker keeps branch history out of the
+                // original request namespace. Preserve the original plugin
+                // chain in the report across repeated copies for display.
                 c.execute("INSERT INTO turns(id,chat_id,execution_node_id,provider_id,status,initiator,operation_id,input,answer,error,created_at,options,report,images)
-                SELECT ?1,?2,execution_node_id,provider_id,status,'fork',?1,input,answer,error,created_at,options,report,images FROM turns WHERE id=?3",params![key,branch,old])?;
+                SELECT ?1,?2,execution_node_id,provider_id,status,'fork',?1,input,answer,error,created_at,options,
+                  json_insert(report,'$.initiator',initiator),images FROM turns WHERE id=?3",params![key,branch,old])?;
                 c.execute("INSERT INTO messages(id,chat_id,turn_id,role,text) SELECT lower(hex(randomblob(16))),?,?,role,text FROM messages WHERE turn_id=? ORDER BY rowid",params![branch,key,old])?;
             }
             let result=chat(c,&branch)?;

@@ -17,7 +17,7 @@ const MESSAGES: &str =
   FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
 // Snapshots carry attachment metadata only. Bytes are fetched per turn.
 const TURNS: &str = "SELECT json_patch(json_object('id',id,'chatId',chat_id,'providerId',provider_id,
-    'executionNodeId',execution_node_id,'status',status,'question',question,'createdAt',created_at,
+    'executionNodeId',execution_node_id,'initiator',initiator,'status',status,'question',question,'createdAt',created_at,
     'interactionId',interaction_id,'error',error,
     'model',json_extract(options,'$.model'),'effort',json_extract(options,'$.effort'),
     'permission',json_extract(options,'$.permission'),'promptMode',json_extract(options,'$.promptMode'),

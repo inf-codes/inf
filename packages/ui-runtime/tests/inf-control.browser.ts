@@ -90,6 +90,20 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await form.waitFor({ state: "hidden" });
     await chatTasks.click();
     await inbox.getByText(task, { exact: true }).waitFor();
+    expect(await inbox.getAttribute("data-side")).toBe("right");
+    await inbox.getByText("Task sent", { exact: true }).waitFor();
+    await shot("inf-control-tasks-desktop");
+    await page.waitForFunction(() => {
+      const bounds = document
+        .querySelector('[data-slot="sheet-content"]')
+        ?.getBoundingClientRect();
+      return (
+        bounds &&
+        bounds.right === innerWidth &&
+        bounds.height === innerHeight &&
+        bounds.width < innerWidth / 2
+      );
+    });
     const [delivery] = (await overview()).deliveries;
     expect(delivery).toMatchObject({
       from: owner.id,
@@ -123,6 +137,21 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await shot("inf-control-reply-mobile");
     await button("Send reply").click();
     await inbox.getByText(result, { exact: true }).waitFor();
+    const messages = inbox.getByRole("list", { name: "Task messages" });
+    expect(await messages.count()).toBe(1);
+    expect(await messages.getByRole("listitem").count()).toBe(2);
+    await messages.getByText("Task received", { exact: true }).waitFor();
+    await messages.getByText("Reply sent", { exact: true }).waitFor();
+    expect(await messages.locator("time[datetime]").count()).toBe(2);
+    expect(await inbox.getByRole("button", { name: "Reply" }).count()).toBe(1);
+    expect(await inbox.innerText()).not.toContain(delivery.taskId);
+    await inbox.getByText("Details", { exact: true }).click();
+    await inbox.getByText(delivery.taskId, { exact: true }).waitFor();
+    await inbox.getByText("Details", { exact: true }).click();
+    await button("Collapse task with Coordinator").click();
+    await messages.waitFor({ state: "hidden" });
+    await button("Expand task with Coordinator").click();
+    await messages.waitFor();
     expect(
       await inbox.evaluate((el) => el.scrollWidth === el.clientWidth),
     ).toBe(true);
@@ -136,6 +165,9 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       }),
     );
     await shot("inf-control-tasks-mobile");
+    await page.setViewportSize({ width: 1200, height: 800 });
+    await shot("inf-control-thread-desktop");
+    await page.setViewportSize({ width: 320, height: 640 });
     await inbox.getByRole("button", { name: "Agent Graph" }).first().click();
     await button("Messages between Coordinator and Worker").waitFor();
     expect(
@@ -150,6 +182,12 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await button("Open worker chat").click();
     await chatTasks.click();
     await inbox.getByRole("button", { name: "Stop chain" }).first().click();
+    expect(await button("Back").evaluate((el) => el.matches(":focus"))).toBe(
+      true,
+    );
+    await button("Back").click();
+    await inbox.getByText(result, { exact: true }).waitFor();
+    await inbox.getByRole("button", { name: "Stop chain" }).click();
     await button("Stop").click();
     await chatTasks.click();
     await inbox.getByText("Chain closed").first().waitFor();
@@ -171,7 +209,15 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
         .getByRole("heading", { name: "Worker", exact: true })
         .isVisible(),
     ).toBe(true);
-    await button("Open Proofreader").click();
+    await chatTasks.click();
+    await inbox.getByText("Check spelling", { exact: true }).waitFor();
+    expect(await messages.count()).toBe(1);
+    await button("Expand task with Coordinator").click();
+    expect(await messages.count()).toBe(2);
+    await inbox.getByText(result, { exact: true }).waitFor();
+    await shot("inf-control-multiple-mobile");
+    await inbox.getByRole("button", { name: "Open Proofreader" }).click();
+    await inbox.waitFor({ state: "hidden" });
     await page
       .getByRole("heading", { name: "Proofreader", exact: true })
       .waitFor();

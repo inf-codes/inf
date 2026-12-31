@@ -1,26 +1,307 @@
 import { Button } from "@inf.codes/ui/components/button";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@inf.codes/ui/components/dialog";
-import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  ChevronDown,
   ChevronRight,
+  CircleCheck,
   CircleStop,
+  CircleX,
+  Clock,
+  MessageSquareText,
   MessagesSquare,
+  Monitor,
+  Undo,
+  X,
 } from "@inf.codes/ui/components/icons";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@inf.codes/ui/components/sheet";
 import { type Chat, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import { GraphLink, type OpenChat, pages } from "./graph";
-import { active, type Delivery, graphChats } from "./model";
+import {
+  active,
+  type Delivery,
+  deliveryLabel,
+  type GraphChat,
+  graphChats,
+} from "./model";
 import { RequestForm, ReviewPrompt } from "./request";
 import { Notice, useOverview, useTarget } from "./session";
+
+// The overview is newest first. Page whole tasks so a reply and its assignment
+// never land on different pages, then read each exchange in speaking order.
+function groupTasks(deliveries: Delivery[], chatId: string) {
+  const groups = new Map<string, Delivery[]>();
+  for (const row of deliveries) {
+    if (row.from !== chatId && row.to !== chatId) continue;
+    const rows = groups.get(row.taskId);
+    if (rows) rows.push(row);
+    else groups.set(row.taskId, [row]);
+  }
+  return [...groups.values()].map((rows) => rows.reverse());
+}
+
+function TaskDetails({ rows, target }: { rows: Delivery[]; target: string }) {
+  const last = rows[rows.length - 1];
+  const agents = new Set(
+    rows
+      .map(({ provider, model }) =>
+        [provider, model].filter(Boolean).join(" · "),
+      )
+      .filter(Boolean),
+  );
+  return (
+    <details className="group/details text-xs">
+      <summary className="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1 text-muted-foreground select-none hover:text-foreground pointer-coarse:min-h-11">
+        <ChevronRight
+          className="size-3.5 transition-transform group-open/details:rotate-90"
+          aria-hidden="true"
+        />
+        Details
+      </summary>
+      <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 wrap-anywhere select-text [&>dt]:text-muted-foreground">
+        {last.used !== undefined && (
+          <>
+            <dt>Messages</dt>
+            <dd>
+              {typeof last.limit === "number"
+                ? `${last.used} of ${last.limit}`
+                : last.used}
+            </dd>
+          </>
+        )}
+        {last.expiresAt && (
+          <>
+            <dt>Deadline</dt>
+            <dd>{new Date(last.expiresAt).toLocaleString()}</dd>
+          </>
+        )}
+        {agents.size > 0 && (
+          <>
+            <dt>Agents</dt>
+            <dd>{[...agents].join(", ")}</dd>
+          </>
+        )}
+        <dt>Chat</dt>
+        <dd>
+          <code>{target}</code>
+        </dd>
+        <dt>Task</dt>
+        <dd>
+          <code>{last.taskId}</code>
+        </dd>
+        <dt>Chain</dt>
+        <dd>
+          <code>{last.chainId}</code>
+        </dd>
+      </dl>
+    </details>
+  );
+}
+
+function TaskEntry({ row, incoming }: { row: Delivery; incoming: boolean }) {
+  const Arrow = incoming ? ArrowDown : ArrowUp;
+  const kind = row.assignment ? "Task" : row.final ? "Final report" : "Reply";
+  const date = row.createdAt ? new Date(row.createdAt) : undefined;
+  return (
+    <li className="relative grid min-w-0 grid-cols-[1.5rem_minmax(0,1fr)] gap-x-2.5 pb-4 last:pb-0 not-last:before:absolute not-last:before:top-7 not-last:before:bottom-1 not-last:before:left-3 not-last:before:border-l">
+      <span
+        className={`grid size-6 place-items-center rounded-full ${incoming ? "bg-selected text-brand" : "bg-muted text-muted-foreground"}`}
+      >
+        <Arrow className="size-3.5" aria-hidden="true" />
+      </span>
+      <div className="flex min-h-6 flex-wrap items-center justify-between gap-x-2 text-xs">
+        <span
+          className={
+            incoming
+              ? "font-medium text-brand"
+              : "font-medium text-muted-foreground"
+          }
+        >
+          {kind} {incoming ? "received" : "sent"}
+        </span>
+        {date && (
+          <time
+            className="text-muted-foreground tabular-nums"
+            dateTime={date.toISOString()}
+            title={date.toLocaleString()}
+          >
+            <span className="sr-only">{date.toLocaleDateString()} </span>
+            {date.toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </time>
+        )}
+      </div>
+      <p
+        dir="auto"
+        className="col-start-2 text-sm leading-relaxed wrap-anywhere whitespace-pre-wrap select-text"
+      >
+        {row.text}
+      </p>
+    </li>
+  );
+}
+
+function TaskThread({
+  rows,
+  chatId,
+  other,
+  page,
+  initial,
+  busy,
+  onOpen,
+  close,
+  onReply,
+  onStop,
+}: {
+  rows: Delivery[];
+  chatId: string;
+  other?: GraphChat;
+  page: string;
+  initial: boolean;
+  busy: boolean;
+  onOpen: OpenChat;
+  close: () => void;
+  onReply: (row: Delivery) => void;
+  onStop: (row: Delivery) => void;
+}) {
+  const [expanded, setExpanded] = useState(initial);
+  const last = rows[rows.length - 1];
+  const closed =
+    last.stopped ||
+    last.status === "stopped" ||
+    (!!last.expiresAt && last.expiresAt <= Date.now());
+  const status = rows.find((row) => active(row.status))?.status ?? last.status;
+  const problem = status === "failed" || status === "interrupted";
+  const stopped = closed || status === "cancelled";
+  const Status = stopped
+    ? CircleStop
+    : problem
+      ? CircleX
+      : active(status)
+        ? Clock
+        : CircleCheck;
+  const title = other?.label || "Unavailable chat";
+  return (
+    <li className="min-w-0 rounded-xl border border-border bg-background">
+      <div className="flex min-w-0 items-center gap-1 ps-3 pe-1.5 pt-1.5">
+        {other ? (
+          <Button
+            variant="link"
+            aria-label={`Open ${title}`}
+            title={title}
+            className="h-10 min-w-0 shrink justify-start gap-1 px-0 text-sm font-semibold text-foreground"
+            onClick={() => {
+              close();
+              onOpen(other.id);
+            }}
+          >
+            <bdi className="truncate">{title}</bdi>
+            <ArrowUpRight
+              aria-hidden="true"
+              className="size-3.5 text-muted-foreground"
+            />
+          </Button>
+        ) : (
+          <span className="min-w-0 truncate text-sm font-semibold">
+            {title}
+          </span>
+        )}
+        <span
+          className={`ms-auto flex shrink-0 items-center gap-1 text-xs ${stopped ? "text-muted-foreground" : problem ? "text-danger" : "text-brand"}`}
+        >
+          <Status aria-hidden="true" className="size-3.5" />
+          {closed ? "Chain closed" : deliveryLabel(status)}
+        </span>
+        <Button
+          size="icon"
+          variant="ghost"
+          className="size-9 text-muted-foreground pointer-coarse:size-10"
+          aria-label={`${expanded ? "Collapse" : "Expand"} task with ${title}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <ChevronDown
+            aria-hidden="true"
+            className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+          />
+        </Button>
+      </div>
+      {expanded ? (
+        <>
+          <ol className="min-w-0 px-3 pt-1 pb-1" aria-label="Task messages">
+            {rows.map((row) => (
+              <TaskEntry key={row.seq} row={row} incoming={row.to === chatId} />
+            ))}
+          </ol>
+          <div className="px-3">
+            <TaskDetails
+              rows={rows}
+              target={last.to === chatId ? last.from : last.to}
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-muted-foreground">
+            {!closed && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="min-h-9 gap-1.5 rounded-lg pointer-coarse:min-h-11"
+                disabled={
+                  busy ||
+                  !other ||
+                  other.archived ||
+                  (typeof last.limit === "number" &&
+                    (last.used ?? 0) >= last.limit)
+                }
+                onClick={() => onReply(last)}
+              >
+                <Undo aria-hidden="true" />
+                Reply
+              </Button>
+            )}
+            <GraphLink page={page} taskId={last.taskId} close={close} />
+            {!closed && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="ms-auto size-10 hover:text-danger"
+                aria-label="Stop chain"
+                title="Stop chain"
+                disabled={busy}
+                onClick={() => onStop(last)}
+              >
+                <CircleStop aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </>
+      ) : (
+        <button
+          type="button"
+          className="flex w-full min-w-0 items-center gap-2 px-3 pb-3 text-start text-sm text-muted-foreground"
+          onClick={() => setExpanded(true)}
+        >
+          <span dir="auto" className="min-w-0 flex-1 truncate">
+            {last.text}
+          </span>
+          <MessageSquareText className="size-3.5 shrink-0" aria-hidden="true" />
+          <span className="text-xs tabular-nums">{rows.length}</span>
+        </button>
+      )}
+    </li>
+  );
+}
 
 export function ChatTasks({
   chat,
@@ -42,8 +323,10 @@ export function ChatTasks({
   const [offset, setOffset] = useState(0);
   const [dismissed, dismiss] = useState<string>();
   const popup = useRef<HTMLDivElement>(null);
+  const cancelStop = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (popup.current) popup.current.scrollTop = 0;
+    if (stopping) cancelStop.current?.focus({ preventScroll: true });
   }, [offset, open, stopping]);
   function close() {
     session.dismiss();
@@ -54,18 +337,18 @@ export function ChatTasks({
   }
   if (!enabled || !visible || !online) return null;
   if (!data) return session.loadError ? <Notice session={session} /> : null;
-  const items = data.deliveries
-    .filter((item) => item.from === chat.id || item.to === chat.id)
-    .sort((a, b) => b.seq - a.seq);
+  const tasks = groupTasks(data.deliveries, chat.id);
   const proposals = data.proposals.filter((item) => item.chatId === chat.id);
   const link =
     data.open?.sourceChatId === chat.id && data.open.id !== dismissed
       ? data.open
       : undefined;
-  if (!items.length && !proposals.length && !link && !open) return null;
+  if (!tasks.length && !proposals.length && !link && !open) return null;
   const chats = graphChats(state?.chats ?? []);
   const target = (row: Delivery) => (row.to === chat.id ? row.from : row.to);
-  const activeRows = items.filter((row) => !row.stopped && active(row.status));
+  const activeTasks = tasks.filter((rows) =>
+    rows.some((row) => !row.stopped && active(row.status)),
+  );
   const affected = new Set(
     data.deliveries
       .filter((row) => row.chainId === stopping?.chainId)
@@ -97,7 +380,7 @@ export function ChatTasks({
         </div>
       )}
       {!open && <Notice session={session} />}
-      {items.length > 0 && (
+      {tasks.length > 0 && (
         <Button
           className="flex min-h-10 w-full min-w-0 justify-start gap-2 rounded-xl border border-border bg-background px-3 text-sm"
           variant="ghost"
@@ -107,41 +390,138 @@ export function ChatTasks({
           <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
           <span className="shrink-0">Chat tasks</span>
           <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
-            {activeRows[0] && chats.get(target(activeRows[0]))?.label}
+            {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
           </bdi>
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            {activeRows.length ? `${activeRows.length} active` : "History"}
+            {activeTasks.length ? `${activeTasks.length} active` : "History"}
           </span>
           <ChevronRight className="size-4" aria-hidden="true" />
         </Button>
       )}
-      <Dialog
+      <Sheet
         open={open && !reply}
         onOpenChange={(next) => {
           if (!next && !busy) close();
         }}
       >
-        <DialogContent ref={popup} className="sm:max-w-lg">
-          {stopping ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>Stop chain</DialogTitle>
-                <DialogDescription>
-                  Only tasks and replies for this request on {device} will stop.
-                  Their history will be kept.
-                </DialogDescription>
-              </DialogHeader>
-              <ul className="grid gap-2 wrap-anywhere">
-                {[...affected].map((id) => (
-                  <li key={id}>
-                    <bdi>{chats.get(id)?.label}</bdi> ·{" "}
-                    <code className="text-xs text-muted-foreground">{id}</code>
-                  </li>
-                ))}
-              </ul>
-              <Notice session={session} />
-              <DialogFooter className="max-sm:[&>button]:min-h-10">
+        <SheetContent
+          side="right"
+          showCloseButton={false}
+          className="isolate min-w-0 gap-0 border-border bg-popover data-[side=right]:w-full data-[side=right]:sm:max-w-[28rem]"
+        >
+          <SheetHeader className="shrink-0 flex-row items-start justify-between gap-2 border-b p-4 pe-3">
+            <div className="grid min-w-0 gap-1">
+              <SheetTitle className="text-lg font-semibold">
+                {stopping ? "Stop chain" : "Chat tasks"}
+              </SheetTitle>
+              <SheetDescription className="flex min-w-0 items-center gap-1.5 text-xs">
+                <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
+                <bdi className="truncate">{device}</bdi>
+                <span aria-hidden="true">/</span>
+                <bdi className="min-w-0 truncate">{chat.title}</bdi>
+              </SheetDescription>
+            </div>
+            <SheetClose
+              aria-label="Close chat tasks"
+              render={
                 <Button
+                  disabled={busy}
+                  variant="ghost"
+                  size="icon"
+                  className="size-10 text-muted-foreground"
+                />
+              }
+            >
+              <X />
+            </SheetClose>
+          </SheetHeader>
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4"
+            ref={popup}
+          >
+            <Notice session={session} />
+            {stopping ? (
+              <>
+                <p className="mb-4 text-sm leading-relaxed wrap-anywhere">
+                  Only tasks and replies for this request on <bdi>{device}</bdi>{" "}
+                  will stop. Their history will be kept.
+                </p>
+                <ul
+                  aria-label="Affected chats"
+                  className="divide-y rounded-xl border bg-background px-3"
+                >
+                  {[...affected].map((id) => (
+                    <li
+                      key={id}
+                      className="flex items-center gap-2 py-3 text-sm wrap-anywhere"
+                    >
+                      <MessageSquareText
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-muted-foreground"
+                      />
+                      <bdi>{chats.get(id)?.label || "Unavailable chat"}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <>
+                <ul
+                  className="grid min-w-0 grid-cols-1 gap-3"
+                  aria-label="Tasks"
+                >
+                  {tasks.slice(offset, offset + 12).map((rows, index) => (
+                    <TaskThread
+                      key={rows[0].taskId}
+                      rows={rows}
+                      chatId={chat.id}
+                      other={chats.get(target(rows[0]))}
+                      page={page}
+                      initial={
+                        index === 0 || rows.some((row) => active(row.status))
+                      }
+                      busy={busy}
+                      onOpen={openChat}
+                      close={close}
+                      onReply={respond}
+                      onStop={stop}
+                    />
+                  ))}
+                </ul>
+                {!tasks.length && (
+                  <p className="ui-hint text-center">
+                    No recent tasks in this chat.
+                  </p>
+                )}
+                {(offset > 0 || offset + 12 < tasks.length) && (
+                  <div className="mt-4 flex items-center justify-between gap-2">
+                    <Button
+                      variant="outline"
+                      className="min-h-10"
+                      disabled={!offset}
+                      onClick={() => setOffset(offset - 12)}
+                    >
+                      Newer
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="min-h-10"
+                      disabled={offset + 12 >= tasks.length}
+                      onClick={() => setOffset(offset + 12)}
+                    >
+                      Older
+                    </Button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+          <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t px-4 py-3">
+            {stopping ? (
+              <>
+                <Button
+                  ref={cancelStop}
+                  className="min-h-10"
                   variant="outline"
                   disabled={busy}
                   onClick={() => stop(undefined)}
@@ -149,6 +529,7 @@ export function ChatTasks({
                   Back
                 </Button>
                 <Button
+                  className="min-h-10"
                   variant="destructive"
                   disabled={busy}
                   onClick={() =>
@@ -157,167 +538,20 @@ export function ChatTasks({
                 >
                   Stop
                 </Button>
-              </DialogFooter>
-            </>
-          ) : (
-            <>
-              <DialogHeader>
-                <DialogTitle>Chat tasks</DialogTitle>
-                <DialogDescription className="pe-5 wrap-anywhere">
-                  <bdi>{device}</bdi> ·{" "}
-                  {data.limit === "unlimited"
-                    ? "Unlimited messages per request for one hour."
-                    : data.limit === 0
-                      ? "Messaging off"
-                      : `Up to ${data.limit} messages per request within one hour.`}{" "}
-                  {data.limit !== 0 && "Each message and reply may cost money."}
-                </DialogDescription>
-              </DialogHeader>
-              <ul className="min-w-0 divide-y">
-                {items.slice(offset, offset + 12).map((row) => {
-                  const other = chats.get(target(row));
-                  const incoming = row.to === chat.id;
-                  const Arrow = incoming ? ArrowDown : ArrowUp;
-                  const closed =
-                    row.stopped ||
-                    row.status === "stopped" ||
-                    (!!row.expiresAt && row.expiresAt <= Date.now());
-                  return (
-                    <li
-                      key={row.seq}
-                      className="grid min-w-0 gap-2 py-3 text-sm wrap-anywhere first:pt-0 last:pb-0"
-                    >
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <Arrow
-                          className="size-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        <bdi className="min-w-0 flex-1 font-medium">
-                          {incoming ? "From" : "To"}{" "}
-                          {other?.label ?? target(row)}
-                        </bdi>
-                        <span className="text-xs text-muted-foreground capitalize">
-                          {row.status}
-                        </span>
-                      </div>
-                      <p
-                        dir="auto"
-                        className="max-h-44 overflow-y-auto whitespace-pre-wrap"
-                      >
-                        {row.text}
-                      </p>
-                      <details>
-                        <summary className="cursor-pointer text-xs leading-5 text-muted-foreground">
-                          Task {row.taskId.slice(0, 8)}
-                          {row.final ? " · Final report" : ""}
-                          {row.used !== undefined &&
-                            (row.limit === "unlimited"
-                              ? ` · ${row.used} messages`
-                              : ` · ${row.used}/${row.limit} messages`)}
-                          {row.provider && ` · ${row.provider}`}
-                          {row.model && ` · ${row.model}`}
-                        </summary>
-                        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs [&>dt]:text-muted-foreground">
-                          {row.expiresAt && (
-                            <>
-                              <dt>Deadline</dt>
-                              <dd>
-                                {new Date(row.expiresAt).toLocaleString()}
-                              </dd>
-                            </>
-                          )}
-                          <dt>Chat</dt>
-                          <dd>
-                            <code>{target(row)}</code>
-                          </dd>
-                          <dt>Task</dt>
-                          <dd>
-                            <code>{row.taskId}</code>
-                          </dd>
-                          <dt>Chain</dt>
-                          <dd>
-                            <code>{row.chainId}</code>
-                          </dd>
-                        </dl>
-                      </details>
-                      <div className="flex flex-wrap items-center gap-1">
-                        {other && (
-                          <Button
-                            className="min-h-10 max-w-full"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              close();
-                              openChat(other.id);
-                            }}
-                          >
-                            <span className="truncate">Open {other.label}</span>
-                            <ArrowUpRight />
-                          </Button>
-                        )}
-                        <GraphLink
-                          page={page}
-                          taskId={row.taskId}
-                          close={close}
-                        />
-                        {closed ? (
-                          <span className="ui-hint">Chain closed</span>
-                        ) : (
-                          <>
-                            <Button
-                              className="min-h-10"
-                              size="sm"
-                              variant="ghost"
-                              disabled={
-                                busy ||
-                                !other ||
-                                other.archived ||
-                                (typeof row.limit === "number" &&
-                                  (row.used ?? 0) >= row.limit)
-                              }
-                              onClick={() => respond(row)}
-                            >
-                              Reply
-                            </Button>
-                            <Button
-                              className="min-h-10"
-                              size="sm"
-                              variant="ghost"
-                              disabled={busy}
-                              onClick={() => stop(row)}
-                            >
-                              <CircleStop aria-hidden="true" />
-                              Stop chain
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-              {(offset > 0 || offset + 12 < items.length) && (
-                <DialogFooter className="max-sm:[&>button]:min-h-10">
-                  <Button
-                    variant="outline"
-                    disabled={!offset}
-                    onClick={() => setOffset(offset - 12)}
-                  >
-                    Newer
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={offset + 12 >= items.length}
-                    onClick={() => setOffset(offset + 12)}
-                  >
-                    Older
-                  </Button>
-                </DialogFooter>
-              )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+              </>
+            ) : (
+              <p className="flex-1 text-xs leading-relaxed text-muted-foreground">
+                {data.limit === "unlimited"
+                  ? "Unlimited messages per request for one hour."
+                  : data.limit === 0
+                    ? "Messaging off"
+                    : `Up to ${data.limit} messages per request within one hour.`}{" "}
+                {data.limit !== 0 && "Each message and reply may cost money."}
+              </p>
+            )}
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
       {reply && (
         <RequestForm
           source={chat}
