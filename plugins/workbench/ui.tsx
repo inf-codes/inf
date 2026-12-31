@@ -37,6 +37,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ActivityButton } from "./activity";
+import { ToolRail } from "./rail";
 import { useHistory, usePanelWidth } from "./sidebar";
 import type { Selection } from "./slots";
 
@@ -341,7 +342,7 @@ function Workbench() {
           } as CSSProperties
         }
       >
-        <nav aria-label="Tools" className="workspace-rail">
+        <ToolRail>
           <ActivityButton
             icon={House}
             active={!screens.activeId && !route}
@@ -376,6 +377,7 @@ function Workbench() {
             return (
               <Button
                 key={label}
+                data-rail-key={items[0].id}
                 aria-current={current && !screens.activeId ? "page" : undefined}
                 aria-label={label}
                 title={label}
@@ -393,7 +395,7 @@ function Workbench() {
             );
           })}
           <Slot name="workbench.tools/v1" context={context} />
-        </nav>
+        </ToolRail>
         <PageOutlet area={screens} />
         <main
           hidden={!!screens.activeId}
