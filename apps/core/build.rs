@@ -17,10 +17,13 @@ fn main() {
             folder.as_str().unwrap()
         ));
         assert_eq!(manifest["id"], id.as_str());
+        let unified = manifest["entries"]["server"].is_string();
         bundled[id] = json!({
-            "required": policy["root"] == *id || required.iter().any(|entry| entry == id),
+            "required": policy["root"] == *id || required.iter().any(|entry| entry == id)
+                || (unified && manifest["optional"] != true && manifest["provider"]["optional"] != true),
             "version": manifest["version"],
-            "permissions": manifest["permissions"]
+            "permissions": if unified { &manifest["viewPermissions"] } else { &manifest["permissions"] },
+            "unified": unified,
         });
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());

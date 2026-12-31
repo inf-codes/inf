@@ -33,15 +33,17 @@ impl Core {
         // Preflight before reserving a queued run. A missing plugin, incompatible
         // version or already-used operation must not leave the sender in limbo.
         let record = jobs::run(&*self.0.db.read()?, id)?;
+        // Keep the worker generation stable between preflight and staging.
+        let plugin = field(&record, "plugin")?;
+        self.require_job(plugin, field(&record, "job")?)?;
+        let package = self.0.plugins.get(plugin).ok_or_else(conflict)?;
         if record["status"] == "queued" && record["kind"] == "once" {
-            let plugin = field(&record, "plugin")?;
-            self.require_job(plugin, field(&record, "job")?)?;
             let reply = self.remote(
                 &peer.device_id,
                 "internal.jobs.ready",
                 json!({
                     "id":id,"transferId":transfer,"plugin":plugin,"job":record["job"],
-                    "operationId":record["operationId"],"version":self.0.plugins[plugin].version()
+                    "operationId":record["operationId"],"version":package.version()
                 }),
             )?;
             if reply["transferId"] != transfer
@@ -53,9 +55,7 @@ impl Core {
         }
         let (body,ack)=self.0.db.write(|db|{
             let record=jobs::run(db,id)?;
-            let plugin=field(&record,"plugin")?;
-            self.require_job(plugin,field(&record,"job")?)?;
-            let version=self.0.plugins[plugin].version();
+            let version=package.version();
             let generation:i64=db.query_row("SELECT COALESCE(MAX(generation),0)+1 FROM job_transfers WHERE run_id=? AND direction='in'",[id],|row|row.get(0))?;
             let receipt=json!({"id":id,"transferId":transfer,"generation":generation,"version":version,"plugin":plugin,
                 "job":record["job"],"operationId":record["operationId"],"dueAt":record["dueAt"],"params":record["params"]});
@@ -103,7 +103,8 @@ impl Core {
         let job = field(&body, "job")?;
         self.require_job(plugin, job)?;
         let version = field(&body, "version")?;
-        if version != self.0.plugins[plugin].version() {
+        let package = self.0.plugins.get(plugin).ok_or_else(conflict)?;
+        if version != package.version() {
             return Err(conflict());
         }
         let id = field(&body, "id")?;

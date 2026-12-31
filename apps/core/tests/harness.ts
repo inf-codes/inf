@@ -65,16 +65,14 @@ export function start(
   profile = newProfile(),
   plugins = catalog,
   env?: Record<string, string>,
+  binary = executable,
 ) {
-  const proc = Bun.spawn(
-    [executable, "--profile", profile, "--plugins", plugins],
-    {
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "pipe",
-      env,
-    },
-  );
+  const proc = Bun.spawn([binary, "--profile", profile, "--plugins", plugins], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+    env,
+  });
   const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   let id = 0;

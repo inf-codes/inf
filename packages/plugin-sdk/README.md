@@ -36,6 +36,44 @@ export default definePlugin((ctx) => {
 
 Run `bun run build:plugins` at the repository root to assemble the local server catalog. Core loads the catalog when it opens a profile. For an isolated build of one package, use `bun --no-macros packages/plugin-sdk/build.ts plugins/example`. This writes `dist/server.js`, `dist/plugin.json` and any declared bundled executables. The builder accepts the public SDK and relative `.ts` or `.js` modules with explicit extensions inside the plugin directory.
 
+## Release a server and UI together
+
+Keep both entry points in one directory. [Inf Control](../../plugins/inf-control/) is a working bundled example. For a third-party plugin, extend the example above with a view, a stylesheet and an explicit UI permission list.
+
+```json
+{
+  "id": "example.titles",
+  "version": "1.0.0",
+  "name": "Chat titles",
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "methods": ["titles"],
+  "permissions": ["chats.read"],
+  "viewPermissions": ["rpc:example.titles/titles"],
+  "requires": { "uiApi": "^1.0.0", "slots": ["workbench.tools/v1"] }
+}
+```
+
+In `ui.tsx`, use [defineView and a slot](../ui-runtime/README.md#contributing-to-a-slot). The React component can call `useCore().plugin("example.titles", "titles", { workspaceId })` through the selected node. Put `@tailwind utilities;` in `style.css` to build scoped utilities. Keep migrations in `migrations.ts` beside `server.ts`. JavaScript entries work too.
+
+Core enforces `permissions` on server calls. The client displays `viewPermissions` separately. Trusted JavaScript shares the WebView, React host and snapshot. Its list describes expected use and provides no JS sandbox. Inspect both entry points and their dependencies before signing. Installation accepts the full set of permissions.
+
+### Package and distribute
+
+1. Use the private key matching the publisher pinned in Core and the clients. The default private key stays in the ignored `.inf.codes.local/publisher.pem`. For an independent build set `INF_VIEW_KEY_DIR` to a private absolute path, run `bun run views:keygen` once and use that environment to build Core, the client and releases. Keep a safe backup of the private key. Distribute only the public key in host builds.
+2. From the repository root run `bun run plugin:pack plugins/inf-control` or `bun run plugin:pack /absolute/path/to/example`. The output is one `<id>.json` in the publisher's `catalog/` or the absolute directory set by `INF_VIEW_CATALOG`. The signature covers the UI, metadata and digest of the complete compiled server package.
+3. Place this file in the target computer's `<profile>/catalog/`, its configured `INF_VIEW_CATALOG`, or the `catalog/` next to `plugins.json`. To stage all bundled releases for Tauri, run `bun run views:publish` before bundling. Ordinary frontend and server builds do not sign code.
+4. On desktop or mobile, select the computer, open **Plugins** and check for updates. Use the single card for installation, updates, rollback and enablement. The computer verifies both parts and sends only the signed UI envelope to clients. Bump the single `major.minor.patch` version for each new release, even if only CSS changes.
+
+Use the [public directory](../../plugins-marketplace/README.md) to link one repository per ID. A listing supplies metadata only. Executable packages need a trusted publisher. The separate server-only marketplace feed still uses `<profile>/marketplace/trust.json`.
+
+### Compatibility
+
+Community packages use an ID outside `inf.*` and omit `optional`. Core makes them switchable. Server permissions can include `db.own`, `values.own`, chat and turn reads and writes, `messages.read` and explicit RPCs. Native operations, provider registration, tool registration, secrets and persistent workers are reserved for trusted local packages. Bundled updates must stay within the installed capability set. The combined format carries self-contained JS and CSS. It does not ship native executables.
+
+The previous implementation is available for rollback when the SQLite migrations match. Changing migrations requires a forward fix. Keep migration history append-only. An active RPC or worker may make an update busy. Retry when the operation finishes. An older client needs the combined release runtime once before it can manage these packages.
+
+Run `bun run test:unified` for the isolated signed package tests. They build separate Core binaries with temporary publishers.
+
 ## Invoke a method
 
 With Core running on macOS or Linux, set `PROFILE` to its profile directory and `WORKSPACE_ID` to an existing workspace. The CLI connects to the profile's local Unix socket. It leaves Core and active turns running after it exits.
@@ -52,22 +90,27 @@ Named flags pass strings. Use `--json '{"id":1}'` in place of flags for numbers,
 
 The [public types](src/server.ts) describe the method inputs and outputs. A method accepts one object, validates its fields, and returns JSON or a promise for JSON. Throw `PluginError(code, message)` to return a structured error. Core checks every access against the manifest and reports missing permissions as `permission_denied`.
 
-| Permission                           | SDK calls                                                      |
-| ------------------------------------ | -------------------------------------------------------------- |
-| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                         |
-| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`   |
-| `messages.read`                      | `messages.list`                                                |
-| `turns.read`, `turns.write`          | `turns.get` and `turns.start`, `turns.cancel`, `turns.respond` |
-| `provider.run`                       | `providers.register`, `turn.delta` during provider execution   |
-| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                       |
-| `values.own`                         | `values.get`, `values.set` scoped to the plugin                |
-| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                  |
-| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`   |
-| `http.request:updates`               | `http.request` for a named endpoint during a job               |
-| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                  |
-| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation      |
+| Permission                           | SDK calls                                                                    |
+| ------------------------------------ | ---------------------------------------------------------------------------- |
+| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                                       |
+| `workspaces.create`                  | `workspaces.create` for a new Git worktree                                   |
+| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`                 |
+| `messages.read`                      | `messages.list`                                                              |
+| `turns.read`, `turns.write`          | `turns.get`, `turns.last` and `turns.start`, `turns.cancel`, `turns.respond` |
+| `provider.run`                       | `providers.register`, `turn.delta` during provider execution                 |
+| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                     |
+| `values.own`                         | `values.get`, `values.set` scoped to the plugin                              |
+| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                                |
+| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`                 |
+| `http.request:updates`               | `http.request` for a named endpoint during a job                             |
+| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                |
+| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                    |
 
 Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
+
+## Provider tools
+
+A trusted bundled plugin declares a `tool` and the private `tool.run` method. Register the handler with `ctx.tools.register`. A provider discovers tools through `ctx.turn.tools()` and invokes one through `ctx.turn.callTool` during its own turn. Core supplies the caller identity and routes the operation to the tool owner. Public RPC cannot invoke `tool.run`. See [Inf Control](../../plugins/inf-control/README.md) and the [provider adapter](src/tools.ts). Use `ctx.runtime.sessionId()` to scope temporary approvals to the current activation.
 
 ## Background jobs
 

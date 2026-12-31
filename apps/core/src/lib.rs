@@ -50,17 +50,19 @@ impl Core {
         #[allow(deprecated, reason = "Ring is the workspace TLS backend")]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let db = Database::open(profile)?;
-        let plugins = plugins::load(profile, catalog)?;
+        let mut views = views::Views::new(profile, catalog)?;
+        let plugins = plugins::load(profile, catalog, &mut views)?;
         let core = Self(Arc::new(Inner {
             db,
             worker,
             plugins,
             market: marketplace::Marketplace::new(profile),
-            views: views::Views::new(profile, catalog)?,
+            views,
             resources: resources::Resources::open(profile)?,
             mesh: network::Mesh::new(profile),
         }));
         core.restore_marketplace()?;
+        core.restore_unified()?;
         core.connect()?;
         core.start_jobs()?;
         Ok(core)
@@ -76,8 +78,9 @@ impl Core {
         let fields: Option<&[&str]> = match method {
             "views.list" | "market.list" => Some(&[]),
             "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
-            "views.get" | "views.rollback" | "market.rollback" => Some(&["id", "version"]),
-            "views.install" => Some(&["id", "version", "digest"]),
+            "market.rollback" => Some(&["id", "version"]),
+            "views.get" | "views.rollback" => Some(&["id", "version", "unified"]),
+            "views.install" => Some(&["id", "version", "digest", "unified"]),
             "market.install" => Some(&["id", "version", "revision"]),
             _ => None,
         };

@@ -4,6 +4,7 @@ export type Repository = { id: string; repository: string };
 export type RepositoryMetadata = PluginMetadata & {
   version?: string;
   permissions?: string[];
+  viewPermissions?: string[];
 };
 
 const github = "https://github.com/";
@@ -67,7 +68,7 @@ function metadata(input: unknown, id: string) {
   const version = text(data.version, 64);
   if (version && /^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(version))
     result.version = version;
-  for (const field of ["keywords", "permissions"] as const) {
+  for (const field of ["keywords", "permissions", "viewPermissions"] as const) {
     const values = data[field];
     if (
       Array.isArray(values) &&

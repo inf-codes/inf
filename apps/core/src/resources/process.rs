@@ -160,7 +160,7 @@ impl Core {
         use crate::entities::field;
         if method == "binaries.list" {
             let mut list = vec![];
-            for (id, plugin) in &self.0.plugins {
+            for (id, plugin) in &self.0.plugins.snapshot() {
                 let Some(tools) = plugin.installed_tools() else {
                     continue;
                 };

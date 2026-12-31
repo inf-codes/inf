@@ -27,6 +27,64 @@ const offer: Catalog["plugins"][number] = {
 };
 const controls = { busy: false, change() {}, open() {} };
 
+test("one package card shows both sets of permissions for updates and rollback", () => {
+  const view = {
+    id: "studio.panel",
+    name: "Panel",
+    version: "1.1.0",
+    unified: true,
+    required: false,
+    enabled: true,
+    permissions: ["rpc:studio.panel/show"],
+    serverPermissions: ["db.own"],
+    requires: { uiApi: "^1.0.0", slots: [] },
+  };
+  const all = entries(
+    [
+      {
+        ...view,
+        candidate: {
+          ...view,
+          version: "1.2.0",
+          permissions: ["rpc:studio.panel/new"],
+          serverPermissions: ["chats.read"],
+        },
+        rollback: {
+          version: "1.0.0",
+          permissions: ["rpc:studio.panel/old"],
+          serverPermissions: ["projects.read"],
+        },
+      },
+    ],
+    [{ ...view, permissions: view.serverPermissions }],
+  );
+  expect(all).toHaveLength(1);
+  expect(all[0]).toMatchObject({
+    kind: "Interface + Server",
+    version: "1.1.0",
+    title: "Panel",
+  });
+  const html = renderToStaticMarkup(
+    <Details
+      entry={all[0]}
+      related={[]}
+      controls={controls}
+      backToList={() => {}}
+      category={() => {}}
+    />,
+  );
+  expect(html.match(/role="switch"/g)).toHaveLength(1);
+  for (const grant of [
+    ...view.permissions,
+    ...view.serverPermissions,
+    "rpc:studio.panel/new",
+    "chats.read",
+    "rpc:studio.panel/old",
+    "projects.read",
+  ])
+    expect(html).toContain(grant);
+});
+
 test("active manifests drive presentation and search for both UI and server plugins", () => {
   const display = {
     name: "Custom name",

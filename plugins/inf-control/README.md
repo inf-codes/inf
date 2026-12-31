@@ -1,0 +1,28 @@
+# Inf Control
+
+Inf Control is an optional [combined plugin](../../packages/plugin-sdk/README.md#release-a-server-and-ui-together). [One manifest](plugin.json) describes the server, migrations, tool, worker and React views. Its ID is `inf.inf-control`. Turn it on or off in **Plugins** on the selected computer.
+
+## Use it
+
+- Choose **Delegate task** in a chat to address another chat or create a worker. For example, ask the coordinator to have a separate chat inspect a failing test and report its findings. Each delivery starts a model turn and may cost money.
+- Open **Agent Graph** for the most recent 64 deliveries, related chats, progress and stop controls. A completed delivery means a turn ran. A worker reports completion by calling `reply` with `final: true` during its assigned turn.
+- In **Settings → Inf Control**, set the per-request message limit to off, 4, 8, 16 or unlimited (default). The original assignment, follow-ups and replies share a one-hour deadline. Up to 64 deliveries can be active per profile and 12 per recipient. Changing the limit invalidates the previous chains.
+- Auto-archive applies only to worker chats created with this option on. It waits for the final report, a quiet chain and completed turns. Pinning or changing the chat can prevent archiving.
+
+## Agent tool
+
+Ask the agent explicitly to use `inf_control`. Codex can call a dynamic tool. Providers without native tool support use the [text adapter](../../packages/plugin-sdk/src/tools.ts). Review any proposed action in the originating chat. Explicit worktree selection or creation, archiving the current chat and certain fallback actions require confirmation. A changed target or an expired proposal requires a fresh review.
+
+| Actions                                                          | Scope                                                                                                                                     |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `list`, `info`, `projects`, `worktrees`, `providers`, `models`   | Discover targets on this computer. Chat results expose headers and scoped references.                                                     |
+| `create`, `rename`, `open`, `pin`, `unpin`, `archive`, `restore` | Manage chats. Use a scoped ID, an unambiguous title or `current`. Open a returned link to navigate.                                       |
+| `start`, `send`, `reply`, `tasks`                                | Assign a new chat, contact an existing one, report to the other participant and page through deliveries with `nextOffset` (12 at a time). |
+
+For a Git project, `create` and `start` accept an existing worktree reference or `new:slug`. The review shows the proposed path and branch. Send a self-contained assignment. Chat history and private instructions are not forwarded automatically.
+
+A SQLite database stores settings, assignments, delivery history and pending reviews. The worker reconciles queued deliveries and checks for cancellation, changes to the receiving chat and expiry. After disabling the plugin or restarting Core, old session approvals and chains cannot authorize new deliveries.
+
+## Verify
+
+From the repository root, build the server and frontend, then run `bun test ./apps/core/tests/inf-control.test.ts ./packages/ui-runtime/tests/inf-control.browser.ts` with Chrome installed. Run `bun run plugin:pack plugins/inf-control` to sign both parts for a trusted catalog.

@@ -2,6 +2,12 @@
 
 The Expo client embeds the same React distribution as the desktop app in a WebView. The local Expo module `InfRelay` owns the native transport and pairing state. Server methods execute on the selected computer. See [transport](../../packages/transport/README.md) and [relay](../relay/README.md).
 
+## Remote plugins
+
+Select a computer in **Devices** and open **Plugins**. Install, update, disable and roll back releases on that computer. Required plugins stay on. A [combined release](../../packages/plugin-sdk/README.md#release-a-server-and-ui-together) has one card and one switch. The phone verifies the signed UI against its pinned publisher and runs that JavaScript in the WebView. Only the computer receives the server program and opens the plugin database.
+
+An app build with this runtime is required once. Compatible signed plugin updates then work through the connected host. Changes to the native bridge, embedded host APIs or pinned publisher still require a new app build. Keep the matching signed UI available in the host catalog when its bundled version differs from the phone's.
+
 ## Building
 
 From the repository root, install the locked workspace with Bun and run `bun run build:core` to generate the catalog and native transport. Use the command for your target.

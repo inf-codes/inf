@@ -100,7 +100,7 @@ impl<'a> Session<'a> {
             }
             let c = core.0.db.read()?;
             let mut list = Vec::new();
-            for (id, plugin) in &core.0.plugins {
+            for (id, plugin) in &core.0.plugins.snapshot() {
                 if let Some(tool) = &plugin.manifest.tool
                     && allowed(id)
                     && (!plugin.optional() || Core::enabled(&c, id)?)
@@ -114,15 +114,23 @@ impl<'a> Session<'a> {
         }
 
         let call: Call = serde_json::from_value(input)?;
-        let (plugin, tool) = core
+        // Pin only the selected generation while validating and invoking it.
+        // A slow tool must not make unrelated plugins appear busy.
+        let (plugin, selected) = core
             .0
             .plugins
-            .iter()
-            .find_map(|(id, plugin)| {
-                let tool = plugin.manifest.tool.as_ref()?;
-                (allowed(id) && tool.name == call.name).then_some((id, tool))
+            .snapshot()
+            .into_iter()
+            .find(|(id, plugin)| {
+                allowed(id)
+                    && plugin
+                        .manifest
+                        .tool
+                        .as_ref()
+                        .is_some_and(|tool| tool.name == call.name)
             })
             .ok_or_else(denied)?;
+        let tool = selected.manifest.tool.as_ref().ok_or_else(denied)?;
         if call.call_id.trim().is_empty()
             || call.call_id.len() > 512
             || call.models.as_ref().is_some_and(|models| {
@@ -153,7 +161,7 @@ impl<'a> Session<'a> {
         }
         core.invoke_method(
             Request {
-                plugin: plugin.clone(),
+                plugin,
                 method: "tool.run".into(),
                 params,
             },

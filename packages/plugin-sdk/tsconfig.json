@@ -17,7 +17,7 @@
     "../../plugins/provider-acp/*.ts",
     "../../plugins/provider-claude/*.ts",
     "../../plugins/provider-codex/*.ts",
-    "../../plugins/inf-control/*.ts"
+    "../../plugins/inf-control/server.ts"
   ],
   "exclude": ["tests/fixtures/**/dist"]
 }

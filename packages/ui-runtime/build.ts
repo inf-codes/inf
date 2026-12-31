@@ -1,30 +1,36 @@
 import { join, resolve } from "node:path";
+import { buildServer, readPlugin } from "../plugin-sdk/build";
 import policy from "./distribution.json";
 import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
 import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
-const requested = Bun.argv[2] === "--pack" ? Bun.argv[3] : undefined;
+const [mode, arg, path, extra] = Bun.argv.slice(2);
+const sourceDir =
+  mode === "--plugin" && arg ? resolve(arg) : path ? resolve(path) : undefined;
+const source = sourceDir ? await readPlugin(sourceDir) : undefined;
+const requested: string | undefined =
+  mode === "--plugin" && arg
+    ? source?.view?.id
+    : mode === "--pack"
+      ? arg
+      : undefined;
 if (
-  Bun.argv[2] &&
-  (!requested || !/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$/.test(requested))
+  mode &&
+  (extra ||
+    (mode === "--plugin" && path) ||
+    !requested ||
+    typeof requested !== "string" ||
+    requested.length > 96 ||
+    !/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$/.test(requested))
 )
-  throw Error("Pass --pack <view ID> [source directory]");
-const sourceDir = requested && Bun.argv[4] ? resolve(Bun.argv[4]) : undefined;
+  throw Error(
+    "Pass --plugin <directory with a view> or --pack <view ID> [source directory]",
+  );
 if (requested && !sourceDir && !Object.hasOwn(policy.views, requested))
   throw Error("An additional view requires a source directory");
-const out = requested
-  ? join(
-      sourceDir ??
-        join(
-          base,
-          "../../plugins",
-          policy.views[requested as keyof typeof policy.views],
-        ),
-      "dist",
-    )
-  : (process.env.INF_VIEW_DIST ?? join(base, "dist"));
+const out = process.env.INF_VIEW_DIST ?? join(base, "dist");
 const scripts: string[] = [];
 const styles: string[] = [];
 const media = JSON.stringify(await pluginMedia());
@@ -48,7 +54,7 @@ async function bundle(
             [join(dir, style)]: await stylesheet(dir, style, name),
           }
         : {},
-    outdir: out,
+    outdir: requested ? undefined : out,
     naming: { entry: `${name}.[ext]`, asset: `${name}-[name]-[hash].[ext]` },
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
@@ -86,12 +92,11 @@ async function bundle(
       : [],
   });
   if (requested) {
-    if (
-      outputs.length !== 2 ||
-      !outputs.every((o) => o.path.endsWith(".js") || o.path.endsWith(".css"))
-    )
+    const js = outputs.find((o) => o.path.endsWith(".js"));
+    const css = outputs.find((o) => o.path.endsWith(".css"));
+    if (outputs.length !== 2 || !js || !css)
       throw Error("Pack requires self-contained JS and CSS");
-    return;
+    return { js: await js.text(), css: await css.text() };
   }
   for (const { path } of outputs) {
     if (path.endsWith(".js"))
@@ -122,7 +127,8 @@ for (const [id, folder] of Object.entries(entries)) {
   if (!/^[\w.-]+$/.test(id) || !/^[\w-]+$/.test(folder))
     throw Error("Invalid UI policy");
   const dir = sourceDir ?? join(base, "../../plugins", folder);
-  const manifest = await Bun.file(join(dir, "plugin.json")).json();
+  const { view: manifest, server } = source ?? (await readPlugin(dir));
+  if (!manifest) throw Error(`Missing view for ${id}`);
   const { view, style } = manifest.entries;
   if (
     id !== manifest.id ||
@@ -131,7 +137,7 @@ for (const [id, folder] of Object.entries(entries)) {
   ) {
     throw Error(`Invalid view manifest for ${id}`);
   }
-  await bundle(
+  const built = await bundle(
     id,
     dir,
     `
@@ -141,12 +147,12 @@ for (const [id, folder] of Object.entries(entries)) {
   `,
     style,
   );
-  if (requested)
-    await pack(id, {
-      manifest,
-      js: await Bun.file(join(out, `${id}.js`)).text(),
-      css: await Bun.file(join(out, `${id}.css`)).text(),
-    });
+  if (built)
+    await pack(
+      id,
+      { manifest, ...built },
+      server ? await buildServer(dir, server) : undefined,
+    );
 }
 if (!requested)
   await Bun.write(

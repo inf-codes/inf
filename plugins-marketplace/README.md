@@ -4,6 +4,10 @@
 The app bundles the directory. Each plugin owns its listing in `plugin.json`.
 Adding a repository grants no permissions and runs no plugin code.
 
+A plugin with a server and UI has one directory entry, one ID and one version.
+See the [combined release guide](../packages/plugin-sdk/README.md#release-a-server-and-ui-together)
+and [Inf Control](../plugins/inf-control/plugin.json) for the manifest and signing workflow.
+
 ## Add a plugin
 
 Open a [plugin issue](https://github.com/inf-codes/inf/issues/new?template=plugin.yml)

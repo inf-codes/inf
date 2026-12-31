@@ -31,10 +31,11 @@ export type Catalog = {
   }[];
 };
 type Package = {
-  kind: "Interface" | "Server";
+  kind: "Interface" | "Server" | "Interface + Server";
   version: string;
   publisher: string;
   permissions: string[];
+  serverPermissions?: string[];
   installed: boolean;
   enabled: boolean;
   required: boolean;
@@ -46,6 +47,7 @@ type Link = {
   version?: string;
   publisher?: string;
   permissions?: string[];
+  viewPermissions?: string[];
   enabled?: never;
   required?: never;
 };
@@ -67,8 +69,7 @@ function bundledSource(id: string, url: string) {
 }
 
 function readmeLink(repository: string, path?: string) {
-  if (!path || !path.split("/").every((part) => /^[\w-][\w. -]*$/.test(part)))
-    return;
+  if (!path?.split("/").every((part) => /^[\w-][\w. -]*$/.test(part))) return;
   return `${repository.replace("/tree/main/", "/blob/main/")}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
@@ -80,6 +81,11 @@ export function entries(
   remote: ReadonlyMap<string, RepositoryMetadata> = new Map(),
 ) {
   const merged = new Map<string, Entry>();
+  const unified = new Map(
+    server
+      .filter((plugin) => plugin.unified)
+      .map((plugin) => [plugin.id, plugin]),
+  );
   const links = new Map(
     repositories.map(({ id, repository }) => [id, repositoryUrl(repository)]),
   );
@@ -97,6 +103,11 @@ export function entries(
     offer?: Entry["offer"],
   ) {
     const { id } = data;
+    const backend = unified.get(id);
+    const combined = !!view?.unified || !!backend;
+    const serverPermissions = combined
+      ? (view?.serverPermissions ?? backend?.permissions ?? [])
+      : undefined;
     const url = links.get(id);
     const builtin = url && id.startsWith("inf.");
     const repository = builtin
@@ -126,11 +137,14 @@ export function entries(
         builtin && repository
           ? readmeLink(repository, data.readme)
           : extra?.readme,
-      kind: view ? "Interface" : "Server",
+      kind: combined ? "Interface + Server" : view ? "Interface" : "Server",
       source: builtin ? "Built-in" : offer || extra ? "Community" : "Local",
       version: offer?.installed ?? data.version,
-      permissions: data.permissions,
-      required: view?.required ?? (!offer && data.required !== false),
+      permissions: combined ? (view?.permissions ?? []) : data.permissions,
+      serverPermissions,
+      required:
+        !!backend?.required ||
+        (view?.required ?? (!offer && data.required !== false)),
       installed: view?.installed ?? (!offer || !!offer.installed),
       enabled: offer?.enabled ?? data.enabled !== false,
       view,
@@ -141,7 +155,12 @@ export function entries(
   }
   for (const view of views) add(view, view);
   for (const plugin of server)
-    if (!merged.has(plugin.id)) add(plugin, undefined, offers.get(plugin.id));
+    if (!merged.has(plugin.id))
+      add(
+        plugin,
+        undefined,
+        plugin.unified ? undefined : offers.get(plugin.id),
+      );
   for (const offer of offers.values())
     if (!merged.has(offer.id)) add(offer, undefined, offer);
   for (const [id, repository] of links) {
@@ -164,6 +183,7 @@ export function entries(
       screenshots: meta?.screenshots,
       version: meta?.version,
       permissions: meta?.permissions,
+      viewPermissions: meta?.viewPermissions,
     });
   }
   return [...merged.values()];

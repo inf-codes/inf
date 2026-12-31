@@ -293,9 +293,9 @@ Leave inf.codes running on your computer and keep it online.
 - [Get notified](https://docs.inf.codes/en/settings#notifications). Open **Settings → Notifications**
   on your phone, select the computer running the agent and allow notifications. Use the bell
   in a chat to choose which events to receive.
-- [Manage plugins](https://docs.inf.codes/en/plugins). Turn features such as agent memory and
-  interactive previews on or off for all your devices.
-- [Delegate work to other chats](https://docs.inf.codes/en/inf-control). Ask
+- [Manage plugins](packages/plugin-sdk/README.md#release-a-server-and-ui-together). Install,
+  update or disable plugins on the selected computer from desktop or mobile.
+- [Delegate work to other chats](plugins/inf-control/README.md). Ask
   the current agent to split a task and collect replies. Use separate
   [Git worktrees](https://docs.inf.codes/en/worktrees) for parallel changes.
   By default, chats on the same computer can exchange unlimited messages

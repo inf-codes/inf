@@ -3,26 +3,29 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { newProfile, root } from "../../../apps/core/tests/harness";
-import { Client, LocalViews, Registry } from "../src";
+import { Client, LocalViews, Registry, verifyRelease } from "../src";
 
 const id = "studio.panel";
 const permissions = ["chats.read"];
+const serverPermissions = ["db.own", "projects.read"];
 const { publicKey, privateKey } = generateKeyPairSync("ec", {
   namedCurve: "prime256v1",
 });
 
-function release(id: string, version: string) {
+function release(id: string, version: string, serverDigest?: string) {
   const manifest = {
     id,
     name: id,
     version,
     permissions,
+    ...(serverDigest !== undefined ? { unified: true, serverPermissions } : {}),
     requires: { uiApi: "^1.0.0", slots: ["workbench.tools/v1"] },
   };
   const payload = JSON.stringify({
     manifest,
     js: `window.__INF_UI__.stage(${JSON.stringify(manifest)}, ui => ui.slots.add("workbench.tools/v1", () => "${id}@${version}"))`,
     css: "",
+    serverDigest,
   });
   const signature = sign("sha256", Buffer.from(payload), {
     key: privateKey,
@@ -33,6 +36,44 @@ function release(id: string, version: string) {
 
 const digest = (text: string) =>
   createHash("sha256").update(text).digest("hex");
+const key = publicKey
+  .export({ format: "der", type: "spki" })
+  .toString("base64");
+
+test("a unified release must bind the server digest and cannot be applied through the legacy view catalog", async () => {
+  for (const hash of ["", "A".repeat(64), "a".repeat(63), "z".repeat(64)]) {
+    await expect(
+      verifyRelease(release(id, "1.1.0", hash), key),
+    ).rejects.toThrow("Incompatible UI release");
+  }
+  const signed = release(id, "1.1.0", digest("server"));
+  const client = new Client(async () => ({ identity: { nodeId: "legacy" } }));
+  const views = new LocalViews(new Registry("inf.workbench"), key, async () => [
+    signed,
+  ]);
+  views.register(
+    {
+      id,
+      version: "1.0.0",
+      permissions,
+      unified: true,
+      serverPermissions,
+      requires: { uiApi: "^1.0.0", slots: [] },
+    },
+    () => {},
+  );
+  await client.refresh();
+  const stop = views.connect(client);
+  await views.scan();
+  expect(views.list()[0]).toMatchObject({
+    version: "1.0.0",
+    enabled: false,
+    immutable: true,
+  });
+  expect(views.list()[0].candidate).toBeUndefined();
+  await expect(views.update(id)).rejects.toThrow("Release changed");
+  stop();
+});
 
 test("a delayed view catalog from a previous node cannot alter the current workspace", async () => {
   let release!: () => void;
@@ -75,12 +116,21 @@ test("a delayed view catalog from a previous node cannot alter the current works
   stop();
 });
 
-test("phone installs, disables and rolls back server and signed UI plugins on the selected node", async () => {
+test(
+  "phone installs, disables and rolls back server and signed UI plugins on the selected node",
+  () => exercise(false),
+  30000,
+);
+test(
+  "phone uses a single action for both halves of a signed plugin",
+  () => exercise(true),
+  30000,
+);
+
+async function exercise(unified: boolean) {
+  const flags = unified ? { unified: true } : {};
   const home = newProfile();
-  await Bun.write(
-    join(home, "publisher.pub"),
-    publicKey.export({ format: "der", type: "spki" }).toString("base64"),
-  );
+  await Bun.write(join(home, "publisher.pub"), key);
   const build = Bun.spawnSync(["bun", "apps/mobile/embed.ts"], {
     cwd: root,
     env: { ...process.env, INF_VIEW_KEY_DIR: home, INF_MOBILE_DIST: home },
@@ -142,7 +192,23 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
           chats: [],
           messages: [],
           turns: [],
-          plugins: laptop ? [builtin] : [],
+          plugins: laptop
+            ? [
+                builtin,
+                ...(unified && installed
+                  ? [
+                      {
+                        id,
+                        unified,
+                        version: installed,
+                        enabled,
+                        permissions: serverPermissions,
+                        required: false,
+                      },
+                    ]
+                  : []),
+              ]
+            : [],
           cursor: laptop ? revision : 0,
           viewsRevision: laptop ? revision : 0,
         };
@@ -168,6 +234,8 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
                 },
                 {
                   id,
+                  ...flags,
+                  serverPermissions: unified ? serverPermissions : undefined,
                   bundled: false,
                   required: false,
                   enabled,
@@ -178,6 +246,9 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
                     ? {
                         version: installed === "1.0.0" ? null : "1.0.0",
                         permissions,
+                        serverPermissions: unified
+                          ? serverPermissions
+                          : undefined,
                       }
                     : null,
                   digest: digest(releaseText(version)),
@@ -186,6 +257,7 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
             : [],
         };
       if (method === "views.get") {
+        expect(!!params.unified).toBe(params.id === id && unified);
         const envelope =
           params.id === id
             ? releaseText(String(params.version))
@@ -232,7 +304,10 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
       return [];
     };
     const releases = new Map(
-      ["1.0.0", "1.1.0"].map((v) => [v, release(id, v)]),
+      ["1.0.0", "1.1.0"].map((v) => [
+        v,
+        release(id, v, unified ? digest(`server-${v}`) : undefined),
+      ]),
     );
     function releaseText(version: string) {
       const signed = releases.get(version);
@@ -288,6 +363,13 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
     bad = false;
     await button("Check for updates").click();
     await button(`Details for ${id}`).click();
+    if (unified) {
+      await page.getByText("Interface + Server", { exact: true }).waitFor();
+      await page.getByText("Server permissions", { exact: true }).waitFor();
+      await page.getByText("db.own, projects.read", { exact: true }).waitFor();
+      await page.getByText("Interface permissions", { exact: true }).waitFor();
+      await page.getByText("chats.read", { exact: true }).waitFor();
+    }
     await button("Install").click();
     const badge = rail.getByText(`${id}@1.0.0`);
     await badge.waitFor();
@@ -319,6 +401,7 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
         method: "views.install",
         params: {
           id,
+          ...flags,
           version: "1.0.0",
           digest: digest(releaseText("1.0.0")),
         },
@@ -332,12 +415,12 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
       {
         peer: "laptop",
         method: "views.install",
-        params: { id, version, digest: digest(releaseText(version)) },
+        params: { id, version, ...flags, digest: digest(releaseText(version)) },
       },
       {
         peer: "laptop",
         method: "views.rollback",
-        params: { id, version: "1.0.0" },
+        params: { id, version: "1.0.0", ...flags },
       },
       {
         peer: "laptop",
@@ -378,4 +461,4 @@ test("phone installs, disables and rolls back server and signed UI plugins on th
   } finally {
     await browser.close();
   }
-}, 30000);
+}

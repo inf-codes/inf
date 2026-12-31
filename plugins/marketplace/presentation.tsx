@@ -252,39 +252,70 @@ function Permissions({
 }) {
   if (entry.kind === "Repository") return null;
   const after = entry.view?.candidate?.permissions ?? entry.offer?.permissions;
+  const serverAfter = entry.view?.candidate?.serverPermissions;
   const rollback = entry.view?.rollback ?? entry.offer?.rollback;
   const previous = rollback && summary && (
-    <p className="wrap-anywhere text-xs text-muted-foreground">
-      {rollback.version
-        ? `Rollback to ${rollback.version}`
-        : entry.view?.bundled
-          ? "Restore bundled version"
-          : "Undo installation"}
-      {rollback.permissions.length
-        ? ` grants ${rollback.permissions.join(" · ")}`
-        : ""}
-    </p>
+    <Grant
+      action={
+        rollback.version
+          ? `Rollback to ${rollback.version}`
+          : entry.view?.bundled
+            ? "Restore bundled version"
+            : "Undo installation"
+      }
+      permissions={rollback.permissions}
+      server={entry.view?.rollback?.serverPermissions}
+    />
   );
   if (
     !after ||
     (entry.installed &&
       !entry.view?.candidate &&
       entry.version === entry.offer?.version) ||
-    (!summary && after.join() === entry.permissions.join())
+    (!summary &&
+      after.join() === entry.permissions.join() &&
+      serverAfter?.join() === entry.serverPermissions?.join())
   )
     return previous || null;
   return (
     <>
       {previous}
-      <p className="wrap-anywhere text-xs text-muted-foreground">
-        {after.length
-          ? entry.installed
-            ? "Update grants"
-            : "Install grants"
-          : ""}{" "}
-        {after.join(" · ") || "No permissions"}
-      </p>
+      <Grant
+        action={entry.installed ? "Update" : "Install"}
+        permissions={after}
+        server={serverAfter}
+      />
     </>
+  );
+}
+
+function Grant({
+  action,
+  permissions,
+  server,
+}: {
+  action: string;
+  permissions: string[];
+  server?: string[];
+}) {
+  return (
+    <p className="wrap-anywhere text-xs text-muted-foreground">
+      {server ? (
+        <>
+          <strong>{action}</strong>
+          <span className="block">
+            Interface · {permissions.join(" · ") || "No permissions"}
+          </span>
+          <span className="block">
+            Server · {server.join(" · ") || "No permissions"}
+          </span>
+        </>
+      ) : permissions.length ? (
+        `${action} grants ${permissions.join(" · ")}`
+      ) : (
+        "No permissions"
+      )}
+    </p>
   );
 }
 
@@ -413,6 +444,11 @@ function Related({ items, controls }: { items: Entry[]; controls: Controls }) {
 
 function Capabilities({ entry }: { entry: Entry }) {
   if (entry.kind === "Repository") return null;
+  const permissionRow = (label: string, values: string[]) => ({
+    icon: shield,
+    label,
+    value: values.length ? <code>{values.join(", ")}</code> : "No permissions",
+  });
   const rows = [
     { icon: app, label: "Runs in", value: entry.kind },
     ...(entry.view?.requires.slots?.length
@@ -424,15 +460,12 @@ function Capabilities({ entry }: { entry: Entry }) {
           },
         ]
       : []),
-    {
-      icon: shield,
-      label: "Permissions",
-      value: entry.permissions.length ? (
-        <code>{entry.permissions.join(", ")}</code>
-      ) : (
-        "No permissions"
-      ),
-    },
+    ...(entry.serverPermissions
+      ? [
+          permissionRow("Interface permissions", entry.permissions),
+          permissionRow("Server permissions", entry.serverPermissions),
+        ]
+      : [permissionRow("Permissions", entry.permissions)]),
   ];
   return (
     <dl className="@container ui-card divide-y divide-border border-border overflow-hidden text-(length:--text-ui) [&_code]:text-xs">
@@ -551,10 +584,24 @@ export function Details({
             )}
             {entry.kind === "Repository" && entry.permissions && (
               <div className="col-span-2">
-                <dt>Declared permissions</dt>
+                <dt>
+                  {entry.viewPermissions
+                    ? "Declared server permissions"
+                    : "Declared permissions"}
+                </dt>
                 <dd>
                   <code>
                     {entry.permissions.join(", ") || "No permissions"}
+                  </code>
+                </dd>
+              </div>
+            )}
+            {entry.kind === "Repository" && entry.viewPermissions && (
+              <div className="col-span-2">
+                <dt>Declared interface permissions</dt>
+                <dd>
+                  <code>
+                    {entry.viewPermissions.join(", ") || "No permissions"}
                   </code>
                 </dd>
               </div>

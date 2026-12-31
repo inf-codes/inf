@@ -17,7 +17,7 @@ use std::{io::Read, sync::Mutex, time::Duration};
 pub(crate) struct Marketplace {
     folder: PathBuf,
     installed: RwLock<BTreeMap<String, Arc<Plugin>>>,
-    changes: Mutex<()>,
+    pub(crate) changes: Mutex<()>,
 }
 impl Marketplace {
     pub fn new(profile: &Path) -> Self {
@@ -451,6 +451,11 @@ impl Core {
             return Ok(json!({"configured":true,"revision":index.revision,"plugins":plugins}));
         }
         let id = field(&params, "id")?;
+        if self.0.plugins.get(id).is_some() || db.prepare(
+            "SELECT 1 FROM view_packages WHERE id=? AND (active IS NOT NULL OR pending IS NOT NULL)"
+        )?.exists([id])? {
+            return Err(invalid());
+        }
         let entry = index
             .plugins
             .iter()

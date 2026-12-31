@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc, thread, time::Duration};
 
 pub(crate) type Definitions = BTreeMap<String, Schedule>;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Schedule {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -142,11 +142,11 @@ impl Core {
         self.schedule(plugin, job).map(|_| ())
     }
 
-    fn schedule(&self, plugin: &str, job: &str) -> Result<&Schedule> {
+    fn schedule(&self, plugin: &str, job: &str) -> Result<Schedule> {
         self.0
             .plugins
             .get(plugin)
-            .and_then(|p| p.jobs().get(job))
+            .and_then(|p| p.jobs().get(job).cloned())
             .ok_or_else(|| Error::new("job_not_found", "Worker is not registered"))
     }
 
@@ -282,7 +282,7 @@ impl Core {
                 changed(c, &key)?;
             }
             c.execute("UPDATE job_schedules SET active=0", [])?;
-            for (plugin, package) in &self.0.plugins {
+            for (plugin, package) in &self.0.plugins.snapshot() {
                 for (job, schedule) in package.jobs() {
                     let spec = serde_json::to_string(schedule)?;
                     c.execute(
@@ -297,7 +297,13 @@ impl Core {
             }
             Ok(())
         })?;
-        if self.0.plugins.values().all(|p| p.jobs().is_empty()) {
+        if self
+            .0
+            .plugins
+            .snapshot()
+            .values()
+            .all(|p| p.jobs().is_empty())
+        {
             return Ok(());
         }
         let owner = Arc::downgrade(&self.0);

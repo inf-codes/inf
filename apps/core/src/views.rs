@@ -1,6 +1,6 @@
 //! UI distribution for desktop and headless nodes. An enrolled client may
 //! select a release by id and version. Only the host chooses files and keys.
-use crate::{Core, Error, Result, database::emit, entities::field};
+use crate::{Core, Error, Result, database::emit, entities::field, plugins};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -16,6 +16,9 @@ use std::{
 };
 
 const MAX_RELEASE: usize = 1024 * 1024;
+// Includes two separately JSON-escaped strings. Only the signed UI envelope
+// (still limited to 1 MiB) can ever leave the host.
+const MAX_ARCHIVE: usize = 5 * MAX_RELEASE;
 const MAX_FILES: usize = 32;
 const POLICY: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled-views.json"));
 const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"));
@@ -23,6 +26,7 @@ const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"))
 #[derive(Deserialize)]
 struct Bundled {
     required: bool,
+    unified: bool,
     version: String,
     permissions: Vec<String>,
 }
@@ -31,17 +35,33 @@ pub(crate) struct Views {
     folders: Vec<PathBuf>,
     bundled: BTreeMap<String, Bundled>,
     publisher: Vec<u8>,
+    profile: PathBuf,
+    bases: BTreeMap<String, Value>,
+    reserved: BTreeSet<String>,
 }
 
 struct Release {
     version: Version,
     manifest: Value,
     envelope: String,
+    server: Option<Value>,
+    archive: Option<String>,
 }
 
 impl Release {
     fn digest(&self) -> String {
         format!("{:x}", Sha256::digest(self.envelope.as_bytes()))
+    }
+
+    fn stored(&self) -> &str {
+        self.archive.as_deref().unwrap_or(&self.envelope)
+    }
+
+    fn check_client(&self, params: &Value) -> Result<()> {
+        if self.server.is_some() != (params["unified"] == true) {
+            return Err(invalid());
+        }
+        Ok(())
     }
 }
 
@@ -91,10 +111,45 @@ impl Views {
             folders,
             bundled: serde_json::from_str(POLICY)?,
             publisher: publisher_point(),
+            profile: profile.to_owned(),
+            bases: BTreeMap::new(),
+            reserved: BTreeSet::new(),
         })
     }
 
-    fn verify(&self, envelope: String) -> Option<Release> {
+    // Load unified server code only after checking the active release. An
+    // upgraded plugin database may be newer than the bundled migrations.
+    pub(crate) fn register_server(&mut self, id: &str, data: Value) -> Result<bool> {
+        self.reserved.insert(id.into());
+        let Some(base) = self.bundled.get_mut(id).filter(|base| base.unified) else {
+            return Ok(false);
+        };
+        base.version = field(&data["manifest"], "version")?.to_owned();
+        base.required |= data["manifest"]["optional"] != true
+            && data["manifest"]["provider"]["optional"] != true;
+        self.bases.insert(id.into(), data);
+        Ok(true)
+    }
+
+    pub(crate) fn finish_registration(&mut self) {
+        self.bundled
+            .retain(|id, base| !base.unified || self.bases.contains_key(id));
+    }
+
+    fn verify(&self, file: String) -> Option<Release> {
+        if file.len() > MAX_ARCHIVE {
+            return None;
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Archive {
+            view: String,
+            server: String,
+        }
+        let (envelope, server, archive) = match serde_json::from_str::<Archive>(&file) {
+            Ok(package) => (package.view, Some(package.server), Some(file)),
+            Err(_) => (file, None, None),
+        };
         if envelope.len() > MAX_RELEASE {
             return None;
         }
@@ -133,10 +188,52 @@ impl Views {
         {
             return None;
         }
+        if self.reserved.contains(id) && !self.bases.contains_key(id)
+            || self
+                .bundled
+                .get(id)
+                .is_some_and(|b| b.unified != server.is_some())
+        {
+            return None;
+        }
+        let server = if let Some(raw) = server {
+            if manifest["unified"] != true
+                || payload["serverDigest"] != format!("{:x}", Sha256::digest(raw.as_bytes()))
+            {
+                return None;
+            }
+            let package: Value = serde_json::from_str(&raw).ok()?;
+            let server = &package["manifest"];
+            if server["id"] != id
+                || server["version"] != manifest["version"]
+                || server["permissions"] != manifest["serverPermissions"]
+                || self.bundled.get(id).is_some_and(|base| {
+                    manifest["permissions"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|p| !base.permissions.iter().any(|allowed| p == allowed))
+                })
+            {
+                return None;
+            }
+            plugins::check_unified(&package, self.bases.get(id)).ok()?;
+            Some(package)
+        } else {
+            if manifest.get("unified").is_some()
+                || manifest.get("serverPermissions").is_some()
+                || payload.get("serverDigest").is_some()
+            {
+                return None;
+            }
+            None
+        };
         Some(Release {
             envelope,
             manifest,
             version,
+            server,
+            archive,
         })
     }
 
@@ -149,11 +246,11 @@ impl Views {
         }
         let file = options.read(true).open(path).ok()?;
         let metadata = file.metadata().ok()?;
-        if !metadata.is_file() || metadata.len() > MAX_RELEASE as u64 {
+        if !metadata.is_file() || metadata.len() > MAX_ARCHIVE as u64 {
             return None;
         }
         let mut text = String::new();
-        file.take(MAX_RELEASE as u64 + 1)
+        file.take(MAX_ARCHIVE as u64 + 1)
             .read_to_string(&mut text)
             .ok()?;
         self.verify(text)
@@ -205,7 +302,7 @@ impl Views {
 
     fn selection(&self, db: &Connection, id: &str) -> Result<Selection> {
         let bundled = self.bundled.get(id);
-        let (enabled, active, previous) = db
+        let (mut enabled, active, previous) = db
             .query_row(
                 "SELECT enabled,active,previous FROM view_packages WHERE id=?",
                 [id],
@@ -229,10 +326,17 @@ impl Views {
             })
         };
         let active = active.and_then(restore);
-        let previous = previous.and_then(restore).filter(|r| {
-            active
+        if self.bases.contains_key(id)
+            || active
                 .as_ref()
-                .is_some_and(|current| r.version < current.version)
+                .is_some_and(|release| release.server.is_some())
+        {
+            enabled = Core::enabled(db, id)?;
+        }
+        let previous = previous.and_then(restore).filter(|r| {
+            active.as_ref().is_some_and(|current| {
+                r.version < current.version && r.server.is_some() == current.server.is_some()
+            })
         });
         Ok(Selection {
             enabled: bundled.is_some_and(|entry| entry.required)
@@ -240,6 +344,18 @@ impl Views {
             active,
             previous,
         })
+    }
+
+    fn rollback_allowed(&self, id: &str, state: &Selection) -> bool {
+        let Some(server) = state.active.as_ref().and_then(|r| r.server.as_ref()) else {
+            return true;
+        };
+        let previous = state
+            .previous
+            .as_ref()
+            .and_then(|r| r.server.as_ref())
+            .or_else(|| self.bases.get(id));
+        previous.is_none_or(|old| old["manifest"]["migrations"] == server["manifest"]["migrations"])
     }
 
     fn list(&self, db: &Connection, catalog: &BTreeMap<String, Release>) -> Result<Value> {
@@ -255,10 +371,19 @@ impl Views {
         }
         let mut views = Vec::new();
         for id in ids {
+            if market_owns(db, &id)? || pending(db, &id)? {
+                continue;
+            }
             let state = self.selection(db, &id)?;
             let base = self.bundled.get(&id);
             let latest = catalog
                 .get(&id)
+                .filter(|candidate| {
+                    state
+                        .active
+                        .as_ref()
+                        .is_none_or(|a| a.server.is_some() == candidate.server.is_some())
+                })
                 .into_iter()
                 .chain(state.active.as_ref())
                 .max_by_key(|r| &r.version);
@@ -273,7 +398,16 @@ impl Views {
                 item["bundledVersion"] = json!(base.version);
                 item["bundledPermissions"] = json!(base.permissions);
             }
+            if let Some(base) = self.bases.get(&id) {
+                item["unified"] = json!(true);
+                item["bundledServerPermissions"] = base["manifest"]["permissions"].clone();
+                item["serverPermissions"] = base["manifest"]["permissions"].clone();
+            }
             if let Some(release) = latest {
+                if release.server.is_some() {
+                    item["unified"] = json!(true);
+                    item["serverPermissions"] = release.manifest["serverPermissions"].clone();
+                }
                 for key in [
                     "name",
                     "description",
@@ -296,14 +430,24 @@ impl Views {
             }
             if let Some(active) = &state.active {
                 item["installed"] = active.manifest["version"].clone();
-                item["rollback"] = match state.previous {
-                    Some(old) => {
-                        json!({"version": old.manifest["version"],"permissions": old.manifest["permissions"]})
+                if self.rollback_allowed(&id, &state) {
+                    item["rollback"] = match &state.previous {
+                        Some(old) => {
+                            json!({"version": old.manifest["version"],"permissions": old.manifest["permissions"]})
+                        }
+                        None => {
+                            json!({"version":null,"permissions":base.map(|v| &v.permissions).cloned().unwrap_or_default()})
+                        }
+                    };
+                    if active.server.is_some() {
+                        item["rollback"]["serverPermissions"] = state
+                            .previous
+                            .as_ref()
+                            .map(|r| r.manifest["serverPermissions"].clone())
+                            .or_else(|| item.get("bundledServerPermissions").cloned())
+                            .unwrap_or_else(|| json!([]));
                     }
-                    None => {
-                        json!({"version":null,"permissions":base.map(|v| &v.permissions).cloned().unwrap_or_default()})
-                    }
-                };
+                }
             }
             views.push(item);
         }
@@ -324,6 +468,9 @@ impl Views {
         let id = field(params, "id")?;
         let base = self.bundled.get(id);
         let state = self.selection(db, id)?;
+        if market_owns(db, id)? {
+            return Err(invalid());
+        }
         let result = if method == "views.enable" {
             if base.is_some_and(|v| v.required) {
                 return Err(Error::new("plugin_required", "This plugin is required"));
@@ -342,7 +489,14 @@ impl Views {
             let version = params.get("version").ok_or_else(invalid)?;
             if method == "views.install" {
                 let release = candidate.ok_or_else(invalid)?;
+                release.check_client(params)?;
                 if release.manifest["version"] != *version
+                    || release.manifest["id"] != id
+                    || release.server.is_some() && params.get("digest").is_none()
+                    || state
+                        .active
+                        .as_ref()
+                        .is_some_and(|r| r.server.is_some() != release.server.is_some())
                     || params
                         .get("digest")
                         .is_some_and(|digest| *digest != release.digest())
@@ -358,10 +512,15 @@ impl Views {
                 db.execute(
                     "INSERT INTO view_packages(id,enabled,active) VALUES(?,?,?)
                      ON CONFLICT(id) DO UPDATE SET previous=active,active=excluded.active,enabled=excluded.enabled",
-                    params![id, enabled, release.envelope],
+                    params![id, enabled, release.stored()],
                 )?;
             } else {
-                if state.active.is_none()
+                state
+                    .active
+                    .as_ref()
+                    .ok_or_else(invalid)?
+                    .check_client(params)?;
+                if !self.rollback_allowed(id, &state)
                     || state
                         .previous
                         .as_ref()
@@ -372,7 +531,7 @@ impl Views {
                 }
                 db.execute(
                     "UPDATE view_packages SET active=?,previous=NULL WHERE id=?",
-                    params![state.previous.map(|r| r.envelope), id],
+                    params![state.previous.as_ref().map(Release::stored), id],
                 )?;
             }
             json!({"id":id,"version":version})
@@ -389,6 +548,7 @@ impl Core {
             .views
             .catalog(None)
             .into_values()
+            .filter(|r| r.server.is_none())
             .map(|r| r.envelope)
             .collect())
     }
@@ -403,7 +563,13 @@ impl Core {
         let id = field(&params, "id")?;
         if method == "views.get" {
             let version = field(&params, "version")?;
-            let active = views.selection(&*db.read()?, id)?.active;
+            let active = {
+                let db = db.read()?;
+                if market_owns(&db, id)? || pending(&db, id)? {
+                    return Err(invalid());
+                }
+                views.selection(&db, id)?.active
+            };
             let exact = views
                 .bundled
                 .get(id)
@@ -418,16 +584,49 @@ impl Core {
                         .filter(|r| r.manifest["version"] == version)
                 })
                 .ok_or_else(invalid)?;
+            release.check_client(&params)?;
             return Ok(json!({"envelope":release.envelope}));
+        }
+        let _guard =
+            self.0.market.changes.try_lock().map_err(|_| {
+                Error::new("market_busy", "Another package operation is in progress")
+            })?;
+        if pending(&*db.read()?, id)? {
+            return Err(recovery_required());
+        }
+        if method == "views.enable" && self.0.plugins.get(id).is_some_and(|p| p.unified) {
+            return self.enable_plugin(&params);
         }
         let release = if method == "views.install" {
             views.catalog(None).remove(id)
         } else {
             None
         };
+        if params["unified"] == true && method != "views.enable" {
+            return self.switch_unified(method, &params, release.as_ref(), false);
+        }
         db.write(|db| views.change(db, method, &params, release.as_ref()))
     }
 }
+
+fn market_owns(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db.prepare_cached("SELECT 1 FROM market_packages WHERE id=? AND (active IS NOT NULL OR pending IS NOT NULL)")?.exists([id])?)
+}
+
+fn pending(db: &Connection, id: &str) -> Result<bool> {
+    Ok(db
+        .prepare_cached("SELECT 1 FROM view_packages WHERE id=? AND pending IS NOT NULL")?
+        .exists([id])?)
+}
+
+fn recovery_required() -> Error {
+    Error::new(
+        "recovery_required",
+        "Restart this node to recover the plugin update",
+    )
+}
+
+mod unified;
 
 #[cfg(test)]
 mod tests {

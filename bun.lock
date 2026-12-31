@@ -244,15 +244,10 @@
     },
     "plugins/inf-control": {
       "name": "@inf.codes/plugin-inf-control",
-      "version": "0.1.0",
-      "dependencies": {
-        "@inf.codes/plugin-sdk": "workspace:*",
-      },
-    },
-    "plugins/inf-control-view": {
-      "name": "@inf.codes/inf-control-view",
+      "version": "1.0.0",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-sdk": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
         "react": "catalog:",
@@ -744,8 +739,6 @@
     "@inf.codes/devices": ["@inf.codes/devices@workspace:plugins/devices"],
 
     "@inf.codes/files-view": ["@inf.codes/files-view@workspace:plugins/files-view"],
-
-    "@inf.codes/inf-control-view": ["@inf.codes/inf-control-view@workspace:plugins/inf-control-view"],
 
     "@inf.codes/marketplace": ["@inf.codes/marketplace@workspace:plugins/marketplace"],
 

@@ -127,6 +127,7 @@ export interface Snapshot {
   plugins: (PluginMetadata & {
     id: string;
     version: string;
+    unified?: boolean;
     enabled?: boolean;
     required?: boolean;
     configured?: boolean;

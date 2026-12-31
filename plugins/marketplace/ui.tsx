@@ -184,7 +184,9 @@ function NodePackages({ active }: PageProps) {
       void run(async () => {
         if (entry.kind === "Repository" || !state || !mounted.current) return;
         const { view, id, offer } = entry;
-        if (view && views) {
+        if (entry.kind === "Interface + Server" && !view) {
+          if (action === "toggle") await views?.setEnabled(id, !entry.enabled);
+        } else if (view && views) {
           if (action === "toggle") await views.setEnabled(id, !view.enabled);
           else if (action === "rollback") {
             if (view.rollback) await views.rollback(id, view.rollback.version);

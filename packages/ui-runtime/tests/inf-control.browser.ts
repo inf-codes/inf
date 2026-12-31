@@ -176,13 +176,41 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       .getByRole("heading", { name: "Proofreader", exact: true })
       .waitFor();
     expect((await overview()).deliveries).toHaveLength(3);
-    await core.call("plugins.enable", {
-      id: "inf.inf-control",
-      enabled: false,
+    await button("Plugins").click();
+    await page.getByLabel("Search plugins").fill("Inf Control");
+    await button("Details for Inf Control").click();
+    const details = page.getByRole("main", {
+      name: "Inf Control",
+      exact: true,
     });
+    await details.getByText("Interface + Server", { exact: true }).waitFor();
+    await details.getByText("Interface permissions", { exact: true }).waitFor();
+    await details.getByText("Server permissions", { exact: true }).waitFor();
+    await details.getByText(/rpc:inf.inf-control\/overview/).waitFor();
+    await details.getByText(/workspaces.create/).waitFor();
+    const toggle = (action: string) =>
+      page.getByRole("switch", {
+        name: `${action} inf.inf-control`,
+        exact: true,
+      });
+    await toggle("Disable").click();
+    await toggle("Enable").waitFor();
+    const serverEnabled = async () =>
+      (await core.call("state.snapshot")).plugins.find(
+        (plugin: { id: string }) => plugin.id === "inf.inf-control",
+      )?.enabled;
+    expect(await serverEnabled()).toBe(false);
+    await button("Close plugins").click();
     await button("Delegate task").waitFor({ state: "detached" });
     expect(await chatTasks.count()).toBe(0);
     expect(await button("Agent Graph").count()).toBe(0);
+    await button("Plugins").click();
+    await toggle("Enable").click();
+    await toggle("Disable").waitFor();
+    expect(await serverEnabled()).toBe(true);
+    await button("Close plugins").click();
+    await button("Delegate task").waitFor();
+    expect((await overview()).deliveries).toHaveLength(3);
     expect(errors).toEqual([]);
     if (process.env.INF_UI_EVIDENCE)
       console.log("Inf Control screenshots", home);

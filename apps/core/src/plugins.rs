@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
-    sync::Mutex,
+    sync::{Arc, Mutex, RwLock},
 };
 mod tools;
 
@@ -70,6 +70,7 @@ struct Provider {
 }
 
 pub(crate) struct Plugin {
+    pub(crate) unified: bool,
     session_id: Mutex<String>,
     manifest: Manifest,
     source: String,
@@ -232,20 +233,45 @@ impl Manifest {
     }
 }
 
-pub(crate) type Registry = BTreeMap<String, Plugin>;
+// Runtime registration never promotes an installed package to a trusted
+// built-in. In-flight RPCs keep their exact generation alive via Arc.
+pub(crate) struct Registry {
+    trusted: BTreeSet<String>,
+    pub(crate) active: RwLock<BTreeMap<String, Arc<Plugin>>>,
+}
 
-pub(crate) fn load(profile: &Path, catalog: &Path) -> Result<Registry> {
-    let mut entries: Vec<Package> = serde_json::from_slice(&std::fs::read(catalog)?)?;
+impl Registry {
+    pub(crate) fn get(&self, id: &str) -> Option<Arc<Plugin>> {
+        self.active.read().unwrap().get(id).cloned()
+    }
+
+    pub(crate) fn contains_key(&self, id: &str) -> bool {
+        self.trusted.contains(id)
+    }
+
+    pub(crate) fn snapshot(&self) -> BTreeMap<String, Arc<Plugin>> {
+        self.active.read().unwrap().clone()
+    }
+}
+
+pub(crate) fn load(
+    profile: &Path,
+    catalog: &Path,
+    views: &mut crate::views::Views,
+) -> Result<Registry> {
+    let entries: Vec<Value> = serde_json::from_slice(&std::fs::read(catalog)?)?;
     let mut names = BTreeSet::new();
     let mut tools = BTreeSet::new();
-    for package in &entries {
+    let mut fixed = Vec::new();
+    for data in entries {
+        let package: Package = serde_json::from_value(data.clone())?;
         package.manifest.validate()?;
         if let Some(tool) = &package.manifest.tool
-            && !tools.insert(&tool.name)
+            && !tools.insert(tool.name.clone())
         {
             return Err(Error::new("invalid_manifest", "Duplicate tool name"));
         }
-        if !names.insert(&package.manifest.id)
+        if !names.insert(package.manifest.id.clone())
             || package.source.trim().is_empty()
             || package.source.len() > 1024 * 1024
         {
@@ -254,14 +280,21 @@ pub(crate) fn load(profile: &Path, catalog: &Path) -> Result<Registry> {
                 "Duplicate plugin, empty or oversized server entry",
             ));
         }
+        if !views.register_server(&package.manifest.id, data)? {
+            fixed.push(package);
+        }
     }
+    views.finish_registration();
     let root = profile.join("plugins");
     private_directory(&root)?;
-    let mut plugins = Registry::new();
-    for package in entries.drain(..) {
-        plugins.insert(package.manifest.id.clone(), package.open(&root)?);
+    let mut plugins = BTreeMap::new();
+    for package in fixed {
+        plugins.insert(package.manifest.id.clone(), Arc::new(package.open(&root)?));
     }
-    Ok(plugins)
+    Ok(Registry {
+        trusted: names,
+        active: RwLock::new(plugins),
+    })
 }
 
 impl Package {
@@ -287,6 +320,7 @@ impl Package {
             None
         };
         Ok(Plugin {
+            unified: false,
             session_id: Mutex::new(crate::database::id()),
             manifest,
             storage,
@@ -297,6 +331,15 @@ impl Package {
 
 pub(crate) fn community(folder: &Path, manifest: &str, source: String) -> Result<Plugin> {
     let manifest: Manifest = serde_json::from_str(manifest)?;
+    let package = Package { manifest, source };
+    check_community(&package)?;
+    let root = folder.join("installations");
+    private_directory(&root)?;
+    package.open(&root)
+}
+
+fn check_community(package: &Package) -> Result<()> {
+    let Package { manifest, source } = package;
     manifest.validate()?;
     // Community packages execute in the isolated JS worker. Native code,
     // secret bindings, provider and persistent worker registration are local only.
@@ -320,9 +363,43 @@ pub(crate) fn community(folder: &Path, manifest: &str, source: String) -> Result
     {
         return Err(denied());
     }
-    let root = folder.join("installations");
-    private_directory(&root)?;
-    Package { manifest, source }.open(&root)
+    Ok(())
+}
+
+pub(crate) fn check_unified(data: &Value, base: Option<&Value>) -> Result<()> {
+    let package: Package = serde_json::from_value(data.clone())?;
+    let Some(base) = base else {
+        return check_community(&package);
+    };
+    package.manifest.validate()?;
+    let old = &base["manifest"];
+    let new = &data["manifest"];
+    if package.source.trim().is_empty()
+        || package.source.len() > 1024 * 1024
+        || ["binaries", "provider", "http", "jobs", "optional"]
+            .iter()
+            .any(|k| new[*k] != old[*k])
+        || old["tool"]["name"] != new["tool"]["name"]
+        || new["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| !old["permissions"].as_array().unwrap().contains(p))
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+
+pub(crate) fn open_unified(root: &Path, data: &Value, required: bool) -> Result<Plugin> {
+    let mut package: Package = serde_json::from_value(data.clone())?;
+    package.manifest.optional = !required;
+    if let Some(provider) = &mut package.manifest.provider {
+        provider.optional = !required;
+    }
+    let mut plugin = package.open(root)?;
+    plugin.unified = true;
+    Ok(plugin)
 }
 
 impl Core {
@@ -330,7 +407,9 @@ impl Core {
         let extra = self.0.market.packages();
         self.0
             .plugins
+            .snapshot()
             .values()
+            .map(AsRef::as_ref)
             .chain(extra.iter().map(AsRef::as_ref))
             .map(|plugin| {
                 let m = &plugin.manifest;
@@ -369,6 +448,9 @@ impl Core {
                     "methods": methods,
                     "provider": provider,
                 });
+                if plugin.unified {
+                    info["unified"] = json!(true);
+                }
                 // Forward only declared presentation fields. Runtime state and
                 // permissions always come from the loaded package and Core.
                 for (field, value) in [
@@ -391,14 +473,14 @@ impl Core {
             .collect()
     }
 
-    fn enabled(c: &rusqlite::Connection, id: &str) -> Result<bool> {
+    pub(crate) fn enabled(c: &rusqlite::Connection, id: &str) -> Result<bool> {
         Ok(!c
             .prepare_cached("SELECT 1 FROM disabled_plugins WHERE id=?")?
             .exists([id])?)
     }
 
     pub(crate) fn require_enabled(&self, c: &rusqlite::Connection, id: &str) -> Result<()> {
-        if self.0.plugins.get(id).is_some_and(Plugin::optional) && !Self::enabled(c, id)? {
+        if self.0.plugins.get(id).is_some_and(|p| p.optional()) && !Self::enabled(c, id)? {
             return Err(Error::new(
                 "plugin_disabled",
                 "Enable this plugin in Plugins first",
@@ -416,7 +498,7 @@ impl Core {
             .0
             .plugins
             .get(id)
-            .ok_or_else(|| Error::new("plugin_not_found", "Unknown bundled plugin"))?;
+            .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
         if !plugin.optional() {
             return Err(Error::new("plugin_required", "This plugin is required"));
         }
@@ -428,25 +510,43 @@ impl Core {
             if enabled {
                 c.execute("DELETE FROM disabled_plugins WHERE id=?", [id])?;
             } else {
-                let mut active_work = c.prepare(
-                    "SELECT 1 FROM turns
-                       WHERE provider_id=?1 AND status IN ('running','waiting_for_input')
-                     UNION ALL SELECT 1 FROM pending_turns WHERE provider_id=?1
-                     UNION ALL SELECT 1 FROM job_runs WHERE plugin=?1 AND status='running'",
-                )?;
-                if active_work.exists([id])? {
-                    return Err(Error::new(
-                        "plugin_busy",
-                        "Finish active work and remove queued messages before disabling this plugin",
-                    ));
+                Self::check_plugin_idle(c, id)?;
+                if plugin.unified && Arc::strong_count(&plugin) > 2 {
+                    return Err(Error::new("plugin_busy", "In-flight RPC"));
                 }
                 c.execute("INSERT INTO disabled_plugins(id) VALUES(?)", [id])?;
                 // Invalidate pending decisions and in-flight callbacks before re-enabling.
                 *plugin.session_id.lock().unwrap() = crate::database::id();
             }
+            if plugin.unified {
+                c.execute(
+                    "INSERT INTO view_packages(id,enabled) VALUES(?,?)
+                           ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled",
+                    rusqlite::params![id, enabled],
+                )?;
+                crate::database::emit(c, "view.changed", &result)?;
+            }
             crate::database::emit(c, "plugin.changed", &result)?;
             Ok(result)
         })
+    }
+
+    pub(crate) fn check_plugin_idle(c: &rusqlite::Connection, id: &str) -> Result<()> {
+        let mut active_work = c.prepare(
+            "SELECT 1 FROM turns
+               WHERE provider_id=?1 AND status IN ('running','waiting_for_input')
+             UNION ALL SELECT 1 FROM pending_turns WHERE provider_id=?1
+             UNION ALL SELECT 1 FROM job_runs WHERE plugin=?1 AND status IN ('running','transferring','staged')
+             UNION ALL SELECT 1 FROM job_runs r JOIN job_transfers t ON t.run_id=r.id
+                WHERE r.plugin=?1 AND r.status='transferred' AND t.direction='out' AND t.acknowledged=0",
+        )?;
+        if active_work.exists([id])? {
+            return Err(Error::new(
+                "plugin_busy",
+                "Finish active work and remove queued messages before disabling this plugin",
+            ));
+        }
+        Ok(())
     }
 
     pub(crate) fn require_provider(&self, c: &rusqlite::Connection, id: &str) -> Result<()> {
@@ -531,12 +631,11 @@ impl Core {
         {
             return Err(denied());
         }
-        let extra = self.0.market.plugin(&id);
         let plugin = self
             .0
             .plugins
             .get(&id)
-            .or(extra.as_deref())
+            .or_else(|| self.0.market.plugin(&id))
             .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
         // A tool's public controls belong to clients, including paired devices.
         // A nested plugin call cannot stand in for the user making a decision.
@@ -610,7 +709,7 @@ impl Core {
                 if op.starts_with("process.") || op.starts_with("secrets.") {
                     return res.call(op, args).map_err(|e| json!(e));
                 }
-                self.callback(plugin, op, args, &chain, turn_id, worker_owner)
+                self.callback(&plugin, op, args, &chain, turn_id, worker_owner)
                     .map_err(|e| json!(e))
             },
         )
@@ -680,7 +779,7 @@ impl Core {
         // approve a prompt through a nested call to a trusted plugin.
         let untrusted = chain
             .iter()
-            .find(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(*id));
+            .find(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(id));
         if untrusted.is_some()
             && ((matches!(method, "turns.start" | "turns.queue")
                 && params.get("permission").is_some_and(|v| v != "read-only"))
@@ -698,7 +797,7 @@ impl Core {
             "providers.list" => {
                 let c = self.0.db.read()?;
                 let mut providers = vec![];
-                for plugin in self.0.plugins.values() {
+                for plugin in self.0.plugins.snapshot().values() {
                     if let Some(p) = &plugin.manifest.provider {
                         providers.push(json!({
                             "id": p.id, "name": p.name,
