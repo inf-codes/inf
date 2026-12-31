@@ -172,6 +172,16 @@ export function useVirtualRows({
   const interaction = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef(new Set<HTMLElement>());
+  // WebKit can clamp scrollTop between removing old rows and committing the
+  // replacement spacers. Restore the position before the resulting scroll
+  // event can be mistaken for a gesture.
+  const beforeRemoval = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const box = viewport.current;
+    const top = beforeRemoval.current;
+    beforeRemoval.current = null;
+    if (box && top !== null && box.scrollTop < top) box.scrollTop = top;
+  });
   const observer = useRef<ResizeObserver | null>(null);
   const update = useRef<((index?: number) => void) | null>(null);
   const anchor = useRef<HTMLElement | null>(null);
@@ -180,15 +190,20 @@ export function useVirtualRows({
   const anchorToggle = useCallback((trigger: HTMLElement) => {
     anchor.current = anchor.current === trigger ? null : trigger;
   }, []);
-  const measure = useCallback((node: HTMLElement | null) => {
-    if (!node) return;
-    rows.current.add(node);
-    observer.current?.observe(node);
-    return () => {
-      rows.current.delete(node);
-      observer.current?.unobserve(node);
-    };
-  }, []);
+  const measure = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) return;
+      rows.current.add(node);
+      observer.current?.observe(node);
+      return () => {
+        if (follow && beforeRemoval.current === null && viewport.current)
+          beforeRemoval.current = viewport.current.scrollTop;
+        rows.current.delete(node);
+        observer.current?.unobserve(node);
+      };
+    },
+    [follow, viewport],
+  );
   const scrollTo = useCallback((index: number) => update.current?.(index), []);
 
   useLayoutEffect(() => {

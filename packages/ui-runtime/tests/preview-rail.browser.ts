@@ -12,6 +12,23 @@ test("the message rail tracks both directions after elastic scrolling, previews 
         height: count === 6 ? 770 : 470,
       });
       await page.emulateMedia({ reducedMotion: "reduce" });
+      if (count === 18) {
+        // WKWebView can lay out the shortened list before React replaces its
+        // spacers. Force that intermediate layout in Chromium as well.
+        await page.addInitScript(() => {
+          const remove = Node.prototype.removeChild;
+          Node.prototype.removeChild = function <T extends Node>(child: T) {
+            const result = remove.call(this, child) as T;
+            if (
+              child instanceof HTMLElement &&
+              child.hasAttribute("data-virtual-row")
+            )
+              void document.querySelector("[data-slot=message-viewport]")
+                ?.scrollTop;
+            return result;
+          };
+        });
+      }
       const chatId = "review";
       const state: Snapshot = {
         identity: { deviceId: "Mac", nodeId: "node", networkId: "mesh" },
