@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "inf.codes",
+  "identifier": "codes.inf.ade",
+  "version": "0.1.0",
+  "build": { "frontendDist": "../../../packages/ui-runtime/dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "inf.codes",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 740,
+        "minHeight": 480
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'none'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "resources": { "../dist/plugins.json": "plugins.json" }
+  }
+}

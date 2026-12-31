@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig/bun.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true
+  },
+  "include": [
+    "src",
+    "tests",
+    "build.ts",
+    "../../plugins/projects/*.ts",
+    "../../plugins/conversation/*.ts",
+    "../../plugins/notes/*.ts",
+    "../../plugins/provider-test/*.js"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "inf.chat-list",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.sidebar/v1", "workbench.blank/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "projects.read",
+    "workspaces.read",
+    "chats.read",
+    "turns.read",
+    "rpc:inf.projects/open",
+    "rpc:inf.projects/attach",
+    "rpc:inf.projects/chat"
+  ]
+}

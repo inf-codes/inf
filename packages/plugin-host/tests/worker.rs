@@ -1,0 +1,82 @@
+//! Re-exec this test just like the CLI or embedded desktop executable.
+use inf_plugin_host::{PluginResult, invoke, worker_main};
+use serde_json::{Value, json};
+use std::env;
+
+fn run(source: &str, callback: impl FnMut(&str, Value) -> PluginResult) -> PluginResult {
+    invoke(
+        &env::current_exe().unwrap(),
+        source,
+        "probe",
+        json!({"title":"☃\n\""}),
+        callback,
+    )
+}
+
+fn no_calls(method: &str, _: Value) -> PluginResult {
+    panic!("Unexpected host call {method}");
+}
+
+fn main() {
+    if env::args().nth(1).as_deref() == Some("--plugin-worker") {
+        return worker_main().unwrap();
+    }
+    let output = run(
+        r#"
+        export default async (name, params) => {
+            const result = JSON.parse(__infCall("chats.list", JSON.stringify(params)));
+            return {name, data:await Promise.resolve(result.value)};
+        }"#,
+        |name, params| {
+            assert_eq!(name, "chats.list");
+            assert_eq!(params, json!({"title":"☃\n\""}));
+            Ok(json!([{"id":"chat"}]))
+        },
+    )
+    .unwrap();
+    assert_eq!(output, json!({"name":"probe","data":[{"id":"chat"}]}));
+
+    let denied = json!({"code":"permission_denied","message":"Missing chats.read"});
+    let err = run(r#"
+        export default async () => {
+            const result = JSON.parse(__infCall("chats.list", "{}"));
+            if (!result.ok) throw Object.assign(new Error(result.error.message), { code: result.error.code });
+        }"#, |_, _| Err(denied.clone())).unwrap_err();
+    assert_eq!(err, denied);
+
+    let isolated = run(r#"
+        export default () => [typeof process, typeof require, typeof Bun, typeof Deno, typeof fetch, typeof console, typeof std];
+    "#, no_calls).unwrap();
+    assert_eq!(isolated, json!(vec!["undefined"; 7]));
+    for source in [
+        "import 'node:fs'; export default () => null",
+        "export default 7",
+        "export default () => new Promise(() => {})",
+        "export default () => new ArrayBuffer(64 * 1024 * 1024)",
+        "export default () => { const a = {}; a.a = a; return a; }",
+    ] {
+        assert!(
+            run(source, no_calls).is_err(),
+            "unexpected success: {source}"
+        );
+    }
+
+    let oversized = run("export default () => 'x'.repeat(3 * 1024 * 1024)", no_calls).unwrap_err();
+    assert_eq!(oversized["code"], "plugin_host");
+    let mut calls = 0;
+    let limit = run(
+        r#"export default () => { for (;;) __infCall("test", "{}") }"#,
+        |_, _| {
+            calls += 1;
+            Ok(Value::Null)
+        },
+    )
+    .unwrap_err();
+    assert_eq!(limit["code"], "plugin_limit");
+    assert_eq!(calls, 256);
+
+    let hung = run("export default () => { for (;;) {} }", no_calls).unwrap_err();
+    assert_eq!(hung["code"], "plugin_timeout");
+    assert_eq!(run("export default () => true", no_calls), Ok(json!(true)));
+    println!("Passed QuickJS worker process checks");
+}

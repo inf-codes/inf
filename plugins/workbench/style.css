@@ -1,0 +1,233 @@
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#fff, #1d1e20);
+  --nav: light-dark(#f6f7f8, #17181a);
+  --subtle: light-dark(#f1f3f5, #26282b);
+  --hover: light-dark(#e9ebee, #2c2e31);
+  --line: light-dark(#e4e6e9, #303235);
+  --border: light-dark(#d5d9de, #414347);
+  --text: light-dark(#202227, #f1f1f2);
+  --dim: light-dark(#656972, #a5a9b0);
+  --secondary: light-dark(#4e535b, #c2c6cd);
+  --brand: light-dark(#087662, #51d1b3);
+  --selected: light-dark(#e1efeb, #193630);
+  --danger: light-dark(#a93831, #ffa398);
+  --shadow: 0 1px 3px #0000000a, 0 4px 14px #00000006;
+  --column: 780px;
+  --mono: ui-monospace, "SF Mono", monospace;
+  color: var(--text);
+  background: var(--canvas);
+  font:
+    13px / 1.5 system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+body,
+h1,
+h2,
+p {
+  margin: 0;
+}
+button,
+input,
+textarea {
+  appearance: none;
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  border-radius: 7px;
+  white-space: nowrap;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+::placeholder {
+  color: var(--dim);
+  opacity: 0.85;
+}
+::selection {
+  background: color-mix(in srgb, var(--brand) 24%, transparent);
+}
+
+.workbench {
+  display: flex;
+  height: 100dvh;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.wb-sidebar,
+.wb-main,
+.wb-content {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.wb-sidebar {
+  width: clamp(240px, 23vw, 320px);
+  flex: none;
+  border-right: 1px solid var(--line);
+  background: var(--nav);
+}
+.wb-main,
+.wb-content {
+  min-height: 0;
+  flex: 1;
+}
+.wb-content[hidden] {
+  display: none;
+}
+.wb-brand,
+.wb-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 17px;
+  height: 50px;
+  flex: none;
+  user-select: none;
+}
+.wb-brand {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+}
+.wb-logo {
+  background: currentColor;
+  mask:
+    url("../../packages/ui/brand/inf-pixel-mark.svg") center / contain no-repeat;
+  width: 28px;
+  height: 16px;
+  display: inline-block;
+}
+.wb-header {
+  color: var(--dim);
+  border-bottom: 1px solid var(--line);
+}
+.wb-header strong {
+  color: var(--text);
+  font-weight: 550;
+}
+.wb-icon {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  color: var(--dim);
+}
+.wb-truncate {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wb-path {
+  max-width: 35%;
+}
+.wb-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 15px;
+  margin-top: auto;
+  font-size: 12px;
+  color: var(--secondary);
+  border-top: 1px solid var(--line);
+}
+.wb-status {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  margin-left: auto;
+  color: var(--dim);
+  font-size: 11px;
+}
+.wb-status::before {
+  content: "";
+  background: currentColor;
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+}
+.wb-status[data-ready="true"]::before {
+  background: var(--brand);
+}
+.wb-alert {
+  color: var(--danger);
+  padding: 12px 20px;
+  overflow-wrap: anywhere;
+}
+.wb-primary {
+  background: var(--text);
+  color: var(--canvas);
+  padding: 8px 14px;
+  font-weight: 550;
+}
+.wb-curtain,
+.workbench[data-nav="false"] .wb-sidebar {
+  display: none;
+}
+
+@media (hover: hover) {
+  .wb-icon:hover:enabled {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .wb-primary:hover:enabled {
+    opacity: 0.87;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button {
+    transition:
+      transform 150ms ease-out,
+      background-color 150ms ease-out;
+  }
+  button:active:enabled {
+    transform: scale(0.96);
+  }
+}
+@media (max-width: 720px) {
+  .wb-sidebar {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 2;
+    width: min(320px, 85vw);
+    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+  }
+  .workbench:not([data-nav="true"]) .wb-sidebar {
+    display: none;
+  }
+  .workbench[data-nav="true"] .wb-curtain {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    border-radius: 0;
+    background: #0004;
+  }
+  .wb-header {
+    padding: 0 10px;
+  }
+  .wb-icon {
+    width: 36px;
+    height: 36px;
+  }
+}

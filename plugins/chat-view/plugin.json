@@ -1,0 +1,10 @@
+{
+  "id": "inf.chat-view",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.main/v1", "workbench.header.actions/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["messages.read", "turns.read", "rpc:inf.conversation/rename"]
+}

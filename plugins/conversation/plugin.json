@@ -1,0 +1,24 @@
+{
+  "id": "inf.conversation",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [
+    "chats.read",
+    "chats.write",
+    "messages.read",
+    "turns.write",
+    "turns.read",
+    "values.own"
+  ],
+  "methods": [
+    "send",
+    "setProvider",
+    "get",
+    "list",
+    "rename",
+    "history",
+    "turn",
+    "cancel",
+    "respond"
+  ]
+}

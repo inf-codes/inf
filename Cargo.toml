@@ -1,31 +1,15 @@
 [workspace]
-members = [
-    "apps/app-desktop/src-tauri",
-    "apps/app-mobile/modules/inf-relay/rust",
-    "apps/relay",
-    "apps/server",
-    "packages/app/bridge",
-    "packages/app/runtime",
-    "packages/relay/protocol",
-    "packages/relay/sync",
-    "plugins/providers/engine",
-]
+members = ["apps/core", "apps/desktop/src-tauri", "packages/plugin-host"]
+default-members = ["apps/core", "packages/plugin-host"]
 resolver = "3"
 
 [workspace.dependencies]
-anyhow = "1.0.105"
-base64 = "0.23.1"
-futures-util = { version = "0.3.34", features = ["sink"] }
-hex = "0.4.3"
-inf-codes-bridge = { path = "packages/app/bridge" }
-inf-codes-protocol = { path = "packages/relay/protocol" }
-inf-codes-providers = { path = "plugins/providers/engine" }
-inf-codes-runtime = { path = "packages/app/runtime" }
-inf-codes-sync = { path = "packages/relay/sync" }
+inf-core = { path = "apps/core" }
+inf-plugin-host = { path = "packages/plugin-host" }
+rusqlite = { version = "0.44", features = ["bundled", "hooks", "limits", "backup"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+sha2 = "0.10.9"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
-tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
-tokio-tungstenite = "0.30.0"
-url = "2.5.9"
+uuid = { version = "1.30.0", features = ["v4"] }

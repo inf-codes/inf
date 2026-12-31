@@ -1,40 +1,31 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "globalDependencies": ["packages/tsconfig/*.json"],
+  "globalPassThroughEnv": ["BB_THREAD_STORAGE"],
   "tasks": {
     "dev": {
       "cache": false,
       "persistent": true
     },
-    "@inf.codes/plugins#build:providers": {
+    "app-desktop#build:plugins": {
       "cache": false
     },
-    "@inf.codes/plugins#build:tinyasr": {
+    "@inf.codes/ui-runtime#build": {
+      "passThroughEnv": ["INF_VIEW_KEY_DIR"],
       "cache": false
     },
     "app-desktop#dev": {
-      "dependsOn": [
-        "@inf.codes/plugins#build:providers",
-        "@inf.codes/plugins#build:tinyasr"
+      "dependsOn": ["app-desktop#build:plugins", "@inf.codes/ui-runtime#build"],
+      "passThroughEnv": [
+        "INF_PROFILE",
+        "INF_VIEW_CATALOG",
+        "CARGO_*",
+        "RUST*",
+        "SCCACHE_*",
+        "DEVELOPER_DIR",
+        "SDKROOT",
+        "LANG"
       ],
-      "with": ["app-frontend#dev"],
-      "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
-      "cache": false,
-      "persistent": true
-    },
-    "app-desktop#start": {
-      "dependsOn": [
-        "app-frontend#build",
-        "@inf.codes/plugins#build:providers",
-        "@inf.codes/plugins#build:tinyasr"
-      ],
-      "passThroughEnv": ["INF_CODES_NODE_CONFIG", "INF_CODES_HOME"],
-      "cache": false,
-      "persistent": true
-    },
-    "docs#start": {
-      "dependsOn": ["build"],
-      "passThroughEnv": ["PORT"],
       "cache": false,
       "persistent": true
     },
@@ -48,82 +39,6 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
-    "cli#build": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/plugins/plugins/build.ts"],
-      "outputs": ["dist/**"]
-    },
-    "cli#typecheck": {
-      "dependsOn": ["^typecheck"],
-      "inputs": [
-        "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/plugins/plugins/build.ts",
-        "$TURBO_ROOT$/plugins/plugins/sdk-source.d.ts"
-      ]
-    },
-    "app-desktop#build": {
-      "dependsOn": [
-        "app-frontend#build",
-        "@inf.codes/plugins#build:providers",
-        "@inf.codes/plugins#build:tinyasr"
-      ],
-      "cache": false
-    },
-    "relay#build": {
-      "cache": false
-    },
-    "server#build": {
-      "dependsOn": [
-        "@inf.codes/plugins#build:providers",
-        "@inf.codes/plugins#build:tinyasr"
-      ],
-      "cache": false
-    },
-    "app-mobile#build:ios": {
-      "dependsOn": ["app-frontend#build:mobile"],
-      "passThroughEnv": [
-        "APPLE_DEVELOPMENT_TEAM",
-        "DEVELOPER_DIR",
-        "XCODE_XCCONFIG_FILE",
-        "COCOAPODS_*",
-        "EXPO_*",
-        "LANG",
-        "LC_ALL",
-        "NODE_BINARY",
-        "RUSTUP_HOME",
-        "CARGO_HOME",
-        "CARGO_INCREMENTAL",
-        "CARGO_TERM_COLOR",
-        "RUSTC_WRAPPER",
-        "SCCACHE_WEBDAV_ENDPOINT",
-        "SCCACHE_WEBDAV_KEY_PREFIX"
-      ],
-      "cache": false
-    },
-    "app-mobile#build:android": {
-      "dependsOn": ["app-frontend#build:mobile"],
-      "passThroughEnv": [
-        "ANDROID_*",
-        "JAVA_HOME",
-        "NDK_HOME",
-        "GRADLE_*",
-        "EXPO_*",
-        "NODE_BINARY",
-        "RUSTUP_HOME",
-        "CARGO_HOME",
-        "CARGO_INCREMENTAL",
-        "CARGO_TERM_COLOR",
-        "RUSTC_WRAPPER",
-        "SCCACHE_WEBDAV_ENDPOINT",
-        "SCCACHE_WEBDAV_KEY_PREFIX"
-      ],
-      "cache": false
-    },
-    "docs#build": {
-      "dependsOn": ["^build"],
-      "env": ["INF_CODES_STANDALONE"],
-      "outputs": [".next/**", "!.next/cache/**"]
-    },
     "web#build": {
       "dependsOn": ["^build"],
       "env": ["INF_CODES_STANDALONE"],
@@ -131,37 +46,6 @@
     },
     "typecheck": {
       "dependsOn": ["^typecheck"]
-    },
-    "app-frontend#build": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/app/assets/*.webp"],
-      "outputs": ["dist/**"]
-    },
-    "app-frontend#build:mobile": {
-      "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/web/app/assets/*.webp"],
-      "outputs": ["dist-mobile/**"]
-    },
-    "app-mobile#build:ios:sim": {
-      "dependsOn": ["app-frontend#build:mobile"],
-      "passThroughEnv": [
-        "APPLE_DEVELOPMENT_TEAM",
-        "DEVELOPER_DIR",
-        "XCODE_XCCONFIG_FILE",
-        "COCOAPODS_*",
-        "EXPO_*",
-        "LANG",
-        "LC_ALL",
-        "NODE_BINARY",
-        "RUSTUP_HOME",
-        "CARGO_HOME",
-        "CARGO_INCREMENTAL",
-        "CARGO_TERM_COLOR",
-        "RUSTC_WRAPPER",
-        "SCCACHE_WEBDAV_ENDPOINT",
-        "SCCACHE_WEBDAV_KEY_PREFIX"
-      ],
-      "cache": false
     }
   }
 }

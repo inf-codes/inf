@@ -1,0 +1,7 @@
+{
+  "id": "inf.notes",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": ["db.own", "values.own", "rpc:inf.projects/chat"],
+  "methods": ["add", "list", "pin", "pinned", "chat"]
+}

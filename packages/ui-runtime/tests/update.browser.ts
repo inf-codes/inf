@@ -1,0 +1,158 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright-core";
+import {
+  executable,
+  newProfile,
+  root,
+  start,
+} from "../../../apps/core/tests/harness";
+
+test("signed, independently built chat list preserves the draft and active turn", async () => {
+  const home = newProfile();
+  const client = join(home, "client");
+  const source = join(home, "chat-list");
+  const env = {
+    ...process.env,
+    INF_VIEW_KEY_DIR: home,
+    INF_VIEW_CATALOG: join(home, "catalog"),
+    INF_VIEW_DIST: client,
+  };
+  function build(...args: string[]) {
+    const proc = Bun.spawnSync(["bun", "--no-macros", ...args], {
+      env,
+      cwd: root,
+    });
+    if (proc.exitCode) throw Error(proc.stderr.toString());
+  }
+  build("packages/ui-runtime/publisher.ts");
+  build("packages/ui-runtime/build.ts");
+  async function hashes() {
+    return Promise.all(
+      [
+        executable,
+        join(client, "host.js"),
+        join(client, "inf.chat-list.js"),
+      ].map(async (file) =>
+        new Bun.CryptoHasher("sha256")
+          .update(await Bun.file(file).arrayBuffer())
+          .digest("hex"),
+      ),
+    );
+  }
+  const original = await hashes();
+  const repo = join(home, "sample");
+  expect(Bun.spawnSync(["git", "init", "--quiet", repo]).exitCode).toBe(0);
+  const manifest = await Bun.file(
+    join(root, "plugins/chat-list/plugin.json"),
+  ).json();
+  const version = "1.1.0";
+  await Bun.write(
+    join(source, "plugin.json"),
+    JSON.stringify({ ...manifest, version }),
+  );
+  // A separate implementation. It only consumes the public module and slots.
+  await Bun.write(
+    join(source, "ui.tsx"),
+    `
+    import {defineView,useCore} from "@inf.codes/ui-runtime";
+    function List({openChat,openRepository}) {
+      const {state}=useCore();
+      return <nav className="updated-list">
+        <h2>Conversations</h2>
+        {state.chats.map(c=><button type="button" key={c.id} onClick={()=>openChat(c.id)}>{c.title}</button>)}
+        <button type="button" onClick={openRepository}>Open another</button>
+      </nav>;
+    }
+    export default defineView(ui=>{
+      ui.slots.add("workbench.sidebar/v1",List);
+      ui.slots.add("workbench.blank/v1",({chat,openChat})=><button onClick={()=>openChat(chat.id)}>Return</button>);
+    });
+  `,
+  );
+  await Bun.write(
+    join(source, "style.css"),
+    ".updated-list{flex:1;padding:20px}.updated-list button{display:block;color:var(--brand);padding:10px 0}",
+  );
+  const browser = await chromium.launchPersistentContext(
+    join(home, "browser"),
+    {
+      channel: "chrome",
+      headless: true,
+      viewport: { width: 1200, height: 800 },
+    },
+  );
+  const core = start();
+  try {
+    const page = browser.pages()[0];
+    const errors: string[] = [];
+    const releases: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(4000);
+    await page.exposeFunction(
+      "infBridge",
+      async (cmd: string, args: { method: string; params: object }) => {
+        if (cmd === "view_catalog") return releases;
+        expect(cmd).toBe("call");
+        return core.call(args.method, args.params);
+      },
+    );
+    await page.addInitScript(() => {
+      const target = window as unknown as {
+        __TAURI__: unknown;
+        infBridge: unknown;
+      };
+      target.__TAURI__ = { core: { invoke: target.infBridge } };
+    });
+    await page.goto(pathToFileURL(join(client, "index.html")).href);
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const message = page.getByRole("textbox", { name: "Message", exact: true });
+    const shot = async (name: string) => {
+      await page.screenshot({ path: join(home, `${name}.png`) });
+    };
+    await page.getByLabel("Repository path").fill(repo);
+    await page.locator("form").getByRole("button").click();
+    await message.fill("/wait");
+    await message.press("Enter");
+    await button("Stop").waitFor();
+    await message.fill("Keep this draft");
+    const before = await core.call("state.snapshot");
+    expect(before.turns[0].status).toBe("running");
+    await shot("before");
+    build("packages/ui-runtime/build.ts", "--pack", "inf.chat-list", source);
+    const signed = await Bun.file(
+      join(home, "catalog/inf.chat-list.json"),
+    ).text();
+    releases.push(signed.replace("Conversations", "Forged"));
+    await button("Plugins").click();
+    await page.getByText(/Invalid publisher signature/).waitFor();
+    expect(await button(`Update to ${version}`).count()).toBe(0);
+    releases[0] = signed;
+    await button("Check for updates").click();
+    await button(`Update to ${version}`).waitFor();
+    await shot("permissions");
+    await button(`Update to ${version}`).click();
+    await button("Roll back").waitFor();
+    await button("Close plugins").click();
+    await page.getByText("Conversations", { exact: true }).waitFor();
+    expect(await message.inputValue()).toBe("Keep this draft");
+    expect(await core.call("state.snapshot")).toEqual(before);
+    expect(await hashes()).toEqual(original);
+    await shot("after");
+    await page.reload();
+    await page.getByText("Conversations", { exact: true }).waitFor();
+    await button("Plugins").click();
+    await button("Roll back").click();
+    await button("Close plugins").click();
+    await button("New chat in sample").waitFor();
+    await button("Stop").click();
+    await page.getByText("Stopped", { exact: true }).waitFor();
+    expect(errors).toEqual([]);
+    console.info("UI update evidence", home);
+  } finally {
+    await browser.close();
+    await core.stop();
+  }
+}, 30000);

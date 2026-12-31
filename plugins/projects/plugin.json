@@ -1,0 +1,7 @@
+{
+  "id": "inf.projects",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": ["projects.write", "workspaces.write", "chats.write"],
+  "methods": ["create", "attach", "chat", "open"]
+}

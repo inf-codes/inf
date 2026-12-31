@@ -1,0 +1,7 @@
+{
+  "id": "inf.composer",
+  "version": "1.0.0",
+  "requires": { "uiApi": "^1.0.0", "slots": ["chat.composer/v1"] },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["turns.read", "turns.write", "rpc:inf.conversation/send"]
+}

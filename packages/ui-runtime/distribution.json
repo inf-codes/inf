@@ -1,0 +1,10 @@
+{
+  "root": "inf.workbench",
+  "views": {
+    "inf.workbench": "workbench",
+    "inf.chat-list": "chat-list",
+    "inf.chat-view": "chat-view",
+    "inf.composer": "composer",
+    "inf.marketplace": "marketplace"
+  }
+}

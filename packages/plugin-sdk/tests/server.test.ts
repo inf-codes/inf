@@ -1,0 +1,149 @@
+import { afterEach, expect, test } from "bun:test";
+import conversation from "../../../plugins/conversation/server";
+import notes from "../../../plugins/notes/server";
+import projects from "../../../plugins/projects/server";
+import provider from "../../../plugins/provider-test/server";
+import { parseMigrations } from "../build";
+import { definePlugin, type Input } from "../src/server";
+
+type Bridge = { __infCall?: (method: string, params: string) => string };
+const bridge = globalThis as Bridge;
+const original = bridge.__infCall;
+afterEach(() => {
+  bridge.__infCall = original;
+});
+
+function mockHost(handler: (method: string, params: Input) => unknown) {
+  const calls: [string, Input][] = [];
+  bridge.__infCall = (method, raw) => {
+    const params = JSON.parse(raw);
+    calls.push([method, params]);
+    return JSON.stringify({ ok: true, value: handler(method, params) });
+  };
+  return calls;
+}
+
+test("a plugin can compose a project, workspace and first chat", async () => {
+  const calls = mockHost((method) => {
+    if (method === "projects.create") return { id: "p", name: "example" };
+    if (method === "workspaces.attach") return { id: "w" };
+    return { id: "c" };
+  });
+  await projects("open", { path: "/repo" });
+  expect(calls).toEqual([
+    ["projects.create", { path: "/repo" }],
+    ["workspaces.attach", { path: "/repo", projectId: "p" }],
+    ["chats.create", { workspaceId: "w", title: "example" }],
+  ]);
+});
+
+test("chat preference is resolved by the plugin and an explicit provider wins", async () => {
+  const input = { chatId: "c", text: "  hello ", operationId: "op" };
+  const calls = mockHost(() => ({ value: "saved" }));
+  await conversation("send", input);
+  await conversation("send", {
+    ...input,
+    operationId: "op2",
+    providerId: "chosen",
+  });
+  expect(calls).toEqual([
+    ["values.get", { scope: "chat", id: "c", key: "providerId" }],
+    ["turns.start", { ...input, providerId: "saved" }],
+    ["turns.start", { ...input, operationId: "op2", providerId: "chosen" }],
+  ]);
+});
+
+test("invalid inputs and unknown methods do not reach the host", async () => {
+  const calls = mockHost(() => null);
+  await expect(
+    conversation("rename", { chatId: "c", title: "X", expectedRevision: -1 }),
+  ).rejects.toMatchObject({ code: "invalid_params" });
+  await expect(conversation("__proto__", {})).rejects.toMatchObject({
+    code: "method_not_found",
+  });
+  expect(calls).toEqual([]);
+});
+
+test("SDK propagates host error codes", async () => {
+  const error = { code: "permission_denied", message: "Missing chats.read" };
+  bridge.__infCall = () => JSON.stringify({ ok: false, error });
+  await expect(conversation("list", {})).rejects.toMatchObject(error);
+});
+
+test("the JavaScript adapter handles run and respond without external services", async () => {
+  const input = {
+    chatId: "c",
+    turnId: "t",
+    providerId: "p",
+    text: "/ask Reason?",
+  };
+  const calls = mockHost(() => null);
+  expect(await provider("provider.run", input)).toEqual({
+    status: "waiting_for_input",
+    question: "Reason?",
+  });
+  expect(
+    await provider("provider.respond", { ...input, answer: "answer" }),
+  ).toEqual({ status: "completed" });
+  expect(calls).toEqual([
+    ["turn.delta", { text: "Echo: " }],
+    ["turn.delta", { text: "answer" }],
+  ]);
+  expect(await provider("provider.run", { ...input, text: "/wait" })).toEqual({
+    status: "running",
+  });
+  await expect(
+    provider("provider.run", { ...input, text: "/fail" }),
+  ).rejects.toMatchObject({ code: "provider_failed" });
+});
+
+test("a plugin can create a chat from its own SQLite row by RPC", async () => {
+  const calls = mockHost(() => ({ id: 21, text: "a title" }));
+  await notes("chat", { id: 21, workspaceId: "w" });
+  expect(calls).toEqual([
+    [
+      "db.get",
+      { sql: "SELECT id, text FROM notes WHERE id = ?", params: [21] },
+    ],
+    [
+      "rpc.call",
+      {
+        plugin: "inf.projects",
+        method: "chat",
+        params: { workspaceId: "w", title: "a title" },
+      },
+    ],
+  ]);
+});
+
+test("batch supplies explicit parameter lists and keeps statement order", async () => {
+  const statements = [
+    { sql: "CREATE TABLE t(x)" },
+    { sql: "INSERT INTO t VALUES (?)", params: [1] },
+  ];
+  const plugin = definePlugin((ctx) => {
+    ctx.rpc.handle("save", () => ctx.db.batch({ statements }));
+  });
+  const calls = mockHost(() => []);
+  await plugin("save", {});
+  expect(calls).toEqual([
+    [
+      "db.batch",
+      { statements: [{ ...statements[0], params: [] }, statements[1]] },
+    ],
+  ]);
+});
+
+test("migration literals are parsed as data and have consecutive versions", () => {
+  const input =
+    "export const migrations = [{version:1,sql:['CREATE TABLE t(x)'],},];";
+  expect(parseMigrations(input)).toEqual([
+    { version: 1, sql: ["CREATE TABLE t(x)"] },
+  ]);
+  expect(() =>
+    parseMigrations(input.replace("version:1", "version:2")),
+  ).toThrow();
+  expect(() =>
+    parseMigrations("export const migrations = [sideEffect()]"),
+  ).toThrow();
+});

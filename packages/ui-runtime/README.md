@@ -1,0 +1,46 @@
+# Desktop UI runtime
+
+Run `bun packages/ui-runtime/build.ts` from the repository root to generate the Tauri assets in `packages/ui-runtime/dist`. The build emits a shared React host and separate JavaScript and CSS files for each view. Run `bun test packages/ui-runtime/tests` to check the registry, replacement root, cross-plugin slots and client refresh behavior.
+
+## Trust boundary
+
+This initial distribution loads **trusted local code only**. `distribution.json` selects the package directories and names the required owner of `app.root/v1`. Every selected package supplies a `plugin.json` with a matching ID, a view entry and a stylesheet. Importing React or `@inf.codes/ui-runtime` in a view uses the host's shared modules.
+
+These trusted views share the desktop WebView and access the whole local snapshot. Their permission lists document intended API usage. They do not sandbox JavaScript. Keep third-party code and remote URLs out of this distribution.
+
+## Try a local update
+
+1. Run `bun run views:keygen` once from the repository root. This creates a local publisher in the ignored `.inf.codes.local/` directory, or the directory specified by `INF_VIEW_KEY_DIR`. The client build pins the public key. Keep the private key outside any distributed artifacts.
+2. Set `export INF_VIEW_CATALOG="$PWD/.inf.codes.local/catalog"` in the shell that starts Tauri and packs the release. By default Tauri scans the profile's `catalog/` and the packer writes under the publisher directory. Use an absolute path for both.
+3. Build and launch the initial desktop client with `bun run dev`. Keep it running. Change the view or CSS in `plugins/chat-list/` and bump its manifest from `1.0.0` to `1.1.0`.
+4. In a second shell with the same environment, run `bun run views:pack inf.chat-list`. An optional second argument selects a separate source directory. The packer only builds that view. It signs the manifest, JavaScript and CSS together.
+5. In **Plugins**, check the declared permissions and click **Update**. The client verifies the signature, version, API, view identity and slot set. **Roll back** restores the previous implementation in memory. A reload revalidates the saved release for that node. After reload the bundled copy is the fallback.
+
+The local publisher uses P-256 through Node crypto in Bun and Web Crypto in the client. A build without a pinned public key only runs bundled views. This mechanism assumes a trusted author. Replacing the list preserves the mounted conversation, which owns the draft. Replacing the composer or the whole workbench can still discard local component state.
+
+Run `bun run test:views` with Chrome installed to exercise a signed replacement and a tampered package against the headless Core. The test supplies its own publisher, profile and local Git repository.
+
+## Contributing to a slot
+
+A view exports a setup function. Plugins choose the slots they expose and the props they pass. The runtime only requires the root slot. For example, a trusted view can add a button to every chat row by exporting this from its view entry.
+
+```tsx
+import { type Chat, defineView } from "@inf.codes/ui-runtime";
+
+export default defineView((ui) => {
+  ui.slots.add("chat-list.row.actions/v1", ({ chat }: { chat: Chat }) => (
+    <button
+      type="button"
+      onClick={() => navigator.clipboard.writeText(chat.id)}
+    >
+      Copy ID
+    </button>
+  ));
+});
+```
+
+The workbench's [selection contract](../../plugins/workbench/slots.ts) is shared by the sidebar, blank workspace, header actions and main region. The chat view supplies `chat.message.actions/v1` and `chat.composer/v1`. The composer supplies `composer.actions/v1`. A rewritten workbench can preserve the contracts and render those views in a new layout.
+
+## Transport
+
+`Client` accepts a transport function. Desktop binds it to the Tauri `call` command. Subscribers observe one ordered snapshot. The client polls `events.list` after the snapshot cursor, fetches a fresh snapshot after changes and retries reads after disconnection. It never automatically repeats a command. An unchanged draft reuses its operation ID if the user retries a failed send in the current session.

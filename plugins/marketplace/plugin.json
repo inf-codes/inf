@@ -1,0 +1,7 @@
+{
+  "id": "inf.marketplace",
+  "version": "1.0.0",
+  "requires": { "uiApi": "^1.0.0", "slots": ["workbench.tools/v1"] },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["plugins.read", "views.update"]
+}
