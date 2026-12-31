@@ -63,6 +63,8 @@ const allowed: Record<string, (value: string) => boolean> = {
   "inf.workbench.sidebar-width": (value) =>
     value === "auto" ||
     (/^\d{3}$/.test(value) && Number(value) >= 224 && Number(value) <= 480),
+  "inf.workbench.right-width": (value) =>
+    value === "auto" || (/^[1-9]\d{2,4}$/.test(value) && Number(value) >= 320),
   "inf.codes.voice": (value) => ["off", "codex", "local"].includes(value),
   "inf.codes.voice.model": structured(
     256,

@@ -148,6 +148,8 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
           turnId: string;
           operationId: string;
           output?: boolean;
+          offset?: number;
+          index?: number;
           beforeTurnId?: string;
           limit: number;
         };
@@ -179,6 +181,18 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
       }
       if (args.method === "attachments") {
         fileRequests.push(args.params);
+        const { index, offset } = args.params;
+        if (index !== undefined && offset !== undefined) {
+          const image = output[index];
+          const end = offset + 1024 * 1024;
+          return [
+            {
+              ...image,
+              data: image.data.slice(offset, end),
+              more: end < image.data.length,
+            },
+          ];
+        }
         return args.params.output ? output : files;
       }
       if (args.method === "fork") {
@@ -395,9 +409,15 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
           getComputedStyle(el).marginBottom,
         ]),
     ).toEqual(["4", "decimal", "0px"]);
-    expect(await log.locator("img, a, script").count()).toBe(0);
+    await button("sample.png").first().scrollIntoViewIfNeeded();
+    await button("sample.png").first().locator("img").waitFor();
+    expect(
+      await log
+        .locator('img:not([src^="data:image/png;base64,"]), a, script')
+        .count(),
+    ).toBe(0);
     expect(blocked).toEqual([]);
-    expect(fileRequests).toEqual([]);
+    expect(fileRequests).toEqual([{ turnId: input, output: true }]);
     const change = log.locator("[data-patch]");
     await change.getByRole("button").first().click();
     await change.locator("[data-change=added]").waitFor();
@@ -441,7 +461,10 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
       .getByRole("dialog")
       .getByText("<script>not executable</script>")
       .waitFor();
-    expect(fileRequests).toEqual([{ turnId: input }]);
+    expect(fileRequests).toEqual([
+      { turnId: input, output: true },
+      { turnId: input },
+    ]);
     await page.keyboard.press("Escape");
     await button("Retry in composer").last().click();
     await editor.waitFor();
@@ -504,7 +527,9 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     );
     expect(composed.at(-1)?.attachments?.[0].data).not.toBe(data);
     expect(composed.at(-1)?.attachments?.[0].name).toBe("annotated-sample.png");
-    expect(fileRequests.at(-1)).toEqual({ turnId: input, output: true });
+    expect(fileRequests.filter((p): boolean => "output" in p)).toEqual([
+      { turnId: input, output: true },
+    ]);
     await page.locator("[data-slot=preview-rail-item]").first().click();
     await button("Show previous messages").click();
     await scroller.evaluate((el) => (el.scrollTop = 0));
@@ -525,6 +550,87 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     state.turns = [];
     state.messages = [];
     state.identity.nodeId = "test-tools";
+    await page.setViewportSize({ width: 1230, height: 1000 });
+    const caption = "Drawing the night tram.";
+    add("Draw a tram", caption, {
+      status: "running",
+      activities: [
+        {
+          id: "image",
+          kind: "Image",
+          title: "Generating image",
+          status: "running",
+          offset: caption.length,
+          order: 1,
+        },
+      ],
+    });
+    await page.reload();
+    const generation = log.locator("[data-slot=image-generation]");
+    await generation.waitFor();
+    for (const width of [1230, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      const box = await generation.locator(":scope > div").boundingBox();
+      const line = await log.getByText(caption, { exact: true }).boundingBox();
+      expect(box?.width).toBeLessThanOrEqual(209);
+      expect(Math.abs((box?.x ?? -1000) - (line?.x ?? 0))).toBeLessThan(2);
+      await shot(`timeline-image-${width}`);
+    }
+    // Complete the same turn with a real, high-entropy PNG above the IPC limit.
+    const large = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1024;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("Canvas unavailable");
+      const pixels = ctx.createImageData(1024, 1024);
+      for (let offset = 0; offset < pixels.data.length; offset += 65536)
+        crypto.getRandomValues(pixels.data.subarray(offset, offset + 65536));
+      ctx.putImageData(pixels, 0, 0);
+      return canvas.toDataURL().split(",")[1];
+    });
+    expect(large.length).toBeGreaterThan(4 * 1024 * 1024);
+    const previousOutput = output;
+    const start = fileRequests.length;
+    const generated = { name: "generated.png", mime: "image/png" } as const;
+    output = [{ ...generated, data: large }];
+    const turn = state.turns[0];
+    turn.status = "completed";
+    turn.images = [generated];
+    turn.imagesChunked = true;
+    state.cursor++;
+    const preview = button(generated.name).locator("img");
+    await preview.waitFor();
+    expect(
+      await preview.evaluate(async (el) => {
+        const image = el as HTMLImageElement;
+        await image.decode();
+        return image.naturalWidth;
+      }),
+    ).toBe(1024);
+    expect(await generation.count()).toBe(0);
+    const reference = await log
+      .getByText(caption, { exact: true })
+      .boundingBox();
+    expect(
+      Math.abs(
+        ((await preview.boundingBox())?.x ?? -1000) - (reference?.x ?? 0),
+      ),
+    ).toBeLessThan(3);
+    const offsets = Array.from(
+      { length: Math.ceil(large.length / 1048576) },
+      (_, i) => i * 1048576,
+    );
+    expect(fileRequests.slice(start)).toEqual(
+      offsets.map((offset) => ({
+        turnId: turn.id,
+        output: true,
+        index: 0,
+        offset,
+      })),
+    );
+    output = previousOutput;
+    state.turns = [];
+    state.messages = [];
     await page.setViewportSize({ width: 1230, height: 1000 });
     const intro = "I’ll check the interface. ✨\n\n";
     const offset = intro.length;

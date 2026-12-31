@@ -46,7 +46,7 @@ function History({ items, name }: { items: Entry[]; name: string }) {
   );
 }
 
-function Settings({ url }: { url: string }) {
+function Settings({ url }: { url: string | null }) {
   const { state, query, plugin, selected, metadata } = useCore();
   const pages = useArea(area);
   const selectId = useId();
@@ -130,13 +130,20 @@ function Settings({ url }: { url: string }) {
     <div className="@container/dots grid min-w-0 gap-5">
       <section className="grid min-w-0 gap-2">
         <h3 className="ui-heading">
-          Gateway on{" "}
+          {url ? "Gateway" : "Connect Dots"} on{" "}
           <bdi className="wrap-anywhere">{selected ?? "this computer"}</bdi>
         </h3>
-        <p className="ui-hint wrap-anywhere">{url}</p>
+        {url ? (
+          <p className="ui-hint wrap-anywhere">{url}</p>
+        ) : (
+          <p className="ui-hint">
+            Use a personal account from a compatible Dots service. You need its
+            service URL, account ID, user ID and access token.
+          </p>
+        )}
         <p className="ui-hint">
-          Only use a gateway you trust. Your messages go to a personal Dot in
-          its existing room. A Dot can act on your requests.
+          Your messages go to a personal Dot in its existing room. A Dot can act
+          on your requests.
         </p>
         {loadError ? (
           <div
@@ -150,35 +157,71 @@ function Settings({ url }: { url: string }) {
           </div>
         ) : !data ? (
           <p role="status" className="ui-hint">
-            Checking gateway token…
+            Checking settings…
           </p>
         ) : (
           <div className="ui-group">
-            <div className="ui-row">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">
-                  {data.token
-                    ? "Gateway token saved"
-                    : "Gateway token required"}
-                </p>
-                <p className="ui-hint">
-                  Use set <code>dots</code> and key <code>token</code> in
-                  Settings → Secrets on the host computer. Use a separate
-                  gateway token, never a ChatGPT login.
-                </p>
+            {url ? (
+              <div className="ui-row">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">
+                    {data.token
+                      ? "Gateway token saved"
+                      : "Gateway token required"}
+                  </p>
+                  <p className="ui-hint">
+                    Use set <code>dots</code> and key <code>token</code> in
+                    Settings → Secrets on the host computer. Use a separate
+                    gateway token, never a ChatGPT login.
+                  </p>
+                </div>
+                {!selected && pages.canOpen(secretsPage) && (
+                  <Button
+                    className="min-h-11 sm:min-h-9"
+                    variant="outline"
+                    disabled={!!busy}
+                    onClick={() => pages.open(secretsPage)}
+                  >
+                    Open Secrets
+                  </Button>
+                )}
               </div>
-              {!selected && pages.canOpen(secretsPage) && (
-                <Button
-                  className="min-h-11 sm:min-h-9"
-                  variant="outline"
-                  disabled={!!busy}
-                  onClick={() => pages.open(secretsPage)}
-                >
-                  Open Secrets
-                </Button>
-              )}
-            </div>
-            {data.token && (
+            ) : (
+              <details
+                className="px-4 py-3 text-sm wrap-anywhere"
+                open={!data.loaded}
+              >
+                <summary className="cursor-pointer font-medium">
+                  Set up inf-dots on the computer
+                </summary>
+                <ol className="mt-3 grid list-decimal gap-3 pl-5 text-muted-foreground">
+                  <li>
+                    From the Inf repository, run
+                    <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
+                      mkdir -p ~/.local/bin ~/.config/inf &amp;&amp; bun build
+                      --compile --no-compile-autoload-dotenv
+                      --no-compile-autoload-bunfig plugins/dots/gateway/cli.ts
+                      --outfile ~/.local/bin/inf-dots
+                    </code>
+                  </li>
+                  <li>
+                    Save the four values from your service in{" "}
+                    <code>~/.config/inf/dots.json</code> with permissions{" "}
+                    <code>0600</code>.
+                    <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
+                      {
+                        '{"base":"https://your-service.example/","account":"…","user":"…","access":"…"}'
+                      }
+                    </code>
+                  </li>
+                  <li>
+                    Restart Inf on that computer, then select <b>Load Dots</b>.
+                    Keep credentials on the computer.
+                  </li>
+                </ol>
+              </details>
+            )}
+            {(!url || data.token) && (
               <div className="ui-row">
                 <p className="min-w-0 flex-1 text-sm" role="status">
                   {data.loaded
@@ -287,8 +330,8 @@ function Settings({ url }: { url: string }) {
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <p className="ui-hint min-w-0 flex-[1_1_12rem]">
-              Disconnecting clears the directory. Your chats and the saved
-              gateway token stay on the computer.
+              Disconnecting clears the directory. Your chats and credentials
+              stay on the computer.
             </p>
             <Button
               className="min-h-11 sm:min-h-9"
@@ -321,18 +364,13 @@ export default defineView((ui) => {
         );
       const http = "http" in item ? item.http : null;
       const url = record(http) && record(http.dots) ? http.dots.url : null;
-      if (typeof url !== "string")
-        return (
-          <div className="grid gap-2">
-            <h3 className="ui-heading">Gateway setup required</h3>
-            <p className="ui-hint">
-              This package has no gateway address. Ask your operator to pin the
-              authorized Dots gateway before building Inf. Setup steps are in
-              the Dots README.
-            </p>
-          </div>
-        );
-      return <Settings url={url} key={state.identity.nodeId + url} />;
+      const endpoint = typeof url === "string" ? url : null;
+      return (
+        <Settings
+          url={endpoint}
+          key={state.identity.nodeId + (endpoint ?? "local")}
+        />
+      );
     },
   });
   ui.navigation.add(area, {

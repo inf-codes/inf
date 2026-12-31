@@ -94,6 +94,61 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     await button("Close settings").tap();
     expect(await grip.count()).toBe(0);
     expect((await page.locator("[data-chat-pane]").boundingBox())?.x).toBe(482);
+    // On two displays the chat takes the list's place. Both sides of the
+    // fold stay usable without opening a fullscreen sheet over the editor.
+    const files = page.getByRole("complementary", { name: "Workspace files" });
+    const changes = page.getByRole("complementary", { name: "Git changes" });
+    const resize = page.getByRole("separator", { name: "Resize right panel" });
+    await button("Open chat files").tap();
+    await files.waitFor();
+    expect((await files.boundingBox())?.x).toBe(482);
+    expect((await page.locator("[data-chat-pane]").boundingBox())?.width).toBe(
+      470,
+    );
+    await button("Open Git changes").tap();
+    await changes.waitFor();
+    await layout(right);
+    const handle = await resize.boundingBox();
+    if (!handle) throw Error("Missing touch divider");
+    const initial = await changes.evaluate((el) => el.clientWidth);
+    const touch = await page.context().newCDPSession(page);
+    const x = handle.x + handle.width / 2;
+    const y = handle.y + handle.height / 2;
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchStart",
+      touchPoints: [{ x, y }],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x - 40, y }],
+    });
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchEnd",
+      touchPoints: [],
+    });
+    await touch.detach();
+    await expect
+      .poll(() => changes.evaluate((el) => el.clientWidth))
+      .toBe(initial + 40);
+    await layout({ edge: "none" });
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect
+      .poll(() =>
+        page.locator("[data-chat-pane]").evaluate((el) => el.clientWidth),
+      )
+      .toBe(340);
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    expect(await changes.isVisible()).toBe(true);
+    await resize.press("ArrowRight");
+    await expect
+      .poll(() =>
+        page.locator("[data-chat-pane]").evaluate((el) => el.clientWidth),
+      )
+      .toBe(352);
+    await button("Toggle sidebar").tap();
+    await button("Close sidebar").tap();
+    await button("Close Git changes").tap();
+    await page.setViewportSize({ width: 951, height: 669 });
     await layout(left);
     await grip.waitFor();
     expect((await rail.boundingBox())?.x).toBe(12);

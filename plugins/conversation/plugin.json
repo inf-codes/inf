@@ -1,6 +1,6 @@
 {
   "id": "inf.conversation",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "name": "Conversations",
   "description": "Select a provider and manage chat turns.",
   "author": "inf.codes",
@@ -17,9 +17,12 @@
     "messages.read",
     "turns.write",
     "turns.read",
+    "turns.schedule",
     "values.own"
   ],
+  "queuePolicy": { "method": "schedule" },
   "methods": [
+    "schedule",
     "send",
     "setProvider",
     "getProvider",
@@ -282,6 +285,14 @@
         },
         "output": {
           "type": "boolean"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": ["turnId"]

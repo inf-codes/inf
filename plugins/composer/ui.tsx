@@ -116,6 +116,7 @@ function Editor({
     { before: Draft; after: Draft; caret: number } | undefined
   >(undefined);
   const [composing, setComposing] = useState(false);
+  const [automationHint, setAutomationHint] = useState(false);
   const [reading, setReading] = useState(false);
   const [recording, setRecording] = useState(false);
   const [stopping, setStopping] = useState(false);
@@ -188,17 +189,10 @@ function Editor({
   const device = useDevice();
   const savedModel =
     providerId === provider?.providerId ? provider.model : undefined;
-  // Home mounts an empty scratch draft on startup. Don't launch agent
-  // processes for that placeholder. Opening the picker can still load models.
-  const warmModels =
-    !!draft.selectedProvider ||
-    (!suggestion &&
-      (!fresh || !!workspaceId || !!draft.text || !!draft.attachments.length));
   const catalog = useProvider(
     providerId,
     !draft.model && savedModel ? { ...draft, model: savedModel } : draft,
     last,
-    warmModels,
     revision,
   );
   const { providers, available } = catalog;
@@ -707,6 +701,13 @@ function Editor({
     function clear(event: DragEvent) {
       if (!event.relatedTarget) hover(false);
     }
+    function focusAutomation() {
+      const field = input.current;
+      if (waiting || !field?.getClientRects().length) return;
+      field.focus({ preventScroll: true });
+      setAutomationHint(!field.value);
+    }
+    window.addEventListener("inf:ask-automation", focusAutomation);
     window.addEventListener("inf:compose", compose);
     window.addEventListener("inf:compose-budget", checkBudget);
     window.addEventListener("paste", onPaste);
@@ -714,6 +715,7 @@ function Editor({
     window.addEventListener("dragleave", clear);
     window.addEventListener("drop", onDrag);
     return () => {
+      window.removeEventListener("inf:ask-automation", focusAutomation);
       window.removeEventListener("inf:compose", compose);
       window.removeEventListener("inf:compose-budget", checkBudget);
       window.removeEventListener("paste", onPaste);
@@ -1089,11 +1091,13 @@ function Editor({
                   placeholder={
                     waiting
                       ? "Type your reply…"
-                      : queueing
-                        ? "Queue a follow-up…"
-                        : fresh
-                          ? "Start a new chat…"
-                          : "Ask anything, @ or /"
+                      : automationHint
+                        ? "Describe the task and when to run it…"
+                        : queueing
+                          ? "Queue a follow-up…"
+                          : fresh
+                            ? "Start a new chat…"
+                            : "Ask anything, @ or /"
                   }
                   value={draft.text}
                   readOnly={
@@ -1105,6 +1109,7 @@ function Editor({
                   }}
                   onCompositionEnd={() => setComposing(false)}
                   onChange={(event) => {
+                    if (automationHint) setAutomationHint(false);
                     const { value, selectionStart } = event.target;
                     edit({ text: value });
                     setMenu(false);
@@ -1115,6 +1120,7 @@ function Editor({
                     )
                       suggest(trigger(value, selectionStart));
                   }}
+                  onBlur={() => setAutomationHint(false)}
                   onClick={close}
                   onPaste={(event) => {
                     const files = droppedFiles(event.clipboardData);

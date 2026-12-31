@@ -421,7 +421,12 @@ export function TurnRow({
               </div>
             )}
             {firstReply && (
-              <Files turn={turn} archived={chat.archived} output />
+              <Files
+                key={`${turn.id}:${turn.images?.length ?? 0}`}
+                turn={turn}
+                archived={chat.archived}
+                output
+              />
             )}
           </StreamingResponse>
           {last &&

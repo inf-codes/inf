@@ -1,12 +1,23 @@
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { ArrowUpRight, RefreshCw, X } from "@inf.codes/ui/components/icons";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowUpRight,
+  ChevronRight,
+  FileCode2,
+  ListChecks,
+  MessageSquare,
+  RefreshCw,
+  X,
+} from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { NativeSelect } from "@inf.codes/ui/components/native-select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { useCore } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
+import { Body, Checks } from "./conversation";
 import {
   type ChangedFile,
   type Choice,
@@ -20,12 +31,17 @@ import {
 } from "./model";
 import { Feedback, useAction, usePage, useRead } from "./session";
 
-type Props = { target: Reference; openChat: (id: string) => void };
+type Props = {
+  target: Reference;
+  openChat: (id: string) => void;
+  workspaceId?: string;
+};
 
 function Agent({
   target,
   data,
   openChat,
+  workspaceId,
   close,
 }: Props & { data: Detail; close: () => void }) {
   const {
@@ -42,11 +58,18 @@ function Agent({
   if (!options)
     return <Feedback loading={loading} error={error} retry={refresh} />;
   const { previous, workspaces, providers } = options;
-  const workspace = workspaces.find(
-    (w) => w.id === (picked ?? previous?.workspaceId),
-  );
+  const workspace =
+    picked === undefined
+      ? (workspaces.find((w) => w.id === workspaceId) ??
+        workspaces.find((w) => w.id === previous?.workspaceId) ??
+        (workspaces.length === 1 ? workspaces[0] : undefined))
+      : workspaces.find((w) => w.id === picked);
   const provider = providers.find(
-    (p) => p.id === (chosen ?? previous?.providerId),
+    (p) =>
+      p.id ===
+      (chosen ??
+        previous?.providerId ??
+        (providers.length === 1 ? providers[0].id : undefined)),
   );
   const confirm = () => {
     if (!workspace || !provider) return;
@@ -221,10 +244,22 @@ function Metadata({
     <section className="grid gap-3">
       {(["assignees", "labels"] as const).map((field) => (
         <div key={field} className="grid min-w-0 gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="gh-side-label">{field}</h3>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-expanded={editing === field}
+              onClick={() => edit(editing === field ? undefined : field)}
+            >
+              {editing === field ? "Done" : `Edit ${field}`}
+            </Button>
+          </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <h3 className="min-w-20 font-medium capitalize">{field}</h3>
             {data[field].length === 0 && (
-              <span className="text-muted-foreground">None</span>
+              <span className="text-muted-foreground">
+                {field === "labels" ? "No labels" : "No one assigned"}
+              </span>
             )}
             {data[field].map((c) =>
               editing === field ? (
@@ -245,15 +280,6 @@ function Metadata({
                 </Badge>
               ),
             )}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="ml-auto"
-              aria-expanded={editing === field}
-              onClick={() => edit(editing === field ? undefined : field)}
-            >
-              {editing === field ? "Done" : `Edit ${field}`}
-            </Button>
           </div>
           {editing === field && (
             <Choices
@@ -281,8 +307,8 @@ function Files({ target }: { target: Reference }) {
             className="flex items-start justify-between gap-3 py-2"
           >
             <code className="select-text text-xs">{file.path}</code>
-            <span className="shrink-0 tabular-nums">
-              +{file.additions} −{file.deletions}
+            <span className="gh-counts shrink-0">
+              <span>+{file.additions}</span> <span>−{file.deletions}</span>
             </span>
           </li>
         ))}
@@ -317,9 +343,7 @@ function Timeline({
               {new Date(note.createdAt).toLocaleString()}
             </time>
           </div>
-          {note.body && (
-            <p className="select-text whitespace-pre-wrap">{note.body}</p>
-          )}
+          {note.body && <Body text={note.body} />}
         </article>
       ))}
       {data && !data.nodes.length && (
@@ -333,26 +357,22 @@ function Timeline({
 function Discussion({
   target,
   itemId,
-  count,
   refresh,
   stamp,
 }: {
   target: Reference;
   itemId: string;
-  count: number;
   refresh: () => void;
   stamp: number;
 }) {
-  const [section, select] = useState<"comments" | "reviews" | "files">(
-    "comments",
-  );
+  const [section, select] = useState<"comments" | "reviews">("comments");
   const [draft, write] = useState("");
   const { busy, submit, notice } = useAction();
   const label = useId();
   return (
     <>
       <div className="flex flex-wrap gap-1 border-t pt-3">
-        {(["comments", "reviews", "files"] as const).map(
+        {(["comments", "reviews"] as const).map(
           (name) =>
             (name === "comments" || target.kind === "pr") && (
               <Button
@@ -363,7 +383,6 @@ function Discussion({
                 onClick={() => select(name)}
               >
                 {name}
-                {name === "comments" && ` (${count})`}
               </Button>
             ),
         )}
@@ -402,24 +421,25 @@ function Discussion({
           </Button>
         </form>
       )}
-      {section === "files" ? (
-        <Files key={stamp} target={target} />
-      ) : (
-        <Timeline
-          key={`${section}-${stamp}`}
-          target={target}
-          section={section}
-        />
-      )}
+      <Timeline key={section + stamp} target={target} section={section} />
     </>
   );
 }
 
-export function DetailView({ target, openChat }: Props) {
+export function DetailView({
+  target,
+  openChat,
+  initialLaunch = false,
+  back,
+  workspaceId,
+}: Props & { initialLaunch?: boolean; back: () => void }) {
   const { data, loading, error, refresh } = useRead<Detail>("detail", target);
   const { state } = useCore();
   const { busy, submit, notice } = useAction();
-  const [launch, show] = useState(false);
+  const [launch, show] = useState(initialLaunch);
+  const [tab, setTab] = useState<"Conversation" | "Files" | "Checks">(
+    "Conversation",
+  );
   const [stamp, reload] = useState(0);
   const update = () => {
     refresh();
@@ -429,129 +449,255 @@ export function DetailView({ target, openChat }: Props) {
   const { pull } = data;
   const disabled = busy || loading || !!error;
   const base = { ...target, itemId: data.id };
+  const updated = new Date(data.updatedAt);
+  const title =
+    data.state === "MERGED"
+      ? "Merged"
+      : data.state === "CLOSED"
+        ? "Closed"
+        : pull?.isDraft
+          ? "Draft"
+          : "Open";
+  const days = Math.max(
+    0,
+    Math.floor((Date.now() - updated.getTime()) / 86400000),
+  );
+  const when =
+    days === 0 ? "Today" : days === 1 ? "Yesterday" : days + " days ago";
   return (
-    <>
-      <div className="flex min-w-0 items-center justify-between gap-2">
-        <a
-          className="inline-flex min-w-0 items-center gap-1 font-medium hover:underline"
-          href={link(target)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {target.repo}#{target.number}
-          <ArrowUpRight className="size-4 shrink-0" />
-        </a>
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-label="Refresh"
-          disabled={busy || loading}
-          onClick={update}
-        >
-          <RefreshCw />
-        </Button>
-      </div>
-      <div className="grid gap-2">
-        <h2 className="select-text text-xl font-semibold">{data.title}</h2>
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant={data.state === "OPEN" ? "default" : "outline"}>
-            {data.state}
-          </Badge>
-          {pull?.isDraft && <Badge variant="secondary">Draft</Badge>}
-          <span>
-            {data.author} · Updated {new Date(data.updatedAt).toLocaleString()}
-          </span>
-        </div>
-      </div>
-      {pull && (
-        <div className="grid gap-1 text-sm">
-          <code className="select-text">
-            {pull.headRefName} → {pull.baseRefName}
-          </code>
-          <span>
-            {pull.changedFiles} files · +{pull.additions} −{pull.deletions}
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {(pull.reviewDecision ?? "No decision").replaceAll("_", " ")} ·
-            Mergeability: {pull.mergeable.toLowerCase()}
-          </span>
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={disabled}
-          aria-expanded={launch}
-          onClick={() => show(!launch)}
-        >
-          {pull ? "Review with agent" : "Send agent"}
-        </Button>
-        {data.state !== "MERGED" && (
+    <div className="gh-item">
+      <header className="gh-info">
+        <div className="gh-actions">
           <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Back to results"
+            onClick={back}
+          >
+            <ChevronRight className="rotate-180" />
+          </Button>
+          <a
+            className="gh-crumb"
+            href={link(target)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span className="truncate">
+              {target.repo.split("/")[0]} /{" "}
+              <strong>{target.repo.split("/")[1]}</strong>
+            </span>
+            <span>·</span>
+            <code>#{target.number}</code>
+            <ArrowUpRight className="size-3.5" />
+          </a>
+          <Button
+            className="ml-auto"
+            size="sm"
             variant="outline"
             disabled={disabled}
-            onClick={() =>
-              void submit(
-                "changeState",
-                {
-                  ...base,
-                  state: data.state === "OPEN" ? "CLOSED" : "OPEN",
-                },
-                refresh,
-              )
-            }
+            aria-expanded={launch}
+            onClick={() => show(!launch)}
           >
-            {data.state === "OPEN" ? "Close" : "Reopen"}{" "}
-            {pull ? "pull request" : "issue"}
+            <ArrowRight /> {pull ? "Review with agent" : "Send agent"}
           </Button>
-        )}
-        {data.chats.map((id) => {
-          const chat = state?.chats.find((c) => c.id === id && !c.archived);
-          return (
-            chat && (
-              <Button
-                key={id}
-                className="max-w-full"
-                variant="ghost"
-                onClick={() => openChat(id)}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Refresh"
+            disabled={disabled}
+            onClick={update}
+          >
+            <RefreshCw className={loading ? "animate-spin" : ""} />
+          </Button>
+        </div>
+        <h2 className="select-text">{data.title}</h2>
+        <div className="gh-byline">
+          <span className="gh-status" data-state={title}>
+            {title}
+          </span>
+          <strong>{data.author}</strong>
+          {pull && (
+            <>
+              <code>{pull.baseRefName}</code>
+              <ArrowLeft className="size-3.5 text-muted-foreground" />
+              <code>{pull.headRefName}</code>
+              <span className="gh-counts">
+                <span>+{pull.additions.toLocaleString("en")}</span>{" "}
+                <span>−{pull.deletions.toLocaleString("en")}</span>
+              </span>
+            </>
+          )}
+          <time
+            className="ml-auto text-muted-foreground"
+            dateTime={data.updatedAt}
+            title={updated.toLocaleString()}
+          >
+            {when}
+          </time>
+        </div>
+        <nav className="gh-tabs" aria-label="Item sections">
+          <button
+            type="button"
+            aria-pressed={tab === "Conversation"}
+            onClick={() => setTab("Conversation")}
+          >
+            <MessageSquare />
+            Conversation
+          </button>
+          {pull && (
+            <>
+              <button
+                type="button"
+                aria-pressed={tab === "Checks"}
+                onClick={() => setTab("Checks")}
               >
-                <span className="truncate">Open chat · {chat.title}</span>
-                <ArrowUpRight />
-              </Button>
-            )
-          );
-        })}
-      </div>
-      {launch && (
-        <Agent
-          target={target}
-          data={data}
-          openChat={openChat}
-          close={() => show(false)}
-        />
+                <ListChecks />
+                Checks <span>{pull.checks?.total ?? 0}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={tab === "Files"}
+                onClick={() => setTab("Files")}
+              >
+                <FileCode2 />
+                Files <span>{pull.changedFiles}</span>
+              </button>
+            </>
+          )}
+        </nav>
+      </header>
+      {pull && (
+        <div className="gh-merge-info" data-state={title}>
+          <span />
+          {title === "Merged"
+            ? "Merged into " + pull.baseRefName
+            : title === "Closed"
+              ? "Closed without merging"
+              : [
+                  pull.isDraft
+                    ? "Draft"
+                    : pull.mergeable === "CONFLICTING"
+                      ? "Merge conflicts"
+                      : pull.mergeable === "MERGEABLE"
+                        ? "No merge conflicts"
+                        : "Checking mergeability",
+                  pull.reviewDecision?.replaceAll("_", " ").toLowerCase(),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+        </div>
       )}
-      {notice}
-      <Feedback loading={loading} error={error} retry={update} />
-      <Metadata
-        data={data}
-        repo={target.repo}
-        disabled={disabled}
-        change={(field, choiceId, action) =>
-          void submit("edit", { ...base, field, choiceId, action }, refresh)
-        }
-      />
-      <article className="github-box">
-        <h3 className="font-medium">Description</h3>
-        <p className="select-text whitespace-pre-wrap">
-          {data.body || "No description provided."}
-        </p>
-      </article>
-      <Discussion
-        target={target}
-        itemId={data.id}
-        count={data.commentCount}
-        stamp={stamp}
-        refresh={update}
-      />
-    </>
+      <div className="gh-content">
+        {launch && (
+          <Agent
+            workspaceId={workspaceId}
+            target={target}
+            data={data}
+            openChat={openChat}
+            close={() => show(false)}
+          />
+        )}
+        {notice}
+        {error && <Feedback loading={loading} error={error} retry={update} />}
+        {tab === "Checks" && pull && (
+          <Checks
+            target={target}
+            pull={pull}
+            refresh={refresh}
+            busy={disabled}
+            expanded
+          />
+        )}
+        {tab === "Files" && <Files key={stamp} target={target} />}
+        <div className="gh-columns" hidden={tab !== "Conversation"}>
+          <div className="gh-conversation">
+            <article className="gh-post">
+              <header>
+                <strong>{data.author}</strong>
+                <time
+                  dateTime={data.updatedAt}
+                  title={updated.toLocaleString()}
+                >
+                  updated {when.toLowerCase()}
+                </time>
+              </header>
+              <Body text={data.body || "No description provided."} />
+            </article>
+            <Discussion
+              target={target}
+              itemId={data.id}
+              stamp={stamp}
+              refresh={update}
+            />
+          </div>
+          <aside aria-label="Item metadata">
+            <Metadata
+              data={data}
+              repo={target.repo}
+              disabled={disabled}
+              change={(field, choiceId, action) =>
+                void submit(
+                  "edit",
+                  { ...base, field, choiceId, action },
+                  refresh,
+                )
+              }
+            />
+            {pull && (
+              <>
+                <section>
+                  <h3 className="gh-side-label">Reviewers</h3>
+                  <span className="text-muted-foreground">
+                    {pull.reviewers?.join(", ") || "No reviewers requested."}
+                  </span>
+                </section>
+                <Checks
+                  target={target}
+                  pull={pull}
+                  refresh={refresh}
+                  busy={disabled}
+                  more={() => setTab("Checks")}
+                />
+              </>
+            )}
+            {data.state !== "MERGED" && (
+              <Button
+                variant="outline"
+                disabled={disabled}
+                onClick={() =>
+                  void submit(
+                    "changeState",
+                    {
+                      ...base,
+                      state: data.state === "OPEN" ? "CLOSED" : "OPEN",
+                    },
+                    refresh,
+                  )
+                }
+              >
+                {data.state === "OPEN" ? "Close" : "Reopen"}{" "}
+                {pull ? "pull request" : "issue"}
+              </Button>
+            )}
+            {data.chats.map((id) => {
+              const chat = state?.chats.find((c) => c.id === id && !c.archived);
+              return (
+                chat && (
+                  <Button
+                    key={id}
+                    className="max-w-full"
+                    variant="ghost"
+                    onClick={() => openChat(id)}
+                  >
+                    <span className="truncate">Open chat · {chat.title}</span>
+                    <ArrowUpRight />
+                  </Button>
+                )
+              );
+            })}
+          </aside>
+        </div>
+      </div>
+    </div>
   );
 }

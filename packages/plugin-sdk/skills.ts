@@ -15,6 +15,7 @@ export interface SkillSource {
   tool?: { name?: string };
   context?: { method: string };
   admission?: { method: string };
+  queuePolicy?: { method: string };
 }
 
 const grant = "skills.provide";
@@ -125,6 +126,7 @@ function publicMethod(
     !isMethodExport(input, method) ||
     method === input.context?.method ||
     method === input.admission?.method ||
+    method === input.queuePolicy?.method ||
     !object(input.schemas) ||
     !Object.hasOwn(input.schemas, method)
   )

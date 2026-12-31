@@ -13,6 +13,11 @@ async function executable(home: string, binary: "agy" | "agent") {
     `#!${process.execPath} --no-env-file
 import assert from "node:assert/strict";
 const agy = ${binary === "agy"};
+if (agy && process.argv[2] === "usage") {
+  assert.equal(process.argv[3], "--json");
+  console.log(JSON.stringify({command:{data:{groups:[]}}}));
+  process.exit(0);
+}
 if (agy) assert.deepEqual(process.argv.slice(2, 4), ["acp", "--stdio"]);
 const model = agy ? "gravity" : "generic";
 const name = agy ? "Gravity model" : "Generic model";
@@ -122,7 +127,7 @@ test.skipIf(process.platform === "win32")(
       expect((await core.call("state.snapshot")).turns).toMatchObject([
         { providerId: id, model: "gravity", status: "completed" },
       ]);
-      expect(calls).toEqual(["catalog"]);
+      expect([...calls].sort()).toEqual(["catalog", "limits"]);
       expect(errors).toEqual([]);
     } finally {
       await browser.close();

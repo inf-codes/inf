@@ -36,9 +36,9 @@ export class MetadataCache {
     return () => this.#listeners.delete(notify);
   };
 
-  peek<T>(key: string) {
+  peek<T>(key: string, maxAgeMs = RETAIN_MS) {
     const saved = this.#entries.get(key)?.value;
-    return saved && this.now() - saved.savedAt < RETAIN_MS
+    return saved && this.now() - saved.savedAt < Math.min(RETAIN_MS, maxAgeMs)
       ? (saved.data as T)
       : undefined;
   }
@@ -79,6 +79,18 @@ export class MetadataCache {
   invalidate(key: string) {
     if (this.#entries.delete(key))
       for (const notify of this.#listeners) notify();
+  }
+
+  invalidatePrefix(prefix: string) {
+    if (!prefix) return;
+    let changed = false;
+    for (const key of this.#entries.keys()) {
+      if (key.startsWith(prefix)) {
+        this.#entries.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) for (const notify of this.#listeners) notify();
   }
 
   private trim() {

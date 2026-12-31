@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { chmod, mkdir, realpath, symlink } from "node:fs/promises";
 import { join } from "node:path";
@@ -30,7 +31,8 @@ async function installation(claude: "local" | "workspace" | "nvm" = "local") {
     await chmod(path, mode);
   };
   // Shadow every system location, even on a developer machine with these installed.
-  for (const name of ["agent", "agy"]) await install(join(bin, name));
+  for (const name of ["agent", "agy", "gh", "inf-dots"])
+    await install(join(bin, name));
   if (claude === "workspace") {
     const path = join(home, "workspace/bin/claude");
     await install(path);
@@ -47,12 +49,233 @@ async function installation(claude: "local" | "workspace" | "nvm" = "local") {
   return { home, bin, env, install, standalone };
 }
 
+async function restrictedGrant(profile: string, standalone: string) {
+  const grants = join(profile, "trusted-binaries.json");
+  await Bun.write(
+    grants,
+    JSON.stringify([
+      {
+        plugin: codex,
+        version: "0.1.0",
+        binary: "codex",
+        source: "installed",
+        operation: "session",
+        path: standalone,
+        policy: { args: ["app-server"], mode: "stdio" },
+        sha256: new Bun.CryptoHasher("sha256").update(mockCli).digest("hex"),
+      },
+    ]),
+  );
+  await chmod(grants, 0o600);
+}
+
 type Tool = Pick<Entry, "configured" | "bindingRevision"> & {
   binary: string;
   path: string | null;
 };
 const byBinary = (tools: Tool[]) =>
   Object.fromEntries(tools.map((tool) => [tool.binary, tool]));
+
+discovery(
+  "GitHub discovers the local CLI and sends only GraphQL JSON over stdin",
+  async () => {
+    const { home, bin, env } = await installation();
+    const path = join(bin, "gh");
+    await Bun.write(
+      path,
+      `#!/bin/sh
+set -eu
+test "$*" = "api --hostname github.com --method POST graphql --input - --jq ."
+test -z "\${GH_TOKEN:-}" && test -z "\${GITHUB_TOKEN:-}"
+IFS= read -r request
+case "$request" in
+  *"query Viewer "*) echo '{"data":{"viewer":{"id":"U_1","login":"fixture"}}}' ;;
+  *"query Work"*"infViewer:"*"repo:org/code is:pr is:open"*) echo '{"data":{"infViewer":{"id":"U_1"},"search":{"nodes":[],"pageInfo":{"more":false,"cursor":null}}}}' ;;
+  *) exit 1 ;;
+esac
+`,
+    );
+    const core = start(newProfile(), productionCatalog, {
+      ...env,
+      PATH: "/usr/bin:/bin",
+      GH_TOKEN: "test",
+      GITHUB_TOKEN: "test",
+    });
+    try {
+      const plugin = "inf.github";
+      expect(byBinary(await core.call("binaries.list")).gh).toMatchObject({
+        configured: true,
+        path,
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+      const { configured, revision } = await core.plugin(plugin, "status");
+      expect(configured).toBe(true);
+      expect(revision).toBe("gh:U_1");
+      const projectRoot = join(home, "code");
+      await mkdir(projectRoot);
+      for (const args of [
+        ["init", "--quiet", "--template="],
+        ["remote", "add", "origin", "git@github.com:org/code.git"],
+      ]) {
+        const proc = Bun.spawnSync([
+          "/usr/bin/git",
+          "-C",
+          projectRoot,
+          ...args,
+        ]);
+        expect(proc.exitCode).toBe(0);
+      }
+      await core.plugin("inf.projects", "open", {
+        path: projectRoot,
+        title: "Project",
+      });
+      const { projects } = await core.plugin(plugin, "projects", { revision });
+      expect(projects).toMatchObject([{ repo: "org/code", path: projectRoot }]);
+      const work = {
+        revision,
+        repos: ["org/code"],
+        kind: "pr",
+        state: "OPEN",
+        query: "",
+      };
+      expect(await core.plugin(plugin, "work", work)).toEqual({
+        nodes: [],
+        next: null,
+      });
+      await expect(
+        core.plugin(plugin, "work", { ...work, repos: ["other/org"] }),
+      ).rejects.toBeDefined();
+      // Swapping the executable must not grant the replacement access.
+      await Bun.write(path, mockCli);
+      expect(await core.plugin(plugin, "status")).toMatchObject({
+        configured: false,
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
+  "a bundled version upgrade renews only identical standard installations and honors disconnect",
+  async () => {
+    const { home, bin, env, install, standalone } = await installation();
+    const profile = newProfile();
+    const github = { plugin: "inf.github", binary: "gh" };
+    const manual = join(home, "custom-claude");
+    await install(manual);
+    let core = start(profile, productionCatalog, env);
+    let before: Record<string, Tool>;
+    try {
+      await core.call("binaries.bind", {
+        plugin: "inf.provider-claude",
+        binary: "claude",
+        path: manual,
+      });
+      before = byBinary(await core.call("binaries.list"));
+      for (const name of ["gh", "claude", "codex", "agy", "inf-dots"])
+        expect(before[name].configured).toBe(true);
+    } finally {
+      await core.stop();
+    }
+
+    // Reproduce the previous host's pins in this offline fixture. The custom
+    // path has identical bytes, Codex changed on disk, agy previously had a
+    // smaller policy and the Dots pin is newer than the running host.
+    const db = new Database(join(profile, "core.sqlite"), { create: false });
+    try {
+      db.run(`UPDATE native_bindings SET version=CASE binary
+                WHEN 'gh' THEN '1.0.1' WHEN 'inf-dots' THEN '99.0.0' ELSE '0.0.1' END`);
+      db.run(
+        "UPDATE native_bindings SET operations=json_remove(operations,'$.limits') WHERE binary='agy'",
+      );
+    } finally {
+      db.close();
+    }
+    await Bun.write(standalone, `${mockCli}# changed\n`);
+
+    core = start(profile, productionCatalog, env);
+    try {
+      const tools = byBinary(await core.call("binaries.list"));
+      expect(tools.gh).toMatchObject({
+        configured: true,
+        path: join(bin, "gh"),
+      });
+      expect(tools.gh.bindingRevision).toBeGreaterThan(
+        before.gh.bindingRevision,
+      );
+      for (const name of ["claude", "codex", "agy", "inf-dots"])
+        expect(tools[name]).toMatchObject({
+          configured: false,
+          path: before[name].path,
+          bindingRevision: before[name].bindingRevision,
+        });
+      expect(byBinary(await core.call("binaries.discover"))).toEqual(tools);
+      await core.call("binaries.unbind", github);
+    } finally {
+      await core.stop();
+    }
+    core = start(profile, productionCatalog, env);
+    try {
+      expect(byBinary(await core.call("binaries.discover")).gh).toMatchObject({
+        path: null,
+        configured: false,
+      });
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
+  "disabled plugins, restricted grants and non-bundled versions block pin refresh",
+  async () => {
+    const { home, env, standalone } = await installation();
+    const profile = newProfile();
+    const first = start(profile, productionCatalog, env);
+    let before: Record<string, Tool>;
+    try {
+      before = byBinary(await first.call("binaries.list"));
+      await first.call("plugins.enable", { id: "inf.github", enabled: false });
+    } finally {
+      await first.stop();
+    }
+    const db = new Database(join(profile, "core.sqlite"), { create: false });
+    try {
+      db.run("UPDATE native_bindings SET version='0.0.1'");
+      db.run(
+        "UPDATE native_binding_revisions SET revision=0 WHERE plugin='inf.provider-antigravity'",
+      );
+    } finally {
+      db.close();
+    }
+    await restrictedGrant(profile, standalone);
+    const catalog = await Bun.file(productionCatalog).json();
+    for (const { manifest } of catalog)
+      if (manifest.id === "inf.provider-claude") manifest.version = "99.0.0";
+    const file = join(home, "catalog.json");
+    await Bun.write(file, JSON.stringify(catalog));
+    const core = start(profile, file, env);
+    try {
+      const tools = byBinary(await core.call("binaries.discover"));
+      for (const name of ["gh", "codex", "claude", "agy"])
+        expect(tools[name]).toMatchObject({
+          path: before[name].path,
+          configured: false,
+          bindingRevision: name === "agy" ? 0 : before[name].bindingRevision,
+        });
+      await core.call("plugins.enable", { id: "inf.github", enabled: true });
+      expect(byBinary(await core.call("binaries.list")).gh.configured).toBe(
+        true,
+      );
+      expect(await Bun.file(join(home, "invoked")).exists()).toBe(false);
+    } finally {
+      await core.stop();
+    }
+  },
+);
 
 discovery(
   "discovers bundled CLIs without launching them, preserves disconnects and manual paths",
@@ -168,23 +391,7 @@ discovery(
     env.PATH += `:${join(node, "bin")}`;
 
     const profile = newProfile();
-    const grants = join(profile, "trusted-binaries.json");
-    await Bun.write(
-      grants,
-      JSON.stringify([
-        {
-          plugin: codex,
-          version: "0.1.0",
-          binary: "codex",
-          source: "installed",
-          operation: "session",
-          path: standalone,
-          policy: { args: ["app-server"], mode: "stdio" },
-          sha256: new Bun.CryptoHasher("sha256").update(mockCli).digest("hex"),
-        },
-      ]),
-    );
-    await chmod(grants, 0o600);
+    await restrictedGrant(profile, standalone);
     const core = start(profile, productionCatalog, env);
     try {
       const tools = byBinary(await core.call("binaries.list"));

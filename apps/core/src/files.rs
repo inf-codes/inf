@@ -394,6 +394,35 @@ mod unix {
             Ok(json!({"branch": (!name.is_empty()).then_some(name)}))
         }
 
+        fn origin(&self) -> Result<Value> {
+            let git_dir = self.checked_git_dir()?;
+            // Read only the fetch URL in the shared local configuration. Do
+            // not expand insteadOf rules or contact the remote. Git uses the
+            // first URL for fetch when several URLs are configured.
+            let values = match git_command(
+                &self.path,
+                &git_dir,
+                &[
+                    "config",
+                    "--local",
+                    "--no-includes",
+                    "--null",
+                    "--get-all",
+                    "remote.origin.url",
+                ],
+            ) {
+                Ok(values) => values,
+                // git config --get-all exits nonzero for an absent key.
+                Err(error) if error.code == "git_unavailable" => return Ok(Value::Null),
+                Err(error) => return Err(error),
+            };
+            Ok(values
+                .split('\0')
+                .next()
+                .and_then(remote_identity)
+                .unwrap_or(Value::Null))
+        }
+
         fn review_file_exists(&self, path: &str) -> Result<bool> {
             validate(path)?;
             let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
@@ -709,6 +738,67 @@ mod unix {
         }
     }
 
+    // Expose only a repository identity. The URL can contain a username,
+    // password or token, and a local remote can point outside the workspace.
+    fn remote_identity(raw: &str) -> Option<Value> {
+        if raw.len() > 4096
+            || raw
+                .bytes()
+                .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+            || raw.contains(['?', '#', '\\'])
+        {
+            return None;
+        }
+        let (authority, path) = if let Some((scheme, rest)) = raw.split_once("://") {
+            if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("ssh") {
+                return None;
+            }
+            rest.split_once('/')?
+        } else {
+            // Git also supports [user@]host:group/repository.
+            let (authority, path) = raw.split_once(':')?;
+            if authority.contains('/') || authority.len() < 2 {
+                return None;
+            }
+            (authority, path)
+        };
+        let host_port = authority.rsplit('@').next()?;
+        let host = if let Some((host, port)) = host_port.split_once(':') {
+            if port.parse::<u16>().ok()? == 0 {
+                return None;
+            }
+            host
+        } else {
+            host_port
+        };
+        if host.len() > 253
+            || host.split('.').any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+        {
+            return None;
+        }
+        let path = path.strip_suffix('/').unwrap_or(path);
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        if path.len() > 1024
+            || path.split('/').any(|part| {
+                matches!(part, "" | "." | "..")
+                    || !part
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'))
+            })
+        {
+            return None;
+        }
+        Some(json!({"host":host.to_ascii_lowercase(), "path":path}))
+    }
+
     fn object_id(s: &str) -> bool {
         matches!(s.len(), 40 | 64) && s.bytes().all(|b| b.is_ascii_hexdigit())
     }
@@ -838,7 +928,7 @@ mod unix {
         pub(crate) fn workspace_files(&self, method: &str, p: &Value) -> Result<Value> {
             if method.starts_with("git.") {
                 let keys: &[&str] = match method {
-                    "git.history" | "git.branch" => &["workspaceId"],
+                    "git.history" | "git.branch" | "git.origin" => &["workspaceId"],
                     "git.status" => &["workspaceId", "base", "commit", "stats"],
                     "git.diff" => &["workspaceId", "base", "commit", "path"],
                     _ => return Err(denied()),
@@ -886,6 +976,7 @@ mod unix {
                     Ok(saved)
                 }
                 "git.branch" => workspace.branch(),
+                "git.origin" => workspace.origin(),
                 "git.history" => workspace.history(),
                 "git.status" if p.get("base").is_some() || p.get("commit").is_some() => {
                     workspace.compare(p, None)

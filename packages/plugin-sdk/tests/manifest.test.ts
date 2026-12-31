@@ -82,11 +82,16 @@ test("automatic turn hooks are private server declarations paired with a grant",
   for (const [field, grant, name] of [
     ["context", "context.provide", "memory"],
     ["admission", "turns.admit", "concurrency-limit"],
+    ["queuePolicy", "turns.schedule", "conversation"],
   ] as const) {
     const dir = join(plugins, name);
     const { server, view } = await readPlugin(dir);
-    expect(view).not.toHaveProperty(field);
-    expect(view.permissions).not.toContain(grant);
+    if (field === "queuePolicy") {
+      expect(view).toBeUndefined();
+    } else {
+      expect(view).not.toHaveProperty(field);
+      expect(view.permissions).not.toContain(grant);
+    }
     const built = await buildServer(dir, server);
     expect(built.manifest[field]).toEqual(server[field]);
     const manifest = {
@@ -116,17 +121,32 @@ test("automatic turn hooks are private server declarations paired with a grant",
           methods: [method],
         }),
       ),
-      ...(field === "context"
+      ...(field === "context" || field === "queuePolicy"
         ? [{ provider: { id: manifest.id, name: "Test" } }]
+        : []),
+      ...(field === "queuePolicy"
+        ? [
+            { optional: true },
+            {
+              permissions: [grant, "turns.admit"],
+              admission: { method: "hook" },
+            },
+            {
+              permissions: [grant, "context.provide"],
+              context: { method: "hook" },
+            },
+          ]
         : []),
     ]) {
       await Bun.write(file, JSON.stringify({ ...manifest, ...change }));
       await expect(readPlugin(folder)).rejects.toThrow(
-        /context|admission|turns.admit/i,
+        /context|admission|turns.admit|queuePolicy|turns.schedule/i,
       );
       await expect(
         buildServer(folder, await Bun.file(file).json()),
-      ).rejects.toThrow(/context|admission|turns.admit/i);
+      ).rejects.toThrow(
+        /context|admission|turns.admit|queuePolicy|turns.schedule/i,
+      );
     }
   }
 });

@@ -75,7 +75,7 @@ impl Core {
         core.restore_marketplace()?;
         core.restore_unified()?;
         core.0.views.refresh_distribution(&core.0.db)?;
-        core.discover_providers(None)?;
+        core.discover_binaries(None)?;
         core.connect()?;
         core.restore_lan()?;
         core.start_jobs()?;
@@ -121,7 +121,7 @@ impl Core {
                 self.0.voice.call(method, params)
             }
             "binaries.discover" if local => {
-                self.discover_providers(None)?;
+                self.discover_binaries(None)?;
                 self.bindings("binaries.list", params)
             }
             "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
@@ -144,7 +144,7 @@ impl Core {
             "plugins.enable" => {
                 let result = self.enable_plugin(&params)?;
                 if local && params["enabled"] == true {
-                    self.discover_providers(params["id"].as_str())?;
+                    self.discover_binaries(params["id"].as_str())?;
                 }
                 Ok(result)
             }

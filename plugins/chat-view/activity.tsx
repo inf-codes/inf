@@ -502,6 +502,8 @@ function Item({ turn, item }: Props) {
       if (phase(item.status, turn) === "running")
         return (
           <ImageGeneration
+            size="fluid"
+            className="max-w-52"
             resolution=""
             prompt={item.detail}
             label={item.title}

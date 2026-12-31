@@ -34,7 +34,9 @@ export function resources(
     },
     process: {
       run: (input: NativeOperation) => call<NativeResult>("process.run", input),
-      async spawn(input: NativeOperation): Promise<NativeStream> {
+      async spawn(
+        input: NativeOperation & { captureImages?: boolean },
+      ): Promise<NativeStream> {
         const { id, cwd } = await call<{ id: string; cwd: string }>(
           "process.spawn",
           input,

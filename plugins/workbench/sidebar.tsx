@@ -1,7 +1,10 @@
+import { validPreference } from "@inf.codes/plugin-preferences/contract";
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
+import { type Selection, Slot } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const storage = "inf.workbench.sidebar-width";
+const leftWidth = "inf.workbench.sidebar-width";
+const rightWidth = "inf.workbench.right-width";
 function measure() {
   const root =
     typeof document === "undefined" ? undefined : document.documentElement;
@@ -20,54 +23,64 @@ function measure() {
     ? Math.max(228, Math.min(296, Math.round(available * 0.28)))
     : Math.max(264, Math.min(324, Math.round(viewport * 0.24)));
   const max = Math.min(480, Math.max(224, available - 354));
-  return { viewport, auto, max, fold: folded ? { division, gap } : null };
+  return {
+    viewport,
+    sheetWidth: Math.floor(viewport - (bar ? read("inset") : 0)),
+    auto,
+    max,
+    fold: folded ? { division, gap } : null,
+  };
 }
 
-function saved(raw?: string) {
-  try {
-    const value = Number(raw ?? localStorage.getItem(storage));
-    if (value >= 224 && value <= 480) return value;
-  } catch {
-    // Server rendering and private WebViews may not have local storage.
-  }
+function useSavedWidth(key: string) {
+  const parse = (value: string | null) =>
+    value !== "auto" && validPreference(key, value) ? Number(value) : undefined;
+  const [custom, set] = useState(() => {
+    try {
+      return parse(localStorage.getItem(key));
+    } catch {
+      return undefined;
+    }
+  });
+  useLayoutEffect(() => onPreference(key, (value) => set(parse(value))), [key]);
+  return custom;
 }
 
-export function usePanelWidth() {
-  const [custom, set] = useState(saved);
-  useLayoutEffect(
-    () => onPreference(storage, (value) => set(saved(value))),
-    [],
-  );
-  const [{ viewport, auto, max, fold }, resize] = useState(measure);
+function Divider({
+  side,
+  width,
+  min,
+  max,
+}: {
+  side: "left" | "right";
+  width: number;
+  min: number;
+  max: number;
+}) {
   const drag = useRef<{ start: number; width: number } | null>(null);
-  useLayoutEffect(() => {
-    const update = () => resize(measure());
-    window.addEventListener("resize", update);
-    // The WebView can receive its initial UIKit geometry during React's mount.
-    update();
-    return () => window.removeEventListener("resize", update);
-  }, []);
-  const width = fold?.division ?? Math.min(custom ?? auto, max);
+  const direction = side === "right" ? -1 : 1;
   function change(value?: number) {
-    const next =
+    savePreference(
+      side === "right" ? rightWidth : leftWidth,
       value === undefined
-        ? undefined
-        : Math.round(Math.min(Math.max(value, 224), max));
-    savePreference(storage, next ? String(next) : "auto");
+        ? "auto"
+        : String(Math.round(Math.min(Math.max(value, min), max))),
+    );
   }
-  const divider = fold ? null : (
+  return (
     <hr
-      aria-label="Resize sidebar"
+      aria-label={side === "right" ? "Resize right panel" : "Resize sidebar"}
       aria-orientation="vertical"
-      aria-valuemin={224}
+      aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
+      aria-valuetext={`${width} px`}
       tabIndex={0}
       title="Drag to resize · Double-click to reset"
-      className="sidebar-grip"
+      className={side === "right" ? "right-panel-grip" : "sidebar-grip"}
       onDoubleClick={() => change()}
       onPointerDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 || !event.isPrimary) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         drag.current = { start: event.clientX, width };
@@ -75,21 +88,110 @@ export function usePanelWidth() {
       onPointerMove={(event) => {
         const from = drag.current;
         if (from && event.currentTarget.hasPointerCapture(event.pointerId))
-          change(from.width + event.clientX - from.start);
+          change(from.width + direction * (event.clientX - from.start));
       }}
       onLostPointerCapture={() => {
         drag.current = null;
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") change();
-        else if (event.key === "ArrowLeft") change(width - 12);
-        else if (event.key === "ArrowRight") change(width + 12);
+        else if (event.key === "ArrowLeft") change(width - direction * 12);
+        else if (event.key === "ArrowRight") change(width + direction * 12);
+        else if (event.key === "Home") change(min);
+        else if (event.key === "End") change(max);
         else return;
         event.preventDefault();
       }}
     />
   );
-  return { width, gap: fold?.gap ?? 0, divider, narrow: viewport < 768 };
+}
+
+export function usePanelWidth(hasPanel: boolean, frameWidth?: number) {
+  const custom = useSavedWidth(leftWidth);
+  const [{ viewport, auto, max: listLimit, fold, sheetWidth }, resize] =
+    useState(measure);
+  useLayoutEffect(() => {
+    const update = () => resize(measure());
+    window.addEventListener("resize", update);
+    // The WebView can receive its initial UIKit geometry during React's mount.
+    update();
+    return () => window.removeEventListener("resize", update);
+  }, []);
+  const narrow = viewport < 768;
+  const splitSpace = (frameWidth ?? sheetWidth) - (fold?.gap ?? 0);
+  // Keep the chat and its tools side by side on tablets. Hide the pinned
+  // list only when three columns cannot fit, or the fold separates two panes.
+  const drawer = narrow || (hasPanel && (!!fold || splitSpace < 224 + 700));
+  const max =
+    hasPanel && !drawer ? Math.min(listLimit, splitSpace - 700) : listLimit;
+  const width = fold?.division ?? Math.min(custom ?? auto, max);
+  const divider = fold ? null : (
+    <Divider side="left" width={width} min={224} max={max} />
+  );
+  return {
+    width,
+    gap: fold?.gap ?? 0,
+    divider,
+    narrow,
+    drawer,
+    sheetWidth,
+    splitSpace,
+  };
+}
+
+export function RightPanel({
+  context,
+  available,
+  sheetWidth,
+  gap,
+  division,
+}: {
+  context: Selection;
+  available: number;
+  sheetWidth: number;
+  gap: number;
+  division?: number;
+}) {
+  const custom = useSavedWidth(rightWidth);
+  const panel = context.rightPanel;
+  const split = panel?.active && !panel.compact;
+  const min = 320;
+  // A compact sheet is portalled to the viewport. The split pane must leave
+  // room for the chat and never include the chat list or the display fold.
+  const max = split ? available - 340 : sheetWidth;
+  const auto = split
+    ? division
+      ? available - division
+      : Math.round(available / 2)
+    : sheetWidth < 640
+      ? max
+      : Math.min(Math.round(max * 0.9), 640);
+  // Clamping for a smaller window must never overwrite the preferred width.
+  const width = Math.min(max, Math.max(min, custom ?? auto));
+  const divider = max > min && (
+    <Divider side="right" width={width} min={min} max={max} />
+  );
+  const sheet =
+    panel?.compact && panel.active && max > 0
+      ? {
+          style: { width, maxWidth: "calc(100% - var(--bar-inset, 0px))" },
+          divider,
+        }
+      : undefined;
+  return (
+    <div
+      className={split ? "workspace-right" : "contents"}
+      style={split ? { width, marginInlineStart: gap } : undefined}
+    >
+      {split && divider}
+      <Slot
+        name="workbench.right/v1"
+        context={
+          sheet ? { ...context, rightPanel: { ...panel, sheet } } : context
+        }
+      />
+    </div>
+  );
 }
 
 export type Visit = { peer: string | null; id: string };

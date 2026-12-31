@@ -1,13 +1,9 @@
 import { expect, test } from "bun:test";
-import {
-  Client,
-  Registry,
-  type Selection,
-  type Snapshot,
-} from "@inf.codes/ui-runtime";
+import { Client, Registry } from "@inf.codes/ui-runtime";
 import manifest from "../plugin.json";
-import { id, sessionKey, sessions } from "../session";
+import { id, sessions } from "../session";
 import setup from "../ui";
+import { getReview, selection, state, workspace } from "./fixture";
 
 test("the public view registers exactly the declared header, panel and composer slots", () => {
   const registry = new Registry("inf.workbench");
@@ -22,17 +18,12 @@ test("the public view registers exactly the declared header, panel and composer 
 });
 
 test("the composer callback follows the live draft and is never reused across chats, worktrees, nodes or clients", () => {
-  const state = { identity: { networkId: "one", nodeId: "host" } } as Snapshot;
-  const selection = {
-    workspace: { id: "work" },
-    chat: { id: "chat" },
-  } as Selection;
-  const key = sessionKey(state, selection);
   const get = sessions();
   const client = new Client(async () => {
     throw Error("No RPC should send a message");
   });
-  const a = get(key, "work", client.query);
+  const a = get(state, selection, client);
+  if (!a) throw Error("Missing Git review");
   const messages: string[] = [];
   const unbind = a.bind(() => false);
   expect(a.add("busy")).toBe(false);
@@ -42,23 +33,29 @@ test("the composer callback follows the live draft and is never reused across ch
   });
   unbind();
   expect(a.add("")).toBe(false);
-  expect(get(key, "work", client.query).add("draft")).toBe(true);
+  expect(get(state, selection, client)?.add("draft")).toBe(true);
   for (const other of [
-    sessionKey(
+    get(
       { ...state, identity: { ...state.identity, networkId: "other" } },
       selection,
+      client,
     ),
-    sessionKey(
+    get(
       { ...state, identity: { ...state.identity, nodeId: "other" } },
       selection,
+      client,
     ),
-    sessionKey(state, { ...selection, chat: undefined, draft: { id: "new" } }),
-    sessionKey(state, { ...selection, workspace: undefined }),
+    get(state, { ...selection, chat: undefined, draft: { id: "new" } }, client),
+    get(
+      state,
+      { ...selection, workspace: { ...workspace, id: "elsewhere" } },
+      client,
+    ),
   ]) {
-    expect(get(other, "work", client.query).add("crossed")).toBe(false);
+    expect(other?.add("crossed")).toBe(false);
   }
   const different = new Client(async () => null);
-  expect(get(key, "work", different.query).add("crossed")).toBe(false);
+  expect(get(state, selection, different)?.add("crossed")).toBe(false);
   current();
   expect(a.add("archived")).toBe(false);
   expect(messages).toEqual(["draft"]);
@@ -75,7 +72,7 @@ test("overlapping refreshes combine into one follow-up and a late response canno
     });
     return new Promise((resolve) => pending.push(resolve));
   });
-  const review = sessions()("chat", "work", client.query);
+  const review = getReview(client);
   const stop = review.subscribe(() => {});
   const first = review.refresh();
   await Promise.all([review.refresh(), review.refresh()]);
@@ -102,7 +99,7 @@ test("an RPC failure clears stale working tree data and a new read recovers", as
     if (error) throw Error("Unavailable");
     return { branch: null, files: [] };
   });
-  const review = sessions()("chat", "work", client.query);
+  const review = getReview(client);
   const stop = review.subscribe(() => {});
   await review.refresh();
   expect(review.snapshot().status?.branch).toBeNull();

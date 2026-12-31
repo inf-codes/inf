@@ -1,7 +1,8 @@
 use super::{Binding, Core, Result, Source};
 use crate::resources::Binaries;
 use rusqlite::Connection;
-use std::{collections::BTreeMap, path::PathBuf};
+use semver::Version;
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 // PATH is useful as a hint in Settings, but may point into a workspace.
 // Only inspect standard installation directories for unattended binding.
@@ -66,7 +67,25 @@ fn installed(name: &str) -> Option<PathBuf> {
         .iter()
         .find(|dir| dir.join(name).symlink_metadata().is_ok())?;
     super::trusted_ancestors(bin).ok()?;
-    let path = bin.join(name).canonicalize().ok()?;
+    let command = bin.join(name);
+    let link = command.symlink_metadata().ok()?;
+    if link.is_symlink() {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and returns the effective user ID.
+        if link.uid() != 0 && link.uid() != unsafe { libc::geteuid() } {
+            return None;
+        }
+    }
+    let path = command.canonicalize().ok()?;
+    // Homebrew Cellar binaries retain the command name. npm shims in the
+    // same bin directory can legitimately point at scripts such as cli.js.
+    if ["/opt/homebrew/Cellar", "/usr/local/Cellar"]
+        .iter()
+        .any(|dir| path.starts_with(dir))
+        && path.file_name()? != name
+    {
+        return None;
+    }
     path.to_str()?;
     (bins.iter().any(|dir| path == dir.join(name))
         || packages.iter().any(|dir| path.starts_with(dir)))
@@ -79,15 +98,35 @@ fn installed(_: &str) -> Option<PathBuf> {
     None
 }
 
-fn untouched(db: &Connection, id: &str, name: &str) -> Result<bool> {
-    // Revision survives Disconnect. Bindings predating revisions start at zero.
-    Ok(Core::enabled(db, id)?
-        && Core::binding_revision(db, id)? == 0
-        && Binding::read(db, id, name)?.is_none())
+// Check eligibility before hashing, then check the same revision and the full
+// executable policy in the write transaction. Disconnect leaves a revision
+// but no binding. Older manual bindings predating revisions stay untouched.
+fn eligible_revision(
+    db: &Connection,
+    id: &str,
+    name: &str,
+    version: &Version,
+    prepared: Option<&Binding>,
+) -> Result<Option<i64>> {
+    if !Core::enabled(db, id)? {
+        return Ok(None);
+    }
+    let revision = Core::binding_revision(db, id)?;
+    let Some(current) = Binding::read(db, id, name)? else {
+        return Ok((revision == 0).then_some(revision));
+    };
+    let upgrade = revision > 0
+        && Version::parse(&current.version).is_ok_and(|old| old.cmp_precedence(version).is_lt())
+        && prepared.is_none_or(|next| {
+            current.path.as_os_str() == next.path.as_os_str()
+                && current.sha256 == next.sha256
+                && current.operations == next.operations
+        });
+    Ok(upgrade.then_some(revision))
 }
 
 impl Core {
-    pub(crate) fn discover_providers(&self, only: Option<&str>) -> Result<()> {
+    pub(crate) fn discover_binaries(&self, only: Option<&str>) -> Result<()> {
         if std::env::var("INF_DISABLE_PROVIDER_DISCOVERY").is_ok_and(|value| value == "1") {
             return Ok(());
         }
@@ -96,11 +135,10 @@ impl Core {
         let Ok(grants) = super::owner_grants(&self.0.resources.profile) else {
             return Ok(());
         };
-        let bundled: BTreeMap<String, Binaries> = serde_json::from_str(include_str!(concat!(
-            env!("OUT_DIR"),
-            "/provider-discovery.json"
-        )))?;
-        for (id, tools) in bundled {
+        let bundled: BTreeMap<String, (String, Binaries)> = serde_json::from_str(include_str!(
+            concat!(env!("OUT_DIR"), "/provider-discovery.json")
+        ))?;
+        for (id, (version, tools)) in bundled {
             if only.is_some_and(|target| target != id)
                 || !self.0.plugins.contains_key(&id)
                 || grants.iter().any(|grant| grant.plugin == id)
@@ -110,16 +148,21 @@ impl Core {
             let Some(plugin) = self.0.plugins.get(&id) else {
                 continue;
             };
-            if plugin.unified || plugin.installed_tools() != Some(&tools) {
+            if plugin.version() != version || plugin.installed_tools() != Some(&tools) {
                 continue;
             }
+            let Ok(version) = Version::parse(&version) else {
+                continue;
+            };
             for (name, tool) in tools {
-                if !tool.auto_discover
-                    || tool.source != Source::Installed
-                    || !untouched(&*self.0.db.read()?, &id, &name)?
-                {
+                if !tool.auto_discover || tool.source != Source::Installed {
                     continue;
                 }
+                let Some(revision) =
+                    eligible_revision(&*self.0.db.read()?, &id, &name, &version, None)?
+                else {
+                    continue;
+                };
                 let Some(path) = installed(&name) else {
                     continue;
                 };
@@ -129,7 +172,16 @@ impl Core {
                     continue;
                 };
                 self.0.db.write(|db| {
-                    if untouched(db, &id, &name)? {
+                    if eligible_revision(db, &id, &name, &version, Some(&binding))?
+                        == Some(revision)
+                        && self
+                            .0
+                            .plugins
+                            .get(&id)
+                            .is_some_and(|p| Arc::ptr_eq(&p, &plugin))
+                        && super::owner_grants(&self.0.resources.profile)
+                            .is_ok_and(|grants| !grants.iter().any(|grant| grant.plugin == id))
+                    {
                         binding.store(db, &id, &name)?;
                     }
                     Ok(())

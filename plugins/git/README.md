@@ -1,6 +1,6 @@
 # Git
 
-**Git** (`inf.git`, version `1.0.0`) is an optional Inf V1 plugin for reviewing the selected chat's workspace. The computer that owns the workspace runs the Git reads. The same panel opens beside the chat on desktop and in a sheet on smaller screens.
+**Git** (`inf.git`, version `1.0.2`) is an optional Inf V1 plugin for reviewing the selected chat's workspace. The computer that owns the workspace runs the Git reads. Changes opens beside the chat on desktops and tablets. Narrow screens use a sheet. Drag the left edge to resize it, or double-click to reset. Files shares the same width.
 
 ## Review a change
 
@@ -14,7 +14,7 @@
 
 Git uses the public `git.read` operations for branch, status, comparisons and history. It delegates working tree previews to `inf.files/diff` so new text files use the same path and size checks as Files. **Files** handles editing separately. Git has no permission to edit files, change branches, stage, commit, fetch or send chat messages.
 
-The header, summary and panel share a working tree read. Status refreshes on focus, when opening the panel and after Core updates settle. Use **Refresh Git changes** to reread history and changes after an external edit. Some files have no line counts. A fraction beside the totals shows how many files have counts.
+The header, summary and panel share status and recent history for the selected workspace. Status refreshes on focus, after Core updates settle and when opening the panel if the last read is more than 1.5 seconds old. Hovering over a file or focusing its row starts a preview of that file. Only the most recent preview is cached in the active chat. Use **Refresh Git changes** to reread history and changes after an external edit. Some files have no line counts. A fraction beside the totals shows how many files have counts.
 
 Core limits history to 100 recent commits and up to 256 local branches. Workspace restrictions can exclude paths or block a preview. The shared diff parser displays large patches as plain text with copying and Viewed still available. Line selection and whitespace folding require a structured diff.
 

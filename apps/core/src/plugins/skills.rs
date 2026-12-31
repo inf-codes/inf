@@ -50,6 +50,7 @@ impl Definition {
                     && method != "tool.run"
                     && !m.is_context_method(method)
                     && !m.is_admission(method)
+                    && !m.is_scheduler(method)
                     && m.methods.contains(method)
                     && m.schemas.contains_key(method)
             })

@@ -31,18 +31,76 @@ import {
 import {
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 import { DocumentPane, type Drafts } from "./document";
-
-type Entry = { name: string; path: string; kind: "file" | "directory" };
-type Result = { key: string; entries?: Entry[]; error?: string };
+import { fileMetadata } from "./metadata";
 
 const id = "inf.files-view";
 type Locations = Map<string, { path?: string; directory: string }>;
+
+type Read<T> = {
+  key: string;
+  peek(): T | undefined;
+  load(refresh: boolean): Promise<T>;
+};
+
+function useMetadata<T>(
+  read: Read<T> | undefined,
+  returning: boolean,
+  cursor?: number,
+) {
+  const key = read?.key;
+  const [result, setResult] = useState<{
+    key: string;
+    data?: T;
+    error?: string;
+  }>();
+  const [version, setVersion] = useState(0);
+  const revalidate = useRef(returning);
+  const load = useEffectEvent(() => read?.load(revalidate.current));
+  useEffect(() => {
+    if (!key) return;
+    let active = true;
+    // The first open can reuse the preload. On navigation and explicit
+    // refresh, show the cached rows immediately and verify them in parallel.
+    load()?.then(
+      (data) => {
+        if (active) setResult({ key, data });
+      },
+      (error) => {
+        if (active) setResult({ key, error: errorMessage(error) });
+      },
+    );
+    revalidate.current = true;
+    const focus = () => setVersion((v) => v + 1);
+    window.addEventListener("focus", focus);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", focus);
+    };
+  }, [key, version]);
+  // Wait for a quiet moment during streaming. Cursor changes must never
+  // cancel an initial load or delay user-initiated navigation.
+  const previous = useRef({ key, cursor });
+  useEffect(() => {
+    const last = previous.current;
+    previous.current = { key, cursor };
+    if (!key || key !== last.key || last.cursor === cursor) return;
+    const timer = setTimeout(() => setVersion((v) => v + 1), 900);
+    return () => clearTimeout(timer);
+  }, [key, cursor]);
+  const current = result?.key === key ? result : undefined;
+  return {
+    data: current ? current.data : read?.peek(),
+    error: current?.error,
+    refresh: () => setVersion((v) => v + 1),
+  };
+}
 
 function Explorer({
   workspaceId,
@@ -55,7 +113,7 @@ function Explorer({
   drafts: Drafts;
   scope: string;
 }) {
-  const { query, state } = useCore();
+  const core = useCore();
   const [path, open] = useState(
     () => locations.get(scope)?.path ?? drafts.get(scope)?.file.path,
   );
@@ -71,35 +129,14 @@ function Explorer({
     if (locations.size > 256)
       locations.delete(locations.keys().next().value ?? "");
   }, [locations, scope, path, directory]);
-  const [result, setResult] = useState<Result>();
-  const [version, refreshList] = useState(0);
-  const key = directory;
-  const current = result?.key === key ? result : null;
-  const cursor = state?.cursor;
-  useEffect(() => {
-    if (path) return;
-    let cancelled = false;
-    const load = () => {
-      query<Entry[]>("plugin.call", {
-        plugin: "inf.files",
-        method: "list",
-        params: directory ? { workspaceId, path: directory } : { workspaceId },
-      }).then(
-        (entries) => {
-          if (!cancelled) setResult({ key, entries });
-        },
-        (error) => {
-          if (!cancelled) setResult({ key, error: errorMessage(error) });
-        },
-      );
-    };
-    // Coalesce bursts of changes while a turn is streaming on this node.
-    const timer = setTimeout(load, 100);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [workspaceId, key, directory, path, cursor, version, query]);
+  const listing = path
+    ? undefined
+    : fileMetadata(core, workspaceId, directory)?.list;
+  const {
+    data: entries,
+    error,
+    refresh: refreshList,
+  } = useMetadata(listing, locations.has(scope), core.state?.cursor);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {path ? (
@@ -137,30 +174,30 @@ function Explorer({
               className="ml-auto"
               aria-label="Refresh files"
               title="Refresh files"
-              onClick={() => refreshList((v) => v + 1)}
+              onClick={refreshList}
             >
               <Icon glyph={refresh} />
             </Button>
           </div>
           <div
-            key={key}
+            key={directory}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
           >
-            {current?.error ? (
+            {error || !listing ? (
               <p
                 role="alert"
                 className="wrap-anywhere p-2 text-sm text-destructive"
               >
-                {current.error}
+                {error ?? core.error ?? "Workspace unavailable"}
               </p>
-            ) : !current?.entries ? (
+            ) : !entries ? (
               <p className="p-2 text-sm text-muted-foreground">Loading…</p>
-            ) : current.entries.length === 0 ? (
+            ) : entries.length === 0 ? (
               <p className="p-2 text-sm text-muted-foreground">
                 No files to display
               </p>
             ) : (
-              current.entries.map((row) => {
+              entries.map((row) => {
                 const isFolder = row.kind === "directory";
                 return (
                   <Button
@@ -188,35 +225,21 @@ function Explorer({
   );
 }
 
-function Branch({ workspace }: { workspace: Workspace }) {
-  const { query } = useCore();
-  const [name, setName] = useState<string>();
-  useEffect(() => {
-    let current = true;
-    async function read() {
-      try {
-        const { branch } = await query<{ branch: string | null }>(
-          "plugin.call",
-          {
-            plugin: "inf.files",
-            method: "branch",
-            params: { workspaceId: workspace.id },
-          },
-        );
-        if (current) setName(branch ?? "Detached HEAD");
-      } catch {
-        // Scratch chats and older hosts can still provide files.
-        if (current) setName(undefined);
-      }
-    }
-    void read();
-    window.addEventListener("focus", read);
-    return () => {
-      current = false;
-      window.removeEventListener("focus", read);
-    };
-  }, [query, workspace.id]);
-  if (!name) return null;
+function Branch({
+  workspace,
+  returning,
+}: {
+  workspace: Workspace;
+  returning: boolean;
+}) {
+  const core = useCore();
+  const { data } = useMetadata(
+    fileMetadata(core, workspace.id)?.branch,
+    returning,
+  );
+  // Scratch chats and older hosts can still provide files.
+  if (!data) return null;
+  const name = data.branch ?? "Detached HEAD";
   return (
     <div
       className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
@@ -272,7 +295,13 @@ function Browser({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {enabled && <Branch key={scope} workspace={workspace} />}
+            {enabled && (
+              <Branch
+                key={scope}
+                workspace={workspace}
+                returning={locations.has(scope)}
+              />
+            )}
           </div>
         ) : (
           <span className="flex-1 font-medium">Files</span>
@@ -307,15 +336,14 @@ function Browser({
 }
 
 function Panel({
-  compact,
+  panel,
   close,
   children,
 }: {
-  compact: boolean;
+  panel: NonNullable<Selection["rightPanel"]>;
   close: () => void;
   children: ReactNode;
 }) {
-  const [width, resize] = useState(50);
   // Moving this portal between the split pane and sheet keeps the editor model,
   // unsaved changes, scroll position and current directory across rotations.
   const [host] = useState(() => {
@@ -323,8 +351,6 @@ function Panel({
     element.style.display = "contents";
     return element;
   });
-  const drag = useRef<{ start: number; percent: number; total: number }>(null);
-  const change = (n: number) => resize(Math.min(75, Math.max(28, n)));
   const body = (
     <div
       className="flex min-h-0 min-w-0 flex-1 flex-col"
@@ -336,7 +362,7 @@ function Panel({
   return (
     <>
       {createPortal(children, host)}
-      {compact ? (
+      {panel.compact ? (
         <Sheet
           open
           onOpenChange={(open) => {
@@ -345,9 +371,11 @@ function Panel({
         >
           <SheetContent
             side="right"
+            style={panel.sheet?.style}
             showCloseButton={false}
             className="gap-0 bg-background data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
           >
+            {panel.sheet?.divider}
             <SheetTitle className="sr-only">Workspace files</SheetTitle>
             {body}
           </SheetContent>
@@ -356,47 +384,7 @@ function Panel({
         <aside
           aria-label="Workspace files"
           className="relative flex min-h-0 shrink-0 flex-col border-s bg-background"
-          style={{ width: `clamp(320px, ${width}%, calc(100% - 340px))` }}
         >
-          <hr
-            className="absolute inset-y-0 -left-1 z-10 m-0 h-full w-2 cursor-col-resize touch-none border-0 hover:bg-brand/20 focus-visible:bg-brand/30"
-            aria-label="Resize files"
-            aria-orientation="vertical"
-            aria-valuenow={Math.round(width)}
-            aria-valuemin={28}
-            aria-valuemax={75}
-            tabIndex={0}
-            onDoubleClick={() => resize(50)}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowLeft") change(width + 3);
-              else if (e.key === "ArrowRight") change(width - 3);
-              else if (e.key === "Enter") resize(50);
-              else return;
-              e.preventDefault();
-            }}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return;
-              const el = e.currentTarget;
-              const pane = el.parentElement;
-              const total = pane?.parentElement?.clientWidth;
-              if (!total || !pane) return;
-              e.preventDefault();
-              el.setPointerCapture(e.pointerId);
-              drag.current = {
-                start: e.clientX,
-                percent: (100 * pane.offsetWidth) / total,
-                total,
-              };
-            }}
-            onLostPointerCapture={() => {
-              drag.current = null;
-            }}
-            onPointerMove={(e) => {
-              const d = drag.current;
-              if (d && e.currentTarget.hasPointerCapture(e.pointerId))
-                change(d.percent + ((d.start - e.clientX) * 100) / d.total);
-            }}
-          />
           {body}
         </aside>
       )}
@@ -416,7 +404,7 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
   ]);
   const close = () => rightPanel.show();
   return (
-    <Panel compact={rightPanel.compact} close={close}>
+    <Panel panel={rightPanel} close={close}>
       <Browser
         key={node}
         locations={locations}
@@ -430,8 +418,27 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
 }
 
 function Toggle({ rightPanel, workspace }: Selection) {
+  const core = useCore();
+  const active = rightPanel?.active === id;
+  const files =
+    rightPanel && !active ? fileMetadata(core, workspace?.id) : undefined;
+  const preload = () => {
+    if (!files || document.hidden) return;
+    void files.list.load().catch(() => {});
+    void files.branch.load().catch(() => {});
+  };
+  const idle = useEffectEvent(preload);
+  const key = files?.list.key;
+  useEffect(() => {
+    if (!key) return;
+    const timer = setTimeout(idle, 180);
+    document.addEventListener("visibilitychange", idle);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", idle);
+    };
+  }, [key]);
   if (!rightPanel) return null;
-  const active = rightPanel.active === id;
   const label = "Open chat files";
   return (
     <Tooltip>
@@ -444,6 +451,8 @@ function Toggle({ rightPanel, workspace }: Selection) {
             variant="ghost"
             size="icon"
             className="size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
+            onPointerEnter={preload}
+            onFocus={preload}
             onClick={() => rightPanel.show(active ? undefined : id)}
           />
         }

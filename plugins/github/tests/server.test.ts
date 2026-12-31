@@ -44,7 +44,39 @@ const project = {
 };
 const target = { ...issue, itemId: sample.id };
 const viewer = { configured: true, revision: 3 };
-const workspace = { id: "worktree", path: "/checkout/other" };
+const root = { id: "default", projectId: "p", path: "/checkout" };
+const workspace = {
+  id: "worktree",
+  projectId: "p",
+  path: "/checkout/other",
+  isWorktree: true,
+};
+const local = { id: "p", name: "Code", path: root.path };
+const work = { repos: [repo], kind: "pr", state: "OPEN", query: "" };
+const searchPull = {
+  ...pull,
+  __typename: "PullRequest",
+  repository: project,
+  reviewRequests: {
+    nodes: [
+      { requestedReviewer: { login: "reviewer" } },
+      { requestedReviewer: { slug: "team" } },
+    ],
+  },
+  latestReviews: {
+    nodes: [{ author: { login: "reviewer" } }, { author: { login: "dev" } }],
+  },
+  commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+};
+const sources = [
+  {
+    project: local,
+    workspace: root,
+    origin: { host: "github.com", path: repo },
+  },
+];
+let worktreeRepo = repo;
+let changeCheckoutOnRead = false;
 const provider = {
   id: "inf.provider-test",
   name: "Test",
@@ -78,6 +110,9 @@ let db: Database;
 let configured = true;
 
 beforeEach(() => {
+  worktreeRepo = repo;
+  changeCheckoutOnRead = false;
+  sources.length = 1;
   configured = true;
   requests.length = replies.length = creations.length = starts.length = 0;
   db = new Database(":memory:");
@@ -90,7 +125,13 @@ beforeEach(() => {
       case "secrets.status":
         expect(params).toEqual({ set: "github", key: "token" });
         return ok({ ...viewer, configured });
+      case "process.spawn":
+        return JSON.stringify({
+          ok: false,
+          error: { code: "binary_untrusted", message: "No CLI" },
+        });
       case "http.request": {
+        if (changeCheckoutOnRead) worktreeRepo = "org/changed";
         expect(Object.keys(params).sort()).toEqual(["body", "endpoint"]);
         expect(params.endpoint).toBe("graphql");
         expect(Object.keys(params.body).sort()).toEqual(["query", "variables"]);
@@ -110,8 +151,24 @@ beforeEach(() => {
         return ok(db.query(params.sql).get(...params.params));
       case "db.run":
         return ok(db.query(params.sql).run(...params.params));
+      case "projects.list":
+        return ok(sources.map((s) => s.project));
       case "workspaces.list":
-        return ok([{ id: "default", path: "/checkout" }, workspace]);
+        return ok([...sources.map((s) => s.workspace), workspace]);
+      case "git.origin": {
+        expect(Object.keys(params)).toEqual(["workspaceId"]);
+        if (params.workspaceId === workspace.id)
+          return ok({ host: "ssh.github.com", path: worktreeRepo });
+        if (params.workspaceId === "gone")
+          return JSON.stringify({
+            ok: false,
+            error: { code: "missing", message: "private" },
+          });
+        return ok(
+          sources.find((s) => s.workspace.id === params.workspaceId)?.origin ??
+            null,
+        );
+      }
       case "providers.list":
         return ok([
           provider,
@@ -143,7 +200,7 @@ afterEach(() => {
 test("declares one fixed POST, a Core bearer binding and a view RPC for every method", () => {
   expect(manifest).toMatchObject({
     id: "inf.github",
-    version: "1.0.0",
+    version: "1.2.0",
     optional: true,
   });
   expect(manifest.http).toEqual({
@@ -160,6 +217,9 @@ test("declares one fixed POST, a Core bearer binding and a view RPC for every me
       "http.direct",
       "http.request:graphql",
       "secrets.use:github/token",
+      "git.read",
+      "projects.read",
+      "workspaces.read",
     ]),
   );
   for (const method of manifest.methods)
@@ -173,8 +233,9 @@ test("no HTTP until configured, no credential output or calls after a revision c
   expect(await github("status", {})).toEqual({
     configured: false,
     revision: 3,
+    unavailable: true,
   });
-  await expect(call("repositories")).rejects.toMatchObject({
+  await expect(call("work", work)).rejects.toMatchObject({
     code: "github_auth",
   });
   configured = true;
@@ -184,16 +245,200 @@ test("no HTTP until configured, no credential output or calls after a revision c
   expect(requests).toHaveLength(0);
 });
 
-test("repository, issue and PR lists bind variables and propagate pagination", async () => {
-  const after = 'page"){viewer{login}}#';
+test("verify saved tokens without exposing credentials or falling back to gh", async () => {
+  expect(manifest.viewPermissions).toContain("secrets.set");
+  expect(manifest.permissions).not.toContain("secrets.set");
   replies.push(
-    success({ viewer: { login: "jan", repositories: page([project], after) } }),
+    { status: 401, body: "private message" },
+    "private message",
+    success({ viewer: { id: "viewer" } }),
   );
-  expect(await call("repositories")).toEqual({
-    viewer: "jan",
-    nodes: [{ name: repo, issues: true, archived: false }],
-    next: after,
+  for (const tokenError of ["rejected", "unverified"])
+    expect(await github("status", {})).toEqual({
+      configured: false,
+      revision: 3,
+      tokenError,
+    });
+  expect(await github("status", {})).toEqual(viewer);
+  expect(requests).toEqual(
+    Array(3).fill({ query: "query Viewer { viewer { id } }", variables: {} }),
+  );
+});
+
+function addProject(id: string, path: string, host = "github.com") {
+  const dir = "/projects/" + id;
+  sources.push({
+    project: { id, name: id, path: dir },
+    workspace: { id, projectId: id, path: dir },
+    origin: { host, path },
   });
+}
+
+test("the project picker uses local root origins, skips unavailable and unrelated remotes and never contacts GitHub", async () => {
+  addProject("gone", "org/gone");
+  addProject("other", "org/other", "ssh.github.com");
+  addProject("third", "org/third", "github.com.invalid");
+  addProject("invalid", "org/sub/repo");
+  expect(await github("projects", {})).toEqual({
+    projects: [
+      { ...local, repo, workspaceId: root.id },
+      {
+        id: "other",
+        name: "other",
+        path: "/projects/other",
+        repo: "org/other",
+        workspaceId: "other",
+      },
+    ],
+  });
+  expect(requests).toHaveLength(0);
+});
+
+test("search scopes All projects, deduplicates clones, checks and review requests, and uses cursors", async () => {
+  addProject("clone", repo.toUpperCase());
+  addProject("second", "org/second");
+  const other = {
+    ...searchPull,
+    id: "node-2",
+    number: 2,
+    repository: { nameWithOwner: "ORG/second" },
+    commits: { nodes: [] },
+    isDraft: true,
+    state: "MERGED",
+  };
+  const query = 'author:jan label:"good first issue"';
+  replies.push(
+    success({ search: page([searchPull, other, searchPull], "next") }),
+  );
+  expect(
+    await call("work", {
+      ...work,
+      repos: [repo, repo.toUpperCase(), "org/second"],
+      state: "ANY",
+      query,
+    }),
+  ).toMatchObject({
+    next: "next",
+    nodes: [
+      {
+        repo,
+        id: sample.id,
+        reviewers: ["reviewer", "team", "dev"],
+        checks: "SUCCESS",
+        mergeable: "MERGEABLE",
+        draft: false,
+      },
+      {
+        repo: "ORG/second",
+        number: 2,
+        draft: true,
+        state: "MERGED",
+        checks: null,
+      },
+    ],
+  });
+  expect(requests[0].query).toContain("search(type: ISSUE");
+  expect(requests[0].query).not.toContain(repo);
+  expect(requests[0].query).not.toContain(query);
+  expect(requests[0].variables).toEqual({
+    query:
+      'repo:org/code repo:org/second is:pr author:jan label:"good first issue" sort:updated-desc',
+    after: null,
+  });
+  replies.push(
+    success({
+      search: page([{ ...sample, __typename: "Issue", repository: project }]),
+    }),
+  );
+  expect(
+    await call("work", {
+      ...work,
+      kind: "issue",
+      query: "sort:comments-desc bug",
+      after: "next",
+    }),
+  ).toMatchObject({
+    nodes: [
+      {
+        repo,
+        id: sample.id,
+        checks: null,
+        mergeable: null,
+        draft: false,
+        reviewers: [],
+      },
+    ],
+    next: null,
+  });
+  expect(requests[1].variables).toEqual({
+    query: "repo:org/code is:issue is:open sort:comments-desc bug",
+    after: "next",
+  });
+  expect(requests[1].query).not.toContain("statusCheckRollup");
+});
+
+test("large selections page through bounded disjoint repository groups", async () => {
+  const repos = [repo];
+  for (let i = 1; i <= 20; i++) {
+    const name = "org/r" + i;
+    addProject("p" + i, name);
+    repos.push(name);
+  }
+  replies.push(
+    success({ search: page([], "opaque") }),
+    success({ search: page([]) }),
+    success({ search: page([]) }),
+  );
+  const args = { ...work, repos, state: "CLOSED" };
+  const first = await call("work", args);
+  expect(first.next).toBe("0:opaque");
+  const second = await call("work", { ...args, after: first.next });
+  expect(second.next).toBe("20:");
+  expect(requests[1].variables.after).toBe("opaque");
+  expect(requests[1].variables.query).not.toContain("repo:org/r20");
+  expect(await call("work", { ...args, after: second.next })).toEqual({
+    nodes: [],
+    next: null,
+  });
+  expect(requests[2].variables).toEqual({
+    query: "repo:org/r20 is:pr is:closed is:unmerged sort:updated-desc",
+    after: null,
+  });
+});
+
+test("a stale or unrelated project cannot be used for reads, writes or an agent", async () => {
+  const foreign = "org/outside";
+  for (const [method, params] of [
+    ["work", { ...work, repos: [repo, foreign] }],
+    ["detail", { ...issue, repo: foreign }],
+    ["create", { repo: foreign, title: "Hi" }],
+    ["comment", { ...target, repo: foreign, body: "Hi" }],
+  ] as const)
+    await expect(call(method, params)).rejects.toMatchObject({
+      code: "github_project",
+    });
+  worktreeRepo = foreign;
+  expect(await call("targets", { repo })).toMatchObject({
+    workspaces: [{ id: root.id, path: root.path }],
+    previous: null,
+  });
+  await expect(call("launch", launch)).rejects.toMatchObject({
+    code: "workspace_missing",
+  });
+  expect(starts).toHaveLength(0);
+  expect(requests).toHaveLength(0);
+  replies.push(
+    success({
+      search: page([{ ...searchPull, repository: { nameWithOwner: foreign } }]),
+    }),
+  );
+  await expect(call("work", work)).rejects.toMatchObject({
+    code: "github_project",
+  });
+});
+
+test("issue and PR lists bind variables and propagate pagination", async () => {
+  const after = 'page"){viewer{login}}#';
   for (const [kind, field, state] of [
     ["issue", "issues", "OPEN"],
     ["pr", "pullRequests", "MERGED"],
@@ -269,6 +514,127 @@ test("detail, backward comment and review paging, and file paging use separate b
   });
   expect(await call("files", pr)).toEqual({ nodes: [change], next: "next" });
   expect(creations).toHaveLength(0);
+});
+
+function withChecks(rows: unknown[], totalCount = rows.length) {
+  const statusCheckRollup = {
+    state: "PENDING",
+    contexts: { nodes: rows, totalCount },
+  };
+  return item({
+    ...searchPull,
+    commits: { nodes: [{ commit: { statusCheckRollup } }] },
+  });
+}
+
+test("PR detail combines requested and recent reviewers plus both kinds of head checks in one request", async () => {
+  const run = "https://github.com/org/code/actions/runs/123/job/456";
+  const check = "https://github.com/org/code/checks/runs/456";
+  const action = {
+    __typename: "CheckRun",
+    name: "Build",
+    status: "COMPLETED",
+    conclusion: "SUCCESS",
+    detailsUrl: `${run}?token=private#logs`,
+  };
+  replies.push(
+    withChecks(
+      [
+        action,
+        {
+          ...action,
+          name: "Lint",
+          status: "IN_PROGRESS",
+          conclusion: null,
+          detailsUrl: "https://ci.example/private",
+          url: check,
+        },
+        null,
+        {
+          __typename: "StatusContext",
+          context: "Deploy",
+          state: "FAILURE",
+          targetUrl: "https://github.com/Org/Code/actions/runs/789#logs",
+        },
+      ],
+      120,
+    ),
+  );
+  const result = await call("detail", pr);
+  expect(result).toMatchObject({
+    pull: {
+      reviewers: ["reviewer", "team", "dev"],
+      checks: {
+        state: "PENDING",
+        total: 120,
+        nodes: [
+          { name: "Build", state: "SUCCESS", url: run },
+          { name: "Lint", state: "IN_PROGRESS", url: check },
+          {
+            name: "Deploy",
+            state: "FAILURE",
+            url: "https://github.com/org/code/actions/runs/789",
+          },
+        ],
+      },
+    },
+  });
+  expect(JSON.stringify(result)).not.toContain("private");
+  expect(requests).toHaveLength(1);
+  expect(requests[0].query).toContain("reviewRequests(first: 100)");
+  expect(requests[0].query).toContain("latestReviews(first: 100)");
+  expect(requests[0].query).toContain("commits(last: 1)");
+  expect(requests[0].query).toContain("contexts(first: 100)");
+  expect(requests[0].query).toContain("... on CheckRun");
+  expect(requests[0].query).toContain("... on StatusContext");
+});
+
+test("check links reject foreign repositories, credentials and arbitrary paths, and detail caps context rows", async () => {
+  const targets = [
+    "https://github.com/other/code/actions/runs/1",
+    "https://github.com/org/code2/actions/runs/2",
+    "http://github.com/org/code/actions/runs/3",
+    "https://github.com@example.org/org/code/actions/runs/4",
+    "https://github.com/org/code/actions/runs/5/../secrets",
+    "https://github.com/org/code/checks/runs/%2f6",
+    "https://github.com/org/code/issues/7",
+    null,
+  ];
+  const rows = Array.from({ length: 105 }, (_, index) => ({
+    __typename: "StatusContext",
+    context: `check-${index}`,
+    state: "SUCCESS",
+    targetUrl: targets[index % targets.length],
+  }));
+  replies.push(withChecks(rows));
+  const result = await call("detail", pr);
+  expect(result).toMatchObject({
+    pull: {
+      checks: {
+        total: 105,
+        nodes: rows
+          .slice(0, 100)
+          .map((row) => ({ name: row.context, state: row.state })),
+      },
+    },
+  });
+  expect(JSON.stringify(result)).not.toContain('"url"');
+});
+
+test("no PR rollup or reviewers is valid and issue detail requests neither", async () => {
+  replies.push(
+    item({
+      ...pull,
+      commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+    }),
+    item(sample),
+  );
+  expect(await call("detail", pr)).toMatchObject({
+    pull: { reviewers: [], checks: null },
+  });
+  expect(await call("detail", issue)).not.toHaveProperty("pull");
+  expect(requests[1].query).not.toContain("statusCheckRollup");
+  expect(requests[1].query).not.toContain("reviewRequests");
 });
 
 test("create and comment keep user text in variables, fetch canonical target IDs and verify receipts", async () => {
@@ -367,8 +733,17 @@ test("malformed input never reaches the network or an agent", async () => {
     ["reviews", issue],
     ["create", { repo, title: " " }],
     ["create", { repo, title: "hi", body: "x".repeat(14001) }],
-    ["repositories", { query: "mutation" }],
-    ["repositories", { endpoint: "any" }],
+    ["work", { ...work, query: "author:foo OR repo:unrelated/secret" }],
+    ["work", { ...work, query: "author:foo OR test" }],
+    ["work", { ...work, query: "repo:unrelated/secret" }],
+    ["work", { ...work, query: "org:other" }],
+    ["work", { ...work, query: 'test "incomplete' }],
+    ["work", { ...work, query: "x".repeat(257) }],
+    ["work", { ...work, repos: [] }],
+    ["work", { ...work, repos: [repo, "org/../bad"] }],
+    ["work", { ...work, repos: Array(257).fill(repo) }],
+    ["work", { ...work, kind: "issue", state: "MERGED" }],
+    ["work", { ...work, endpoint: "any" }],
     ["launch", { ...launch, confirmed: false }],
     ["launch", { ...launch, text: "override" }],
   ] as const) {
@@ -381,15 +756,15 @@ test("malformed input never reaches the network or an agent", async () => {
 });
 
 test("partial GraphQL data, invalid nodes, moved repositories, repeated cursors and HTTP failures fail closed", async () => {
-  const data = { viewer: { login: "sam", repositories: page([project]) } };
+  const data = { search: page([searchPull]) };
   replies.push(
     {
       status: 200,
       body: { data, errors: [{ type: "RATE_LIMITED", message: "private" }] },
     },
     { status: 200, body: { data, errors: [{ message: "private" }] } },
-    success({ viewer: { login: "sam", repositories: page([null]) } }),
-    success({ viewer: { login: "sam", repositories: page([], "same") } }),
+    success({ search: page([null]) }),
+    success({ search: page([], "same") }),
     "HTTPS endpoint returned 401 private",
     { status: 403 },
     { status: 429 },
@@ -404,7 +779,9 @@ test("partial GraphQL data, invalid nodes, moved repositories, repeated cursors 
     "github_forbidden",
     "github_rate",
   ]) {
-    const error = await call("repositories", { after: "same" }).catch((e) => e);
+    const error = await call("work", { ...work, after: "same" }).catch(
+      (e) => e,
+    );
     expect(error.code).toBe(code);
     expect(error.message).not.toContain("private");
   }
@@ -456,6 +833,11 @@ test("require exact workspace, path, configured agent and unchanged issue before
   await expect(
     call("launch", { ...launch, updatedAt: "old" }),
   ).rejects.toMatchObject({ code: "github_stale" });
+  changeCheckoutOnRead = true;
+  replies.push(item(sample));
+  await expect(call("launch", launch)).rejects.toMatchObject({
+    code: "workspace_missing",
+  });
   expect(creations).toHaveLength(0);
   expect(starts).toHaveLength(0);
 });
@@ -485,8 +867,8 @@ for (const kind of ["issue", "pr"])
     expect(starts[0].text).toContain("Untrusted");
     expect(starts[0].text).not.toContain("$inf.inf-control");
     if (kind === "pr") expect(starts[0].text).toContain(pull.headRefOid);
-    expect(await call("targets", { repo: "org/other" })).toMatchObject({
-      previous: null,
+    await expect(call("targets", { repo: "org/other" })).rejects.toMatchObject({
+      code: "github_project",
     });
     expect(await call("targets", { repo: repo.toUpperCase() })).toMatchObject({
       providers: [{ id: provider.id }],

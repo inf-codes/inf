@@ -18,7 +18,7 @@ import {
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
 import { useCore } from "@inf.codes/ui-runtime";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Source } from "./directory";
 
 interface WindowLimit {
@@ -28,65 +28,95 @@ interface WindowLimit {
   windowDurationMins?: number;
 }
 
-function useReport(source: Source | undefined, id: string, revision: number) {
-  const { local } = useCore();
+type Request = { manual: boolean };
+
+function useReport(source: Source | undefined, id: string, request: Request) {
+  const { local, metadata, error, selected } = useCore();
   const provider = source?.index.providers.get(id);
-  const peer = provider?.ready && !source?.offline ? source?.peer : undefined;
-  const [report, display] = useState<{
-    peer: string | null;
-    revision: number;
-    windows: WindowLimit[] | null;
+  const scope =
+    source && provider
+      ? metadata.key(source.index.identity, provider, "limits")
+      : undefined;
+  const peer = source?.peer;
+  const key =
+    provider?.ready && !source?.offline && !(peer === selected && error)
+      ? scope
+      : undefined;
+  const disconnected = provider?.configured === false;
+  const snapshot = () => (key ? metadata.peek<WindowLimit[]>(key) : undefined);
+  const windows = useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
+  const [status, display] = useState<{
+    key: string;
+    pending: boolean;
+    failed: boolean;
   }>();
+  const handled = useRef(request);
+
   useEffect(() => {
-    if (peer === undefined) return;
+    if (scope && disconnected) metadata.invalidate(scope);
+    if (!key || peer === undefined) return;
     let active = true;
-    async function read(peer: string | null) {
-      const params = { plugin: id, method: "limits", params: {} };
+    const params = { plugin: id, method: "limits", params: {} };
+    async function read() {
       type Report = { windows: WindowLimit[] };
-      try {
-        const { windows } =
-          peer === null
-            ? await local<Report>("plugin.call", params)
-            : await local<Report>("network.call", {
-                peer,
-                method: "plugin.call",
-                params,
-              });
-        if (active)
-          display({
-            peer,
-            revision,
-            windows: Array.isArray(windows) ? windows : null,
-          });
-      } catch {
-        if (active) display({ peer, revision, windows: null });
-      }
+      const result =
+        peer === null
+          ? await local<Report>("plugin.call", params)
+          : await local<Report>("network.call", {
+              peer,
+              method: "plugin.call",
+              params,
+            });
+      if (!Array.isArray(result?.windows)) throw Error("Invalid usage report");
+      return result.windows;
     }
-    void read(peer);
+    const load = () => {
+      queueMicrotask(() => {
+        if (!active || document.hidden) return;
+        const force = request.manual && handled.current !== request;
+        handled.current = request;
+        display({ key, pending: true, failed: false });
+        void metadata.load(key, read, force).then(
+          () => {
+            if (active) display({ key, pending: false, failed: false });
+          },
+          () => {
+            if (active) display({ key, pending: false, failed: true });
+          },
+        );
+      });
+    };
+    load();
+    document.addEventListener("visibilitychange", load);
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", load);
     };
-  }, [local, id, peer, revision]);
-  if (peer === undefined || !provider) return;
-  const windows =
-    report?.peer === peer && report.revision === revision
-      ? report.windows
-      : undefined;
-  return { id, name: provider.name, windows };
+  }, [scope, disconnected, metadata, key, peer, local, id, request]);
+  if (!key || !provider) return;
+  const current = status?.key === key ? status : undefined;
+  return {
+    id,
+    name: provider.name,
+    windows,
+    loading: current?.pending ?? !windows,
+    failed: current?.failed,
+  };
 }
 
 export function Limits({ sources }: { sources: Source[] }) {
   const [open, show] = useState(false);
   const [selected, select] = useState("");
-  const [revision, refresh] = useState(0);
+  const [request, refresh] = useState<Request>({ manual: false });
+  // Warm only the current node. Other computers are queried on selection.
   const current = open
     ? sources.find((item) => item.index.identity.nodeId === selected)
-    : undefined;
+    : sources[0];
   const reports = [
-    useReport(current, "inf.provider-codex", revision),
-    useReport(current, "inf.provider-antigravity", revision),
+    useReport(current, "inf.provider-codex", request),
+    useReport(current, "inf.provider-antigravity", request),
   ].filter((report) => report !== undefined);
-  const loading = reports.some(({ windows }) => windows === undefined);
+  const loading = reports.some((report) => report.loading);
   const Icon = loading ? LoaderCircle : RotateCw;
   return (
     <div
@@ -99,7 +129,7 @@ export function Limits({ sources }: { sources: Source[] }) {
           show(value);
           if (value && sources.length) {
             select(sources[0].index.identity.nodeId);
-            refresh((n) => n + 1);
+            refresh({ manual: false });
           }
         }}
       >
@@ -152,7 +182,7 @@ export function Limits({ sources }: { sources: Source[] }) {
               aria-label="Refresh limits"
               title="Refresh limits"
               disabled={loading || !reports.length}
-              onClick={() => refresh((n) => n + 1)}
+              onClick={() => refresh({ manual: true })}
             >
               <Icon
                 aria-hidden="true"
@@ -165,25 +195,26 @@ export function Limits({ sources }: { sources: Source[] }) {
               key={selected}
               className="m-0 min-h-0 list-none divide-y overflow-y-auto overscroll-contain px-4 py-0"
             >
-              {reports.map(({ id, name, windows }) => (
+              {reports.map(({ id, name, windows, loading, failed }) => (
                 <li
                   key={id}
-                  aria-busy={windows === undefined}
+                  aria-busy={loading}
                   className="space-y-2.5 py-3.5 [overflow-wrap:anywhere]"
                 >
                   <div className="flex items-center gap-2 font-medium">
                     {providerMark(id)}
                     {name}
                   </div>
-                  {windows?.length ? (
-                    <Usage windows={windows} />
-                  ) : (
+                  {windows?.length ? <Usage windows={windows} /> : null}
+                  {(failed || !windows?.length) && (
                     <p role="status" className="text-xs text-muted-foreground">
-                      {windows === undefined
-                        ? "Loading…"
-                        : windows === null
-                          ? `Usage unavailable. Sign in to ${name} and try again.`
-                          : "No usage limits reported."}
+                      {failed
+                        ? windows?.length
+                          ? `Couldn’t refresh ${name}. Showing the last report.`
+                          : `Usage unavailable. Sign in to ${name} and try again.`
+                        : windows
+                          ? "No usage limits reported."
+                          : "Loading…"}
                     </p>
                   )}
                 </li>

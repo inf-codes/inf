@@ -105,6 +105,26 @@ test.skipIf(process.platform === "win32")(
       await summary.getByText("feature/editor", { exact: true }).waitFor();
       await summary.click();
       await review.getByText("feature/editor", { exact: true }).waitFor();
+      const divider = page.getByRole("separator", {
+        name: "Resize right panel",
+      });
+      const original = await review.evaluate((el) => el.clientWidth);
+      const handle = await divider.boundingBox();
+      if (!handle) throw Error("Missing Git divider");
+      const x = handle.x + handle.width / 2;
+      const y = handle.y + handle.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 42, y, { steps: 4 });
+      await page.mouse.up();
+      await expect
+        .poll(() => review.evaluate((el) => el.clientWidth))
+        .toBe(original + 42);
+      await divider.press("ArrowRight");
+      await expect
+        .poll(() => review.evaluate((el) => el.clientWidth))
+        .toBe(original + 30);
+      await shot("git-resized");
       const filter = review.getByLabel("Filter changed files");
       await filter.fill("example");
       await button("Diff src/note.txt").waitFor({ state: "hidden" });
@@ -139,8 +159,20 @@ test.skipIf(process.platform === "win32")(
       await review.getByText("1 viewed", { exact: true }).waitFor();
       await changes.click();
       await review.waitFor({ state: "hidden" });
+      expect(await divider.count()).toBe(0);
       await open.click();
       await panel.getByText("feature/editor", { exact: true }).waitFor();
+      expect(await panel.evaluate((el) => el.clientWidth)).toBe(original + 30);
+      await divider.press("End");
+      await expect
+        .poll(() =>
+          page.locator("[data-chat-pane]").evaluate((el) => el.clientWidth),
+        )
+        .toBe(340);
+      await divider.press("Enter");
+      await expect
+        .poll(() => panel.evaluate((el) => el.clientWidth))
+        .toBe(original);
       expect(await selector.inputValue()).toBe(id);
       await selector.selectOption(first.id);
       await panel.getByText("main", { exact: true }).waitFor();

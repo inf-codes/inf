@@ -18,6 +18,7 @@ const defaults: Values = {
   "inf.chat-list.grouping": "project",
   "inf.workbench.rail.v1": '{"order":[],"hidden":[]}',
   "inf.workbench.sidebar-width": "auto",
+  "inf.workbench.right-width": "auto",
   "inf.codes.voice": "off",
   [model]: '{"language":"auto"}',
   "inf.codes.automatic-updates": "true",
@@ -197,7 +198,7 @@ export function usePreferences() {
       cache.pending[name] = detail.value;
       persist();
       // Coalesce pointer events while the sidebar is dragged.
-      request(name === "inf.workbench.sidebar-width" ? 140 : 0);
+      request(name.endsWith("-width") ? 140 : 0);
     }
     const wake = () => request(0);
     schedule.current = request;

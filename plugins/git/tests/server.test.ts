@@ -5,7 +5,7 @@ import type { Change, Patch, Status } from "../contract";
 import { migrations } from "../migrations";
 import manifest from "../plugin.json";
 import git from "../server";
-import { sessions } from "../session";
+import { getReview } from "./fixture";
 
 const host = globalThis as {
   __infCall?: (method: string, value: string) => string;
@@ -81,7 +81,7 @@ test("manifest limits the server to Git reads, the Files preview and its SQLite 
   expect(manifest).toMatchObject({
     id: "inf.git",
     name: "Git",
-    version: "1.0.0",
+    version: "1.0.2",
     optional: true,
   });
   expect(manifest.permissions).toEqual([
@@ -197,7 +197,7 @@ test("the review session routes comparisons, validation and marks through declar
       expect(Object.hasOwn(params, key)).toBe(true);
     return git(method, params);
   });
-  const review = sessions()("chat", workspaceId, client.query);
+  const review = getReview(client, workspaceId);
   const stop = review.subscribe(() => {});
   const { commits } = await review.history();
   const target = { commit: commits[0].id };

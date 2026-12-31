@@ -29,6 +29,8 @@ export function files(call: <T>(method: string, params: object) => Promise<T>) {
     git: {
       branch: (input: { workspaceId: string }) =>
         call<{ branch: string | null }>("git.branch", input),
+      origin: (input: { workspaceId: string }) =>
+        call<{ host: string; path: string } | null>("git.origin", input),
       history: (input: { workspaceId: string }) =>
         call<{
           commits: { id: string; subject: string }[];

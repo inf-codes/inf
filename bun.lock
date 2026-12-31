@@ -244,7 +244,7 @@
     },
     "plugins/conversation": {
       "name": "@inf.codes/plugin-conversation",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },
@@ -266,7 +266,7 @@
     },
     "plugins/dots": {
       "name": "@inf.codes/plugin-dots",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",
@@ -310,7 +310,7 @@
     },
     "plugins/git": {
       "name": "@inf.codes/plugin-git",
-      "version": "1.0.0",
+      "version": "1.0.2",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",
@@ -326,13 +326,15 @@
     },
     "plugins/github": {
       "name": "@inf.codes/plugin-github",
-      "version": "1.0.0",
+      "version": "1.2.0",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
         "react": "catalog:",
+        "react-markdown": "10.1.0",
+        "remark-gfm": "4.0.1",
       },
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
@@ -466,7 +468,7 @@
     },
     "plugins/preferences": {
       "name": "@inf.codes/plugin-preferences",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },

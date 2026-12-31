@@ -777,22 +777,39 @@ async function activity(
     case "contextCompaction":
       return report("Context", "Compact context");
     case "imageGeneration": {
-      if (done && typeof item.result === "string" && item.result) {
-        const data = item.result.replace(
-          /^data:image\/(?:png|webp|jpeg);base64,/,
-          "",
-        );
-        const format = data.startsWith("/9j/")
-          ? "jpeg"
-          : data.startsWith("UklGR")
-            ? "webp"
-            : "png";
+      if (done && item.result) {
+        const result = item.result;
         try {
-          await ctx.turn.image({
-            name: "generated." + format,
-            mime: `image/${format}`,
-            data,
-          });
+          if (
+            record(result) &&
+            typeof result.imageRef === "string" &&
+            (result.mime === "image/png" ||
+              result.mime === "image/jpeg" ||
+              result.mime === "image/webp")
+          ) {
+            await ctx.turn.image({
+              name: "generated." + result.mime.slice(6),
+              mime: result.mime,
+              data: { imageRef: result.imageRef },
+            });
+          } else if (typeof result === "string") {
+            const data = result.replace(
+              /^data:image\/(?:png|webp|jpeg);base64,/,
+              "",
+            );
+            const format = data.startsWith("/9j/")
+              ? "jpeg"
+              : data.startsWith("UklGR")
+                ? "webp"
+                : "png";
+            await ctx.turn.image({
+              name: "generated." + format,
+              mime: `image/${format}`,
+              data,
+            });
+          } else {
+            throw new Error("Unrecognized image result");
+          }
         } catch {
           return report(
             "Image",
@@ -817,6 +834,7 @@ async function prompt(
   const server = await ctx.process.spawn({
     binary: "codex",
     operation: "session",
+    captureImages: true,
   });
   try {
     const plan = input.promptMode === "plan";
@@ -885,6 +903,7 @@ async function prompt(
       try {
         opened = await request(server, 2, "thread/resume", {
           ...policy,
+          excludeTurns: true,
           threadId: prior.value,
         });
         resumed = true;
@@ -915,6 +934,7 @@ async function prompt(
         forked = true;
         opened = await request(server, 2, "thread/fork", {
           ...policy,
+          excludeTurns: true,
           threadId: fork.threadId,
           lastTurnId: fork.turnId,
         });

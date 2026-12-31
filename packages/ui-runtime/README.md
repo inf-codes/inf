@@ -32,7 +32,7 @@ When retiring an entire optional view, remove it from `views` and add its ID to 
 
 ## Shared preferences
 
-The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping, shortcut order and visibility, sidebar width, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen still fits the sidebar to its available space. Microphone access and app installation remain local actions.
+The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping, shortcut order and visibility, chat list and right panel widths, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen fits both panels to its available space. Microphone access and app installation remain local actions.
 
 Workbench imports existing choices on the first connection only for settings the computer hasn't set. Each computer has its own cache and queue of offline edits. A save sends just the changed fields with the last read revision. On a conflict, Workbench reads again and reapplies pending edits. Independent edits merge. For the same field, the last accepted write wins. A host without `inf.preferences` uses local settings.
 
@@ -62,7 +62,7 @@ Open **Settings → Slot Inspector** to search for a slot or the plugins that co
 
 `workbench.overlay/v1` receives the current selection even while settings are open. Use it for cross-page controls and notification listeners. `composer.context/v1` sits above the draft and provides `insertText(text)` alongside the selection. Check the return value before showing a success message.
 
-Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. Workbench measures the space available after the sidebar and system insets. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.
+Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. In split mode, render one element that fills the right slot. Workbench provides its width and divider and moves the chat list into a drawer when three columns cannot fit. In compact mode, apply `rightPanel.sheet?.style` to the sheet and render `rightPanel.sheet?.divider` inside it. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.
 
 A view exports a setup function. Plugins choose the slots they expose and the props they pass. The runtime only requires the root slot. For example, a trusted view can add a button to every chat row by exporting this from its view entry.
 

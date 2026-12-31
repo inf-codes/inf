@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import dots from "../gateway/server";
 import manifest from "../plugin.json";
 import type { Operation } from "../protocol.ts";
-import dots from "../server";
+import local from "../server";
 
 const room = "1".repeat(32);
 const turnId = "22222222-2222-4222-8222-222222222222";
@@ -44,6 +45,8 @@ function setup() {
     history: { items: [reply] },
   };
   const errors: Record<string, string> = {};
+  const process: string[] = [];
+  let operation: Operation | null = null;
   let afterRequest: (op: Operation) => void = () => {};
   host.__infCall = (method, args) => {
     const input = JSON.parse(args);
@@ -75,6 +78,32 @@ function setup() {
         if (turn.status !== "running") return fail("turn_closed");
         deltas.push(input.text);
         return ok(null);
+      case "process.spawn":
+        expect(input).toEqual({ binary: "inf-dots", operation: "request" });
+        if (errors.binary) return fail(errors.binary);
+        expect(operation).toBeNull();
+        process.push("spawn");
+        return ok({ id: "test", cwd: "private" });
+      case "process.write":
+        expect(input.id).toBe("test");
+        process.push("write");
+        operation = input.message as Operation;
+        requests.push(operation);
+        return ok(null);
+      case "process.closeInput":
+        process.push("closeInput");
+        return ok(null);
+      case "process.read":
+        process.push("read");
+        if (!operation) throw Error();
+        return ok({
+          status: Number(errors[operation.op] ?? 200),
+          body: gateway[operation.op],
+        });
+      case "process.stop":
+        process.push("stop");
+        operation = null;
+        return ok(null);
       case "http.request": {
         expect(Object.keys(input).sort()).toEqual(["body", "endpoint"]);
         expect(input.endpoint).toBe("dots");
@@ -97,6 +126,7 @@ function setup() {
     turn,
     gateway,
     errors,
+    process,
     hook(fn: typeof afterRequest) {
       afterRequest = fn;
     },
@@ -107,6 +137,48 @@ function setup() {
     configured: () => values.get("profile//configured")?.value,
   };
 }
+
+test("local transport is dormant until explicit discovery and pins a chat across transport changes", async () => {
+  const s = setup();
+  s.token.configured = false;
+  expect(await local("catalog", {})).toEqual({ models: [] });
+  expect(await local("status", {})).toMatchObject({
+    token: false,
+    loaded: false,
+  });
+  expect(s.process).toEqual([]);
+  await local("refresh", { expectedRevision: 0 });
+  await local("configure", { expectedRevision: 1, model: first.id });
+  expect(await local("provider.run", prompt)).toEqual({ status: "completed" });
+  expect(s.requests.map((x) => x.op)).toEqual(["directory", "send", "wait"]);
+  expect(s.process).toEqual(
+    Array(3).fill(["spawn", "write", "closeInput", "read", "stop"]).flat(),
+  );
+  expect(s.deltas).toEqual(["Ready."]);
+  s.token.configured = true;
+  expect(await dots("catalog", {})).toEqual({ models: [] });
+  await dots("refresh", { expectedRevision: 3 });
+  await dots("configure", { expectedRevision: 4, model: first.id });
+  await expect(dots("provider.run", prompt)).rejects.toMatchObject({
+    code: "dots_room",
+  });
+});
+
+test("a missing or invalid companion never falls back to HTTP or replays a request", async () => {
+  const s = setup();
+  s.errors.binary = "binary_untrusted";
+  await expect(local("refresh", { expectedRevision: 0 })).rejects.toMatchObject(
+    { code: "dots_cli" },
+  );
+  expect(s.requests).toEqual([]);
+  s.errors.binary = "";
+  s.errors.directory = "412";
+  await expect(local("refresh", { expectedRevision: 0 })).rejects.toMatchObject(
+    { code: "dots_cli" },
+  );
+  expect(s.requests).toEqual([{ op: "directory" }]);
+  expect(s.process.at(-1)).toBe("stop");
+});
 
 test("unconfigured providers never perform discovery on navigation or start a turn", async () => {
   const s = setup();

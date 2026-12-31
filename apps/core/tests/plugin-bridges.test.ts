@@ -103,7 +103,13 @@ test("GitHub and Dots require credentials before requesting data", async () => {
       configured: false,
     });
     await expect(
-      core.plugin("inf.github", "repositories", { revision: 0 }),
+      core.plugin("inf.github", "work", {
+        revision: 0,
+        repos: ["org/code"],
+        kind: "pr",
+        state: "OPEN",
+        query: "",
+      }),
     ).rejects.toMatchObject({ code: "github_auth" });
     expect(await core.plugin("inf.dots", "status")).toMatchObject({
       token: false,
@@ -112,7 +118,7 @@ test("GitHub and Dots require credentials before requesting data", async () => {
     expect(await core.plugin("inf.dots", "catalog")).toEqual({ models: [] });
     await expect(
       core.plugin("inf.dots", "refresh", { expectedRevision: 0 }),
-    ).rejects.toMatchObject({ code: "dots_token" });
+    ).rejects.toMatchObject({ code: "dots_cli" });
   } finally {
     await core.stop();
   }

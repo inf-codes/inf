@@ -21,7 +21,9 @@ export function phase(
         ? "running"
         : turn.status === "completed"
           ? "success"
-          : "cancelled";
+          : turn.status === "failed"
+            ? "error"
+            : "cancelled";
     case "failed":
     case "error":
     case "errored":

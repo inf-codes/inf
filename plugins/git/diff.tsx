@@ -237,7 +237,8 @@ export function Diff({ version, ...props }: FileProps & { version: number }) {
     () => review.patch(target, path),
     [review, target, path],
   );
-  const patch = useRead(load, version);
+  const result = useRead(load, version);
+  const patch = result.data ?? review.peek(target, path);
   return (
     <section
       aria-label={`Diff · ${path}`}
@@ -262,12 +263,12 @@ export function Diff({ version, ...props }: FileProps & { version: number }) {
           <bdi dir="ltr">{path}</bdi>
         </span>
       </div>
-      {patch.error ? (
+      {result.error ? (
         <p role="alert" className="wrap-anywhere p-3 text-sm text-destructive">
-          {patch.error}
+          {result.error}
         </p>
-      ) : patch.data ? (
-        <Preview key={patch.data.revision} patch={patch.data} {...props} />
+      ) : patch ? (
+        <Preview key={patch.revision} patch={patch} {...props} />
       ) : (
         <p className="p-3 text-muted-foreground">Loading diff…</p>
       )}

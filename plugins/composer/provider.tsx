@@ -2,7 +2,7 @@ import { Bot, MessageSquareOff } from "@inf.codes/ui/components/icons";
 import { providerMark } from "@inf.codes/ui/components/provider-icons";
 import { type Turn, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useState } from "react";
-import { useModelLoader, useWarmModels } from "./catalog";
+import { useModelLoader } from "./catalog";
 import type { Options } from "./drafts";
 import { type AgentInfo, type Choice, codex, notes, usesAcp } from "./models";
 
@@ -22,7 +22,6 @@ export function useProvider(
   provider: string,
   value: Options,
   last: Turn | undefined,
-  warmModels: boolean,
   revision?: number,
 ) {
   const core = useCore();
@@ -30,7 +29,7 @@ export function useProvider(
   const pages = useArea("workbench.pages/v1");
   const settings = useArea("settings.pages/v1");
   const node = state?.identity.nodeId ?? "";
-  const [saved, setSaved] = useState("");
+  const [saved, setSaved] = useState<{ key: string; model: string }>();
   const plugins = state?.plugins;
   const providers: AgentInfo[] = useMemo(
     () =>
@@ -50,8 +49,13 @@ export function useProvider(
     [plugins],
   );
   const available = providers.some((p) => p.id === provider);
+  const plugin = plugins?.find((p) => p.provider?.id === codex);
+  const preferenceKey =
+    state && plugin && available && provider === codex
+      ? core.metadata.key(state.identity, plugin, "preferences")
+      : undefined;
   useEffect(() => {
-    if (!available || provider !== codex || error) return;
+    if (!preferenceKey || error) return;
     let live = true;
     query<{ model: string }>("plugin.call", {
       plugin: codex,
@@ -59,26 +63,23 @@ export function useProvider(
       params: {},
     }).then(
       (result) => {
-        if (live) setSaved(result.model);
+        if (live) setSaved({ key: preferenceKey, model: result.model });
       },
       () => {
-        if (live) setSaved("");
+        if (live) setSaved(undefined);
       },
     );
     return () => {
       live = false;
     };
-  }, [query, provider, error, revision, available]);
+  }, [query, error, revision, preferenceKey]);
   const fallback =
     available && provider === codex
-      ? saved || (last?.providerId === provider ? last.model : "") || ""
+      ? (saved?.key === preferenceKey && saved?.model) ||
+        (last?.providerId === provider ? last.model : "") ||
+        ""
       : "";
   const { load, commands, models } = useModelLoader(core, provider, fallback);
-  useWarmModels(
-    load,
-    node,
-    warmModels && available && !pages.activeId && !error ? provider : undefined,
-  );
   const selected = models?.find((m) =>
     value.model ? m.id === value.model : m.default,
   );

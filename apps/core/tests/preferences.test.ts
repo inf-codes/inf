@@ -9,6 +9,7 @@ const theme = "inf.codes.theme";
 const voice = "inf.codes.voice.model";
 const rail = "inf.workbench.rail.v1";
 const width = "inf.workbench.sidebar-width";
+const rightWidth = "inf.workbench.right-width";
 
 async function setup() {
   const profile = newProfile();
@@ -32,6 +33,7 @@ test("required preferences persist partial writes, resets and revision checks wi
       hidden: ["inf.devices"],
     }),
     [width]: "224",
+    [rightWidth]: "574",
     "inf.codes.voice": "local",
     [voice]: JSON.stringify({
       model: "parakeet-tdt-0.6b-v3-int8",
@@ -127,6 +129,9 @@ test("preferences reject unrecognized keys, unsafe values and malformed patches 
         { "inf.codes.voice": "remote" },
         ...["223", "481", "247.1", "3e2", "0123"].map((size) => ({
           [width]: size,
+        })),
+        ...["319", "320.1", "0320", "999999"].map((size) => ({
+          [rightWidth]: size,
         })),
         { [rail]: "{bad" },
         { [rail]: JSON.stringify({ order: [], hidden: [], token: "secret" }) },

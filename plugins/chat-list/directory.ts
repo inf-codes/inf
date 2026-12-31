@@ -57,11 +57,25 @@ function summarize(state: Snapshot) {
     cursor,
     last,
     providers: new Map(
-      state.plugins.flatMap(({ provider, enabled, configured }) => {
-        if (!provider) return [];
-        const ready = enabled !== false && configured === true;
-        return [[provider.id, { name: provider.name, ready }] as const];
-      }),
+      state.plugins.flatMap(
+        ({ id, version, bindingRevision, provider, enabled, configured }) => {
+          if (!provider || provider.id !== id) return [];
+          const ready = enabled !== false && configured === true;
+          return [
+            [
+              id,
+              {
+                id,
+                version,
+                bindingRevision,
+                name: provider.name,
+                ready,
+                configured,
+              },
+            ] as const,
+          ];
+        },
+      ),
     ),
   };
 }

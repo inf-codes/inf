@@ -46,6 +46,8 @@ export interface Selection {
   rightPanel?: {
     active?: string;
     compact: boolean;
+    /** In compact mode apply this style and render the divider inside the right sheet. */
+    sheet?: { style: { width: number; maxWidth: string }; divider: ReactNode };
     show(id?: string): void;
   };
 }

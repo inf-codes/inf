@@ -94,12 +94,16 @@ impl Core {
     pub(crate) fn dequeue(&self, p: &Value) -> Result<Value> {
         let chat = field(p, "chatId")?;
         let key = field(p, "id")?;
-        self.0.db.write(|c| {
+        let gate = self.admission_lock()?;
+        let result = self.0.db.write(|c| {
             if !queue::withdraw(c, key, Some(chat))? {
                 return Err(Error::new("not_queued", "Message no longer queued"));
             }
             Ok(json!({"id":key}))
-        })
+        })?;
+        drop(gate);
+        self.wake_turns();
+        Ok(result)
     }
 
     pub(crate) fn retry(
@@ -159,14 +163,13 @@ impl Core {
             text,
             options: &options,
         };
-        let (busy, older) = {
+        {
             let db = self.0.db.read()?;
             if let Some(previous) = request.previous(&db)? {
                 return Ok(previous);
             }
-            (queue::busy(&db, chat)?, queue::next(&db)?.is_some())
-        };
-        let allowed = !busy && !older && self.admits_turn(&gate)?;
+        }
+        let enqueue = self.should_enqueue(&gate, chat, queue)?;
         let (current,fresh)=self.0.db.write(|c|{
             self.require_provider(c,provider)?;
             let info=crate::entities::chat(c,chat)?;
@@ -177,12 +180,7 @@ impl Core {
             if info["archived"]==true{return Err(Error::new("archived","Restore this chat before sending"))}
             let options = self.bind_skills(c,text,tool_owner,options)?;
             let key=id();
-            // An earlier chat may have finished while the policy was running.
-            // Its completion will drain the queue as soon as we release the gate.
-            if !allowed || queue::next(c)?.is_some() {
-                if busy && !queue{return Err(Error::new("chat_busy","A turn is already active or queued"));}
-                let count:i64=c.query_row("SELECT count(*) FROM pending_turns WHERE chat_id=?",[chat],|r|r.get(0))?;
-                if count>=12{return Err(Error::new("queue_full","Chat queue is full"))}
+            if enqueue {
                 c.execute("INSERT INTO pending_turns(id,chat_id,provider_id,initiator,operation_id,input,options) VALUES(?,?,?,?,?,?,?)",params![key,chat,provider,initiator,operation,text,options])?;
                 emit(c,"turn.queued",json!({"id":key,"chatId":chat}))?;
                 return Ok((receipt(c,&key)?,false));
@@ -194,7 +192,7 @@ impl Core {
         drop(gate);
         if fresh {
             self.launch(field(&current, "id")?, "provider.run")?
-        } else if older {
+        } else {
             self.wake_turns();
         }
         Ok(current)
@@ -236,9 +234,11 @@ impl Core {
 
     pub(crate) fn cancel(&self, p: &Value) -> Result<Value> {
         let key = field(p, "turnId")?;
+        let gate = self.admission_lock()?;
+        let decision = self.settlement(&gate, key, "cancelled")?;
         let (current, released) = self.0.db.write(|c| {
             if queue::withdraw(c,key,None)? {
-                return Ok((receipt(c,key)?,false));
+                return Ok((receipt(c,key)?,true));
             }
             let n = c.execute(
                 "UPDATE turns SET status='cancelled',question=NULL,interaction_id=NULL,live_question=0,report=json_remove(report,'$.choices','$.questions','$.canSteer')
@@ -247,11 +247,12 @@ impl Core {
             )?;
             let current = receipt(c, key)?;
             if n == 1 {
-                queue::pause(c,key,true)?;
+                decision.apply(c,key)?;
                 emit(c, "turn.cancelled", &current)?
             }
             Ok((current,n == 1))
         })?;
+        drop(gate);
         if released {
             self.wake_turns();
         }
@@ -365,6 +366,12 @@ impl Core {
             }
             Err(e) => ("failed", None, None, Some(e.to_string())),
         };
+        let gate = self.admission_lock()?;
+        let decision = if status == "waiting_for_input" {
+            None
+        } else {
+            Some(self.settlement(&gate, key, status)?)
+        };
         let released=self.0.db.write(|c| {
             let n = c.execute(
                 "UPDATE turns SET status=?,interaction_id=?,question=?,error=?,live_question=0,report=json_remove(report,'$.choices','$.questions','$.canSteer')
@@ -372,13 +379,14 @@ impl Core {
                 params![status, interaction, question, error, key],
             )?;
             if n == 1 {
-                if status!="waiting_for_input" {
-                    queue::pause(c,key,status!="completed")?;
+                if let Some(decision) = decision {
+                    decision.apply(c,key)?;
                 }
                 emit(c, &format!("turn.{status}"), turn(c, key)?)?;
             }
             Ok(n==1 && status!="waiting_for_input")
         })?;
+        drop(gate);
         if released {
             self.wake_turns();
         }

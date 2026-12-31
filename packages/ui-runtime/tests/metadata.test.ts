@@ -53,3 +53,60 @@ test("stale completions cannot leak across clients, networks, nodes, binaries or
   expect(cache.peek(key)).toBeUndefined();
   expect(cache.peek("31")).toBe(31);
 });
+
+test("peek accepts a shorter freshness window without evicting retained metadata", async () => {
+  let now = 0;
+  const cache = new MetadataCache(() => now);
+  const key = cache.key(identity, plugin, "status");
+  await cache.load(key, async () => "connected");
+  now = 29_999;
+  expect(cache.peek(key, 30_000)).toBe("connected");
+  now++;
+  expect(cache.peek(key, 30_000)).toBeUndefined();
+  expect(cache.peek(key)).toBe("connected");
+  now = 10 * 60_000;
+  expect(cache.peek(key, Infinity)).toBeUndefined();
+});
+
+test("prefix invalidation clears only one node's listings and notifies once", async () => {
+  const cache = new MetadataCache();
+  const scope = cache.key(identity, plugin, "github");
+  const prefix = `${scope}/work/`;
+  const other = cache.key({ ...identity, nodeId: "laptop" }, plugin, "github");
+  const unrelated = [scope, `${scope}/projects/`, `${other}/work/prs`];
+  for (const key of [...unrelated, `${prefix}prs`, `${prefix}issues`])
+    await cache.load(key, async () => key);
+  let notifications = 0;
+  const unsubscribe = cache.subscribe(() => notifications++);
+  cache.invalidatePrefix("");
+  expect(cache.peek(`${prefix}prs`)).toBe(`${prefix}prs`);
+  cache.invalidatePrefix(prefix);
+  expect(cache.peek(`${prefix}prs`)).toBeUndefined();
+  expect(cache.peek(`${prefix}issues`)).toBeUndefined();
+  for (const key of unrelated) expect(cache.peek(key)).toBe(key);
+  cache.invalidatePrefix(prefix);
+  expect(notifications).toBe(1);
+  unsubscribe();
+});
+
+test("prefix invalidation detaches pending reads and failed refreshes from newer results", async () => {
+  const cache = new MetadataCache();
+  const prefix = `${cache.key(identity, plugin, "github")}/work/`;
+  const prs = `${prefix}prs`;
+  const issues = `${prefix}issues`;
+  const read = Promise.withResolvers<string>();
+  const refresh = Promise.withResolvers<string>();
+  await cache.load(issues, async () => "previous");
+  const pending = cache.load(prs, () => read.promise);
+  const retry = cache.load(issues, () => refresh.promise, true);
+  cache.invalidatePrefix(prefix);
+  const latest = cache.load(prs, async () => "current");
+  expect(latest).not.toBe(pending);
+  await latest;
+  read.resolve("old");
+  await pending;
+  refresh.reject(Error("offline"));
+  await expect(retry).rejects.toThrow("offline");
+  expect(cache.peek(prs)).toBe("current");
+  expect(cache.peek(issues)).toBeUndefined();
+});

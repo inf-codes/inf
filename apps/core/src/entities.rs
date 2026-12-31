@@ -27,8 +27,11 @@ const TURNS: &str = "SELECT json_patch(json_object('id',id,'chatId',chat_id,'pro
     'retryOf',json_extract(options,'$.retryOf'),
     'attachments',json((SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
         FROM json_each(turns.options,'$.attachments'))),
-    'images',json((SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
-        FROM json_each(turns.images)))),report) FROM turns WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
+    'images',json(coalesce(report->'images',
+        (SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
+         FROM json_each(turns.images))))),
+    iif(octet_length(images)>=3600000, json_set(report,'$.imagesChunked',json('true')), report))
+    FROM turns WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
 
 fn list(c: &Connection, sql: &str, params: impl Params) -> Result<Value> {
     let mut stmt = c.prepare(&format!("{sql} ORDER BY rowid"))?;

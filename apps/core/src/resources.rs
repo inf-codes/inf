@@ -29,7 +29,7 @@ pub(crate) type Binaries = BTreeMap<String, Binary>;
 pub(crate) struct Binary {
     source: Source,
     #[serde(default, rename = "autoDiscover")]
-    auto_discover: bool,
+    pub(crate) auto_discover: bool,
     #[serde(default)]
     targets: BTreeMap<String, PathBuf>,
     #[serde(default)]

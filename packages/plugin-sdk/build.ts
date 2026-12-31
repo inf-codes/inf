@@ -95,11 +95,13 @@ function checkTurnHooks(
     methods?: string[];
     viewPermissions?: string[];
     provider?: unknown;
+    optional?: boolean;
   },
 ) {
   for (const [field, grant] of [
     ["context", "context.provide"],
     ["admission", "turns.admit"],
+    ["queuePolicy", "turns.schedule"],
   ] as const) {
     const hook = input[field];
     const granted =
@@ -130,6 +132,16 @@ function checkTurnHooks(
     (input.provider || input.context.method === input.admission?.method)
   )
     throw Error("Context requires a dedicated method on a non-provider plugin");
+  if (
+    input.queuePolicy &&
+    (input.provider ||
+      input.optional ||
+      input.queuePolicy.method === input.context?.method ||
+      input.queuePolicy.method === input.admission?.method)
+  )
+    throw Error(
+      "queuePolicy requires a dedicated method on a required non-provider plugin",
+    );
 }
 
 // A release has one source of identity and metadata. Keep backend declarations

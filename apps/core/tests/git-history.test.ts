@@ -8,7 +8,7 @@ const unix = test.skipIf(process.platform === "win32");
 const denied = expect.objectContaining({ code: "permission_denied" });
 const invalid = expect.objectContaining({ code: "invalid_params" });
 
-async function fixture() {
+async function fixture(permissions = ["git.read"]) {
   const profile = newProfile();
   const repo = join(profile, "repo");
   mkdirSync(repo);
@@ -50,7 +50,7 @@ async function fixture() {
     join(profile, "probe.ts"),
     `import {definePlugin} from "@inf.codes/plugin-sdk/server";
      export default definePlugin(ctx => {
-       for (const name of ["history", "status", "diff"])
+       for (const name of ["history", "status", "diff", "origin"])
          ctx.rpc.handle(name, p => ctx.git[name](p));
      });`,
   );
@@ -59,8 +59,8 @@ async function fixture() {
       id: "fixture.review",
       version: "1.0.0",
       entries: { server: "probe.ts" },
-      methods: ["history", "status", "diff"],
-      permissions: ["git.read"],
+      methods: ["history", "status", "diff", "origin"],
+      permissions,
     }),
   );
   const plugins = join(profile, "plugins.json");
@@ -83,6 +83,82 @@ async function fixture() {
     sdk: call("fixture.review"),
   };
 }
+
+unix(
+  "Git origin exposes only a normalized fetch identity to authorized clients",
+  async () => {
+    const { core, repo, git, commit, sdk } = await fixture();
+    try {
+      expect(await sdk("origin")).toBeNull();
+      const remote = (url: string) => git("config", "remote.origin.url", url);
+      for (const url of [
+        "git@github.com:Org/My.repo.git",
+        "github.com:Org/My.repo",
+        "ssh://git@Github.COM:22/Org/My.repo.git",
+        "https://user:token@GITHUB.com/Org/My.repo.git/",
+      ]) {
+        remote(url);
+        expect(await sdk("origin")).toEqual({
+          host: "github.com",
+          path: "Org/My.repo",
+        });
+      }
+      for (const url of [
+        "../other",
+        "/private/other",
+        "file:///Users/example/project.git",
+        "C:/users/owner/repo",
+        "ext::something",
+        "https://user:secret@host.example/owner/repo?access_token=secret",
+        "ssh://host.example/../other",
+        "git@github.com:foo/bar.git\nhidden",
+      ]) {
+        remote(url);
+        expect(await sdk("origin")).toBeNull();
+      }
+      remote("https://git.example/group/team/tools.git");
+      git(
+        "config",
+        "--add",
+        "remote.origin.url",
+        "https://mirror.example/other/repo.git",
+      );
+      git(
+        "config",
+        "remote.origin.pushurl",
+        "https://push.example/another/repo.git",
+      );
+      const expected = { host: "git.example", path: "group/team/tools" };
+      expect(await sdk("origin")).toEqual(expected);
+      await expect(sdk("origin", { path: repo })).rejects.toEqual(invalid);
+      await expect(sdk("origin", { remote: "fork" })).rejects.toEqual(invalid);
+      await expect(
+        sdk("origin", { workspaceId: "unknown" }),
+      ).rejects.toMatchObject({ code: "not_found" });
+      await Bun.write(join(repo, "readme"), "fixture");
+      commit("Fixture");
+      const path = join(repo, "..", "linked");
+      git("worktree", "add", "--detach", path, "HEAD");
+      const { workspace } = await core.plugin("inf.projects", "open", { path });
+      expect(await sdk("origin", { workspaceId: workspace.id })).toEqual(
+        expected,
+      );
+      git("config", "include.path", join(repo, "other"));
+      await expect(sdk("origin")).rejects.toEqual(denied);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+unix("Git origin requires git.read even with file access", async () => {
+  const { core, sdk } = await fixture(["files.read"]);
+  try {
+    await expect(sdk("origin")).rejects.toEqual(denied);
+  } finally {
+    await core.stop();
+  }
+});
 
 unix(
   "Git history handles unborn HEAD and root commits with restricted paths",

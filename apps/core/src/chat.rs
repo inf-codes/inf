@@ -10,6 +10,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+const IMAGE_CHUNK: usize = 1024 * 1024;
+const IMAGE_LIMIT: usize = 24 * IMAGE_CHUNK;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Attachment<'a> {
@@ -19,8 +22,7 @@ struct Attachment<'a> {
 }
 
 fn validate_file(file: &Value, image_only: bool) -> Result<usize> {
-    let raw = serde_json::to_string(file)?;
-    let file: Attachment = serde_json::from_str(&raw)?;
+    let file = Attachment::deserialize(file)?;
     if file.name.trim().is_empty()
         || file.name.len() > 512
         || file.name.contains(['/', '\\'])
@@ -215,16 +217,82 @@ impl Core {
     pub(crate) fn attachments(&self, p: &Value) -> Result<Value> {
         let key = field(p, "turnId")?;
         let c = self.0.db.read()?;
-        let data:String=c.query_row("SELECT CASE WHEN ? THEN images ELSE coalesce(options->'attachments','[]') END FROM turns WHERE id=? AND chat_id IN (SELECT id FROM chats WHERE deleted=0)",params![p["output"]==true,key],|r|r.get(0))?;
+        if p.get("index").is_some() || p.get("offset").is_some() {
+            let (Some(index), Some(offset)) = (p["index"].as_u64(), p["offset"].as_u64()) else {
+                return Err(Error::invalid("Expected image index and offset"));
+            };
+            if p["output"] != true
+                || index >= 16
+                || offset >= IMAGE_LIMIT as u64
+                || offset % IMAGE_CHUNK as u64 != 0
+            {
+                return Err(Error::invalid("Invalid image chunk"));
+            }
+            // Read one extra ASCII character to distinguish a final full chunk.
+            let chunk = c.query_row(
+                "SELECT images->>?2, images->>?3, substr(images->>?4,?5,?6)
+                 FROM turns WHERE id=?1 AND chat_id IN (SELECT id FROM chats WHERE deleted=0)",
+                params![
+                    key,
+                    format!("$[{index}].name"),
+                    format!("$[{index}].mime"),
+                    format!("$[{index}].data"),
+                    offset as i64 + 1,
+                    IMAGE_CHUNK as i64 + 1
+                ],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?,
+                        r.get::<_, Option<String>>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            )?;
+            let (Some(name), Some(mime), Some(mut data)) = chunk else {
+                return Err(Error::invalid("Image is unavailable"));
+            };
+            if data.is_empty() || !data.is_ascii() {
+                return Err(Error::invalid("Invalid image chunk"));
+            }
+            let more = data.len() > IMAGE_CHUNK;
+            data.truncate(IMAGE_CHUNK);
+            return Ok(json!([{"name":name,"mime":mime,"data":data,"more":more}]));
+        }
+        let data: Option<String> = c.query_row(
+            "SELECT CASE WHEN NOT ?1 THEN coalesce(options->'attachments','[]')
+                         WHEN octet_length(images)<3600000 THEN images END
+             FROM turns WHERE id=?2 AND chat_id IN (SELECT id FROM chats WHERE deleted=0)",
+            params![p["output"] == true, key],
+            |r| r.get(0),
+        )?;
+        let data = data.ok_or_else(|| Error::new("output_limit", "Read images in chunks"))?;
         Ok(serde_json::from_str(&data)?)
     }
 
     pub(crate) fn image(&self, key: &str, file: &Value) -> Result<Value> {
+        let encoded = file["data"]
+            .as_str()
+            .ok_or_else(|| Error::invalid("Expected image data"))?
+            .len();
+        if encoded > IMAGE_LIMIT {
+            return Err(Error::new("output_limit", "Image limit reached"));
+        }
         validate_file(file, true)?;
-        self.0.db.write(|c|{
-            let changed=c.execute("UPDATE turns SET images=json_insert(images,'$[#]',json(?1)) WHERE id=?2 AND status='running' AND json_array_length(images)<16 AND length(images)+length(?1)<3600000",params![file.to_string(),key])?;
-            if changed==0{return Err(Error::new("output_limit","Turn closed or image limit reached"))}
-            emit(c,"turn.image",json!({"turnId":key}))?;
+        self.0.db.write(|c| {
+            // Store metadata beside the report so snapshots need not parse
+            // multi-megabyte image payloads on every turn update.
+            let changed = c.execute(
+                "UPDATE turns SET images=json_insert(images,'$[#]',json(?1)),
+                     report=json_set(report,'$.images',json_insert(coalesce(report->'images','[]'),
+                         '$[#]',json_object('name',?5,'mime',?6)))
+                 WHERE id=?2 AND status='running' AND json_array_length(images)<16
+                   AND ?3 + (SELECT total(octet_length(value->>'data')) FROM json_each(turns.images)) <= ?4",
+                params![file.to_string(), key, encoded as i64, IMAGE_LIMIT as i64, field(file, "name")?, field(file, "mime")?],
+            )?;
+            if changed == 0 {
+                return Err(Error::new("output_limit", "Turn closed or image limit reached"));
+            }
+            emit(c, "turn.image", json!({"turnId":key}))?;
             Ok(Value::Null)
         })
     }
@@ -393,9 +461,8 @@ impl Core {
 mod tests {
     use super::*;
 
-    #[test]
-    fn expired_tool_form_returns_control_without_an_answer() -> Result<()> {
-        let profile = std::env::temp_dir().join(format!("inf-form-{}", id()));
+    fn running_turn() -> Result<Core> {
+        let profile = std::env::temp_dir().join(format!("inf-chat-{}", id()));
         crate::database::private_directory(&profile)?;
         let catalog = profile.join("plugins.json");
         std::fs::write(&catalog, "[]")?;
@@ -410,6 +477,60 @@ mod tests {
             )?;
             Ok(())
         })?;
+        Ok(core)
+    }
+
+    #[test]
+    fn generated_images_are_bounded_and_chunked_without_changing_inputs() -> Result<()> {
+        let core = running_turn()?;
+        let small = json!({"name":"a.png","mime":"image/png","data":"iVBORw0KGgo="});
+        core.image("t", &small)?;
+        let output = json!({"turnId":"t","output":true});
+        assert_eq!(core.attachments(&output)?, json!([small]));
+        assert!(
+            turn(&*core.0.db.read()?, "t")?
+                .get("imagesChunked")
+                .is_none()
+        );
+        let data = format!("iVBORw0KGgoA{}", "A".repeat(4 * IMAGE_CHUNK - 12));
+        core.image("t", &json!({"name":"b.png","mime":"image/png","data":data}))?;
+        let snapshot = turn(&*core.0.db.read()?, "t")?;
+        assert_eq!(snapshot["imagesChunked"], true);
+        assert_eq!(
+            snapshot["images"],
+            json!([
+                {"name":"a.png","mime":"image/png"}, {"name":"b.png","mime":"image/png"}
+            ])
+        );
+        assert_eq!(core.attachments(&output).unwrap_err().code, "output_limit");
+        assert_eq!(core.attachments(&json!({"turnId":"t"}))?, json!([]));
+        for i in 0..4 {
+            let chunk = core.attachments(&json!({
+                "turnId":"t","output":true,"index":1,"offset":i*IMAGE_CHUNK
+            }))?;
+            assert_eq!(chunk[0]["name"], "b.png");
+            assert_eq!(chunk[0]["mime"], "image/png");
+            assert_eq!(chunk[0]["more"], i != 3);
+            assert_eq!(
+                chunk[0]["data"],
+                &data[i * IMAGE_CHUNK..(i + 1) * IMAGE_CHUNK]
+            );
+        }
+        for invalid in [
+            json!({"turnId":"t","index":1,"offset":0}),
+            json!({"turnId":"t","output":true,"index":0}),
+            json!({"turnId":"t","output":true,"index":2,"offset":0}),
+            json!({"turnId":"t","output":true,"index":1,"offset":1}),
+            json!({"turnId":"t","output":true,"index":1,"offset":4*IMAGE_CHUNK}),
+        ] {
+            assert!(core.attachments(&invalid).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn expired_tool_form_returns_control_without_an_answer() -> Result<()> {
+        let core = running_turn()?;
         let result = core.ask_until(
             "t",
             &json!({"question":"Format","questions":[{"id":"format","prompt":"Format?",

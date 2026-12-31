@@ -4,6 +4,13 @@ export type State = "OPEN" | "CLOSED" | "MERGED";
 export type Field = "labels" | "assignees";
 export type Page<T> = { nodes: T[]; next: string | null };
 export type Repo = { name: string; issues: boolean; archived: boolean };
+export type ProjectRepo = {
+  id: string;
+  name: string;
+  path: string;
+  repo: string;
+  workspaceId: string;
+};
 export type Choice = { id: string; name: string };
 export type Reference = { repo: string; kind: Kind; number: number };
 export type Summary = {
@@ -16,6 +23,13 @@ export type Summary = {
   commentCount: number;
   labels: Choice[];
   assignees: Choice[];
+};
+export type WorkItem = Summary & {
+  repo: string;
+  reviewers: string[];
+  checks: string | null;
+  mergeable: string | null;
+  draft: boolean;
 };
 export type Note = {
   id: string;
@@ -40,6 +54,12 @@ export type Pull = {
   isDraft: boolean;
   reviewDecision: string | null;
   mergeable: string;
+  reviewers?: string[];
+  checks?: {
+    total: number;
+    state: string;
+    nodes: { name: string; state: string; url?: string }[];
+  } | null;
 };
 export type Detail = Summary & {
   body: string;
@@ -51,9 +71,14 @@ export type Targets = {
   providers: { id: string; name: string }[];
   previous: { workspaceId: string; providerId: string } | null;
 };
-export type Status = { configured: boolean; revision: number };
+export type Status = {
+  configured: boolean;
+  revision: number | `gh:${string}`;
+  unavailable?: boolean;
+  tokenRevision?: number;
+  tokenError?: "rejected" | "unverified";
+};
 export type ItemPage = Page<Summary> & { repository: Repo };
-export type RepositoryPage = Page<Repo> & { viewer: string };
 
 // GitHub can move a recently edited row across a cursor between page reads.
 export type Row = { id: string } | { path: string } | { name: string };

@@ -25,6 +25,36 @@ declare function __infCall(method: string, params: string): string;
 export type Json =
   null | boolean | number | string | Json[] | { [key: string]: Json };
 export type Input = Record<string, unknown>;
+/** Metadata for the private turns.schedule hook. No message bodies or options. */
+type QueueCounts = {
+  chatId: string;
+  pending: number;
+  unpaused: number;
+};
+export type QueuePolicyInput =
+  | (QueueCounts & {
+      event: "submit";
+      active: boolean;
+      /** An idle chat on this node has unpaused work. */
+      ready: boolean;
+      /** The host can admit a turn in this chat now. */
+      capacity: boolean;
+      /** The caller explicitly allows appending to a busy chat. */
+      enqueue: boolean;
+    })
+  | {
+      event: "select";
+      /** Eligible turns in insertion order. */
+      candidates: readonly { id: string; chatId: string }[];
+    }
+  | (QueueCounts & {
+      event: "settled";
+      status: "completed" | "failed" | "cancelled";
+    });
+export type QueuePolicyDecision =
+  | { action: "start" | "enqueue" | "busy" | "full" }
+  | { id: string | null }
+  | { action: "pause" | "resume" | "keep" };
 export type LanStatus = {
   enabled: boolean;
   address: string | null;
@@ -113,6 +143,8 @@ export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
   origin?: { chatId: string; title: string; messageId: string; taskId: string };
   attachments: Omit<Attachment, "data">[];
   images: Omit<Attachment, "data">[];
+  /** Read generated files individually with index and base64 character offset. */
+  imagesChunked?: boolean;
   activities?: Activity[];
   subagents?: Subagent[];
   questions?: Question[];
@@ -462,8 +494,12 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         call<{ id: string }>("turns.dequeue", input),
       queue: (input: TurnRequest) =>
         call<Turn | { id: string; status: "queued" }>("turns.queue", input),
-      attachments: (input: { turnId: string; output?: boolean }) =>
-        call<Attachment[]>("turns.attachments", input),
+      attachments: (
+        input:
+          | { turnId: string; output?: boolean; index?: never; offset?: never }
+          | { turnId: string; output: true; index: number; offset: number },
+      ) =>
+        call<(Attachment & { more?: boolean })[]>("turns.attachments", input),
       start: (input: TurnRequest) => call<Turn>("turns.start", input),
       get: (input: { turnId: string }) => call<Turn>("turns.get", input),
       last: (input: { chatId: string }) =>
@@ -529,7 +565,15 @@ function createContext(handle: (method: string, handler: Handler) => void) {
           output?: number;
         };
       }) => call<unknown>("turn.report", input),
-      image: (input: Attachment) => call<unknown>("turn.image", input),
+      image: (
+        input:
+          | Attachment
+          | {
+              name: string;
+              mime: Exclude<Attachment["mime"], "text/plain">;
+              data: { imageRef: string };
+            },
+      ) => call<unknown>("turn.image", input),
       steered: (input: { id: string; accepted: boolean }) =>
         call<unknown>("turn.steered", input),
       /** Live providers and trusted tool.run invocations granted turn.ask only. */

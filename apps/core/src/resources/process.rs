@@ -20,6 +20,7 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 16 * 1024 * 1024;
 
 mod discovery;
+mod images;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +40,8 @@ struct Grant {
 struct Launch {
     binary: String,
     operation: String,
+    #[serde(default, rename = "captureImages")]
+    capture_images: bool,
 }
 
 #[derive(Deserialize)]
@@ -304,6 +307,17 @@ fn workspace(core: &Core, turn: &str) -> Result<PathBuf> {
 }
 
 impl Session<'_> {
+    pub(crate) fn expand_image(&mut self, args: &mut Value) -> Result<()> {
+        let data = self
+            .process
+            .as_mut()
+            .and_then(|process| process.images.as_mut())
+            .and_then(|images| images.take(args["data"]["imageRef"].as_str()?))
+            .ok_or_else(denied)?;
+        args["data"] = Value::String(data);
+        Ok(())
+    }
+
     fn authorize(&self, launch: &Launch, mode: Mode) -> Result<(PathBuf, &Operation, bool)> {
         let binary = self.binaries.get(&launch.binary).ok_or_else(denied)?;
         let op = binary
@@ -311,6 +325,10 @@ impl Session<'_> {
             .get(&launch.operation)
             .ok_or_else(denied)?;
         if mode != op.mode
+            || (launch.capture_images
+                && (mode != Mode::Stdio
+                    || self.turn_id.is_none()
+                    || !self.permissions.iter().any(|p| p == "provider.run")))
             || !self.permissions.contains(&format!(
                 "process.run:{}/{}",
                 launch.binary, launch.operation
@@ -431,6 +449,7 @@ impl Session<'_> {
             deadline,
             buffer: Vec::new(),
             received: 0,
+            images: request.capture_images.then(images::Images::default),
             cancellation: None,
         };
         #[cfg(unix)]
@@ -519,6 +538,25 @@ fn verify(program: &Path, expected: &str) -> Result<()> {
 }
 
 #[cfg(unix)]
+fn trusted_install_dir(path: &Path, mode: u32, gid: u32) -> bool {
+    // macOS Homebrew links programs from its admin-managed Cellar. These
+    // exact directories can be admin-group writable. Never extend that to
+    // a package subdirectory, executable, arbitrary group or world writes.
+    cfg!(target_os = "macos")
+        && gid == 80
+        && mode & 0o002 == 0
+        && matches!(
+            path.to_str(),
+            Some(
+                "/opt/homebrew/bin"
+                    | "/opt/homebrew/Cellar"
+                    | "/usr/local/bin"
+                    | "/usr/local/Cellar"
+            )
+        )
+}
+
+#[cfg(unix)]
 fn trusted_ancestors(program: &Path) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     // SAFETY: geteuid has no preconditions and returns the effective user ID.
@@ -527,7 +565,10 @@ fn trusted_ancestors(program: &Path) -> Result<()> {
         let m = path.symlink_metadata()?;
         if m.is_symlink()
             || (m.uid() != uid && m.uid() != 0)
-            || (m.mode() & 0o022 != 0 && (!m.is_dir() || m.mode() & libc::S_ISVTX as u32 == 0))
+            || (m.mode() & 0o022 != 0
+                && (!m.is_dir()
+                    || (m.mode() & libc::S_ISVTX as u32 == 0
+                        && !trusted_install_dir(path, m.mode(), m.gid()))))
         {
             return Err(untrusted());
         }
@@ -592,6 +633,7 @@ pub(super) struct Running {
     deadline: Instant,
     buffer: Vec<u8>,
     received: usize,
+    images: Option<images::Images>,
     cancellation: Option<Vec<u8>>,
 }
 
@@ -609,6 +651,14 @@ fn ensure_active(core: &Core, turn: Option<&str>, deadline: Instant) -> Result<(
 }
 
 impl Running {
+    fn line_limit(&self) -> usize {
+        if self.images.is_some() {
+            images::MAX_LINE
+        } else {
+            MAX_LINE
+        }
+    }
+
     fn cancel(&mut self) {
         if let (Some(bytes), Some(pipe)) = (self.cancellation.take(), self.child.stdin.as_mut()) {
             // A best-effort protocol notification with a bounded grace period.
@@ -650,7 +700,14 @@ impl Running {
             Ok(0) => return Ok(false),
             Ok(n) => {
                 self.received += n;
-                if self.received > MAX_STREAM || self.buffer.len() + n > MAX_LINE + 8192 {
+                let stream_limit = if self.images.is_some() {
+                    images::MAX_STREAM
+                } else {
+                    MAX_STREAM
+                };
+                if self.received > stream_limit
+                    || self.buffer.len() + n > self.line_limit() + chunk.len()
+                {
                     return Err(invalid_output());
                 }
                 self.buffer.extend_from_slice(&chunk[..n]);
@@ -665,6 +722,7 @@ impl Running {
 
     fn read(&mut self, core: &Core, turn: Option<&str>, controls: bool) -> Result<Value> {
         let mut next_poll = std::time::Instant::now();
+        let mut scanned = 0;
         loop {
             ensure_active(core, turn, self.deadline)?;
             if controls
@@ -676,12 +734,17 @@ impl Running {
                 }
                 next_poll = std::time::Instant::now() + Duration::from_millis(75);
             }
-            if let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
-                if end > MAX_LINE {
+            if let Some(pos) = self.buffer[scanned..].iter().position(|&b| b == b'\n') {
+                let end = scanned + pos;
+                if end > self.line_limit() {
                     return Err(invalid_output());
                 }
-                let message: Value =
-                    serde_json::from_slice(&self.buffer[..end]).map_err(|_| invalid_output())?;
+                let frame = &self.buffer[..end];
+                let message: Value = if let Some(images) = &mut self.images {
+                    images.parse(frame)?
+                } else {
+                    serde_json::from_slice(frame).map_err(|_| invalid_output())?
+                };
                 if !message.is_object() {
                     return Err(invalid_output());
                 }
@@ -692,7 +755,8 @@ impl Running {
                     message
                 });
             }
-            if self.buffer.len() > MAX_LINE {
+            scanned = self.buffer.len();
+            if scanned > self.line_limit() {
                 return Err(invalid_output());
             }
             if !self.pump()? {

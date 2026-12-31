@@ -144,12 +144,78 @@ export const AnnotatedText = memo(function AnnotatedText({
 });
 
 const images = new Set(["image/png", "image/jpeg", "image/webp"]);
+const chunkSize = 1024 * 1024;
+const imageLimit = 24 * chunkSize;
+const maxImages = 16;
+const unavailable = "Attachment is unavailable or has changed.";
+
+async function loadImageChunks(
+  query: Dispatch,
+  turn: Turn,
+  signal?: AbortSignal,
+): Promise<Attachment[]> {
+  const refs = turn.images;
+  if (!Array.isArray(refs) || !refs.length || refs.length > maxImages)
+    throw Error(unavailable);
+  const files: Attachment[] = [];
+  let remaining = imageLimit;
+  // Every non-final chunk is full. Allow one final chunk per image.
+  let calls = imageLimit / chunkSize + refs.length;
+  for (const [index, ref] of refs.entries()) {
+    if (
+      typeof ref?.name !== "string" ||
+      !ref.name.trim() ||
+      ref.name.length > 512 ||
+      /[\\/]/.test(ref.name) ||
+      !images.has(ref.mime)
+    )
+      throw Error(unavailable);
+    const pieces: string[] = [];
+    for (let offset = 0; ; offset += chunkSize) {
+      signal?.throwIfAborted();
+      if (!remaining || calls <= 0) throw Error(unavailable);
+      calls--;
+      const result = await query<(Attachment & { more: boolean })[]>(
+        "plugin.call",
+        {
+          plugin: "inf.conversation",
+          method: "attachments",
+          params: { turnId: turn.id, output: true, index, offset },
+        },
+      );
+      if (!Array.isArray(result) || result.length !== 1)
+        throw Error(unavailable);
+      const chunk = result[0];
+      if (
+        chunk?.name !== ref.name ||
+        chunk.mime !== ref.mime ||
+        typeof chunk.more !== "boolean" ||
+        typeof chunk.data !== "string" ||
+        !chunk.data.length ||
+        chunk.data.length % 4 !== 0 ||
+        chunk.data.length > Math.min(remaining, chunkSize) ||
+        (chunk.more && chunk.data.length !== chunkSize) ||
+        /[^A-Za-z0-9+/]/.test(
+          chunk.more ? chunk.data : chunk.data.replace(/={1,2}$/, ""),
+        )
+      )
+        throw Error(unavailable);
+      remaining -= chunk.data.length;
+      pieces.push(chunk.data);
+      if (!chunk.more) break;
+    }
+    files.push({ name: ref.name, mime: ref.mime, data: pieces.join("") });
+  }
+  return files;
+}
 
 export async function loadFiles(
-  query: ReturnType<typeof useCore>["query"],
+  query: Dispatch,
   turn: Turn,
   output: boolean,
+  signal?: AbortSignal,
 ) {
+  if (output && turn.imagesChunked) return loadImageChunks(query, turn, signal);
   const result = await query<Attachment[]>("plugin.call", {
     plugin: "inf.conversation",
     method: "attachments",
@@ -166,7 +232,7 @@ export async function loadFiles(
         (!images.has(file.mime) && file.mime !== "text/plain"),
     )
   )
-    throw Error("Attachment is unavailable or has changed.");
+    throw Error(unavailable);
   return result;
 }
 
@@ -186,10 +252,11 @@ export function Files({
   const items = output ? turn.images : turn.attachments;
   const thumbnail = useVisibleDownload<HTMLDivElement, Attachment[]>(
     query,
-    !output && !!items?.some((item) => images.has(item.mime)),
-    () => loadFiles(query, turn, false),
+    !!items?.some((item) => images.has(item.mime)),
+    (signal) => loadFiles(query, turn, output, signal),
   );
   if (!items?.length) return null;
+  const loading = output && !thumbnail.content && !thumbnail.failed;
   async function show(index: number) {
     setBusy(true);
     setError("");
@@ -212,24 +279,25 @@ export function Files({
   return (
     <div
       ref={thumbnail.ref}
-      className={
-        "flex max-w-full flex-wrap gap-1.5 " + (output ? "mt-2" : "justify-end")
-      }
+      className={`flex max-w-full flex-wrap gap-1.5 ${output ? "mt-2 justify-start" : "justify-end"}`}
     >
       {items.map((item, index) => (
         <Button
-          key={index + ":" + item.name}
+          key={`${index}:${item.name}`}
           variant="outline"
           size="sm"
           aria-label={item.name}
           title={item.name}
           className={
             "relative min-w-0 gap-1.5 overflow-hidden rounded-xl border border-foreground/10 bg-foreground/5 text-xs outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring " +
-            (images.has(item.mime)
-              ? "h-24 w-32 max-w-full sm:h-32 sm:w-44"
-              : "h-12 max-w-52 px-3")
+            (output
+              ? "size-52 max-w-full"
+              : images.has(item.mime)
+                ? "h-24 w-32 max-w-full sm:h-32 sm:w-44"
+                : "h-12 max-w-52 px-3")
           }
-          disabled={busy}
+          disabled={busy || loading}
+          aria-busy={loading}
           onClick={() => show(index)}
         >
           {images.has(item.mime) ? (
@@ -243,7 +311,7 @@ export function Files({
                     ";base64," +
                     thumbnail.content[index].data
                   }
-                  className="absolute inset-0 size-full object-cover object-top outline -outline-offset-1 outline-black/10 dark:outline-white/10"
+                  className={`absolute inset-0 size-full outline -outline-offset-1 outline-black/10 dark:outline-white/10 ${output ? "object-contain" : "object-cover object-top"}`}
                   alt=""
                 />
               ) : (
@@ -261,7 +329,12 @@ export function Files({
           )}
         </Button>
       ))}
-      {busy && (
+      {output && thumbnail.failed && !busy && (
+        <Button size="sm" variant="outline" onClick={thumbnail.retry}>
+          Retry preview
+        </Button>
+      )}
+      {(busy || loading) && (
         <span role="status" className="text-[12px] text-dim">
           Loading…
         </span>
@@ -278,28 +351,26 @@ export function Files({
             if (!open) setPreview(undefined);
           }}
         >
-          <DialogContent className="grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(90vw,860px)]">
-            <DialogTitle className="truncate pr-8">
-              {preview.file.name}
-            </DialogTitle>
-            {preview.text !== undefined ? (
-              <>
-                <pre className="m-0 max-h-[60dvh] overflow-auto rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
-                  {preview.text}
-                </pre>
-                <div className="flex justify-end">
-                  <Copy label="Copy attachment" text={preview.text} />
-                </div>
-              </>
-            ) : (
-              <ImagePreview
-                file={preview.file}
-                chatId={turn.chatId}
-                close={() => setPreview(undefined)}
-                archived={archived}
-              />
-            )}
-          </DialogContent>
+          {preview.text !== undefined ? (
+            <DialogContent className="grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(90vw,860px)]">
+              <DialogTitle className="truncate pr-8">
+                {preview.file.name}
+              </DialogTitle>
+              <pre className="m-0 max-h-[60dvh] overflow-auto rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
+                {preview.text}
+              </pre>
+              <div className="flex justify-end">
+                <Copy label="Copy attachment" text={preview.text} />
+              </div>
+            </DialogContent>
+          ) : (
+            <ImagePreview
+              file={preview.file}
+              chatId={turn.chatId}
+              close={() => setPreview(undefined)}
+              archived={archived}
+            />
+          )}
         </Dialog>
       )}
     </div>

@@ -2,7 +2,6 @@ import {
   definePlugin,
   type Input,
   integer,
-  type PluginContext,
   text,
 } from "@inf.codes/plugin-sdk/server";
 import {
@@ -12,6 +11,7 @@ import {
   fail,
   file,
   forward,
+  type GitHubContext,
   graphql,
   idOf,
   inRepo,
@@ -22,13 +22,14 @@ import {
   preview,
   repoFields,
   repository,
-  string,
+  session,
+  status,
   summary,
 } from "./graphql.ts";
 import { launch, targets } from "./launch.ts";
 import { type Field, type Kind, type Reference, validRepo } from "./model.ts";
-
-const secret = { set: "github", key: "token" };
+import { projects, requireProjects } from "./projects.ts";
+import { work } from "./work.ts";
 
 function repoName(input: Input) {
   const name = text(input, "repo");
@@ -73,26 +74,7 @@ function body(input: Input) {
   return value;
 }
 
-async function repositories(ctx: PluginContext, input: Input) {
-  const after = cursor(input);
-  const data = await graphql(
-    ctx,
-    `query Repositories($after: String) {
-    viewer { login repositories(first: 40, after: $after, orderBy: {field: PUSHED_AT, direction: DESC},
-      affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER]) {
-      nodes { ${repoFields} } ${forward}
-    } }
-  }`,
-    { after },
-  );
-  const viewer = object(data.viewer);
-  return {
-    viewer: string(viewer.login),
-    ...page(viewer.repositories, after, repository),
-  };
-}
-
-async function items(ctx: PluginContext, input: Input) {
+async function items(ctx: GitHubContext, input: Input) {
   const kind = kindOf(input);
   const after = cursor(input);
   const state = input.state;
@@ -110,6 +92,7 @@ async function items(ctx: PluginContext, input: Input) {
     ctx,
     repoName(input),
     `query Items($owner: String!, $name: String!, $after: String, $state: ${type}!) {
+    infViewer: viewer { id }
     repository(owner: $owner, name: $name) {
       ${repoFields}
       items: ${field}(first: 25, after: $after, states: [$state], orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -125,13 +108,14 @@ async function items(ctx: PluginContext, input: Input) {
   };
 }
 
-async function choices(ctx: PluginContext, input: Input) {
+async function choices(ctx: GitHubContext, input: Input) {
   const after = cursor(input);
   const users = field(input) === "assignees";
   const repo = await inRepo(
     ctx,
     repoName(input),
     `query Choices($owner: String!, $name: String!, $after: String) {
+    infViewer: viewer { id }
     repository(owner: $owner, name: $name) {
       nameWithOwner options: ${users ? "assignableUsers" : "labels"}(first: 50, after: $after) {
         nodes { id ${users ? "name: login" : "name"} } ${forward}
@@ -144,7 +128,7 @@ async function choices(ctx: PluginContext, input: Input) {
 }
 
 async function discussion(
-  ctx: PluginContext,
+  ctx: GitHubContext,
   input: Input,
   section: "reviews" | "comments" | "files",
 ) {
@@ -174,7 +158,7 @@ async function discussion(
   return result;
 }
 
-async function create(ctx: PluginContext, input: Input) {
+async function create(ctx: GitHubContext, input: Input) {
   const title = text(input, "title").trim();
   if (title.length > 256 || /\p{Cc}/u.test(title))
     fail("Enter a title of up to 256 characters on one line.");
@@ -183,6 +167,7 @@ async function create(ctx: PluginContext, input: Input) {
     ctx,
     repoName(input),
     `query CreateTarget($owner: String!, $name: String!) {
+    infViewer: viewer { id }
     repository(owner: $owner, name: $name) { ${repoFields} }
   }`,
   );
@@ -213,7 +198,7 @@ async function create(ctx: PluginContext, input: Input) {
 // Derive the target node from a fresh repository lookup. A stale selection or
 // client-supplied node ID must never redirect a write to another issue.
 async function targetId(
-  ctx: PluginContext,
+  ctx: GitHubContext,
   input: Input,
   target: Reference,
   expectedState?: string,
@@ -229,7 +214,7 @@ async function targetId(
   return id;
 }
 
-async function comment(ctx: PluginContext, input: Input) {
+async function comment(ctx: GitHubContext, input: Input) {
   const message = body(input);
   if (!message.trim()) fail("Enter a comment.");
   const subjectId = await targetId(ctx, input, ref(input));
@@ -243,7 +228,7 @@ async function comment(ctx: PluginContext, input: Input) {
   return { id: idOf(object(object(data.addComment).commentEdge).node) };
 }
 
-async function changeState(ctx: PluginContext, input: Input) {
+async function changeState(ctx: GitHubContext, input: Input) {
   const target = ref(input);
   const open = input.state === "OPEN";
   if (!open && input.state !== "CLOSED") fail("Invalid destination state.");
@@ -263,7 +248,7 @@ async function changeState(ctx: PluginContext, input: Input) {
   return { state: updated.state };
 }
 
-async function edit(ctx: PluginContext, input: Input) {
+async function edit(ctx: GitHubContext, input: Input) {
   const labels = field(input) === "labels";
   const option = text(input, "choiceId");
   if (option.length > 256 || /\s/.test(option)) fail("Invalid selection.");
@@ -294,31 +279,32 @@ async function edit(ctx: PluginContext, input: Input) {
 }
 
 export default definePlugin((ctx) => {
-  const status = async () => {
-    const { configured, revision } = await ctx.secrets.status(secret);
-    return { configured, revision };
-  };
-  ctx.rpc.handle("status", status);
+  ctx.rpc.handle("status", () => status(ctx));
+  ctx.rpc.handle("projects", (input) => {
+    if (Object.keys(input).some((k) => k !== "revision"))
+      fail("Unexpected request field.");
+    return projects(ctx);
+  });
   function register(
     method: string,
     keys: string,
-    handle: (ctx: PluginContext, input: Input) => unknown,
+    handle: (ctx: GitHubContext, input: Input) => unknown,
   ) {
     const allowed = new Set(["revision", ...keys.split(" ")]);
     ctx.rpc.handle(method, async (input) => {
       if (Object.keys(input).some((k) => !allowed.has(k)))
         fail("Unexpected request field.");
-      const token = await status();
-      if (!token.configured)
-        fail("Set github/token in Settings → Secrets.", "github_auth");
-      if (token.revision !== input.revision)
-        fail("GitHub credentials changed. Reopen GitHub.", "github_auth");
-      return handle(ctx, input);
+      const active = await session(ctx, input.revision);
+      if (allowed.has("repo") && method !== "targets" && method !== "launch")
+        await requireProjects(active, [repoName(input)]);
+      return handle(active, input);
     });
   }
   const read = "repo kind number";
   const write = `${read} itemId`;
-  register("repositories", "after", repositories);
+  register("work", "repos kind state query after", (ctx, input) =>
+    work(ctx, input, kindOf(input), cursor(input)),
+  );
   register("items", "repo kind state after", items);
   register("detail", read, (ctx, input) => detail(ctx, ref(input)));
   for (const section of ["comments", "reviews", "files"] as const) {
@@ -331,7 +317,15 @@ export default definePlugin((ctx) => {
   register("comment", `${write} body`, comment);
   register("changeState", `${write} state`, changeState);
   register("edit", `${write} field action choiceId`, edit);
-  register("targets", "repo", (ctx, input) => targets(ctx, repoName(input)));
+  register("targets", "repo", async (ctx, input) => {
+    const repo = repoName(input);
+    if (
+      typeof ctx.revision === "string" &&
+      (await status(ctx)).revision !== ctx.revision
+    )
+      fail("GitHub account changed. Reopen GitHub.", "github_auth");
+    return targets(ctx, repo);
+  });
   register(
     "launch",
     `${write} workspaceId path providerId updatedAt operationId confirmed`,

@@ -1,34 +1,28 @@
-import undo from "@iconify-icons/ph/arrow-counter-clockwise";
-import fit from "@iconify-icons/ph/arrows-in";
-import save from "@iconify-icons/ph/download-simple";
-import minus from "@iconify-icons/ph/magnifying-glass-minus";
-import plus from "@iconify-icons/ph/magnifying-glass-plus";
-import pencil from "@iconify-icons/ph/pencil-simple";
 import { Button } from "@inf.codes/ui/components/button";
-import { Textarea } from "@inf.codes/ui/components/textarea";
-import { type Attachment, errorMessage, Icon } from "@inf.codes/ui-runtime";
-import { type PointerEvent, useLayoutEffect, useRef, useState } from "react";
-import { Action, compose, download } from "./actions";
+import {
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@inf.codes/ui/components/dialog";
+import {
+  Check,
+  Copy,
+  Download,
+  Expand,
+  Hand,
+  MessageSquare,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "@inf.codes/ui/components/icons";
+import { type Attachment, errorMessage } from "@inf.codes/ui-runtime";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { compose, download } from "./actions";
+import { AnnotationPanel, annotationAction } from "./annotation-panel";
+import { type Note, type Point, useAnnotations } from "./annotations";
+import { ImageStage, type Zoom } from "./image-stage";
 
-type Point = { x: number; y: number };
-type Region = Point & { width: number; height: number };
-type Note = Region & { text: string };
-const clamp = (n: number) => Math.max(0, Math.min(1, n));
-function position(e: PointerEvent<HTMLElement>): Point {
-  const bounds = e.currentTarget.getBoundingClientRect();
-  return {
-    x: clamp((e.clientX - bounds.left) / bounds.width),
-    y: clamp((e.clientY - bounds.top) / bounds.height),
-  };
-}
-function region(a: Point, b = a): Region {
-  return {
-    x: Math.min(a.x, b.x),
-    y: Math.min(a.y, b.y),
-    width: Math.abs(a.x - b.x),
-    height: Math.abs(a.y - b.y),
-  };
-}
+const controlSize = "size-9 max-md:size-10 pointer-coarse:size-10";
 
 /** Render onto a separate bounded canvas. Only the copy enters a new draft. */
 function markedImage(
@@ -69,12 +63,12 @@ function markedImage(
     ctx.lineWidth = Math.max(2, r / 5);
     for (const note of notes) {
       if (!note.width || !note.height) continue;
-      ctx.fillStyle = "rgba(57,100,235,.16)";
-      ctx.strokeStyle = "#315bde";
+      ctx.fillStyle = "rgba(40,81,202,.16)";
+      ctx.strokeStyle = "#2851ca";
       ctx.fillRect(note.x * w, note.y * h, note.width * w, note.height * h);
       ctx.strokeRect(note.x * w, note.y * h, note.width * w, note.height * h);
     }
-    ctx.font = "bold " + 1.2 * r + "px sans-serif";
+    ctx.font = `bold ${1.2 * r}px sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     notes.forEach((note, i) => {
@@ -82,14 +76,14 @@ function markedImage(
       const y = Math.min(h - r, Math.max(r, note.y * h));
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = "#315bde";
+      ctx.fillStyle = "#2851ca";
       ctx.fill();
       ctx.strokeStyle = "#fff";
       ctx.stroke();
       ctx.fillStyle = "#fff";
       ctx.fillText(String(i + 1), x, y, r * 1.6);
     });
-    const mime = "image/" + type;
+    const mime = `image/${type}`;
     const data = canvas.toDataURL(mime, 0.89).split(",")[1];
     if (
       data &&
@@ -98,38 +92,13 @@ function markedImage(
         budget
     )
       return {
-        name:
-          "annotated-" + name.replace(/\.[^.]*$/, "").slice(0, 90) + "." + type,
+        name: `annotated-${name.replace(/\.[^.]*$/, "").slice(0, 90)}.${type}`,
         mime,
         data,
       };
   }
   throw Error(
     "The marked image doesn’t fit this draft. Make room and try again.",
-  );
-}
-
-function Marker({ mark, index }: { mark: Region; index: number }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={
-        "pointer-events-none absolute " +
-        (mark.width && mark.height
-          ? "border-2 border-blue-600 bg-blue-500/15"
-          : "")
-      }
-      style={{
-        left: mark.x * 100 + "%",
-        top: mark.y * 100 + "%",
-        width: mark.width * 100 + "%",
-        height: mark.height * 100 + "%",
-      }}
-    >
-      <span className="absolute grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-blue-600 text-[12px] font-semibold text-white ring-1 ring-white">
-        {index + 1}
-      </span>
-    </span>
   );
 }
 
@@ -145,58 +114,24 @@ export function ImagePreview({
   close: () => void;
 }) {
   const image = useRef<HTMLImageElement>(null);
-  const viewport = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(1);
-  const fitWidth = useRef(0);
-  const center = useRef<Point>({ x: 0.5, y: 0.5 });
-  const dragging = useRef<Point>(undefined);
-  function resize(next: number) {
-    const node = viewport.current;
-    if (!node || !image.current?.naturalWidth) return;
-    if (zoom === 1)
-      fitWidth.current = image.current.getBoundingClientRect().width;
-    center.current = {
-      x: (node.scrollLeft + node.clientWidth / 2) / node.scrollWidth,
-      y: (node.scrollTop + node.clientHeight / 2) / node.scrollHeight,
-    };
-    setZoom(next);
-  }
-  useLayoutEffect(() => {
-    const node = viewport.current;
-    if (!node || zoom === 1) return;
-    node.scrollLeft =
-      center.current.x * node.scrollWidth - node.clientWidth / 2;
-    node.scrollTop =
-      center.current.y * node.scrollHeight - node.clientHeight / 2;
-  }, [zoom]);
-  const start = useRef<Point>(undefined);
-  const [area, select] = useState<Region>();
-  const [drawing, toggle] = useState(false);
-  const [notes, setNotes] = useState<Note[]>([]);
-  const [past, setPast] = useState<Note[][]>([]);
-  const [editor, edit] = useState<{ index: number; note: Note }>();
-  const [error, setError] = useState("");
-  const [cursor, move] = useState<Point>();
-  const [anchor, setAnchor] = useState<Point>();
-  function change(next: Note[]) {
-    setPast([...past.slice(-30), notes]);
-    setNotes(next);
-    setError("");
-    edit(undefined);
-  }
-  function begin(r: Region, index = notes.length) {
-    if (index >= 50) return;
-    edit({ index, note: { ...r, text: notes[index]?.text ?? "" } });
-    select(undefined);
-    move(undefined);
-    setAnchor(undefined);
-  }
-  function accept() {
-    if (!editor?.note.text.trim()) return;
-    const next = [...notes];
-    next[editor.index] = { ...editor.note, text: editor.note.text.trim() };
-    change(next);
-  }
+  const state = useAnnotations();
+  const { notes, editor, setError } = state;
+  const [annotating, setAnnotating] = useState(false);
+  const [zoom, setZoom] = useState<Zoom>();
+  const [pan, setPan] = useState(false);
+  const [loaded, setLoaded] = useState<"loading" | "ready" | "failed">(
+    "loading",
+  );
+  const ready = loaded === "ready";
+  const [copy, setCopy] = useState<"idle" | "copying" | "copied" | "failed">(
+    "idle",
+  );
+  const canCopy =
+    typeof ClipboardItem !== "undefined" &&
+    typeof navigator.clipboard?.write === "function";
+  const name = file.name;
+  const src = `data:${file.mime};base64,${file.data}`;
+
   function finish(asDraft: boolean) {
     if (!image.current) return;
     try {
@@ -213,8 +148,8 @@ export function ImagePreview({
         : file;
       if (asDraft) {
         const text = [
-          "[Image #1] Notes on " + file.name,
-          ...notes.map((n, i) => i + 1 + ". " + n.text),
+          `[Image #1] Notes on ${file.name}`,
+          ...notes.map((n, i) => `${i + 1}. ${n.text}`),
         ].join("\n");
         if ([...text].length > 4096)
           throw Error("Shorten the notes to fit the message.");
@@ -228,276 +163,305 @@ export function ImagePreview({
       setError(errorMessage(e));
     }
   }
-  return (
-    <>
+
+  useEffect(() => {
+    if (copy !== "failed" && copy !== "copied") return;
+    const timer = setTimeout(() => setCopy("idle"), 2500);
+    return () => clearTimeout(timer);
+  }, [copy]);
+
+  async function copyImage() {
+    const source = image.current;
+    if (!source || copy === "copying") return;
+    setCopy("copying");
+    try {
+      // Supply the promise during the gesture to retain WebKit activation.
+      const png = new Promise<Blob>((resolve, reject) => {
+        if (file.mime === "image/png") {
+          const bytes = Uint8Array.from(atob(file.data), (c) =>
+            c.charCodeAt(0),
+          );
+          return resolve(new Blob([bytes], { type: "image/png" }));
+        }
+        const canvas = document.createElement("canvas");
+        const scale = Math.min(
+          1,
+          4096 / Math.max(source.naturalWidth, source.naturalHeight),
+        );
+        canvas.width = Math.max(1, Math.round(source.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(source.naturalHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) return reject(new Error("Cannot copy image"));
+        context.drawImage(source, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob(
+          (blob) =>
+            blob ? resolve(blob) : reject(new Error("Cannot copy image")),
+          "image/png",
+        );
+      });
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": png }),
+      ]);
+      setCopy("copied");
+    } catch {
+      setCopy("failed");
+    }
+  }
+
+  function resize(level: number, point?: Point) {
+    const source = image.current;
+    if (!source || !ready || level > 8) return;
+    if (level <= 1) {
+      setPan(false);
+      return setZoom(undefined);
+    }
+    const rect = source.getBoundingClientRect();
+    const viewport = source.closest("[data-image-viewport]");
+    if (!rect.width || !rect.height || !viewport) return;
+    const width = (rect.width * level) / (zoom?.level ?? 1);
+    setZoom({
+      level,
+      width,
+      percent: Math.round((width * 100) / source.naturalWidth),
+      x:
+        point?.x ??
+        (viewport.scrollLeft + viewport.clientWidth / 2) / viewport.scrollWidth,
+      y:
+        point?.y ??
+        (viewport.scrollTop + viewport.clientHeight / 2) /
+          viewport.scrollHeight,
+    });
+  }
+
+  function key(event: KeyboardEvent) {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229
+    )
+      return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (editor) state.cancel();
+      else close();
+      return;
+    }
+    if (editor || event.repeat || !ready || event.altKey) return;
+    if (event.ctrlKey || event.metaKey) {
+      if (annotating && event.code === "KeyZ" && !event.shiftKey) {
+        event.preventDefault();
+        state.revert();
+      }
+    } else if (event.code === "KeyC" && !annotating && !archived) {
+      event.preventDefault();
+      setAnnotating(true);
+    } else if (["+", "=", "-", "0"].includes(event.key)) {
+      event.preventDefault();
+      resize(
+        event.key === "0"
+          ? 1
+          : (zoom?.level ?? 1) * (event.key === "-" ? 0.5 : 2),
+      );
+    }
+  }
+
+  const notice =
+    loaded === "failed"
+      ? "Couldn’t open image."
+      : copy === "copied"
+        ? "Image copied"
+        : copy === "failed"
+          ? "Couldn’t copy image."
+          : !annotating
+            ? state.error
+            : "";
+  const action = !annotating
+    ? "Annotate"
+    : notes.length
+      ? "Add to draft"
+      : "Done";
+  const picture = (
+    <div className="relative flex max-h-[100cqh] min-h-0 min-w-0 max-w-(--image-width) flex-col items-center gap-3">
+      <ImageStage
+        image={image}
+        src={src}
+        name={name}
+        state={annotating ? state : undefined}
+        zoom={zoom}
+        toggleZoom={(point) => resize(zoom ? 1 : 2, point)}
+        pan={pan}
+        onLoad={() => setLoaded("ready")}
+        onError={() => setLoaded("failed")}
+      />
       <div
-        data-image-viewport=""
-        ref={viewport}
-        className="flex max-h-[50dvh] min-w-0 items-start overflow-auto overscroll-contain"
-        style={{ cursor: !drawing && zoom > 1 ? "grab" : undefined }}
-        onPointerDown={(e) => {
-          if (
-            drawing ||
-            zoom === 1 ||
-            e.pointerType !== "mouse" ||
-            e.button !== 0
-          )
-            return;
-          dragging.current = {
-            x: e.clientX + e.currentTarget.scrollLeft,
-            y: e.clientY + e.currentTarget.scrollTop,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-        }}
-        onPointerMove={(e) => {
-          if (!dragging.current) return;
-          e.currentTarget.scrollLeft = dragging.current.x - e.clientX;
-          e.currentTarget.scrollTop = dragging.current.y - e.clientY;
-        }}
-        onLostPointerCapture={() => {
-          dragging.current = undefined;
-        }}
+        className={
+          "flex max-w-full shrink-0 items-center gap-0.5 rounded-2xl bg-popover/95 p-1 text-popover-foreground shadow-floating ring-1 ring-foreground/10 " +
+          (editor ? "max-md:[@media(max-height:580px)]:hidden" : "")
+        }
       >
+        {zoom && (
+          <>
+            <Button
+              type="button"
+              className={controlSize}
+              variant="ghost"
+              size="icon"
+              aria-label="Zoom out"
+              title="Zoom out"
+              onClick={() => resize(zoom.level / 2)}
+            >
+              <ZoomOut />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-9 max-md:h-10 px-2"
+              title="Fit image"
+              aria-label="Fit image"
+              onClick={() => resize(1)}
+            >
+              <Expand />
+              <span className="text-xs tabular-nums max-md:hidden pointer-coarse:hidden">
+                {zoom.percent}%
+              </span>
+            </Button>
+          </>
+        )}
         <Button
           type="button"
+          className={controlSize}
           variant="ghost"
-          aria-label="Image canvas"
-          disabled={!drawing || !!editor || notes.length >= 50}
-          className="relative mx-auto h-auto min-h-0 max-w-full shrink-0 rounded-none p-0 disabled:opacity-100"
-          style={{
-            width: zoom > 1 ? fitWidth.current * zoom : undefined,
-            maxWidth: zoom > 1 ? "none" : undefined,
-            touchAction: drawing ? "none" : "auto",
-            cursor: drawing ? "crosshair" : "default",
-          }}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || !e.isPrimary) return;
-            start.current = position(e);
-            e.currentTarget.setPointerCapture(e.pointerId);
-            select(region(start.current));
-          }}
-          onPointerMove={(e) => {
-            if (start.current && e.isPrimary)
-              select(region(start.current, position(e)));
-          }}
-          onPointerCancel={() => {
-            start.current = undefined;
-            select(undefined);
-          }}
-          onPointerUp={(e) => {
-            if (!start.current || !e.isPrimary) return;
-            const mark = region(start.current, position(e));
-            begin(
-              mark.width > 0.01 && mark.height > 0.01
-                ? mark
-                : region(start.current),
-            );
-            start.current = undefined;
-          }}
-          onKeyDown={(e) => {
-            const current = cursor ?? { x: 0.5, y: 0.5 };
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              begin(region(anchor ?? current, current));
-              return;
-            }
-            if (!e.key.startsWith("Arrow")) return;
-            e.preventDefault();
-            const next = { ...current };
-            const pixel = e.altKey;
-            const x = pixel ? 1 / (image.current?.naturalWidth || 1) : 0.025;
-            const y = pixel ? 1 / (image.current?.naturalHeight || 1) : 0.025;
-            if (e.key === "ArrowLeft") next.x = clamp(next.x - x);
-            if (e.key === "ArrowRight") next.x = clamp(next.x + x);
-            if (e.key === "ArrowUp") next.y = clamp(next.y - y);
-            if (e.key === "ArrowDown") next.y = clamp(next.y + y);
-            const view = viewport.current;
-            if (view && zoom > 1) {
-              view.scrollLeft =
-                next.x * view.scrollWidth - view.clientWidth / 2;
-              view.scrollTop =
-                next.y * view.scrollHeight - view.clientHeight / 2;
-            }
-            const first = e.shiftKey ? (anchor ?? current) : undefined;
-            setAnchor(first);
-            move(next);
-            select(region(first ?? next, next));
-          }}
+          size="icon"
+          aria-label="Zoom in"
+          title="Zoom in"
+          disabled={!ready || zoom?.level === 8}
+          onClick={() => resize((zoom?.level ?? 1) * 2)}
         >
-          <img
-            ref={image}
-            alt={file.name}
-            src={"data:" + file.mime + ";base64," + file.data}
-            draggable={false}
-            className={
-              "pointer-events-none block max-w-full select-none " +
-              (zoom > 1 ? "w-full" : "max-h-[50dvh]")
-            }
-          />
-          {notes.map((note, i) => (
-            <Marker
-              key={i + ":" + note.x + ":" + note.y}
-              mark={note}
-              index={i}
-            />
-          ))}
-          {area && <Marker mark={area} index={notes.length} />}
-          {editor && editor.index === notes.length && (
-            <Marker mark={editor.note} index={editor.index} />
-          )}
+          <ZoomIn />
         </Button>
-      </div>
-      <div className="flex items-center justify-center gap-1">
-        <Action
-          glyph={minus}
-          label="Zoom out"
-          disabled={zoom === 1}
-          onClick={() => resize(zoom / 2)}
-        />
-        <span className="w-12 text-center text-xs text-dim tabular-nums">
-          {zoom === 1 ? "Fit" : zoom + "×"}
-        </span>
-        <Action
-          glyph={plus}
-          label="Zoom in"
-          disabled={zoom === 8}
-          onClick={() => resize(zoom * 2)}
-        />
-        <Action
-          glyph={fit}
-          label="Fit image"
-          disabled={zoom === 1}
-          onClick={() => resize(1)}
-        />
-      </div>
-      {drawing && (
-        <div className="min-w-0 space-y-2">
-          {editor ? (
-            <form
-              className="flex flex-wrap items-center justify-end gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                accept();
-              }}
-            >
-              <Textarea
-                className="w-full min-w-0 max-[721px]:text-[16px]"
-                value={editor.note.text}
-                aria-label="Annotation"
-                placeholder="Describe this area"
-                ref={(el) => {
-                  el?.focus();
-                }}
-                maxLength={1024}
-                onChange={(e) =>
-                  edit({
-                    ...editor,
-                    note: { ...editor.note, text: e.target.value },
-                  })
-                }
-                onKeyDown={(e) => {
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    accept();
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    edit(undefined);
-                  }
-                }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => edit(undefined)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={!editor.note.text.trim()}>
-                Save note
-              </Button>
-            </form>
-          ) : (
-            <p className="text-[13px] text-dim">
-              {notes.length >= 50
-                ? "Maximum of 50 notes reached."
-                : "Tap a point or drag a rectangle. Use arrow keys and Enter to mark a point."}
-            </p>
-          )}
-          {notes.map((note, i) => (
-            <div key={i + ":" + note.text} className="flex items-center gap-2">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!!editor}
-                className="h-auto min-w-0 flex-1 justify-start py-1 text-left whitespace-pre-wrap wrap-anywhere"
-                onClick={() => begin(note, i)}
-              >
-                {i + 1}. {note.text}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!!editor}
-                aria-label={"Remove note " + (i + 1)}
-                onClick={() => change(notes.filter((_, index) => index !== i))}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
-      {error && (
-        <p role="alert" className="wrap-anywhere text-danger">
-          {error}
-        </p>
-      )}
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Action
-          glyph={save}
-          label="Download image"
+        {annotating && zoom && (
+          <Button
+            type="button"
+            className={controlSize}
+            variant={pan ? "secondary" : "ghost"}
+            size="icon"
+            aria-label="Pan image"
+            title="Pan image"
+            aria-pressed={pan}
+            onClick={() => setPan(!pan)}
+          >
+            <Hand />
+          </Button>
+        )}
+        {!archived && (
+          <Button
+            type="button"
+            variant={annotating ? "default" : "ghost"}
+            className={
+              "h-9 max-md:h-10 pointer-coarse:h-10 max-sm:px-2 " +
+              (annotating ? annotationAction : "")
+            }
+            disabled={!ready || !!editor}
+            onClick={() =>
+              annotating
+                ? notes.length
+                  ? finish(true)
+                  : setAnnotating(false)
+                : setAnnotating(true)
+            }
+            aria-label={action}
+            aria-keyshortcuts={annotating ? undefined : "C"}
+          >
+            <MessageSquare className={zoom ? "max-sm:hidden" : ""} />
+            {action}
+            {!annotating && (
+              <kbd className="rounded bg-current/10 px-1.5 py-0.5 font-sans text-xs max-md:hidden pointer-coarse:hidden">
+                C
+              </kbd>
+            )}
+          </Button>
+        )}
+        <span className="mx-0.5 h-5 w-px bg-foreground/10" />
+        {canCopy && (
+          <Button
+            type="button"
+            className={zoom ? `${controlSize} max-[375px]:hidden` : controlSize}
+            variant="ghost"
+            size="icon"
+            title="Copy image"
+            aria-label="Copy image"
+            disabled={!ready || copy === "copying"}
+            aria-busy={copy === "copying"}
+            onClick={copyImage}
+          >
+            {copy === "copied" ? <Check /> : <Copy />}
+          </Button>
+        )}
+        <Button
+          type="button"
+          className={controlSize}
+          variant="ghost"
+          size="icon"
+          title="Download image"
+          aria-label="Download image"
           disabled={!!editor}
           onClick={() => finish(false)}
-        />
-        {!archived &&
-          (!drawing ? (
-            <Button onClick={() => toggle(true)}>
-              <Icon glyph={pencil} size={15} />
-              Annotate
-            </Button>
-          ) : (
-            <>
-              <Action
-                glyph={undo}
-                label="Undo annotation"
-                disabled={!past.length || !!editor}
-                onClick={() => {
-                  setNotes(past.at(-1) ?? []);
-                  setPast(past.slice(0, -1));
-                }}
-              />
-              <Button
-                variant="ghost"
-                disabled={!notes.length || !!editor}
-                onClick={() => change([])}
-              >
-                Clear
-              </Button>
-              <Button
-                disabled={!notes.length || !!editor}
-                onClick={() => finish(true)}
-              >
-                Add to draft
-              </Button>
-            </>
-          ))}
+        >
+          <Download />
+        </Button>
+        {!annotating && (
+          <Button
+            type="button"
+            className={controlSize}
+            variant="ghost"
+            size="icon"
+            aria-label="Close image"
+            title="Close image"
+            onClick={close}
+          >
+            <X />
+          </Button>
+        )}
       </div>
-    </>
+      <div
+        role="status"
+        className="pointer-events-none absolute bottom-16 left-1/2 w-max max-w-full -translate-x-1/2 rounded-xl bg-foreground px-3 py-1.5 text-center text-xs text-background shadow-sm empty:hidden"
+      >
+        {notice}
+      </div>
+    </div>
+  );
+
+  return (
+    <DialogContent
+      showCloseButton={false}
+      onKeyDown={key}
+      onClick={(event) => {
+        if (
+          !annotating &&
+          event.target instanceof Element &&
+          !event.target.closest("button, a")
+        )
+          close();
+      }}
+      className="h-dvh max-h-none max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-none bg-black/30 p-1 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none sm:px-4"
+    >
+      <div className="flex min-h-0 min-w-0 items-center justify-center [container-type:size] [--mark:#2851ca]">
+        <DialogTitle dir="auto" className="sr-only">
+          {name}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Tap to zoom, then drag to pan.
+        </DialogDescription>
+        <div
+          className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-12rem)]" : ""}`}
+        >
+          {picture}
+          {annotating && <AnnotationPanel state={state} finish={close} />}
+        </div>
+      </div>
+    </DialogContent>
   );
 }

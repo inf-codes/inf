@@ -41,6 +41,8 @@ struct Manifest {
     skills: Option<Vec<skills::Definition>>,
     #[serde(default, deserialize_with = "skills::present")]
     admission: Option<admission::Definition>,
+    #[serde(default, rename = "queuePolicy", deserialize_with = "skills::present")]
+    queue_policy: Option<admission::Definition>,
     #[serde(default, deserialize_with = "skills::present")]
     context: Option<context::Definition>,
     #[serde(default)]
@@ -99,10 +101,8 @@ impl Plugin {
         self.manifest.optional || self.manifest.provider.as_ref().is_some_and(|p| p.optional)
     }
     pub(crate) fn installed_tools(&self) -> Option<&crate::resources::Binaries> {
-        self.manifest
-            .provider
-            .as_ref()
-            .map(|_| &self.manifest.binaries)
+        (self.manifest.provider.is_some() || self.manifest.has_discoverable_cli())
+            .then_some(&self.manifest.binaries)
     }
     pub(crate) fn configured_by_plugin(&self) -> Result<bool> {
         let Some(key) = self
@@ -144,6 +144,7 @@ struct RpcScope<'a> {
 enum Invocation<'a> {
     Rpc(RpcScope<'a>),
     Admission,
+    Schedule,
     Worker,
     Context,
     Provider(&'a str),
@@ -184,6 +185,7 @@ fn valid_permission(s: &str) -> bool {
                 | "turns.read"
                 | "turns.write"
                 | "turns.admit"
+                | "turns.schedule"
                 | "db.own"
                 | "values.own"
                 | "providers.read"
@@ -207,6 +209,10 @@ fn denied() -> Error {
 }
 
 impl Manifest {
+    fn has_discoverable_cli(&self) -> bool {
+        self.binaries.values().any(|b| b.auto_discover)
+    }
+
     fn has(&self, permission: &str) -> bool {
         self.permissions.iter().any(|p| p == permission)
     }
@@ -299,6 +305,7 @@ impl Manifest {
 // built-in. In-flight RPCs keep their exact generation alive via Arc.
 pub(crate) struct Registry {
     trusted: BTreeSet<String>,
+    scheduler: Option<(String, String)>,
     pub(crate) active: RwLock<BTreeMap<String, Arc<Plugin>>>,
 }
 
@@ -325,6 +332,7 @@ pub(crate) fn load(
     let mut names = BTreeSet::new();
     let mut tools = BTreeSet::new();
     let mut fixed = Vec::new();
+    let mut scheduler = None;
     for data in entries {
         let package: Package = serde_json::from_value(data.clone())?;
         package.manifest.validate()?;
@@ -342,7 +350,17 @@ pub(crate) fn load(
                 "Duplicate plugin, empty or oversized server entry",
             ));
         }
-        if !views.register_server(&package.manifest.id, data)? {
+        let unified = views.register_server(&package.manifest.id, data)?;
+        if let Some(policy) = &package.manifest.queue_policy {
+            if unified || scheduler.is_some() {
+                return Err(Error::new(
+                    "invalid_manifest",
+                    "Queue policy must be a single fixed server plugin",
+                ));
+            }
+            scheduler = Some((package.manifest.id.clone(), policy.method.clone()));
+        }
+        if !unified {
             fixed.push(package);
         }
     }
@@ -355,6 +373,7 @@ pub(crate) fn load(
     }
     Ok(Registry {
         trusted: names,
+        scheduler,
         active: RwLock::new(plugins),
     })
 }
@@ -447,6 +466,7 @@ pub(crate) fn check_unified(data: &Value, base: Option<&Value>) -> Result<()> {
             "optional",
             "context",
             "admission",
+            "queuePolicy",
         ]
         .iter()
         .any(|k| new[*k] != old[*k])
@@ -487,8 +507,9 @@ impl Core {
                 let m = &plugin.manifest;
                 let required = !plugin.optional();
                 let enabled = required || Self::enabled(c, &m.id)?;
-                let configured = self.provider_configured(c, &m.id, plugin)?;
-                let binding_revision = if m.provider.is_some() && !m.binaries.is_empty() {
+                let configured =
+                    m.provider.is_none() || self.provider_configured(c, &m.id, plugin)?;
+                let binding_revision = if !m.binaries.is_empty() {
                     Self::binding_revision(c, &m.id)?
                 } else {
                     0
@@ -501,6 +522,7 @@ impl Core {
                             && !name.starts_with("worker.")
                             && *name != "tool.run"
                             && !m.is_admission(name)
+                            && !m.is_scheduler(name)
                             && !m.is_context_method(name)
                     })
                     .collect::<Vec<_>>();
@@ -730,8 +752,10 @@ impl Core {
             .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
         let context = matches!(invocation, Invocation::Context);
         let admission = matches!(invocation, Invocation::Admission);
+        let schedule = matches!(invocation, Invocation::Schedule);
         if plugin.manifest.is_context_method(&method) != context
             || plugin.manifest.is_admission(&method) != admission
+            || plugin.manifest.is_scheduler(&method) != schedule
         {
             return Err(denied());
         }
@@ -763,7 +787,7 @@ impl Core {
             &m.permissions,
             turn_id,
         );
-        let timeout = if context || admission {
+        let timeout = if context || admission || schedule {
             2
         } else if turn_id.is_some()
             || (matches!(invocation, Invocation::Tool { .. }) && m.has("turn.ask"))
@@ -802,6 +826,10 @@ impl Core {
             params,
             std::time::Duration::from_secs(timeout),
             |op, args| {
+                // Scheduling is a pure function of an immutable host snapshot.
+                if schedule {
+                    return Err(json!(denied()));
+                }
                 if let Some(skill) = scope.skill {
                     skill.check(self).map_err(|e| json!(e))?;
                 }
@@ -855,18 +883,31 @@ impl Core {
                         })
                         .map_err(|e| json!(e));
                 }
+                let direct = matches!(invocation, Invocation::Rpc(_))
+                    && ancestors.iter().all(|id| id.starts_with("device:"))
+                    && scope.skill.is_none()
+                    && scope.worker.is_none();
                 if op == "http.request"
-                    && (worker
-                        || turn_id.is_some()
-                        || (matches!(invocation, Invocation::Rpc(_))
-                            && m.has("http.direct")
-                            && ancestors.iter().all(|id| id.starts_with("device:"))
-                            && scope.skill.is_none()))
+                    && (worker || turn_id.is_some() || (direct && m.has("http.direct")))
                 {
                     return res.http(&m.http, args).map_err(|e| json!(e));
                 }
+                // A CLI bound to the local account for a client action
+                // cannot be used indirectly by a tool, job or nested RPC.
+                if op.starts_with("process.")
+                    && !direct
+                    && turn_id.is_none()
+                    && (plugin.unified || m.provider.is_none())
+                    && m.has_discoverable_cli()
+                {
+                    return Err(json!(denied()));
+                }
                 if op.starts_with("process.") || op.starts_with("secrets.") {
                     return res.call(op, args).map_err(|e| json!(e));
+                }
+                let mut args = args;
+                if op == "turn.image" && args["data"].is_object() {
+                    res.expand_image(&mut args).map_err(|e| json!(e))?;
                 }
                 self.callback(&plugin, op, args, &chain, turn_id, scope)
                     .map_err(|e| json!(e))
@@ -904,7 +945,7 @@ impl Core {
             "providers.list" => "providers.read",
             "files.list" | "files.read" => "files.read",
             "files.write" => "files.write",
-            "git.branch" | "git.status" | "git.diff" | "git.history" => "git.read",
+            "git.branch" | "git.origin" | "git.status" | "git.diff" | "git.history" => "git.read",
             "projects.list" => "projects.read",
             "projects.create" | "projects.scratch" => "projects.write",
             "workspaces.list" => "workspaces.read",

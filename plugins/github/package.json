@@ -1,6 +1,6 @@
 {
   "name": "@inf.codes/plugin-github",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,9 @@
     "@inf.codes/plugin-sdk": "workspace:*",
     "@inf.codes/ui": "workspace:*",
     "@inf.codes/ui-runtime": "workspace:*",
-    "react": "catalog:"
+    "react": "catalog:",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@inf.codes/tsconfig": "workspace:*",

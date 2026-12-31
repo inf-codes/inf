@@ -4,31 +4,30 @@ import {
   type Selection,
   type Snapshot,
 } from "@inf.codes/ui-runtime";
-import type { History, Patch, Status, Target } from "./contract";
+import {
+  type History,
+  type Patch,
+  type Status,
+  type Target,
+  targetKey,
+} from "./contract";
 
 export const id = "inf.git";
 type Query = Client["query"];
 type State = {
   status?: Status;
   error?: string;
+  history?: History;
+  historyError?: string;
   refreshing: boolean;
   version: number;
   target: Target;
   path?: string;
 };
 
-export function sessionKey(
-  state: Snapshot,
-  { workspace, chat, draft }: Selection,
-) {
-  return JSON.stringify([
-    state.identity.networkId,
-    state.identity.nodeId,
-    workspace?.id,
-    chat?.id,
-    draft?.id,
-  ]);
-}
+type Host = Pick<Client, "query" | "metadata">;
+const FRESH_MS = 1500;
+const hidden = () => typeof document !== "undefined" && document.hidden;
 
 // The header, composer and review pane subscribe to the same working tree.
 // Keep the draft callback scoped to this node, chat and workspace.
@@ -37,13 +36,29 @@ export class Review {
   private listeners = new Set<() => void>();
   private generation = 0;
   private queued = false;
+  // Keep only the last requested file, never place source text in metadata.
+  private preview?: {
+    key: string;
+    request: Promise<Patch>;
+    data?: Patch;
+    expires: number;
+  };
   private insert?: (text: string) => boolean;
 
   constructor(
     readonly key: string,
     private workspaceId: string,
-    private query: Query,
+    private host: Host,
+    private scope: string,
+    private files: boolean,
   ) {}
+
+  private get statusKey() {
+    return `${this.scope}/status`;
+  }
+  private get historyKey() {
+    return `${this.scope}/history`;
+  }
 
   snapshot = () => this.state;
   subscribe = (notify: () => void) => {
@@ -53,10 +68,15 @@ export class Review {
       if (!this.listeners.size) {
         this.generation++;
         this.queued = false;
+        if (this.state.refreshing)
+          this.host.metadata.invalidate(this.statusKey);
+        this.preview = undefined;
         this.state = {
           ...this.state,
           status: undefined,
           error: undefined,
+          history: undefined,
+          historyError: undefined,
           refreshing: false,
         };
       }
@@ -80,7 +100,7 @@ export class Review {
     return !!text && this.insert?.(text) === true;
   }
   private call<T>(method: string, params: object) {
-    return this.query<T>("plugin.call", {
+    return this.host.query<T>("plugin.call", {
       plugin: id,
       method,
       params: { workspaceId: this.workspaceId, ...params },
@@ -89,13 +109,93 @@ export class Review {
   status(target: Target) {
     return this.call<Status>("status", target);
   }
-  history() {
-    return this.call<History>("history", {});
+  history(force = false) {
+    return this.host.metadata.load(
+      this.historyKey,
+      () => this.call<History>("history", {}),
+      force,
+    );
+  }
+  private async readHistory(force: boolean) {
+    const generation = this.generation;
+    const cached = this.host.metadata.peek<History>(this.historyKey);
+    if (!this.state.history && cached) this.update({ history: cached });
+    try {
+      const history = await this.history(force);
+      if (
+        generation === this.generation &&
+        (this.state.history !== history || this.state.historyError)
+      )
+        this.update({ history, historyError: undefined });
+    } catch (reason) {
+      if (generation === this.generation)
+        this.update({ historyError: errorMessage(reason) });
+    }
+  }
+  // Mount, hover, keyboard focus and opening the pane all share these reads.
+  // Actual changes (Core events, writes and manual refresh) bypass freshness.
+  prepare = (force = false) => {
+    if (!this.listeners.size || hidden()) return;
+    const status =
+      !force && this.host.metadata.peek<Status>(this.statusKey, FRESH_MS);
+    if (!status) {
+      if (!this.state.refreshing || force) void this.refresh(force);
+    } else if (!this.state.refreshing && status !== this.state.status) {
+      this.update({ status, error: undefined });
+    }
+    void this.readHistory(force);
+  };
+  private cached(target: Target, path: string) {
+    const cached = this.preview;
+    return cached &&
+      cached.key === JSON.stringify([targetKey(target), path]) &&
+      Date.now() < cached.expires
+      ? cached
+      : undefined;
+  }
+  peek(target: Target, path: string) {
+    return this.cached(target, path)?.data;
   }
   patch(target: Target, path: string) {
-    return this.call<Patch>("diff", { ...target, path });
+    if (!this.files && targetKey(target) === "local")
+      return Promise.reject(
+        Error("Enable Workspace files to preview working tree changes."),
+      );
+    const current = this.cached(target, path);
+    if (current) return current.request;
+    const request = this.call<Patch>("diff", { ...target, path });
+    this.preview = {
+      key: JSON.stringify([targetKey(target), path]),
+      request,
+      expires: Infinity,
+    };
+    request.then(
+      (data) => {
+        if (this.preview?.request === request) {
+          this.preview.data = data;
+          this.preview.expires = Date.now() + FRESH_MS;
+        }
+      },
+      () => {
+        if (this.preview?.request === request) this.preview = undefined;
+      },
+    );
+    return request;
+  }
+  preload(target: Target, path: string) {
+    // Rapid keyboard navigation should never queue one request per row.
+    // Opening the file still reads it immediately through patch().
+    if (
+      !this.listeners.size ||
+      hidden() ||
+      (this.preview && !this.preview.data)
+    )
+      return;
+    void this.patch(target, path).catch(() => {});
   }
   check(target: Target, path: string) {
+    if (!this.files && targetKey(target) === "local")
+      return Promise.reject(Error("Workspace files is unavailable."));
     return this.call<{ revision: string }>("diff", {
       ...target,
       path,
@@ -107,21 +207,38 @@ export class Review {
     await this.call("viewed", { ...target, path, revision, viewed });
     if (generation === this.generation) void this.refresh();
   }
-  refresh = async () => {
-    if (!this.listeners.size) return;
+  refresh = async (refreshingHistory = false) => {
+    if (!this.listeners.size || hidden()) return;
     if (this.state.refreshing) {
       this.queued = true;
       return;
     }
     const generation = this.generation;
+    this.preview = undefined;
     this.update({ refreshing: true });
     let result: Partial<State>;
     try {
-      result = { status: await this.status({}), error: undefined };
+      result = {
+        status: await this.host.metadata.load(
+          this.statusKey,
+          () => this.status({}),
+          true,
+        ),
+        error: undefined,
+      };
     } catch (reason) {
       result = { status: undefined, error: errorMessage(reason) };
     }
     if (generation !== this.generation) return;
+    if (
+      !refreshingHistory &&
+      !hidden() &&
+      result.status &&
+      this.state.status &&
+      this.state.status.branch !== result.status.branch
+    )
+      void this.readHistory(true);
+    if (result.error) this.host.metadata.invalidate(this.statusKey);
     this.update({
       ...result,
       refreshing: false,
@@ -134,17 +251,36 @@ export class Review {
   };
 }
 
-// A retained panel can return to the same file after a chat switch. No patch,
-// text, callback or status is retained when the last consumer unmounts.
+// The workspace metadata is shared across chats on this node. A retained panel
+// remembers the selected file but drops its patch when the last view unmounts.
 export function sessions() {
   const clients = new WeakMap<Query, Map<string, Review>>();
-  return (key: string, workspaceId: string, query: Query) => {
+  return (
+    state: Snapshot,
+    { workspace, chat, draft }: Selection,
+    { query, metadata }: Host,
+  ) => {
+    const plugin = state.plugins.find(
+      (item) => item.id === id && item.enabled !== false,
+    );
+    if (!workspace || !plugin) return;
+    const files = state.plugins.some(
+      (item) => item.id === "inf.files" && item.enabled !== false,
+    );
+    const scope = metadata.key(
+      state.identity,
+      plugin,
+      JSON.stringify([workspace.projectId, workspace.id, workspace.path]),
+    );
+    const key = JSON.stringify([scope, files, chat?.id, draft?.id]);
     let list = clients.get(query);
     if (!list) {
       list = new Map();
       clients.set(query, list);
     }
-    const session = list.get(key) ?? new Review(key, workspaceId, query);
+    const session =
+      list.get(key) ??
+      new Review(key, workspace.id, { query, metadata }, scope, files);
     list.delete(key);
     list.set(key, session);
     if (list.size > 64) list.delete(list.keys().next().value ?? "");

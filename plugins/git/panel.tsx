@@ -25,7 +25,13 @@ import {
   SheetTitle,
 } from "@inf.codes/ui/components/sheet";
 import { Icon, useCore } from "@inf.codes/ui-runtime";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   type Change,
   type History,
@@ -75,15 +81,20 @@ export function FileRow({
   file,
   local,
   viewed,
+  preload,
   open,
 }: {
   file: Change;
   local: boolean;
   viewed?: boolean;
+  preload?(): void;
   open(): void;
 }) {
   const label = statusLabel(file.status, local);
   const kind = changeKind(file.status);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const cancel = useCallback(() => clearTimeout(timer.current), []);
+  useEffect(() => cancel, [cancel]);
   return (
     <Button
       type="button"
@@ -92,7 +103,22 @@ export function FileRow({
       title={`${file.path} · ${label}`}
       aria-label={`Diff ${file.path}`}
       aria-description={viewed ? `${label} · Viewed` : label}
-      onClick={open}
+      onPointerEnter={(event) => {
+        if (preload && event.pointerType !== "touch") {
+          cancel();
+          timer.current = setTimeout(preload, 140);
+        }
+      }}
+      onPointerLeave={cancel}
+      onFocus={() => {
+        cancel();
+        preload?.();
+      }}
+      onClick={() => {
+        cancel();
+        preload?.();
+        open();
+      }}
     >
       {viewed && (
         <span
@@ -306,7 +332,7 @@ function Changes({
     // at a time, sending the small fingerprint instead of the patch to mobile.
     async function read() {
       for (const file of files) {
-        if (!live) break;
+        if (!live || document.hidden) break;
         if (!file.saved) continue;
         try {
           const { revision } = await review.check(target, file.path);
@@ -353,6 +379,7 @@ function Changes({
             file={file}
             viewed={viewed.has(file.path)}
             local={local}
+            preload={() => review.preload(target, file.path)}
             open={() => review.open(target, file.path)}
           />
         ))}
@@ -430,14 +457,18 @@ export function Panel({ review, panel }: PaneProps) {
     review.snapshot,
     review.snapshot,
   );
-  const { target, path, status, error, version, refreshing } = state;
-  const [manual, refresh] = useState(0);
-  const history = useRead(
-    useCallback(() => review.history(), [review]),
-    manual,
-  );
+  const {
+    target,
+    path,
+    status,
+    error,
+    version,
+    refreshing,
+    history,
+    historyError,
+  } = state;
   useEffect(() => {
-    if (!connection) void review.refresh();
+    if (!connection) review.prepare();
   }, [review, connection]);
   const content = (
     <>
@@ -463,11 +494,8 @@ export function Panel({ review, panel }: PaneProps) {
           variant="ghost"
           title="Refresh Git changes"
           aria-label="Refresh Git changes"
-          disabled={refreshing}
-          onClick={() => {
-            void review.refresh();
-            refresh((n) => n + 1);
-          }}
+          disabled={refreshing || !!connection}
+          onClick={() => review.prepare(true)}
         >
           <Icon glyph={reload} />
         </Button>
@@ -487,12 +515,12 @@ export function Panel({ review, panel }: PaneProps) {
           review={review}
           current={status?.branch}
           target={target}
-          history={history.data}
+          history={history}
         />
       </div>
-      {history.error && !error && (
+      {historyError && !error && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
-          History unavailable. {history.error}
+          History unavailable. {historyError}
         </p>
       )}
       {connection || (error && targetKey(target) === "local") ? (
@@ -521,10 +549,12 @@ export function Panel({ review, panel }: PaneProps) {
     >
       <SheetContent
         data-git-panel=""
+        style={panel.sheet?.style}
         side="right"
         showCloseButton={false}
         className="gap-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
       >
+        {panel.sheet?.divider}
         <SheetTitle className="sr-only">Git changes</SheetTitle>
         {content}
       </SheetContent>
@@ -532,7 +562,7 @@ export function Panel({ review, panel }: PaneProps) {
   ) : (
     <aside
       aria-label="Git changes"
-      className="flex min-h-0 w-[clamp(320px,50%,calc(100%_-_340px))] min-w-0 shrink-0 flex-col overflow-hidden border-s bg-background"
+      className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-s bg-background"
     >
       {content}
     </aside>

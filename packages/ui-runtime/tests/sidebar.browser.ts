@@ -357,6 +357,9 @@ test("limits load independently for configured providers on the selected compute
     };
     const refresh = popup.getByRole("button", { name: "Refresh limits" });
     const usage = (name: string) => popup.getByRole("progressbar", { name });
+    await expect
+      .poll(() => calls)
+      .toEqual([`desktop/${codex}`, `desktop/${agy}`]);
     await page.getByRole("button", { name: "Limits", exact: true }).click();
     await usage("desktop").waitFor();
     expect(await usage("desktop").getAttribute("aria-valuetext")).toBe(
@@ -369,13 +372,18 @@ test("limits load independently for configured providers on the selected compute
     expect(await usage("desktop").count()).toBe(1);
     unavailable = agy;
     await refresh.click();
-    await popup.getByText(/Sign in to Antigravity/).waitFor();
-    expect(await usage("desktop").getAttribute("aria-valuetext")).toBe(
-      "13% used",
-    );
+    await popup.getByText(/Couldn’t refresh Antigravity/).waitFor();
+    expect(
+      await usage("desktop").evaluateAll((bars) =>
+        bars.map((bar) => bar.getAttribute("aria-valuetext")),
+      ),
+    ).toEqual(["13% used", "71% used"]);
     unavailable = null;
     await refresh.click();
-    await usage("desktop").nth(1).waitFor();
+    await popup
+      .getByText(/Couldn’t refresh Antigravity/)
+      .waitFor({ state: "hidden" });
+    await expect.poll(() => refresh.isEnabled()).toBe(true);
     expect(
       await usage("desktop").evaluateAll((bars) =>
         bars.map((bar) => bar.getAttribute("aria-valuetext")),
@@ -403,7 +411,7 @@ test("limits load independently for configured providers on the selected compute
   }
 }, 30000);
 
-test("chat sidebar mirrors provider marks, child branch controls and requests limits only on demand", async () => {
+test("chat sidebar mirrors provider marks, child branch controls and shares preloaded limits until refreshed", async () => {
   const { browser, connect, errors } = await desktopHarness();
   const page = browser.pages()[0];
   const providerId = "inf.provider-codex";
@@ -522,7 +530,7 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
     await branch.waitFor({ state: "hidden" });
     await side.getByRole("button", { name: /^Show subagents/ }).click();
     await branch.waitFor();
-    expect(limits).toBe(0);
+    await expect.poll(() => limits).toBe(1);
     await side.getByRole("button", { name: "Limits", exact: true }).click();
     const progress = page.getByRole("progressbar", { name: "Weekly" });
     await progress.waitFor();
@@ -555,6 +563,10 @@ test("chat sidebar mirrors provider marks, child branch controls and requests li
       markers: ["none", "none", "none"],
     });
     expect(await progress.getAttribute("aria-valuetext")).toBe("32% used");
+    await page.keyboard.press("Escape");
+    await progress.waitFor({ state: "hidden" });
+    await side.getByRole("button", { name: "Limits", exact: true }).click();
+    await progress.waitFor();
     expect(limits).toBe(1);
     await page.getByRole("button", { name: "Refresh limits" }).click();
     await expect.poll(() => limits).toBe(2);

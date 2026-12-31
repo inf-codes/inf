@@ -3,9 +3,11 @@ import {
   type Input,
   integer,
   PluginError,
+  type QueuePolicyInput,
   type TurnOptions,
   text,
 } from "@inf.codes/plugin-sdk/server";
+import { schedule } from "./queue.ts";
 
 const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
@@ -35,6 +37,7 @@ function selection(value: unknown) {
 }
 
 export default definePlugin((ctx) => {
+  ctx.rpc.handle("schedule", (input) => schedule(input as QueuePolicyInput));
   ctx.rpc.handle("getProvider", async (input) => {
     const stored =
       input.chatId === undefined
@@ -160,12 +163,23 @@ export default definePlugin((ctx) => {
   ctx.rpc.handle("dequeue", (input) =>
     ctx.turns.dequeue({ chatId: text(input, "chatId"), id: text(input, "id") }),
   );
-  ctx.rpc.handle("attachments", (input) =>
-    ctx.turns.attachments({
-      turnId: text(input, "turnId"),
-      output: input.output === true,
-    }),
-  );
+  ctx.rpc.handle("attachments", (input) => {
+    const turnId = text(input, "turnId");
+    const output = input.output === true;
+    if (input.index === undefined && input.offset === undefined)
+      return ctx.turns.attachments({ turnId, output });
+    if (!output)
+      throw new PluginError(
+        "invalid_params",
+        "Only generated images support chunks",
+      );
+    return ctx.turns.attachments({
+      turnId,
+      output,
+      index: integer(input, "index"),
+      offset: integer(input, "offset"),
+    });
+  });
   ctx.rpc.handle("update", (input) =>
     ctx.chats.update({
       chatId: text(input, "chatId"),

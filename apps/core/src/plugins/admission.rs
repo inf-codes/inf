@@ -1,5 +1,5 @@
-//! A trusted server plugin can decide whether another turn may start.
-//! Only the host owns the queue, the active count and the execution node.
+//! Trusted plugins decide queue policy and available capacity. The host
+//! serializes those decisions with the underlying state transitions.
 use super::{Core, Error, Invocation, Manifest, Request, Result, denied};
 use serde::Deserialize;
 use serde_json::json;
@@ -8,27 +8,43 @@ use std::sync::MutexGuard;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Definition {
-    method: String,
+    pub(super) method: String,
 }
 
 impl Manifest {
     pub(super) fn is_admission(&self, method: &str) -> bool {
         self.admission.as_ref().is_some_and(|a| a.method == method)
     }
+
+    pub(super) fn is_scheduler(&self, method: &str) -> bool {
+        self.queue_policy
+            .as_ref()
+            .is_some_and(|a| a.method == method)
+    }
 }
 
 pub(super) fn validate(manifest: &Manifest) -> Result<()> {
-    if manifest.admission.is_some() != manifest.has("turns.admit") {
+    if manifest.admission.is_some() != manifest.has("turns.admit")
+        || manifest.queue_policy.is_some() != manifest.has("turns.schedule")
+    {
         return Err(denied());
     }
-    if let Some(Definition { method }) = &manifest.admission
-        && (!manifest.methods.contains(method)
+    if let Some(policy) = &manifest.queue_policy
+        && (manifest.optional
+            || manifest.provider.is_some()
+            || manifest.is_admission(&policy.method))
+    {
+        return Err(denied());
+    }
+    for Definition { method } in manifest.admission.iter().chain(&manifest.queue_policy) {
+        if !manifest.methods.contains(method)
             || method.starts_with("provider.")
             || method.starts_with("worker.")
             || method == "tool.run"
-            || manifest.is_context_method(method))
-    {
-        return Err(Error::new("invalid_manifest", "Invalid admission method"));
+            || manifest.is_context_method(method)
+        {
+            return Err(Error::new("invalid_manifest", "Invalid scheduling method"));
+        }
     }
     Ok(())
 }
@@ -45,6 +61,34 @@ struct Decision {
 }
 
 impl Core {
+    pub(crate) fn has_scheduler(&self) -> bool {
+        self.0.plugins.scheduler.is_some()
+    }
+
+    pub(crate) fn queue_decision<T: serde::de::DeserializeOwned>(
+        &self,
+        _gate: &MutexGuard<'_, ()>,
+        params: serde_json::Value,
+    ) -> Result<T> {
+        let (plugin, method) = self
+            .0
+            .plugins
+            .scheduler
+            .as_ref()
+            .ok_or_else(|| Error::new("queue_unavailable", "No queue policy installed"))?;
+        let output = self.invoke_method(
+            Request {
+                plugin: plugin.clone(),
+                method: method.clone(),
+                params,
+            },
+            &[],
+            Invocation::Schedule,
+        )?;
+        serde_json::from_value(output)
+            .map_err(|_| Error::new("invalid_policy", "Invalid queue decision"))
+    }
+
     pub(crate) fn admission_lock(&self) -> Result<MutexGuard<'_, ()>> {
         self.0
             .admission

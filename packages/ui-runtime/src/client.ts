@@ -91,6 +91,7 @@ export interface Turn {
   choices?: string[];
   attachments?: Omit<Attachment, "data">[];
   images?: Omit<Attachment, "data">[];
+  imagesChunked?: boolean;
   activities?: Activity[];
   subagents?: Subagent[];
   questions?: Question[];
@@ -177,8 +178,16 @@ type Connection = {
 };
 
 export function errorMessage(error: unknown): string {
-  if (error && typeof error === "object" && "message" in error) {
-    return String(error.message);
+  if (error && typeof error === "object") {
+    if (
+      "message" in error &&
+      typeof error.message === "string" &&
+      error.message
+    )
+      return error.message;
+    if ("code" in error && typeof error.code === "string" && error.code)
+      return error.code;
+    return "Request failed";
   }
   return String(error);
 }

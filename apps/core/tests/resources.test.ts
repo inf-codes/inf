@@ -729,3 +729,107 @@ native(
   },
   15000,
 );
+
+native(
+  "Codex delivers a generated image over 4 MiB of base64 and resumes without replaying it",
+  async () => {
+    const profile = newProfile();
+    const plugin = "inf.provider-codex";
+    const path = join(profile, "codex");
+    const chunkSize = 1024 * 1024;
+    // Match a large PNG's signature and size. An uneven pattern makes swapped
+    // or repeated chunks detectable without decoding pixels in the fixture.
+    const png = Buffer.alloc(3_527_737, "codex-image");
+    png.write("89504e470d0a1a0a", "hex");
+    const encoded = png.toString("base64");
+    expect(encoded.length).toBeGreaterThan(4 * chunkSize);
+    await Bun.write(join(profile, "fixture.png"), png);
+    await Bun.write(
+      path,
+      shebang +
+        `
+    import assert from "node:assert/strict";
+    const emit=frame=>console.log(JSON.stringify(frame));
+    const threadId="image-thread";
+    let resumed=false;
+    for await(const line of console){
+      const {id,method,params}=JSON.parse(line);
+      const send=result=>emit({id,result});
+      if(method==="initialize")send({userAgent:"fake"});
+      if(method==="thread/start" || method==="thread/resume"){
+        resumed=method==="thread/resume";
+        if(resumed){
+          assert.equal(params.threadId,threadId);
+          assert.equal(params.excludeTurns,true);
+        }
+        send({thread:{id:threadId}});
+      }
+      if(method==="turn/start"){
+        assert.equal(params.threadId,threadId);
+        assert.equal(params.input.at(-1).text,resumed?"Continue":"Generate");
+        const turnId=resumed?"next":"first";
+        const notify=(method,extra)=>emit({method,params:{threadId,turnId,...extra}});
+        send({turn:{id:turnId}});
+        if(!resumed){
+          const bytes=await Bun.file(import.meta.dir+"/fixture.png").arrayBuffer();
+          const result=Buffer.from(bytes).toString("base64");
+          notify("item/completed",{item:{id:"generated",type:"imageGeneration",status:"completed",result}});
+        }
+        notify("item/completed",{item:{id:"reply",type:"agentMessage",text:resumed?"resumed":"finished"}});
+        notify("turn/completed",{turn:{id:turnId,status:"completed"}});
+      }
+    }
+  `,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile);
+    try {
+      await core.call("binaries.bind", { plugin, binary: "codex", path });
+      const { chat } = await core.open();
+      const send = async (text: string) => {
+        const { id } = await core.conversation("send", {
+          chatId: chat.id,
+          providerId: plugin,
+          text,
+          operationId: crypto.randomUUID(),
+        });
+        return core.waitFor(id, "completed");
+      };
+      const result = await send("Generate");
+      const image = { name: "generated.png", mime: "image/png" };
+      expect(result.images).toEqual([image]);
+      expect(result.imagesChunked).toBe(true);
+      expect(
+        JSON.stringify(await core.call("state.snapshot")).length,
+      ).toBeLessThan(chunkSize);
+      let data = "";
+      for (;;) {
+        const chunks = await core.conversation("attachments", {
+          turnId: result.id,
+          output: true,
+          index: 0,
+          offset: data.length,
+        });
+        expect(chunks).toHaveLength(1);
+        const [chunk] = chunks;
+        expect(chunk).toMatchObject(image);
+        expect(chunk.data.length).toBe(
+          Math.min(chunkSize, encoded.length - data.length),
+        );
+        data += chunk.data;
+        expect(chunk.more).toBe(data.length < encoded.length);
+        if (!chunk.more) break;
+      }
+      expect(data === encoded).toBe(true);
+      await send("Continue");
+      const history = await core.conversation("history", { chatId: chat.id });
+      expect(history.at(-1).text).toBe("resumed");
+      expect(
+        JSON.stringify(await core.call("state.snapshot")).length,
+      ).toBeLessThan(chunkSize);
+    } finally {
+      await core.stop();
+    }
+  },
+  30000,
+);

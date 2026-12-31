@@ -1,6 +1,5 @@
 import {
   definePlugin,
-  type HttpResponse,
   type Input,
   integer,
   type PluginContext,
@@ -23,7 +22,13 @@ import {
 const directory = { scope: "profile", key: "directory" } as const;
 const configured = { scope: "profile", key: "configured" } as const;
 const secret = { set: "dots", key: "token" };
-type Linked = Directory & { secretRevision: number; selected: string };
+type Mode = "local" | "gateway";
+type Context = PluginContext & { transport: Mode };
+type Linked = Directory & {
+  secretRevision: number;
+  selected: string;
+  transport?: Mode;
+};
 type Settings = {
   value: Linked | null;
   revision: number;
@@ -34,7 +39,7 @@ type Settings = {
 function invalid(): never {
   throw new PluginError(
     "dots_response",
-    "Unexpected Dots response. Check the gateway and recent messages before sending again.",
+    "Unexpected Dots response. Check recent messages before sending again.",
   );
 }
 function missing(): never {
@@ -72,22 +77,24 @@ async function save(
   }
 }
 
-async function settings(ctx: PluginContext, input?: Input): Promise<Settings> {
+async function settings(ctx: Context, input?: Input): Promise<Settings> {
   const stored = await ctx.values.get(directory);
   const revision = stored?.revision ?? 0;
   if (input && revision !== integer(input, "expectedRevision")) stale();
-  const key = await ctx.secrets.status(secret);
+  const key =
+    ctx.transport === "gateway" ? await ctx.secrets.status(secret) : null;
   const value = stored?.value;
   const state = {
     revision,
-    token: key.configured,
-    secretRevision: key.revision,
+    token: key?.configured ?? false,
+    secretRevision: key?.revision ?? 0,
   };
   if (value == null) return { ...state, value: null };
   if (
     !record(value) ||
-    !key.configured ||
-    value.secretRevision !== key.revision ||
+    (value.transport ?? "gateway") !== ctx.transport ||
+    key?.configured === false ||
+    value.secretRevision !== state.secretRevision ||
     typeof value.selected !== "string" ||
     !isDirectory(value)
   ) {
@@ -120,8 +127,24 @@ function target(value: Linked | null, id: string): Address {
   return { owner: value.owner, dot: dot.id, room: dot.room };
 }
 
-async function request(ctx: PluginContext, state: Settings, body: Operation) {
-  if (!state.token)
+async function companion(ctx: Context, body: Operation) {
+  const child = await ctx.process.spawn({
+    binary: "inf-dots",
+    operation: "request",
+  });
+  try {
+    await child.write(body);
+    await child.closeInput();
+    const reply = await child.read();
+    if (typeof reply.status !== "number" || !("body" in reply)) invalid();
+    return { status: reply.status, body: reply.body };
+  } finally {
+    await child.stop();
+  }
+}
+
+async function request(ctx: Context, state: Settings, body: Operation) {
+  if (ctx.transport === "gateway" && !state.token)
     throw new PluginError(
       "dots_token",
       "Set dots/token in Settings → Secrets on the host computer.",
@@ -133,14 +156,17 @@ async function request(ctx: PluginContext, state: Settings, body: Operation) {
     if (
       snapshot.revision !== state.revision ||
       snapshot.secretRevision !== state.secretRevision ||
-      !snapshot.token
+      (ctx.transport === "gateway" && !snapshot.token)
     )
       stale();
   };
   await check();
-  let response: HttpResponse;
+  let response: { status: number; body: unknown };
   try {
-    response = await ctx.http.request({ endpoint: "dots", body });
+    response =
+      ctx.transport === "local"
+        ? await companion(ctx, body)
+        : await ctx.http.request({ endpoint: "dots", body });
     if (response.status !== 200)
       throw new PluginError(
         "http_status",
@@ -149,6 +175,19 @@ async function request(ctx: PluginContext, state: Settings, body: Operation) {
   } catch (e) {
     if (e instanceof PluginError) {
       if (
+        ctx.transport === "local" &&
+        (e.code === "binary_untrusted" ||
+          (e.code === "http_status" && e.message.endsWith(" 412")))
+      ) {
+        if (state.value) await save(ctx, state.revision, null);
+        throw new PluginError(
+          "dots_cli",
+          e.code === "binary_untrusted"
+            ? "Install inf-dots on the selected computer and restart Inf there. Check the executable if it changed."
+            : "Check the account and file permissions in ~/.config/inf/dots.json on the selected computer.",
+        );
+      }
+      if (
         e.code === "secret_missing" ||
         e.code === "invalid_secret" ||
         (e.code === "http_status" && /\b(401|403|409)$/.test(e.message))
@@ -156,13 +195,13 @@ async function request(ctx: PluginContext, state: Settings, body: Operation) {
         await save(ctx, state.revision, null);
         throw new PluginError(
           "dots_access",
-          "The gateway denied access or the Dot changed. Check the account and reload the directory.",
+          "Access was denied or the Dot changed. Check the account and reload the directory.",
         );
       }
       if (e.code === "permission_denied")
         throw new PluginError(
           "dots_endpoint",
-          "This operation requires an authorized gateway pinned in the installed Dots package.",
+          "Use Settings → Dots on an authorized device to access this service.",
         );
     }
     throw new PluginError(
@@ -171,7 +210,7 @@ async function request(ctx: PluginContext, state: Settings, body: Operation) {
         ? "Delivery is uncertain. Check recent messages before sending again."
         : body.op === "wait"
           ? "Your message was delivered. Check Settings → Dots for replies."
-          : "Could not read Dots. Check the gateway and connection.",
+          : "Could not read Dots. Check the service and connection.",
     );
   }
   await check();
@@ -214,7 +253,7 @@ async function direct(ctx: PluginContext, input: ProviderRequest) {
   }
 }
 
-async function run(ctx: PluginContext, input: ProviderRequest) {
+async function run(ctx: Context, input: ProviderRequest) {
   await direct(ctx, input);
   const state = await settings(ctx);
   if (!state.value?.selected) missing();
@@ -230,6 +269,7 @@ async function run(ctx: PluginContext, input: ProviderRequest) {
   if (binding) {
     if (
       !record(room) ||
+      (room.transport ?? "gateway") !== ctx.transport ||
       room.owner !== address.owner ||
       room.dot !== model ||
       room.room !== address.room
@@ -239,7 +279,11 @@ async function run(ctx: PluginContext, input: ProviderRequest) {
         "This chat is linked to a different Dot or account. Start a new chat.",
       );
   } else {
-    await ctx.values.set({ ...key, value: address, expectedRevision: 0 });
+    await ctx.values.set({
+      ...key,
+      value: { ...address, transport: ctx.transport },
+      expectedRevision: 0,
+    });
   }
   const requestId = input.turnId;
   // The current user text is the sole message payload. Remote rooms already
@@ -286,7 +330,10 @@ async function run(ctx: PluginContext, input: ProviderRequest) {
   return { status: "completed" } as const;
 }
 
-export default definePlugin((ctx) => {
+export function createProvider(transport: Mode) {
+  return definePlugin((sdk) => register({ ...sdk, transport }));
+}
+function register(ctx: Context) {
   ctx.providers.register({
     run: (input) => run(ctx, input),
     respond() {
@@ -336,6 +383,7 @@ export default definePlugin((ctx) => {
       owner: data.owner,
       selected: current?.id ?? "",
       secretRevision: state.secretRevision,
+      transport: ctx.transport,
     });
     return summary(await settings(ctx));
   });
@@ -370,4 +418,6 @@ export default definePlugin((ctx) => {
       (a, b) => a.at - b.at,
     );
   });
-});
+}
+
+export default createProvider("local");

@@ -37,6 +37,40 @@ function readCatalog(
   );
 }
 
+// Only known metadata endpoints are safe to preload. Older nodes without
+// configuration flags can still serve a catalog on explicit user request.
+export function catalogScopes({
+  metadata,
+  state,
+}: Pick<Core, "metadata" | "state">) {
+  const keys: [string, string][] = [];
+  const warm: [string, string][] = [];
+  const clear: string[] = [];
+  if (state)
+    for (const plugin of state.plugins) {
+      const id = plugin.provider?.id;
+      if (
+        !id ||
+        id !== plugin.id ||
+        (id !== codex && !usesAcp(id) && id !== "inf.dots")
+      )
+        continue;
+      const key = metadata.key(
+        state.identity,
+        plugin,
+        id === codex ? "check" : "catalog",
+      );
+      if (plugin.configured === false) {
+        clear.push(key);
+        continue;
+      }
+      if (plugin.enabled === false) continue;
+      keys.push([id, key]);
+      if (plugin.configured === true) warm.push([id, key]);
+    }
+  return { keys, warm, clear };
+}
+
 // These providers take no workspace or chat arguments for metadata. Share their
 // raw reply across chats, including the ACP slash menu and provider settings.
 // Apply the user's default locally, without another CLI connection.
@@ -46,32 +80,33 @@ export function useModelLoader(
   fallback: string,
 ) {
   const node = state?.identity.nodeId ?? "";
-  const scopes = JSON.stringify(
-    state?.plugins.flatMap((plugin) => {
-      const id = plugin.provider?.id;
-      if (
-        !id ||
-        (id !== codex && !usesAcp(id) && id !== "inf.dots") ||
-        plugin.enabled === false ||
-        plugin.configured === false
-      )
-        return [];
-      return [
-        [
-          id,
-          metadata.key(
-            state.identity,
-            plugin,
-            id === codex ? "check" : "catalog",
-          ),
-        ],
-      ];
-    }) ?? [],
-  );
-  const keys = useMemo(
-    () => new Map<string, string>(JSON.parse(scopes)),
-    [scopes],
-  );
+  const scopes = JSON.stringify(catalogScopes({ metadata, state }));
+  const { keys, warm, clear } = useMemo(() => {
+    const scope: ReturnType<typeof catalogScopes> = JSON.parse(scopes);
+    return { ...scope, keys: new Map(scope.keys) };
+  }, [scopes]);
+  useEffect(() => {
+    for (const key of clear) metadata.invalidate(key);
+    if (error || !warm.length) return;
+    let active = true;
+    function preload() {
+      // Coalesce StrictMode remounts. The picker joins any pending read.
+      queueMicrotask(() => {
+        if (!active || document.hidden) return;
+        for (const [id, key] of warm) {
+          void readCatalog(metadata, query, key, id).catch(() => {
+            // Only a visible picker should surface a failed lookup.
+          });
+        }
+      });
+    }
+    preload();
+    document.addEventListener("visibilitychange", preload);
+    return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", preload);
+    };
+  }, [metadata, query, warm, clear, error]);
   const load = useMemo<ModelLoader>(() => {
     const normalized = new WeakMap<Catalog, Model[]>();
     function models(result: Catalog, id: string) {
@@ -126,32 +161,4 @@ export function useModelLoader(
     [keys, metadata, query, provider, error],
   );
   return { load, commands, models };
-}
-
-export function useWarmModels(
-  load: ModelLoader,
-  nodeId: string,
-  selected: string | undefined,
-) {
-  // Only warm the selected provider. Other discovered CLIs are loaded
-  // on demand when the user opens the picker.
-  useEffect(() => {
-    if (!nodeId || !selected) return;
-    let active = true;
-    const warm = () => {
-      // Let the first render finish and coalesce StrictMode remounts.
-      queueMicrotask(() => {
-        if (active && !document.hidden)
-          void load(nodeId, selected, false).catch(() => {
-            // Only a visible picker should surface a failed lookup.
-          });
-      });
-    };
-    warm();
-    document.addEventListener("visibilitychange", warm);
-    return () => {
-      active = false;
-      document.removeEventListener("visibilitychange", warm);
-    };
-  }, [nodeId, selected, load]);
 }

@@ -13,20 +13,33 @@ import { desktopHarness } from "./browser";
 async function profile(home: string, cli?: "agy" | "claude") {
   const bin = join(home, ".local/bin");
   await mkdir(bin, { mode: 0o700, recursive: true });
-  const marker = join(home, "cli-launched");
-  for (const name of ["codex", "agy", "claude", "agent"]) {
+  const marker = join(home, "model-prompted");
+  const launched = join(home, "cli-launched");
+  for (const name of ["codex", "agy", "claude", "agent", "gh", "inf-dots"]) {
     const path = join(bin, name);
     await Bun.write(
       path,
       `#!${process.execPath} --no-env-file
-await Bun.write(${JSON.stringify(marker)}, "${name}");
+await Bun.write(${JSON.stringify(launched)}, "${name}");
+if (process.argv[2] === "usage") {
+  console.log(JSON.stringify({command:{data:{groups:[]}}}));
+  process.exit(0);
+}
 for await (const line of console) {
   const { id, method, params, type } = JSON.parse(line);
   const send = frame => console.log(JSON.stringify({ jsonrpc: "2.0", ...frame }));
+  if (type === "user" || method === "session/prompt" || method === "turn/start")
+    await Bun.write(${JSON.stringify(marker)}, "${name}");
   if (type === "user") {
     send({type: "result", subtype: "success", result: "Claude completed"});
   } else if (method === "initialize") send({id, result: {protocolVersion: 1, agentCapabilities: {}}});
-  else if (method === "session/new") send({id, result: {sessionId: "test"}});
+  else if (method === "initialized") continue;
+  else if (method === "account/read") send({id,result:{account:null}});
+  else if (method === "account/rateLimits/read") send({id,result:{}});
+  else if (method === "model/list") send({id,result:{data:[]}});
+  else if (method === "session/new") send({id, result: {sessionId: "test", models:{
+    currentModelId:"agy", availableModels:[{modelId:"agy",name:"Antigravity"}]
+  }}});
   else if (method === "session/prompt") {
     send({method: "session/update", params: {sessionId: params.sessionId, update: {
       sessionUpdate: "agent_message_chunk", content: {type: "text", text: "Antigravity completed"}
@@ -42,13 +55,13 @@ for await (const line of console) {
     PATH: `${bin}:/usr/bin:/bin`,
     INF_DISABLE_PROVIDER_DISCOVERY: "0",
   });
-  return { core, marker, bin };
+  return { core, marker, launched, bin };
 }
 
 test.skipIf(process.platform === "win32")(
   "detection never reroutes automation, Notebook or explicit chat preferences",
   async () => {
-    const { core, marker } = await profile(newProfile(), "agy");
+    const { core, launched } = await profile(newProfile(), "agy");
     try {
       const { chat } = await core.open();
       const chatId = chat.id;
@@ -76,7 +89,7 @@ test.skipIf(process.platform === "win32")(
       });
       expect((await current()).providerId).toBe("inf.provider-codex");
       expect((await current()).suggestedProviderId).toBeUndefined();
-      expect(await Bun.file(marker).exists()).toBe(false);
+      expect(await Bun.file(launched).exists()).toBe(false);
     } finally {
       await core.stop();
     }
@@ -103,7 +116,7 @@ test.skipIf(process.platform === "win32")(
           method === "plugin.call" &&
           ["check", "catalog"].includes(rpc.method)
         ) {
-          catalogs.push(rpc.plugin);
+          catalogs.push(`${rpc.plugin}/${rpc.method}`);
         }
         if (method === "network.list")
           return {
@@ -119,6 +132,11 @@ test.skipIf(process.platform === "win32")(
         if (method === "binaries.discover") scans++;
         return core.call(method, args);
       });
+      const expected = [
+        "inf.provider-antigravity/catalog",
+        "inf.provider-codex/check",
+      ];
+      await expect.poll(() => [...catalogs].sort()).toEqual(expected);
       await button("Settings").click();
       await page.getByText("Codex App Server · Available").waitFor();
       await page.getByText("Antigravity CLI · Available").waitFor();
@@ -153,7 +171,7 @@ test.skipIf(process.platform === "win32")(
       expect(await button("Configure Claude Code").count()).toBe(0);
       expect(await page.getByLabel("Executable path").count()).toBe(0);
       expect(scans).toBe(1);
-      expect(catalogs).toEqual([]);
+      expect([...catalogs].sort()).toEqual(expected);
       expect(await Bun.file(marker).exists()).toBe(false);
       expect(errors).toEqual([]);
     } finally {

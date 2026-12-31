@@ -1,3 +1,4 @@
+import { errorMessage } from "./client";
 import type { Client, PluginMetadata, Registry, View } from "./index";
 
 export interface ViewManifest extends PluginMetadata {
@@ -332,7 +333,7 @@ export class LocalViews {
       try {
         await action(profile);
       } catch (reason) {
-        if (profile === this.#profile) this.notice = String(reason);
+        if (profile === this.#profile) this.notice = errorMessage(reason);
         throw reason;
       } finally {
         if (profile === this.#profile) this.#notify();
@@ -565,27 +566,51 @@ export class LocalViews {
           await this.#restoreLocal(profile, bundled);
       } catch (error) {
         this.#assert(profile);
-        errors.push(`${id}: ${String(error)}`);
+        errors.push(`${id}: ${errorMessage(error)}`);
       }
     }
-    if (this.publisher) {
-      for (const row of profile.rows.values()) {
-        try {
-          await this.#syncRelease(profile, row, scan);
-        } catch (error) {
-          this.#assert(profile);
-          errors.push(`${row.id}: ${String(error)}`);
-        }
-      }
+    const mismatches: string[] = [];
+    for (const row of profile.rows.values()) {
+      const { id } = row;
+      const bundled = this.#bundled.get(id);
+      const target = targetVersion(row);
+      // A bundled version alone doesn't mean the host has a signed copy for
+      // views.get. Wait for a catalog change instead of requesting a missing UI.
       if (
-        scan &&
-        peer === null &&
-        !Array.from(profile.rows.values()).some((row) => row.version)
-      )
-        await this.#scanLocal(profile, errors);
+        row.unified &&
+        bundled?.unified &&
+        target &&
+        target !== bundled.version &&
+        !profile.releases.has(`${id}@${target}`) &&
+        (!this.publisher || (!row.version && !row.installed))
+      ) {
+        if (row.enabled || row.required || this.registry.isRequired(id))
+          mismatches.push(
+            `${bundled.name || id} (UI ${bundled.version}, server ${target})`,
+          );
+        continue;
+      }
+      if (!this.publisher) continue;
+      try {
+        await this.#syncRelease(profile, row, scan);
+      } catch (error) {
+        this.#assert(profile);
+        errors.push(`${id}: ${errorMessage(error)}`);
+      }
     }
+    if (mismatches.length)
+      errors.push(
+        `Plugin versions don't match: ${mismatches.join(", ")}. Update and restart Inf ${peer === null ? "on this computer" : "on both devices"}.`,
+      );
+    if (
+      this.publisher &&
+      scan &&
+      peer === null &&
+      !Array.from(profile.rows.values()).some((row) => row.version)
+    )
+      await this.#scanLocal(profile, errors);
     this.#assert(profile);
-    this.notice = errors.join(", ");
+    this.notice = errors.join(" · ");
     if (scan && errors.length) throw Error(this.notice);
   }
 
@@ -665,7 +690,7 @@ export class LocalViews {
         if (newer(version, current.version)) this.#candidates.set(id, release);
       } catch (error) {
         this.#assert(profile);
-        errors.push(String(error));
+        errors.push(errorMessage(error));
       }
     }
   }

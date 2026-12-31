@@ -230,17 +230,54 @@ body {
       border-color 120ms ease-out,
       box-shadow 120ms ease-out;
   }
-  .sidebar-grip {
+  .workspace-right {
+    display: flex;
+    position: relative;
+    flex: none;
+    min-height: 0;
+  }
+  /* A disabled or missing plugin can leave an active ID. Ignore the grip and
+     the Slot Inspector's boundary markers when checking for a live panel. */
+  .workspace-right:not(:has(> :not(.right-panel-grip, template, [hidden]))) {
+    display: none;
+  }
+  .workspace-right > :not(.right-panel-grip, template, [hidden]) {
+    width: 100%;
+    min-width: 100%;
+    max-width: 100%;
+  }
+  .sidebar-grip,
+  .right-panel-grip {
     position: absolute;
     z-index: 10;
     top: 0;
-    right: -5px;
     width: 9px;
     height: 100%;
     margin: 0;
     opacity: 0;
     cursor: col-resize;
     touch-action: none;
+  }
+  .sidebar-grip {
+    right: -5px;
+  }
+  .right-panel-grip {
+    left: 0;
+    border: 0;
+    background:
+      linear-gradient(var(--muted-foreground) 0 0) left / 2px 100% no-repeat;
+  }
+  .workspace-right > .right-panel-grip {
+    left: -4px;
+    background-position: center;
+  }
+  .right-panel-grip:hover {
+    opacity: 1;
+  }
+  .right-panel-grip:is(:focus-visible, :active) {
+    opacity: 1;
+    background-image: linear-gradient(var(--ring) 0 0);
+    outline: none;
   }
   .workspace-sidebar:has(> .sidebar-grip:hover) {
     border-color: var(--muted-foreground);
@@ -262,6 +299,12 @@ body {
     .sidebar-grip {
       right: -9px;
       width: 17px;
+    }
+    .right-panel-grip {
+      width: 17px;
+    }
+    .workspace-right > .right-panel-grip {
+      left: -8px;
     }
   }
   @media (max-width: 767px) {

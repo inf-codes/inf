@@ -1,0 +1,112 @@
+import { expect, test } from "bun:test";
+import { chmod, realpath, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { account, execute } from "../gateway/cli";
+import manifest from "../plugin.json";
+
+const config = {
+  account: "acct",
+  user: "person",
+  access: "synthetic-cli-access",
+  base: "https://upstream.example.org/dots/",
+};
+const directory = { op: "directory" };
+
+test.skipIf(process.platform === "win32")(
+  "the companion accepts only an owner-private account file, without links or extra fields",
+  async () => {
+    const root = await realpath(Bun.env.BB_THREAD_STORAGE ?? tmpdir());
+    const home = join(root, `inf-dots-test-${crypto.randomUUID()}`);
+    const path = join(home, ".config/inf/dots.json");
+    await Bun.write(path, JSON.stringify(config));
+    await chmod(path, 0o644);
+    await expect(account(home)).rejects.toThrow();
+    await chmod(path, 0o600);
+    expect(await account(home)).toEqual(config);
+    await symlink(home, `${home}-redirect`);
+    await expect(account(`${home}-redirect`)).rejects.toThrow();
+    await Bun.write(path, JSON.stringify({ ...config, extra: "unexpected" }));
+    await chmod(path, 0o600);
+    await expect(account(home)).rejects.toThrow();
+  },
+);
+
+test("the one-shot process accepts only Dots messages and blocks upstream credential echoes", async () => {
+  const calls: string[] = [];
+  let name = "Robin";
+  async function transport(url: string, init: RequestInit) {
+    calls.push(url);
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      `Bearer ${config.access}`,
+    );
+    expect(init.redirect).toBe("error");
+    if (url.endsWith("/check"))
+      return Response.json({
+        accounts: [{ id: config.account, structure: "personal" }],
+      });
+    return Response.json({
+      items: [
+        { id: "one", messaging_room_id: "1".repeat(32), display_name: name },
+      ],
+    });
+  }
+  const run = (input: unknown) => execute(input, async () => config, transport);
+  expect(await run({ ...directory, base: "https://example.org/" })).toEqual({
+    status: 400,
+    body: null,
+  });
+  expect(
+    await execute(
+      directory,
+      async () => ({ ...config, base: "http://example.org/" }),
+      transport,
+    ),
+  ).toEqual({ status: 412, body: null });
+  expect(calls).toEqual([]);
+  expect(await run(directory)).toMatchObject({
+    status: 200,
+    body: { dots: [{ name }] },
+  });
+  name = config.access;
+  expect(await run(directory)).toEqual({ status: 502, body: null });
+  expect(
+    await execute(
+      directory,
+      async () => config,
+      async () => {
+        throw Error(config.access);
+      },
+    ),
+  ).toEqual({ status: 502, body: null });
+  expect(
+    await run({
+      op: "history",
+      owner: "another",
+      dot: "one",
+      room: "1".repeat(32),
+    }),
+  ).toEqual({ status: 409, body: null });
+  expect(calls).toHaveLength(4);
+});
+
+test("the local build declares a single fixed operation and no secret or HTTP permissions", () => {
+  if (manifest.entries.server !== "server.ts") return;
+  expect(
+    manifest.permissions.filter(
+      (p) =>
+        p.startsWith("http.") ||
+        p.startsWith("secrets.") ||
+        p.startsWith("process."),
+    ),
+  ).toEqual(["process.run:inf-dots/request"]);
+  expect(manifest).toMatchObject({
+    binaries: {
+      "inf-dots": {
+        autoDiscover: true,
+        source: "installed",
+        operations: { request: { args: ["request"], mode: "stdio" } },
+      },
+    },
+  });
+});

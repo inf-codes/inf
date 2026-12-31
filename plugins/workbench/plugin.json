@@ -1,12 +1,12 @@
 {
   "id": "inf.workbench",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "name": "Workbench",
   "description": "Host the application layout, navigation and extension slots.",
   "author": "inf.codes",
   "category": "Workspace",
   "icon": "ph:desktop",
-  "usage": "Drag shortcuts or press Alt + ↑ or ↓ to reorder them. Right-click the bar or open Customize sidebar to hide and restore shortcuts. Drag the sidebar edge to resize it.",
+  "usage": "Drag shortcuts or press Alt + ↑ or ↓ to reorder them. Right-click the bar or open Customize sidebar to hide and restore shortcuts. Drag either panel edge to resize it or double-click to reset its width.",
   "requires": { "uiApi": "^1.0.0", "slots": ["app.root/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

@@ -1,6 +1,6 @@
 {
   "id": "inf.composer",
-  "version": "1.3.5",
+  "version": "1.3.7",
   "name": "Composer",
   "description": "Send a message to the selected provider.",
   "author": "inf.codes",

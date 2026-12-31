@@ -1,37 +1,65 @@
 {
   "id": "inf.github",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "name": "GitHub",
-  "description": "Browse GitHub issues and pull requests, manage discussions and launch an agent in a selected workspace.",
+  "description": "Browse pull requests and issues for your Inf projects and start an agent in a matching checkout.",
   "author": "inf.codes",
   "category": "Developer tools",
   "icon": "ph:github-logo",
   "readme": "README.md",
-  "usage": "Save github/token in Settings → Secrets on the selected computer. Open GitHub, pick a repository and select an issue or pull request.",
+  "usage": "Open GitHub to use the selected computer’s GitHub CLI account. Sign in with gh auth login --hostname github.com if needed. You can also save an access token directly on the GitHub page.",
   "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
   "optional": true,
   "permissions": [
+    "process.run:gh/graphql",
     "http.direct",
     "http.request:graphql",
     "secrets.use:github/token",
     "db.own",
+    "git.read",
+    "projects.read",
     "workspaces.read",
     "providers.read",
     "chats.write",
     "turns.write"
   ],
+  "binaries": {
+    "gh": {
+      "source": "installed",
+      "autoDiscover": true,
+      "operations": {
+        "graphql": {
+          "mode": "stdio",
+          "args": [
+            "api",
+            "--hostname",
+            "github.com",
+            "--method",
+            "POST",
+            "graphql",
+            "--input",
+            "-",
+            "--jq",
+            "."
+          ],
+          "timeoutMs": 10000
+        }
+      }
+    }
+  },
   "http": {
     "graphql": {
       "url": "https://api.github.com/graphql",
       "method": "POST",
       "authorization": { "set": "github", "key": "token" },
       "authorizationScheme": "Bearer",
-      "userAgent": "Inf-GitHub/1.0.0 (https://inf.codes)"
+      "userAgent": "Inf-GitHub/1.2.0 (https://inf.codes)"
     }
   },
   "methods": [
     "status",
-    "repositories",
+    "projects",
+    "work",
     "items",
     "detail",
     "comments",
@@ -51,9 +79,11 @@
   },
   "viewPermissions": [
     "identity.read",
+    "secrets.set",
     "chats.read",
     "rpc:inf.github/status",
-    "rpc:inf.github/repositories",
+    "rpc:inf.github/projects",
+    "rpc:inf.github/work",
     "rpc:inf.github/items",
     "rpc:inf.github/detail",
     "rpc:inf.github/comments",

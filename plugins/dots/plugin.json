@@ -1,12 +1,12 @@
 {
   "id": "inf.dots",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Dots",
-  "description": "Message a personal Dot and review recent replies through your own Dots gateway.",
+  "description": "Message your personal Dots and read recent replies using an authorized Dots service.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:dots-three-circle",
-  "usage": "Requires a build pinned to an authorized Dots gateway. Save its token as dots/token on the host computer. In Settings → Dots, load your directory and choose a Dot. Send plain text from a private chat.",
+  "usage": "Set up inf-dots on the computer running Inf using credentials from your Dots service. In Settings → Dots, load your directory and choose a Dot. Send plain text from a private chat.",
   "readme": "README.md",
   "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
   "optional": true,
@@ -20,9 +20,21 @@
     "provider.run",
     "turns.read",
     "values.own",
-    "http.direct",
-    "secrets.use:dots/token"
+    "process.run:inf-dots/request"
   ],
+  "binaries": {
+    "inf-dots": {
+      "source": "installed",
+      "autoDiscover": true,
+      "operations": {
+        "request": {
+          "mode": "stdio",
+          "args": ["request"],
+          "timeoutMs": 85000
+        }
+      }
+    }
+  },
   "http": {},
   "methods": [
     "provider.run",

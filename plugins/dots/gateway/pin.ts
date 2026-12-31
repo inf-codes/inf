@@ -15,9 +15,24 @@ export function provision(url: string) {
   ) {
     throw Error("Pin a canonical public HTTPS DNS address ending in /v1/dots.");
   }
+  const { binaries: _local, ...common } = manifest as typeof manifest & {
+    binaries?: unknown;
+  };
   return {
-    ...manifest,
-    permissions: [...new Set([...manifest.permissions, "http.request:dots"])],
+    ...common,
+    usage:
+      "Save a gateway token as dots/token in Settings → Secrets on the host computer. Load your directory and choose a Dot in Settings → Dots.",
+    entries: { ...common.entries, server: "gateway/server.ts" },
+    permissions: [
+      ...new Set([
+        ...common.permissions.filter(
+          (permission) => !permission.startsWith("process.run:"),
+        ),
+        "http.direct",
+        "http.request:dots",
+        "secrets.use:dots/token",
+      ]),
+    ],
     http: {
       dots: {
         url,

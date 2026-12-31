@@ -97,6 +97,9 @@ function setup() {
 
 test("operator pinning declares a single HTTPS bearer-bound endpoint and rejects alternate destinations", () => {
   const built = provision(url);
+  expect(built.entries.server).toBe("gateway/server.ts");
+  expect("binaries" in built).toBe(false);
+  expect(built.permissions).not.toContain("process.run:inf-dots/request");
   expect(built.permissions).toContain("http.request:dots");
   expect(built.permissions).toContain("secrets.use:dots/token");
   expect(built.http).toEqual({

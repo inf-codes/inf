@@ -6,12 +6,23 @@ import {
   useContext,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
-import { appendPage, type Page, pluginId, type Row } from "./model";
+import {
+  appendPage,
+  type Page,
+  pluginId,
+  type Row,
+  type Status,
+} from "./model";
 
-export const Revision = createContext<number | undefined>(undefined);
+import { useListings } from "./preload";
+export const WorkChanged = createContext(() => {});
+export const Revision = createContext<Status["revision"] | undefined>(
+  undefined,
+);
 type Params = Record<string, unknown>;
 
 // Keep reads separate from commands. Changing computers remounts the whole
@@ -19,27 +30,45 @@ type Params = Record<string, unknown>;
 export function useRead<T>(method: string, params: Params) {
   const revision = useContext(Revision);
   const { query } = useCore();
-  const key = JSON.stringify({ ...params, revision });
+  const listings = useListings();
+  const key = JSON.stringify(
+    method === "projects" ? params : { ...params, revision },
+  );
+  const listing = useMemo(
+    () =>
+      method === "status" || method === "projects" || method === "work"
+        ? listings?.request(method, JSON.parse(key))
+        : undefined,
+    [listings, key, method],
+  );
   const sequence = useRef(0);
-  const [data, receive] = useState<T>();
+  const [result, receive] = useState<{ key: string; value: T }>();
+  const id = listing?.key ?? key;
+  const data = result?.key === id ? result.value : listing?.peek<T>();
   const [error, fail] = useState("");
   const [loading, wait] = useState(true);
   const [failedPage, setFailedPage] = useState(false);
   const run = useCallback(
-    async (after?: string, append?: (a: T, b: T) => T) => {
+    async (after?: string, append?: (a: T, b: T) => T, force = true) => {
       const current = ++sequence.current;
       wait(true);
       fail("");
       try {
-        const result = await query<T>("plugin.call", {
-          plugin: pluginId,
-          method,
-          params: after ? { ...JSON.parse(key), after } : JSON.parse(key),
-        });
+        const result = listing
+          ? await listing.load<T>(force)
+          : await query<T>("plugin.call", {
+              plugin: pluginId,
+              method,
+              params: after ? { ...JSON.parse(key), after } : JSON.parse(key),
+            });
         if (current === sequence.current)
-          receive((previous) =>
-            append && previous ? append(previous, result) : result,
-          );
+          receive((previous) => ({
+            key: id,
+            value:
+              append && previous?.key === id
+                ? append(previous.value, result)
+                : result,
+          }));
       } catch (reason) {
         if (current === sequence.current) {
           setFailedPage(!!after);
@@ -49,11 +78,11 @@ export function useRead<T>(method: string, params: Params) {
         if (current === sequence.current) wait(false);
       }
     },
-    [method, key, query],
+    [method, key, query, listing, id],
   );
   useEffect(() => {
     receive(undefined);
-    void run();
+    void run(undefined, undefined, false);
     return () => {
       sequence.current++;
     };
@@ -125,6 +154,8 @@ type Write = "edit" | "create" | "comment" | "changeState" | "launch";
 
 export function useAction() {
   const { plugin } = useCore();
+  const listings = useListings();
+  const changed = useContext(WorkChanged);
   const revision = useContext(Revision);
   const live = useRef(true);
   const locked = useRef(false);
@@ -147,6 +178,10 @@ export function useAction() {
     fail("");
     try {
       const result = await plugin<T>(pluginId, method, { ...params, revision });
+      if (method !== "launch") {
+        listings?.invalidateWork();
+        if (live.current) changed();
+      }
       if (live.current) done(result);
     } catch (reason) {
       if (live.current) fail(errorMessage(reason));

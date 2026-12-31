@@ -1,19 +1,13 @@
-import {
-  type Input,
-  type PluginContext,
-  text,
-} from "@inf.codes/plugin-sdk/server";
-import { detail, fail } from "./graphql.ts";
+import { type Input, text } from "@inf.codes/plugin-sdk/server";
+import { detail, fail, type GitHubContext } from "./graphql.ts";
 import { type Detail, link, type Reference, type Targets } from "./model.ts";
+import { checkouts, origin } from "./projects.ts";
 
 export async function targets(
-  ctx: PluginContext,
+  ctx: GitHubContext,
   repo: string,
 ): Promise<Targets> {
-  const workspaces = (await ctx.workspaces.list()).map(({ id, path }) => ({
-    id,
-    path,
-  }));
+  const workspaces = await checkouts(ctx, repo);
   const providers = (await ctx.providers.list())
     .filter((p) => p.enabled && p.configured && p.id !== "inf.provider-notes")
     .map(({ id, name }) => ({ id, name }));
@@ -24,7 +18,11 @@ export async function targets(
     sql: "SELECT workspaceId, providerId FROM launches WHERE repo=? ORDER BY rowid DESC LIMIT 1",
     params: [repo],
   });
-  return { workspaces, providers, previous };
+  const valid =
+    previous &&
+    workspaces.some((w) => w.id === previous.workspaceId) &&
+    providers.some((p) => p.id === previous.providerId);
+  return { workspaces, providers, previous: valid ? previous : null };
 }
 
 function prompt(ref: Reference, data: Detail) {
@@ -48,7 +46,7 @@ function prompt(ref: Reference, data: Detail) {
   ].join("\n");
 }
 
-export async function launch(ctx: PluginContext, input: Input, ref: Reference) {
+export async function launch(ctx: GitHubContext, input: Input, ref: Reference) {
   if (input.confirmed !== true) fail("Confirm the workspace and agent first.");
   const workspaceId = text(input, "workspaceId");
   const path = text(input, "path");
@@ -57,7 +55,10 @@ export async function launch(ctx: PluginContext, input: Input, ref: Reference) {
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(key)) fail("Invalid operation ID.");
   const { workspaces, providers } = await targets(ctx, ref.repo);
   if (!workspaces.some((w) => w.id === workspaceId && w.path === path)) {
-    fail("Choose an existing workspace on this computer.", "workspace_missing");
+    fail(
+      "Choose a checkout of this repository on this computer.",
+      "workspace_missing",
+    );
   }
   if (!providers.some((p) => p.id === providerId))
     fail("Choose a configured agent.", "provider_missing");
@@ -66,6 +67,14 @@ export async function launch(ctx: PluginContext, input: Input, ref: Reference) {
   if (data.id !== input.itemId || data.updatedAt !== input.updatedAt) {
     fail("This item changed. Refresh and review it again.", "github_stale");
   }
+  // The target may have changed while waiting for GitHub's response.
+  if (
+    (await origin(ctx, workspaceId))?.toLowerCase() !== ref.repo.toLowerCase()
+  )
+    fail(
+      "The checkout changed. Choose a matching workspace again.",
+      "workspace_missing",
+    );
   const operationId = `github/${key}`;
   const title = [...`${ref.repo}#${ref.number} · ${data.title}`]
     .slice(0, 160)

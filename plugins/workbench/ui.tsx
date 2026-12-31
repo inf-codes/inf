@@ -39,10 +39,9 @@ import { createPortal } from "react-dom";
 import { ActivityButton } from "./activity";
 import { usePreferences } from "./preferences";
 import { ToolRail } from "./rail";
-import { useHistory, usePanelWidth } from "./sidebar";
+import { RightPanel, useHistory, usePanelWidth } from "./sidebar";
 import type { Selection } from "./slots";
 
-const compact = () => window.matchMedia("(max-width: 767px)").matches;
 const draftId = (workspaceId?: string) => `draft:${workspaceId ?? ""}`;
 
 function Workbench() {
@@ -56,20 +55,20 @@ function Workbench() {
       ? draftId()
       : current;
   const opening = openingOn === node;
-  const [navigation, setNavigation] = useState<boolean>();
+  const [pinned, setPinned] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
-  const { width, gap, divider, narrow } = usePanelWidth();
   usePreferences();
   const [panels, showPanel] = useState(() => new Map<string, string>());
-  const [compactPanel, setCompactPanel] = useState(narrow);
-  const content = useRef<HTMLDivElement>(null);
+  const [panelSpace, setPanelSpace] = useState<number>();
+  const frame = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const node = content.current;
+    const node = frame.current;
     if (!node) return;
     const update = () => {
-      // Measure after the chat list, any display fold and system bar.
-      if (node.clientWidth) setCompactPanel(node.clientWidth < 720);
+      // Measure the full frame. Opening the list must not affect its own breakpoint.
+      if (node.clientWidth) setPanelSpace(node.clientWidth);
     };
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -131,10 +130,10 @@ function Workbench() {
   }, [chat, current, selected, peer]);
 
   function closeDrawer() {
-    if (compact()) setNavigation(false);
+    setDrawerOpen(false);
   }
   function toggle() {
-    setNavigation((current) => !(current ?? !compact()));
+    setNavigation((current) => !current);
   }
   function showChats() {
     screens.clear();
@@ -189,6 +188,12 @@ function Workbench() {
     node,
     chat?.id ?? draft?.id,
   ]);
+  const activePanel = screens.activeId ? undefined : panels.get(panelKey);
+  const { width, gap, divider, narrow, drawer, sheetWidth, splitSpace } =
+    usePanelWidth(!!activePanel, panelSpace);
+  const visible = drawer ? drawerOpen : pinned;
+  const setNavigation = drawer ? setDrawerOpen : setPinned;
+  const available = splitSpace - (visible && !drawer ? width : 0);
   const context: Selection = {
     project,
     workspace,
@@ -201,8 +206,8 @@ function Workbench() {
     closeRepository: () => setOpening(undefined),
     openSidebar: showChats,
     rightPanel: {
-      active: screens.activeId ? undefined : panels.get(panelKey),
-      compact: compactPanel,
+      active: activePanel,
+      compact: available < 680,
       show(id) {
         if (id) {
           screens.clear();
@@ -238,7 +243,7 @@ function Workbench() {
         newChat(workspace?.id);
         return;
       }
-      if (narrow && command && event.key.toLowerCase() === "k") {
+      if (drawer && command && event.key.toLowerCase() === "k") {
         event.preventDefault();
         showChats();
         requestAnimationFrame(() =>
@@ -270,15 +275,12 @@ function Workbench() {
     return () => window.removeEventListener("keydown", key);
   });
 
-  const previousWidth = useRef(narrow);
   useEffect(() => {
-    // Preserve open pages across breakpoints without closing an explicitly
-    // requested chat list when clearing the sidebar's route.
+    // When the right panel needs more room, move Chats into a drawer without
+    // changing whether the user had pinned the list on a wide layout.
+    if (!drawer) setDrawerOpen(false);
     if (route) setNavigation(true);
-    else if (previousWidth.current !== narrow) setNavigation(undefined);
-    previousWidth.current = narrow;
-  }, [narrow, route]);
-  const visible = navigation ?? !narrow;
+  }, [drawer, route, setNavigation]);
   // React otherwise remounts every sidebar plugin when it moves between
   // the desktop rail and the compact sheet. Keep one stable portal target.
   const [sidebar] = useState(() => {
@@ -368,7 +370,7 @@ function Workbench() {
                 screens.clear();
                 return;
               }
-              if (narrow || route || !state?.projects.length) showChats();
+              if (drawer || route || !state?.projects.length) showChats();
               else newChat(workspace?.id);
             }}
           />
@@ -423,7 +425,7 @@ function Workbench() {
               aria-label="Chat navigation"
               className="workspace-navigation"
               data-tauri-drag-region=""
-              data-sidebar={visible && !narrow}
+              data-sidebar={visible && !drawer}
             >
               {!narrow && (
                 <>
@@ -486,9 +488,9 @@ function Workbench() {
               )}
             </div>
           </header>
-          <div className="workspace-panels">
+          <div ref={frame} className="workspace-panels">
             {sidebar && createPortal(panel, sidebar)}
-            {narrow ? (
+            {drawer ? (
               <Sheet
                 open={visible && !screens.activeId}
                 onOpenChange={setNavigation}
@@ -536,7 +538,7 @@ function Workbench() {
                 {divider}
               </aside>
             )}
-            <div ref={content} className="flex min-h-0 min-w-0 flex-1">
+            <div className="flex min-h-0 min-w-0 flex-1">
               <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
                 {(error || failure) && (
                   <div
@@ -560,7 +562,13 @@ function Workbench() {
 
                 <Slot name="workbench.bottom/v1" context={context} />
               </div>
-              <Slot name="workbench.right/v1" context={context} />
+              <RightPanel
+                context={context}
+                available={available}
+                sheetWidth={sheetWidth}
+                gap={gap}
+                division={drawer && gap ? width : undefined}
+              />
             </div>
           </div>
         </main>

@@ -53,11 +53,11 @@ fn main() {
             continue;
         }
         let manifest = read(file.to_str().unwrap());
-        if manifest["provider"].is_object()
-            && let Some(tools) = manifest["binaries"].as_object()
+        if let Some(tools) = manifest["binaries"].as_object()
             && tools.values().any(|tool| tool["autoDiscover"] == true)
         {
-            discovery[manifest["id"].as_str().unwrap()] = manifest["binaries"].clone();
+            discovery[manifest["id"].as_str().unwrap()] =
+                json!([manifest["version"], manifest["binaries"]]);
         }
     }
     fs::write(out.join("provider-discovery.json"), discovery.to_string()).unwrap();

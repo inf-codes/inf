@@ -20,7 +20,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Counts, FileRow, Panel } from "./panel";
-import { id, type Review, sessionKey, sessions } from "./session";
+import { id, type Review, sessions } from "./session";
 
 export type PaneProps = {
   review: Review;
@@ -40,19 +40,31 @@ function Header({ review, panel }: PaneProps) {
   const button = useRef<HTMLButtonElement>(null);
   const cursor = state?.cursor;
   const last = useRef<number | undefined>(undefined);
+  const warm = () => {
+    if (!error && !active) review.prepare();
+  };
   useEffect(() => {
     if (error) return;
     const read = () => {
       if (!document.hidden) void review.refresh();
     };
-    const timer = setTimeout(read, last.current === undefined ? 0 : 360);
-    last.current = cursor;
+    const timer = setTimeout(
+      () => {
+        if (last.current === undefined) review.prepare();
+        else read();
+        last.current = cursor;
+      },
+      last.current === undefined ? 0 : 360,
+    );
+    const resume = () => {
+      if (!document.hidden) review.prepare();
+    };
     window.addEventListener("focus", read);
-    document.addEventListener("visibilitychange", read);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("focus", read);
-      document.removeEventListener("visibilitychange", read);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [review, cursor, error]);
   useEffect(() => {
@@ -97,6 +109,8 @@ function Header({ review, panel }: PaneProps) {
             variant="ghost"
             size="sm"
             className="h-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:h-7"
+            onPointerEnter={warm}
+            onFocus={warm}
             onClick={() => panel.show(active ? undefined : id)}
           />
         }
@@ -156,6 +170,8 @@ function Summary({
           size="sm"
           className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-xs pointer-coarse:h-10"
           aria-label="Review working tree changes"
+          onPointerEnter={() => review.prepare()}
+          onFocus={() => review.prepare()}
           onClick={() => show()}
         >
           <Icon glyph={gitDiff} size={15} />
@@ -176,6 +192,7 @@ function Summary({
               key={file.path}
               file={file}
               local
+              preload={() => review.preload({}, file.path)}
               open={() => show(file.path)}
             />
           ))}
@@ -188,18 +205,10 @@ function Summary({
 export default defineView((ui) => {
   const get = sessions();
   function usePane(selection: Selection) {
-    const { state, query } = useCore();
-    const { workspace, rightPanel: panel } = selection;
-    if (
-      !workspace ||
-      !panel ||
-      !state?.plugins.some((item) => item.id === id && item.enabled !== false)
-    )
-      return;
-    return {
-      review: get(sessionKey(state, selection), workspace.id, query),
-      panel,
-    };
+    const core = useCore();
+    const panel = selection.rightPanel;
+    const review = panel && core.state && get(core.state, selection, core);
+    return panel && review ? { review, panel } : undefined;
   }
 
   ui.slots.add<Selection>(
