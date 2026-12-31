@@ -1,13 +1,20 @@
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { Input } from "@inf.codes/ui/components/input";
-import { Label } from "@inf.codes/ui/components/label";
+import {
+  Clock,
+  MessageSquare,
+  RefreshCw,
+} from "@inf.codes/ui/components/icons";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
-import { Textarea } from "@inf.codes/ui/components/textarea";
-import { errorMessage, type PageProps, useCore } from "@inf.codes/ui-runtime";
+import {
+  errorMessage,
+  type PageProps,
+  useArea,
+  useCore,
+} from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useNetwork } from "./shared";
 
@@ -34,7 +41,10 @@ interface Overview {
   schedules: Schedule[];
   runs: Run[];
 }
-type Execute = (method: string, params: object) => Promise<boolean>;
+type Execute = (
+  method: "jobs.pause" | "jobs.cancel" | "jobs.transfer",
+  params: object,
+) => Promise<void>;
 
 const key = (entry: Job) => `${entry.plugin}/${entry.job}`;
 const operation = () =>
@@ -45,145 +55,73 @@ const timestamp = (value: number) =>
     timeStyle: "short",
   });
 
-function inFiveMinutes() {
-  const time = new Date(Date.now() + 300000);
-  return new Date(time.getTime() - time.getTimezoneOffset() * 60000)
-    .toISOString()
-    .slice(0, 16);
+// Only expose management for existing work. Plugin-owned wake-ups depend
+// on local state and must never be rescheduled or moved by the viewer.
+const labels: Record<string, string> = {
+  "inf.automation/report": "Chat activity report",
+  "inf.inf-control/reconcile": "Agent messages",
+  "inf.provider-codex/assist": "Chat suggestions",
+  "inf.push-notifications/deliver": "Push notifications",
+};
+const name = (job: Job) =>
+  labels[key(job)] ?? job.job.replace(/[-_]+/g, " ") + " · " + job.plugin;
+const internal = (job: Job) =>
+  key(job) !== "inf.automation/report" && !!labels[key(job)];
+
+function recurrence({ cron, intervalSeconds }: Schedule["schedule"]) {
+  if (cron === "0 9 * * 1-5") return "Weekdays at 09:00 UTC";
+  if (!intervalSeconds) return "Recurring";
+  const unit =
+    intervalSeconds % 3600 === 0
+      ? "hour"
+      : intervalSeconds % 60 === 0
+        ? "minute"
+        : "second";
+  const n =
+    intervalSeconds / (unit === "hour" ? 3600 : unit === "minute" ? 60 : 1);
+  return n === 1 ? "Every " + unit : "Every " + n + " " + unit + "s";
 }
 
-function ScheduleForm({
+function ScheduleRow({
   entry,
-  execute,
   busy,
+  execute,
 }: {
   entry: Schedule;
-  execute: Execute;
   busy: boolean;
+  execute: Execute;
 }) {
-  const { plugin, job, schedule, paused, nextAt } = entry;
-  const [due, setDue] = useState(inFiveMinutes);
-  const [json, setJson] = useState("{}");
-  const [failure, setFailure] = useState("");
-  const request = useRef<{ key: string; id: string }>(undefined);
-  async function submit(now: boolean) {
-    let params: unknown;
-    try {
-      params = JSON.parse(json);
-    } catch {
-      setFailure("Enter a JSON object.");
-      return;
-    }
-    if (!params || typeof params !== "object" || Array.isArray(params)) {
-      setFailure("Enter a JSON object.");
-      return;
-    }
-    const dueAt = new Date(due).valueOf();
-    if (!now && !Number.isFinite(dueAt)) {
-      setFailure("Choose a date and time.");
-      return;
-    }
-    const input = { plugin, job, params, dueAt: now ? undefined : dueAt };
-    const identity = JSON.stringify(input);
-    if (request.current?.key !== identity) {
-      if (!now && dueAt <= Date.now()) {
-        setFailure("Choose a future time or use Run now.");
-        return;
-      }
-      request.current = { key: identity, id: operation() };
-    }
-    setFailure("");
-    if (
-      await execute(now ? "jobs.run" : "jobs.enqueue", {
-        ...input,
-        operationId: request.current.id,
-      })
-    ) {
-      request.current = undefined;
-      setDue(inFiveMinutes());
-      setJson("{}");
-    }
-  }
+  const { plugin, job, paused, nextAt, schedule } = entry;
   return (
-    <form
-      className="space-y-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void submit(false);
-      }}
-    >
-      <div className="flex items-center justify-between gap-2 rounded-lg bg-nav p-3 text-[12px]">
-        <div>
-          <p>
-            {schedule.cron
-              ? `Cron · ${schedule.cron} UTC`
-              : schedule.intervalSeconds
-                ? `Every ${schedule.intervalSeconds} seconds`
-                : "Manual runs only"}
-          </p>
-          <p className="mt-1 text-dim">
-            {paused
-              ? "Schedule paused"
-              : nextAt
-                ? `Next · ${timestamp(nextAt)}`
-                : "No scheduled runs"}
-          </p>
-        </div>
-        {(schedule.cron || schedule.intervalSeconds) && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() =>
-              execute("jobs.pause", { plugin, job, paused: !paused })
-            }
-          >
-            {paused ? "Resume" : "Pause"}
-          </Button>
-        )}
+    <li className="job-schedule">
+      <Clock className="size-4 shrink-0 text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <h4 className="wrap-anywhere font-medium">{name(entry)}</h4>
+        <span className="text-muted-foreground text-xs">
+          {recurrence(schedule)}
+        </span>
       </div>
-      <Label className="flex-col items-stretch gap-1">
-        Run at · local time
-        <Input
-          type="datetime-local"
-          value={due}
-          onChange={(e) => setDue(e.target.value)}
-        />
-      </Label>
-      <Label className="flex-col items-stretch gap-1">
-        Parameters (JSON)
-        <Textarea
-          className="resize-y font-mono"
-          rows={2}
-          spellCheck={false}
-          value={json}
-          onChange={(e) => setJson(e.target.value)}
-        />
-      </Label>
-      <p className="text-[12px] text-dim">
-        Parameters are saved with the run. Keep secret values out of this field.
-      </p>
-      <div className="flex items-center gap-2">
-        <Button type="submit" disabled={busy}>
-          Queue job
-        </Button>
+      <span className="job-next text-muted-foreground">
+        {paused
+          ? "Schedule paused"
+          : nextAt
+            ? "Next run · " + timestamp(nextAt)
+            : "No upcoming runs"}
+      </span>
+      {(!internal(entry) || paused) && (
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={busy}
-          onClick={() => submit(true)}
+          onClick={() =>
+            execute("jobs.pause", { plugin, job, paused: !paused })
+          }
         >
-          Run now
+          {paused ? "Resume" : "Pause"}
         </Button>
-      </div>
-      {failure && (
-        <p role="alert" className="text-danger">
-          {failure}
-        </p>
       )}
-    </form>
+    </li>
   );
 }
 
@@ -215,7 +153,7 @@ function RunRow({
     <article className="space-y-2 border-t border-line py-3 text-[12px]">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="wrap-anywhere font-[550]">
-          {run.job} · {timestamp(run.dueAt)}
+          {name(run)} · {timestamp(run.dueAt)}
         </span>
         <Badge
           variant="outline"
@@ -232,7 +170,7 @@ function RunRow({
         </p>
       )}
       {run.error && <p className="wrap-anywhere text-danger">{run.error}</p>}
-      {(queued || retry) && (
+      {!internal(run) && (queued || retry) && (
         <div className="flex flex-wrap items-center gap-2">
           {queued && run.kind === "once" && targets.length > 0 && (
             <NativeSelect
@@ -280,20 +218,37 @@ function RunRow({
   );
 }
 
-export function Jobs({ active }: PageProps) {
-  const { call, state, selected } = useCore();
+type JobProps = Pick<PageProps, "active"> & { askInChat?: () => void };
+export function Jobs({ active, askInChat }: JobProps) {
+  const { state, selected } = useCore();
+  return (
+    <JobMonitor
+      key={JSON.stringify([
+        selected,
+        state?.identity.networkId,
+        state?.identity.nodeId,
+      ])}
+      active={active}
+      askInChat={askInChat}
+    />
+  );
+}
+
+function JobMonitor({ active, askInChat }: JobProps) {
+  const { call, query, state, selected } = useCore();
+  const workbench = useArea("workbench.pages/v1");
   const network = useNetwork(active);
   const [overview, setOverview] = useState<Overview>();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const [choice, choose] = useState("");
+
   const cursor = state?.cursor;
   useEffect(() => {
     if (!active || cursor === undefined) return;
     let cancelled = false;
-    call<Overview>("jobs.list", {}).then(
+    query<Overview>("jobs.list", {}).then(
       (value) => {
         if (!cancelled) {
           const visible = (job: Job) => key(job) !== "inf.automation/tick";
@@ -310,10 +265,10 @@ export function Jobs({ active }: PageProps) {
     return () => {
       cancelled = true;
     };
-  }, [active, call, cursor, refresh]);
+  }, [active, query, cursor, refresh]);
 
   const execute: Execute = async (method, params) => {
-    if (busy) return false;
+    if (busy) return;
     setBusy(true);
     setError("");
     setNotice("");
@@ -323,23 +278,19 @@ export function Jobs({ active }: PageProps) {
       });
       if (method === "jobs.transfer")
         setNotice(`Transferred to ${result.peer}.`);
-      else if (method === "jobs.enqueue") setNotice("Job queued.");
-      return true;
     } catch (reason) {
       setError(errorMessage(reason));
-      return false;
     } finally {
       setBusy(false);
       setRefresh((n) => n + 1);
     }
   };
 
-  const schedule =
-    overview?.schedules.find((s) => key(s) === choice) ??
-    overview?.schedules[0];
-  const runs =
-    overview?.runs.filter((run) => !schedule || key(run) === key(schedule)) ??
-    [];
+  const schedules =
+    overview?.schedules.filter(
+      ({ schedule }) => schedule.cron || schedule.intervalSeconds,
+    ) ?? [];
+  const runs = overview?.runs ?? [];
   const targets =
     network?.peers
       .filter(
@@ -350,54 +301,54 @@ export function Jobs({ active }: PageProps) {
   if (selected && network?.deviceId && !network.mobile)
     targets.unshift(network.deviceId);
   return (
-    <section className="space-y-3">
-      <header className="flex items-center justify-between gap-2">
-        <h3 className="m-0 truncate text-[15px] font-[550]">
-          Jobs · {selected ?? "This computer"}
-        </h3>
+    <section aria-label="Background jobs" className="job-monitor">
+      <header className="job-intro">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-semibold text-sm">Schedule with an agent</h2>
+          <p className="text-muted-foreground">
+            Describe what to do and when in chat. Review the agent’s plan before
+            it runs.
+          </p>
+        </div>
+        <Button size="sm" onClick={askInChat ?? workbench.clear}>
+          <MessageSquare />
+          Ask in chat
+        </Button>
+      </header>
+      <div className="job-heading">
+        <h3 className="font-semibold">Background jobs</h3>
+        <span className="min-w-0 truncate text-muted-foreground">
+          {selected ?? "This computer"}
+        </span>
         <Button
           variant="ghost"
-          type="button"
-          className="text-[12px] text-brand"
+          size="icon-sm"
+          className="ml-auto"
+          aria-label="Refresh jobs"
           disabled={busy}
           onClick={() => {
             setError("");
             setRefresh((n) => n + 1);
           }}
         >
-          Refresh
+          <RefreshCw />
         </Button>
-      </header>
-      {schedule && (
-        <>
-          <Label className="flex-col items-stretch gap-1">
-            Worker
-            <NativeSelect
-              className="w-full"
-              value={key(schedule)}
-              onChange={(event) => {
-                choose(event.target.value);
-                setError("");
-                setNotice("");
-              }}
-            >
-              {overview?.schedules.map((item) => (
-                <NativeSelectOption key={key(item)} value={key(item)}>
-                  {item.plugin} · {item.job}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Label>
-          <ScheduleForm
-            key={key(schedule)}
-            entry={schedule}
-            execute={execute}
-            busy={busy}
-          />
-        </>
-      )}
-      {overview && !schedule && (
-        <p className="text-dim">No workers registered on this node.</p>
+      </div>
+      {schedules.length > 0 ? (
+        <ul>
+          {schedules.map((entry) => (
+            <ScheduleRow
+              key={key(entry)}
+              entry={entry}
+              busy={busy}
+              execute={execute}
+            />
+          ))}
+        </ul>
+      ) : overview ? (
+        <p className="text-muted-foreground">No recurring background jobs.</p>
+      ) : (
+        !error && <p role="status">Loading jobs…</p>
       )}
       {error && (
         <p role="alert" className="wrap-anywhere text-danger">
@@ -409,21 +360,19 @@ export function Jobs({ active }: PageProps) {
           {notice}
         </p>
       )}
-      <h4 className="m-0 pt-2 text-[13px] font-[550]">Recent runs</h4>
-      <div>
-        {runs.length ? (
-          runs.map((run) => (
-            <RunRow
-              key={run.id}
-              run={run}
-              targets={targets}
-              busy={busy}
-              execute={execute}
-            />
-          ))
-        ) : (
-          <p className="text-dim">No runs yet</p>
-        )}
+      <h3 className="job-heading font-semibold">Recent runs</h3>
+      <div className="job-history">
+        {runs.length
+          ? runs.map((run) => (
+              <RunRow
+                key={run.id}
+                run={run}
+                targets={targets}
+                busy={busy}
+                execute={execute}
+              />
+            ))
+          : overview && <p className="text-muted-foreground">No runs yet</p>}
       </div>
     </section>
   );

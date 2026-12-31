@@ -1,12 +1,24 @@
 import left from "@iconify-icons/ph/arrow-left";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
-import { CalendarClock } from "@inf.codes/ui/components/icons";
-import { Label } from "@inf.codes/ui/components/label";
+import {
+  CalendarClock,
+  Check,
+  ChevronRight,
+  RefreshCw,
+  SlidersHorizontal,
+} from "@inf.codes/ui/components/icons";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
 import {
   defineView,
@@ -25,6 +37,7 @@ import {
   useLayoutEffect,
   useState,
 } from "react";
+import { type Section, Tabs } from "./board";
 import { Manager } from "./manager";
 import { AutomationProposals } from "./proposal";
 
@@ -120,68 +133,124 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
   const next = value?.nextCursor;
   return (
     <section
-      className="flex min-h-0 flex-1 flex-col gap-2 p-3"
+      className="flex min-h-0 flex-1 flex-col"
       aria-label={status === "active" ? "Active tasks" : "Archived tasks"}
     >
-      <NativeSelect
-        aria-label="Filter by chat"
-        value={chatId}
-        onChange={(event) => {
-          filter(event.target.value);
-          setCursors([]);
-        }}
-        className="w-full text-muted-foreground [&_select]:truncate"
-      >
-        <NativeSelectOption value="">All chats</NativeSelectOption>
-        {state?.chats.map((chat) => (
-          <NativeSelectOption key={chat.id} value={chat.id}>
-            {chat.title}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <div
-        key={cursors.at(-1) ?? 0}
-        className="flex-1 overflow-y-auto overscroll-contain"
-      >
+      <Tabs section={status}>
+        <NativeSelect
+          aria-label="Filter by chat"
+          value={chatId}
+          onChange={(event) => {
+            filter(event.target.value);
+            setCursors([]);
+          }}
+          className="min-w-0 max-w-64 flex-1 text-muted-foreground [&_select]:truncate"
+        >
+          <NativeSelectOption value="">All chats</NativeSelectOption>
+          {state?.chats.map((chat) => (
+            <NativeSelectOption key={chat.id} value={chat.id}>
+              {chat.title}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        {status === "active" && active && (
+          <PriorityMenu
+            key={JSON.stringify([
+              state?.identity.networkId,
+              state?.identity.nodeId,
+            ])}
+          />
+        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Refresh"
+          onClick={() => reload()}
+        >
+          <RefreshCw />
+        </Button>
+      </Tabs>
+      <div key={cursors.at(-1) ?? 0} className="auto-results">
+        <table
+          className="auto-table"
+          aria-label={status === "active" ? "Active tasks" : "Archived tasks"}
+        >
+          <thead>
+            <tr>
+              <th className="auto-id" scope="col">
+                ID
+              </th>
+              <th scope="col">Task / Chat</th>
+              <th className="auto-status" scope="col">
+                Priority
+              </th>
+              <th className="auto-details" scope="col">
+                <span className="sr-only">Details</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {value?.items.map((item) => (
+              <tr key={item.taskId}>
+                <td className="auto-id">#{item.taskId}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="auto-subject"
+                    onClick={() =>
+                      area.open("inf.tasks-view/detail", {
+                        taskId: item.taskId,
+                      })
+                    }
+                  >
+                    <span className="grid min-w-0 gap-1">
+                      <span className="truncate font-medium">{item.title}</span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {state?.chats.find((chat) => chat.id === item.chatId)
+                          ?.title ?? "Chat unavailable"}
+                      </span>
+                    </span>
+                  </button>
+                </td>
+                <td className="auto-status">
+                  <Badge
+                    variant="secondary"
+                    className="capitalize data-[priority=high]:text-brand"
+                    data-priority={item.priority}
+                  >
+                    {item.priority}
+                  </Badge>
+                </td>
+                <td className="auto-details">
+                  <ChevronRight className="size-4" />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         {error ? (
-          <Failure message={error} retry={reload} />
+          <div className="auto-empty">
+            <Failure message={error} retry={reload} />
+          </div>
         ) : !value ? (
-          <p className="p-2 text-dim">Loading…</p>
-        ) : value.items.length === 0 ? (
-          <p className="p-2 text-[12px] text-dim">No {status} tasks</p>
+          <p className="auto-empty text-dim">Loading…</p>
         ) : (
-          value.items.map((item) => (
-            <Button
-              variant="ghost"
-              type="button"
-              key={item.taskId}
-              onClick={() =>
-                area.open("inf.tasks-view/detail", { taskId: item.taskId })
-              }
-              className="h-auto w-full flex-col items-start gap-1 px-2 py-2.5 text-left"
-            >
-              <strong className="w-full truncate font-[550]">
-                {item.title}
-              </strong>
-              <span className="flex w-full items-center gap-1.5 text-[11px] text-dim">
-                <Badge
-                  variant="secondary"
-                  className="capitalize data-[priority=high]:text-brand"
-                  data-priority={item.priority}
-                >
-                  {item.priority}
-                </Badge>
-                ·
-                <span className="truncate">
-                  {state?.chats.find((chat) => chat.id === item.chatId)?.title}
-                </span>
-              </span>
-            </Button>
-          ))
+          !value.items.length && (
+            <div className="auto-empty">
+              <h2>No {status} tasks</h2>
+              <p>
+                {chatId
+                  ? "Choose another chat or show tasks from all chats."
+                  : status === "active"
+                    ? "Tasks created by plugins appear here until you archive them."
+                    : "Archived tasks appear here. Restore one to move it back to Active."}
+              </p>
+            </div>
+          )
         )}
       </div>
       {(cursors.length > 0 || next) && (
-        <footer className="flex items-center justify-between border-t border-line pt-2 text-[12px]">
+        <footer className="flex items-center justify-center gap-3 border-t border-line p-2 text-xs">
           <Button
             variant="ghost"
             type="button"
@@ -289,152 +358,114 @@ function TaskDetail({ params, active }: PageProps) {
   );
 }
 
-function TaskSettings({ active }: PageProps) {
-  const { state, selected } = useCore();
-  return (
-    <PriorityForm
-      active={active}
-      key={JSON.stringify([
-        state?.identity.networkId,
-        state?.identity.nodeId,
-        selected,
-      ])}
-    />
-  );
-}
-
-function PriorityForm({ active }: { active: boolean }) {
+function PriorityMenu() {
   const { plugin, error: offline } = useCore();
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState<Priority>();
+  const [failure, setFailure] = useState("");
   const { value, error, reload } = useQuery<Preferences>(
     "preferences",
     {},
-    active,
+    open,
   );
-  const [draft, setDraft] = useState<Preferences>();
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
-  const [savedRevision, setSaved] = useState<number>();
-  const conflict =
-    draft &&
-    value &&
-    draft.revision !== value.revision &&
-    draft.priority !== value.priority;
-  const canSave =
-    draft &&
-    value &&
-    draft.priority !== value.priority &&
-    !offline &&
-    !busy &&
-    !conflict;
-  useEffect(() => {
-    if (draft && draft.priority === value?.priority) setDraft(undefined);
-  }, [draft, value?.priority]);
-  async function save() {
-    if (!draft || !canSave) return;
-    setBusy(true);
+  async function change(priority: Priority) {
+    if (!value || saving || offline || error) return;
+    if (value.priority === priority) return setOpen(false);
+    setSaving(priority);
     setFailure("");
     try {
-      const saved = await plugin<Preferences>("inf.tasks", "setPreferences", {
-        priority: draft.priority,
-        expectedRevision: draft.revision,
+      await plugin<Preferences>("inf.tasks", "setPreferences", {
+        priority,
+        expectedRevision: value.revision,
       });
-      setDraft(undefined);
-      setSaved(saved.revision);
-      reload();
+      setOpen(false);
     } catch (reason) {
-      setFailure(errorMessage(reason));
-      reload();
+      const message = errorMessage(reason);
+      setFailure(
+        /revision_conflict|Value was changed/.test(message)
+          ? "Default priority changed on another device. Check the latest value and choose again."
+          : message,
+      );
     } finally {
-      setBusy(false);
+      setSaving(undefined);
+      reload();
     }
   }
   return (
-    <form
-      className="flex flex-col items-start gap-3"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void save();
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (!saving) {
+          setOpen(next);
+          setFailure("");
+        }
       }}
     >
-      <h3 className="m-0 text-[15px] font-[550]">Tasks</h3>
-      <p className="text-[12px] text-dim">
-        Set the priority for new tasks created without an explicit priority.
-      </p>
-      {value && (
-        <Label className="w-full flex-col items-stretch gap-1.5">
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Default priority"
+            title="Default priority"
+          />
+        }
+      >
+        <SlidersHorizontal />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64 gap-0">
+        <PopoverTitle className="px-2 pt-1 text-[13px]">
           Default priority
-          <NativeSelect
-            className="w-full"
-            disabled={busy}
-            value={draft?.priority ?? value.priority}
-            onChange={(event) => {
-              const priority = event.target.value as Priority;
-              setDraft(
-                priority === value.priority
-                  ? undefined
-                  : {
-                      priority,
-                      revision: draft?.revision ?? value.revision,
-                    },
-              );
-              setSaved(undefined);
+        </PopoverTitle>
+        <PopoverDescription className="px-2 pt-1 pb-2 text-xs">
+          Applies to new tasks when the agent leaves priority unset.
+        </PopoverDescription>
+        {value
+          ? (["high", "normal", "low"] as const).map((priority) => (
+              <Button
+                key={priority}
+                variant="ghost"
+                size="sm"
+                className="justify-between pointer-coarse:min-h-11"
+                disabled={!!saving || !!offline || !!error}
+                aria-pressed={(saving ?? value.priority) === priority}
+                onClick={() => void change(priority)}
+              >
+                {priority[0].toUpperCase() + priority.slice(1)}
+                {(saving ?? value.priority) === priority && <Check />}
+              </Button>
+            ))
+          : !error &&
+            !offline && (
+              <p role="status" className="p-2 text-muted-foreground text-xs">
+                Loading…
+              </p>
+            )}
+        {(error || failure || offline) && (
+          <Failure
+            message={error || failure || offline || ""}
+            retry={() => {
               setFailure("");
+              reload();
             }}
-          >
-            <NativeSelectOption value="high">High</NativeSelectOption>
-            <NativeSelectOption value="normal">Normal</NativeSelectOption>
-            <NativeSelectOption value="low">Low</NativeSelectOption>
-          </NativeSelect>
-        </Label>
-      )}
-      {(conflict || error || failure) && (
-        <Failure
-          message={
-            conflict
-              ? "Default priority changed on another device. Reload to discard your unsaved choice."
-              : error || failure
-          }
-          retry={() => {
-            if (conflict) setDraft(undefined);
-            setFailure("");
-            reload();
-          }}
-        />
-      )}
-      <div className="flex items-center gap-3">
-        <Button type="submit" disabled={!canSave}>
-          Save changes
-        </Button>
-        {savedRevision !== undefined && savedRevision === value?.revision && (
-          <span role="status" className="text-brand">
-            Saved
-          </span>
+          />
         )}
-      </div>
-    </form>
+      </PopoverContent>
+    </Popover>
   );
 }
-
-const sections = [
-  ["scheduled", "Scheduled"],
-  ["active", "Active"],
-  ["archived", "Archive"],
-  ["jobs", "Jobs"],
-  ["settings", "Preferences"],
-] as const;
-type Section = (typeof sections)[number][0];
 
 function Page({
   section,
   active,
   children,
 }: {
-  section: Section | "detail";
+  section: Section;
   active: boolean;
   children: ReactNode;
 }) {
   const area = useArea(screens);
-  const { selected } = useCore();
   useEffect(() => {
     if (!active) return;
     function closeOnEscape(event: KeyboardEvent) {
@@ -472,35 +503,26 @@ function Page({
       </header>
       <div className="workspace-panels bg-canvas">
         <main
-          className="mx-auto flex min-h-0 min-w-0 max-w-[86rem] flex-1 flex-col text-sm"
+          className="auto-board min-h-0 min-w-0 flex-1"
           aria-label="Automations"
         >
-          <nav
-            aria-label="Automation sections"
-            className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line p-2 sm:px-4"
-          >
-            {sections.map(([key, label]) => (
-              <Button
-                key={key}
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground"
-                aria-current={section === key ? "page" : undefined}
-                onClick={() => area.open(`inf.tasks-view/${key}`)}
-              >
-                {label}
-              </Button>
-            ))}
-            <span className="ml-auto hidden max-w-48 truncate px-2 text-xs text-muted-foreground md:block">
-              {selected ?? "This computer"}
-            </span>
-          </nav>
-          {section === "scheduled" ? (
+          {section === "scheduled" ||
+          section === "active" ||
+          section === "archived" ? (
             children
           ) : (
-            <div className="mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto p-3 sm:p-5">
-              {children}
-            </div>
+            <>
+              <Tabs section={section} />
+              <div
+                className={
+                  section === "jobs"
+                    ? "min-h-0 flex-1 overflow-y-auto"
+                    : "mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto p-3 text-sm sm:p-5"
+                }
+              >
+                {children}
+              </div>
+            </>
           )}
         </main>
       </div>
@@ -511,6 +533,7 @@ function Page({
 export default defineView((ui) => {
   ui.slots.add("chat.widgets/v1", AutomationProposals);
   let navigate: Selection["openChat"] | undefined;
+  let ask: (() => void) | undefined;
   const scheduled = ui.pages.register({
     area: screens,
     id: "scheduled",
@@ -535,15 +558,35 @@ export default defineView((ui) => {
   });
   ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
     const area = useArea(screens);
+    const { state } = useCore();
+    const waiting = state?.turns.some(
+      (t) =>
+        t.chatId === selection.chat?.id && t.status === "waiting_for_input",
+    );
     useLayoutEffect(() => {
       navigate = (id, peer) => {
         area.clear();
         selection.openChat(id, peer);
       };
+      ask = () => {
+        area.clear();
+        selection.closeRepository?.();
+        if (selection.rightPanel?.compact) selection.rightPanel.show();
+        if (
+          (!selection.chat && !selection.draft) ||
+          selection.chat?.archived ||
+          waiting
+        )
+          selection.newChat?.(selection.workspace?.id);
+        requestAnimationFrame(() =>
+          window.dispatchEvent(new Event("inf:ask-automation")),
+        );
+      };
       return () => {
+        ask = undefined;
         navigate = undefined;
       };
-    }, [selection, area]);
+    }, [selection, area, waiting]);
     return (
       <Button
         data-rail-key="inf.tasks-view/active"
@@ -586,20 +629,14 @@ export default defineView((ui) => {
   }
   ui.pages.register({
     area: screens,
-    id: "settings",
-    render: (props) => (
-      <Page section="settings" active={props.active}>
-        <TaskSettings {...props} />
-      </Page>
-    ),
-  });
-  ui.pages.register({
-    area: screens,
     id: "jobs",
     render: (props) => (
       <Page section="jobs" active={props.active}>
         <div className="empty:after:content-['Enable_Operations_to_manage_jobs.']">
-          <Slot name="automations.jobs/v1" context={props} />
+          <Slot
+            name="automations.jobs/v1"
+            context={{ ...props, askInChat: () => ask?.() }}
+          />
         </div>
       </Page>
     ),

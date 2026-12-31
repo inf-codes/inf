@@ -21,17 +21,31 @@ test("Automations manages plugin-created tasks without a chat header action", as
       });
     await message.fill("Keep this draft");
     await button("Automations").click();
-    await button("Preferences").click();
-    const settings = page.getByRole("main", { name: "Automations" });
-    await settings.getByLabel("Default priority").selectOption("high");
+    expect(await button("Preferences").count()).toBe(0);
     await button("Active").click();
-    await button("Preferences").click();
-    expect(await settings.getByLabel("Default priority").inputValue()).toBe(
-      "high",
-    );
-    await button("Save changes").click();
-    await settings.getByText("Saved", { exact: true }).waitFor();
+    await button("Default priority").click();
+    await button("Normal").waitFor();
     await shot("task-settings");
+    await button("High").click();
+    await expect
+      .poll(
+        async () => (await core.plugin("inf.tasks", "preferences")).priority,
+      )
+      .toBe("high");
+    await button("Archive").click();
+    await button("Active").click();
+    await button("Default priority").click();
+    await expect
+      .poll(() => button("High").getAttribute("aria-pressed"))
+      .toBe("true");
+    await page.keyboard.press("Escape");
+    await button("Jobs").click();
+    await button("Ask in chat").click();
+    await expect
+      .poll(() => message.evaluate((el) => document.activeElement === el))
+      .toBe(true);
+    expect(await message.inputValue()).toBe("Keep this draft");
+    await button("Automations").click();
     await button("Close Automations").click();
     const openTask = async (title: string) => {
       expect(await button("Create task").count()).toBe(0);

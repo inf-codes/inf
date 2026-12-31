@@ -192,7 +192,15 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
       .getByRole("button", { name: "Automations", exact: true })
       .click();
     await phone.getByRole("button", { name: "Jobs", exact: true }).click();
-    await phone.getByRole("combobox", { name: "Worker" }).waitFor();
+    await phone.getByRole("button", { name: "Ask in chat" }).waitFor();
+    await phone.getByText("Chat activity report").waitFor();
+    expect(await phone.getByRole("combobox", { name: "Worker" }).count()).toBe(
+      0,
+    );
+    expect(await phone.getByLabel("Parameters (JSON)").count()).toBe(0);
+    expect(await phone.getByRole("button", { name: "Queue job" }).count()).toBe(
+      0,
+    );
     if (process.env.INF_UI_EVIDENCE)
       await phone.screenshot({
         path: join(home, "mobile-jobs.png"),

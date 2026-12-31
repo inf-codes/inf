@@ -191,11 +191,13 @@ export function Editor({
   task,
   proposal,
   initial,
+  projectId,
   close,
 }: {
   task?: Task;
   proposal?: Review;
   initial?: string;
+  projectId?: string;
   close: (saved?: Task) => void;
 }) {
   const { state, plugin, selected } = useOwner();
@@ -203,6 +205,10 @@ export function Editor({
     state?.chats.filter(
       (chat) =>
         !chat.archived &&
+        (!projectId ||
+          state.workspaces.some(
+            (w) => w.id === chat.workspaceId && w.projectId === projectId,
+          )) &&
         (chat.hasMore ||
           state.turns.some(
             (turn) => turn.chatId === chat.id && turn.status === "completed",

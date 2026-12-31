@@ -1,2 +1,341 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+
+.auto-board {
+  container: automation / inline-size;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+  padding-bottom: env(safe-area-inset-bottom);
+  --task-line: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.auto-top,
+.auto-controls,
+.auto-tabs,
+.auto-tools,
+.auto-chips,
+.auto-search,
+.auto-find-project,
+.auto-option,
+.auto-subject {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.auto-top,
+.auto-controls,
+.auto-chips {
+  flex: none;
+  padding: 9px 22px;
+  border-bottom: 1px solid var(--task-line);
+}
+.auto-project {
+  max-width: min(45%, 19rem);
+  min-width: 0;
+  flex-shrink: 1;
+  justify-content: space-between;
+}
+.auto-device {
+  max-width: min(30%, 14rem);
+}
+.auto-chooser {
+  max-height: min(65dvh, var(--available-height));
+  font-size: 13px;
+}
+.auto-find-project {
+  padding: 12px 14px;
+  color: var(--muted-foreground);
+  border-bottom: 1px solid var(--border);
+}
+.auto-option {
+  cursor: pointer;
+  width: 100%;
+  padding: 10px 14px;
+  text-align: left;
+}
+.auto-option + .auto-option {
+  border-top: 1px solid var(--border);
+}
+.auto-option > span:first-child {
+  flex: none;
+  width: 16px;
+}
+.auto-option:is(:hover, :focus-visible) {
+  background: var(--muted);
+}
+.auto-controls {
+  padding-block: 0;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.auto-tabs {
+  gap: 21px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  align-self: stretch;
+}
+.auto-tabs button {
+  position: relative;
+  color: var(--muted-foreground);
+  min-height: 44px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.auto-tabs button:where([aria-current], :hover) {
+  color: var(--foreground);
+}
+.auto-tabs button[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  border-radius: 10px;
+}
+.auto-tools {
+  padding-block: 6px;
+  max-width: 100%;
+}
+.auto-search {
+  height: 31px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  padding: 0 9px;
+  width: clamp(210px, 21cqw, 310px);
+  background: var(--background);
+}
+.auto-search:focus-within {
+  border-color: var(--ring);
+}
+.auto-find-project input,
+.auto-search input {
+  min-width: 0;
+  width: 100%;
+  color: var(--foreground);
+  outline: none;
+}
+.auto-search button,
+.auto-chips button {
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.auto-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  background: var(--muted);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+.auto-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.auto-results,
+.auto-inspector {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.auto-results {
+  container: task-list / inline-size;
+  flex: 1;
+}
+.auto-inspector {
+  width: clamp(22rem, 37%, 30rem);
+  border-inline-start: 1px solid var(--task-line);
+  font-size: 14px;
+}
+.auto-table {
+  table-layout: fixed;
+  width: 100%;
+  border-spacing: 0;
+  border-collapse: separate;
+  text-align: left;
+}
+.auto-table th,
+.auto-table td {
+  padding: 11px 8px;
+  border-bottom: 1px solid var(--task-line);
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.auto-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--foreground) 3%, var(--background));
+  padding-block: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+.auto-table :is(td, th):first-child {
+  padding-inline-start: 22px;
+}
+.auto-table tbody tr {
+  position: relative;
+}
+.auto-table tbody tr:is(:hover, :focus-within, [data-selected="true"]) {
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+.auto-table .auto-subject {
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+  gap: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+.auto-subject::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.auto-id {
+  width: 85px;
+}
+.auto-type {
+  width: 125px;
+}
+.auto-time {
+  width: 190px;
+}
+.auto-status {
+  width: 104px;
+}
+.auto-details {
+  width: 44px;
+}
+.auto-status [data-slot="badge"] {
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--task-line);
+  border-radius: 999px;
+  background: transparent;
+}
+.auto-compact {
+  display: none;
+}
+.auto-empty {
+  padding: 42px 18px;
+  text-align: center;
+  color: var(--muted-foreground);
+}
+.auto-empty h2 {
+  font-weight: 500;
+  color: var(--foreground);
+  font-size: 16px;
+  margin-top: 10px;
+}
+.auto-empty p {
+  margin: 4px auto 12px;
+  font-size: 14px;
+  max-width: 26rem;
+}
+@container automation (max-width: 790px) {
+  .auto-body {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .auto-body:has(.auto-inspector) .auto-results {
+    flex: none;
+    max-height: 30dvh;
+  }
+  .auto-inspector {
+    width: 100%;
+    border-inline-start: none;
+    border-top: 1px solid var(--task-line);
+    flex: none;
+  }
+  .auto-top,
+  .auto-controls,
+  .auto-chips {
+    padding-inline: 14px;
+  }
+  .auto-controls {
+    display: block;
+  }
+  .auto-tabs {
+    gap: clamp(12px, 3cqw, 21px);
+  }
+  .auto-search {
+    flex: 1;
+    height: 40px;
+  }
+  .auto-tools {
+    padding-block: 8px;
+  }
+  .auto-tools:has(select) {
+    justify-content: space-between;
+  }
+}
+@container automation (max-width: 520px) {
+  .auto-top {
+    flex-wrap: wrap;
+  }
+  .auto-project {
+    max-width: 55%;
+  }
+  .auto-device {
+    max-width: 100%;
+    width: 100%;
+    order: 1;
+  }
+}
+@container task-list (max-width: 695px) {
+  .auto-type,
+  .auto-time,
+  .auto-id {
+    display: none;
+  }
+  .auto-compact {
+    display: block;
+  }
+  .auto-table :is(th, td):not(.auto-id):first-child,
+  .auto-id + :is(th, td) {
+    padding-inline-start: 14px;
+  }
+}
+@container task-list (max-width: 450px) {
+  .auto-table thead,
+  .auto-details {
+    display: none;
+  }
+  .auto-status {
+    width: 94px;
+  }
+  .auto-table .auto-subject {
+    gap: 8px;
+    font-size: 14px;
+  }
+  .auto-subject > span > span:first-child {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+@media (pointer: coarse) {
+  .auto-search,
+  .auto-option,
+  .auto-top button,
+  .auto-tools button {
+    min-height: 44px;
+  }
+  .auto-search input,
+  .auto-find-project input {
+    font-size: 16px;
+  }
+  .auto-chips button {
+    min-height: 32px;
+  }
+}

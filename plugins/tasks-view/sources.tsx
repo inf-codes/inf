@@ -5,7 +5,10 @@ import type { Task } from "./model";
 export type Source = {
   peer: string | null;
   name: string;
-  state: Pick<Snapshot, "identity" | "chats" | "turns" | "cursor">;
+  state: Pick<
+    Snapshot,
+    "identity" | "chats" | "turns" | "cursor" | "projects" | "workspaces"
+  >;
 };
 export type Row = Task & { owner: Source; offline: boolean; uid: string };
 type Remote = Source & { tasks: Task[]; offline: boolean };
@@ -122,8 +125,16 @@ export function useSources() {
                   update(peer);
                   return;
                 }
-                const { identity, chats, turns, cursor } = data;
-                snapshot = { identity, chats, turns, cursor };
+                const { identity, chats, turns, cursor, projects, workspaces } =
+                  data;
+                snapshot = {
+                  identity,
+                  chats,
+                  turns,
+                  cursor,
+                  projects,
+                  workspaces,
+                };
               }
               if (!snapshot || cancelled) return;
               const tasks = await request<Task[]>("plugin.call", {
@@ -185,5 +196,6 @@ export function useSources() {
       (s) => s.state.identity.networkId === networkId && s.peer !== selected,
     ),
     commit,
+    refresh: () => reload((i) => i + 1),
   };
 }

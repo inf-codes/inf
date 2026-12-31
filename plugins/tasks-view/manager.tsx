@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   CalendarClock,
   CalendarPlus,
+  ChevronRight,
   Clock,
   History,
   ListOrdered,
@@ -12,16 +13,17 @@ import {
   Pencil,
   Play,
   Plus,
+  RefreshCw,
   Repeat,
-  Search,
+  X,
 } from "@inf.codes/ui/components/icons";
-import { Input } from "@inf.codes/ui/components/input";
 import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
 import { errorMessage, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
+import { Filters, ProjectMenu, Tabs } from "./board";
 import { Editor } from "./editor";
 import { dateTime, endedOnce, type Run, type Task } from "./model";
 import {
@@ -129,12 +131,14 @@ function HistorySteps({ taskId, run }: { taskId: string; run: Run }) {
 
 function Detail({
   task,
+  close,
   edit,
   run,
   busy,
   openChat,
 }: {
   task: Task;
+  close: () => void;
   edit: () => void;
   run: (action: string, extra?: object) => void;
   busy: boolean;
@@ -158,6 +162,15 @@ function Detail({
           <span className="text-xs text-muted-foreground">
             {frequency(task)} · {plan.timezone}
           </span>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="ml-auto"
+            aria-label="Close task details"
+            onClick={close}
+          >
+            <X />
+          </Button>
         </div>
         <h2 className="text-lg font-semibold">{plan.title}</h2>
         <p className="flex items-center gap-2 text-sm">
@@ -337,7 +350,7 @@ export function Manager({
     local,
     error: connectionError,
   } = useCore();
-  const { others, commit } = useSources();
+  const { others, commit, refresh: refreshOthers } = useSources();
   const [device, selectDevice] = useState("");
   const here: Source | undefined = state
     ? {
@@ -352,10 +365,11 @@ export function Manager({
   const [filter, search] = useState("");
   const [kind, chooseKind] = useState("");
   const [phase, choosePhase] = useState("");
-  const [selection, choose] = useState<string>();
-  const [editor, edit] = useState<{ owner: Source; task?: Task } | undefined>(
-    create && here ? { owner: here } : undefined,
-  );
+  const [projectKey, chooseProject] = useState<string>();
+  const [selection, choose] = useState<string | null>();
+  const [editor, edit] = useState<
+    { owner: Source; task?: Task; projectId?: string } | undefined
+  >(create && here ? { owner: here } : undefined);
   const [busy, working] = useState(false);
   const writing = useRef(false);
   const [error, fail] = useState("");
@@ -397,9 +411,21 @@ export function Manager({
     return () => clearInterval(handle);
   }, [running]);
   const sources = [...(here && enabled ? [here] : []), ...others];
-  const target = device
-    ? sources.find((s) => s.state.identity.nodeId === device)
-    : sources[0];
+  const projects = sources
+    .filter((owner) => !device || device === owner.state.identity.nodeId)
+    .flatMap((owner) =>
+      owner.state.projects.map((project) => ({
+        ...project,
+        owner,
+        key: JSON.stringify([owner.state.identity.nodeId, project.id]),
+      })),
+    );
+  const project = projects.find((p) => p.key === projectKey);
+  const target =
+    project?.owner ??
+    (device
+      ? sources.find((s) => s.state.identity.nodeId === device)
+      : sources[0]);
   const list = [
     ...(here && enabled
       ? (data ?? []).map((t) => asRow(t, here, !!connectionError))
@@ -409,19 +435,38 @@ export function Manager({
   const visible = list.filter(
     (t) =>
       (!device || device === t.owner.state.identity.nodeId) &&
+      (!project || (project.owner === t.owner && project.id === t.projectId)) &&
       (!kind || kind === frequency(t)) &&
       (!phase || phase === status(t)) &&
       [
         t.plan.title,
         ...t.plan.steps,
         t.agent.model,
+        t.owner.name,
+        t.owner.state.projects.find((p) => p.id === t.projectId)?.name,
         t.owner.state.chats.find((c) => c.id === t.source)?.title,
       ]
         .join(" ")
         .toLowerCase()
         .includes(filter.trim().toLowerCase()),
   );
-  const task = visible.find((t) => t.uid === selection) ?? visible[0];
+  const task =
+    selection === undefined && visible.length === 1
+      ? visible[0]
+      : visible.find((t) => t.uid === selection);
+  const reset = () => {
+    search("");
+    chooseKind("");
+    choosePhase("");
+    chooseProject(undefined);
+    selectDevice("");
+    choose(undefined);
+  };
+  const refreshTasks = () => {
+    fail("");
+    reload((n) => n + 1);
+    refreshOthers();
+  };
   async function run(method: string, extra?: object) {
     if (!task || task.offline || writing.current) return;
     writing.current = true;
@@ -455,149 +500,222 @@ export function Manager({
       writing.current = false;
     }
   }
-  if (!sources.length)
-    return (
-      <p className="p-4 text-muted-foreground">
-        Enable Automations on {selected ?? "this computer"} to schedule agent
-        turns.
-      </p>
-    );
   return (
     <>
-      <div className="flex flex-wrap gap-2 p-3 md:p-5">
-        <div className="relative min-w-32 flex-1">
-          <Search className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            type="search"
-            className="h-9 ps-9"
-            placeholder="Search tasks"
-            aria-label="Search tasks"
-            value={filter}
-            onChange={(e) => search(e.target.value)}
-          />
-        </div>
+      <div className="auto-top">
+        <ProjectMenu
+          projects={projects}
+          selected={project}
+          multiple={sources.length > 1}
+          choose={(item) => {
+            chooseProject(item?.key);
+            choose(undefined);
+          }}
+        />
+        {(others.length > 0 || device) && (
+          <NativeSelect
+            className="auto-device min-w-0 [&_select]:truncate"
+            aria-label="Computer"
+            value={device}
+            onChange={(e) => {
+              selectDevice(e.target.value);
+              chooseProject(undefined);
+              choose(undefined);
+            }}
+          >
+            <NativeSelectOption value="">All computers</NativeSelectOption>
+            {sources.map((s) => (
+              <NativeSelectOption
+                key={s.state.identity.nodeId}
+                value={s.state.identity.nodeId}
+              >
+                {s.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        )}
         <Button
-          className="h-9 gap-1.5 sm:order-last"
+          size="icon-sm"
+          className="ml-auto"
+          variant="ghost"
+          aria-label="Refresh"
+          onClick={refreshTasks}
+        >
+          <RefreshCw />
+        </Button>
+        <Button
+          size="sm"
           aria-label="Create task"
           disabled={
             !target ||
             ("offline" in target && !!target.offline) ||
             (target === here && !!connectionError)
           }
-          onClick={() => target && edit({ owner: target })}
+          onClick={() =>
+            target && edit({ owner: target, projectId: project?.id })
+          }
         >
-          <Plus />
-          <span className="max-sm:sr-only">Create task</span>
+          <Plus /> New
         </Button>
-        <div className="flex w-full gap-2 lg:w-auto">
-          {(others.length > 0 || device) && (
-            <NativeSelect
-              className="min-w-0 flex-1 sm:min-w-32 lg:max-w-44"
-              aria-label="Computer"
-              value={device}
-              onChange={(e) => {
-                selectDevice(e.target.value);
-                choose(undefined);
-              }}
-            >
-              <NativeSelectOption value="">All computers</NativeSelectOption>
-              {sources.map((s) => (
-                <NativeSelectOption
-                  key={s.state.identity.nodeId}
-                  value={s.state.identity.nodeId}
-                >
-                  {s.name}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          )}
-          <NativeSelect
-            className="min-w-0 flex-1 sm:min-w-32"
-            aria-label="Status"
-            value={phase}
-            onChange={(e) => choosePhase(e.target.value)}
-          >
-            <NativeSelectOption value="">All statuses</NativeSelectOption>
-            {["Scheduled", "Running", "Paused", "Finished"].map((v) => (
-              <NativeSelectOption key={v} value={v}>
-                {v}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <NativeSelect
-            className="min-w-0 flex-1 sm:min-w-32"
-            aria-label="Type"
-            value={kind}
-            onChange={(e) => chooseKind(e.target.value)}
-          >
-            <NativeSelectOption value="">All types</NativeSelectOption>
-            {["One-off", "Recurring"].map((v) => (
-              <NativeSelectOption key={v} value={v}>
-                {v}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-        </div>
       </div>
+      <Tabs section="scheduled">
+        <Filters
+          query={filter}
+          search={search}
+          filter={{ phase, kind }}
+          apply={(value) => {
+            choosePhase(value.phase);
+            chooseKind(value.kind);
+          }}
+        />
+      </Tabs>
+      {(phase || kind) && (
+        <div className="auto-chips">
+          {phase && (
+            <button type="button" onClick={() => choosePhase("")}>
+              {phase}
+              <X className="size-3" />
+            </button>
+          )}
+          {kind && (
+            <button type="button" onClick={() => chooseKind("")}>
+              {kind}
+              <X className="size-3" />
+            </button>
+          )}
+        </div>
+      )}
       {error && (
         <p role="alert" className="mx-4 wrap-anywhere text-danger">
           {error}{" "}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              fail("");
-              reload((n) => n + 1);
-            }}
-          >
+          <Button size="sm" variant="ghost" onClick={refreshTasks}>
             Reload
           </Button>
         </p>
       )}
-      {task ? (
-        <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto border-t border-line max-lg:content-start lg:grid-cols-[minmax(17rem,0.8fr)_minmax(0,1.2fr)] lg:overflow-hidden">
-          <ul className="min-w-0 space-y-1 overflow-y-auto p-2 max-lg:max-h-[32dvh] lg:border-r lg:border-line">
-            {visible.map((t) => {
-              const Glyph =
-                t.plan.steps.length > 1
-                  ? ListOrdered
-                  : t.plan.schedule.kind === "cron"
-                    ? Repeat
-                    : CalendarClock;
-              return (
-                <li key={t.uid}>
-                  <Button
-                    variant="ghost"
-                    aria-pressed={t.uid === task.uid}
-                    className="h-auto w-full items-start justify-start gap-3 rounded-xl px-3 py-3 text-start font-normal whitespace-normal aria-pressed:bg-muted"
-                    onClick={() => choose(t.uid)}
-                  >
-                    <Glyph className="mt-0.5 size-4.5 shrink-0 text-muted-foreground" />
-                    <span className="grid min-w-0 flex-1 gap-1">
-                      <span className="flex flex-wrap items-center justify-between gap-2">
-                        <strong className="wrap-anywhere font-semibold">
-                          {t.plan.title}
-                        </strong>
-                        <Status task={t} />
-                      </span>
-                      <span className="truncate text-xs text-muted-foreground">
-                        {others.length > 0 && `${t.owner.name} · `}
-                        {t.offline && "Offline · "}
-                        {t.owner.state.chats.find((c) => c.id === t.source)
-                          ?.title ?? "Chat unavailable"}{" "}
-                        · {t.plan.steps.length}{" "}
-                        {t.plan.steps.length === 1 ? "step" : "steps"}
-                      </span>
-                      <span className="text-xs">
-                        {frequency(t)} · {when(t)}
-                      </span>
-                    </span>
+      <div className="auto-body">
+        <div className="auto-results">
+          <table className="auto-table" aria-label="Scheduled tasks">
+            <thead>
+              <tr>
+                <th scope="col">Task / Source</th>
+                <th className="auto-type" scope="col">
+                  Type
+                </th>
+                <th className="auto-time" scope="col">
+                  Schedule
+                </th>
+                <th className="auto-status" scope="col">
+                  Status
+                </th>
+                <th className="auto-details" scope="col">
+                  <span className="sr-only">Details</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => {
+                const Glyph =
+                  row.plan.schedule.kind === "cron" ? Repeat : CalendarClock;
+                const origin =
+                  row.owner.state.chats.find((c) => c.id === row.source)
+                    ?.title ?? "Chat unavailable";
+                const name = row.owner.state.projects.find(
+                  (p) => p.id === row.projectId,
+                )?.name;
+                const subtitle = [
+                  row.offline && "Offline",
+                  others.length > 0 && row.owner.name,
+                  name,
+                  origin,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                const steps =
+                  row.plan.steps.length +
+                  (row.plan.steps.length === 1 ? " step" : " steps");
+                return (
+                  <tr key={row.uid} data-selected={task?.uid === row.uid}>
+                    <td>
+                      <button
+                        type="button"
+                        className="auto-subject"
+                        aria-pressed={task?.uid === row.uid}
+                        onClick={() =>
+                          choose(task?.uid === row.uid ? null : row.uid)
+                        }
+                      >
+                        <Glyph className="size-4 shrink-0 text-muted-foreground" />
+                        <span className="grid min-w-0 gap-1">
+                          <span className="truncate font-medium">
+                            {row.plan.title}
+                          </span>
+                          <span
+                            className="truncate text-xs text-muted-foreground"
+                            title={subtitle}
+                          >
+                            {subtitle}
+                          </span>
+                          <span className="auto-compact truncate text-xs text-muted-foreground">
+                            {frequency(row)} · {when(row)} · {steps}
+                          </span>
+                        </span>
+                      </button>
+                    </td>
+                    <td className="auto-type">
+                      {frequency(row)}
+                      <div className="mt-1">{steps}</div>
+                    </td>
+                    <td className="auto-time">
+                      <div className="truncate">{when(row)}</div>
+                      <div className="mt-1 truncate">{row.plan.timezone}</div>
+                    </td>
+                    <td className="auto-status">
+                      <Status task={row} />
+                    </td>
+                    <td className="auto-details">
+                      <ChevronRight className="size-4" />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {!visible.length && !error && (
+            <div className="auto-empty">
+              <CalendarPlus className="mx-auto size-6 text-muted-foreground" />
+              {!sources.length ? (
+                <>
+                  <h2>Automations unavailable</h2>
+                  <p>
+                    Enable Automations on {selected ?? "this computer"} to
+                    schedule agent turns.
+                  </p>
+                </>
+              ) : !data && enabled ? (
+                <h2>Loading tasks…</h2>
+              ) : filter || project || phase || kind || device ? (
+                <>
+                  <h2>No matching tasks</h2>
+                  <p>Try a different search or clear the filters.</p>
+                  <Button size="sm" variant="outline" onClick={reset}>
+                    Clear filters
                   </Button>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="min-w-0 border-line max-lg:border-t lg:overflow-y-auto">
+                </>
+              ) : (
+                <>
+                  <h2>No tasks scheduled</h2>
+                  <p>
+                    Choose New to schedule a one-time or recurring task in a
+                    chat with a completed agent reply.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+        {task && (
+          <div className="auto-inspector">
             <SourceContext.Provider value={task.owner}>
               {task.offline && (
                 <p className="px-4 pt-3 text-xs text-muted-foreground">
@@ -607,6 +725,7 @@ export function Manager({
               <Detail
                 key={task.uid}
                 task={task}
+                close={() => choose(null)}
                 run={run}
                 edit={() => edit({ task, owner: task.owner })}
                 busy={busy || task.offline}
@@ -614,29 +733,17 @@ export function Manager({
               />
             </SourceContext.Provider>
           </div>
-        </div>
-      ) : (
-        <div className="m-auto grid max-w-sm justify-items-center gap-3 p-5 text-center">
-          <CalendarPlus className="size-8 text-muted-foreground" />
-          <h2 className="text-base font-semibold">
-            {!data && enabled
-              ? "Loading tasks…"
-              : list.length
-                ? "No matching tasks"
-                : "No tasks scheduled"}
-          </h2>
-          {data && list.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              Choose a chat with a completed agent reply and schedule one or
-              more instructions on {target?.name ?? "this computer"}.
-            </p>
-          )}
-        </div>
-      )}
+        )}
+      </div>
       {editor && (
         <SourceContext.Provider value={editor.owner}>
           <Editor
-            initial={editor.owner.peer === selected ? source : undefined}
+            initial={
+              !editor.projectId && editor.owner.peer === selected
+                ? source
+                : undefined
+            }
+            projectId={editor.projectId}
             task={editor.task}
             close={(saved) => {
               edit(undefined);

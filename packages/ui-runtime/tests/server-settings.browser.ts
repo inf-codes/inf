@@ -14,6 +14,7 @@ test("open provider, Inf Control and task settings follow another client and pro
     page.getByRole("combobox", { name, exact: true });
   const codex = "inf.provider-codex";
   const control = "inf.inf-control";
+  let conflict = true;
   let probes = 0;
   let offline = false;
   let failedReads = 0;
@@ -38,6 +39,17 @@ test("open provider, Inf Control and task settings follow another client and pro
         (params as { method: string }).method === "check"
       )
         throw Error("Must not start a CLI");
+      if (
+        conflict &&
+        method === "plugin.call" &&
+        (params as { method: string }).method === "setPreferences"
+      ) {
+        conflict = false;
+        await core.plugin("inf.tasks", "setPreferences", {
+          priority: "normal",
+          expectedRevision: 1,
+        });
+      }
       return core.call(method, params);
     });
     await button("Settings").click();
@@ -92,28 +104,28 @@ test("open provider, Inf Control and task settings follow another client and pro
     await expect.poll(() => archive.isChecked(), { timeout: 5000 }).toBe(true);
     await button("Close settings").click();
     await button("Automations").click();
-    await button("Preferences").click();
-    const priority = page.getByLabel("Default priority");
-    await priority.waitFor();
+    await button("Active").click();
+    await button("Default priority").click();
+    await button("Normal").waitFor();
     await core.plugin("inf.tasks", "setPreferences", {
       priority: "low",
       expectedRevision: 0,
     });
-    await expect
-      .poll(() => priority.inputValue(), { timeout: 5000 })
-      .toBe("low");
-    await priority.selectOption("high");
-    await core.plugin("inf.tasks", "setPreferences", {
-      priority: "normal",
-      expectedRevision: 1,
-    });
+    const checked = (name: string) => button(name).getAttribute("aria-pressed");
+    await expect.poll(() => checked("Low"), { timeout: 5000 }).toBe("true");
+    await button("High").click();
     await page
       .getByText(/Default priority changed on another device/)
       .waitFor();
-    expect(await priority.inputValue()).toBe("high");
-    expect(await button("Save changes").isDisabled()).toBe(true);
-    await button("Reload").click();
-    await expect.poll(() => priority.inputValue()).toBe("normal");
+    await expect.poll(() => checked("Normal")).toBe("true");
+    expect(await core.plugin("inf.tasks", "preferences")).toEqual({
+      priority: "normal",
+      revision: 2,
+    });
+    await button("High").click();
+    await expect
+      .poll(() => core.plugin("inf.tasks", "preferences"))
+      .toEqual({ priority: "high", revision: 3 });
     expect((await core.call("state.snapshot")).turns).toEqual([]);
     expect(errors).toEqual([]);
   } finally {

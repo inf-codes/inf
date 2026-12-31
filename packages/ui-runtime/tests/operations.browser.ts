@@ -163,9 +163,29 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
     await a.getByText("Schedule paused").waitFor();
     await button(a, "Resume").click();
     await button(a, "Pause").waitFor();
-    await a.getByLabel("Parameters (JSON)").fill('{"label":"Queued from UI"}');
-    await button(a, "Queue job").click();
-    await a.getByText("Job queued.").waitFor();
+    await a.getByText("Weekdays at 09:00 UTC", { exact: true }).waitFor();
+    expect(await a.getByLabel("Parameters (JSON)").count()).toBe(0);
+    expect(await a.getByRole("combobox", { name: "Worker" }).count()).toBe(0);
+    expect(await button(a, "Queue job").count()).toBe(0);
+    expect(await button(a, "Run now").count()).toBe(0);
+    await shot("jobs");
+    await button(a, "Ask in chat").click();
+    await a
+      .getByRole("main", { name: "Automations" })
+      .waitFor({ state: "hidden" });
+    expect(
+      (await desk.call("jobs.list", {})).runs.filter(
+        (run: { kind: string }) => run.kind === "once",
+      ),
+    ).toHaveLength(0);
+    // A previous plugin request remains manageable, but Jobs cannot submit one.
+    await desk.plugin("inf.automation", "enqueue", {
+      label: "Existing report",
+      dueAt: Date.now() + 300000,
+      operationId: crypto.randomUUID(),
+    });
+    await button(a, "Automations").click();
+    await button(a, "Jobs").click();
     await a
       .getByRole("combobox", { name: "Transfer to", exact: true })
       .selectOption("laptop");
@@ -177,7 +197,7 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
         (run: { job: string }) => run.job === "report",
       ),
     ).toMatchObject([
-      { status: "queued", params: { label: "Queued from UI" } },
+      { status: "queued", params: { label: "Existing report" } },
     ]);
     await button(a, "Close Automations").click();
     await button(a, "Devices").click();
