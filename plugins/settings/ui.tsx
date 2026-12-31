@@ -1,0 +1,283 @@
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  ArrowLeft,
+  Blocks,
+  Settings as Gear,
+  Palette,
+  SlidersHorizontal,
+} from "@inf.codes/ui/components/icons";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Selection } from "@inf.codes/ui/components/selection";
+import { Switch } from "@inf.codes/ui/components/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inf.codes/ui/components/tooltip";
+import {
+  defineView,
+  Icon,
+  PageOutlet,
+  type PageProps,
+  useArea,
+  useCore,
+} from "@inf.codes/ui-runtime";
+import { useEffect, useState } from "react";
+import { Appearance, useAppearance } from "./appearance";
+
+const pages = "workbench.pages/v1";
+const settings = "settings.pages/v1";
+const confirmDelete = "inf.codes.chat-list.confirm-delete";
+
+function General() {
+  const { state, selected } = useCore();
+  const [confirm, ask] = useState(() => {
+    try {
+      return localStorage.getItem(confirmDelete) !== "false";
+    } catch {
+      return true;
+    }
+  });
+  const [error, warn] = useState(false);
+  if (!state) return null;
+  return (
+    <>
+      <section>
+        <h3 className="ui-heading mb-3">Chats</h3>
+        <div className="ui-group">
+          <label
+            className="ui-row cursor-pointer"
+            htmlFor="delete-confirmation"
+          >
+            <span className="text-sm font-medium">
+              Ask before deleting a chat
+            </span>
+            <Switch
+              id="delete-confirmation"
+              checked={confirm}
+              onCheckedChange={(value) => {
+                try {
+                  localStorage.setItem(confirmDelete, String(value));
+                  ask(value);
+                  warn(false);
+                } catch {
+                  warn(true);
+                }
+              }}
+            />
+          </label>
+        </div>
+        {error && <p role="alert">Could not save your preference.</p>}
+      </section>
+      <section>
+        <h3 className="ui-heading mb-3">{selected ?? "This computer"}</h3>
+        <dl className="ui-group m-0">
+          {Object.entries({
+            Device: state.identity.deviceId,
+            Node: state.identity.nodeId,
+            Network: state.identity.networkId,
+          }).map(([label, id]) => (
+            <div key={label} className="ui-row">
+              <dt className="font-medium">{label} ID</dt>
+              <dd className="m-0 select-all font-mono text-xs text-muted-foreground wrap-anywhere">
+                {id}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </>
+  );
+}
+
+function SettingsButton({ page }: { page: string }) {
+  useAppearance();
+  const screens = useArea(pages);
+  const active = screens.activeId === page;
+  const open = () => screens.open(page);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.code === "Comma" &&
+        !e.isComposing &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.defaultPrevented &&
+        !document.querySelector('[role="dialog"]')
+      ) {
+        e.preventDefault();
+        open();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            aria-label="Settings"
+            aria-pressed={active}
+            variant="ghost"
+            size="icon"
+            className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:mt-auto md:size-9 md:rounded-lg"
+            onClick={open}
+          />
+        }
+      >
+        {active && (
+          <span className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary" />
+        )}
+        <Gear
+          className="size-5 md:size-[18px] motion-safe:transition-transform in-aria-pressed:scale-110"
+          aria-hidden="true"
+        />
+      </TooltipTrigger>
+      <TooltipContent side="right" sideOffset={7}>
+        Settings
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function Settings({ active }: PageProps) {
+  const area = useArea(settings);
+  const screens = useArea(pages);
+  const current =
+    area.items.find((item) => item.page === area.activeId) ?? area.items[0];
+  useEffect(() => {
+    if (!area.activeId && current) area.open(current.page);
+  }, [area, current]);
+  useEffect(() => {
+    if (!active) return;
+    const close = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        !e.isComposing &&
+        !e.defaultPrevented &&
+        !document.querySelector(
+          '[role="dialog"], [role="listbox"],[role="menu"]',
+        )
+      ) {
+        e.preventDefault();
+        screens.back();
+      }
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [active, screens]);
+  const items = area.items.map((item) => ({
+    value: item.page,
+    label: item.label,
+    icon: item.icon ? (
+      <Icon glyph={item.icon} size={16} />
+    ) : item.page.endsWith("/appearance") ? (
+      <Palette />
+    ) : item.page.endsWith("/general") ? (
+      <SlidersHorizontal />
+    ) : (
+      <Blocks />
+    ),
+  }));
+  return (
+    <>
+      <header className="workspace-titlebar" data-tauri-drag-region="">
+        <div className="workspace-navigation" data-sidebar="true">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
+            aria-label="Close settings"
+            onClick={screens.back}
+          >
+            <ArrowLeft /> Back
+          </Button>
+        </div>
+        <h1
+          className="truncate px-1 text-(length:--text-ui) font-medium md:px-3"
+          data-tauri-drag-region=""
+        >
+          Settings
+        </h1>
+      </header>
+      <main aria-label="Settings" className="workspace-panels">
+        <nav
+          aria-label="Settings pages"
+          className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
+        >
+          {items.map((item) => (
+            <Button
+              key={item.value}
+              className="relative isolate h-10 w-full justify-start gap-3 px-3 text-sm font-normal text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+              aria-current={current?.page === item.value ? "page" : undefined}
+              onClick={() => area.open(item.value)}
+              variant="ghost"
+            >
+              {current?.page === item.value && (
+                <Selection group="settings-page" />
+              )}
+              {item.icon}
+              <span className="truncate">{item.label}</span>
+            </Button>
+          ))}
+        </nav>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
+          {current && (
+            <div className="border-b border-border p-3 md:hidden">
+              <SelectField
+                aria-label="Settings section"
+                value={current.page}
+                className="h-10 w-full"
+                onValueChange={(value) => area.open(value)}
+                items={items}
+              />
+            </div>
+          )}
+          <div
+            className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+            data-list-viewport=""
+          >
+            <div className="mx-auto mb-2 flex w-full max-w-3xl flex-col gap-5 p-4 pb-8 text-sm [overflow-wrap:anywhere] sm:p-6 sm:pb-4 md:gap-6 lg:p-10 lg:pb-8">
+              <h2 className="ui-title max-md:sr-only">{current?.label}</h2>
+              <PageOutlet area={area} visible={active} />
+            </div>
+          </div>
+        </div>
+      </main>
+    </>
+  );
+}
+
+export default defineView((ui) => {
+  ui.navigation.defineArea(settings);
+  const page = ui.pages.register({
+    area: settings,
+    id: "general",
+    render: General,
+  });
+  ui.navigation.add(settings, {
+    id: "general",
+    page,
+    label: "General",
+    order: 2,
+  });
+  const appearance = ui.pages.register({
+    id: "appearance",
+    area: settings,
+    render: Appearance,
+  });
+  ui.navigation.add(settings, {
+    id: "appearance",
+    page: appearance,
+    label: "Appearance",
+    order: 3,
+  });
+  const screen = ui.pages.register({
+    area: pages,
+    id: "settings",
+    render: Settings,
+  });
+  ui.slots.add("workbench.tools/v1", () => <SettingsButton page={screen} />);
+});

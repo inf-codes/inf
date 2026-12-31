@@ -1,0 +1,21 @@
+{
+  "id": "example.telegram-bot",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [
+    "jobs.run",
+    "values.own",
+    "http.request:updates",
+    "secrets.use:bot/token",
+    "rpc:inf.conversation/send"
+  ],
+  "http": {
+    "updates": {
+      "url": "https://api.telegram.org/bot{token}/getUpdates",
+      "method": "POST",
+      "pathSecret": { "set": "bot", "key": "token" }
+    }
+  },
+  "jobs": { "poll": { "intervalSeconds": 30 } },
+  "methods": ["worker.poll", "status", "poll"]
+}

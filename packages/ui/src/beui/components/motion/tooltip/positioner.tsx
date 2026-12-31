@@ -30,6 +30,7 @@ export function TooltipPositioner({
   return (
     <span
       ref={position.floatingRef}
+      data-slot="tooltip-positioner"
       inert={!present}
       aria-hidden={!present || undefined}
       className="pointer-events-none fixed left-0 top-0 z-[9999] w-max"

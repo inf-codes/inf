@@ -1,0 +1,7 @@
+{
+  "id": "inf.task-button",
+  "version": "1.0.0",
+  "requires": { "uiApi": "^1.0.0", "slots": ["workbench.header.actions/v1"] },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["rpc:inf.tasks/create", "navigation:inf.tasks-view/detail"]
+}

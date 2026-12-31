@@ -1,0 +1,17 @@
+{
+  "id": "inf.files-view",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.sidebar.pages/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "workspaces.read",
+    "rpc:inf.files/list",
+    "rpc:inf.files/read",
+    "rpc:inf.files/write",
+    "rpc:inf.files/status",
+    "rpc:inf.files/diff"
+  ]
+}

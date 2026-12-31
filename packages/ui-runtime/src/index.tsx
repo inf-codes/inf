@@ -1,0 +1,356 @@
+import {
+  Component,
+  type ComponentType,
+  createContext,
+  type ReactNode,
+  useContext,
+  useSyncExternalStore,
+} from "react";
+import {
+  type Chat,
+  type Client,
+  errorMessage,
+  type Project,
+  type Workspace,
+} from "./client";
+import {
+  type Definitions,
+  describePages,
+  type NavigationAPI,
+  navigationSlot,
+  PageHistory,
+  useNavigationArea,
+} from "./navigation";
+
+export * from "./client";
+export { type Area, PageOutlet, type PageProps } from "./navigation";
+export * from "./updates";
+
+import type { LocalViews } from "./updates";
+
+/** Shared context for the workbench v1 slots. */
+export interface Selection {
+  project?: Project;
+  workspace?: Workspace;
+  chat?: Chat;
+  openChat(id: string, peer?: string | null): void;
+  openSidebar?(): void;
+  newChat?(workspaceId?: string, peer?: string | null): void;
+  createChat?(operationId: string): Promise<Chat>;
+  draft?: { workspaceId?: string; id: string };
+  openRepository(): void;
+  closeRepository?(): void;
+}
+
+interface ViewAPI extends NavigationAPI {
+  slots: {
+    add<P extends object>(name: string, view: ComponentType<P>): void;
+  };
+}
+export type View = (api: ViewAPI) => void;
+
+export const defineView = (setup: View) => setup;
+
+const root = "app.root/v1";
+type Contribution = {
+  id: string;
+  key: number;
+  View: ComponentType<object>;
+  navigation?: Definitions;
+};
+type Contributions = ReadonlyMap<string, Contribution>;
+const empty: readonly Contribution[] = [];
+
+export class Registry {
+  readonly #histories = new Map<string, PageHistory>();
+  readonly #requiredRoot: string;
+  readonly #slots = new Map<string, Contribution[]>();
+  readonly #installed = new Map<string, Contributions>();
+  readonly #disabled = new Set<string>();
+  readonly #listeners = new Set<() => void>();
+  readonly #failed = new WeakSet<Contributions>();
+  #nextKey = 0;
+  onRenderError?: (id: string) => void;
+
+  constructor(
+    requiredRoot: string,
+    private readonly mandatory: readonly string[] = [],
+  ) {
+    this.#requiredRoot = requiredRoot;
+  }
+
+  #stage(id: string, setup: View): Contributions {
+    const pending = new Map<string, Contribution>();
+    const key = this.#nextKey++;
+    const definitions: Definitions = { areas: [], items: [], pages: [] };
+    const add: ViewAPI["slots"]["add"] = (name, view) => {
+      if (name === root && id !== this.#requiredRoot) {
+        throw Error(`The root slot belongs to ${this.#requiredRoot}`);
+      }
+      if (pending.has(name)) throw Error(`Duplicate slot: ${id}/${name}`);
+      pending.set(name, { id, key, View: view as ComponentType<object> });
+    };
+    setup({
+      slots: {
+        add(name, view) {
+          if (name === navigationSlot || name.startsWith("ui.page/"))
+            throw Error("Reserved navigation slot");
+          add(name, view);
+        },
+      },
+      ...describePages(id, definitions, add),
+    });
+    if (definitions.areas.length || definitions.pages.length) {
+      for (const area of definitions.areas) {
+        if (
+          [...this.#installed].some(
+            ([other, views]) =>
+              other !== id &&
+              views.get(navigationSlot)?.navigation?.areas.includes(area),
+          )
+        ) {
+          throw Error(`Area already owned: ${area}`);
+        }
+      }
+      pending.set(navigationSlot, {
+        id,
+        key,
+        View: () => null,
+        navigation: {
+          areas: [...definitions.areas],
+          pages: [...definitions.pages],
+          items: [...definitions.items],
+        },
+      });
+    }
+    if (id === this.#requiredRoot && !pending.has(root)) {
+      throw Error("Missing required root view");
+    }
+    // A retained setup callback cannot mutate the published slot set.
+    return new Map(pending);
+  }
+
+  isRequired(id: string) {
+    return id === this.#requiredRoot || this.mandatory.includes(id);
+  }
+  enabled(id: string) {
+    return !this.#disabled.has(id);
+  }
+  setEnabled(id: string, enabled: boolean) {
+    const views = this.#installed.get(id);
+    if (!views) throw Error("Unknown UI plugin");
+    if (!enabled && this.isRequired(id))
+      throw Object.assign(Error("Required plugin"), {
+        code: "builtin_required",
+      });
+    if (enabled === this.enabled(id)) return;
+    if (enabled) this.#disabled.delete(id);
+    else this.#disabled.add(id);
+    this.#publish(id, views);
+  }
+  #publish(id: string, views: Contributions) {
+    this.#installed.set(id, views);
+    for (const name of views.keys()) {
+      const current: Contribution[] = [];
+      for (const [owner, contributions] of this.#installed) {
+        const view = contributions.get(name);
+        if (view && this.enabled(owner)) current.push(view);
+      }
+      this.#slots.set(name, current);
+    }
+    if (views.has(navigationSlot)) {
+      const definitions = this.get(navigationSlot).flatMap(
+        (entry) => entry.navigation ?? [],
+      );
+      for (const history of this.#histories.values())
+        history.reconcile(definitions);
+    }
+    // Publish all slot changes before notifying the first React subscriber.
+    for (const notify of this.#listeners) notify();
+  }
+
+  register = (id: string, setup: View) => {
+    if (this.#installed.has(id)) throw Error(`Duplicate UI plugin: ${id}`);
+    this.#publish(id, this.#stage(id, setup));
+  };
+
+  replace = (id: string, setup: View): (() => void) => {
+    const previous = this.#installed.get(id);
+    if (!previous) throw Error(`Unknown UI plugin: ${id}`);
+    const next = this.#stage(id, setup);
+    if (
+      next.size !== previous.size ||
+      [...next.keys()].some((slot) => !previous.has(slot))
+    ) {
+      throw Error(`Replacement must contribute the same slots: ${id}`);
+    }
+    this.#publish(id, next);
+    return () => {
+      // Roll back only this installation, preserving any later update.
+      if (this.#installed.get(id) === next) this.#publish(id, previous);
+    };
+  };
+
+  subscribe = (notify: () => void) => {
+    this.#listeners.add(notify);
+    return () => this.#listeners.delete(notify);
+  };
+
+  reportRenderError(name: string, { id, key }: Contribution) {
+    const views = this.#installed.get(id);
+    // Multiple slots can fail in one commit. Never roll back the restored
+    // version because a sibling of the failing view reported a late error.
+    if (!views || views.get(name)?.key !== key || this.#failed.has(views))
+      return;
+    this.#failed.add(views);
+    try {
+      this.onRenderError?.(id);
+    } catch (reason) {
+      console.error("Could not recover UI plugin", id, reason);
+    }
+  }
+
+  get(name: string): readonly Contribution[] {
+    return this.#slots.get(name) ?? empty;
+  }
+
+  historyFor(node: string) {
+    let history = this.#histories.get(node);
+    if (!history) {
+      history = new PageHistory(node.startsWith("local:"));
+      history.reconcile(
+        this.get(navigationSlot).flatMap((entry) => entry.navigation ?? []),
+      );
+      this.#histories.set(node, history);
+    }
+    return history;
+  }
+}
+
+interface Session {
+  client: Client;
+  registry: Registry;
+  views?: LocalViews;
+}
+
+const Context = createContext<Session | null>(null);
+
+function useSession() {
+  const session = useContext(Context);
+  if (!session) throw Error("No active UI session");
+  return session;
+}
+
+export function useCore() {
+  const { client } = useSession();
+  const connection = useSyncExternalStore(
+    client.subscribe,
+    client.getSnapshot,
+    client.getSnapshot,
+  );
+  return {
+    ...connection,
+    call: client.call,
+    plugin: client.plugin,
+    local: client.local,
+    query: client.query,
+    metadata: client.metadata,
+    selectNode: client.selectNode,
+  };
+}
+
+export function useViews() {
+  return useSession().views;
+}
+
+export function useArea(name: string) {
+  const { client, registry } = useSession();
+  const current = () => {
+    const { state, selected } = client.getSnapshot();
+    return state
+      ? `${selected === null ? "local" : "remote"}:${state.identity.nodeId}`
+      : "";
+  };
+  const node = useSyncExternalStore(client.subscribe, current, current);
+  return useNavigationArea(name, registry.historyFor(node));
+}
+
+class Boundary extends Component<
+  { plugin: string; onError(): void; children: ReactNode },
+  { message?: string }
+> {
+  state: { message?: string } = {};
+  static getDerivedStateFromError(error: unknown) {
+    return { message: errorMessage(error) };
+  }
+  componentDidCatch() {
+    this.props.onError();
+  }
+  render() {
+    if (this.state.message !== undefined) {
+      return (
+        <p role="alert">
+          {this.props.plugin} · {this.state.message}
+        </p>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export function Slot<P extends object>({
+  name,
+  context,
+}: {
+  name: string;
+  context: P;
+}) {
+  const { registry } = useSession();
+  const snapshot = () => registry.get(name);
+  const views = useSyncExternalStore(registry.subscribe, snapshot, snapshot);
+  return views.map((view) => (
+    <Boundary
+      key={view.key}
+      plugin={view.id}
+      onError={() => registry.reportRenderError(name, view)}
+    >
+      <view.View {...context} />
+    </Boundary>
+  ));
+}
+
+export function Runtime(session: Session) {
+  if (!session.registry.get(root).length)
+    throw Error("Missing required root view");
+  return (
+    <Context.Provider value={session}>
+      <Slot name={root} context={{}} />
+    </Context.Provider>
+  );
+}
+
+// Render bundled Iconify glyphs as inert mask images.
+export function Icon({
+  glyph,
+  size = 17,
+}: {
+  glyph: { body: string; width?: number; height?: number };
+  size?: number;
+}) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${glyph.width ?? 16} ${glyph.height ?? 16}">${glyph.body}</svg>`;
+  const mask = `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat`;
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: "inline-block",
+        flex: "none",
+        width: size,
+        height: size,
+        background: "currentColor",
+        WebkitMask: mask,
+        mask,
+      }}
+    />
+  );
+}

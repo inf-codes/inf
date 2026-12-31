@@ -1,0 +1,703 @@
+import { expect, test } from "bun:test";
+import { chmod, realpath, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { buildPlugin } from "../../../packages/plugin-sdk/build";
+import { catalog, newProfile, root, start } from "./harness";
+
+const native = test.skipIf(
+  process.platform !== "darwin" && process.platform !== "linux",
+);
+const shebang = `#!${process.execPath} --no-env-file\n`;
+
+async function ownerGrant(profile: string, grants: object[]) {
+  const file = join(profile, "trusted-binaries.json");
+  await Bun.write(file, JSON.stringify(grants));
+  await chmod(file, 0o600);
+}
+
+async function packageCatalog(directory: string) {
+  await buildPlugin(directory);
+  const manifest = await Bun.file(join(directory, "dist/plugin.json")).json();
+  const source = await Bun.file(join(directory, "dist/server.js")).text();
+  const existing = await Bun.file(catalog).json();
+  const entries = existing.filter(
+    (p: { manifest: { id: string } }) => p.manifest.id !== manifest.id,
+  );
+  const file = join(directory, "entries.json");
+  await Bun.write(file, JSON.stringify([...entries, { manifest, source }]));
+  return { file, manifest };
+}
+
+native(
+  "bundled binaries require exact owner trust and never return injected credentials",
+  async () => {
+    const directory = await realpath(newProfile());
+    const profile = newProfile();
+    const arch = process.arch === "arm64" ? "aarch64" : "x86_64";
+    const target = `${arch}-${process.platform === "darwin" ? "apple-darwin" : "unknown-linux-gnu"}`;
+    const plugin = "demo.native";
+    const binding = { set: "ci", key: "token" };
+    const secret = { plugin, ...binding };
+    const value = `synthetic-${crypto.randomUUID()}`;
+    const operations = {
+      check: { args: ["check"], secretEnv: { CI_TOKEN: binding } },
+      version: { args: ["version"] },
+      hang: { args: ["hang"], timeoutMs: 75 },
+    };
+    await Bun.write(
+      join(directory, "plugin.json"),
+      JSON.stringify({
+        id: plugin,
+        version: "0.1.0",
+        entries: { server: "server.ts" },
+        methods: ["status", "run"],
+        permissions: [
+          "secrets.use:ci/token",
+          ...Object.keys(operations).map(
+            (name) => `process.run:helper/${name}`,
+          ),
+        ],
+        binaries: {
+          helper: {
+            source: "bundled",
+            targets: { [target]: "bin/helper" },
+            operations,
+          },
+        },
+      }),
+    );
+    await Bun.write(
+      join(directory, "server.ts"),
+      `
+    import {definePlugin} from "@inf.codes/plugin-sdk/server";
+    export default definePlugin(ctx=>{
+      ctx.rpc.handle("status",input=>ctx.secrets.status(input));
+      ctx.rpc.handle("run",input=>ctx.process.run(input));
+    });
+  `,
+    );
+    await Bun.write(
+      join(directory, "bin/helper"),
+      shebang +
+        `
+    if (process.argv[2]==="hang") await Bun.sleep(2000);
+    if (process.argv[2]==="version") {
+      console.log("v1");
+    } else {
+      console.error(process.env.CI_TOKEN);
+      console.log(process.env.CI_TOKEN);
+      process.exitCode = process.env.CI_TOKEN?.startsWith("synthetic-") ? 0 : 7;
+    }
+  `,
+    );
+    const { file, manifest } = await packageCatalog(directory);
+    const grants = Object.entries(operations).map(([operation, policy]) => ({
+      plugin,
+      version: manifest.version,
+      binary: "helper",
+      operation,
+      source: "bundled",
+      path: join(directory, "dist"),
+      sha256: manifest.binaries.helper.hashes[target],
+      policy,
+    }));
+    const run = { binary: "helper", operation: "check" };
+    const original = start(profile, file);
+    try {
+      await expect(original.plugin(plugin, "run", run)).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      await ownerGrant(profile, grants);
+      await expect(original.plugin(plugin, "run", run)).rejects.toMatchObject({
+        code: "secret_missing",
+      });
+      await expect(
+        original.plugin(plugin, "run", { ...run, args: ["unexpected"] }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      await expect(
+        original.plugin(plugin, "status", { ...binding, key: "other" }),
+      ).rejects.toMatchObject({ code: "permission_denied" });
+      const metadata = await original.call("secrets.set", {
+        ...secret,
+        value,
+        expectedRevision: 0,
+      });
+      expect(metadata).toEqual({ ...secret, configured: true, revision: 1 });
+      expect(await original.plugin(plugin, "status", binding)).toEqual(
+        metadata,
+      );
+      expect(
+        await original.call("secrets.status", { ...secret, plugin: "other" }),
+      ).toMatchObject({ configured: false });
+      await expect(
+        original.call("secrets.set", { ...secret, value, expectedRevision: 0 }),
+      ).rejects.toMatchObject({ code: "revision_conflict" });
+      expect(await original.plugin(plugin, "run", run)).toEqual({
+        exitCode: 0,
+        stdout: null,
+      });
+      expect(
+        await original.plugin(plugin, "run", { ...run, operation: "version" }),
+      ).toEqual({ exitCode: 0, stdout: "v1\n" });
+      await expect(
+        original.plugin(plugin, "run", { ...run, operation: "hang" }),
+      ).rejects.toMatchObject({ code: "process_timeout" });
+      expect(
+        JSON.stringify(await original.call("state.snapshot")),
+      ).not.toContain(value);
+      expect(
+        JSON.stringify(await original.call("events.list", { after: 0 })),
+      ).not.toContain(value);
+    } finally {
+      await original.stop();
+    }
+    expect((await stat(join(profile, "secrets/master.key"))).mode & 0o777).toBe(
+      0o600,
+    );
+    for (const name of ["secrets/vault.sqlite", "core.sqlite"]) {
+      const bytes = await Bun.file(join(profile, name)).bytes();
+      expect(Buffer.from(bytes).includes(value)).toBe(false);
+    }
+    const reopened = start(profile, file);
+    try {
+      expect(await reopened.plugin(plugin, "run", run)).toEqual({
+        exitCode: 0,
+        stdout: null,
+      });
+      expect(
+        await reopened.call("secrets.remove", {
+          ...secret,
+          expectedRevision: 1,
+        }),
+      ).toMatchObject({ revision: 2, configured: false });
+      await expect(reopened.plugin(plugin, "run", run)).rejects.toMatchObject({
+        code: "secret_missing",
+      });
+      await Bun.write(
+        join(directory, "dist/bin/helper"),
+        `${shebang}console.log(42)`,
+      );
+      await chmod(join(directory, "dist/bin/helper"), 0o700);
+      await expect(
+        reopened.plugin(plugin, "run", { ...run, operation: "version" }),
+      ).rejects.toMatchObject({ code: "binary_untrusted" });
+    } finally {
+      await reopened.stop();
+    }
+  },
+);
+
+// A synthetic stdio agent checks initialization, session restoration and request
+// handling. It has no credentials, model or external service.
+native(
+  "ACP streams past five seconds, filters replay, cancels requests and stops the child",
+  async () => {
+    const directory = await realpath(newProfile());
+    const profile = newProfile();
+    for (const file of ["plugin.json", "server.ts"]) {
+      await Bun.write(
+        join(directory, file),
+        Bun.file(join(root, "plugins/provider-acp", file)),
+      );
+    }
+    const { file, manifest } = await packageCatalog(directory);
+    const path = join(directory, "agent");
+    const marker = join(directory, "cancelled");
+    const script =
+      shebang +
+      `
+    let loaded=false;
+    let pending;
+    const sessionId="mock-session";
+    const emit=frame=>console.log(JSON.stringify({jsonrpc:"2.0",...frame}));
+    function chunk(text){
+      emit({method:"session/update",params:{sessionId,update:{
+        sessionUpdate:"agent_message_chunk", content:{type:"text",text},
+      }}});
+    }
+    for await(const line of console){
+      const {id,method,params,result}=JSON.parse(line);
+      if(method==="initialize"){
+        if(params.protocolVersion!==1 || Object.keys(params.clientCapabilities).length) process.exit(2);
+        emit({id,result:{protocolVersion:1,agentCapabilities:{loadSession:true}}});
+      }else if(method==="session/new" || method==="session/load"){
+        if(params.cwd!==process.cwd() || params.mcpServers.length) process.exit(3);
+        loaded=method==="session/load";
+        if(loaded && params.sessionId!==sessionId) process.exit(4);
+        if(loaded) chunk("must not replay");
+        emit({id,result:loaded ? {} : {sessionId}});
+      }else if(method==="session/prompt"){
+        if(params.sessionId!==sessionId) process.exit(5);
+        const prompt=params.prompt[0].text;
+        if(prompt==="cancel"){
+          chunk("waiting");
+          continue;
+        }
+        pending={id,prompt};
+        emit({id:9,method:"session/request_permission",params:{sessionId,options:[]}});
+      }else if(id===9){
+        if(result?.outcome?.outcome!=="cancelled") process.exit(6);
+        chunk(loaded?"restored ":"new ");
+        if(pending.prompt==="slow") await Bun.sleep(5100);
+        chunk(pending.prompt);
+        emit({id:pending.id,result:{stopReason:"end_turn"}});
+      }else if(method==="session/cancel"){
+        await Bun.write(${JSON.stringify(marker)},params.sessionId);
+        break;
+      }
+    }
+  `;
+    await Bun.write(path, script);
+    await chmod(path, 0o700);
+    const grant = {
+      plugin: manifest.id,
+      version: manifest.version,
+      binary: "agent",
+      operation: "session",
+      source: "installed",
+      path,
+      sha256: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
+      policy: manifest.binaries.agent.operations.session,
+    };
+    const core = start(profile, file);
+    try {
+      const { chat } = await core.open();
+      const send = (text: string) =>
+        core.conversation("send", {
+          chatId: chat.id,
+          providerId: manifest.id,
+          text,
+          operationId: crypto.randomUUID(),
+        });
+      const history = () => core.conversation("history", { chatId: chat.id });
+      await ownerGrant(profile, [{ ...grant, sha256: "0".repeat(64) }]);
+      const denied = await send("blocked");
+      expect((await core.waitFor(denied.id, "failed")).error).toContain(
+        "binary_untrusted",
+      );
+      await ownerGrant(profile, [grant]);
+      const first = await send("hello");
+      await core.waitFor(first.id, "completed");
+      expect((await history()).at(-1).text).toBe("new hello");
+      const second = await send("slow");
+      await Bun.sleep(5200);
+      await core.waitFor(second.id, "completed");
+      expect((await history()).at(-1).text).toBe("restored slow");
+      const suspended = await send("cancel");
+      for (
+        let i = 0;
+        i < 60 && (await history()).at(-1)?.text !== "waiting";
+        i++
+      )
+        await Bun.sleep(25);
+      expect((await history()).at(-1).text).toBe("waiting");
+      await core.call("turns.cancel", { turnId: suspended.id });
+      for (let i = 0; i < 60 && !(await Bun.file(marker).exists()); i++)
+        await Bun.sleep(25);
+      expect(await Bun.file(marker).text()).toBe("mock-session");
+      expect((await core.waitFor(suspended.id, "cancelled")).status).toBe(
+        "cancelled",
+      );
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
+
+async function exerciseAdapter(provider: "codex" | "claude", source: string) {
+  const dir = await realpath(newProfile());
+  const profile = newProfile();
+  for (const file of [
+    "plugin.json",
+    "server.ts",
+    ...(provider === "codex" ? ["assist.ts"] : []),
+  ]) {
+    await Bun.write(
+      join(dir, file),
+      Bun.file(join(root, "plugins", `provider-${provider}`, file)),
+    );
+  }
+  const { manifest, file } = await packageCatalog(dir);
+  const executable = join(dir, provider);
+  const script = `${shebang}${source}`;
+  await Bun.write(executable, script);
+  await chmod(executable, 0o700);
+  const operation = provider === "codex" ? "session" : "prompt";
+  await ownerGrant(profile, [
+    {
+      plugin: manifest.id,
+      version: manifest.version,
+      binary: provider,
+      operation,
+      source: "installed",
+      path: executable,
+      sha256: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
+      policy: manifest.binaries[provider].operations[operation],
+    },
+  ]);
+  const core = start(profile, file);
+  try {
+    const { chat } = await core.open();
+    if (provider === "codex") {
+      // Session approval alone must never grant the separate settings check.
+      await expect(core.plugin(manifest.id, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+    }
+    const prompt = async (text: string) => {
+      const turn = await core.conversation("send", {
+        chatId: chat.id,
+        providerId: manifest.id,
+        text,
+        operationId: crypto.randomUUID(),
+      });
+      return turn.id;
+    };
+    const first = "--model not-a-flag\nПривет!";
+    for (const text of [first, "again"]) {
+      if (provider === "codex" && text === "again")
+        await core.plugin(manifest.id, "configure", {
+          model: "fake-special",
+          expectedRevision: 0,
+        });
+      await core.waitFor(await prompt(text), "completed");
+      const history = await core.conversation("history", { chatId: chat.id });
+      expect(history.at(-1)).toMatchObject({
+        role: "assistant",
+        text: `Answer: ${text}`,
+      });
+    }
+    const error = (await core.waitFor(await prompt("error"), "failed")).error;
+    expect(error).toContain(provider);
+    expect(error).not.toContain("agent-private-details");
+  } finally {
+    await core.stop();
+  }
+}
+
+native(
+  "Codex negotiates stdio, resumes the same thread, declines approvals and filters unrelated deltas",
+  async () => {
+    await exerciseAdapter(
+      "codex",
+      `
+    import assert from "node:assert/strict";
+    assert.deepEqual(process.argv.slice(2),["app-server","--listen","stdio://"]);
+    const frame=obj=>console.log(JSON.stringify(obj));
+    let ready=false;
+    let resumed=false;
+    let text;
+    const event={threadId:"thread",turnId:"turn",itemId:"item"};
+    for await(const line of console){
+      const {id,method,params,result}=JSON.parse(line);
+      if(method==="initialize") frame({id,result:{userAgent:"fake"}});
+      else if(method==="initialized") ready=true;
+      else if(method==="thread/start" || method==="thread/resume") {
+        assert(ready);
+        resumed=method==="thread/resume";
+        if(resumed) assert.equal(params.threadId,event.threadId);
+        assert.equal(params.model,resumed?"fake-special":undefined);
+        assert.equal(params.sandbox,"read-only");
+        assert.equal(params.cwd,process.cwd());
+        frame({id,result:{thread:{id:event.threadId}}});
+      } else if (method==="turn/start") {
+        assert.equal(params.threadId,event.threadId);
+        assert.equal(params.model,resumed?"fake-special":undefined);
+        assert.deepEqual(params.sandboxPolicy,{type:"readOnly",networkAccess:false});
+        text=params.input[0].text;
+        if(text==="error") {
+          frame({id,error:{code:-1,message:"agent-private-details"}});
+          continue;
+        }
+        assert.equal(resumed,text==="again");
+        frame({method:"item/agentMessage/delta",params:{...event,delta:"Answer: "}});
+        frame({id,result:{turn:{id:event.turnId}}});
+        frame({method:"item/agentMessage/delta",params:{...event,turnId:"other",delta:"wrong turn"}});
+        frame({id:42,method:"item/commandExecution/requestApproval",params:event});
+      } else if(id===42){
+        assert.equal(result.decision,"decline");
+        frame({method:"item/agentMessage/delta",params:{...event,delta:text}});
+        frame({method:"item/completed",params:{...event,item:{id:"item",type:"agentMessage",text:"Answer: "+text}}});
+        frame({method:"turn/completed",params:{threadId:event.threadId,turn:{id:event.turnId,status:"completed"}}});
+      }
+    }
+  `,
+    );
+  },
+);
+
+native(
+  "Codex checks sign-in and visible models without opening a thread, and persists revision-checked preferences",
+  async () => {
+    const dir = await realpath(newProfile());
+    const profile = await realpath(newProfile());
+    for (const filename of ["server.ts", "plugin.json", "assist.ts"]) {
+      await Bun.write(
+        join(dir, filename),
+        Bun.file(join(root, "plugins/provider-codex", filename)),
+      );
+    }
+    const { manifest, file } = await packageCatalog(dir);
+    const plugin = manifest.id;
+    const path = join(dir, "fake-app-server");
+    const script =
+      shebang +
+      `
+      import assert from "node:assert/strict";
+      assert.deepEqual(process.argv.slice(2),["app-server","--listen","stdio://"]);
+      assert.equal(process.cwd(),${JSON.stringify(join(profile, "native", plugin))});
+      const signedIn=!(await Bun.file("checked").exists());
+      let step=0;
+      for await(const line of console){
+        const {id,method,params}=JSON.parse(line);
+        const send=result=>console.log(JSON.stringify({id,result}));
+        assert.equal(method,["initialize","initialized","account/read","model/list","model/list"][step++]);
+        if(method==="initialize")send({userAgent:"fake"});
+        if(method==="account/read"){
+          assert.deepEqual(params,{refreshToken:false});
+          send({account:signedIn?{type:"chatgpt",email:"private@example.invalid",planType:"private-plan",token:"private-token"}:null});
+        }
+        if(method==="model/list"){
+          assert.equal(params.includeHidden,false);
+          if(step===4){
+            assert.equal(params.cursor,undefined);
+            send({data:[{id:"internal",model:"fake-a",displayName:"Example A",isDefault:true,metadata:"private"},
+              {model:"hidden",hidden:true}],nextCursor:"next"});
+          }else{
+            assert.equal(params.cursor,"next");
+            await Bun.write("checked","yes");
+            send({data:[{id:"fake-b"},{model:"fake-a"}],nextCursor:null});
+          }
+        }
+      }
+    `;
+    await Bun.write(path, script);
+    await chmod(path, 0o700);
+    await ownerGrant(profile, [
+      {
+        plugin,
+        version: manifest.version,
+        binary: "codex",
+        operation: "check",
+        source: "installed",
+        path,
+        sha256: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
+        policy: manifest.binaries.codex.operations.check,
+      },
+    ]);
+    const models = [
+      { id: "fake-a", name: "Example A", default: true },
+      { id: "fake-b", name: "fake-b", default: false },
+    ];
+    const core = start(profile, file);
+    try {
+      expect(await core.plugin(plugin, "check")).toEqual({
+        connected: true,
+        signedIn: true,
+        authType: "chatgpt",
+        models,
+      });
+      expect(await core.plugin(plugin, "check")).toEqual({
+        connected: true,
+        signedIn: false,
+        models,
+      });
+      await expect(
+        core.plugin(plugin, "check", { refreshToken: true }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      expect((await core.call("state.snapshot")).turns).toEqual([]);
+      expect(
+        JSON.stringify(await core.call("events.list", { after: 0 })),
+      ).not.toContain("private");
+      expect(await core.plugin(plugin, "preferences")).toEqual({
+        model: "",
+        revision: 0,
+      });
+      await expect(
+        core.plugin(plugin, "configure", {
+          model: "--model abc",
+          expectedRevision: 0,
+        }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      expect(
+        await core.plugin(plugin, "configure", {
+          model: "fake-b",
+          expectedRevision: 0,
+        }),
+      ).toEqual({ model: "fake-b", revision: 1 });
+      await expect(
+        core.plugin(plugin, "configure", {
+          model: "fake-a",
+          expectedRevision: 0,
+        }),
+      ).rejects.toMatchObject({ code: "revision_conflict" });
+    } finally {
+      await core.stop();
+    }
+    const reopened = start(profile, file);
+    try {
+      expect(await reopened.plugin(plugin, "preferences")).toEqual({
+        model: "fake-b",
+        revision: 1,
+      });
+      expect(
+        await reopened.plugin(plugin, "configure", {
+          model: "",
+          expectedRevision: 1,
+        }),
+      ).toEqual({ model: "", revision: 2 });
+    } finally {
+      await reopened.stop();
+    }
+  },
+);
+
+native(
+  "Claude executes an isolated print request, reads one stdin frame and suppresses duplicate final text",
+  async () => {
+    await exerciseAdapter(
+      "claude",
+      `
+    import assert from "node:assert/strict";
+    const flags=process.argv.slice(2);
+    const option=key=>flags[flags.indexOf(key)+1];
+    assert(flags.includes("--print") && flags.includes("--strict-mcp-config") && flags.includes("--safe-mode"));
+    assert(!flags.includes("not-a-flag"));
+    assert.equal(option("--tools"),"");
+    assert.equal(option("--permission-mode"),"dontAsk");
+    assert.equal(option("--permission-prompts"),"none");
+    assert.equal(option("--input-format"),"stream-json");
+    const {message}=JSON.parse(await Bun.stdin.text());
+    assert.equal(message.role,"user");
+    const text=message.content[0].text;
+    const emit=frame=>console.log(JSON.stringify(frame));
+    if(text==="error"){
+      emit({type:"result",subtype:"error_during_execution",is_error:true,result:"agent-private-details"});
+    }else{
+      if(text!=="again"){
+        const delta=(type,text)=>emit({type:"stream_event",event:{type:"content_block_delta",delta:{type,text}}});
+        delta("thinking_delta","not for the chat");
+        delta("text_delta","Answer: ");
+        delta("text_delta",text);
+      }
+      emit({type:"result",subtype:"success",is_error:false,result:"Answer: "+text});
+    }
+  `,
+    );
+  },
+);
+
+native(
+  "Codex keeps live approvals on one connection and emits real tool, image and usage records",
+  async () => {
+    const profile = newProfile();
+    const plugin = "inf.provider-codex";
+    const core = start(profile);
+    const path = join(profile, "codex");
+    const png =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    await Bun.write(
+      path,
+      shebang +
+        `
+    import assert from "node:assert/strict";
+    const emit=frame=>console.log(JSON.stringify(frame));
+    const event={threadId:"thread",turnId:"turn"};
+    for await(const line of console){
+      const {id,method,params,result}=JSON.parse(line);
+      const send=result=>emit({id,result});
+      const notify=(method,extra)=>emit({method,params:{...event,...extra}});
+      if(method==="initialize")send({userAgent:"fake"});
+      if(method==="skills/list"){
+        send({data:[{skills:[{name:"one",description:"A",enabled:true},{name:"hidden",enabled:false}]}]});
+      }
+      if(method==="thread/start"){
+        assert.equal(params.sandbox,"workspace-write");
+        send({thread:{id:"thread"},model:"selected"});
+      }
+      if(method==="turn/start"){
+        assert.equal(params.model,"selected");
+        assert.equal(params.effort,"medium");
+        assert.equal(params.input[0].text,"sample.md\\nпривет");
+        assert.equal(params.input[1].url,"data:image/png;base64,${png}");
+        assert.equal(params.sandboxPolicy.type,"workspaceWrite");
+        assert.equal(params.sandboxPolicy.networkAccess,false);
+        send({turn:{id:"turn"}});
+        notify("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:350},modelContextWindow:2000}});
+        notify("item/started",{item:{id:"tool",type:"commandExecution",command:"example"}});
+        emit({id:42,method:"item/commandExecution/requestApproval",params:{...event,command:"example"}});
+      }
+      if(id===42){
+        assert.equal(result.decision,"accept");
+        notify("item/completed",{item:{id:"tool",type:"commandExecution",command:"example",aggregatedOutput:"hello",exitCode:0}});
+        notify("item/completed",{item:{id:"generated",type:"imageGeneration",status:"completed",result:"${png}"}});
+        notify("item/completed",{item:{id:"reply",type:"agentMessage",text:"finished"}});
+        notify("turn/completed",{turn:{id:"turn",status:"completed"}});
+      }
+    }
+  `,
+    );
+    await chmod(path, 0o700);
+    try {
+      await core.call("binaries.bind", { plugin, binary: "codex", path });
+      expect(await core.plugin(plugin, "skills")).toEqual([
+        { name: "one", description: "A" },
+      ]);
+      const { chat } = await core.open("New chat");
+      const { id } = await core.conversation("send", {
+        chatId: chat.id,
+        providerId: plugin,
+        text: "Read files",
+        permission: "workspace-write",
+        model: "selected",
+        effort: "medium",
+        operationId: "one",
+        attachments: [
+          {
+            name: "sample.md",
+            mime: "text/plain",
+            data: Buffer.from("привет").toString("base64"),
+          },
+          { name: "pixel.png", mime: "image/png", data: png },
+        ],
+      });
+      const waiting = await core.waitFor(id, "waiting_for_input");
+      expect(waiting.choices).toEqual(["Decline", "Allow once"]);
+      const answer = {
+        turnId: id,
+        interactionId: waiting.interactionId,
+        answer: "Allow once",
+      };
+      await expect(
+        core.call("turns.respond", { ...answer, answer: "other" }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      await core.call("turns.respond", answer);
+      await expect(core.call("turns.respond", answer)).rejects.toMatchObject({
+        code: "stale_interaction",
+      });
+      const result = await core.waitFor(id, "completed");
+      expect(result.usage).toEqual({ used: 350, limit: 2000 });
+      expect(result.activities).toHaveLength(2);
+      expect(result.activities[0]).toMatchObject({
+        id: "tool",
+        status: "completed",
+        detail: expect.stringContaining("hello"),
+      });
+      expect(result.images).toEqual([
+        { name: "generated.png", mime: "image/png" },
+      ]);
+      expect(
+        (
+          await core.conversation("attachments", { turnId: id, output: true })
+        )[0].data,
+      ).toBe(png);
+      expect(
+        (await core.conversation("history", { chatId: chat.id })).at(-1).text,
+      ).toBe("finished");
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);

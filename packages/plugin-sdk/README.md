@@ -1,0 +1,130 @@
+# Server plugin SDK
+
+Create a directory under `plugins/`. Put this manifest in `plugin.json`.
+
+```json
+{
+  "id": "example.titles",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": ["chats.read"],
+  "methods": ["titles"]
+}
+```
+
+In `server.ts`, export a dispatcher and register the listed methods. Use `server.js` in the manifest for JavaScript. For editor type resolution, declare `"@inf.codes/plugin-sdk": "workspace:*"` in the plugin's package dependencies.
+
+```ts
+import { definePlugin, text } from "@inf.codes/plugin-sdk/server";
+
+export default definePlugin((ctx) => {
+  ctx.rpc.handle("titles", async (input) => {
+    const workspaceId = text(input, "workspaceId");
+    const chats = await ctx.chats.list({ workspaceId });
+    return chats.map((chat) => chat.title);
+  });
+});
+```
+
+Run `bun run build:plugins` at the repository root to assemble the local server catalog. Core loads the catalog when it opens a profile. For an isolated build of one package, use `bun --no-macros packages/plugin-sdk/build.ts plugins/example`. This writes `dist/server.js`, `dist/plugin.json` and any declared bundled executables. The builder accepts the public SDK and relative `.ts` or `.js` modules with explicit extensions inside the plugin directory.
+
+## Invoke a method
+
+With Core running on macOS or Linux, set `PROFILE` to its profile directory and `WORKSPACE_ID` to an existing workspace. The CLI connects to the profile's local Unix socket. It leaves Core and active turns running after it exits.
+
+```sh
+bun apps/cli/index.ts --profile "$PROFILE" plugin list
+bun apps/cli/index.ts --profile "$PROFILE" plugin info example.titles
+bun apps/cli/index.ts --profile "$PROFILE" plugin example.titles titles --workspaceId "$WORKSPACE_ID"
+```
+
+Named flags pass strings. Use `--json '{"id":1}'` in place of flags for numbers, booleans, nested objects and arrays. Results go to stdout. Failures produce a JSON error on stderr and a nonzero exit status.
+
+## Runtime contract
+
+The [public types](src/server.ts) describe the method inputs and outputs. A method accepts one object, validates its fields, and returns JSON or a promise for JSON. Throw `PluginError(code, message)` to return a structured error. Core checks every access against the manifest and reports missing permissions as `permission_denied`.
+
+| Permission                           | SDK calls                                                      |
+| ------------------------------------ | -------------------------------------------------------------- |
+| `projects.write`, `workspaces.write` | `projects.create`, `workspaces.attach`                         |
+| `chats.read`, `chats.write`          | `chats.get`, `chats.list` and `chats.create`, `chats.rename`   |
+| `messages.read`                      | `messages.list`                                                |
+| `turns.read`, `turns.write`          | `turns.get` and `turns.start`, `turns.cancel`, `turns.respond` |
+| `provider.run`                       | `providers.register`, `turn.delta` during provider execution   |
+| `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                       |
+| `values.own`                         | `values.get`, `values.set` scoped to the plugin                |
+| `rpc:inf.projects/chat`              | `rpc.call` for exactly that plugin and method                  |
+| `jobs.run`                           | `jobs.register`, `list`, `pause`, `run`, `enqueue`, `cancel`   |
+| `http.request:updates`               | `http.request` for a named endpoint during a job               |
+| `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                  |
+| `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation      |
+
+Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
+
+## Background jobs
+
+Use the trusted local catalog for jobs, providers, secret bindings and native executables. The marketplace limits community packages to a smaller set of permissions.
+
+Declare `"jobs": { "report": { "cron": "0 9 * * 1-5" } }`, grant `jobs.run` and add `worker.report` to `methods`. Five-field cron expressions use UTC. Alternatives include `{ "intervalSeconds": 30 }` and `{}` for manual or one-off jobs. Register a callback in the plugin.
+
+```ts
+ctx.jobs.register("report", ({ runId, scheduledAt }) => {
+  // Save durable progress through ctx.db or ctx.values.
+  return { runId, scheduledAt };
+});
+```
+
+Only the scheduler can call `worker.*`. Public RPC methods can wrap `ctx.jobs.run({ job: "report" })` or `ctx.jobs.enqueue({ job: "report", dueAt, operationId })`. Times use Unix milliseconds. Reuse an operation ID only with identical input. Params and results each have an 8 KiB limit. `pause` affects future schedule ticks, and `cancel` affects queued work. Core serializes executions per plugin and job, with up to four concurrent jobs per profile. It coalesces missed ticks and marks unfinished claims interrupted after a restart. External side effects require their own idempotency strategy. The [automation plugin](../../plugins/automation/server.ts) records recurring reports in its own SQLite database.
+
+## Worker HTTPS
+
+Declare an exact destination in `http` and grant `http.request:<name>`. Each declaration has a canonical HTTPS URL, a fixed GET or POST method and optionally a single credential binding. Use `authorization: { set, key }` for a bearer token or `pathSecret: { set, key }` for a single `{token}` placeholder in the path. Both require `secrets.use:<set>/<key>`. An endpoint can also specify a fixed `userAgent` or switch the authorization scheme to `"Bot"` via `authorizationScheme`. The CLI's `plugin info` shows the template and binding names. Keep credentials out of templates, plugin code, job parameters and logs.
+
+During a job, `await ctx.http.request({ endpoint: "updates", body: { offset } })` returns `{ status, body }` for a successful JSON response. Only POST accepts a JSON body. The caller cannot supply a URL or headers. Core restricts destinations to public DNS addresses, pins them for the request, and disables proxies, retries and redirects. A job can make eight requests with a ten-second limit per request and a 30-second shared I/O budget. Request and response limits are 64 KiB and 512 KiB respectively.
+
+Core drops response headers, suppresses transport errors containing URLs and rejects JSON that echoes a bound token literally or through JSON escaping. A service can transform and return data, so only bind credentials to a trusted service. The optional [Telegram](../../examples/telegram-bot/README.md) and [Discord](../../examples/discord-bot/README.md) examples show sender filtering and durable polling cursors.
+
+## Native operations and secrets
+
+Declare binary names and operations in the manifest, with fixed `args`, `mode` (`run` or `stdio`), `cwd` (`private` or the active turn's `workspace`) and an optional `timeoutMs`. Source `installed` uses an existing local executable. Source `bundled` supplies a `targets` map such as `{ "aarch64-apple-darwin": "bin/agent" }`. The builder copies each target and writes its SHA-256 digest.
+
+Installed providers can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
+
+For granular manual grants use `<profile>/trusted-binaries.json`, a private file with mode `0600` on macOS or Linux. Use an array of records matching the compiled manifest. For installed executables `path` is the canonical absolute executable path. For bundled executables it is the absolute distribution folder containing `bin/`. Verify the executable independently and supply its lowercase SHA-256 digest. The following sample matches the [ACP operation](../../plugins/provider-acp/plugin.json) after supplying a real path and digest.
+
+```json
+[
+  {
+    "plugin": "inf.provider-acp",
+    "version": "0.1.0",
+    "binary": "agent",
+    "operation": "session",
+    "source": "installed",
+    "path": "/absolute/path/to/agent",
+    "sha256": "<64 lowercase hexadecimal digits>",
+    "policy": {
+      "args": [],
+      "mode": "stdio",
+      "cwd": "workspace",
+      "timeoutMs": 300000
+    }
+  }
+]
+```
+
+Native programs run with the node user's OS access. Core clears the environment, restores selected profile and system variables for local owner bindings, and discards stderr. A `run` operation may bind `secretEnv: { SERVICE_TOKEN: { set: "bot", key: "token" } }`. It then receives only an exit status and `stdout: null` in the SDK. Streaming operations accept newline-delimited JSON and cannot bind secrets. Keep prompts in the protocol payload, outside the argument list.
+
+The trusted host provisions secrets with `secrets.set` scoped to plugin, set and key. The plugin can check configuration and revision with `ctx.secrets.status`. Raw vault access stays in Core. The local vault uses a private key file next to the encrypted database. Protect the entire profile and its backups.
+
+## Agent providers
+
+The [ACP](../../plugins/provider-acp/server.ts), [Codex](../../plugins/provider-codex/server.ts) and [Claude Code](../../plugins/provider-claude/server.ts) adapters are tested with synthetic local executables. ACP and Codex decline interactive tool approvals. Claude Code runs a single prompt with tools and session persistence disabled.
+
+The Codex plugin exposes `check`, `preferences` and `configure`. The check starts a separate [App Server](https://developers.openai.com/codex/app-server/) in a private directory, calls `account/read` without forcing token refresh, then calls `model/list`. It returns connection and sign-in state, a known authentication type when available, and visible model choices. It starts no thread or model turn. Read the stored revision before calling `configure` with `{ model, expectedRevision }`. An empty model string removes the explicit override. A model change applies when the next turn starts.
+
+## Working examples
+
+- [Projects](../../plugins/projects/server.ts) composes project creation, workspace attachment and a first chat. These writes are separate operations.
+- [Conversation](../../plugins/conversation/server.ts) selects a provider per chat. Reuse an operation ID only when retrying the same input with the same provider.
+- [Echo fixture](../../fixtures/echo/server.js) is a JavaScript adapter compiled only by the test harness. It is absent from both application catalogs.
+- [Notes](../../plugins/notes/server.ts) uses SQLite, profile values and RPC. Put schema changes in [migrations.ts](../../plugins/notes/migrations.ts) or `migrations.js` as `export const migrations = [...]`. The builder parses a JSON5 array literal without executing code. Use quoted SQL strings, consecutive versions from 1, and append new migrations to preserve existing checksums.

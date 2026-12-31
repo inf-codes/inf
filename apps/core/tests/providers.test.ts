@@ -1,0 +1,250 @@
+import { expect, test } from "bun:test";
+import { chmod } from "node:fs/promises";
+import { join } from "node:path";
+import { newProfile, productionCatalog, root, start } from "./harness";
+
+const codex = "inf.provider-codex";
+const notes = "inf.provider-notes";
+type Entry = {
+  id: string;
+  enabled: boolean;
+  configured: boolean;
+  bindingRevision: number;
+  required: boolean;
+};
+
+test("desktop ships real adapters, excludes the fixture and enforces disabled state after restart", async () => {
+  const profile = newProfile();
+  let core = start(profile, productionCatalog);
+  const flip = (id: string, enabled: boolean) =>
+    core.call("plugins.enable", { id, enabled });
+  const state = async () =>
+    (await core.call("state.snapshot")).plugins as Entry[];
+  try {
+    const ids = (items: Entry[]) => items.map((p) => p.id);
+    const bundled = await state();
+    expect(ids(bundled)).not.toContain("inf.provider-test");
+    expect(
+      ids(
+        (
+          await Bun.file(
+            join(root, "plugins-marketplace/marketplace.json"),
+          ).json()
+        ).plugins,
+      ),
+    ).not.toContain("inf.provider-test");
+    expect(ids(bundled.filter((p) => !p.required)).sort()).toEqual([
+      "inf.provider-acp",
+      "inf.provider-claude",
+      codex,
+    ]);
+    for (const id of ["inf.projects", notes])
+      await expect(flip(id, false)).rejects.toMatchObject({
+        code: "plugin_required",
+      });
+    const { chat } = await core.open();
+    const chatId = chat.id;
+    expect(await core.conversation("getProvider", { chatId })).toMatchObject({
+      providerId: notes,
+    });
+    await core.conversation("setProvider", {
+      chatId,
+      providerId: codex,
+      expectedRevision: 0,
+    });
+    await flip(codex, false);
+    const before = (await core.call("state.snapshot")).cursor;
+    await flip(codex, false);
+    expect((await core.call("state.snapshot")).cursor).toBe(before);
+    await core.stop();
+    core = start(profile, productionCatalog);
+    expect((await state()).find((p) => p.id === codex)).toMatchObject({
+      enabled: false,
+      configured: false,
+    });
+    expect(await core.conversation("getProvider", { chatId })).toMatchObject({
+      providerId: codex,
+    });
+    await expect(core.plugin(codex, "preferences")).rejects.toMatchObject({
+      code: "plugin_disabled",
+    });
+    for (const method of ["send", "queue"])
+      await expect(
+        core.conversation(method, {
+          chatId,
+          providerId: codex,
+          operationId: method,
+          text: "keep draft",
+        }),
+      ).rejects.toMatchObject({ code: "plugin_disabled" });
+    expect((await core.call("state.snapshot")).turns).toEqual([]);
+    await flip(codex, true);
+    expect(await core.plugin(codex, "preferences")).toMatchObject({
+      model: "",
+    });
+  } finally {
+    await core.stop();
+  }
+});
+
+test.skipIf(process.platform === "win32")(
+  "binding determines picker availability, toggles preserve it and limits omit account data",
+  async () => {
+    const profile = newProfile();
+    const path = join(profile, "codex");
+    await Bun.write(
+      path,
+      `#!${process.execPath} --no-env-file
+ for await(const line of console){
+ const {id,method}=JSON.parse(line);
+ if(method==="initialized")continue;
+ const primary={usedPercent:7,resetsAt:4096000000,windowDurationMins:300};
+ const result=method==="initialize"?{}:method==="account/rateLimits/read"?{
+   accountId:"do-not-expose",rateLimits:{primary},rateLimitsByLimitId:{codex:{limitId:"codex",credits:{balance:"private"},primary,secondary:{usedPercent:42,windowDurationMins:10080}}}
+ }:null;
+ if(result===null)throw Error(method);
+ console.log(JSON.stringify({id,result}));
+ }`,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile, productionCatalog);
+    const binding = { plugin: codex, binary: "codex" };
+    const info = async () =>
+      (await core.call("plugins.list")).find((p: Entry) => p.id === codex);
+    try {
+      expect(await info()).toMatchObject({ configured: false, enabled: true });
+      await core.call("binaries.bind", { ...binding, path });
+      expect(await info()).toMatchObject({ configured: true, enabled: true });
+      await core.call("plugins.enable", { id: codex, enabled: false });
+      expect(await info()).toMatchObject({ configured: true, enabled: false });
+      await expect(core.plugin(codex, "limits")).rejects.toMatchObject({
+        code: "plugin_disabled",
+      });
+      await core.call("plugins.enable", { id: codex, enabled: true });
+      expect(await core.plugin(codex, "limits")).toEqual({
+        windows: [
+          {
+            name: "5h",
+            usedPercent: 7,
+            resetsAt: 4096000000,
+            windowDurationMins: 300,
+          },
+          { name: "7d", usedPercent: 42, windowDurationMins: 10080 },
+        ],
+      });
+      await core.call("binaries.unbind", binding);
+      expect(await info()).toMatchObject({ configured: false, enabled: true });
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+test.skipIf(process.platform === "win32")(
+  "rebinding a provider updates only its public revision, even for the same path and bytes",
+  async () => {
+    const profile = newProfile();
+    const binding = { plugin: codex, binary: "codex" };
+    const executable = join(profile, "private-codex-path");
+    const replacement = join(profile, "different-codex-path");
+    for (const path of [executable, replacement]) {
+      await Bun.write(path, "#!/bin/sh\nexit 1\n");
+      await chmod(path, 0o700);
+    }
+    let core = start(profile, productionCatalog);
+    async function check(bindingRevision: number, configured: boolean) {
+      const { plugins, cursor } = await core.call("state.snapshot");
+      const listed = await core.call("plugins.list");
+      expect(plugins).toEqual(listed);
+      expect(plugins.find((p: Entry) => p.id === codex)).toMatchObject({
+        configured,
+        bindingRevision,
+      });
+      expect(
+        plugins.filter((p: Entry) => p.id !== codex && p.bindingRevision !== 0),
+      ).toEqual([]);
+      const entries = await core.call("binaries.list");
+      expect(
+        entries.find(
+          (b: typeof binding) =>
+            b.plugin === codex && b.binary === binding.binary,
+        ),
+      ).toMatchObject({ bindingRevision, configured });
+      return cursor;
+    }
+    try {
+      await check(0, false);
+      const bind = (path: string) =>
+        core.call("binaries.bind", { ...binding, path });
+      const first = await bind(executable);
+      expect(first.bindingRevision).toBeGreaterThan(0);
+      await check(first.bindingRevision, true);
+      const again = await bind(executable);
+      expect(again.sha256).toBe(first.sha256);
+      expect(again.bindingRevision).toBeGreaterThan(first.bindingRevision);
+      const before = await check(again.bindingRevision, true);
+      await expect(bind(join(profile, "missing"))).rejects.toMatchObject({
+        code: "not_found",
+      });
+      expect(await check(again.bindingRevision, true)).toBe(before);
+      const other = await bind(replacement);
+      expect(other.bindingRevision).toBeGreaterThan(again.bindingRevision);
+      await core.stop();
+      core = start(profile, productionCatalog);
+      await check(other.bindingRevision, true);
+      const snapshot = await core.call("state.snapshot");
+      const events = await core.call("events.list", { after: 0 });
+      const published = JSON.stringify({ snapshot, events });
+      for (const privateValue of [first.path, other.path, first.sha256])
+        expect(published).not.toContain(privateValue);
+      expect(
+        events.filter((e: { kind: string }) => e.kind === "binary.bound"),
+      ).toEqual(
+        [first, again, other].map(({ bindingRevision }) => ({
+          seq: bindingRevision,
+          kind: "binary.bound",
+          data: binding,
+        })),
+      );
+      await core.call("binaries.unbind", binding);
+      const [{ seq }] = await core.call("events.list", {
+        after: snapshot.cursor,
+      });
+      expect(seq).toBeGreaterThan(other.bindingRevision);
+      await check(seq, false);
+      const rebound = await bind(executable);
+      expect(rebound.bindingRevision).toBeGreaterThan(seq);
+      await check(rebound.bindingRevision, true);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+test("queued messages keep a provider enabled until explicitly removed", async () => {
+  const core = start();
+  try {
+    const { chat } = await core.open();
+    const chatId = chat.id;
+    const turn = await core.conversation("send", {
+      chatId,
+      providerId: "inf.provider-test",
+      operationId: "hold",
+      text: "/ask",
+    });
+    await core.waitFor(turn.id, "waiting_for_input");
+    const item = await core.conversation("queue", {
+      chatId,
+      providerId: codex,
+      operationId: "enqueue",
+      text: "pending",
+    });
+    const disable = () =>
+      core.call("plugins.enable", { id: codex, enabled: false });
+    await expect(disable()).rejects.toMatchObject({ code: "plugin_busy" });
+    await core.conversation("dequeue", { chatId, id: item.id });
+    expect(await disable()).toEqual({ id: codex, enabled: false });
+  } finally {
+    await core.stop();
+  }
+});

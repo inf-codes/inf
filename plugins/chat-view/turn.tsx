@@ -1,0 +1,371 @@
+import retry from "@iconify-icons/ph/arrow-counter-clockwise";
+import fork from "@iconify-icons/ph/git-fork";
+import quote from "@iconify-icons/ph/quotes";
+import { ThinkingShimmer } from "@inf.codes/ui/agents/loading-states/thinking-shimmer";
+import {
+  MessageBubble,
+  MessageBubbleContent,
+  MessageContent,
+  MessageHeader,
+  Message as MessageRow,
+} from "@inf.codes/ui/agents/message";
+import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
+import {
+  type Chat,
+  errorMessage,
+  type Message,
+  type Selection,
+  Slot,
+  type Turn,
+  useCore,
+} from "@inf.codes/ui-runtime";
+import { useLayoutEffect, useRef, useState } from "react";
+import { Action, Copy, compose } from "./actions";
+import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
+import { AnnotatedText, Files, loadFiles } from "./attachments";
+import { useDisclosure } from "./disclosure";
+import { Forward, Incoming } from "./incoming";
+import { Markdown } from "./markdown";
+import { Retry } from "./retry";
+
+export function Status({ turn }: { turn: Turn }) {
+  switch (turn.status) {
+    case "failed":
+      return (
+        <p className="w-full whitespace-pre-wrap text-danger" role="alert">
+          {turn.error || "Provider failed"}
+        </p>
+      );
+    case "cancelled":
+      return <p className="text-[13px] text-dim">Stopped</p>;
+    case "interrupted":
+      return (
+        <p className="text-[13px] text-dim">
+          Interrupted. No messages were resent.
+        </p>
+      );
+    case "running":
+      return (
+        <p
+          className="flex items-center gap-2 text-[13px] text-dim"
+          role="status"
+        >
+          <ThinkingShimmer>Running…</ThinkingShimmer>
+        </p>
+      );
+    case "waiting_for_input":
+      if (turn.questions?.length) return null;
+      return (
+        <p
+          role="status"
+          className="whitespace-pre-wrap rounded-xl border border-border px-3 py-2 font-[550]"
+        >
+          {turn.question || "Waiting for your reply"}
+        </p>
+      );
+    case "completed":
+      return null;
+  }
+}
+
+type Context = {
+  turn: Turn;
+  chat: Chat;
+  openChat: Selection["openChat"];
+  canForward: boolean;
+};
+function Actions({
+  message,
+  initial,
+  latest,
+  allowFork,
+  canForward,
+  turn,
+  chat,
+  openChat,
+}: {
+  message: Message;
+  initial?: boolean;
+  allowFork: boolean;
+  latest: boolean;
+} & Context) {
+  const { plugin, query } = useCore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const operation = useRef<string>(undefined);
+  const current = useRef(false);
+  useLayoutEffect(() => {
+    current.current = !chat.archived;
+    return () => {
+      current.current = false;
+    };
+  }, [chat.archived]);
+  const mine = message.role === "user";
+  async function run(action: () => Promise<void>) {
+    if (busy || !current.current) return;
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function branch() {
+    operation.current ??=
+      crypto.randomUUID?.() ??
+      crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const next = await plugin<Chat>("inf.conversation", "fork", {
+      chatId: chat.id,
+      turnId: turn.id,
+      operationId: operation.current,
+    });
+    if (current.current) openChat(next.id);
+    operation.current = undefined;
+  }
+  async function editDraft() {
+    const files =
+      mine && initial && turn.attachments?.length
+        ? await loadFiles(query, turn, false)
+        : undefined;
+    if (!current.current) return;
+    const text = mine ? message.text : message.text.replace(/^/gm, "> ");
+    compose(chat.id, text, files);
+  }
+  return (
+    <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-0.5">
+        {mine && <Copy text={message.text} label="Copy prompt" />}
+        {!chat.archived && (
+          <>
+            {turn.status === "completed" && allowFork && (
+              <Action
+                glyph={fork}
+                label="Fork chat from here"
+                className={
+                  "size-7 max-[721px]:size-7 " + (latest ? "" : "chat-extra")
+                }
+                onClick={() => run(branch)}
+                disabled={busy}
+              />
+            )}
+            <div className="chat-extra flex flex-wrap items-center gap-0.5">
+              {turn.status !== "waiting_for_input" && (
+                <Action
+                  glyph={mine ? retry : quote}
+                  label={mine ? "Retry in composer" : "Quote in composer"}
+                  className="size-7 max-[721px]:size-7"
+                  onClick={() => run(editDraft)}
+                  disabled={busy}
+                />
+              )}
+              {canForward && <Forward message={message} openChat={openChat} />}
+              <Slot
+                name="chat.message.actions/v1"
+                context={{ message, turn }}
+              />
+            </div>
+          </>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="max-w-60 text-[12px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function TurnRow({
+  turn,
+  chat,
+  openChat,
+  messages,
+  provider,
+  canForward,
+  openSource,
+  index,
+  firstReply,
+  last,
+  latest,
+  animate,
+  opened,
+  toggle,
+}: {
+  messages: Message[];
+  provider: string;
+  openSource: (origin: NonNullable<Turn["origin"]>) => void;
+  index: number;
+  firstReply: boolean;
+  last: boolean;
+  latest: boolean;
+  animate: boolean;
+  opened: boolean;
+  toggle: (trigger: HTMLButtonElement) => void;
+} & Context) {
+  const message = messages[index];
+  const shared = { chat, turn, openChat, canForward };
+  const sourceState = useDisclosure(turn, "sources", ["main"]);
+  const { error } = useCore();
+  if (turn.origin && message)
+    return (
+      <Incoming
+        message={message}
+        origin={turn.origin}
+        canForward={canForward}
+        openChat={openChat}
+        openSource={openSource}
+        open={opened}
+        toggle={toggle}
+      />
+    );
+  if (message?.role === "user") {
+    return (
+      <MessageRow
+        from="user"
+        animateIn={animate}
+        className="relative wrap-anywhere"
+      >
+        <MessageContent>
+          {index === 0 && (
+            <Files turn={turn} archived={chat.archived} output={false} />
+          )}
+          {message.text && (
+            <MessageBubble variant="soft" animateIn={false}>
+              <MessageBubbleContent
+                dir="auto"
+                className="rounded-ee-md whitespace-pre-wrap max-sm:max-w-full"
+              >
+                <AnnotatedText
+                  text={message.text}
+                  attachments={index === 0 ? turn.attachments : undefined}
+                />
+              </MessageBubbleContent>
+            </MessageBubble>
+          )}
+          <div className="chat-prompt-actions">
+            <Actions
+              {...shared}
+              message={message}
+              initial={index === 0}
+              latest={latest}
+              allowFork={last}
+            />
+          </div>
+        </MessageContent>
+      </MessageRow>
+    );
+  }
+  const text = message?.text ?? "";
+  const busy = turn.status === "running" || turn.status === "waiting_for_input";
+  const sources = firstReply
+    ? citationSources((turn.activities ?? []).filter((item) => !item.agentId))
+    : [];
+  const status = busy
+    ? "streaming"
+    : turn.status === "failed" || turn.status === "interrupted"
+      ? "error"
+      : "complete";
+  const usage = turn.usage;
+  const tokens =
+    last &&
+    usage &&
+    [
+      usage.input !== undefined
+        ? usage.input.toLocaleString() + " input"
+        : null,
+      usage.output !== undefined
+        ? usage.output.toLocaleString() + " output"
+        : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  const footer = (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
+      {tokens && <span className="tabular-nums">{tokens} tokens</span>}
+      {message && (
+        <Actions
+          {...shared}
+          message={message}
+          latest={latest}
+          allowFork={last}
+        />
+      )}
+    </div>
+  );
+  const waiting = busy && turn.status === "waiting_for_input";
+  return (
+    <MessageRow from="assistant" animateIn={animate} className="wrap-anywhere">
+      <MessageContent>
+        {firstReply && (
+          <MessageHeader className="max-w-full">
+            <span className="truncate font-medium text-foreground/80">
+              {provider}
+            </span>
+            {turn.model && <span className="truncate">{turn.model}</span>}
+            {turn.effort && (
+              <span className="chat-extra truncate">{turn.effort}</span>
+            )}
+            {turn.createdAt && (
+              <time
+                className="chat-extra shrink-0"
+                title={new Date(turn.createdAt).toLocaleString()}
+              >
+                {new Date(turn.createdAt).toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </time>
+            )}
+          </MessageHeader>
+        )}
+        <div className="w-full min-w-0 space-y-3 text-(length:--text-ui)">
+          {firstReply && <ActivityWidgets turn={turn} />}
+          <StreamingResponse
+            status={status}
+            announce={false}
+            copyText={text}
+            labels={{ copy: "Copy message" }}
+            sources={sources}
+            sourcesOpen={sourceState.open}
+            onSourcesOpenChange={sourceState.onOpenChange}
+            showActions={!!text}
+            trailingActions={footer}
+          >
+            {firstReply ? (
+              <>
+                <ActivityLog turn={turn} text={text} />
+                <Files turn={turn} archived={chat.archived} output />
+              </>
+            ) : (
+              <Markdown text={text} streaming={busy} />
+            )}
+          </StreamingResponse>
+          {last &&
+            (busy && !waiting && error ? (
+              <p role="status" className="text-muted-foreground">
+                Disconnected
+              </p>
+            ) : (
+              (turn.status !== "running" ||
+                (!text &&
+                  !turn.activities?.length &&
+                  !turn.subagents?.length)) && <Status turn={turn} />
+            ))}
+          {(!text || busy) && tokens && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {tokens} tokens
+            </span>
+          )}
+          {last &&
+            !chat.archived &&
+            ["failed", "interrupted", "cancelled"].includes(turn.status) &&
+            messages[0]?.role === "user" && <Retry turn={turn} />}
+        </div>
+      </MessageContent>
+    </MessageRow>
+  );
+}

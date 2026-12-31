@@ -1,0 +1,293 @@
+//! Native operations are opted into by the local node owner. The JS worker can
+//! select only a declared operation, never an executable, argv or environment.
+use crate::{Core, Error, Result};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs::{File, OpenOptions},
+    path::{Component, Path, PathBuf},
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+use zeroize::Zeroizing;
+
+mod http;
+mod process;
+mod vault;
+pub(crate) use http::{Endpoints, validate_http};
+
+pub(crate) struct Resources {
+    profile: PathBuf,
+    vault: Mutex<Option<vault::Vault>>,
+}
+
+pub(crate) type Binaries = BTreeMap<String, Binary>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Binary {
+    source: Source,
+    #[serde(default)]
+    targets: BTreeMap<String, PathBuf>,
+    #[serde(default)]
+    hashes: BTreeMap<String, String>,
+    operations: BTreeMap<String, Operation>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Source {
+    Installed,
+    Bundled,
+}
+
+#[derive(Deserialize, serde::Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    #[default]
+    Run,
+    Stdio,
+}
+
+#[derive(Deserialize, serde::Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+enum Cwd {
+    #[default]
+    Private,
+    Workspace,
+}
+
+#[derive(Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Operation {
+    args: Vec<String>,
+    #[serde(default)]
+    mode: Mode,
+    #[serde(default)]
+    cwd: Cwd,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    secret_env: BTreeMap<String, Secret>,
+}
+
+#[derive(Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct Secret {
+    set: String,
+    key: String,
+}
+
+fn name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 96
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'-'))
+        && !matches!(s, "." | "..")
+}
+
+fn denied() -> Error {
+    Error::new("permission_denied", "Undeclared resource operation")
+}
+
+pub(crate) fn valid_permission(s: &str) -> bool {
+    if let Some(endpoint) = s.strip_prefix("http.request:") {
+        return name(endpoint);
+    }
+    s.strip_prefix("process.run:")
+        .or_else(|| s.strip_prefix("secrets.use:"))
+        .and_then(|v| v.split_once('/'))
+        .is_some_and(|(a, b)| name(a) && name(b))
+}
+
+pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()> {
+    let bad = || Error::new("invalid_manifest", "Invalid binary operation or target");
+    for (binary, entry) in binaries {
+        if !name(binary)
+            || entry.operations.is_empty()
+            || entry.targets.len() != entry.hashes.len()
+            || (entry.source == Source::Installed) != entry.targets.is_empty()
+        {
+            return Err(bad());
+        }
+        for (target, path) in &entry.targets {
+            if !name(target)
+                || !path.starts_with("bin")
+                || !path.components().all(|c| matches!(c, Component::Normal(_)))
+                || !entry
+                    .hashes
+                    .get(target)
+                    .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
+            {
+                return Err(bad());
+            }
+        }
+        for (method, op) in &entry.operations {
+            if !name(method)
+                || op.args.len() > 64
+                || op.args.iter().any(|a| a.len() > 4096 || a.contains('\0'))
+                || !(1..=300000).contains(&op.timeout_ms.unwrap_or(30000))
+                || (op.mode == Mode::Stdio && !op.secret_env.is_empty())
+                || op.secret_env.len() > 16
+            {
+                return Err(bad());
+            }
+            if !permissions.contains(&format!("process.run:{binary}/{method}")) {
+                return Err(denied());
+            }
+            for (env, binding) in &op.secret_env {
+                if !name(env)
+                    || !env
+                        .bytes()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b'_')
+                    || [
+                        "PATH",
+                        "HOME",
+                        "ENV",
+                        "BASH_ENV",
+                        "NODE_OPTIONS",
+                        "RUSTFLAGS",
+                    ]
+                    .contains(&env.as_str())
+                    || env.starts_with("LD_")
+                    || env.starts_with("DYLD_")
+                    || !name(&binding.set)
+                    || !name(&binding.key)
+                {
+                    return Err(bad());
+                }
+                if !permissions.contains(&format!("secrets.use:{}/{}", binding.set, binding.key)) {
+                    return Err(denied());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) struct Session<'a> {
+    resources: &'a Resources,
+    core: &'a Core,
+    plugin: &'a str,
+    version: &'a str,
+    binaries: &'a Binaries,
+    permissions: &'a [String],
+    turn_id: Option<&'a str>,
+    deadline: Instant,
+    http_requests: u8,
+    process: Option<process::Running>,
+}
+
+impl Resources {
+    pub(crate) fn workspace_root(&self) -> &Path {
+        &self.profile
+    }
+
+    pub(crate) fn open(profile: &Path) -> Result<Self> {
+        Ok(Self {
+            profile: profile.canonicalize()?,
+            vault: Mutex::new(None),
+        })
+    }
+
+    pub(crate) fn session<'a>(
+        &'a self,
+        core: &'a Core,
+        plugin: &'a str,
+        version: &'a str,
+        binaries: &'a Binaries,
+        permissions: &'a [String],
+        turn_id: Option<&'a str>,
+    ) -> Session<'a> {
+        let duration = if turn_id.is_some() { 300 } else { 30 };
+        Session {
+            resources: self,
+            core,
+            plugin,
+            version,
+            binaries,
+            permissions,
+            turn_id,
+            deadline: Instant::now() + Duration::from_secs(duration),
+            http_requests: 0,
+            process: None,
+        }
+    }
+
+    fn with_vault<T>(&self, f: impl FnOnce(&mut vault::Vault) -> Result<T>) -> Result<T> {
+        let mut guard = self
+            .vault
+            .lock()
+            .map_err(|_| Error::new("vault_locked", "Secret store unavailable"))?;
+        if guard.is_none() {
+            *guard = Some(vault::Vault::open(&self.profile)?);
+        }
+        f(guard.as_mut().expect("vault opened"))
+    }
+
+    pub(crate) fn manage(&self, method: &str, params: Value) -> Result<Value> {
+        self.with_vault(|vault| vault.manage(method, params))
+    }
+
+    // Only the authenticated node-to-node channel may use these two methods.
+    pub(crate) fn export(&self, params: Value) -> Result<Value> {
+        self.with_vault(|vault| vault.export(params))
+    }
+
+    pub(crate) fn install(&self, params: Value) -> Result<Value> {
+        self.with_vault(|vault| vault.install(params))
+    }
+
+    fn secret(&self, plugin: &str, binding: &Secret) -> Result<Zeroizing<String>> {
+        self.with_vault(|vault| vault.secret(plugin, binding))
+    }
+}
+
+impl Session<'_> {
+    pub(crate) fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        if method == "secrets.status" {
+            let Secret { set, key } = serde_json::from_value(params)?;
+            if !self
+                .permissions
+                .contains(&format!("secrets.use:{set}/{key}"))
+            {
+                return Err(denied());
+            }
+            return self
+                .resources
+                .manage(method, json!({"plugin":self.plugin, "set":set, "key":key}));
+        }
+        self.process_call(method, params)
+    }
+}
+
+#[cfg(unix)]
+fn protected_file(path: &Path) -> Result<File> {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    let meta = file.metadata()?;
+    // SAFETY: geteuid has no preconditions and returns the effective user ID.
+    if !meta.is_file()
+        || meta.uid() != unsafe { libc::geteuid() }
+        || meta.nlink() != 1
+        || meta.mode() & 0o7777 != 0o600
+    {
+        return Err(Error::new(
+            "unsafe_file",
+            "Expected an owner-only private file",
+        ));
+    }
+    Ok(file)
+}
+
+#[cfg(not(unix))]
+fn protected_file(_: &Path) -> Result<File> {
+    Err(Error::new(
+        "unsupported_target",
+        "Private resource files require Unix",
+    ))
+}

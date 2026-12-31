@@ -1,0 +1,334 @@
+import { ContextMeter } from "@inf.codes/ui/agents/context-meter";
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@inf.codes/ui/components/dropdown-menu";
+import {
+  ChevronDown,
+  Folder,
+  Gauge,
+  Laptop,
+  MonitorOff,
+  Plus,
+  Server,
+} from "@inf.codes/ui/components/icons";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { StatusDot } from "@inf.codes/ui/components/status-dot";
+import { type Network, type Selection, useCore } from "@inf.codes/ui-runtime";
+import { useEffect, useState } from "react";
+
+function localLabel(id?: string) {
+  return id && !/^[0-9a-f-]{36}$/i.test(id) ? id : "This computer";
+}
+export function useDevice() {
+  const { selected, state } = useCore();
+  return selected ?? localLabel(state?.identity.deviceId);
+}
+
+function machineIcon(name: string, available: boolean) {
+  const Machine = !available
+    ? MonitorOff
+    : /server/i.test(name)
+      ? Server
+      : Laptop;
+  return (
+    <span
+      aria-hidden="true"
+      className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
+    >
+      <Machine className="size-3.5" />
+      <span
+        className={`absolute -right-0.5 bottom-0 flex size-1.5 items-center justify-center rounded-full ring-1 ring-background ${available ? "bg-card text-foreground" : "bg-background text-muted-foreground"}`}
+      >
+        <StatusDot active={available} />
+      </span>
+    </span>
+  );
+}
+
+function Computer({
+  selection,
+  disabled,
+}: {
+  selection: Selection;
+  disabled: boolean;
+}) {
+  const { local, error, selected } = useCore();
+  const device = useDevice();
+  const description = `${device} ${error ? "offline" : "online"}`;
+  const [network, setNetwork] = useState<Network>();
+  const fresh = !!selection.draft;
+  useEffect(() => {
+    if (!fresh) return;
+    let active = true;
+    async function read() {
+      try {
+        const next = await local<Network>("network.list", {});
+        if (active && Array.isArray(next?.peers)) setNetwork(next);
+      } catch {
+        if (active) setNetwork(undefined);
+      }
+    }
+    void read();
+    const timer = setInterval(() => void read(), 8000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [fresh, local]);
+
+  if (!fresh)
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        title={description}
+        aria-label={`Switch computer · ${device}`}
+        className="inline-flex h-[30px] min-w-0 max-w-[45%] items-center gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground"
+        onClick={() => window.dispatchEvent(new CustomEvent("inf:devices"))}
+      >
+        {machineIcon(device, !error)}
+        <span className="sr-only">{description}</span>
+        <span className="truncate" aria-hidden="true">
+          {device}
+        </span>
+      </Button>
+    );
+  const items = (network?.peers ?? [])
+    .filter((p) => p.role === "node")
+    .map((p) => ({
+      value: p.deviceId,
+      label: p.deviceId,
+      icon: machineIcon(p.deviceId, p.online),
+      disabled: !p.online,
+    }));
+  if (!network?.mobile)
+    items.unshift({
+      value: "",
+      label: localLabel(network?.deviceId),
+      icon: machineIcon("local", true),
+      disabled: false,
+    });
+  if (selected && !items.some((item) => item.value === selected))
+    items.unshift({
+      value: selected,
+      label: device,
+      icon: machineIcon(device, !error),
+      disabled: !!error,
+    });
+  return (
+    <SelectField
+      variant="ghost"
+      size="sm"
+      aria-label={`Computer · ${description}`}
+      title={description}
+      className="h-[30px] max-w-[45%] gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground [&_[data-slot=select-icon]]:size-3"
+      disabled={disabled || !items.length}
+      value={selected ?? ""}
+      items={items}
+      onValueChange={(target) => selection.newChat?.(undefined, target || null)}
+    />
+  );
+}
+
+const itemStyle =
+  "min-h-10 gap-2 pl-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
+
+export function Destination({
+  selection,
+  disabled = false,
+}: {
+  selection: Selection;
+  disabled?: boolean;
+}) {
+  const { state, error } = useCore();
+  const device = useDevice();
+  const editable = !!selection.draft;
+  const workspace = selection.workspace;
+  const name =
+    selection.project?.name ??
+    (workspace ? "Project unavailable" : "No project");
+  const title = editable
+    ? `Choose a project on ${device}. Current selection is ${name}`
+    : `Working folder · ${name} · ${device}`;
+  const button = (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="h-[30px] min-w-0 max-w-[50%] shrink gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground"
+      title={title}
+      aria-label={title}
+    >
+      <Folder aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate">{name}</span>
+      {editable && <ChevronDown className="size-3 shrink-0" aria-hidden />}
+    </Button>
+  );
+  return (
+    <>
+      <Computer selection={selection} disabled={disabled} />
+      {editable ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={disabled || !selection.newChat}
+            render={button}
+          />
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="w-[min(21rem,calc(100vw-1rem))] max-h-[min(70dvh,var(--available-height))] overscroll-contain [overflow-anchor:none]"
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="truncate px-2 py-1.5">
+                Projects · {device}
+              </DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={workspace?.id ?? ""}
+                onValueChange={(id) => selection.newChat?.(id || undefined)}
+              >
+                <DropdownMenuRadioItem
+                  value=""
+                  closeOnClick
+                  className={itemStyle}
+                  disabled={!!error}
+                >
+                  No project
+                </DropdownMenuRadioItem>
+                {state?.workspaces.map((ws) => {
+                  const label =
+                    state.projects.find((p) => p.id === ws.projectId)?.name ??
+                    ws.path;
+                  return (
+                    <DropdownMenuRadioItem
+                      value={ws.id}
+                      key={ws.id}
+                      label={label}
+                      closeOnClick
+                      className={itemStyle}
+                      disabled={!!error}
+                    >
+                      <span className="block min-w-0 flex-1">
+                        <span className="block truncate">{label}</span>
+                        <span
+                          dir="ltr"
+                          className="block text-xs leading-4 text-muted-foreground whitespace-pre-wrap [overflow-wrap:anywhere]"
+                        >
+                          {ws.path}
+                        </span>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  );
+                })}
+              </DropdownMenuRadioGroup>
+              {error && (
+                <p
+                  role="alert"
+                  className="px-2 py-1 text-xs text-muted-foreground"
+                >
+                  {device} is offline.
+                </p>
+              )}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              className={itemStyle}
+              disabled={!!error}
+              onClick={selection.openRepository}
+            >
+              <Plus aria-hidden />
+              Add project
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Popover>
+          <PopoverTrigger render={button} />
+          <PopoverContent
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="w-[min(20rem,calc(100vw-1rem))] gap-2 p-3 [overflow-wrap:anywhere]"
+          >
+            <PopoverTitle>{name}</PopoverTitle>
+            <p className="text-xs text-muted-foreground">
+              Working folder on {device}
+            </p>
+            <p
+              dir="ltr"
+              className="max-h-[36dvh] overflow-y-auto overscroll-contain font-mono text-xs leading-5 whitespace-pre-wrap select-text"
+            >
+              {workspace?.path ?? "This chat has no project."}
+            </p>
+          </PopoverContent>
+        </Popover>
+      )}
+    </>
+  );
+}
+
+export function Usage({ used, limit }: { used: number; limit: number }) {
+  if (!Number.isFinite(used) || used < 0) return null;
+  const { format } = new Intl.NumberFormat();
+  const tokens = `Context · ${format(used)} tokens`;
+  return (
+    <div
+      data-slot="context-meter"
+      data-context-meter=""
+      className="flex shrink-0 items-center [&_ul]:mb-0 [&_ul]:list-none [&_ul]:px-0"
+    >
+      {limit > 0 ? (
+        <ContextMeter
+          ringOnly
+          formatTokens={format}
+          className="@max-[27rem]/editor:static"
+          align="end"
+          side="top"
+          labels={{
+            trigger: "{percent}% context used",
+            warning: "The context window is nearly full.",
+          }}
+          limit={limit}
+          segments={[{ key: "used", label: "Context used", tokens: used }]}
+        />
+      ) : (
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                type="button"
+                aria-label={tokens}
+                title={tokens}
+                size="icon"
+                variant="ghost"
+                className="rounded-full text-muted-foreground"
+              >
+                <Gauge className="size-4" aria-hidden="true" />
+              </Button>
+            }
+          />
+          <PopoverContent side="top" align="end" className="w-fit p-3">
+            <PopoverTitle className="text-xs tabular-nums">
+              {tokens}
+            </PopoverTitle>
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
+  );
+}

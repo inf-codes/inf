@@ -21,6 +21,10 @@ next-env.d.ts
 **/src-tauri/gen/schemas/
 
 # Expo prebuild projects, local web bundle and native relay artifacts
+/apps/mobile/ios/
+/apps/mobile/android/
+/apps/mobile/modules/inf-relay/ios/libinf_transport.a
+/apps/mobile/modules/inf-relay/android/src/main/jniLibs/
 .expo/
 /apps/app-mobile/ios/
 /apps/app-mobile/android/

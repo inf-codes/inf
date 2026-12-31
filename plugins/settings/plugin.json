@@ -1,0 +1,10 @@
+{
+  "id": "inf.settings",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.tools/v1", "workbench.pages/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": ["identity.read"]
+}

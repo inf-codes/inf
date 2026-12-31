@@ -1,0 +1,24 @@
+{
+  "name": "@inf.codes/chat-view",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
+    "katex": "0.19.4",
+    "mdast-util-from-markdown": "2.1.0",
+    "react": "catalog:",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/mdast": "4.0.4",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

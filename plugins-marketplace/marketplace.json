@@ -1,0 +1,1218 @@
+{
+  "schemaVersion": 1,
+  "revision": 1,
+  "plugins": [
+    {
+      "id": "inf.automation",
+      "name": "Automation",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Schedule reports and run background jobs.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "jobs.run",
+        "chats.read",
+        "db.own"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/automation/plugin.json",
+          "sha256": "206e69f0e32805cc79e1a39aabe4381d07412ec50e3a3feecee65a02088a304c",
+          "bytes": 317
+        },
+        {
+          "kind": "source",
+          "url": "plugins/automation/migrations.ts",
+          "sha256": "28c214473162b5ce71136fbed5bc07ef73ff456bc6a5350c23346ed027734dc7",
+          "bytes": 220
+        },
+        {
+          "kind": "source",
+          "url": "plugins/automation/server.ts",
+          "sha256": "c28636742193fcd98c139b36fdf1dba4dbaaebf905c12caf74114a400391c1ae",
+          "bytes": 1717
+        }
+      ]
+    },
+    {
+      "id": "inf.chat-assist",
+      "name": "Chat suggestions",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Suggest follow-up messages and short titles after Codex replies.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "rpc:inf.provider-codex/assistSettings",
+        "rpc:inf.provider-codex/configureAssist",
+        "rpc:inf.provider-codex/assist"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/chat-assist/plugin.json",
+          "sha256": "b8cc9df8d1d31a775d9676ec5f0d6aafe0d7bf5e609ecac3abcf4066fffc26c8",
+          "bytes": 375
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-assist/style.css",
+          "sha256": "5711fd1b144acd2a12908c05c39f5f5854c6fade5424befce84d9d9061944310",
+          "bytes": 95
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-assist/ui.tsx",
+          "sha256": "992d6a36059d4ec7a858a76c9c00e51c3d5660e39c482b6a07bd9d42a2acca94",
+          "bytes": 17847
+        }
+      ]
+    },
+    {
+      "id": "inf.chat-list",
+      "name": "Chat list",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Browse project chats in the sidebar.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "projects.read",
+        "workspaces.read",
+        "chats.read",
+        "turns.read",
+        "network.read",
+        "rpc:inf.provider-codex/limits",
+        "network.call",
+        "network.sync",
+        "rpc:inf.conversation/rename",
+        "rpc:inf.conversation/update",
+        "rpc:inf.projects/create",
+        "dialog.open-directory",
+        "rpc:inf.projects/attach",
+        "rpc:inf.projects/chat"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/chat-list/plugin.json",
+          "sha256": "21fe426344687ac12c5d404eef8688625fbeac643ab0968bc27d3984c860f5b0",
+          "bytes": 601
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/add-project.tsx",
+          "sha256": "f5656595c1113a32695a958d64f02d83bc274611f1312f88e5419d0124c1237c",
+          "bytes": 7593
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/directory.ts",
+          "sha256": "99758ec2956e1a632d73fd36ee403c086e17855dc2a57d15f96e24bdc0b842ef",
+          "bytes": 7740
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/folder.ts",
+          "sha256": "c1d4abb8302224cd69f002c5870c991da6967533509a34d405404c4bea73d454",
+          "bytes": 323
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/limits.tsx",
+          "sha256": "293574b92a235f07ff881eeb2514d0a72b7b4e2bdf38877b1979c8d3b9ae6406",
+          "bytes": 7782
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/list.tsx",
+          "sha256": "2f457d3634101d1a270a55df28fbd0ef52ef5438dcbd836cf967d65b4ecb44ff",
+          "bytes": 22771
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/project.ts",
+          "sha256": "25ac628c4efff649bd5c04cf53fc706b188602cc49e52f3fc2187aefcf988978",
+          "bytes": 1994
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/row.tsx",
+          "sha256": "597bfd4e8cbcbec4cbfac16a1c7b259b6e5b1b4452ecc99bf30a3fe6cd567210",
+          "bytes": 13570
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/subagents.tsx",
+          "sha256": "e16e0ffbd293475d2d00bcab259f3c92d2dcdcbe34851b43e3a5d541a7ac7a73",
+          "bytes": 4864
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-list/ui.tsx",
+          "sha256": "3a29884b5c883dbb0fe4a501bca2da2aef2737fa69fc903679f3667326d715b7",
+          "bytes": 1047
+        }
+      ]
+    },
+    {
+      "id": "inf.chat-view",
+      "name": "Chat messages",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Read messages and inspect active turns.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "messages.read",
+        "turns.read",
+        "rpc:inf.conversation/rename",
+        "rpc:inf.conversation/update",
+        "rpc:inf.conversation/page",
+        "rpc:inf.conversation/fork",
+        "rpc:inf.conversation/forward",
+        "rpc:inf.conversation/retry",
+        "rpc:inf.conversation/respond",
+        "rpc:inf.conversation/cancel",
+        "rpc:inf.conversation/attachments"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/chat-view/plugin.json",
+          "sha256": "8ac2ce61e0af8b6ce92cd0d94bd42d109600e4adf1bf4b6158a9b313cf68c8a0",
+          "bytes": 596
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/actions.tsx",
+          "sha256": "ea5fafd16f017afaf63c1c416cfc00c854e6efafc94eb274c78eca2e39700ee6",
+          "bytes": 3208
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/activity-model.ts",
+          "sha256": "a90e8a95ac272152fcd08a8f49f370c6bfe7756ab8939e31ea68236e25b4206f",
+          "bytes": 3700
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/activity.tsx",
+          "sha256": "737cda9fa4b91c1593212322450a29b1cac20c5c0a397b64336e2ea0b88ada4f",
+          "bytes": 23449
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/annotate.tsx",
+          "sha256": "699ef55a6b84f7c4032db961042bc21c56e7cee572f88baa6f2d19b3299ff535",
+          "bytes": 16971
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/attachments.tsx",
+          "sha256": "fc900105287722939c4a075a6764d87d6256ce924accc881b9bba6a362f0837f",
+          "bytes": 9435
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/code.tsx",
+          "sha256": "d1f47600ea4f031ea5e2c7ec54abaf861d25b165991cf9a4452c11f1569279c2",
+          "bytes": 2464
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/disclosure.ts",
+          "sha256": "17c72c2ee4215104bab5f11252c0365d0aa423c3e89466d0e97c87bd9c09046a",
+          "bytes": 2240
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/history.ts",
+          "sha256": "745feb59585496921ff7a3cf2981b98cdd365b4ff0621f0089a3709b560c3785",
+          "bytes": 6015
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/incoming.tsx",
+          "sha256": "1b7426349ac4b6122d7298e4a284feda2b50b12ffa2bb8f2fd30e0b475f311df",
+          "bytes": 10808
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/markdown.tsx",
+          "sha256": "60b097e91c9424bd3d353d38a116579e729923ef95472df5a53ad6b7a2e30754",
+          "bytes": 4985
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/math-source.ts",
+          "sha256": "78f0bfec483fb27c233b355f1da874d8eedfa268a69a851df37d205b24512d8b",
+          "bytes": 11856
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/math.tsx",
+          "sha256": "e8d4c7590508ed69f592094fdbbf66f370faff96b45581f44b512c4c6fa4dd23",
+          "bytes": 1718
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/questions.tsx",
+          "sha256": "d623d067e96e9174f39b0ec9cdfe1c849320e4748241149e5f478ee902ae442a",
+          "bytes": 4825
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/retry.tsx",
+          "sha256": "798360db5bc2478f83c771345cd986b5392d427d727973ae7196b73137a23931",
+          "bytes": 2876
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/style.css",
+          "sha256": "dcc08ab558e98e179f40b70c6e0c1d557ab49ae66cb1bcaaa3364cd1236acb58",
+          "bytes": 6592
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/tex.ts",
+          "sha256": "cfb374f4f98d0b9bc2daf942d65091943d361763ecc3322cdceae91b970abb75",
+          "bytes": 1346
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/timeline.tsx",
+          "sha256": "a74cc38f81ca844b0ccf09ac79353b6fd99e949e924eb9c7f8ce55d351fadd73",
+          "bytes": 13411
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/turn.tsx",
+          "sha256": "9a80eb391eb98bb35d7df67fe142c11b15e060ee804df4b075baa95cc5c6c829",
+          "bytes": 10947
+        },
+        {
+          "kind": "source",
+          "url": "plugins/chat-view/ui.tsx",
+          "sha256": "14e5be60ed318011c79d754ccda79b65ed7002da87dea5de1bb24fc12c6af15c",
+          "bytes": 5218
+        }
+      ]
+    },
+    {
+      "id": "inf.composer",
+      "name": "Composer",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Send a message to the selected provider.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "turns.read",
+        "turns.write",
+        "rpc:inf.conversation/send",
+        "rpc:inf.conversation/queue",
+        "rpc:inf.conversation/steer",
+        "rpc:inf.conversation/queued",
+        "rpc:inf.conversation/dequeue",
+        "rpc:inf.files/list",
+        "rpc:inf.files/read",
+        "rpc:inf.provider-codex/preferences",
+        "rpc:inf.provider-codex/check",
+        "rpc:inf.provider-acp/catalog",
+        "rpc:inf.provider-codex/skills",
+        "rpc:inf.conversation/getProvider",
+        "rpc:inf.conversation/setProvider"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/composer/plugin.json",
+          "sha256": "8a2f224e5769b970e1c3b0b813753bdabd4bfe3e12ce5b29289c883ce5babfe6",
+          "bytes": 689
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/catalog.ts",
+          "sha256": "1af35abe88282362414bff72e83fc01896ff9b1e7c95caca656d1fad5f49b6aa",
+          "bytes": 5531
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/drafts.ts",
+          "sha256": "bf945bf428334ff0ba924fa132e9b03f6e4e7cea6803419876c6d9b995fa4c3a",
+          "bytes": 4053
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/files.ts",
+          "sha256": "2a4129ea275bc083f010fb41df369e6d441d8e649e60118b78ed852d8fbdd4cd",
+          "bytes": 8855
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/inline-files.tsx",
+          "sha256": "f91928c834965f73b2037e1cfdb3fa8c8cc5b4e0a1a96672fb3a82d3fb569938",
+          "bytes": 7778
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/model-button.tsx",
+          "sha256": "86494ff760cad444a7f0f2427184a4011a7c6f5b94cc0fd93f2c5cb682c13c42",
+          "bytes": 7616
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/model-catalog.ts",
+          "sha256": "c5744e485a2414e8793aa5ddcb915227aa98e1892194a4ddf4a98854d8462fc4",
+          "bytes": 3104
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/model-i18n.ts",
+          "sha256": "d89979f3f777ec874c7412402fe1d746bcfc3ec8e4a85f1daebf548a8aa74366",
+          "bytes": 245
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/model-options.tsx",
+          "sha256": "13e68f6f41c31b29c33c1dd681bc7aaa17f5a0871c044c28f2bafaa3bde4543f",
+          "bytes": 6024
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/models.ts",
+          "sha256": "71450a7c332167f2a755c9a63032f3291f6be81b79c958959eedb179fb9c1bb8",
+          "bytes": 4068
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/options.tsx",
+          "sha256": "b5a223cf0cd984c2546d24b48bd4b3132a0c37b635e7b5745da95ca12c46d113",
+          "bytes": 10474
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/permission-menu.tsx",
+          "sha256": "a625be337d43c960265d4561764fa014940f8e31da31834b2c094211f5b9d2aa",
+          "bytes": 5605
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/picker.tsx",
+          "sha256": "03d4ab930c7cb327d02db2727bf82184f486c23b41c8d2d01f1eca3fbdce19ca",
+          "bytes": 16506
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/previews.tsx",
+          "sha256": "853d879fab90796bb3556bb557d0de1d1c769aeb1a38df816b7a2236a49b7030",
+          "bytes": 3807
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/provider.tsx",
+          "sha256": "31a990bfd8306f3d6a2380b2e4b4168247a4f559f161f0c7fcbb9add6b57aa9a",
+          "bytes": 3535
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/queue.tsx",
+          "sha256": "9aa25538e9ebf486f081dc3d15a4b3446d7f4702555207f0aa5ee3d7b4f60880",
+          "bytes": 3162
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/style.css",
+          "sha256": "ea57d6e24ca73f934e995e7566849f2afc78bfa5ed2bc59c03e43b73bb84c15c",
+          "bytes": 1914
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/suggestions.tsx",
+          "sha256": "7bf054adc1240a4530987ce2453e71f70c737349e4e03a89b85cec06797441b4",
+          "bytes": 9340
+        },
+        {
+          "kind": "source",
+          "url": "plugins/composer/ui.tsx",
+          "sha256": "00c4a79fae846a2b6ed6471a2a548d362dbcf2094687261ed7fd06ef1d6619ac",
+          "bytes": 49457
+        }
+      ]
+    },
+    {
+      "id": "inf.conversation",
+      "name": "Conversations",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Select a provider and manage chat turns.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "chats.read",
+        "providers.read",
+        "chats.write",
+        "messages.read",
+        "turns.write",
+        "turns.read",
+        "values.own"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/conversation/plugin.json",
+          "sha256": "296d9254b89533d2fddd3f2a3c16099653d927b54f549a2cfbb30e66d61f1686",
+          "bytes": 7842
+        },
+        {
+          "kind": "source",
+          "url": "plugins/conversation/server.ts",
+          "sha256": "04c4a5e7517751b77ff2cefb4718802da17ddae5a75e3e67c2ee920874799107",
+          "bytes": 6680
+        }
+      ]
+    },
+    {
+      "id": "inf.devices",
+      "name": "Devices",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Inspect connected devices and remote workspaces.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "network.read",
+        "network.manage",
+        "network.select",
+        "network.call"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/devices/plugin.json",
+          "sha256": "52986360c0d91c20d3b2d60a8bd6b23af8ba1b493f84d96ae4e995c111583176",
+          "bytes": 312
+        },
+        {
+          "kind": "source",
+          "url": "plugins/devices/phone.tsx",
+          "sha256": "74cbccfd4691456aba4337846c5f9099f76411df8c631a2fb17cf485c9e6e839",
+          "bytes": 3301
+        },
+        {
+          "kind": "source",
+          "url": "plugins/devices/qr.ts",
+          "sha256": "606fda3b9b1155326a2cf6d6e216685beab41cd82207178860f369de5c0380f6",
+          "bytes": 721
+        },
+        {
+          "kind": "source",
+          "url": "plugins/devices/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/devices/ui.tsx",
+          "sha256": "1a43702e1321a0d16baedfc3af5a0ce7546d497562d6c98d88fea6520fa0a579",
+          "bytes": 25470
+        }
+      ]
+    },
+    {
+      "id": "inf.files",
+      "name": "Workspace files",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Read and edit text files and review Git changes.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "files.read",
+        "files.write",
+        "git.read"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/files/plugin.json",
+          "sha256": "3513602fdf38d9bff676aecaa69a1eeac06a31198802ffda6a10865aaf209efe",
+          "bytes": 1683
+        },
+        {
+          "kind": "source",
+          "url": "plugins/files/server.ts",
+          "sha256": "61a14eb99af26421cec30612650674713b1e2c3cc8af878cacc45c7f845ad8f8",
+          "bytes": 2148
+        }
+      ]
+    },
+    {
+      "id": "inf.files-view",
+      "name": "Files",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Browse workspace files and review local edits.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "workspaces.read",
+        "rpc:inf.files/list",
+        "rpc:inf.files/read",
+        "rpc:inf.files/write",
+        "rpc:inf.files/status",
+        "rpc:inf.files/diff"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/files-view/plugin.json",
+          "sha256": "208203f96b6548580e669ed73b6300c03b100fb443adae0d67e0defb803c60b6",
+          "bytes": 375
+        },
+        {
+          "kind": "source",
+          "url": "plugins/files-view/document.tsx",
+          "sha256": "fb07b68961008b09594a0d1314832b391a6646e9a1cac575fe179cad747ec88c",
+          "bytes": 7263
+        },
+        {
+          "kind": "source",
+          "url": "plugins/files-view/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/files-view/ui.tsx",
+          "sha256": "744b025b41c148a9fbb218c4d823bbdc6899867d9d1348095b793aa0ada70da4",
+          "bytes": 7255
+        }
+      ]
+    },
+    {
+      "id": "inf.marketplace",
+      "name": "Marketplace",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Review plugins and available updates.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "plugins.read",
+        "plugins.enable",
+        "views.update",
+        "market.install",
+        "market.enable"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/marketplace/plugin.json",
+          "sha256": "a1cec13ece075583473815aedde8ce5c8c574879cc9bdaaea1b4f67decdf84a7",
+          "bytes": 339
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/assets.d.ts",
+          "sha256": "8cef6cb4a62095378c946430cb025fa61df50e7bb3979f9110682d4100508dec",
+          "bytes": 77
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/catalog.ts",
+          "sha256": "9be447f89966edca7c094d1f8ecb475e3e242515dbccd775dc10642f1e0fc7b8",
+          "bytes": 9119
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/launcher.ts",
+          "sha256": "ef4bcc2dc3d5bd1a4d239f7ce1e58a2fd9c0425d3b5abd7013bd5083ebd6c772",
+          "bytes": 2092
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/presentation.tsx",
+          "sha256": "43257bf3243ab660554e3ce542b36932d9c3289be2dbd9fc4285acf213dcecf5",
+          "bytes": 19466
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/previews.ts",
+          "sha256": "26ac2a1a0a2976f0e11443c0171532e3b2772d94a4af3bac7636770e8250ace3",
+          "bytes": 1154
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/screenshots.tsx",
+          "sha256": "c304718316d9af1adc0be36635eae358994e681c0e33569b1d970d7182ad74da",
+          "bytes": 8348
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/marketplace/ui.tsx",
+          "sha256": "73ab0ec73a83470feb6e57d10a7ea22d28b8d52a8f87258bce1d9977478ae893",
+          "bytes": 11780
+        }
+      ]
+    },
+    {
+      "id": "inf.notes",
+      "name": "Notes",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Store notes and pin one for quick access.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "db.own",
+        "values.own",
+        "rpc:inf.projects/chat"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/notes/plugin.json",
+          "sha256": "2c61bed01fffea12c80d6d91a9b9b4c8ae7753f17ff74f0e673effc1122429ec",
+          "bytes": 1214
+        },
+        {
+          "kind": "source",
+          "url": "plugins/notes/migrations.ts",
+          "sha256": "b9acc7d6762aa07050d7416599ac98df826e12ce22bd455bab1449d1b4d1f128",
+          "bytes": 134
+        },
+        {
+          "kind": "source",
+          "url": "plugins/notes/server.ts",
+          "sha256": "4b477a3930ecabd6f8ae8e29884ee904e410bdc0dfc1f869e57753234b128b37",
+          "bytes": 1572
+        }
+      ]
+    },
+    {
+      "id": "inf.operations",
+      "name": "Operations",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Manage background jobs and secret access.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "network.read",
+        "jobs.list",
+        "jobs.enqueue",
+        "jobs.run",
+        "jobs.pause",
+        "jobs.cancel",
+        "jobs.transfer",
+        "secrets.status",
+        "secrets.set",
+        "secrets.remove",
+        "secrets.grant",
+        "secrets.share"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/operations/plugin.json",
+          "sha256": "c59d8403512616637b7a1e341f2df546be7f3f6325e1319155dae8dea28a6be4",
+          "bytes": 436
+        },
+        {
+          "kind": "source",
+          "url": "plugins/operations/jobs.tsx",
+          "sha256": "0d5768fe21dad5539eed64526891bbb410e79a78a8adcf729bdbd339850b0698",
+          "bytes": 12234
+        },
+        {
+          "kind": "source",
+          "url": "plugins/operations/secrets.tsx",
+          "sha256": "8f50f8c57e6f974bcbfcde7aeafc9d3da389cb76ca3f902fd85a90b24a899e6b",
+          "bytes": 10592
+        },
+        {
+          "kind": "source",
+          "url": "plugins/operations/shared.tsx",
+          "sha256": "a629f933cf6910fadf1177f2fc879a1e959189a38ae75425a65244a9de2a5229",
+          "bytes": 790
+        },
+        {
+          "kind": "source",
+          "url": "plugins/operations/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/operations/ui.tsx",
+          "sha256": "74cab07c914d3f09e1fb7c4e583893606fffb79907995b2d71ee62729f232bfc",
+          "bytes": 572
+        }
+      ]
+    },
+    {
+      "id": "inf.projects",
+      "name": "Projects",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Open repositories and create workspaces and chats.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "projects.write",
+        "workspaces.write",
+        "chats.write"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/projects/plugin.json",
+          "sha256": "5918b378202e11841eb911c739cc33b57dc5bcab97382638f880ffb6ad2ed074",
+          "bytes": 1515
+        },
+        {
+          "kind": "source",
+          "url": "plugins/projects/server.ts",
+          "sha256": "93f4c1a0ac923e6b4f386af77e554b6a70be7900cff639b427a1e272efb932ad",
+          "bytes": 1393
+        }
+      ]
+    },
+    {
+      "id": "inf.provider-acp",
+      "name": "ACP",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Connect a local Agent Client Protocol provider.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "provider.run",
+        "values.own",
+        "process.run:agent/session",
+        "process.run:agent/catalog"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/provider-acp/plugin.json",
+          "sha256": "1380448f93842426747862246747b411a2aac92b978ac02c59e798720e7fe411",
+          "bytes": 885
+        },
+        {
+          "kind": "source",
+          "url": "plugins/provider-acp/server.ts",
+          "sha256": "00e6afbf9ee9e079a1565a21e41612f3b0d65afd70bf14d270e381c1c2736aae",
+          "bytes": 13449
+        }
+      ]
+    },
+    {
+      "id": "inf.provider-claude",
+      "name": "Claude Code",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Use a local Claude Code process for turns.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "provider.run",
+        "process.run:claude/prompt"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/provider-claude/plugin.json",
+          "sha256": "6918dab5fe89312dbcd8293e53561a666473c916d6e49726dc5709d9ff9ad43c",
+          "bytes": 1165
+        },
+        {
+          "kind": "source",
+          "url": "plugins/provider-claude/server.ts",
+          "sha256": "dfe57369b7a64ebc3b326561ccfb58cc706caa21a0d6a3e8774a9d1ab6d0632a",
+          "bytes": 3392
+        }
+      ]
+    },
+    {
+      "id": "inf.provider-codex",
+      "name": "Codex",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Connect to the local Codex app server.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "provider.run",
+        "values.own",
+        "process.run:codex/session",
+        "process.run:codex/check",
+        "process.run:codex/assist",
+        "jobs.run",
+        "messages.read",
+        "chats.read",
+        "chats.write",
+        "turns.read"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/provider-codex/plugin.json",
+          "sha256": "c7093ea3d4b38cc856599edd903d95562637c947e77f832eeb789a98f9db1b9a",
+          "bytes": 2839
+        },
+        {
+          "kind": "source",
+          "url": "plugins/provider-codex/assist.ts",
+          "sha256": "e6c8459ab9ef4df0f373c12d330b4c332688d15e1b99fb5e35ee98b07c11b679",
+          "bytes": 6020
+        },
+        {
+          "kind": "source",
+          "url": "plugins/provider-codex/server.ts",
+          "sha256": "ca0893b1d1efa8415dd163856bf3f309273ad4fd6b0c6efbcddb9917e94e761a",
+          "bytes": 39960
+        }
+      ]
+    },
+    {
+      "id": "inf.provider-notes",
+      "name": "Notebook",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Keep a personal conversation without running an agent.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "provider.run"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/provider-notes/plugin.json",
+          "sha256": "ce22fa148e288f2b451c292f98a8ef5630302aef83600a7ba52970f431e33dfb",
+          "bytes": 251
+        },
+        {
+          "kind": "source",
+          "url": "plugins/provider-notes/server.ts",
+          "sha256": "203dd023d85681a87c46b16d91ca2b8bf619a1266d208217f62641522ce90d74",
+          "bytes": 312
+        }
+      ]
+    },
+    {
+      "id": "inf.providers",
+      "name": "Providers",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Configure providers and their local executables.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "plugins.read",
+        "plugins.enable",
+        "network.read",
+        "network.call",
+        "binaries.list",
+        "binaries.bind",
+        "binaries.unbind",
+        "rpc:inf.conversation/getProvider",
+        "rpc:inf.conversation/setDefaultProvider",
+        "rpc:inf.provider-codex/check",
+        "rpc:inf.provider-codex/preferences",
+        "rpc:inf.provider-codex/configure"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/providers/plugin.json",
+          "sha256": "35d69f2a64ea79bf2bbe077778fd3908139326a05282c1517fed4211e44ea760",
+          "bytes": 551
+        },
+        {
+          "kind": "source",
+          "url": "plugins/providers/style.css",
+          "sha256": "5711fd1b144acd2a12908c05c39f5f5854c6fade5424befce84d9d9061944310",
+          "bytes": 95
+        },
+        {
+          "kind": "source",
+          "url": "plugins/providers/ui.tsx",
+          "sha256": "c93b6dfa720232c17fb5b37c01a17f223de88bbef2f7f3aef83d8fcd4426eac1",
+          "bytes": 19268
+        }
+      ]
+    },
+    {
+      "id": "inf.settings",
+      "name": "Settings",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Browse settings pages contributed by plugins.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "identity.read"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/settings/plugin.json",
+          "sha256": "ab6b376fa5c701624cf040674f6c97e98a6093f06d62a1289d3fcbceee929364",
+          "bytes": 244
+        },
+        {
+          "kind": "source",
+          "url": "plugins/settings/appearance.tsx",
+          "sha256": "7e1d8e4d053656f49b4ff8b7546e076f211d080ac0775ce6bbe026c0cf366410",
+          "bytes": 6479
+        },
+        {
+          "kind": "source",
+          "url": "plugins/settings/palette.ts",
+          "sha256": "06046d78b6257155c17a483f7506acbf8832adc088e4fc4b32dc6823630ee3de",
+          "bytes": 7494
+        },
+        {
+          "kind": "source",
+          "url": "plugins/settings/preview.tsx",
+          "sha256": "38089f2d61baf3cff266452c0ec533feed526df0006f7b703b4ca57a1ea3218d",
+          "bytes": 1433
+        },
+        {
+          "kind": "source",
+          "url": "plugins/settings/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/settings/ui.tsx",
+          "sha256": "272bfe03cd9663673aa070260a3786e4b2f2542bd25b028531d9bfd04b4ac4ca",
+          "bytes": 8515
+        }
+      ]
+    },
+    {
+      "id": "inf.task-button",
+      "name": "Task button",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Create a task from a chat.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "rpc:inf.tasks/create",
+        "navigation:inf.tasks-view/detail"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/task-button/plugin.json",
+          "sha256": "2124a7be2544a5e4add1a53b519ae2f568b73726581c7f35e3371df56fd696df",
+          "bytes": 267
+        },
+        {
+          "kind": "source",
+          "url": "plugins/task-button/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/task-button/ui.tsx",
+          "sha256": "246122388a78d105ed76ab49b8356d0ccc2a26cda75f23dfd0ef96ea5e1093a2",
+          "bytes": 5694
+        }
+      ]
+    },
+    {
+      "id": "inf.tasks",
+      "name": "Tasks",
+      "version": "0.1.0",
+      "publisher": "inf",
+      "description": "Store tasks and their progress.",
+      "source": "official",
+      "kind": "server",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "db.own",
+        "values.own",
+        "chats.read"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/tasks/plugin.json",
+          "sha256": "545c9118b9a0e8b349295fd92a2c6544e9908e47c582bc76e5be9962b949db0a",
+          "bytes": 2209
+        },
+        {
+          "kind": "source",
+          "url": "plugins/tasks/migrations.ts",
+          "sha256": "cc93e17878115ed92d709f172b228f9a21af92532a6857365bcd9555a526a8d1",
+          "bytes": 540
+        },
+        {
+          "kind": "source",
+          "url": "plugins/tasks/server.ts",
+          "sha256": "55c55bab144e5e7de141c1de82231e65504dc5e9564d017dff894d107f15611b",
+          "bytes": 5254
+        }
+      ]
+    },
+    {
+      "id": "inf.tasks-view",
+      "name": "Task list",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Review tasks and change their status.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "chats.read",
+        "rpc:inf.tasks/list",
+        "rpc:inf.tasks/get",
+        "rpc:inf.tasks/setStatus",
+        "rpc:inf.tasks/preferences",
+        "rpc:inf.tasks/setPreferences"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/tasks-view/plugin.json",
+          "sha256": "a18c171697d9c38edd78fe7b054a6ce0d36941b025b3c42dffdbb7857214a939",
+          "bytes": 409
+        },
+        {
+          "kind": "source",
+          "url": "plugins/tasks-view/style.css",
+          "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
+          "bytes": 121
+        },
+        {
+          "kind": "source",
+          "url": "plugins/tasks-view/ui.tsx",
+          "sha256": "6bd4721f3a8957bc34c4820d9bcb76284d926a1436217db080bdcaca5ec86978",
+          "bytes": 11623
+        }
+      ]
+    },
+    {
+      "id": "inf.workbench",
+      "name": "Workbench",
+      "version": "1.0.0",
+      "publisher": "inf",
+      "description": "Host the application layout, navigation and extension slots.",
+      "source": "official",
+      "kind": "view",
+      "repository": "https://github.com/inf-codes/inf",
+      "commit": null,
+      "permissions": [
+        "projects.read",
+        "workspaces.read",
+        "chats.read",
+        "rpc:inf.projects/chat",
+        "rpc:inf.projects/open"
+      ],
+      "artifacts": [
+        {
+          "kind": "manifest",
+          "url": "plugins/workbench/plugin.json",
+          "sha256": "b67669484c5cd2fe667143a51481c60a87839faf1b1ff68021ffd5c55dfa78de",
+          "bytes": 313
+        },
+        {
+          "kind": "source",
+          "url": "plugins/workbench/activity.tsx",
+          "sha256": "da72c893d279e016f45264720ed5c7c000167451ba04b225344e475332544b1b",
+          "bytes": 1874
+        },
+        {
+          "kind": "source",
+          "url": "plugins/workbench/sidebar.tsx",
+          "sha256": "905dddf13aa9c74477fe52f9da895740d7d42c348f64ff3089f837b0254daf3d",
+          "bytes": 3872
+        },
+        {
+          "kind": "source",
+          "url": "plugins/workbench/slots.ts",
+          "sha256": "4a68ccd79672fc4dc8e9a85774a03ba8d1e201d49453d0489f241ef8035b7df1",
+          "bytes": 56
+        },
+        {
+          "kind": "source",
+          "url": "plugins/workbench/style.css",
+          "sha256": "5e8aa8fe69d9b6f51038ca6e75fcc1a64424fc9f685ca927e6ed977895767837",
+          "bytes": 10353
+        },
+        {
+          "kind": "source",
+          "url": "plugins/workbench/ui.tsx",
+          "sha256": "9ebb0427664e4d93024c75d43f976fda8c203bb2428a0af1c99778ea3f51d14f",
+          "bytes": 16621
+        }
+      ]
+    }
+  ]
+}

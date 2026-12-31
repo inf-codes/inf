@@ -1,0 +1,644 @@
+use crate::{Core, Error, Result, database::private_directory, plugin_storage::PluginStorage};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Package {
+    manifest: Manifest,
+    source: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    id: String,
+    version: String,
+    entries: Entries,
+    permissions: Vec<String>,
+    methods: Vec<String>,
+    #[serde(default)]
+    schemas: BTreeMap<String, crate::schema::Input>,
+    #[serde(default)]
+    binaries: crate::resources::Binaries,
+    #[serde(default)]
+    http: crate::resources::Endpoints,
+    #[serde(default)]
+    jobs: crate::jobs::Definitions,
+    provider: Option<Provider>,
+    #[serde(default)]
+    migrations: Vec<Value>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entries {
+    server: String,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Provider {
+    #[serde(default)]
+    optional: bool,
+    id: String,
+    name: String,
+}
+
+pub(crate) struct Plugin {
+    manifest: Manifest,
+    source: String,
+    storage: Option<PluginStorage>,
+}
+
+impl Plugin {
+    fn optional(&self) -> bool {
+        self.manifest.provider.as_ref().is_some_and(|p| p.optional)
+    }
+    pub(crate) fn installed_tools(&self) -> Option<&crate::resources::Binaries> {
+        self.manifest
+            .provider
+            .as_ref()
+            .map(|_| &self.manifest.binaries)
+    }
+    pub(crate) fn version(&self) -> &str {
+        &self.manifest.version
+    }
+    pub(crate) fn jobs(&self) -> &crate::jobs::Definitions {
+        &self.manifest.jobs
+    }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Request {
+    plugin: String,
+    method: String,
+    params: Value,
+}
+
+fn valid_name(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 96
+        && s.split('.').all(|segment| {
+            segment.starts_with(|c: char| c.is_ascii_alphabetic())
+                && segment
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        })
+}
+
+fn valid_permission(s: &str) -> bool {
+    crate::resources::valid_permission(s)
+        || matches!(
+            s,
+            "projects.write"
+                | "files.read"
+                | "files.write"
+                | "git.read"
+                | "workspaces.write"
+                | "chats.read"
+                | "chats.write"
+                | "messages.read"
+                | "turns.read"
+                | "turns.write"
+                | "db.own"
+                | "values.own"
+                | "providers.read"
+                | "provider.run"
+                | "jobs.run"
+        )
+        || s.strip_prefix("rpc:")
+            .and_then(|v| v.split_once('/'))
+            .is_some_and(|(id, method)| valid_name(id) && valid_name(method))
+}
+
+fn denied() -> Error {
+    Error::new(
+        "permission_denied",
+        "Operation outside declared permissions",
+    )
+}
+
+impl Manifest {
+    fn has(&self, permission: &str) -> bool {
+        self.permissions.iter().any(|p| p == permission)
+    }
+
+    fn validate(&self) -> Result<()> {
+        crate::resources::validate(&self.binaries, &self.permissions)?;
+        crate::resources::validate_http(&self.http, &self.permissions, !self.jobs.is_empty())?;
+        if self.jobs.len() > 64 || !self.jobs.is_empty() && !self.has("jobs.run") {
+            return Err(Error::new(
+                "invalid_manifest",
+                "Job declarations require jobs.run and a maximum of 64 jobs",
+            ));
+        }
+        for (job, schedule) in &self.jobs {
+            if !valid_name(job) || !self.methods.contains(&format!("worker.{job}")) {
+                return Err(Error::new("invalid_manifest", "Missing worker method"));
+            }
+            schedule.validate()?;
+        }
+        for (name, input) in &self.schemas {
+            if !self.methods.contains(name) || !input.valid() {
+                return Err(Error::new(
+                    "invalid_manifest",
+                    format!("Invalid input schema for {name}"),
+                ));
+            }
+        }
+        let unique = |items: &[String]| items.iter().collect::<BTreeSet<_>>().len() == items.len();
+        if !valid_name(&self.id)
+            || self.id != self.id.to_ascii_lowercase()
+            || self.entries.server != "server.js"
+            || semver::Version::parse(&self.version).is_err()
+            || self.methods.is_empty()
+            || !self.methods.iter().all(|m| valid_name(m))
+            || !unique(&self.methods)
+            || !unique(&self.permissions)
+        {
+            return Err(Error::new(
+                "invalid_manifest",
+                "Invalid plugin identity, version, entry or method list",
+            ));
+        }
+        if let Some(p) = self.permissions.iter().find(|p| !valid_permission(p)) {
+            return Err(Error::new(
+                "unsupported_permission",
+                format!("Unsupported permission: {p}"),
+            ));
+        }
+        if !self.migrations.is_empty() && !self.has("db.own") {
+            return Err(denied());
+        }
+        if self.provider.is_some() != self.has("provider.run")
+            || self.provider.as_ref().is_some_and(|p| {
+                p.id != self.id
+                    || p.name.trim().is_empty()
+                    || !["provider.run", "provider.respond"]
+                        .iter()
+                        .all(|m| self.methods.iter().any(|name| name == m))
+            })
+        {
+            return Err(Error::new(
+                "invalid_manifest",
+                "Provider registration does not match exports",
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) type Registry = BTreeMap<String, Plugin>;
+
+pub(crate) fn load(profile: &Path, catalog: &Path) -> Result<Registry> {
+    let mut entries: Vec<Package> = serde_json::from_slice(&std::fs::read(catalog)?)?;
+    let mut names = BTreeSet::new();
+    for package in &entries {
+        package.manifest.validate()?;
+        if !names.insert(&package.manifest.id)
+            || package.source.trim().is_empty()
+            || package.source.len() > 1024 * 1024
+        {
+            return Err(Error::new(
+                "invalid_package",
+                "Duplicate plugin, empty or oversized server entry",
+            ));
+        }
+    }
+    let root = profile.join("plugins");
+    private_directory(&root)?;
+    let mut plugins = Registry::new();
+    for package in entries.drain(..) {
+        plugins.insert(package.manifest.id.clone(), package.open(&root)?);
+    }
+    Ok(plugins)
+}
+
+impl Package {
+    fn open(self, root: &Path) -> Result<Plugin> {
+        let Self {
+            mut manifest,
+            source,
+        } = self;
+        let storage = if manifest.has("db.own") || manifest.has("values.own") {
+            let dir = root.join(&manifest.id);
+            private_directory(&dir)?;
+            for migration in &mut manifest.migrations {
+                let obj = migration
+                    .as_object_mut()
+                    .ok_or_else(|| Error::invalid("Invalid migration"))?;
+                obj.insert("packageVersion".into(), json!(manifest.version));
+            }
+            Some(PluginStorage::open(
+                &dir.join("data.sqlite"),
+                &Value::Array(std::mem::take(&mut manifest.migrations)),
+            )?)
+        } else {
+            None
+        };
+        Ok(Plugin {
+            manifest,
+            storage,
+            source,
+        })
+    }
+}
+
+pub(crate) fn community(folder: &Path, manifest: &str, source: String) -> Result<Plugin> {
+    let manifest: Manifest = serde_json::from_str(manifest)?;
+    manifest.validate()?;
+    // Community packages execute in the isolated JS worker. Native code,
+    // secret bindings, provider and persistent worker registration are local only.
+    if source.trim().is_empty()
+        || source.len() > 1024 * 1024
+        || manifest.id.starts_with("inf.")
+        || manifest.permissions.iter().any(|p| {
+            !matches!(
+                p.as_str(),
+                "db.own"
+                    | "values.own"
+                    | "chats.read"
+                    | "chats.write"
+                    | "messages.read"
+                    | "turns.read"
+                    | "turns.write"
+            ) && !p.starts_with("rpc:")
+        })
+    {
+        return Err(denied());
+    }
+    let root = folder.join("installations");
+    private_directory(&root)?;
+    Package { manifest, source }.open(&root)
+}
+
+impl Core {
+    pub(crate) fn plugin_info(&self, c: &rusqlite::Connection) -> Result<Vec<Value>> {
+        let extra = self.0.market.packages();
+        self.0
+            .plugins
+            .values()
+            .chain(extra.iter().map(AsRef::as_ref))
+            .map(|plugin| {
+                let m = &plugin.manifest;
+                let required = !plugin.optional();
+                let enabled = required || Self::enabled(c, &m.id)?;
+                let configured = self.provider_configured(c, &m.id, plugin)?;
+                let binding_revision = if m.provider.is_some() && !m.binaries.is_empty() {
+                    Self::binding_revision(c, &m.id)?
+                } else {
+                    0
+                };
+                let methods = m
+                    .methods
+                    .iter()
+                    .filter(|name| !name.starts_with("provider.") && !name.starts_with("worker."))
+                    .collect::<Vec<_>>();
+                let provider = m
+                    .provider
+                    .as_ref()
+                    .map(|p| json!({"id": p.id, "name": p.name}));
+                Ok(json!({
+                    "id": m.id,
+                    "version": m.version,
+                    "permissions": m.permissions,
+                    "schemas": m.schemas,
+                    "jobs": m.jobs,
+                    "http": m.http,
+                    "enabled": enabled,
+                    "required": required,
+                    "configured": configured,
+                    "bindingRevision": binding_revision,
+                    "methods": methods,
+                    "provider": provider,
+                }))
+            })
+            .collect()
+    }
+
+    fn enabled(c: &rusqlite::Connection, id: &str) -> Result<bool> {
+        Ok(!c
+            .prepare_cached("SELECT 1 FROM disabled_plugins WHERE id=?")?
+            .exists([id])?)
+    }
+
+    pub(crate) fn require_enabled(&self, c: &rusqlite::Connection, id: &str) -> Result<()> {
+        if self.0.plugins.get(id).is_some_and(Plugin::optional) && !Self::enabled(c, id)? {
+            return Err(Error::new(
+                "plugin_disabled",
+                "Enable this provider in Plugins first",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn enable_plugin(&self, p: &Value) -> Result<Value> {
+        let id = crate::entities::field(p, "id")?;
+        let enabled = p["enabled"]
+            .as_bool()
+            .ok_or_else(|| Error::invalid("Expected enabled flag"))?;
+        let plugin = self
+            .0
+            .plugins
+            .get(id)
+            .ok_or_else(|| Error::new("plugin_not_found", "Unknown bundled plugin"))?;
+        if !plugin.optional() {
+            return Err(Error::new("plugin_required", "This plugin is required"));
+        }
+        self.0.db.write(|c| {
+            let result = json!({"id": id, "enabled": enabled});
+            if Self::enabled(c, id)? == enabled {
+                return Ok(result);
+            }
+            if enabled {
+                c.execute("DELETE FROM disabled_plugins WHERE id=?", [id])?;
+            } else {
+                let mut active_work = c.prepare(
+                    "SELECT 1 FROM turns
+                       WHERE provider_id=?1 AND status IN ('running','waiting_for_input')
+                     UNION ALL SELECT 1 FROM pending_turns WHERE provider_id=?1
+                     UNION ALL SELECT 1 FROM job_runs WHERE plugin=?1 AND status='running'",
+                )?;
+                if active_work.exists([id])? {
+                    return Err(Error::new(
+                        "plugin_busy",
+                        "Finish active work and remove queued messages before disabling this provider",
+                    ));
+                }
+                c.execute("INSERT INTO disabled_plugins(id) VALUES(?)", [id])?;
+            }
+            crate::database::emit(c, "plugin.changed", &result)?;
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn require_provider(&self, c: &rusqlite::Connection, id: &str) -> Result<()> {
+        self.require_enabled(c, id)?;
+
+        if self
+            .0
+            .plugins
+            .get(id)
+            .is_some_and(|p| p.manifest.provider.is_some())
+        {
+            Ok(())
+        } else {
+            Err(Error::new(
+                "provider_unavailable",
+                "Provider is not registered",
+            ))
+        }
+    }
+
+    pub(crate) fn provider_call(
+        &self,
+        provider: &str,
+        turn_id: &str,
+        method: &str,
+        params: Value,
+    ) -> Result<Value> {
+        self.require_provider(&*self.0.db.read()?, provider)?;
+        self.invoke(
+            Request {
+                plugin: provider.into(),
+                method: method.into(),
+                params,
+            },
+            &[],
+            Some(turn_id),
+        )
+    }
+
+    pub(crate) fn invoke(
+        &self,
+        request: Request,
+        ancestors: &[String],
+        turn_id: Option<&str>,
+    ) -> Result<Value> {
+        self.invoke_method(request, ancestors, turn_id, false)
+    }
+
+    pub(crate) fn worker_call(&self, plugin: &str, job: &str, params: Value) -> Result<Value> {
+        self.require_job(plugin, job)?;
+        self.invoke_method(
+            Request {
+                plugin: plugin.into(),
+                method: format!("worker.{job}"),
+                params,
+            },
+            &[],
+            None,
+            true,
+        )
+    }
+
+    fn invoke_method(
+        &self,
+        request: Request,
+        ancestors: &[String],
+        turn_id: Option<&str>,
+        worker: bool,
+    ) -> Result<Value> {
+        let Request {
+            plugin: id,
+            method,
+            params,
+        } = request;
+        if !params.is_object() {
+            return Err(Error::invalid("Expected plugin params object"));
+        }
+        if ancestors.len() >= 8 || ancestors.contains(&id) {
+            return Err(Error::new("rpc_cycle", "RPC cycle or depth limit"));
+        }
+        if method.starts_with("provider.") && turn_id.is_none()
+            || method.starts_with("worker.") != worker
+        {
+            return Err(denied());
+        }
+        let extra = self.0.market.plugin(&id);
+        let plugin = self
+            .0
+            .plugins
+            .get(&id)
+            .or(extra.as_deref())
+            .ok_or_else(|| Error::new("plugin_not_found", "Unknown plugin"))?;
+        if plugin.optional() {
+            self.require_enabled(&*self.0.db.read()?, &id)?;
+        }
+        if !plugin.manifest.methods.contains(&method) {
+            return Err(Error::new("method_not_found", "Method is not exported"));
+        }
+        if let Some(schema) = plugin.manifest.schemas.get(&method) {
+            schema.check(&params)?;
+        }
+        let m = &plugin.manifest;
+        let mut res = self.0.resources.session(
+            self,
+            &m.id,
+            &m.version,
+            &m.binaries,
+            &m.permissions,
+            turn_id,
+        );
+        let timeout = if turn_id.is_some() {
+            305
+        } else if m.binaries.is_empty() && (!worker || m.http.is_empty()) {
+            5
+        } else {
+            35
+        };
+        let mut chain = ancestors.to_vec();
+        chain.push(id);
+        inf_plugin_host::invoke_with_timeout(
+            &self.0.worker,
+            &plugin.source,
+            &method,
+            params,
+            std::time::Duration::from_secs(timeout),
+            |op, args| {
+                if op == "http.request" && worker {
+                    return res.http(&m.http, args).map_err(|e| json!(e));
+                }
+                if op.starts_with("process.") || op.starts_with("secrets.") {
+                    return res.call(op, args).map_err(|e| json!(e));
+                }
+                self.callback(plugin, op, args, &chain, turn_id)
+                    .map_err(|e| json!(e))
+            },
+        )
+        .map_err(|e| {
+            Error::new(
+                e["code"].as_str().unwrap_or("plugin_error"),
+                e["message"].as_str().unwrap_or("Plugin failed"),
+            )
+        })
+    }
+
+    fn callback(
+        &self,
+        plugin: &Plugin,
+        method: &str,
+        params: Value,
+        chain: &[String],
+        turn_id: Option<&str>,
+    ) -> Result<Value> {
+        let permission = match method {
+            "providers.list" => "providers.read",
+            "files.list" | "files.read" => "files.read",
+            "files.write" => "files.write",
+            "git.status" | "git.diff" => "git.read",
+            "projects.create" | "projects.scratch" => "projects.write",
+            "workspaces.attach" => "workspaces.write",
+            "chats.create" | "chats.rename" | "chats.update" | "chats.fork" => "chats.write",
+            "chats.get" | "chats.list" => "chats.read",
+            "messages.page" | "messages.list" | "turns.attachments" | "messages.forward" => {
+                "messages.read"
+            }
+            "turns.steer" | "turns.retry" | "turns.start" | "turns.queue" | "turns.dequeue"
+            | "turns.cancel" | "turns.respond" => "turns.write",
+            "turns.get" | "turns.queued" => "turns.read",
+            "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.ask" => {
+                "provider.run"
+            }
+            "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => "jobs.run",
+            "db.run" | "db.batch" | "db.get" | "db.all" => "db.own",
+            "values.set" | "values.get" => "values.own",
+            "rpc.call" => {
+                let call: Request = serde_json::from_value(params)?;
+                if !plugin
+                    .manifest
+                    .has(&format!("rpc:{}/{}", call.plugin, call.method))
+                {
+                    return Err(denied());
+                }
+                return self.invoke(call, chain, None);
+            }
+            _ => return Err(denied()),
+        };
+        if !plugin.manifest.has(permission) {
+            return Err(denied());
+        }
+        // A community plugin must not increase a native session's access or
+        // approve a prompt through a nested call to a trusted plugin.
+        let untrusted = chain
+            .iter()
+            .any(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(id));
+        if untrusted
+            && ((matches!(method, "turns.start" | "turns.queue")
+                && params.get("permission").is_some_and(|v| v != "read-only"))
+                || matches!(method, "turns.respond" | "turns.steer" | "turns.retry"))
+        {
+            return Err(denied());
+        }
+        match method {
+            _ if matches!(permission, "files.read" | "files.write" | "git.read") => {
+                self.workspace_files(method, &params)
+            }
+            "providers.list" => Ok(json!(
+                self.0
+                    .plugins
+                    .values()
+                    .filter_map(|plugin| plugin.manifest.provider.as_ref())
+                    .map(|p| json!({"id":p.id,"name":p.name}))
+                    .collect::<Vec<_>>()
+            )),
+            "messages.page" if !plugin.manifest.has("turns.read") => Err(denied()),
+            "messages.forward"
+                if plugin.manifest.has("turns.write") && plugin.manifest.has("chats.read") =>
+            {
+                self.forward(&params, &chain.join("/"))
+            }
+            "messages.forward" => Err(denied()),
+            "chats.fork"
+                if !plugin.manifest.has("messages.read") || !plugin.manifest.has("turns.read") =>
+            {
+                Err(denied())
+            }
+            "chats.fork" => self.fork(&params, &chain.join("/")),
+            "turns.start" | "turns.queue" => {
+                self.start(&params, &chain.join("/"), method == "turns.queue")
+            }
+            "chats.create" => {
+                let mut args = params;
+                args["initiator"] = json!(chain.join("/"));
+                self.entity(method, &args)
+            }
+            "turns.steer" => self.steer(&params, &chain.join("/")),
+            "turns.retry"
+                if plugin.manifest.has("messages.read") && plugin.manifest.has("turns.read") =>
+            {
+                self.retry(&params, &chain.join("/"))
+            }
+            "turns.retry" => Err(denied()),
+            "turn.steered" => self.steered(turn_id.ok_or_else(denied)?, &params),
+            "turn.report" => self.report(turn_id.ok_or_else(denied)?, &params),
+            "turn.ask" => self.ask(turn_id.ok_or_else(denied)?, &params),
+            "turn.image" => self.image(turn_id.ok_or_else(denied)?, &params),
+            "turns.cancel" => self.cancel(&params),
+            "turns.respond" => self.respond(&params),
+            "turn.delta" => self.delta(turn_id.ok_or_else(denied)?, &params),
+            _ if permission == "jobs.run" => self.jobs(method, params, Some(&plugin.manifest.id)),
+            _ if matches!(permission, "db.own" | "values.own") => {
+                let result = plugin
+                    .storage
+                    .as_ref()
+                    .ok_or_else(denied)?
+                    .call(method, params)?;
+                if matches!(method, "db.run" | "db.batch" | "values.set") {
+                    self.0.db.write(|conn| {
+                        crate::database::emit(
+                            conn,
+                            "plugin.changed",
+                            json!({"plugin":plugin.manifest.id}),
+                        )
+                    })?;
+                }
+                Ok(result)
+            }
+            _ => self.entity(method, &params),
+        }
+    }
+}

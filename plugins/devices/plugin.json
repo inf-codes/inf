@@ -1,0 +1,15 @@
+{
+  "id": "inf.devices",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.node/v1", "settings.pages/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "network.read",
+    "network.manage",
+    "network.select",
+    "network.call"
+  ]
+}

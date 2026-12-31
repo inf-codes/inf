@@ -1,0 +1,457 @@
+import { expect, test } from "bun:test";
+import { chmod } from "node:fs/promises";
+import { join } from "node:path";
+import { newProfile, start } from "./harness";
+
+test("draft receipts survive renaming, retries preserve input without carrying elevated access", async () => {
+  const core = start();
+  try {
+    const draft = { scratch: true, title: "New chat", operationId: "open" };
+    const { chat, workspace } = await core.plugin(
+      "inf.projects",
+      "open",
+      draft,
+    );
+    const request = {
+      chatId: chat.id,
+      operationId: "first",
+      text: "/fail",
+      providerId: "inf.provider-test",
+      model: "model",
+      effort: "high",
+      permission: "workspace-write",
+      attachments: [{ mime: "text/plain", name: "file.txt", data: "b2s=" }],
+    };
+    const a = await core.conversation("send", request);
+    await core.waitFor(a.id, "failed");
+    const reopened = await core.plugin("inf.projects", "open", draft);
+    expect(reopened.chat).toMatchObject({ id: chat.id, title: "/fail" });
+    await expect(
+      core.plugin("inf.projects", "chat", {
+        workspaceId: workspace.id,
+        title: "different",
+        operationId: "open",
+      }),
+    ).rejects.toMatchObject({ code: "operation_conflict" });
+    const retry = { turnId: a.id, operationId: "second" };
+    const b = await core.conversation("retry", retry);
+    expect(b).toMatchObject({
+      permission: "read-only",
+      retryOf: a.id,
+      model: "model",
+      effort: "high",
+    });
+    expect(await core.conversation("attachments", { turnId: b.id })).toEqual(
+      request.attachments,
+    );
+    expect((await core.conversation("retry", retry)).id).toBe(b.id);
+    expect((await core.call("state.snapshot")).chats).toHaveLength(1);
+    await core.waitFor(b.id, "failed");
+  } finally {
+    await core.stop();
+  }
+});
+
+test("questions reject unexpected answers, preserve labels and close exactly once", async () => {
+  const core = start();
+  try {
+    const { chat } = await core.open();
+    const { id } = await core.conversation("send", {
+      chatId: chat.id,
+      operationId: "ask",
+      text: "/form",
+      providerId: "inf.provider-test",
+    });
+    const q = await core.waitFor(id, "waiting_for_input");
+    expect(q.questions).toHaveLength(2);
+    const send = (values: object) =>
+      core.conversation("respond", {
+        turnId: id,
+        interactionId: q.interactionId,
+        answer: JSON.stringify(values),
+      });
+    for (const answer of [
+      {},
+      { target: ["other"] },
+      { target: ["desktop", "desktop"] },
+      { target: ["phone"], details: ["one", "two"] },
+      { target: ["phone"], extra: [] },
+    ]) {
+      await expect(send(answer)).rejects.toMatchObject({
+        code: "invalid_params",
+      });
+    }
+    const answer = { target: ["desktop", "phone"], details: ["Hello"] };
+    await send(answer);
+    await expect(send(answer)).rejects.toMatchObject({
+      code: "stale_interaction",
+    });
+    expect((await core.waitFor(id, "completed")).questions).toBeUndefined();
+    const messages = await core.conversation("history", { chatId: chat.id });
+    expect(messages[1].text).toBe(
+      "Which platforms? — Desktop, Phone\nAny extra details? — Hello",
+    );
+    expect(messages[2].text).toContain('"details":["Hello"]');
+  } finally {
+    await core.stop();
+  }
+});
+
+test("a large transcript pages chronologically by turn with chat-scoped cursors", async () => {
+  const core = start();
+  try {
+    const { chat } = await core.open();
+    const other = (await core.open("second")).chat;
+    const question = await core.conversation("send", {
+      chatId: other.id,
+      providerId: "inf.provider-test",
+      operationId: "hold",
+      text: "/form",
+    });
+    await core.waitFor(question.id, "waiting_for_input");
+    const keys = [];
+    for (let i = 0; i < 6; i++) {
+      const { id } = await core.conversation("send", {
+        chatId: chat.id,
+        text: i + " " + "word ".repeat(44000),
+        providerId: "inf.provider-test",
+        operationId: "long-" + i,
+      });
+      keys.push(id);
+      await core.waitFor(id, "completed");
+    }
+    const snapshot = await core.call("state.snapshot");
+    expect(snapshot.chats[0].hasMore).toBe(true);
+    expect(snapshot.turns.length).toBeLessThan(6);
+    expect(snapshot.turns[0]).toMatchObject({
+      id: question.id,
+      status: "waiting_for_input",
+    });
+    expect(snapshot.messages[0]).toMatchObject({
+      turnId: question.id,
+      text: "/form",
+    });
+    expect(snapshot.chats[1].hasMore).toBeUndefined();
+    const get = (chatId: string, beforeTurnId?: string) =>
+      core.conversation("page", { chatId, beforeTurnId, limit: 3 });
+    const recent = await get(chat.id);
+    expect(recent.hasMore).toBe(true);
+    expect(recent.messages).toHaveLength(6);
+    const before = await get(chat.id, recent.turns[0].id);
+    expect(before.hasMore).toBe(false);
+    expect([...before.turns, ...recent.turns].map((t) => t.id)).toEqual(keys);
+    await expect(get(other.id, keys[0])).rejects.toMatchObject({
+      code: "not_found",
+    });
+  } finally {
+    await core.stop();
+  }
+}, 18000);
+
+const native = test.skipIf(
+  process.platform !== "darwin" && process.platform !== "linux",
+);
+const shebang = "#!" + process.execPath + " --no-env-file\n";
+native(
+  "Codex only accepts acknowledged steering, keeps tool positions and branches through the chosen turn",
+  async () => {
+    const profile = newProfile();
+    const path = join(profile, "codex");
+    const providerId = "inf.provider-codex";
+    await Bun.write(
+      path,
+      shebang +
+        String.raw`
+ import assert from "node:assert/strict";
+ const emit=frame=>console.log(JSON.stringify(frame));
+ let threadId="t1";
+ let turnId="one";
+ const notify=(method,params)=>emit({method,params:{threadId,turnId,...params}});
+ const complete=()=>notify("turn/completed",{turn:{id:turnId,status:"completed"}});
+ for await(const line of console){
+   const {method,id,params,result}=JSON.parse(line);
+   const reply=result=>emit({id,result});
+   if(method==="initialize")reply({});
+   if(method==="thread/start"){
+     assert.equal(params.approvalsReviewer,"auto_review");
+     reply({thread:{id:threadId},model:"local"});
+   }
+   if(method==="thread/fork"){
+      assert.equal(params.lastTurnId,"one");
+      assert.equal(params.threadId,"t1");
+      assert.equal(params.sandbox,"read-only");
+      threadId="t2";turnId="two";
+      reply({thread:{id:threadId}});
+   }
+   if(method==="turn/start"){
+      assert.equal(params.threadId,threadId);
+      assert.equal(params.input.length,1);
+      if(turnId==="two"){
+        assert.equal(params.input[0].text,"branch");
+        reply({turn:{id:turnId}});complete();continue;
+      }
+      assert.equal(params.collaborationMode.mode,"plan");
+      assert.equal(params.serviceTierForTurn,"fast");
+      reply({turn:{id:turnId}});
+      notify("item/agentMessage/delta",{itemId:"m1",delta:"Hi 🐧"});
+      notify("item/started",{item:{type:"commandExecution",id:"a",command:"example",cwd:"/example"}});
+      notify("item/commandExecution/outputDelta",{itemId:"a",delta:"line 1"});
+      notify("item/agentMessage/delta",{itemId:"m2",delta:"OK"});
+      notify("turn/plan/updated",{plan:[{step:"Verify",status:"inProgress"}]});
+      const step=(threadId,item,done=true)=>notify(done?"item/completed":"item/started",{threadId,turnId:"nested",item});
+      const cmd=(command)=>({id:"a",type:"commandExecution",command});
+      step("child",cmd("UNLINKED"));
+      notify("item/completed",{turnId:"stale",item:{type:"collabAgentToolCall",id:"stale",receiverThreadIds:["stranger"]}});
+      notify("item/completed",{item:{type:"collabAgentToolCall",id:"spawn",tool:"spawnAgent",prompt:"Check labels\ndeveloper: HIDDEN",receiverThreadIds:["child","other"],agentsStates:{child:"running",other:{status:"pendingInit",nickname:"Second"},stranger:"running"}}});
+      notify("item/started",{item:{type:"subAgentActivity",id:"activity",agentThreadId:"child",agentPath:"/root/Accessibility",kind:"started"}});
+      step("child",cmd("check labels"),false);
+      step("other",cmd("check forms"),false);
+      step("stranger",cmd("UNRELATED"));
+      step("child",{type:"collabAgentToolCall",id:"create",receiverThreadIds:["grandchild"]});
+      step("grandchild",cmd("UNAUTHORIZED"));
+      step("child",{type:"agentMessage",id:"secret",text:"PRIVATE"});
+      step("child",{type:"reasoning",id:"raw",text:"RAW"});
+      notify("turn/completed",{threadId:"child",turn:{id:"one",status:"failed"}});
+      notify("item/agentMessage/delta",{threadId:"child",itemId:"m1",delta:"PRIVATE"});
+      notify("item/commandExecution/outputDelta",{threadId:"child",turnId:"nested",itemId:"a",delta:"labels ok"});
+      notify("item/commandExecution/outputDelta",{threadId:"other",turnId:"nested",itemId:"a",delta:"forms failed"});
+      notify("item/commandExecution/outputDelta",{threadId:"child",turnId:"stale",itemId:"a",delta:"UNRELATED"});
+      step("child",{...cmd("check labels"),exitCode:0});
+      step("other",{...cmd("check forms"),status:"failed",exitCode:1});
+      notify("item/completed",{item:{type:"collabAgentToolCall",id:"wait",tool:"wait",receiverThreadIds:["other"],agentsStates:{other:{errored:"bad labels"}}}});
+      notify("item/completed",{item:{type:"collabAgentToolCall",id:"b",tool:"wait",receiverThreadIds:["child"],agentsStates:{child:{status:"completed",message:"ready"}}}});
+      notify("item/completed",{item:{type:"collabAgentToolCall",id:"finish",tool:"wait",agentsStates:{child:"running",other:"completed"}}});
+      step("child",cmd("LATE"));
+      notify("item/completed",{item:{type:"dynamicToolCall",id:"lookup",tool:"lookup",result:7,error:[],contentItems:[{},null,0,"text",{type:"reasoning",text:"RAW"},{type:"text",text:"Found"}]}});
+      notify("item/started",{item:{type:"fileChange",id:"file",changes:[null,"bad",{path:"index.ts"}]}});
+      notify("item/fileChange/outputDelta",{itemId:"file",delta:"@@ -1 +1 @@\n-a\n+b"});
+      notify("item/completed",{item:{type:"webSearch",id:"web",query:"site:example.org",action:{type:"openPage",url:"https://Example.org/docs?token=HIDDEN#section"}}});
+      notify("item/completed",{item:{type:"webSearch",id:"find",action:{type:"findInPage",url:"http://example.org:8080/path#HIDDEN"}}});
+      notify("item/completed",{item:{type:"citation",id:"direct",title:"Manual",url:"https://docs.example.org?HIDDEN"}});
+      for (const [i,url] of ["javascript:alert(1)","https://user:HIDDEN@example.com","https://host.local","http://127.0.0.1/","http://[::1]/","file:///tmp/secret","https://host.internal",[],null].entries()){
+        notify("item/completed",{item:{type:"citation",id:"bad-"+i,url}});
+      }
+      emit({id:23,method:"item/tool/requestUserInput",params:{threadId,turnId,questions:[{id:"color",question:"Colour?",header:"Test",options:[{label:"Blue",description:"Sky"}]},{id:"why",question:"Why?",options:null}]}});
+   }
+   if(id===23){
+      assert.deepEqual(result.answers,{color:{answers:["Blue"]},why:{answers:["sky"]}});
+      notify("thread/tokenUsage/updated",{tokenUsage:{last:{totalTokens:123,inputTokens:110,outputTokens:13},modelContextWindow:2048}});
+   }
+   if(method==="turn/steer"){
+      assert.equal(params.expectedTurnId,turnId);
+      assert.equal(params.input[0].text,"one more thing");
+      reply({turnId});
+      notify("item/completed",{item:{id:"a",type:"commandExecution",command:"example",exitCode:0}});
+      notify("item/completed",{item:{id:"file",type:"fileChange",status:"completed",changes:[{path:"index.ts",diff:"@@ -1 +1 @@\n-a\n+c"}]}});
+      complete();
+   }
+ }
+ `,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile);
+    try {
+      await core.call("binaries.bind", {
+        plugin: providerId,
+        binary: "codex",
+        path,
+      });
+      const { chat } = await core.open();
+      const { id } = await core.conversation("send", {
+        chatId: chat.id,
+        operationId: "first",
+        providerId,
+        text: "hello",
+        promptMode: "plan",
+        permission: "auto",
+        serviceTier: "fast",
+      });
+      const q = await core.waitFor(id, "waiting_for_input");
+      expect(q.questions[0].options[0].description).toBe("Sky");
+      expect(q.activities[0]).toMatchObject({
+        offset: 5,
+        order: 0,
+        detail: "line 1",
+      });
+      expect(q.subagents).toHaveLength(2);
+      expect(q.subagents[0]).toMatchObject({
+        id: "child",
+        name: "Accessibility",
+        status: "completed",
+        task: "Check labels",
+        result: "ready",
+      });
+      expect(q.subagents[1]).toMatchObject({
+        id: "other",
+        name: "Second",
+        status: "failed",
+        result: "bad labels",
+      });
+      const tools = q.activities.filter(
+        (item: { kind: string }) => item.kind === "Command",
+      );
+      expect(tools).toHaveLength(3);
+      expect(new Set(tools.map((item: { id: string }) => item.id)).size).toBe(
+        3,
+      );
+      expect(tools[1]).toMatchObject({
+        agentId: "child",
+        command: "check labels",
+        detail: "labels ok",
+        exitCode: 0,
+        status: "completed",
+      });
+      expect(tools[2]).toMatchObject({
+        agentId: "other",
+        command: "check forms",
+        detail: "forms failed",
+        exitCode: 1,
+        status: "failed",
+      });
+      const sources = q.activities.filter(
+        (item: { kind: string }) => item.kind === "Citation",
+      );
+      expect(sources.map((item: { detail: string }) => item.detail)).toEqual([
+        "https://example.org/docs",
+        "http://example.org:8080/path",
+        "https://docs.example.org/",
+      ]);
+      expect(sources[2].title).toBe("Manual");
+      expect(
+        q.activities.find((item: { id: string }) => item.id === "lookup")
+          .detail,
+      ).toBe("Found");
+      expect(
+        q.activities.find((item: { id: string }) => item.id === "file"),
+      ).toMatchObject({
+        kind: "Changes",
+        status: "running",
+        detail: "index.ts\n@@ -1 +1 @@\n-a\n+b",
+      });
+      expect(JSON.stringify(q)).not.toMatch(
+        /HIDDEN|UNLINKED|UNRELATED|UNAUTHORIZED|PRIVATE|RAW|LATE/,
+      );
+      expect(q.activities[1].detail).toContain("[-] Verify");
+      await core.conversation("respond", {
+        turnId: id,
+        interactionId: q.interactionId,
+        answer: JSON.stringify({ color: ["Blue"], why: ["sky"] }),
+      });
+      const action = { turnId: id, operationId: "one", text: "one more thing" };
+      const ack = await core.conversation("steer", action);
+      expect(ack.accepted).toBe(true);
+      expect(await core.conversation("steer", action)).toEqual(ack);
+      const finished = await core.waitFor(id, "completed");
+      expect(finished.canSteer).toBeUndefined();
+      expect(finished.steers).toEqual(["one more thing"]);
+      expect(finished.usage).toEqual({
+        used: 123,
+        input: 110,
+        output: 13,
+        limit: 2048,
+      });
+      const command = finished.activities[0];
+      expect(
+        finished.activities.find((item: { id: string }) => item.id === "file"),
+      ).toMatchObject({
+        status: "completed",
+        detail: "index.ts\n@@ -1 +1 @@\n-a\n+c",
+      });
+      expect(command).toMatchObject({
+        offset: 5,
+        order: 0,
+        cwd: "/example",
+        exitCode: 0,
+        detail: "line 1",
+        startedAt: q.activities[0].startedAt,
+      });
+      expect(command.endedAt).toBeGreaterThanOrEqual(command.startedAt);
+      expect(
+        (await core.conversation("history", { chatId: chat.id }))[1].text,
+      ).toBe("Hi 🐧\n\nOK");
+      const branch = await core.conversation("fork", {
+        chatId: chat.id,
+        turnId: id,
+        operationId: "fork",
+      });
+      const b = await core.conversation("send", {
+        chatId: branch.id,
+        operationId: "next",
+        providerId,
+        text: "branch",
+      });
+      expect((await core.waitFor(b.id, "completed")).chatId).toBe(branch.id);
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
+
+native(
+  "ACP discovers session options and commands and never applies unlisted authorization knobs",
+  async () => {
+    const profile = newProfile();
+    const path = join(profile, "agent");
+    const providerId = "inf.provider-acp";
+    await Bun.write(
+      path,
+      shebang +
+        String.raw`
+ import assert from "node:assert/strict";
+ const configOptions=[{id:"model",currentValue:"one",options:[{options:[{value:"one",name:"First"},{value:"two",name:"Second"}]}]},{id:"thinking",name:"Think",type:"boolean",currentValue:false},{id:"permission",type:"boolean",currentValue:false}];
+ const emit=frame=>console.log(JSON.stringify({jsonrpc:"2.0",...frame}));
+ const applied=[];
+ for await(const line of console){
+   const {id,method,params}=JSON.parse(line);
+   const reply=result=>emit({id,result});
+   if(method==="initialize")reply({protocolVersion:1,agentCapabilities:{sessionCapabilities:{options:{}}}});
+   if(method==="session/options"||method==="session/new"){
+       emit({method:"session/update",params:{sessionId:"s",update:{sessionUpdate:"available_commands_update",availableCommands:[{name:"review",description:"Review code"}]}}});
+       reply({sessionId:"s",configOptions});
+   }
+   if(method==="session/set_config_option"){
+       applied.push([params.configId,params.value]);reply({});
+   }
+   if(method==="session/prompt"){
+       assert.deepEqual(applied,[["model","two"],["thinking",true]]);
+       reply({stopReason:"end_turn"});
+   }
+ }
+ `,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile);
+    try {
+      await core.call("binaries.bind", {
+        plugin: providerId,
+        binary: "agent",
+        path,
+      });
+      const catalog = await core.plugin(providerId, "catalog");
+      expect(catalog.models[0].sessionOptions).toEqual([
+        { id: "thinking", name: "Think", currentValue: false },
+      ]);
+      expect(catalog.commands[0].name).toBe("review");
+      const { chat } = await core.open();
+      const send = (sessionOptions: object) =>
+        core.conversation("send", {
+          providerId,
+          chatId: chat.id,
+          text: "hi",
+          operationId: crypto.randomUUID(),
+          model: "two",
+          sessionOptions,
+        });
+      await core.waitFor((await send({ thinking: true })).id, "completed");
+      const failed = await core.waitFor(
+        (await send({ permission: true })).id,
+        "failed",
+      );
+      expect(failed.error).toContain("Unsupported ACP session option");
+    } finally {
+      await core.stop();
+    }
+  },
+  12000,
+);

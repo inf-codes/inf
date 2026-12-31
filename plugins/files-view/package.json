@@ -1,0 +1,19 @@
+{
+  "name": "@inf.codes/files-view",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

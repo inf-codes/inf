@@ -1,0 +1,38 @@
+# Mobile workbench
+
+The Expo client embeds the same React distribution as the desktop app in a WebView. The local Expo module `InfRelay` owns the native transport and pairing state. Server methods execute on the selected computer. See [transport](../../packages/transport/README.md) and [relay](../relay/README.md).
+
+## Building
+
+From the repository root, install the locked workspace with Bun and run `bun run build:core` to generate the catalog and native transport. Use the command for your target.
+
+- `bun run --cwd apps/mobile build:ios` builds the Rust library for a physical arm64 iPhone.
+- `bun apps/mobile/native.ts sim` targets an arm64 iOS simulator. The device and simulator builds use the same local library path. Rebuild it when changing targets.
+- `bun run --cwd apps/mobile build:android` uses cargo-ndk for arm64-v8a and x86_64. Install the Android NDK and the matching Rust targets first.
+
+Each command also embeds the current frontend. Use `bun run --cwd apps/mobile build:ui` after a UI-only edit. The native module requires a native Expo build. An Expo JavaScript export alone does not compile or install the module.
+
+After building the iOS library, generate the native project and install its pods.
+
+```sh
+cd apps/mobile
+bun run expo prebuild --platform ios --no-clean --no-install --skip-dependency-update react-native,react
+cd ios
+pod install
+```
+
+In `infcodes.xcworkspace`, sign the `infcodes` scheme with the team for
+`codes.inf.mobile`. Use the Release configuration for a standalone device build.
+The new transport stores its own profile in Application Support. Pair again
+when upgrading from the legacy `/v1/state` client.
+
+## Pairing
+
+1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use and shows the QR code. An existing network retains its relay. A loopback URL is only suitable for a local test.
+2. On the phone, tap **Scan QR code** and point the camera at the computer screen. You can also choose a photo containing a single code or paste the invitation using **Enter invitation code**. Keep the one-time invitation private.
+3. Tap **Connect** on the phone. Compare the fingerprint with the one in **Devices** on the owner computer. If they match, select **The fingerprints match** and **Approve pairing** on the computer. If they differ, cancel on the phone and decline on the computer.
+4. The workspace opens after approval. Select an online computer to open a chat. The native transport restores the saved profile on subsequent launches.
+
+Invitations expire after two minutes. If an invitation expires or is declined, request a fresh one. Camera permission is optional for photo import and manual entry. A phone can call the connected computers and cannot register a local agent binary.
+
+Run `bun test ./apps/mobile/bridge.test.ts` from the repository root for offline pairing state tests. The browser test in `packages/ui-runtime/tests/mobile.browser.ts` exercises the embedded workbench with the native transport and a loopback relay. Camera and photo permissions require a native app build.

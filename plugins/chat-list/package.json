@@ -1,0 +1,20 @@
+{
+  "name": "@inf.codes/chat-list",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "react": "catalog:",
+    "@inf.codes/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

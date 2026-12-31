@@ -1,0 +1,23 @@
+{
+  "id": "example.discord-bot",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [
+    "jobs.run",
+    "values.own",
+    "http.request:messages",
+    "secrets.use:discord/token",
+    "rpc:inf.conversation/send"
+  ],
+  "http": {
+    "messages": {
+      "url": "https://discord.com/api/v10/channels/0/messages",
+      "method": "GET",
+      "authorization": { "set": "discord", "key": "token" },
+      "authorizationScheme": "Bot",
+      "userAgent": "DiscordBot (https://inf.codes, 0.1.0)"
+    }
+  },
+  "jobs": { "poll": { "intervalSeconds": 30 } },
+  "methods": ["worker.poll", "status", "poll"]
+}

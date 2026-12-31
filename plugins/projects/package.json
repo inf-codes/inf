@@ -1,0 +1,12 @@
+{
+  "name": "@inf.codes/plugin-projects",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts ."
+  },
+  "dependencies": {
+    "@inf.codes/plugin-sdk": "workspace:*"
+  }
+}

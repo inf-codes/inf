@@ -1,0 +1,7 @@
+{
+  "extends": "@inf.codes/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["bun", "react-dom"]
+  },
+  "include": ["src", "tests", "build.ts"]
+}

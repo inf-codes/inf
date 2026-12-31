@@ -1,0 +1,25 @@
+{
+  "id": "inf.chat-list",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.sidebar/v1", "workbench.blank/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "projects.read",
+    "workspaces.read",
+    "chats.read",
+    "turns.read",
+    "network.read",
+    "rpc:inf.provider-codex/limits",
+    "network.call",
+    "network.sync",
+    "rpc:inf.conversation/rename",
+    "rpc:inf.conversation/update",
+    "rpc:inf.projects/create",
+    "dialog.open-directory",
+    "rpc:inf.projects/attach",
+    "rpc:inf.projects/chat"
+  ]
+}

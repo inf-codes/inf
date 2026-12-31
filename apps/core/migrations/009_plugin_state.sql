@@ -1,0 +1,1 @@
+CREATE TABLE disabled_plugins (id TEXT PRIMARY KEY) STRICT;

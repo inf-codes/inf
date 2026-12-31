@@ -1,0 +1,337 @@
+import send from "@iconify-icons/ph/arrow-bend-up-right";
+
+import link from "@iconify-icons/ph/arrow-up-right";
+
+import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@inf.codes/ui/components/dialog";
+import { ChevronRight } from "@inf.codes/ui/components/icons";
+import { Label } from "@inf.codes/ui/components/label";
+import {
+  NativeSelect,
+  NativeSelectOption,
+} from "@inf.codes/ui/components/native-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
+import {
+  errorMessage,
+  type Message,
+  type Selection,
+  type Turn,
+  useCore,
+} from "@inf.codes/ui-runtime";
+import { useId, useRef, useState } from "react";
+import { Action } from "./actions";
+import { Markdown } from "./markdown";
+
+type Origin = NonNullable<Turn["origin"]>;
+type Props = { message: Message; openChat: Selection["openChat"] };
+
+export function Forward({ message, openChat }: Props) {
+  const [open, setOpen] = useState(false);
+  const [selected, select] = useState("");
+  const [receipt, setReceipt] = useState<Turn>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  const operation = useRef<{ chatId: string; operationId: string }>(undefined);
+  const { state, plugin } = useCore();
+  const destinations = open
+    ? (state?.chats.filter((c) => c.id !== message.chatId && !c.archived) ?? [])
+    : [];
+  const destination = destinations.find((c) => c.id === selected);
+
+  function change(next: boolean) {
+    if (pending.current) return;
+    setOpen(next);
+    if (!next) {
+      setError("");
+      if (receipt) {
+        select("");
+        setReceipt(undefined);
+      }
+    }
+  }
+  async function forward() {
+    if (!destination || pending.current || receipt) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      if (operation.current?.chatId !== destination.id) {
+        operation.current = {
+          chatId: destination.id,
+          operationId:
+            crypto.randomUUID?.() ??
+            crypto.getRandomValues(new Uint32Array(4)).join("-"),
+        };
+      }
+      const delivered = await plugin<Turn>("inf.conversation", "forward", {
+        ...operation.current,
+        messageId: message.id,
+      });
+      setReceipt(delivered);
+      operation.current = undefined;
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog open={open} onOpenChange={change}>
+      <Action
+        label="Forward message"
+        glyph={send}
+        onClick={() => change(true)}
+      />
+      {open && (
+        <DialogContent
+          showCloseButton={false}
+          className="grid-cols-[minmax(0,1fr)] gap-4"
+        >
+          <DialogTitle>Forward message</DialogTitle>
+          {receipt ? (
+            <>
+              <p role="status" className="wrap-anywhere">
+                Forwarded to{" "}
+                <bdi>{destination?.title ?? "the selected chat"}</bdi>.
+              </p>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="ghost" onClick={() => change(false)}>
+                  Done
+                </Button>
+                {destination && (
+                  <Button
+                    onClick={() => {
+                      change(false);
+                      openChat(receipt.chatId);
+                    }}
+                  >
+                    Open chat
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <p
+                dir="auto"
+                className="line-clamp-3 rounded-xl bg-subtle px-3 py-2 whitespace-pre-wrap wrap-anywhere"
+              >
+                {message.text}
+              </p>
+              <Label className="min-w-0 flex-col items-stretch gap-2">
+                Destination chat
+                <NativeSelect
+                  className="w-full min-w-0"
+                  value={destination?.id ?? ""}
+                  disabled={busy}
+                  onChange={(event) => {
+                    select(event.currentTarget.value);
+                    setError("");
+                  }}
+                >
+                  <NativeSelectOption disabled value="">
+                    Select a chat
+                  </NativeSelectOption>
+                  {destinations.map((c) => {
+                    const workspace = state?.workspaces.find(
+                      (w) => w.id === c.workspaceId,
+                    );
+                    const project = state?.projects.find(
+                      (p) => p.id === workspace?.projectId,
+                    );
+                    const label = [c.title, project?.name, c.id.slice(0, 8)]
+                      .filter(Boolean)
+                      .join(" · ");
+                    return (
+                      <NativeSelectOption key={c.id} value={c.id}>
+                        {label}
+                      </NativeSelectOption>
+                    );
+                  })}
+                </NativeSelect>
+              </Label>
+              <p className="text-[13px] text-dim">
+                Saves the message text as a note. Attachments stay here. No
+                agent will run.
+              </p>
+              {error && (
+                <p role="alert" className="wrap-anywhere text-danger">
+                  {error}
+                </p>
+              )}
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => change(false)}
+                >
+                  Cancel
+                </Button>
+                <Button disabled={busy || !destination} onClick={forward}>
+                  {busy ? "Forwarding…" : "Forward"}
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      )}
+    </Dialog>
+  );
+}
+
+function TaskId({ id }: { id: string }) {
+  const [feedback, setFeedback] = useState<"idCopied" | "copyIdFailed">();
+  return (
+    <Popover onOpenChange={() => setFeedback(undefined)}>
+      <PopoverTrigger className="min-h-8 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:min-h-7">
+        Task{" "}
+        <code
+          dir="ltr"
+          className="underline decoration-dotted underline-offset-4"
+        >
+          {id.slice(0, 8)}
+        </code>
+        <span className="sr-only">, Show full task ID</span>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label="Task ID"
+        align="start"
+        className="w-[min(17rem,var(--available-width))] p-3"
+      >
+        <PopoverTitle>Task ID</PopoverTitle>
+        <PopoverDescription>
+          <code
+            dir="ltr"
+            className="text-xs select-all [overflow-wrap:anywhere]"
+          >
+            {id}
+          </code>
+        </PopoverDescription>
+        <Button
+          type="button"
+          variant="secondary"
+          className="min-h-10 sm:min-h-8"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(id);
+              setFeedback("idCopied");
+            } catch {
+              setFeedback("copyIdFailed");
+            }
+          }}
+        >
+          Copy task ID
+        </Button>
+        <span role="status" className="text-xs empty:sr-only">
+          {feedback === "idCopied"
+            ? "Copied"
+            : feedback
+              ? "Could not copy task ID"
+              : null}
+        </span>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function Incoming({
+  message,
+  origin,
+  canForward,
+  openChat,
+  openSource,
+  open,
+  toggle,
+}: Props & {
+  origin: Origin;
+  canForward: boolean;
+  openSource: (origin: Origin) => void;
+  open: boolean;
+  toggle: (target: HTMLButtonElement) => void;
+}) {
+  const { state } = useCore();
+  const body = useId();
+  const source = state?.chats.find((c) => c.id === origin.chatId);
+  return (
+    <article
+      data-slot="message"
+      data-from="incoming"
+      className="min-w-0 [overflow-wrap:anywhere]"
+    >
+      {/* Leave the first line above the jump button on narrow screens. */}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={body}
+        onClick={(event) => toggle(event.currentTarget)}
+        className="group flex min-h-10 w-full scroll-my-1 items-center gap-2 rounded-md py-1 text-start text-(length:--text-ui) leading-5 text-muted-foreground select-none hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground/75 aria-expanded:scroll-mb-20 sm:min-h-8"
+      >
+        <svg
+          aria-hidden="true"
+          className="size-[18px] shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M13 4H5a2 2 0 0 0-2 2v14l4-3h11a2 2 0 0 0 2-2v-5M21 3l-9 9m0-5v5h5" />
+        </svg>
+        <span className={open ? "min-w-0" : "truncate"}>
+          From chat{" "}
+          <bdi className="font-medium text-foreground">{origin.title}</bdi>
+        </span>
+        <ChevronRight className="size-3.5 shrink-0 group-aria-expanded:rotate-90 motion-safe:transition-transform" />
+      </button>
+      <div id={body} hidden={!open} className="ms-2 mt-2 border-s ps-4">
+        {open && (
+          <StreamingResponse
+            status="complete"
+            announce={false}
+            labels={{ copy: "Copy message" }}
+            copyText={message.text}
+            trailingActions={
+              <>
+                <TaskId id={origin.taskId} />
+                {source ? (
+                  <Action
+                    glyph={link}
+                    label="Open source chat"
+                    onClick={() => openSource(origin)}
+                  />
+                ) : (
+                  <span className="text-xs text-dim">Source unavailable</span>
+                )}
+                {canForward && (
+                  <Forward message={message} openChat={openChat} />
+                )}
+              </>
+            }
+          >
+            {message.role === "assistant" ? (
+              <Markdown text={message.text} />
+            ) : (
+              <p dir="auto" className="whitespace-pre-wrap">
+                {message.text}
+              </p>
+            )}
+          </StreamingResponse>
+        )}
+      </div>
+    </article>
+  );
+}

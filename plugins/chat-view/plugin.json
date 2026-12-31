@@ -1,0 +1,22 @@
+{
+  "id": "inf.chat-view",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.main/v1", "workbench.header.actions/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "messages.read",
+    "turns.read",
+    "rpc:inf.conversation/rename",
+    "rpc:inf.conversation/update",
+    "rpc:inf.conversation/page",
+    "rpc:inf.conversation/fork",
+    "rpc:inf.conversation/forward",
+    "rpc:inf.conversation/retry",
+    "rpc:inf.conversation/respond",
+    "rpc:inf.conversation/cancel",
+    "rpc:inf.conversation/attachments"
+  ]
+}

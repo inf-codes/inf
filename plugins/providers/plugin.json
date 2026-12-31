@@ -1,0 +1,20 @@
+{
+  "id": "inf.providers",
+  "version": "1.0.0",
+  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "plugins.read",
+    "plugins.enable",
+    "network.read",
+    "network.call",
+    "binaries.list",
+    "binaries.bind",
+    "binaries.unbind",
+    "rpc:inf.conversation/getProvider",
+    "rpc:inf.conversation/setDefaultProvider",
+    "rpc:inf.provider-codex/check",
+    "rpc:inf.provider-codex/preferences",
+    "rpc:inf.provider-codex/configure"
+  ]
+}

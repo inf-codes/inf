@@ -1,0 +1,398 @@
+@layer base {
+  :root {
+    --nav: var(--sidebar);
+    --subtle: var(--muted);
+    --hover: var(--accent);
+    --line: var(--sidebar-border);
+    --text: var(--foreground);
+    --dim: var(--muted-foreground);
+    --brand: light-dark(#087662, #51d1b3);
+    --selected: light-dark(#e1efeb, #193630);
+    --danger: light-dark(#a93831, #ffa398);
+    --shadow: 0 1px 3px #0000000a, 0 4px 14px #00000006;
+    --column: 768px;
+    color: var(--text);
+    background: var(--canvas);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+::selection {
+  color: var(--primary-foreground);
+  background-color: var(--primary);
+}
+
+/* Use the opaque colors checked against custom surfaces and button labels. */
+:root[data-custom-frame] [data-slot="button"].bg-primary:hover {
+  background-color: var(--primary-hover);
+}
+
+/* Menus in portals and dialogs are panels, even when shadcn uses an
+   input border or a shadow ring for their outer edge. */
+:root[data-custom-frame] .bg-popover.border-input {
+  border-color: var(--border);
+}
+:root[data-custom-frame] [data-slot="dialog-content"] {
+  --tw-ring-color: var(--border);
+}
+:root[data-custom-frame] [data-slot$="-separator"].bg-border {
+  background-color: var(--separator);
+}
+
+/* Single edges and row dividers inherit the separator. Keep explicit
+   utility colors and interactive states higher in the cascade. */
+@layer ui-base {
+  [data-theme-preview] {
+    --separator: var(--border);
+  }
+  :is([data-custom-frame], [data-theme-preview])
+    :where(.border-t, .border-b, .border-l, .border-r) {
+    border-color: var(--separator);
+  }
+  [data-custom-frame] :where(.ui-group, .divide-y) > :not(:last-child) {
+    border-bottom-color: var(--separator);
+  }
+}
+
+/* A checkbox needs a visible boundary even without its checkmark. */
+:root[data-custom-frame] [data-slot="checkbox"]:not([data-checked]) {
+  border-color: var(--muted-foreground);
+}
+@media (prefers-contrast: more) {
+  :root[data-custom-frame] body {
+    --border: var(--muted-foreground);
+    --sidebar-border: var(--border);
+    --input: var(--border);
+    --separator: var(--border);
+    --ring: var(--foreground);
+    --scrollbar-thumb: var(--muted-foreground);
+    --sidebar-ring: var(--ring);
+  }
+}
+
+:root[data-custom-frame]
+  :is(
+    button,
+    input,
+    textarea,
+    select,
+    summary,
+    a,
+    [role="combobox"],
+    [role="tab"],
+    [role^="menuitem"],
+    [role="option"],
+    [role="checkbox"]
+  ):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+:root[data-custom-frame]
+  .border-input:focus-visible:not([aria-invalid="true"]) {
+  border-color: var(--input);
+}
+:root[data-custom-frame]
+  :is(.ui-segment, .border-transparent):focus-visible:not(
+    [aria-invalid="true"]
+  ) {
+  border-color: transparent;
+}
+
+/* The prompt has one rounded frame. Keep the buttons inside it separately
+   focusable without drawing a second rectangle around the text area. */
+:root[data-custom-frame] [data-chat-composer] form:has([data-prompt-body]) {
+  &:focus-within {
+    border-color: var(--input);
+  }
+  &:has([data-prompt-body] :is(textarea, [role="textbox"]):focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -1px;
+  }
+  & [data-prompt-body] :is(textarea, [role="textbox"]):focus-visible {
+    outline: none;
+  }
+}
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+/* Keep the WKWebView canvas stationary when a nested list reaches its edge. */
+#app {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+}
+.workbench :is(.overflow-auto, .overflow-y-auto, textarea) {
+  overscroll-behavior: contain;
+}
+body {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-color: var(--scrollbar-thumb, var(--input)) transparent;
+  scrollbar-width: thin;
+}
+
+@layer components {
+  .wb-logo {
+    background: currentColor;
+    mask:
+      url("../../packages/ui/brand/inf-pixel-mark.svg") center / contain
+      no-repeat;
+  }
+}
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
+@tailwind utilities;
+@layer components {
+  .workbench {
+    --rail: 56px;
+    --footer-height: 36px;
+    --chat-gutter: 0.75rem;
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr);
+    width: 100%;
+    height: 100dvh;
+    overflow: clip;
+    padding: env(safe-area-inset-top) calc(10px + env(safe-area-inset-right))
+      10px env(safe-area-inset-left);
+    color: var(--foreground);
+    background-color: var(--frame);
+    font-size: var(--text-ui);
+    line-height: 1.5;
+  }
+  .workspace-titlebar,
+  .workspace-rail,
+  .workspace-navigation {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .workspace-titlebar {
+    grid-area: 1 / 1 / 2 / -1;
+    margin-right: -10px;
+    padding-right: 8px;
+  }
+  .workspace-navigation {
+    height: 100%;
+    min-width: max-content;
+    margin: 0;
+    padding: 0 10px;
+  }
+  .workspace-navigation[data-sidebar="true"] {
+    width: calc(var(--rail) + var(--list) + 1px);
+    border-right: 1px solid var(--separator, var(--border));
+  }
+  [data-mac-window] .workspace-navigation {
+    padding-left: 90px;
+  }
+  .workspace-rail {
+    grid-area: 2 / 1 / 3 / 2;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0;
+    overflow-y: auto;
+  }
+  .workspace-panels {
+    grid-area: 2 / 2 / 3 / 3;
+    display: flex;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--sidebar-border);
+    border-radius: var(--radius-xl);
+    background: var(--surface);
+  }
+  .workspace-editor {
+    container: editor-pane / size;
+  }
+  .workspace-sidebar:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: none;
+    min-height: 0;
+    width: var(--list);
+    background: var(--sidebar);
+    border-right: 1px solid var(--separator, var(--border));
+  }
+  .workspace-sidebar:has(> .sidebar-grip) {
+    position: relative;
+    transition:
+      border-color 120ms ease-out,
+      box-shadow 120ms ease-out;
+  }
+  .sidebar-grip {
+    position: absolute;
+    z-index: 10;
+    top: 0;
+    right: -5px;
+    width: 9px;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .workspace-sidebar:has(> .sidebar-grip:hover) {
+    border-color: var(--muted-foreground);
+    box-shadow: inset -1px 0 var(--muted-foreground);
+  }
+  .workspace-sidebar:has(> .sidebar-grip:is(:focus-visible, :active)) {
+    border-color: var(--ring);
+    box-shadow: inset -1px 0 var(--ring);
+  }
+  @media (min-width: 640px) {
+    .workbench {
+      --chat-gutter: 1.25rem;
+    }
+    [data-mobile-app] .workbench {
+      --chat-gutter: clamp(1.25rem, 20cqi - 5.75rem, 2.5rem);
+    }
+  }
+  @media (pointer: coarse) {
+    .sidebar-grip {
+      right: -9px;
+      width: 17px;
+    }
+  }
+  @media (max-width: 767px) {
+    .workbench {
+      --footer-height: 44px;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: 48px minmax(0, 1fr) auto;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) 0
+        env(safe-area-inset-left);
+    }
+    .workspace-titlebar {
+      margin: 0;
+      padding: 0 4px;
+      border-bottom: 1px solid var(--separator, var(--border));
+    }
+    .workspace-navigation,
+    .workspace-navigation[data-sidebar="true"] {
+      width: auto;
+      padding: 0 2px;
+      border-right: 0;
+    }
+    .workspace-rail {
+      grid-area: 3 / 1 / 4 / 2;
+      flex-direction: row;
+      justify-content: space-around;
+      overflow-x: auto;
+      border-top: 1px solid var(--separator, var(--border));
+      gap: 2px;
+      padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
+    }
+    .workspace-panels {
+      grid-area: 2 / 1 / 3 / 2;
+      border: 0;
+      border-radius: 0;
+    }
+  }
+}
+/* Use the final width immediately. Fade only the sidebar content so the
+   grip can still overlap the editor outside the sidebar's stacking context. */
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar:not([hidden]) > .contents > .contents > * {
+    animation: workspace-panel-in 140ms var(--ease-ui);
+  }
+}
+@keyframes workspace-panel-in {
+  from {
+    opacity: 0.65;
+  }
+}
+
+@media (max-width: 767px) {
+  .workbench input,
+  .workbench textarea,
+  .workbench [contenteditable="true"],
+  [role="dialog"] input,
+  [role="dialog"] textarea {
+    font-size: 16px;
+  }
+}
+[data-switching-theme] *,
+[data-switching-theme] *::before,
+[data-switching-theme] *::after {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s;
+    animation-delay: 0s;
+    transition-delay: 0s;
+    transition-duration: 0s;
+  }
+}
+
+/* Expo already insets the webview on displays without a vertical bar. */
+[data-mobile-app] .workbench {
+  padding: 0;
+}
+@media (640px <= width < 768px) {
+  [data-mobile-app] .workspace-titlebar {
+    padding-inline: calc(var(--chat-gutter) - 1rem);
+  }
+}
+[data-mobile-app] .workspace-rail {
+  padding-bottom: 4px;
+}
+[data-mobile-app]
+  :is(.workspace-rail, .workspace-navigation, .workspace-titlebar)
+  button[aria-pressed] {
+  min-width: 42px;
+  min-height: 42px;
+}
+[data-mobile-app] .workspace-rail button svg {
+  width: 20px;
+  height: 20px;
+}
+[data-mobile-app] :is(input, textarea, [contenteditable="true"]) {
+  font-size: 16px;
+}
+
+.workspace-titlebar svg[data-mascot] {
+  width: 34px;
+  height: 18px;
+  flex: none;
+  margin-right: 4px;
+}
+@media (max-width: 767px) {
+  [data-mac-window] .workbench {
+    grid-template-rows: 45px minmax(0, 1fr) auto;
+  }
+  [data-mac-window] .workspace-navigation[data-sidebar] {
+    padding-left: 90px;
+  }
+}
+.workspace-panels:has(
+  > .workspace-sidebar:not([hidden]) [data-chat-list-actions]
+) {
+  --footer-height: 46px;
+  --sidebar-action-size: 36px;
+  --sidebar-icon-size: 18px;
+  [data-mobile-app] & {
+    --footer-height: 48px;
+    --sidebar-action-size: 40px;
+    --sidebar-icon-size: 20px;
+  }
+}
+[data-chat-list-actions] {
+  --action-size: var(--sidebar-action-size, 44px);
+  --row-height: var(--footer-height, 56px);
+  grid-template-columns: repeat(auto-fill, var(--action-size));
+  grid-auto-rows: var(--row-height);
+  scroll-padding-block: calc((var(--row-height) - var(--action-size)) / 2);
+  max-height: calc(2 * var(--row-height) + 1px);
+}

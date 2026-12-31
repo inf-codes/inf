@@ -1,0 +1,27 @@
+{
+  "name": "@inf.codes/ui-runtime",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.tsx",
+  "scripts": {
+    "build": "bun build.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "@inf.codes/ui": "workspace:*"
+  },
+  "devDependencies": {
+    "jsqr": "1.4.0",
+    "playwright-core": "1.66.1",
+    "@tailwindcss/oxide": "4.3.5",
+    "tailwindcss": "catalog:",
+    "postcss": "8.5.35",
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "typescript": "catalog:"
+  }
+}

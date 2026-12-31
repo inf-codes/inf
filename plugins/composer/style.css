@@ -1,0 +1,76 @@
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
+@tailwind utilities;
+
+[data-prompt-body]:has([data-composer-prediction]) textarea {
+  touch-action: pan-y pinch-zoom;
+}
+
+[data-prompt-body]:has([data-composer-prediction]) textarea::placeholder {
+  opacity: 0;
+}
+
+[data-chat-composer] [data-chat-destination] button {
+  height: 1.875rem;
+}
+
+@media (pointer: coarse) {
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    height: 2.25rem;
+    min-height: 2.25rem;
+  }
+}
+
+/* The terminal and keyboard can leave only a few lines for the editor. */
+@container editor-pane (height < 30rem) {
+  [data-chat-composer] {
+    --prompt-max-height: 5.25rem;
+  }
+  [data-chat-composer] [data-prompt-toolbar] {
+    margin-top: 0;
+  }
+  [data-chat-field] {
+    margin-top: 0.25rem;
+  }
+}
+@container editor-pane (height < 22rem) {
+  [data-chat-composer] {
+    --prompt-max-height: 3.75rem;
+    padding-bottom: 0.125rem;
+    max-height: calc(100% - 4.75rem);
+  }
+  [data-chat-field] form {
+    padding-block: 0.25rem;
+  }
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    min-height: 1.75rem;
+    height: 1.75rem;
+  }
+}
+@container editor-pane (height < 20rem) {
+  [data-chat-composer] [data-prompt-toolbar] button {
+    height: 2rem;
+  }
+  [data-chat-field] form {
+    padding-block: 0.125rem;
+  }
+}
+@container editor-pane (height < 17rem) {
+  [data-chat-composer] {
+    max-height: calc(100% - 4rem);
+    --prompt-max-height: 1.5rem;
+  }
+  [data-chat-composer] [data-prompt-body] textarea,
+  [data-chat-composer] [data-prompt-mirror] {
+    padding-block: 0;
+  }
+  [data-chat-field] {
+    margin-top: 0.125rem;
+  }
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    min-height: 1.5rem;
+    height: 1.5rem;
+  }
+}

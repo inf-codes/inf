@@ -1,0 +1,79 @@
+{
+  "id": "inf.files",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": ["files.read", "files.write", "git.read"],
+  "methods": ["list", "read", "write", "status", "diff"],
+  "schemas": {
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId"]
+    },
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId", "path"]
+    },
+    "write": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "content": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId", "path", "content", "expectedRevision"]
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId"]
+    },
+    "diff": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId", "path"]
+    }
+  }
+}

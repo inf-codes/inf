@@ -1,0 +1,84 @@
+# Chat view
+
+This plugin provides the conversation area in `workbench.main/v1` and the
+rename command in `workbench.header.actions/v1`. It renders the workbench's
+selected chat. A different implementation can use the same two slots.
+An unsent draft can use the same composer before the first turn exists.
+
+The timeline opens on the newest 20 turns available in the snapshot.
+**Show previous messages** prepends earlier turns while keeping the visible
+turn in place. The right edge jumps between individual prompts and replies. The shared virtual list measures mounted rows and retains the current reply. The down arrow
+returns to the latest reply and resumes following updates. The current window
+remembers reading positions for up to 32 chats. If the owner sets
+`chat.hasMore`, the view fetches older pages through
+`inf.conversation/page` using an exclusive `beforeTurnId`. An empty
+snapshot loads the latest page automatically. Overlapping snapshots keep the
+loaded prefix and replace the more recent rows. Explicit export fetches the
+rest of the conversation, stopping if the dialog closes.
+
+## Message actions
+
+- **Retry in composer** adds the original prompt and its attachments to
+  the draft. **Quote in composer** adds the reply as a Markdown quotation.
+  Both dispatch a cancelable `inf:compose` event on the window containing
+  `{chatId, text, attachments?}` in `detail`. The composer calls
+  `preventDefault()` when it accepts the edit. The user sends separately.
+- **Retry turn** opens a confirmation for failed, stopped and interrupted
+  turns. A confirmed retry starts a new read-only request with the original
+  prompt and attachments. A disconnected turn might already have run.
+- **Forward message** delivers a text-only note to another unarchived chat
+  on the same node. No provider starts. Only an explicit `turn.origin`
+  creates a collapsed receipt with the source, text and task ID.
+- **Fork chat from here** passes a completed turn and a fresh operation ID
+  to `inf.conversation/fork`, then opens the returned chat. If delivery fails,
+  retrying the same action uses the same operation ID while the row is mounted.
+- **Export chat** copies or downloads a Markdown transcript of the chat,
+  including messages outside the visible page. It includes attachment names
+  and excludes attachment bytes and activity details.
+- Archived chats retain reading, copying, export and restore controls.
+  Editable chats expose `chat.message.actions/v1` with `{message, turn}`.
+  A structured interaction uses `chat.questions/v1` until answered.
+
+## Rendering and attachments
+
+Markdown is rendered as React elements with GitHub-flavored Markdown support.
+Embedded HTML stays text. External image references render as labels.
+HTTP(S) links copy the destination without navigating the workbench.
+Markdown above 100,000 UTF-16 code units displays as plain text.
+KaTeX produces MathML for recognized formulas and leaves unsupported
+commands readable as source. Code blocks and unified patches use the
+workbench's syntax theme. Only explicit provider citations become external
+source links. Their queries and fragments are stripped and local icons avoid
+fetching favicons.
+
+The view inserts activity at the supplied UTF-16 offset in the answer. It
+groups adjacent commands, shows a timer after five seconds, and preserves
+expanded output across updates. Child activity belongs to the matching
+agent. Plans, file changes, nested tools, steers and token totals use the
+provider's supplied data.
+
+Incoming prompt images are queued near the viewport. Other previews load when opened. The view requests the turn's attachment bytes from
+`inf.conversation/attachments`. Generated images set `output: true`.
+Text files display as UTF-8. Image previews accept PNG, JPEG and WebP.
+
+To annotate an image, choose **Annotate**, tap a point or drag a rectangle
+and write a note. With the canvas focused, use arrow keys to position a
+point, Shift to extend a region and Enter to start writing. Select a saved
+note to edit it. **Add to draft** appends a numbered image copy and an
+editable list. Before encoding, the view requests the remaining attachment
+budget via `inf:compose-budget`. If no encoding fits, the notes stay open.
+The original file and conversation remain unchanged.
+
+## Verification
+
+With Chrome and a current Core build, run the focused integration tests
+from the repository root.
+
+```sh
+bun run --cwd plugins/chat-view typecheck
+bun test ./packages/ui-runtime/tests/{timeline,incoming,questions,appearance}.browser.ts
+```
+
+The tests cover responsive snapshots, clipboard and draft behavior,
+untrusted Markdown, history navigation, diff colors, attachment markup,
+archived threads and a real Core fork and question round trip.

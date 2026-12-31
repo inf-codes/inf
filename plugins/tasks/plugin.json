@@ -1,0 +1,105 @@
+{
+  "id": "inf.tasks",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": ["db.own", "values.own", "chats.read"],
+  "methods": [
+    "create",
+    "get",
+    "list",
+    "setStatus",
+    "preferences",
+    "setPreferences"
+  ],
+  "schemas": {
+    "create": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["low", "normal", "high"]
+        },
+        "operationId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "title"]
+    },
+    "get": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "integer"
+        }
+      },
+      "required": ["taskId"]
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "cursor": {
+          "type": "integer"
+        },
+        "chatId": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "setStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "taskId": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "archived"]
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["taskId", "status", "expectedRevision"]
+    },
+    "preferences": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "setPreferences": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "priority": {
+          "type": "string",
+          "enum": ["low", "normal", "high"]
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["priority", "expectedRevision"]
+    }
+  }
+}

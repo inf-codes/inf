@@ -1,0 +1,38 @@
+import { defineView, type Selection, useCore } from "@inf.codes/ui-runtime";
+import { AddProject } from "./add-project";
+import { ChatList } from "./list";
+
+function OpenRepository(context: Selection) {
+  const { state, plugin, selected, error } = useCore();
+  if (!state) return null;
+  const close = () => context.closeRepository?.();
+  return (
+    <AddProject
+      key={state.identity.nodeId}
+      dispatch={plugin}
+      nodeId={state.identity.nodeId}
+      device={selected ?? state.identity.deviceId}
+      local={
+        selected === null &&
+        typeof window !== "undefined" &&
+        "__TAURI_INTERNALS__" in window
+      }
+      locked={false}
+      online={!error}
+      close={close}
+      checkList={() => {
+        close();
+        context.openSidebar?.();
+      }}
+      created={(workspace) => {
+        close();
+        context.newChat?.(workspace.id);
+      }}
+    />
+  );
+}
+
+export default defineView((ui) => {
+  ui.slots.add("workbench.sidebar/v1", ChatList);
+  ui.slots.add("workbench.blank/v1", OpenRepository);
+});

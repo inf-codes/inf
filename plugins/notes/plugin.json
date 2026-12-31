@@ -1,0 +1,59 @@
+{
+  "id": "inf.notes",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": ["db.own", "values.own", "rpc:inf.projects/chat"],
+  "methods": ["add", "list", "pin", "pinned", "chat"],
+  "schemas": {
+    "add": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["text"]
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "pin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["id"]
+    },
+    "pinned": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "chat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "integer"
+        },
+        "workspaceId": {
+          "type": "string"
+        }
+      },
+      "required": ["id", "workspaceId"]
+    }
+  }
+}

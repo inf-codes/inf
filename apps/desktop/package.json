@@ -1,0 +1,11 @@
+{
+  "name": "app-desktop",
+  "private": true,
+  "scripts": {
+    "dev": "tauri dev --no-dev-server",
+    "build:plugins": "bun run --cwd ../.. build:plugins"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "catalog:"
+  }
+}
