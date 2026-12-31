@@ -14,7 +14,7 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Preview } from "./preview";
 
 const bases = [
@@ -113,9 +113,23 @@ export function ThemeEditor({
   // Keep the last valid swatch and preview while a hex code is incomplete.
   const [partial, setPartial] = useState<Partial<Colors>>({});
   const preview = useMemo(() => palette(colors), [colors]);
+  const scroller = useRef<HTMLDivElement>(null);
   const theme = { name: name.trim(), colors: { ...colors, ...partial } };
   const invalidName = editedName !== undefined && !validName(theme.name);
   const valid = validTheme(theme);
+
+  // Expo resizes the WebView after the keyboard has already focused the field.
+  useEffect(() => {
+    const pane = scroller.current;
+    if (!pane) return;
+    const observer = new ResizeObserver(() => {
+      const field = pane.ownerDocument.activeElement;
+      if (field instanceof HTMLInputElement && pane.contains(field))
+        field.scrollIntoView({ block: "nearest", inline: "nearest" });
+    });
+    observer.observe(pane);
+    return () => observer.disconnect();
+  }, []);
 
   function change(role: Role, value: string) {
     setError("");
@@ -171,89 +185,95 @@ export function ThemeEditor({
         }
       }}
     >
-      <div className="flex shrink-0 items-center gap-4 border-b border-border p-4">
-        <div className="min-w-0 flex-1 space-y-2">
-          <Label htmlFor={id}>Theme name</Label>
-          <Input
-            id={id}
-            aria-label="Theme name"
-            aria-invalid={invalidName}
-            aria-describedby={invalidName ? `${id}-hint` : undefined}
-            autoComplete="off"
-            placeholder="My theme"
-            value={name}
-            onChange={(event) => {
-              setError("");
-              setName(event.currentTarget.value);
-            }}
-            className="h-9 pointer-coarse:h-10"
-          />
-          {invalidName && (
-            <p id={`${id}-hint`} role="alert" className="text-xs">
-              Use 1–48 letters, numbers, spaces or . _ ( ) -
-            </p>
-          )}
-        </div>
-        <div
-          className="w-[30%] shrink-0 overflow-hidden rounded-xl border border-border p-1"
-          style={{ backgroundColor: preview.effective.frame }}
-        >
-          <div className="overflow-hidden rounded-lg">
-            <Preview theme={preview} />
+      <div
+        ref={scroller}
+        data-theme-scroll=""
+        className="min-h-0 flex-1 scroll-py-3 overflow-x-hidden overflow-y-scroll overscroll-y-contain [touch-action:pan-y_pinch-zoom] [-webkit-overflow-scrolling:touch] [@media(min-height:32rem)]:scroll-pt-28"
+      >
+        <div className="top-0 z-10 flex items-center gap-4 border-b border-border bg-background p-4 [@media(min-height:32rem)]:sticky">
+          <div className="min-w-0 flex-1 space-y-2">
+            <Label htmlFor={id}>Theme name</Label>
+            <Input
+              id={id}
+              aria-label="Theme name"
+              aria-invalid={invalidName}
+              aria-describedby={invalidName ? `${id}-hint` : undefined}
+              autoComplete="off"
+              placeholder="My theme"
+              value={name}
+              onChange={(event) => {
+                setError("");
+                setName(event.currentTarget.value);
+              }}
+              className="h-9 scroll-mt-9 pointer-coarse:h-10"
+            />
+            {invalidName && (
+              <p id={`${id}-hint`} role="alert" className="text-xs">
+                Use 1–48 letters, numbers, spaces or . _ ( ) -
+              </p>
+            )}
+          </div>
+          <div
+            className="w-[30%] shrink-0 overflow-hidden rounded-xl border border-border p-1"
+            style={{ backgroundColor: preview.effective.frame }}
+          >
+            <div className="overflow-hidden rounded-lg">
+              <Preview theme={preview} />
+            </div>
           </div>
         </div>
-      </div>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-4">
-        <fieldset className="min-w-0">
-          <legend className="mb-2 font-medium">Base palette</legend>
-          <div className="grid grid-cols-3 gap-2">
-            {bases.map(([key, label]) => (
-              <Button
-                type="button"
-                key={key}
-                variant="outline"
-                aria-pressed={sameColors(theme.colors, presets[key])}
-                className="h-9 min-w-0 px-1 aria-pressed:border-foreground aria-pressed:bg-muted pointer-coarse:h-10"
-                onClick={() => {
-                  setError("");
-                  setPartial({});
-                  setColors(presets[key]);
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  className="grid size-4 shrink-0 place-items-center rounded-full border border-foreground/25"
-                  style={{ backgroundColor: presets[key].background }}
+        <div className="space-y-5 p-4">
+          <fieldset className="min-w-0">
+            <legend className="mb-2 font-medium">Base palette</legend>
+            <div className="grid grid-cols-3 gap-2">
+              {bases.map(([key, label]) => (
+                <Button
+                  type="button"
+                  key={key}
+                  variant="outline"
+                  aria-pressed={sameColors(theme.colors, presets[key])}
+                  className="h-9 min-w-0 px-1 aria-pressed:border-foreground aria-pressed:bg-muted pointer-coarse:h-10"
+                  onClick={() => {
+                    setError("");
+                    setPartial({});
+                    setColors(presets[key]);
+                  }}
                 >
                   <span
-                    className="size-1.5 rounded-full"
-                    style={{ backgroundColor: presets[key].primary }}
-                  />
-                </span>
-                {label}
-              </Button>
-            ))}
-          </div>
-        </fieldset>
-        <fieldset className="min-w-0">
-          <legend className="mb-2 font-medium">Surfaces</legend>
-          <div className="ui-group px-3">
-            {baseRoles.slice(0, 6).map(field)}
-          </div>
-        </fieldset>
-        <fieldset className="min-w-0">
-          <legend className="mb-2 font-medium">Text and accents</legend>
-          <div className="ui-group px-3">{baseRoles.slice(6).map(field)}</div>
-        </fieldset>
-        <fieldset className="min-w-0">
-          <legend className="mb-2 font-medium">Details</legend>
-          <div className="ui-group px-3">{optionalRoles.map(field)}</div>
-          <p className="ui-hint mt-2 text-xs">
-            Auto links Control and Separator to Border, and Focus to Primary.
-          </p>
-        </fieldset>
+                    aria-hidden="true"
+                    className="grid size-4 shrink-0 place-items-center rounded-full border border-foreground/25"
+                    style={{ backgroundColor: presets[key].background }}
+                  >
+                    <span
+                      className="size-1.5 rounded-full"
+                      style={{ backgroundColor: presets[key].primary }}
+                    />
+                  </span>
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-2 font-medium">Surfaces</legend>
+            <div className="ui-group px-3">
+              {baseRoles.slice(0, 6).map(field)}
+            </div>
+          </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-2 font-medium">Text and accents</legend>
+            <div className="ui-group px-3">{baseRoles.slice(6).map(field)}</div>
+          </fieldset>
+          <fieldset className="min-w-0">
+            <legend className="mb-2 font-medium">Details</legend>
+            <div className="ui-group px-3">{optionalRoles.map(field)}</div>
+            <p className="ui-hint mt-2 text-xs">
+              Auto links Control and Separator to Border, and Focus to Primary.
+            </p>
+          </fieldset>
+        </div>
       </div>
-      <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border p-4">
+      <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border p-4 [@media(max-height:24rem)]:py-2">
         {error && (
           <p role="alert" className="w-full text-sm wrap-anywhere">
             {error}

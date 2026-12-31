@@ -1,0 +1,29 @@
+{
+  "id": "inf.themes",
+  "version": "1.3.0",
+  "name": "Theme library",
+  "description": "Share custom color palettes across devices connected to this computer.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:palette",
+  "usage": "Manage saved themes in Settings → Appearance. Each device chooses its own active theme.",
+  "entries": { "server": "server.ts" },
+  "permissions": ["values.own"],
+  "methods": ["list", "replace"],
+  "schemas": {
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "replace": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "themes": { "type": "array" }
+      },
+      "required": ["expectedRevision", "themes"]
+    }
+  }
+}

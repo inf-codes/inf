@@ -51,6 +51,7 @@ import {
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Preview } from "./preview";
 import { ThemeEditor } from "./theme-editor";
+import { useLibraryStatus, useLibrarySync } from "./theme-sync";
 
 const codeKey = "inf.codes.codeScheme";
 const modes = { light: "Light", dark: "Dark", oled: "OLED" };
@@ -79,6 +80,7 @@ function systemMode() {
 }
 
 export function useAppearance() {
+  useLibrarySync();
   const { active, selected } = useThemes();
   const scheme = useCodeScheme();
   useLayoutEffect(() => {
@@ -119,6 +121,7 @@ export function useAppearance() {
 type Draft = { id?: string; initial: NamedTheme };
 
 export function Appearance() {
+  const { shared, online, issue } = useLibraryStatus();
   const { active, selected, select, themes, save, remove } = useThemes();
   const scheme = useCodeScheme();
   const preferred = useSyncExternalStore(onModeChange, systemMode);
@@ -213,7 +216,7 @@ export function Appearance() {
   return (
     <>
       <p className="ui-hint md:-mt-3">
-        Your theme and code colors are saved on this device.
+        Your active theme and code colors stay on this device.
       </p>
       <section>
         <div className="mb-3 flex items-center justify-between gap-2">
@@ -254,9 +257,19 @@ export function Appearance() {
             {themes.map(themeButton)}
           </div>
         )}
-        <p className="ui-hint">
-          You can also ask an agent to create a theme and install it from chat.
+        <p className="ui-hint" aria-live="polite">
+          {issue ||
+            (online
+              ? "Themes sync across devices connected to this computer."
+              : shared
+                ? "Offline. Changes will sync when you reconnect."
+                : "Themes are saved on this device.")}
         </p>
+        {!themes.length && (
+          <p className="ui-hint">
+            Ask an agent to design a theme and install it from chat.
+          </p>
+        )}
       </section>
       {error && <p role="alert">{error}</p>}
       <Sheet
@@ -293,7 +306,8 @@ export function Appearance() {
           <DialogHeader>
             <DialogTitle>Remove theme?</DialogTitle>
             <DialogDescription className="wrap-anywhere">
-              Remove “{removing?.name}” from this device?
+              Remove “{removing?.name}” from{" "}
+              {shared ? "the shared library on all devices" : "this device"}?
               {removing?.id === selected &&
                 " Your theme will follow the system."}
             </DialogDescription>

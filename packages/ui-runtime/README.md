@@ -28,9 +28,13 @@ When retiring an entire optional view, remove it from `views` and add its ID to 
 
 ## Custom themes
 
-Open **Settings → Appearance → New theme** to start with the current palette. The editor previews the colors and adjusts contrast for readability. Saved themes and the active selection belong to this device.
+Open **Settings → Appearance → New theme** to start with the current palette. The editor previews the colors and adjusts contrast for readability. On a phone, swipe through the palette while the save and cancel controls stay in reach.
 
-The optional **Theme suggestions** plugin provides the `propose_theme` tool and its chat widget together. Ask an agent to make a theme for Inf, for example “Design a dark ocean theme with mint highlights.” Each proposal contains a name and hex colors. The computer saves suggestions with the originating chat. **Install theme** adds a copy to **My themes** on the current device. **Apply theme** switches to it. Disabling suggestions leaves saved palettes available in Settings.
+The selected computer stores **My themes** in its Core profile through the built-in `inf.themes` plugin. Paired clients share additions, edits and removals. Each device chooses its own active theme and syntax colors. Removing the active theme returns that device to the system appearance.
+
+Existing local themes join the first computer's library. Each additional computer has a separate cache. Changes made offline sync on reconnect. Concurrent edits to a palette are kept as separate copies. When connected to an older computer without the library plugin, themes remain local.
+
+The optional **Theme suggestions** plugin provides the `propose_theme` tool and its chat widget together. Ask an agent to make a theme for Inf, for example “Design a dark ocean theme with mint highlights.” Each proposal contains a name and hex colors. The computer saves suggestions with the originating chat. **Install theme** adds a copy to **My themes**. **Apply theme** switches to it on this device. Disabling suggestions leaves saved palettes available in Settings.
 
 ## Drafts in saved replies
 

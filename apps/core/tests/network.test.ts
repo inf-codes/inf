@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { presets } from "../../../plugins/theme-assist/palette";
 import { newProfile, root, start, target } from "./harness";
 
 type Server = ReturnType<typeof start>;
@@ -49,6 +50,42 @@ async function cluster(run: (owner: Server, peer: Server) => Promise<void>) {
     await proc.exited;
   }
 }
+
+test.skipIf(process.platform === "win32")(
+  "paired clients share the selected computer's theme library over the relay",
+  async () => {
+    await cluster(async (a, b) => {
+      const onLaptop = (method: string, params = {}) =>
+        a.call("network.call", {
+          peer: "laptop",
+          method: "plugin.call",
+          params: { plugin: "inf.themes", method, params },
+        });
+      const themes = [
+        {
+          id: "custom-00112233445566778899aabbccddeeff",
+          name: "Midnight",
+          colors: presets.oled,
+        },
+      ];
+      await onLaptop("replace", { expectedRevision: 0, themes });
+      expect(await b.plugin("inf.themes", "list")).toEqual({
+        revision: 1,
+        themes,
+      });
+      expect(await a.plugin("inf.themes", "list")).toEqual({
+        revision: 0,
+        themes: [],
+      });
+      await b.plugin("inf.themes", "replace", {
+        expectedRevision: 1,
+        themes: [],
+      });
+      expect(await onLaptop("list")).toEqual({ revision: 2, themes: [] });
+    });
+  },
+  25000,
+);
 
 test.skipIf(process.platform === "win32")(
   "typed CLI addresses a remote plugin and preserves offline snapshots",

@@ -6,6 +6,7 @@
     ".": "./src/server.ts",
     "./acp": "./src/acp.ts",
     "./server": "./src/server.ts",
+    "./themes": "./src/themes.ts",
     "./tools": "./src/tools.ts"
   },
   "scripts": {

@@ -219,7 +219,74 @@ test("the embedded phone can edit its palette without a connected computer", asy
     await page.getByRole("option", { name: "Appearance" }).tap();
     await button("New theme").tap();
     const dialog = page.getByRole("dialog", { name: "New theme" });
-    await dialog.getByLabel("Theme name", { exact: true }).fill("Night sky");
+    const name = dialog.getByLabel("Theme name", { exact: true });
+    await name.fill("Night sky");
+    // A programmatic fill scrolls even a touch-locked WebView. Use Chrome's
+    // touch pipeline on the folded Duo and then with the keyboard taking space.
+    await page.setViewportSize({ width: 444, height: 665 });
+    await page.evaluate(() =>
+      window.__infLayout?.({
+        edge: "right",
+        inset: 70,
+        top: 120,
+        bottom: 20,
+        width: 48,
+        offset: 12,
+      }),
+    );
+    const pane = dialog.locator("[data-theme-scroll]");
+    const touch = await page.context().newCDPSession(page);
+    async function swipeUp() {
+      const { x, y, height, before } = await pane.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          x: rect.x + rect.width * 0.25,
+          y: rect.y,
+          height: rect.height,
+          before: el.scrollTop,
+        };
+      });
+      expect(height).toBeGreaterThan(100);
+      for (let step = 0; step <= 10; step++) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: step ? "touchMove" : "touchStart",
+          touchPoints: [{ x, y: y + height * (0.9 - step * 0.07) }],
+        });
+      }
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+      await page.waitForFunction(
+        (before) =>
+          (document.querySelector("[data-theme-scroll]")?.scrollTop ?? 0) >
+          before + 30,
+        before,
+      );
+    }
+    await swipeUp();
+    await name.tap();
+    await page.setViewportSize({ width: 444, height: 220 });
+    await page.waitForFunction(() => {
+      const input = document
+        .querySelector('input[aria-label="Theme name"]:focus')
+        ?.getBoundingClientRect();
+      const pane = document
+        .querySelector("[data-theme-scroll]")
+        ?.getBoundingClientRect();
+      return (
+        input && pane && input.top >= pane.top && input.bottom <= pane.bottom
+      );
+    });
+    if (process.env.INF_UI_EVIDENCE)
+      await page.screenshot({
+        path: `${home}/theme-editor-short.png`,
+        animations: "disabled",
+      });
+    await swipeUp();
+    await touch.detach();
+    await page.evaluate(() => window.__infLayout?.({ edge: "none" }));
+    await page.setViewportSize({ width: 320, height: 680 });
     await dialog.getByLabel("Primary hex", { exact: true }).fill("#85cbff");
     expect(
       await dialog.evaluate(

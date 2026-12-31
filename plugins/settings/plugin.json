@@ -1,12 +1,12 @@
 {
   "id": "inf.settings",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "name": "Settings",
   "description": "Manage preferences, create custom themes and customize code colors.",
   "author": "inf.codes",
   "category": "Workspace",
   "icon": "ph:gear",
-  "usage": "Open Settings → Appearance to create, edit or switch themes on this device. Enable Theme suggestions to design themes with an agent in chat.",
+  "usage": "Open Settings → Appearance to manage the shared library. Choose an active theme on each device. Enable Theme suggestions to design themes in chat.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.tools/v1", "workbench.pages/v1"]
@@ -15,5 +15,9 @@
     "view": "ui.tsx",
     "style": "style.css"
   },
-  "permissions": ["identity.read"]
+  "permissions": [
+    "identity.read",
+    "rpc:inf.themes/list",
+    "rpc:inf.themes/replace"
+  ]
 }
