@@ -1,4 +1,5 @@
-import { join, resolve } from "node:path";
+import { realpathSync, statSync } from "node:fs";
+import { dirname, join, resolve, sep } from "node:path";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
 import policy from "./distribution.json";
 import { pluginMedia } from "./plugin-media";
@@ -6,9 +7,17 @@ import { pack, publisher } from "./publisher";
 import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
-const [mode, arg, path, extra] = Bun.argv.slice(2);
+const [operation, arg, path, extra] = Bun.argv.slice(2);
+const desktop = operation === "--desktop-plugin";
+const mode = desktop ? "--plugin" : operation;
 const sourceDir =
-  mode === "--plugin" && arg ? resolve(arg) : path ? resolve(path) : undefined;
+  mode === "--plugin" && arg
+    ? desktop
+      ? realpathSync(arg)
+      : resolve(arg)
+    : path
+      ? resolve(path)
+      : undefined;
 const source = sourceDir ? await readPlugin(sourceDir) : undefined;
 const requested: string | undefined =
   mode === "--plugin" && arg
@@ -28,6 +37,8 @@ if (
   throw Error(
     "Pass --plugin <directory with a view> or --pack <view ID> [source directory]",
   );
+if (desktop && (!requested || requested.startsWith("inf.")))
+  throw Error("Select a local plugin with a non-reserved ID and a view");
 if (requested && !sourceDir && !Object.hasOwn(policy.views, requested))
   throw Error("An additional view requires a source directory");
 const out = process.env.INF_VIEW_DIST ?? join(base, "dist");
@@ -54,14 +65,47 @@ async function editorWorker() {
   return JSON.stringify(await outputs[0].text());
 }
 
+// Folder builds should never pull local files outside this plugin into the
+// signed UI. Check resolved files, including re-exports, CSS URLs and symlinks.
+// Bun workspaces can hoist installed dependencies into a parent node_modules.
+function desktopImports(dir: string, entry: string): Bun.BunPlugin {
+  const roots = [dir + sep];
+  for (
+    let parent = dirname(dir);
+    parent !== dirname(parent);
+    parent = dirname(parent)
+  )
+    roots.push(join(parent, "node_modules") + sep);
+  return {
+    name: "desktop-plugin-files",
+    setup(build) {
+      build.onLoad({ filter: /.*/, namespace: "file" }, ({ path }) => {
+        if (path === entry) return; // generated in-memory registration module
+        const file = realpathSync(path);
+        if (
+          !roots.some((root) => file.startsWith(root)) ||
+          !statSync(file).isFile()
+        )
+          throw Error(
+            "UI import outside plugin directory or installed dependencies",
+          );
+      });
+    },
+  };
+}
+
 async function bundle(
   name: string,
   dir: string,
   source?: string,
   style?: string,
 ) {
-  const entry = join(dir, source ? "view.ts" : "main.tsx");
+  const entry = join(dir, source ? "__inf.entry.ts" : "main.tsx");
   const { outputs } = await Bun.build({
+    ...(desktop && {
+      env: "disable" as const,
+      tsconfigRaw: { compilerOptions: {} },
+    }),
     target: "browser",
     format: "iife",
     minify: true,
@@ -88,6 +132,7 @@ async function bundle(
     },
     plugins: source
       ? [
+          ...(desktop ? [desktopImports(dir, entry)] : []),
           {
             name: "shared-ui-modules",
             setup(build) {
@@ -163,6 +208,14 @@ for (const [id, folder] of Object.entries(entries)) {
   ) {
     throw Error(`Invalid view manifest for ${id}`);
   }
+  // The stylesheet is read before Bun's onLoad hook runs.
+  if (desktop) {
+    for (const name of [view, style]) {
+      const file = realpathSync(join(dir, name));
+      if (!file.startsWith(dir + sep) || !statSync(file).isFile())
+        throw Error("UI entry outside plugin directory");
+    }
+  }
   const built = await bundle(
     id,
     dir,
@@ -178,6 +231,7 @@ for (const [id, folder] of Object.entries(entries)) {
       id,
       { manifest, ...built },
       server ? await buildServer(dir, server) : undefined,
+      desktop ? "desktop" : "catalog",
     );
 }
 if (!requested)

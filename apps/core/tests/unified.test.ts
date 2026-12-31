@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { verifyRelease } from "../../../packages/ui-runtime/src/updates";
 import { newProfile, root, start, target } from "./harness";
@@ -61,6 +62,19 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         },
       });
       if (result.exitCode) throw Error(result.stderr.toString());
+      return result.stdout.toString();
+    }
+
+    function packFolder(folder: string) {
+      return run(
+        "bun",
+        "--no-env-file",
+        "--no-install",
+        "--no-macros",
+        "packages/ui-runtime/build.ts",
+        "--desktop-plugin",
+        resolve(folder),
+      );
     }
 
     run("bun", "--no-macros", "packages/ui-runtime/publisher.ts");
@@ -70,7 +84,80 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
     await Bun.write(bundled, "[]");
     await Bun.write(join(source, "style.css"), "@tailwind utilities;");
 
-    async function publish(version: string) {
+    // A view-only folder produces a signed envelope without a server wrapper.
+    // No pre-approved release should appear in the configured catalog.
+    const uiSource = join(home, "view-only");
+    const uiManifest = {
+      id: "test.folder",
+      version: "1.0.0",
+      entries: { view: "ui.tsx", style: "style.css" },
+      permissions: [],
+      requires: sourceManifest.requires,
+    };
+    const uiFile = join(uiSource, "plugin.json");
+    await Bun.write(uiFile, JSON.stringify(uiManifest));
+    await Bun.write(join(uiSource, "style.css"), "@tailwind utilities;");
+    const uiEntry = join(uiSource, "ui.tsx");
+    // Hoisted dependencies and relative source imports still work. Other
+    // files next to the selected folder must never enter a signed release.
+    await Bun.write(
+      join(home, "node_modules/test-label/index.js"),
+      'export default "Local label";',
+    );
+    await Bun.write(
+      join(uiSource, "label.ts"),
+      'export {default} from "test-label";',
+    );
+    await Bun.write(
+      uiEntry,
+      'import label from "./label"; export default () => label;',
+    );
+    const envelope = packFolder(uiSource);
+    const plain = await verifyRelease(envelope, publicKey);
+    expect(plain.js).toContain("Local label");
+    expect(plain.manifest).toMatchObject(uiManifest);
+    expect(plain.manifest.unified).toBeUndefined();
+    expect(plain.manifest.serverPermissions).toBeUndefined();
+    expect(
+      await Bun.file(join(catalog, `${uiManifest.id}.json`)).exists(),
+    ).toBe(false);
+    const outside = join(home, "outside.json");
+    await Bun.write(outside, '{"name":"outside"}');
+    await Bun.write(
+      join(uiSource, "label.ts"),
+      'export {default} from "../outside.json";',
+    );
+    expect(() => packFolder(uiSource)).toThrow(
+      "UI import outside plugin directory",
+    );
+    if (process.platform !== "win32") {
+      symlinkSync(outside, join(uiSource, "linked.json"));
+      await Bun.write(
+        join(uiSource, "label.ts"),
+        'export {default} from "./linked.json";',
+      );
+      expect(() => packFolder(uiSource)).toThrow(
+        "UI import outside plugin directory",
+      );
+      symlinkSync(outside, join(uiSource, "linked.css"));
+      await Bun.write(
+        uiFile,
+        JSON.stringify({
+          ...uiManifest,
+          entries: { ...uiManifest.entries, style: "linked.css" },
+        }),
+      );
+      expect(() => packFolder(uiSource)).toThrow(
+        "UI entry outside plugin directory",
+      );
+    }
+    await Bun.write(
+      uiFile,
+      JSON.stringify({ ...uiManifest, id: "inf.reserved" }),
+    );
+    expect(() => packFolder(uiSource)).toThrow("non-reserved ID");
+
+    async function publish(version: string, fromFolder = false) {
       await Bun.write(
         join(source, "skills/release/SKILL.md"),
         `---
@@ -116,11 +203,20 @@ Tell the user which release is running using the provided notes.`,
         export default defineView(ui=>ui.slots.add("workbench.tools/v1",Example));
       `,
       );
-      run("bun", "run", "plugin:pack", source);
-      const { view, server } = (await Bun.file(artifact).json()) as {
-        view: string;
-        server: string;
-      };
+      let archive: string;
+      if (fromFolder) {
+        archive = packFolder(source);
+        expect(await Bun.file(artifact).exists()).toBe(false);
+        expect(await Bun.file(join(source, "dist/server.js")).exists()).toBe(
+          false,
+        );
+      } else {
+        run("bun", "run", "plugin:pack", source);
+        archive = await Bun.file(artifact).text();
+      }
+      const release = JSON.parse(archive);
+      expect(Object.keys(release).sort()).toEqual(["server", "view"]);
+      const { view, server } = release as { view: string; server: string };
       const payload = await verifyRelease(view, publicKey);
       expect(payload.manifest).toMatchObject({
         id,
@@ -149,10 +245,15 @@ Tell the user which release is running using the provided notes.`,
         new Bun.CryptoHasher("sha256").update(server).digest("hex"),
       );
       const digest = new Bun.CryptoHasher("sha256").update(view).digest("hex");
-      return { view, server, args: { id, version, digest, unified: true } };
+      return {
+        archive,
+        view,
+        server,
+        args: { id, version, digest, unified: true },
+      };
     }
 
-    const first = await publish("1.0.0");
+    const first = await publish("1.0.0", true);
     run("cargo", "build", "--locked", "-p", "inf-core");
     const launch = (feed = catalog) =>
       start(profile, bundled, { INF_VIEW_CATALOG: feed }, binary);
@@ -196,6 +297,41 @@ Tell the user which release is running using the provided notes.`,
       expect(response).toEqual({ envelope: release.view });
     }
     try {
+      // The desktop picker and consent are native. Even with a valid signature,
+      // an IPC caller cannot invoke the picker or submit bytes for installation.
+      expect(await listing()).toBeUndefined();
+      await expect(core.call("plugins.installFolder")).rejects.toMatchObject({
+        code: "method_not_found",
+      });
+      await expect(
+        core.call("plugins.installFolder", { archive: first.archive }),
+      ).rejects.toMatchObject({
+        code: "method_not_found",
+      });
+      await expect(
+        core.call("views.install", { ...first.args, archive: first.archive }),
+      ).rejects.toMatchObject({
+        code: "invalid_params",
+      });
+      await expect(
+        core.call("market.install", {
+          id,
+          version: first.args.version,
+          revision: 0,
+          archive: first.archive,
+        }),
+      ).rejects.toMatchObject({
+        code: "invalid_params",
+      });
+      await expect(
+        core.call("views.install", first.args),
+      ).rejects.toMatchObject({ code: "view_invalid" });
+      expect(await installed()).toHaveLength(0);
+
+      // Deliberately publish those exact stdout bytes in the test catalog.
+      // The normal install, subsequent CLI upgrade and offline rollback below
+      // exercise compatibility with the native folder package format.
+      await Bun.write(artifact, first.archive);
       expect(await listing()).toMatchObject({
         id,
         bundled: false,

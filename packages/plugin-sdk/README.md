@@ -57,6 +57,17 @@ In `ui.tsx`, use [defineView and a slot](../ui-runtime/README.md#contributing-to
 
 Core enforces `permissions` on server calls. The client displays `viewPermissions` separately. Trusted JavaScript shares the WebView, React host and snapshot. Its list describes expected use and provides no JS sandbox. Inspect both entry points and their dependencies before signing. Installation accepts the full set of permissions.
 
+### Install from a local folder
+
+On the desktop where you want the plugin to run, select **This computer → Plugins → Install from folder**. Choose the folder in the system dialog. Inf supports two layouts for community plugins with a view, including those with a server entry.
+
+- A folder with one signed release JSON file and no `plugin.json` works without Bun or a private key. The app verifies the pinned publisher before prompting for installation.
+- A source folder with `plugin.json` uses the same packer as `plugin:pack`. Select **Build and sign** only if you trust the source and its dependencies. The signature will be trusted by clients using this publisher. The app passes the package directly to Core without writing to the catalog.
+
+Check the plugin ID, version and permissions, then select **Install**. The plugin opens in Plugins. Paired clients receive the signed view from this computer. The picker is local to the desktop. Use the separate marketplace flow for server-only packages.
+
+Source builds need Bun, installed dependencies, the SDK checkout and the private key matching the publisher pinned in the app. A development build uses its checkout. For a packaged build, place the SDK checkout in `~/.config/inf/sdk` or set `INF_PLUGIN_SDK_ROOT` to its absolute path in the desktop environment. Keep the key outside the plugin folder. Never ship a private key with an app or plugin. If you do not have a matching key, choose a release signed by your publisher.
+
 ### Package and distribute
 
 1. Use the private key matching the publisher pinned in Core and the clients. The default private key stays in the ignored `.inf.codes.local/publisher.pem`. For an independent build set `INF_VIEW_KEY_DIR` to a private absolute path, run `bun run views:keygen` once and use that environment to build Core, the client and releases. Keep a safe backup of the private key. Distribute only the public key in host builds.
@@ -107,7 +118,8 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `jobs.run`                           | `jobs.register`, `next`, `list`, `pause`, `run`, `enqueue`, `cancel`              |
 | `lan.manage`                         | `lan.status()` and `lan.configure({ enabled })` for the network owner's LAN relay |
 | `turns.admit`                        | Decide whether an execution node has room for a new turn                          |
-| `git.read`                           | `git.branch`, `git.history`, `git.status` and `git.diff`                          |
+| `turns.schedule`                     | Choose pending turns and decide when to pause or resume a chat's queue            |
+| `git.read`                           | `git.branch`, `git.origin`, `git.history`, `git.status` and `git.diff`            |
 | `http.request:updates`               | Use the declared HTTPS endpoint named `updates`                                   |
 | `http.direct`                        | Allow named HTTPS requests in a direct client RPC                                 |
 | `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                     |
@@ -115,17 +127,29 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 
 Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
 
+An active provider can opt into `process.spawn({binary, operation, captureImages: true})` for JSON stdio operations. The host can receive up to 32 MiB per line and 128 MiB total in this mode. It replaces large (at least 512 KiB) base64 PNG, JPEG and WebP strings with `{imageRef, mime}` before passing each frame to JavaScript. The remaining message must still fit the IPC limit. Submit a reference with `turn.image({name, mime, data: {imageRef}})` before stopping the process. References are single-use, private to that process and evicted oldest first above 32 MiB. Core validates the bytes and limits outputs to 16 images and 24 MiB of base64 combined per turn.
+
 ## Git comparisons
+
+Use `ctx.git.origin({workspaceId})` to read the first configured fetch URL of the workspace's `origin` remote as a pair such as `{host: "github.com", path: "owner/repo"}`. Core accepts HTTPS, SSH and scp-style remotes, strips credentials, the port and the trailing `.git`, and returns `null` for missing, local or unsupported remotes. Linked worktrees share the same origin. This lookup never contacts the remote. Treat the result as a hint and verify access separately.
 
 Use `ctx.git.history({workspaceId})` to list up to 100 recent commits and 256 local branches. Pass a full `commit` ID from that list or a branch name as `base` to `ctx.git.status` and `ctx.git.diff`. A branch comparison runs from its merge base with HEAD to HEAD. Omit both fields for working tree changes. Set `stats: true` on status to request line counts. A missing count means the file could not be counted. See the [Git plugin](../../plugins/git/README.md) for a review workflow.
 
 ## Turn admission and queueing
 
-`turns.start`, `turns.retry` and `turns.queue` can return a turn with status `queued` when the execution node is full. Use `turns.queue` to append another message to a busy chat. Each chat can hold 12 pending messages. Core starts the oldest eligible message when a turn completes, fails or is cancelled. A failed or cancelled turn pauses its own chat's follow-ups until another message succeeds. Other chats can still use the released slot. A turn waiting for input still holds its slot.
+`turns.start`, `turns.retry` and `turns.queue` can return a turn with status `queued` when the execution node is full. Use `turns.queue` to append another message to a busy chat. The [Conversations policy](../../plugins/conversation/queue.ts) allows 12 pending messages per chat and selects the oldest eligible message across chats. A failed or cancelled turn pauses its own chat's follow-ups until another message succeeds. Other chats can still use the released slot. A turn waiting for input still holds its slot.
 
 Use `turns.get` with the returned ID to track the turn, or `turns.queued` to list pending messages in a chat. Pending messages enter history when started. Calling `turns.cancel` or `turns.dequeue` on a pending message removes it and preserves a cancellation receipt. Repeating the same operation cannot start it again. After restart Core records unstarted messages as `interrupted` in history so they can be retried explicitly with a new operation ID.
 
 Trusted bundled servers can declare `"admission": {"method":"admit"}` with `turns.admit` and list the method in `methods`. Only Core can invoke that method. Each enabled policy receives `{running, overallRunning, availableParallelism, nodeId}` and returns `{allow, limit, overallLimit}` with a boolean decision and integer or null limits. Both counts currently cover a single Core profile on the execution node. No cross-computer limit is enforced. Policies can read their own settings with `db.get`, `db.all` and `values.get`. Changing their saved settings or disabling a policy rechecks pending turns.
+
+One required bundled server can declare `"queuePolicy": {"method":"schedule"}` with `turns.schedule`. List the private method in `methods` and register it with `ctx.rpc.handle`. Use the SDK types `QueuePolicyInput` and `QueuePolicyDecision`. The policy receives metadata only and makes a pure decision. Core enforces admission, prevents concurrent execution in a chat and claims the selected message atomically.
+
+| Event     | Input                                                                                                                                                                | Return                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `submit`  | `chatId`, chat counts `pending` and `unpaused`, chat activity `active`, eligible work anywhere on the node `ready`, available `capacity` and caller intent `enqueue` | `{action}` with `start`, `enqueue`, `busy` or `full`                         |
+| `select`  | `candidates` lists eligible `{id, chatId}` pairs in insertion order                                                                                                  | `{id}` naming a candidate, or `{id:null}` to wait                            |
+| `settled` | `chatId`, `pending`, `unpaused` and the turn's terminal `status`                                                                                                     | `{action}` with `pause`, `resume` or `keep` for that chat's pending messages |
 
 ## Ship a skill with a plugin
 
@@ -199,9 +223,11 @@ Core drops response headers, suppresses transport errors containing URLs and rej
 
 Declare binary names and operations in the manifest, with fixed `args`, `mode` (`run` or `stdio`), `cwd` (`private` or the active turn's `workspace`) and an optional `timeoutMs`. Source `installed` uses an existing local executable. Source `bundled` supplies a `targets` map such as `{ "aarch64-apple-darwin": "bin/agent" }`. The builder copies each target and writes its SHA-256 digest.
 
-Installed providers can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
+Installed providers and bundled plugins with discoverable CLIs can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
 
-On macOS and Linux, Core can bind enabled, bundled providers with `autoDiscover: true` on an installed binary. The host pins eligible declarations and operations at build time. Core checks standard installation paths at startup and on local enable. The desktop Providers view checks again on focus for missing CLIs using the local-only `binaries.discover` operation. Discovery verifies the executable without running it. Downloads cannot opt themselves in. Generic ACP agents, custom paths and changed executables require manual configuration. Explicit disconnects, existing bindings and provider-specific grants in `trusted-binaries.json` take priority. Set `INF_DISABLE_PROVIDER_DISCOVERY=1` to skip automatic binding.
+On macOS and Linux, Core can bind enabled, bundled plugins with `autoDiscover: true` on an installed binary. The plugin version and binary declarations must match those compiled into the host. Core checks standard installation paths at startup and on local enable. The desktop Providers view checks again on focus for missing CLIs using the local-only `binaries.discover` operation. Discovery verifies the executable without running it. Downloads cannot opt themselves in. Set `INF_DISABLE_PROVIDER_DISCOVERY=1` to skip automatic binding.
+
+After a bundled plugin upgrade, Core can advance the pinned version only if the standard installation resolves to the same canonical path, SHA-256 digest and complete operation policy. This also applies to a manually selected copy at that exact installation. Core preserves explicit disconnects, bindings without a revision and plugin-specific grants in `trusted-binaries.json`. Generic ACP agents, custom paths, changed executables, changed operations and downgrades require manual configuration.
 
 For granular manual grants use `<profile>/trusted-binaries.json`, a private file with mode `0600` on macOS or Linux. Use an array of records matching the compiled manifest. For installed executables `path` is the canonical absolute executable path. For bundled executables it is the absolute distribution folder containing `bin/`. Verify the executable independently and supply its lowercase SHA-256 digest. The following sample matches the [ACP operation](../../plugins/provider-acp/plugin.json) after supplying a real path and digest.
 

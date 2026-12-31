@@ -4,6 +4,7 @@ use inf_core::Core;
 use serde_json::Value;
 use tauri::Manager;
 
+mod local_plugins;
 mod notifications;
 mod profiles;
 mod updates;
@@ -22,6 +23,9 @@ async fn call(
     method: String,
     params: Value,
 ) -> Result<Value, inf_core::Error> {
+    if method == "plugins.installFolder" {
+        return local_plugins::install(window, core.inner().clone(), params).await;
+    }
     if method.starts_with("notifications.") {
         return notifications::call(&window, &method, params);
     }

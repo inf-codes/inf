@@ -26,6 +26,7 @@ export async function pack(
   id: string,
   value: { manifest: { version: string }; js: string; css: string },
   backend?: { manifest: unknown; source: string },
+  destination: "catalog" | "desktop" = "catalog",
 ) {
   if (!/^(0|[1-9]\d{0,7})(\.(0|[1-9]\d{0,7})){2}$/.test(value.manifest.version))
     throw Error("Expected major.minor.patch for a signed release");
@@ -57,6 +58,10 @@ export async function pack(
     : envelope;
   if (Buffer.byteLength(release) > 5 * 1024 * 1024)
     throw Error("Release too large");
+  if (destination === "desktop") {
+    await Bun.write(Bun.stdout, release);
+    return;
+  }
   await Bun.write(file, release);
   console.log("Signed local release", file);
 }

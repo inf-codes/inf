@@ -23,10 +23,34 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
       enabled: false,
     };
     const installed: object[] = [];
+    const folderPlugin = {
+      id: "fixture.folder",
+      version: "1.2.3",
+      name: "Folder fixture",
+      permissions: ["chats.read"],
+      enabled: true,
+      required: false,
+    };
+    const pickerCalls: object[] = [];
+    let cancelPicker: () => void = () => {};
+    let folderInstalled = false;
+    let scanned = false;
     await connect(page, async (method, params) => {
+      if (method === "plugins.installFolder") {
+        pickerCalls.push(params);
+        if (pickerCalls.length === 1)
+          return new Promise<null>((resolve) => {
+            cancelPicker = () => resolve(null);
+          });
+        if (pickerCalls.length === 2) throw Error("Invalid plugin folder");
+        folderInstalled = true;
+        return { id: folderPlugin.id, version: folderPlugin.version };
+      }
+      if (folderInstalled && method === "views.list") scanned = true;
       // Like Core, include community server manifests only while enabled.
       if (method === "state.snapshot") {
         const snapshot = await core.call(method, params);
+        if (folderInstalled) snapshot.plugins.push(folderPlugin);
         if (offer.enabled)
           snapshot.plugins.push({
             id: offer.id,
@@ -70,6 +94,8 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     await message.fill("Keep me");
     await button("Plugins").click();
     await button("Details for Quick lookup").waitFor();
+    await button("Install from folder").waitFor();
+    await shot("folder");
     expect(await columns()).toBe(3);
     const panel = page
       .getByRole("main", { name: "Plugins", exact: true })
@@ -298,6 +324,42 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     for (const id of providerIds) await toggle(id, "Enable").click();
     for (const id of providerIds) await toggle(id, "Disable").waitFor();
     expect(await enabled()).toEqual(providerIds.map(() => true));
+
+    // The native picker must only run on an explicit click. Neither a
+    // cancelled picker nor a failed validation should lose the user's search.
+    const installFolder = button("Install from folder");
+    await search.fill("unrelated filter");
+    await installFolder.hover();
+    expect(pickerCalls).toEqual([]);
+    await installFolder.click();
+    await expect.poll(() => pickerCalls.length).toBe(1);
+    expect(await installFolder.isDisabled()).toBe(true);
+    expect(await installFolder.getAttribute("aria-busy")).toBe("true");
+    cancelPicker();
+    await expect.poll(() => installFolder.isEnabled()).toBe(true);
+    expect(await search.inputValue()).toBe("unrelated filter");
+    expect(await page.getByRole("alert").count()).toBe(0);
+    await installFolder.click();
+    const invalid = page
+      .getByRole("alert")
+      .filter({ hasText: "Invalid plugin folder" });
+    await invalid.waitFor();
+    expect(await search.inputValue()).toBe("unrelated filter");
+    await installFolder.click();
+    await page
+      .getByRole("main", { name: folderPlugin.name, exact: true })
+      .waitFor();
+    await invalid.waitFor({ state: "hidden" });
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Installed Folder fixture 1.2.3." })
+      .waitFor();
+    expect(pickerCalls).toEqual([{}, {}, {}]);
+    expect(scanned).toBe(true);
+    await button("Back to plugins").click();
+    expect(await search.inputValue()).toBe("unrelated filter");
+    await search.fill("");
+    await button("Details for Folder fixture").waitFor();
     expect(errors).toEqual([]);
   } finally {
     if (process.env.INF_UI_EVIDENCE)

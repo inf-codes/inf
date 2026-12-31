@@ -567,6 +567,57 @@ impl Core {
             .collect())
     }
 
+    // Native desktop entry only. The caller must display the verified manifest
+    // and receive local consent. Peers and RPC callers cannot supply archives.
+    pub fn install_local_release(
+        &self,
+        archive: String,
+        confirm: impl FnOnce(&Value) -> bool,
+    ) -> Result<Value> {
+        let views = &self.0.views;
+        let release = views.verify(archive).ok_or_else(|| {
+            Error::new(
+                "view_invalid",
+                "The plugin is incompatible or its signature does not match this app.",
+            )
+        })?;
+        let id = field(&release.manifest, "id")?;
+        if id.starts_with("inf.") || views.bundled.contains_key(id) || views.reserved.contains(id) {
+            return Err(Error::new(
+                "view_reserved",
+                "Choose a community plugin with its own ID.",
+            ));
+        }
+        let params = json!({"id":id, "version":release.version.to_string(),
+            "digest":release.digest(), "unified":release.server.is_some()});
+        if !confirm(&release.manifest) {
+            return Ok(Value::Null);
+        }
+        let _guard =
+            self.0.market.changes.try_lock().map_err(|_| {
+                Error::new("market_busy", "Another package operation is in progress")
+            })?;
+        let db = &self.0.db;
+        if pending(&*db.read()?, id)? {
+            return Err(recovery_required());
+        }
+        if views
+            .selection(&*db.read()?, id)?
+            .active
+            .is_some_and(|old| old.version >= release.version)
+        {
+            return Err(Error::new(
+                "view_version",
+                "A matching or newer version is already installed. Increase the plugin version to update it.",
+            ));
+        }
+        if release.server.is_some() {
+            self.switch_unified("views.install", &params, Some(&release), false)
+        } else {
+            db.write(|db| views.change(db, "views.install", &params, Some(&release)))
+        }
+    }
+
     pub(crate) fn views(&self, method: &str, params: Value) -> Result<Value> {
         let views = &self.0.views;
         let db = &self.0.db;
@@ -672,6 +723,63 @@ mod tests {
         .to_string();
         let signature = key.sign(&SystemRandom::new(), payload.as_bytes()).unwrap();
         json!({"payload":payload,"signature":STANDARD.encode(signature.as_ref())}).to_string()
+    }
+
+    #[test]
+    fn local_release_requires_a_verified_community_plugin_and_native_consent() -> Result<()> {
+        let profile = std::env::temp_dir().join(id());
+        private_directory(&profile)?;
+        let catalog = profile.join("plugins.json");
+        fs::write(&catalog, "[]")?;
+        let mut core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
+        let key = signer();
+        let views = &mut std::sync::Arc::get_mut(&mut core.0).unwrap().views;
+        views.publisher = key.public_key().as_ref().to_vec();
+        views.folders.clear();
+
+        let plugin = "example.local";
+        let archive = envelope(&key, plugin, "1.0.0");
+        let signed: Value = serde_json::from_str(&archive)?;
+        let unsigned = signed["payload"].as_str().unwrap();
+        let payload: Value = serde_json::from_str(unsigned)?;
+        let before = revision(&*core.0.db.read()?)?;
+        for (invalid, code) in [
+            (unsigned.to_owned(), "view_invalid"),
+            (archive.replace("example()", "tampered()"), "view_invalid"),
+            (envelope(&signer(), plugin, "1.0.0"), "view_invalid"),
+            (envelope(&key, "inf.local-test", "1.0.0"), "view_reserved"),
+        ] {
+            let err = core
+                .install_local_release(invalid, |_| panic!("Unexpected confirmation"))
+                .unwrap_err();
+            assert_eq!(err.code, code);
+        }
+
+        let declined = core.install_local_release(archive.clone(), |manifest| {
+            assert_eq!(manifest, &payload["manifest"]);
+            false
+        })?;
+        assert_eq!(declined, Value::Null);
+        let selection = || core.0.views.selection(&*core.0.db.read()?, plugin);
+        assert!(selection()?.active.is_none());
+        assert_eq!(revision(&*core.0.db.read()?)?, before);
+
+        let accepted = core.install_local_release(archive.clone(), |manifest| {
+            assert_eq!(manifest, &payload["manifest"]);
+            true
+        })?;
+        assert_eq!(accepted, json!({"id":plugin,"version":"1.0.0"}));
+        let installed = revision(&*core.0.db.read()?)?;
+        assert!(installed > before);
+        let duplicate = core
+            .install_local_release(envelope(&key, plugin, "1.0.0"), |_| true)
+            .unwrap_err();
+        assert_eq!(duplicate.code, "view_version");
+        let current = selection()?;
+        assert!(current.enabled && current.previous.is_none());
+        assert_eq!(current.active.unwrap().envelope, archive);
+        assert_eq!(revision(&*core.0.db.read()?)?, installed);
+        Ok(())
     }
 
     #[test]

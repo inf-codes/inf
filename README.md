@@ -288,7 +288,9 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
   successful agent turn, enter up to eight steps, and choose a delay, a local
   date or a recurring schedule. The selected computer runs steps in order
   with read-only access. Keep Inf running there. Use **Automations → Jobs**
-  to inspect plugin workers or transfer a queued job between computers.
+  to review background activity or transfer an existing queued job between computers.
+  Select **Ask in chat** to return to the conversation and describe a new task.
+  The agent proposes the schedule for you to confirm.
 - To start a branch, select a Git project under the new-chat composer and choose
   **New worktree**. Chats in linked worktrees show a branch marker in the list.
 - **Settings → Secrets** stores named key-value sets shared by plugins with
@@ -402,6 +404,11 @@ submit its ID and GitHub URL in an issue or a pull request. The directory
 contains links only. Plugins displays the metadata from each installed manifest
 and reads community listings from the repository's root `plugin.json`.
 Adding a link does not install code.
+
+On the local desktop, open **Plugins → Install from folder** and choose a
+community plugin folder. Review the permissions and confirm installation.
+A folder containing one signed release works directly. Building from
+`plugin.json` requires Bun, the [Inf SDK and a matching publisher key](packages/plugin-sdk/README.md#install-from-a-local-folder).
 
 With Core running, point the CLI at the local profile. Replace `laptop`
 with a paired computer's device ID.

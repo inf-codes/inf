@@ -3,6 +3,7 @@ import back from "@iconify-icons/ph/arrow-left";
 import external from "@iconify-icons/ph/arrow-up-right";
 import sort from "@iconify-icons/ph/arrows-down-up";
 import source from "@iconify-icons/ph/code";
+import folder from "@iconify-icons/ph/folder-plus";
 import gear from "@iconify-icons/ph/gear";
 import lock from "@iconify-icons/ph/lock-key";
 import search from "@iconify-icons/ph/magnifying-glass";
@@ -35,6 +36,8 @@ export function Toolbar({
   input,
   check,
   busy,
+  installFolder,
+  installing,
 }: {
   filters: Filters;
   update(next: Partial<Filters>): void;
@@ -42,6 +45,8 @@ export function Toolbar({
   input: RefObject<HTMLInputElement | null>;
   check(): void;
   busy: boolean;
+  installFolder?(): void;
+  installing?: boolean;
 }) {
   return (
     <>
@@ -135,6 +140,19 @@ export function Toolbar({
         >
           Check for updates
         </Button>
+        {installFolder && (
+          <Button
+            type="button"
+            className="col-span-2 h-9 gap-2 pointer-coarse:min-h-11"
+            disabled={busy}
+            aria-busy={installing}
+            aria-label="Install from folder"
+            onClick={installFolder}
+          >
+            <Icon glyph={folder} />
+            {installing ? "Installing…" : "Install from folder"}
+          </Button>
+        )}
       </div>
       {filters.installed && (
         <Button

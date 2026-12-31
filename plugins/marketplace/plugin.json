@@ -1,6 +1,6 @@
 {
   "id": "inf.marketplace",
-  "version": "1.0.1",
+  "version": "1.0.3",
   "name": "Marketplace",
   "description": "Review plugins and available updates.",
   "author": "inf.codes",
@@ -15,6 +15,7 @@
   "permissions": [
     "plugins.read",
     "plugins.enable",
+    "plugins.installFolder",
     "views.update",
     "views.enable",
     "views.install",

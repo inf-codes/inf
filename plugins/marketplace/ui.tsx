@@ -29,6 +29,7 @@ import { PluginIcon } from "./previews";
 import { fetchMetadata, type RepositoryMetadata } from "./repositories";
 
 const area = "workbench.pages/v1";
+type InstalledPlugin = { id: string; version: string };
 
 function Launcher({ page }: { page: string }) {
   const screens = useArea(area);
@@ -74,8 +75,15 @@ function Packages(props: PageProps) {
 
 function NodePackages({ active }: PageProps) {
   const areaState = useArea(area);
-  const { state, query, call, selected } = useCore();
+  const { state, query, call, selected, local } = useCore();
   const views = useViews();
+  const localDesktop =
+    !!state &&
+    selected === null &&
+    typeof window !== "undefined" &&
+    "__TAURI__" in window &&
+    !!window.__TAURI__ &&
+    !("ReactNativeWebView" in window);
   const selection = serverSelection(state?.plugins ?? []);
   const [server, setServer] = useState<{ selection?: string; feed: Catalog }>();
   const catalog = server?.feed;
@@ -93,6 +101,8 @@ function NodePackages({ active }: PageProps) {
   const downloads = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const [installed, setInstalled] = useState<InstalledPlugin>();
   const [error, setError] = useState("");
   const [syncError, setSyncError] = useState("");
   // Only re-read the server catalog after a package change. Scanning views
@@ -131,7 +141,7 @@ function NodePackages({ active }: PageProps) {
   const current = all.find((item) => item.id === selectedId);
   const categories = [...new Set(all.map((item) => item.category))].sort();
   const groups = search(all, filters);
-  function open(entry: Entry) {
+  function open(entry: Pick<Entry, "id">) {
     select(entry.id);
     tabs((ids) => (ids.includes(entry.id) ? ids : [...ids, entry.id]));
   }
@@ -140,6 +150,7 @@ function NodePackages({ active }: PageProps) {
     list.current?.scrollTo(0, 0);
   }
   function showList(focus = false) {
+    setInstalled(undefined);
     select("");
     requestAnimationFrame(() => {
       if (focus)
@@ -150,6 +161,7 @@ function NodePackages({ active }: PageProps) {
     });
   }
   function closeTab(id: string) {
+    if (installed?.id === id) setInstalled(undefined);
     const index = opened.indexOf(id);
     const rest = opened.filter((key) => key !== id);
     tabs(rest);
@@ -193,16 +205,51 @@ function NodePackages({ active }: PageProps) {
   }
   async function run(action: () => Promise<void> | void) {
     if (busy) return;
+    setInstalled(undefined);
     setError("");
     setNotice("");
     setBusy(true);
     try {
       await action();
     } catch (e) {
-      setError(errorMessage(e));
+      // LocalViews retries in the background. A second copy of its notice
+      // would keep the banner visible even after the next successful sync.
+      const message = errorMessage(e);
+      if (message !== views?.notice) setError(message);
     } finally {
       setBusy(false);
     }
+  }
+  function installFolder() {
+    if (!active || !localDesktop) return;
+    void run(async () => {
+      setInstalling(true);
+      try {
+        // The native picker owns the path, permission prompt and installation.
+        // A cancelled picker or declined prompt returns null.
+        const result = await local<InstalledPlugin | null>(
+          "plugins.installFolder",
+          {},
+        );
+        if (!mounted.current || !result) return;
+        try {
+          // call refreshes the server snapshot before scanning new UI releases.
+          const feed = await call<Catalog>("market.list", {});
+          if (!mounted.current) return;
+          setServer({ selection, feed });
+          setSyncError("");
+          await views?.scan();
+        } finally {
+          // Installation has already succeeded even if the refresh needs a retry.
+          if (mounted.current) {
+            setInstalled(result);
+            open(result);
+          }
+        }
+      } finally {
+        setInstalling(false);
+      }
+    });
   }
   const controls: Controls = {
     busy,
@@ -373,6 +420,14 @@ function NodePackages({ active }: PageProps) {
             {error || syncError || views?.notice}
           </p>
         )}
+        {installed && installed.id === selectedId && (
+          <p
+            role="status"
+            className="border-b border-border px-5 py-2 text-sm text-muted-foreground wrap-anywhere"
+          >
+            Installed {current?.title ?? installed.id} {installed.version}.
+          </p>
+        )}
         <main
           aria-label="Plugins"
           ref={list}
@@ -388,6 +443,8 @@ function NodePackages({ active }: PageProps) {
               update={update}
               check={() => run(() => check(true))}
               busy={busy}
+              installFolder={localDesktop ? installFolder : undefined}
+              installing={installing}
             />
             {notice && (
               <p role="status" className="mt-4 text-sm text-muted-foreground">
