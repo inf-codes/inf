@@ -252,9 +252,17 @@ function Editor({
   function focus(at?: number) {
     const text = store.get(draftKey).text;
     requestAnimationFrame(() => {
-      if (store.get(draftKey).text !== text) return;
-      input.current?.focus({ preventScroll: true });
-      if (at !== undefined) input.current?.setSelectionRange(at, at);
+      const field = input.current;
+      // Selecting text for replacement can precede the next input event.
+      // Don't collapse that selection while the draft still looks unchanged.
+      if (
+        !field ||
+        store.get(draftKey).text !== text ||
+        field.selectionStart !== field.selectionEnd
+      )
+        return;
+      field.focus({ preventScroll: true });
+      if (at !== undefined) field.setSelectionRange(at, at);
     });
   }
 

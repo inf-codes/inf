@@ -149,8 +149,25 @@ test("plugin skills follow the selected node and coexist with native skills and 
     await delegate.click();
     expect(await input.inputValue()).toBe("$inf.inf-control:delegate ");
     await input.fill("/diag");
+    // Select all immediately after accepting a suggestion, before the next
+    // animation frame can move the caret. The replacement must stay selected.
+    await input.evaluate((field: HTMLTextAreaElement) => {
+      window.addEventListener(
+        "click",
+        () => queueMicrotask(() => field.select()),
+        {
+          once: true,
+        },
+      );
+    });
     await choice(/Inspect a service/).click();
     expect(await input.inputValue()).toBe("/diagnose ");
+    expect(
+      await input.evaluate(async (field: HTMLTextAreaElement) => {
+        await new Promise(requestAnimationFrame);
+        return field.value.slice(field.selectionStart, field.selectionEnd);
+      }),
+    ).toBe("/diagnose ");
     expect(calls).toEqual(Array(3).fill("desktop/inf.provider-codex"));
 
     await page.setViewportSize({ width: 1200, height: 800 });
