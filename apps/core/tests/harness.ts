@@ -13,7 +13,7 @@ export const executable = join(
 export const productionCatalog = join(root, "apps/desktop/dist/plugins.json");
 // Compile test fixtures only for this process. Desktop and marketplace builds
 // enumerate plugins/ exclusively and never see the fixture catalog.
-const fixture = join(root, "fixtures/echo");
+const fixture = join(root, "packages/plugin-sdk/tests/fixtures/echo");
 await buildPlugin(fixture);
 export const catalog = join(newProfile(), "fixtures.json");
 await Bun.write(

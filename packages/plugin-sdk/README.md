@@ -126,5 +126,5 @@ The Codex plugin exposes `check`, `preferences` and `configure`. The check start
 
 - [Projects](../../plugins/projects/server.ts) composes project creation, workspace attachment and a first chat. These writes are separate operations.
 - [Conversation](../../plugins/conversation/server.ts) selects a provider per chat. Reuse an operation ID only when retrying the same input with the same provider.
-- [Echo fixture](../../fixtures/echo/server.js) is a JavaScript adapter compiled only by the test harness. It is absent from both application catalogs.
+- [Echo fixture](tests/fixtures/echo/server.js) is a JavaScript adapter compiled only by the test harness. It is absent from both application catalogs.
 - [Notes](../../plugins/notes/server.ts) uses SQLite, profile values and RPC. Put schema changes in [migrations.ts](../../plugins/notes/migrations.ts) or `migrations.js` as `export const migrations = [...]`. The builder parses a JSON5 array literal without executing code. Use quoted SQL strings, consecutive versions from 1, and append new migrations to preserve existing checksums.

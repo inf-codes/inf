@@ -54,13 +54,6 @@
         "typescript": "catalog:",
       },
     },
-    "fixtures/echo": {
-      "name": "@inf.codes/fixture-echo",
-      "version": "0.1.0",
-      "dependencies": {
-        "@inf.codes/plugin-sdk": "workspace:*",
-      },
-    },
     "packages/plugin-sdk": {
       "name": "@inf.codes/plugin-sdk",
       "version": "0.1.0",
@@ -321,13 +314,6 @@
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
         "typescript": "catalog:",
-      },
-    },
-    "plugins/provider-notes": {
-      "name": "@inf.codes/plugin-provider-notes",
-      "version": "0.1.0",
-      "dependencies": {
-        "@inf.codes/plugin-sdk": "workspace:*",
       },
     },
     "plugins/providers": {
@@ -738,8 +724,6 @@
 
     "@inf.codes/files-view": ["@inf.codes/files-view@workspace:plugins/files-view"],
 
-    "@inf.codes/fixture-echo": ["@inf.codes/fixture-echo@workspace:fixtures/echo"],
-
     "@inf.codes/marketplace": ["@inf.codes/marketplace@workspace:plugins/marketplace"],
 
     "@inf.codes/operations": ["@inf.codes/operations@workspace:plugins/operations"],
@@ -759,8 +743,6 @@
     "@inf.codes/plugin-provider-claude": ["@inf.codes/plugin-provider-claude@workspace:plugins/provider-claude"],
 
     "@inf.codes/plugin-provider-codex": ["@inf.codes/plugin-provider-codex@workspace:plugins/provider-codex"],
-
-    "@inf.codes/plugin-provider-notes": ["@inf.codes/plugin-provider-notes@workspace:plugins/provider-notes"],
 
     "@inf.codes/plugin-sdk": ["@inf.codes/plugin-sdk@workspace:packages/plugin-sdk"],
 

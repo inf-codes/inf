@@ -679,7 +679,8 @@ const imported = await ctx.process.run("op", {
 | `provider-acp`    | Запускает заданный ACP-агент через стандартные потоки процесса, согласует возможности, создаёт сессию, обрабатывает [prompt, update, запросы разрешений и отмену](https://agentclientprotocol.com/protocol/v1/prompt-turn). Загружает старую сессию только при [поддержке агентом](https://agentclientprotocol.com/protocol/v1/session-setup). |
 | `provider-codex`  | Подключает [Codex App Server](https://developers.openai.com/codex/app-server/) по stdio, сопоставляет thread, turn и item с сущностями ADE, обрабатывает ответы, прерывания и запросы одобрения.                                                                                                                                               |
 | `provider-claude` | Подключает Claude Code через [Claude Agent SDK для TypeScript](https://code.claude.com/docs/en/agent-sdk/overview) в отдельно разрешённом процессе. Адаптирует поток, сессии и [запросы разрешений](https://code.claude.com/docs/en/agent-sdk/typescript).                                                                                     |
-| `fixtures/echo`   | Детерминированный провайдер только для автотестов. Отсутствует в поставке, каталоге плагинов и списке моделей.                                                                                                                                                                                                                                 |
+
+[Echo](../packages/plugin-sdk/tests/fixtures/echo/server.js) используется только в автотестах. Он не попадает в поставку, каталог плагинов и список моделей.
 
 Провайдер публикует поддерживаемые возможности, например `models`, `resume`, `fork`, `steer`, `interrupt` и `tools`. После подключения уточняет их по факту. Интерфейс выбора строит соответствующий плагин. Добавление четвёртого провайдера не должно создавать ветку `if providerId` в Rust или общем клиенте.
 

@@ -1,10 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import provider from "../../../fixtures/echo/server";
 import conversation from "../../../plugins/conversation/server";
 import notes from "../../../plugins/notes/server";
 import projects from "../../../plugins/projects/server";
 import { parseMigrations } from "../build";
 import { definePlugin, type Input } from "../src/server";
+import provider from "./fixtures/echo/server";
 
 type Bridge = { __infCall?: (method: string, params: string) => string };
 const bridge = globalThis as Bridge;
