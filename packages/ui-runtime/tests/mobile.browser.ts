@@ -224,6 +224,50 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
         path: join(home, "mobile-jobs.png"),
         animations: "disabled",
       });
+    await desktop.getByRole("button", { name: "Devices", exact: true }).click();
+    await desktop
+      .getByRole("button", { name: "Revoke phone", exact: true })
+      .click();
+    await desktop
+      .getByRole("button", { name: "Revoke access", exact: true })
+      .click();
+    await desktop
+      .getByRole("button", { name: "Revoke phone", exact: true })
+      .waitFor({ state: "hidden" });
+    await expect
+      .poll(async () => {
+        const { result } = await client.send(
+          JSON.stringify({ id: 1, method: "network.list", params: {} }),
+        );
+        return (result as { peers: { online: boolean }[] }).peers.some(
+          (p) => p.online,
+        );
+      })
+      .toBe(false);
+    await phone.reload();
+    const devices = phone.getByRole("dialog", { name: "Devices" });
+    await devices.getByText("Offline", { exact: true }).waitFor();
+    const reconnect = devices.getByRole("button", { name: "Connect computer" });
+    await reconnect.waitFor();
+    if (process.env.INF_UI_EVIDENCE)
+      await phone.screenshot({
+        path: join(home, "mobile-reconnect.png"),
+        animations: "disabled",
+      });
+    await reconnect.click();
+    await expect.poll(() => client.snapshot().phase).toBe("idle");
+    expect(client.reconnecting()).toBe(true);
+    await desktop.getByRole("button", { name: "Connect phone" }).click();
+    const replacement = await client.join(await scan(desktop));
+    expect(replacement.fingerprint).not.toBe(fingerprint);
+    expect(await pairing.locator("[data-pairing-emoji]").innerText()).toBe(
+      pairingEmoji(replacement.fingerprint) as string,
+    );
+    await pairing.getByRole("checkbox", { name: "The emoji match" }).click();
+    await approve.click();
+    await expect.poll(() => client.snapshot().phase).toBe("connected");
+    await phone.reload();
+    await phone.getByText("Echo: Hello from mobile", { exact: true }).waitFor();
     expect(errors).toEqual([]);
     if (process.env.INF_UI_EVIDENCE)
       console.log("Expo WebView bridge screenshots", home);
@@ -236,4 +280,4 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
     relay.kill();
     await relay.exited;
   }
-}, 45000);
+}, 60000);

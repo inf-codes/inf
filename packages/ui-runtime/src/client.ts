@@ -150,6 +150,7 @@ export interface Network {
   relayUrl?: string;
   relayConnected?: boolean;
   mobile?: boolean;
+  canReconnect?: boolean;
   owner: boolean;
   pairingError?: string | null;
   peers: { deviceId: string; role: "node" | "client"; online: boolean }[];

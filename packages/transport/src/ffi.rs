@@ -1,6 +1,6 @@
 //! Small native ABI for an Expo module. Requests and replies are UTF-8 JSON.
 //! Only outbound client calls are allowed. The JS runtime receives no keys.
-use crate::{Config, Error, Node, Pairing, Result, Role};
+use crate::{Config, Error, Identity, Node, Pairing, Result, Role};
 use serde_json::{Value, json};
 use std::{
     ffi::{CStr, CString, c_char},
@@ -18,6 +18,7 @@ struct NativePairing {
     active: Arc<AtomicBool>,
     request: Option<Pairing>,
     profile: Option<PathBuf>,
+    replacing: Option<Identity>,
 }
 
 fn client() -> Result<Arc<Node>> {
@@ -39,15 +40,19 @@ fn open(profile: &Path) -> Result<Value> {
     if config.role != Role::Client {
         return Err(Error::Untrusted);
     }
-    let node = Node::start(
+    let node = start_client(config)?;
+    let result = json!({"deviceId":node.device_id()});
+    *slot = Some(Arc::new(node));
+    Ok(result)
+}
+
+fn start_client(config: Config) -> Result<Node> {
+    Node::start(
         config,
         Arc::new(
             |_, _| json!({"error":{"code":"client_only","message":"Clients cannot execute RPC"}}),
         ),
-    )?;
-    let result = json!({"deviceId":node.device_id()});
-    *slot = Some(Arc::new(node));
-    Ok(result)
+    )
 }
 
 fn cancel() {
@@ -56,7 +61,7 @@ fn cancel() {
     }
 }
 
-fn begin(token: &str, profile: Option<&Path>) -> Result<Value> {
+fn begin(token: &str, profile: Option<&Path>, replace: bool) -> Result<Value> {
     let active = Arc::new(AtomicBool::new(true));
     {
         let mut slot = PAIRING.lock().unwrap();
@@ -67,20 +72,32 @@ fn begin(token: &str, profile: Option<&Path>) -> Result<Value> {
         {
             slot.take();
         }
-        if slot.is_some() || CLIENT.lock().unwrap().is_some() {
+        if slot.is_some() {
             return Err(Error::Busy);
         }
-        // Native clients bind the path themselves. Older ABI callers supplied
-        // it only to pair.finish, which still uses exclusive creation.
-        if let Some(dir) = profile
-            && dir.join("mesh.json").try_exists()?
-        {
-            return Err(Error::Busy);
-        }
+        let replacing = if replace {
+            let current = client()?.snapshot();
+            let dir = profile.ok_or(Error::Protocol)?.canonicalize()?;
+            if current.profile.as_ref() != Some(&dir) || current.role != Role::Client {
+                return Err(Error::Untrusted);
+            }
+            Some(current.identity())
+        } else {
+            if CLIENT.lock().unwrap().is_some()
+                || profile
+                    .map(|p| p.join("mesh.json").try_exists())
+                    .transpose()?
+                    .unwrap_or(false)
+            {
+                return Err(Error::Busy);
+            }
+            None
+        };
         *slot = Some(NativePairing {
             active: active.clone(),
             request: None,
             profile: profile.map(Path::to_path_buf),
+            replacing,
         });
     }
 
@@ -127,10 +144,10 @@ fn dispatch(request: Value) -> Result<Value> {
             CLIENT.lock().unwrap().take();
             Ok(Value::Null)
         }
-        "pair.begin" => {
+        method @ ("pair.begin" | "pair.replace") => {
             let token = field("token").map_err(|_| Error::Invitation)?;
             let bound = params.get("profile").map(|_| profile()).transpose()?;
-            begin(token, bound)
+            begin(token, bound, method == "pair.replace")
         }
         "pair.finish" => {
             let profile = profile()?;
@@ -150,10 +167,22 @@ fn dispatch(request: Value) -> Result<Value> {
             if !active.load(Ordering::Acquire) {
                 return Err(Error::Invitation);
             }
-            slot.take();
-            let config = result?;
+            let replacing = slot.take().ok_or(Error::Invitation)?.replacing;
+            let mut config = result?;
             if config.role != Role::Client {
                 return Err(Error::Untrusted);
+            }
+            if let Some(previous) = replacing {
+                let mut current = CLIENT.lock().unwrap();
+                let old = current.as_ref().ok_or(Error::NotPaired)?.snapshot();
+                config.profile = Some(profile.canonicalize()?);
+                if old.identity() != previous || old.profile != config.profile {
+                    return Err(Error::Untrusted);
+                }
+                let next = start_client(config.clone())?;
+                config.replace_client(profile, &previous)?;
+                *current = Some(Arc::new(next));
+                return Ok(json!({"deviceId":config.device_id}));
             }
             config.save(profile)?;
             open(profile)
@@ -238,7 +267,7 @@ mod tests {
         let config = Config::owner(&format!("ws://{}/v1", listener.local_addr()?), "owner")?;
         let owner = Node::start(config, Arc::new(|_, _| Value::Null))?;
         let invitation = owner.invite("phone", Role::Client)?;
-        let worker = thread::spawn(move || begin(&invitation.qr_token, None));
+        let worker = thread::spawn(move || begin(&invitation.qr_token, None, false));
         let deadline = Instant::now() + Duration::from_secs(3);
         while PAIRING.lock().unwrap().is_none() {
             assert!(Instant::now() < deadline, "no handshake reservation");

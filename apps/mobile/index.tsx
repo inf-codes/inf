@@ -1,7 +1,13 @@
 import { registerRootComponent, requireNativeView } from "expo";
 import { requireNativeModule } from "expo-modules-core";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Platform, StyleSheet, View, type ViewProps } from "react-native";
+import {
+  Modal,
+  Platform,
+  StyleSheet,
+  View,
+  type ViewProps,
+} from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { createClient } from "./bridge";
@@ -21,7 +27,7 @@ const Layout =
       >("InfRelay")
     : null;
 
-function Workspace() {
+function Workspace({ session }: { session: number }) {
   const view = useRef<WebView<object>>(null);
   const [{ bar, keyboard }, setLayout] = useState<WorkspaceLayout>({
     bar: { edge: "none" },
@@ -75,7 +81,7 @@ function Workspace() {
           onMessage={async (event) => {
             const { url, data } = event.nativeEvent;
             if (url !== origin && url !== "about:blank") return;
-            const response = await client.send(data);
+            const response = await client.send(data, session);
             view.current?.injectJavaScript(
               `window.__infReply?.(${JSON.stringify(response)});true;`,
             );
@@ -88,18 +94,29 @@ function Workspace() {
 
 function App() {
   const state = useSyncExternalStore(client.subscribe, client.snapshot);
+  const reconnecting = client.reconnecting();
+  const session = client.session();
+  const pairing = state.phase !== "connected" && (
+    <Pairing
+      key={state.phase}
+      state={state}
+      onJoin={client.join}
+      onCancel={client.cancel}
+      onRetry={client.open}
+      onBack={reconnecting ? client.back : undefined}
+    />
+  );
   return (
     <SafeAreaProvider>
-      {state.phase !== "connected" ? (
-        <Pairing
-          key={state.phase}
-          state={state}
-          onJoin={client.join}
-          onCancel={client.cancel}
-          onRetry={client.open}
-        />
+      {(state.phase === "connected" || reconnecting) && (
+        <Workspace key={session} session={session} />
+      )}
+      {reconnecting ? (
+        <Modal animationType="slide" onRequestClose={client.back}>
+          <SafeAreaProvider>{pairing}</SafeAreaProvider>
+        </Modal>
       ) : (
-        <Workspace />
+        pairing
       )}
     </SafeAreaProvider>
   );

@@ -156,21 +156,42 @@ impl Config {
     pub fn save(&self, profile: &Path) -> Result<()> {
         self.validate()?;
         let mut dir = DirBuilder::new();
-        let mut file = OpenOptions::new();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            use std::os::unix::fs::DirBuilderExt;
             dir.mode(0o700);
-            file.mode(0o600);
         }
         dir.recursive(true).create(profile)?;
         check_profile(profile)?;
-        let mut out = file
-            .create_new(true)
-            .write(true)
-            .open(profile.join("mesh.json"))?;
+        self.write_new(&profile.join("mesh.json"))
+    }
+
+    fn write_new(&self, path: &Path) -> Result<()> {
+        let mut file = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.mode(0o600);
+        }
+        let mut out = file.create_new(true).write(true).open(path)?;
         out.write_all(&serde_json::to_vec(self)?)?;
         out.sync_all()?;
+        Ok(())
+    }
+
+    // Only the native phone's explicit, approved re-pair flow may replace
+    // its active identity. First-time setup still requires exclusive creation.
+    pub(crate) fn replace_client(&self, profile: &Path, previous: &Identity) -> Result<()> {
+        if self.role != Role::Client
+            || previous.role != Role::Client
+            || Self::load(profile)?.identity() != *previous
+        {
+            return Err(Error::Untrusted);
+        }
+        self.validate()?;
+        let staged = profile.join(format!(".pair-{}", Uuid::new_v4()));
+        self.write_new(&staged)?;
+        fs::rename(staged, profile.join("mesh.json"))?;
         Ok(())
     }
 

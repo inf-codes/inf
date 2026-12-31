@@ -47,6 +47,8 @@ After `bun run build:core`, run `bun test ./packages/ui-runtime/tests/duo*.brows
 3. Tap **Connect** on the phone. Compare the seven emoji with those in **Devices** on the owner computer, in order. If they match, select **The emoji match** and **Approve pairing** on the computer. If they differ, cancel on the phone and decline on the computer.
 4. The workspace opens after approval. Select an online computer to open a chat. The native transport restores the saved profile on subsequent launches.
 
+If a computer revoked the phone, it may still be listed as offline. Choose **Connect phone** on the owner computer to get a new QR code. On the phone, open **Devices → Connect computer → Scan QR code** and confirm the new pairing as above. The old connection stays in place until approval. You can cancel or return to the workspace without losing it. Switching networks replaces the phone’s local pairing and does not revoke its membership on the old owner computer.
+
 Invitations expire after two minutes. If an invitation expires or is declined, request a fresh one. Camera permission is optional for photo import and manual entry. A phone can call the connected computers and cannot register a local agent binary.
 
 Run `bun test ./apps/mobile/bridge.test.ts` from the repository root for offline pairing state tests. The browser test in `packages/ui-runtime/tests/mobile.browser.ts` exercises the embedded workbench with the native transport and a loopback relay. Camera and photo permissions require a native app build.

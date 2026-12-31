@@ -10,6 +10,8 @@ const messages = {
       "Allow camera access in Settings or choose an image of the code.",
     systemSettings: "Open Settings",
     review: "Connect this phone?",
+    replace: "Approval will replace the current connection on this phone.",
+    back: "Back to workspace",
     trust:
       "This phone can read chats and run commands on the computers in this network. Only connect to a network you trust.",
     connect: "Connect",
@@ -48,6 +50,9 @@ const messages = {
       "Разрешите доступ к камере в настройках или выберите изображение с кодом.",
     systemSettings: "Открыть настройки",
     review: "Подключить этот телефон?",
+    replace:
+      "После подтверждения новое подключение заменит текущее на этом телефоне.",
+    back: "Вернуться в приложение",
     trust:
       "С телефона можно будет читать чаты и выполнять команды на компьютерах этой сети. Подключайтесь только к доверенной сети.",
     connect: "Подключить",

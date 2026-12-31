@@ -9,7 +9,7 @@ const failure = (code: string) =>
 const request = (method: string, params = {}) =>
   JSON.stringify({ id: 2, method, params });
 
-function fixture() {
+function fixture(saved?: string) {
   const calls: string[] = [];
   let beginning = response({ fingerprint: "AA BB CC DD" });
   let finish = Promise.withResolvers<string>();
@@ -20,8 +20,9 @@ function fixture() {
       calls.push(method);
       switch (method) {
         case "open":
-          return failure("not_paired");
+          return saved ? response({ deviceId: saved }) : failure("not_paired");
         case "pair.begin":
+        case "pair.replace":
           expect([qr, manual]).toContain(params.token);
           return beginning;
         case "pair.finish":
@@ -204,4 +205,39 @@ test("legacy WebView bridge still joins with the original manual token", async (
   await expect
     .poll(async () => (await send(request("network.list"))).result)
     .toMatchObject({ configured: true, deviceId: "phone" });
+});
+
+test("reconnect requires a native confirmation and keeps the original session until approval", async () => {
+  const fake = fixture("revoked");
+  const client = createClient(fake.native);
+  await client.open();
+  const old = client.session();
+  const reconnect = request("network.reconnect");
+  expect((await client.send(reconnect)).result).toBeNull();
+  expect(client.reconnecting()).toBe(true);
+  expect(
+    (await client.send(request("network.join", { token: qr }))).error,
+  ).toBeDefined();
+  expect(fake.calls).toEqual(["open"]);
+  await client.join(qr);
+  expect(fake.calls).toEqual(["open", "pair.replace", "pair.finish"]);
+  client.back();
+  expect(client.snapshot().phase).toBe("pending");
+  fake.refuse();
+  await expect.poll(() => client.snapshot().phase).toBe("idle");
+  client.back();
+  expect(client.session()).toBe(old);
+  expect(client.snapshot()).toEqual({
+    phase: "connected",
+    deviceId: "revoked",
+  });
+  fake.recover();
+  await client.send(reconnect);
+  await client.join(manual);
+  fake.approve();
+  await expect
+    .poll(() => client.snapshot())
+    .toEqual({ phase: "connected", deviceId: "phone" });
+  expect(client.reconnecting()).toBe(false);
+  expect((await client.send(reconnect, old)).error).toBe("Workspace changed");
 });

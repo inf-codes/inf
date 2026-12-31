@@ -403,6 +403,27 @@ function Devices({
                 : "Select a computer, check connections and pair phones."}
             </p>
           ) : null}
+          {network.mobile && network.canReconnect && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                className="min-h-11"
+                disabled={busy}
+                onClick={() => run(() => local<void>("network.reconnect", {}))}
+              >
+                <QrCode aria-hidden="true" />
+                Connect computer
+              </Button>
+              {!network.peers.some(
+                (peer) => peer.role === "node" && peer.online,
+              ) && (
+                <p className="ui-hint min-w-0 flex-1 basis-48">
+                  If access was revoked, scan a new QR code from Connect phone
+                  on your computer.
+                </p>
+              )}
+            </div>
+          )}
           <Machines
             network={network}
             onSelect={switchTo}

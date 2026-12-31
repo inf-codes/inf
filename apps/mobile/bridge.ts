@@ -46,6 +46,8 @@ export function createClient(transport: Native) {
   }
 
   let state: Connection = { phase: "opening" };
+  let previous: Extract<Connection, { phase: "connected" }> | undefined;
+  let session = 0;
   const snapshot = () => state;
   const listeners = new Set<() => void>();
   function publish(next: Connection) {
@@ -53,7 +55,16 @@ export function createClient(transport: Native) {
     for (const listener of listeners) listener();
   }
   function connected(info: Result) {
+    session++;
+    previous = undefined;
     publish({ phase: "connected", deviceId: info.deviceId });
+  }
+
+  function back() {
+    if (state.phase !== "idle" || !previous) return;
+    const saved = previous;
+    previous = undefined;
+    publish(saved);
   }
   async function restore() {
     try {
@@ -84,7 +95,7 @@ export function createClient(transport: Native) {
     publish({ phase: "joining" });
     let info: { fingerprint: string };
     try {
-      info = await rpc("pair.begin", { token });
+      info = await rpc(previous ? "pair.replace" : "pair.begin", { token });
     } catch (reason) {
       publish({
         phase: "idle",
@@ -124,13 +135,16 @@ export function createClient(transport: Native) {
     }
   }
 
-  async function dispatch(method: string, params: Params) {
+  async function dispatch(method: string, params: Params, source?: number) {
     await ready;
+    if (source !== undefined && source !== session)
+      throw Error("Workspace changed");
     switch (method) {
       case "network.list":
         return {
           deviceId: state.phase === "connected" ? state.deviceId : "",
           mobile: true,
+          canReconnect: state.phase === "connected",
           owner: false,
           configured: state.phase === "connected",
           networkId: "",
@@ -143,8 +157,16 @@ export function createClient(transport: Native) {
                 : undefined,
           peers: state.phase === "connected" ? await rpc<Peer[]>("peers") : [],
         };
+      case "network.reconnect":
+        // The WebView can only open the native pairing screen. A replacement
+        // invitation must be supplied and confirmed there by the user.
+        if (state.phase !== "connected") throw Error("Already pairing");
+        previous = state;
+        publish({ phase: "idle" });
+        return null;
       case "network.join":
-        if (typeof params.token !== "string") throw Error("Invalid invitation");
+        if (previous || typeof params.token !== "string")
+          throw Error("Invalid invitation");
         return join(params.token);
       case "network.call": {
         if (
@@ -165,12 +187,12 @@ export function createClient(transport: Native) {
     }
   }
 
-  async function send(message: string) {
+  async function send(message: string, source?: number) {
     const { id, method, params } = JSON.parse(message);
     if (!Number.isSafeInteger(id) || !params || typeof params !== "object")
       throw Error("Invalid request");
     try {
-      return { id, result: await dispatch(method, params) };
+      return { id, result: await dispatch(method, params, source) };
     } catch (reason) {
       return {
         id,
@@ -180,6 +202,9 @@ export function createClient(transport: Native) {
   }
   return {
     open,
+    back,
+    session: () => session,
+    reconnecting: () => !!previous,
     join,
     cancel,
     send,

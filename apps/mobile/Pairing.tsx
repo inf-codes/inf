@@ -44,9 +44,10 @@ type Props = {
   onJoin(token: string): Promise<unknown>;
   onCancel(): Promise<void>;
   onRetry(): Promise<void>;
+  onBack?(): void;
 };
 
-export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
+export function Pairing({ state, onJoin, onCancel, onRetry, onBack }: Props) {
   const light = useColorScheme() === "light";
   const background = light ? "#f5f5f5" : "#111111";
   const [permission, askPermission] = useCameraPermissions();
@@ -289,6 +290,11 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
                   {mode === "review" ? copy.trust : copy.intro}
                 </Text>
               )}
+              {onBack && mode === "review" && (
+                <Text style={[styles.text, { color: foreground }]}>
+                  {copy.replace}
+                </Text>
+              )}
               {mode === "manual" && (
                 <TextInput
                   style={[
@@ -357,6 +363,7 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
                       setError(undefined);
                       setMode("manual");
                     })}
+                    {onBack && button(copy.back, onBack)}
                   </>
                 )}
               </View>

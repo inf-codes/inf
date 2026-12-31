@@ -199,5 +199,43 @@ fn mobile_qr_invitation_cancellation_restart_and_revocation() {
         "mobile"
     );
     assert!(call()["error"].is_object());
+    // The revoked phone keeps its identity until the user completes another
+    // approval. A normal scan must never replace a saved profile.
+    let before = saved.identity();
+    let declined = owner.invite("mobile", Role::Client).unwrap();
+    let ticket = json!({"token":declined.qr_token});
+    assert_eq!(
+        native(&profile, "pair.begin", ticket.clone())["error"]["code"],
+        "transport_busy"
+    );
+    assert!(native(&root.join("other"), "pair.replace", ticket.clone())["error"].is_object());
+    assert!(native(&profile, "pair.replace", ticket)["result"]["fingerprint"].is_string());
+    owner.cancel_invite(&declined.id).unwrap();
+    assert!(native(&profile, "pair.finish", json!({}))["error"].is_object());
+    assert_eq!(Config::load(&profile).unwrap().identity(), before);
+    let retry = owner.invite("mobile", Role::Client).unwrap();
+    let request = json!({"token":retry.qr_token});
+    let scan = native(&profile, "pair.replace", request);
+    let replacement = scan["result"]["fingerprint"].as_str().unwrap();
+    assert_ne!(replacement, fingerprint);
+    assert_eq!(Config::load(&profile).unwrap().identity(), before);
+    owner.approve(&retry.id, replacement).unwrap();
+    assert_eq!(
+        native(&profile, "pair.finish", json!({}))["result"]["deviceId"],
+        "mobile"
+    );
+    assert_eq!(
+        Config::load(&profile).unwrap().identity().fingerprint(),
+        replacement
+    );
+    wait(online);
+    assert_eq!(call()["result"]["sender"], "mobile");
+    native(&profile, "close", json!({}));
+    assert_eq!(
+        native(&profile, "open", json!({}))["result"]["deviceId"],
+        "mobile"
+    );
+    wait(online);
+    assert_eq!(call()["result"]["sender"], "mobile");
     native(&profile, "close", json!({}));
 }
