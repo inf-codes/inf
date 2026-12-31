@@ -47,74 +47,121 @@ type Result = {
 };
 
 function PreferencesPage({ active }: PageProps) {
-  const { plugin, query, state } = useCore();
+  const { state, selected } = useCore();
+  if (!active) return null;
+  const identity = state?.identity;
+  return (
+    <PreferencesForm
+      key={JSON.stringify([identity?.networkId, identity?.nodeId, selected])}
+    />
+  );
+}
+
+function sameOptions(a: Preferences, b: Preferences) {
+  return (
+    a.enabled === b.enabled && a.titles === b.titles && a.limit === b.limit
+  );
+}
+
+function PreferencesForm() {
+  const { plugin, query, state, error: offline } = useCore();
   const settings = useArea("settings.pages/v1");
-  const node = state?.identity.nodeId;
   const [stored, store] = useState<Preferences>();
   const [draft, setDraft] = useState<Preferences>();
   const values = draft ?? stored;
-  const dirty =
-    values &&
-    stored &&
-    (values.enabled !== stored.enabled ||
-      values.titles !== stored.titles ||
-      values.limit !== stored.limit);
+  const dirty = draft && stored && !sameOptions(draft, stored);
   const invalid =
     values &&
     (!Number.isInteger(values.limit) ||
       values.limit < 4000 ||
       values.limit > 120000);
-  const [version, refresh] = useState(0);
   const [busy, working] = useState(false);
-  const [error, fail] = useState("");
-  const [saved, confirm] = useState(false);
+  const [readError, report] = useState("");
+  const [saveError, fail] = useState("");
+  const [savedRevision, confirm] = useState<number>();
+  const saved = stored && stored.revision === savedRevision;
+  const conflict = !busy && dirty && draft.revision !== stored.revision;
+  const error = conflict
+    ? "Settings changed on another device. Reload to discard your unsaved edits."
+    : saveError || readError;
   const available = useAvailable();
+  const schedule = useRef<(immediate?: boolean) => void>(undefined);
   useEffect(() => {
-    if (!active || !available) return;
+    if (!available) return;
     let current = true;
-    store(undefined);
-    setDraft(undefined);
-    confirm(false);
-    fail("");
-    query<Preferences>("plugin.call", {
-      plugin: provider,
-      method: "assistSettings",
-      params: {},
-    }).then(
-      (result) => {
-        if (current) store(result);
-      },
-      (reason) => {
-        if (current) fail(errorMessage(reason));
-      },
-    );
+    let timer: number | undefined;
+    let reading = false;
+    let pending = false;
+    async function read() {
+      timer = undefined;
+      if (document.hidden) return;
+      reading = true;
+      try {
+        const next = await query<Preferences>("plugin.call", {
+          plugin: provider,
+          method: "assistSettings",
+          params: {},
+        });
+        if (!current) return;
+        // A slow read can race a successful save on this device.
+        store((last) => (last && last.revision >= next.revision ? last : next));
+        report("");
+      } catch (reason) {
+        if (current) report(errorMessage(reason));
+      } finally {
+        reading = false;
+        if (current && pending) request();
+      }
+    }
+    // Core emits plugin.changed for writes. Coalesce unrelated activity,
+    // without delaying a refresh forever during a streaming reply.
+    function request(immediate = false) {
+      pending = reading;
+      if (reading || (!immediate && timer !== undefined)) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(read, immediate ? 0 : 500);
+    }
+    schedule.current = request;
+    const wake = () => request(true);
+    wake();
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
     return () => {
       current = false;
+      schedule.current = undefined;
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
     };
-  }, [active, available, node, query, version]);
+  }, [available, query, offline]);
+  useEffect(() => schedule.current?.(), [state?.cursor]);
+  useEffect(() => {
+    if (draft && stored && sameOptions(draft, stored)) setDraft(undefined);
+  }, [draft, stored]);
   function update(patch: Partial<Preferences>) {
     if (!values) return;
     setDraft({ ...values, ...patch });
-    confirm(false);
+    confirm(undefined);
   }
   async function save() {
-    if (!values || busy || invalid || !dirty) return;
+    if (!values || busy || invalid || !dirty || conflict) return;
     working(true);
     fail("");
     try {
       const { enabled, titles, limit, revision } = values;
-      store(
-        await plugin<Preferences>(provider, "configureAssist", {
-          enabled,
-          titles,
-          limit,
-          expectedRevision: revision,
-        }),
-      );
+      const next = await plugin<Preferences>(provider, "configureAssist", {
+        enabled,
+        titles,
+        limit,
+        expectedRevision: revision,
+      });
+      store((last) => (last && last.revision > next.revision ? last : next));
       setDraft(undefined);
-      confirm(true);
+      confirm(next.revision);
+      report("");
     } catch (reason) {
       fail(errorMessage(reason));
+      schedule.current?.(true);
     } finally {
       working(false);
     }
@@ -270,7 +317,7 @@ function PreferencesPage({ active }: PageProps) {
             <Button
               className="pointer-coarse:h-11"
               type="submit"
-              disabled={busy || invalid || !dirty}
+              disabled={busy || invalid || conflict || !dirty}
             >
               {busy ? "Saving…" : "Save changes"}
             </Button>
@@ -297,8 +344,11 @@ function PreferencesPage({ active }: PageProps) {
             disabled={busy}
             className="pointer-coarse:h-11"
             onClick={() => {
-              confirm(false);
-              refresh((v) => v + 1);
+              confirm(undefined);
+              setDraft(undefined);
+              fail("");
+              report("");
+              schedule.current?.(true);
             }}
           >
             Reload settings

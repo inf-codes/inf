@@ -54,3 +54,42 @@ export async function mobileHarness() {
   }
   return { home, browser, page, errors, connect };
 }
+
+// Serialize calls from the WebView and the native pairing flow.
+export function nativeClient() {
+  const worker = Bun.spawn(
+    ["bun", join(import.meta.dir, "mobile-native.ts"), newProfile()],
+    {
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "inherit",
+    },
+  );
+  const reader = worker.stdout.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  let previous = Promise.resolve();
+  async function exchange(request: string) {
+    worker.stdin.write(`${request}\n`);
+    await worker.stdin.flush();
+    while (!buffer.includes("\n")) {
+      const chunk = await reader.read();
+      if (chunk.done) throw Error("Native transport stopped");
+      buffer += chunk.value;
+    }
+    const end = buffer.indexOf("\n");
+    const result = buffer.slice(0, end);
+    buffer = buffer.slice(end + 1);
+    return result;
+  }
+  return {
+    worker,
+    call(request: string) {
+      const response = previous.then(() => exchange(request));
+      previous = response.then(
+        () => {},
+        () => {},
+      );
+      return response;
+    },
+  };
+}

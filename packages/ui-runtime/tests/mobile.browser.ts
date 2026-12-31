@@ -2,10 +2,11 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import jsQR from "jsqr";
 import type { Page } from "playwright-core";
-import { newProfile, root, start } from "../../../apps/core/tests/harness";
+import { root, start } from "../../../apps/core/tests/harness";
 import { createClient, invitation } from "../../../apps/mobile/bridge";
 import { pairingEmoji } from "../../transport/pairing";
 import { desktopHarness, startRelay } from "./browser";
+import { nativeClient } from "./mobile-harness";
 
 // Decode the displayed SVG independently of the QR encoder, without ever
 // writing an invitation to a screenshot, the test output or a remote service.
@@ -42,44 +43,6 @@ async function scan(page: Page) {
   if (!token?.startsWith("inf-pair-v1."))
     throw Error("Unable to scan the phone QR");
   return token;
-}
-
-function nativeClient() {
-  const worker = Bun.spawn(
-    ["bun", join(import.meta.dir, "mobile-native.ts"), newProfile()],
-    {
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "inherit",
-    },
-  );
-  const reader = worker.stdout.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
-  let previous = Promise.resolve();
-  async function exchange(request: string) {
-    worker.stdin.write(`${request}\n`);
-    await worker.stdin.flush();
-    while (!buffer.includes("\n")) {
-      const chunk = await reader.read();
-      if (chunk.done) throw Error("Native transport stopped");
-      buffer += chunk.value;
-    }
-    const end = buffer.indexOf("\n");
-    const result = buffer.slice(0, end);
-    buffer = buffer.slice(end + 1);
-    return result;
-  }
-  return {
-    worker,
-    call(request: string) {
-      const response = previous.then(() => exchange(request));
-      previous = response.then(
-        () => {},
-        () => {},
-      );
-      return response;
-    },
-  };
 }
 
 test("Scan the desktop QR, approve a native Expo client, and send a turn through the relay", async () => {
