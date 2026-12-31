@@ -131,6 +131,8 @@ export interface Network {
   nodeId: string;
   networkId: string;
   configured: boolean;
+  relayUrl?: string;
+  relayConnected?: boolean;
   mobile?: boolean;
   owner: boolean;
   pairingError?: string | null;

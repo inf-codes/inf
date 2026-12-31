@@ -12,6 +12,9 @@ pub use config::{Config, Identity, Role};
 pub use enrollment::{Invitation, Pairing, PendingDevice};
 pub use node::{Handler, Node, Peer};
 
+/// Default endpoint for new networks. Existing profiles keep their original URL.
+pub const PRODUCTION_RELAY: &str = "wss://relay.inf.codes/v1";
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]

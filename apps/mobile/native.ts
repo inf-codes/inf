@@ -14,6 +14,8 @@ function run(args: string[]) {
   if (p.exitCode) process.exit(p.exitCode);
 }
 if (platform === "ios" || platform === "sim") {
+  // Match Expo and the InfRelay pod, including native dependencies built by cc.
+  process.env.IPHONEOS_DEPLOYMENT_TARGET = "16.4";
   const arch =
     platform === "ios" ? "aarch64-apple-ios" : "aarch64-apple-ios-sim";
   run([

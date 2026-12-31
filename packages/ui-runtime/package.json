@@ -13,6 +13,7 @@
     "@inf.codes/ui": "workspace:*"
   },
   "devDependencies": {
+    "jsqr": "1.4.0",
     "playwright-core": "1.66.1",
     "@tailwindcss/oxide": "4.3.5",
     "tailwindcss": "catalog:",

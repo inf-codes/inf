@@ -36,10 +36,11 @@ async function cluster(run: (owner: Server, peer: Server) => Promise<void>) {
   const owner = start(a),
     peer = start(b);
   try {
-    await peer.call("network.list");
+    expect((await peer.call("network.list")).relayUrl).toBe(url);
     await eventually(
       async () => (await owner.call("network.list")).peers[0].online,
     );
+    expect((await owner.call("network.list")).relayConnected).toBe(true);
     await run(owner, peer);
   } finally {
     await owner.stop();

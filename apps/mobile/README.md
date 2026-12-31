@@ -12,6 +12,27 @@ From the repository root, install the locked workspace with Bun and run `bun run
 
 Each command also embeds the current frontend. Use `bun run --cwd apps/mobile build:ui` after a UI-only edit. The native module requires a native Expo build. An Expo JavaScript export alone does not compile or install the module.
 
+After building the iOS library, generate the native project and install its pods.
+
+```sh
+cd apps/mobile
+bun run expo prebuild --platform ios --no-clean --no-install --skip-dependency-update react-native,react
+cd ios
+pod install
+```
+
+In `infcodes.xcworkspace`, sign the `infcodes` scheme with the team for
+`codes.inf.mobile`. Use the Release configuration for a standalone device build.
+The new transport stores its own profile in Application Support. Pair again
+when upgrading from the legacy `/v1/state` client.
+
 ## Pairing
 
-Create a network on the owner computer in Devices, invite a client and transfer the one-time token privately. Enter it in the mobile join prompt and approve the device on the owner. Select an online computer to open a chat. A phone can call the connected computers and cannot register a local agent binary.
+1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use and shows the QR code. An existing network retains its relay. A loopback URL is only suitable for a local test.
+2. On the phone, tap **Scan QR code** and point the camera at the computer screen. You can also choose a photo containing a single code or paste the invitation using **Enter invitation code**. Keep the one-time invitation private.
+3. Tap **Connect** on the phone. Compare the fingerprint with the one in **Devices** on the owner computer. If they match, select **The fingerprints match** and **Approve pairing** on the computer. If they differ, cancel on the phone and decline on the computer.
+4. The workspace opens after approval. Select an online computer to open a chat. The native transport restores the saved profile on subsequent launches.
+
+Invitations expire after two minutes. If an invitation expires or is declined, request a fresh one. Camera permission is optional for photo import and manual entry. A phone can call the connected computers and cannot register a local agent binary.
+
+Run `bun test ./apps/mobile/bridge.test.ts` from the repository root for offline pairing state tests. The browser test in `packages/ui-runtime/tests/mobile.browser.ts` exercises the embedded workbench with the native transport and a loopback relay. Camera and photo permissions require a native app build.

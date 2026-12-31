@@ -11,7 +11,11 @@ use serde_json::Value;
 use std::{
     collections::HashMap,
     panic::AssertUnwindSafe,
-    sync::{Arc, Mutex, RwLock, mpsc as sync},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc as sync,
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -42,6 +46,7 @@ pub struct Peer {
 struct State {
     config: RwLock<Config>,
     changed: watch::Sender<u64>,
+    relay_connected: AtomicBool,
     handler: Arc<Handler>,
     online: RwLock<HashMap<String, Uuid>>,
     workers: Arc<Semaphore>,
@@ -70,6 +75,7 @@ impl Node {
         config.validate()?;
         let device_id = config.device_id.clone();
         let state = Arc::new(State {
+            relay_connected: AtomicBool::new(false),
             changed: watch::channel(config.version()).0,
             config: RwLock::new(config),
             handler,
@@ -106,6 +112,15 @@ impl Node {
 
     pub fn device_id(&self) -> &str {
         &self.device_id
+    }
+
+    pub fn relay_url(&self) -> String {
+        self.state.config.read().unwrap().relay_url.clone()
+    }
+
+    /// The relay registration succeeded. Peers authenticate separately.
+    pub fn relay_connected(&self) -> bool {
+        self.state.relay_connected.load(Ordering::Relaxed)
     }
 
     pub fn is_owner(&self) -> bool {
@@ -262,6 +277,7 @@ async fn reconnect(state: &State, commands: &mut mpsc::Receiver<Command>) {
             _=changes.changed()=>(),
             _=connected(state,commands)=>(),
         }
+        state.relay_connected.store(false, Ordering::Relaxed);
         state.online.write().unwrap().clear();
         while let Ok(c) = commands.try_recv() {
             let _ = c.pending.reply.send(Err(Error::Offline));
@@ -319,6 +335,7 @@ async fn connected(state: &State, commands: &mut mpsc::Receiver<Command>) -> Res
     let socket = timeout(Duration::from_secs(8), join(&config))
         .await
         .map_err(|_| Error::Offline)??;
+    state.relay_connected.store(true, Ordering::Relaxed);
     let (answers, mut incoming) = mpsc::channel(8);
     let mut session = Connected {
         state,

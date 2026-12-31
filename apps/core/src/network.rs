@@ -1,5 +1,5 @@
 use crate::{Core, Error, Result, entities::field};
-use inf_transport::{Config, Node, Peer, Role};
+use inf_transport::{Config, Node, PRODUCTION_RELAY, Peer, Role};
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -204,9 +204,12 @@ impl Core {
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        Ok(
-            json!({"networkId":network,"deviceId":id,"nodeId":node,"configured":active.is_some(),"owner":active.is_some_and(|node|node.is_owner()),"peers":peers,"pairingError":error}),
-        )
+        Ok(json!({
+            "networkId":network, "deviceId":id, "nodeId":node, "configured":active.is_some(),
+            "relayUrl":active.as_ref().map_or_else(|| PRODUCTION_RELAY.to_owned(), |node| node.relay_url()),
+            "relayConnected":active.as_ref().is_some_and(|node| node.relay_connected()),
+            "owner":active.is_some_and(|node|node.is_owner()), "peers":peers, "pairingError":error
+        }))
     }
 
     fn enroll(&self, method: &str, params: &Value) -> Result<Value> {
@@ -226,8 +229,11 @@ impl Core {
         }
         let result = (|| -> Result<Value> {
             if method == "network.create" {
-                Config::owner(field(params, "relayUrl")?, field(params, "deviceId")?)?
-                    .save(&mesh.profile)?;
+                let relay = match params.get("relayUrl") {
+                    None => PRODUCTION_RELAY,
+                    Some(_) => field(params, "relayUrl")?,
+                };
+                Config::owner(relay, field(params, "deviceId")?)?.save(&mesh.profile)?;
                 self.connect()?;
                 return self.network_list();
             }

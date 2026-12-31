@@ -7,6 +7,12 @@ no application permissions. See the [relay setup](../../apps/relay/README.md).
 
 ## Start a network
 
+The [desktop pairing flow](../../apps/mobile/README.md#pairing) uses
+`PRODUCTION_RELAY` (`wss://relay.inf.codes/v1`) when `network.create` omits
+`relayUrl`. The app only connects after setup. `network.list` reports the
+configured or default URL, `relayConnected` for the WebSocket and separate
+online flags for authenticated peers. Existing profiles keep their URL.
+
 1. On the first machine create `Config::owner(relay_url, device_id)?` and
    call `config.save(profile)?`. This creates a fresh network and owner keys.
 2. On each launch call `Node::start(Config::load(profile)?, handler)?`. The
@@ -25,9 +31,10 @@ no application permissions. See the [relay setup](../../apps/relay/README.md).
 ## Enroll and revoke
 
 The owner calls `node.invite(device_id, Role::Client)?` for a phone or
-`Role::Node` for a computer. Send the returned opaque token privately by
-QR or another authenticated channel. Do not log it or include it in publicly
-accessible links. Tokens expire after 120 seconds.
+`Role::Node` for a computer. Render `qrToken` locally for phone scanning.
+Use `token` for manual entry. Both encode the same signed, one-time
+invitation. Closing the QR dialog cancels the invitation. Do not log either
+value or put it in a public link. Invitations expire after 120 seconds.
 
 The new installation calls `Pairing::begin_for(token, expected_role)?`. It
 generates its own permanent keys and sends a signed identity claim over a
@@ -70,15 +77,15 @@ free the returned string once. Replies are `{"result":...}` or
 `{"error":{"code":"...","message":"..."}}`. A successful transport request
 wraps the remote application's response, including any application error.
 
-| Method      | Parameters    | Result                             |
-| ----------- | ------------- | ---------------------------------- |
-| open        | profile       | deviceId, or error code not_paired |
-| pair.begin  | token         | fingerprint                        |
-| pair.finish | profile       | deviceId, with connection opened   |
-| pair.cancel | none          | null                               |
-| peers       | none          | peer array                         |
-| request     | peer, payload | remote response                    |
-| close       | none          | null                               |
+| Method      | Parameters     | Result                             |
+| ----------- | -------------- | ---------------------------------- |
+| open        | profile        | deviceId, or error code not_paired |
+| pair.begin  | token, profile | fingerprint                        |
+| pair.finish | profile        | deviceId, with connection opened   |
+| pair.cancel | none           | null                               |
+| peers       | none           | peer array                         |
+| request     | peer, payload  | remote response                    |
+| close       | none           | null                               |
 
 The native client accepts only the client role, with outbound calls to nodes.
 It owns one active session per process. Supply the profile path from native

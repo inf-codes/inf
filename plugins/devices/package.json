@@ -9,6 +9,7 @@
     "@iconify-icons/ph": "2.0.0",
     "@inf.codes/ui-runtime": "workspace:*",
     "react": "catalog:",
+    "uqr": "0.1.3",
     "@inf.codes/ui": "workspace:*"
   },
   "devDependencies": {

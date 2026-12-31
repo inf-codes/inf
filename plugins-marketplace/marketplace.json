@@ -518,6 +518,18 @@
         },
         {
           "kind": "source",
+          "url": "plugins/devices/phone.tsx",
+          "sha256": "74cbccfd4691456aba4337846c5f9099f76411df8c631a2fb17cf485c9e6e839",
+          "bytes": 3301
+        },
+        {
+          "kind": "source",
+          "url": "plugins/devices/qr.ts",
+          "sha256": "606fda3b9b1155326a2cf6d6e216685beab41cd82207178860f369de5c0380f6",
+          "bytes": 721
+        },
+        {
+          "kind": "source",
           "url": "plugins/devices/style.css",
           "sha256": "9419b1621eb6c78b4254dbc5f3e215eb1ddbb0f7b5561d39e6fa5cc1de41cd62",
           "bytes": 121
@@ -525,8 +537,8 @@
         {
           "kind": "source",
           "url": "plugins/devices/ui.tsx",
-          "sha256": "fab4addc60f25c8904870576b1bc729ffe04abe2b9ce9936471b73cc6649875b",
-          "bytes": 21868
+          "sha256": "1a43702e1321a0d16baedfc3af5a0ce7546d497562d6c98d88fea6520fa0a579",
+          "bytes": 25470
         }
       ]
     },

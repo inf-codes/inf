@@ -6,9 +6,37 @@ type Result = { deviceId: string };
 type Params = Record<string, unknown>;
 type Envelope = { error?: { message: string; code: string }; result?: unknown };
 
-// The WebView sees only client RPC. The native module owns the profile path,
-// pairing credentials, network keys, and all Noise sessions.
-export function bridge(transport: Native) {
+export type Connection =
+  | { phase: "opening" | "storage" | "joining" }
+  | { phase: "idle"; error?: "invalid" | "unavailable" | "refused" }
+  | {
+      phase: "pending" | "cancelling";
+      fingerprint: string;
+      cancelFailed?: boolean;
+    }
+  | { phase: "connected"; deviceId: string };
+
+// Only check the two wire formats here. The native transport verifies the
+// signature, expiry, intended role and membership before saving a profile.
+export function invitation(text: string): string | undefined {
+  const token = text.trim();
+  if (token.length > 8192) return;
+  if (
+    /^inf-pair-v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/.test(token) ||
+    /^[A-Za-z0-9_-]+\.[a-fA-F0-9]{128}$/.test(token)
+  )
+    return token;
+}
+
+function code(error: unknown) {
+  return typeof error === "object" && error && "code" in error
+    ? error.code
+    : "";
+}
+
+// Native pairing and the embedded workbench must share one session. Never
+// publish the invitation, raw native errors, profile path, or network keys.
+export function createClient(transport: Native) {
   async function rpc<T>(method: string, params: Params = {}): Promise<T> {
     const reply: Envelope = JSON.parse(
       await transport.call(JSON.stringify({ method, params })),
@@ -16,60 +44,111 @@ export function bridge(transport: Native) {
     if (reply.error) throw reply.error;
     return reply.result as T;
   }
-  let device: Result | undefined;
-  let pairingError: string | undefined;
-  let pairing = false;
-  const ready = rpc<Result>("open").then(
-    (info) => {
-      device = info;
-    },
-    (e) => {
-      if (e?.code !== "not_paired")
-        pairingError = e?.message ?? "Could not open device";
-    },
-  );
+
+  let state: Connection = { phase: "opening" };
+  const snapshot = () => state;
+  const listeners = new Set<() => void>();
+  function publish(next: Connection) {
+    state = next;
+    for (const listener of listeners) listener();
+  }
+  function connected(info: Result) {
+    publish({ phase: "connected", deviceId: info.deviceId });
+  }
+  async function restore() {
+    try {
+      connected(await rpc<Result>("open"));
+    } catch (reason) {
+      publish(
+        code(reason) === "not_paired"
+          ? { phase: "idle" }
+          : { phase: "storage" },
+      );
+    }
+  }
+  let ready = restore();
+  function open() {
+    if (state.phase === "storage") {
+      publish({ phase: "opening" });
+      ready = restore();
+    }
+    return ready;
+  }
+
+  let finishing: Promise<void> | undefined;
+  async function join(input: string) {
+    await ready;
+    const token = invitation(input);
+    if (!token || state.phase !== "idle")
+      throw Error("Invalid invitation or already connected");
+    publish({ phase: "joining" });
+    let info: { fingerprint: string };
+    try {
+      info = await rpc("pair.begin", { token });
+    } catch (reason) {
+      publish({
+        phase: "idle",
+        error: code(reason) === "peer_offline" ? "unavailable" : "invalid",
+      });
+      throw Error("Could not start pairing. Use a new invitation.");
+    }
+    finishing = rpc<Result>("pair.finish")
+      .then(connected, () => {
+        if (state.phase !== "cancelling")
+          publish({ phase: "idle", error: "refused" });
+      })
+      .finally(() => {
+        finishing = undefined;
+      });
+    publish({ phase: "pending", fingerprint: info.fingerprint });
+    return { fingerprint: info.fingerprint };
+  }
+
+  async function cancel() {
+    if (state.phase !== "pending") return;
+    const current = state;
+    publish({ phase: "cancelling", fingerprint: current.fingerprint });
+    try {
+      await rpc("pair.cancel");
+      // Wait until the previous native finish has settled before accepting a
+      // new QR. If approval won the race the persisted profile takes priority.
+      await finishing;
+      if (snapshot().phase === "cancelling") publish({ phase: "idle" });
+    } catch {
+      if (snapshot().phase === "cancelling")
+        publish(
+          finishing
+            ? { ...current, cancelFailed: true }
+            : { phase: "idle", error: "refused" },
+        );
+    }
+  }
+
   async function dispatch(method: string, params: Params) {
     await ready;
     switch (method) {
       case "network.list":
         return {
-          deviceId: device?.deviceId ?? "",
+          deviceId: state.phase === "connected" ? state.deviceId : "",
           mobile: true,
           owner: false,
-          configured: Boolean(device),
+          configured: state.phase === "connected",
           networkId: "",
           nodeId: "",
-          pairingError,
-          peers: device ? await rpc<Peer[]>("peers") : [],
+          pairingError:
+            state.phase === "storage"
+              ? "Could not open device"
+              : state.phase === "idle" && state.error
+                ? "Pairing failed. Use a new invitation."
+                : undefined,
+          peers: state.phase === "connected" ? await rpc<Peer[]>("peers") : [],
         };
-      case "network.join": {
-        if (device || pairing || typeof params.token !== "string")
-          throw Error("Invalid invitation or already connected");
-        pairing = true;
-        pairingError = undefined;
-        try {
-          const info = await rpc("pair.begin", { token: params.token });
-          rpc<Result>("pair.finish")
-            .then(
-              (info) => {
-                device = info;
-              },
-              (e) => {
-                pairingError = e.message ?? "Could not link device";
-              },
-            )
-            .finally(() => {
-              pairing = false;
-            });
-          return info;
-        } catch (e) {
-          pairing = false;
-          throw e;
-        }
-      }
+      case "network.join":
+        if (typeof params.token !== "string") throw Error("Invalid invitation");
+        return join(params.token);
       case "network.call": {
         if (
-          !device ||
+          state.phase !== "connected" ||
           typeof params.peer !== "string" ||
           typeof params.method !== "string"
         )
@@ -85,7 +164,8 @@ export function bridge(transport: Native) {
         throw Error("Choose a computer in Devices");
     }
   }
-  return async (message: string) => {
+
+  async function send(message: string) {
     const { id, method, params } = JSON.parse(message);
     if (!Number.isSafeInteger(id) || !params || typeof params !== "object")
       throw Error("Invalid request");
@@ -97,5 +177,22 @@ export function bridge(transport: Native) {
         error: (reason as Error)?.message ?? "Device request failed",
       };
     }
+  }
+  return {
+    open,
+    join,
+    cancel,
+    send,
+    snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
+}
+
+export function bridge(transport: Native) {
+  return createClient(transport).send;
 }

@@ -49,6 +49,41 @@ pub struct Config {
 }
 
 impl Config {
+    // Rehydrate just the disposable guest channel, never a persistent device
+    // or a membership. Its issuer and all five keys are covered by the same
+    // owner signature as in a legacy invitation.
+    pub(crate) fn guest_channel(
+        relay_url: String,
+        network_id: String,
+        [
+            signing_seed,
+            private_key,
+            public_key,
+            issuer_route,
+            issuer_key,
+        ]: [[u8; 32]; 5],
+    ) -> Self {
+        let issuer = Identity {
+            device_id: "issuer".into(),
+            network_id: network_id.clone(),
+            role: Role::Node,
+            route: hex::encode(issuer_route),
+            public_key: hex::encode(issuer_key),
+        };
+        Self {
+            network_id,
+            relay_url,
+            device_id: "guest".into(),
+            role: Role::Client,
+            signing_seed,
+            private_key,
+            public_key: hex::encode(public_key),
+            trusted: vec![issuer],
+            membership: None,
+            profile: None,
+        }
+    }
+
     pub fn new(relay_url: &str, network_id: &str, device_id: &str, role: Role) -> Result<Self> {
         let keys = snow::Builder::new(NOISE.parse()?).generate_keypair()?;
         let config = Self {

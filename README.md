@@ -269,12 +269,11 @@ and its arguments as an `args` array. Restart inf.codes to load the change.
 
 Leave inf.codes running on your computer and keep it online.
 
-1. On the computer, open **Settings → Inf Devices → Phones** and select **Connect phone**.
-2. Open inf.codes on your phone, tap **Scan QR code** and point the camera at the computer screen.
-3. Check the computer name and tap **Connect** within a minute. Open **Chats** and select your conversation.
+1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use. Existing networks keep their relay.
+2. Open the [mobile app](apps/mobile/README.md), tap **Scan QR code**, scan the computer screen, then tap **Connect**. You can also choose an image or enter the invitation manually.
+3. Compare the fingerprints on both screens. If they match, select **The fingerprints match** and **Approve pairing** on the computer. Choose an online computer to open its chats.
 
-**Keep the QR code private.** A paired phone can read chats, run commands as you and access local sites.
-To disconnect a lost phone, select **Revoke access** next to it in [Inf Devices](https://docs.inf.codes/en/mobile).
+**Keep the QR code private.** It expires in two minutes. A paired phone can read chats and run commands on the computers in the network. To revoke access, choose **Revoke** next to the phone in **Devices** and confirm. If you used the legacy `/v1/state` service, pair again with the new app.
 
 ## What to try next
 
@@ -356,28 +355,18 @@ Set `BROWSER_SHOTS` to an existing directory outside the checkout for screenshot
 <details>
 <summary>Set up a device group and use the CLI</summary>
 
-For a group of computers, create a separate configuration for each device.
-Run this once in a private checkout. The [default relay](packages/relay/production-url.txt)
-requires no account or inbound ports.
+In **Settings → Devices**, create the network on one computer. To use a
+[private relay](deployment/relay/README.md), set the **Relay URL** to
+`wss://your-host/v1` before creating the network. Loopback addresses only
+work for processes on the same host.
 
-```sh
-bun run relay:pair mac server laptop --phone iphone --phone pixel
-```
-
-Send each file in `.inf.codes.local/` only to its intended device over a private channel.
-The command won't overwrite an existing directory.
-
-- On the Mac, run `INF_CODES_NODE_CONFIG="$PWD/.inf.codes.local/mac.json" bun run start`.
-  The installed app also reads `node.local.json` in its configuration directory.
-  Use `laptop.json` on the laptop.
-- On a computer without a desktop, run `bun run start:server .inf.codes.local/server.json`.
-- On a trusted computer, place `iphone.txt` next to `mac.json`. In **Inf Devices → Phones**,
-  select **Show QR code** for that phone. Use a separate invitation for each phone.
-  Group invitations grant access to every computer in the group. Hiding the code
-  or disconnecting the phone leaves the invitation valid until the group keys change.
-
-If you [host your own relay](deployment/relay/README.md), pass its WSS URL ending
-in `/v1/state` as the first argument to `relay:pair`.
+- On the owner, enter a **New device name**, choose **Node** and select
+  **Create invitation**. On the other computer, choose **Join network** and
+  paste the one-time token. Compare the fingerprints before approving.
+- Use **Connect phone** once per phone. Each phone gets a client identity.
+  It can switch between online nodes without becoming an execution host.
+- For an isolated headless fixture on one host, see the
+  [offline provisioning instructions](apps/relay/README.md#local-use).
 
 To try the [example plugin](examples/chat-count), open **Plugins → Catalog → Install from folder**
 on a computer. Select the folder, review the permissions and choose **Install**.
@@ -391,19 +380,13 @@ To [submit a plugin](plugin-marketplace/README.md#submit-a-community-plugin),
 select **Submit a plugin** next to **Install from folder** or open a
 metadata-only PR. Keep the source, package and screenshots in your repository.
 
-With the local computer running, you can also use the CLI. Omit `--node mac`
-and `--target server` for a single computer without a named group.
+With Core running, point the CLI at the local profile. Replace `laptop`
+with a paired computer's device name.
 
 ```sh
-bun run cli --node mac --target server node ping
-bun run cli --node mac devices list
-bun run cli --node mac provider list --all
-bun run cli --node mac concurrency-limit status --json
-bun run cli --node mac push-notifications status --json
-bun run cli --node mac memory catalog
-bun run cli --node mac --target server storage usage
-bun run cli --node mac plugins add examples/chat-count
-bun run cli --node mac plugins install chat-count
+bun apps/cli/index.ts --profile "$INF_PROFILE" devices
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
+bun apps/cli/index.ts --profile "$INF_PROFILE" --node laptop plugin list
 ```
 
 [Plugin SDK](packages/app/plugin-sdk) · [Concurrency limits](plugins/concurrency-limit) ·

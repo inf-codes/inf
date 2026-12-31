@@ -1,8 +1,47 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import jsQR from "jsqr";
+import type { Page } from "playwright-core";
 import { newProfile, root, start } from "../../../apps/core/tests/harness";
-import { bridge } from "../../../apps/mobile/bridge";
+import { createClient, invitation } from "../../../apps/mobile/bridge";
 import { desktopHarness, startRelay } from "./browser";
+
+// Decode the displayed SVG independently of the QR encoder, without ever
+// writing an invitation to a screenshot, the test output or a remote service.
+async function scan(page: Page) {
+  const qr = page.getByRole("img", { name: "QR code for phone", exact: true });
+  await qr.waitFor();
+  const { bytes, size } = await qr.evaluate(async (element) => {
+    const svg = element.cloneNode(true) as SVGSVGElement;
+    const size = svg.viewBox.baseVal.width * 4;
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    const image = new Image();
+    image.src =
+      "data:image/svg+xml;charset=utf-8," +
+      encodeURIComponent(new XMLSerializer().serializeToString(svg));
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw Error("Missing 2D context");
+    ctx.drawImage(image, 0, 0);
+    const rgba = ctx.getImageData(0, 0, size, size).data;
+    let binary = "";
+    for (let i = 0; i < rgba.length; i += 8192)
+      binary += String.fromCharCode(...rgba.subarray(i, i + 8192));
+    return { bytes: btoa(binary), size };
+  });
+  const result = jsQR(
+    new Uint8ClampedArray(Buffer.from(bytes, "base64")),
+    size,
+    size,
+  );
+  const token = invitation(result?.data ?? "");
+  if (!token?.startsWith("inf-pair-v1."))
+    throw Error("Unable to scan the phone QR");
+  return token;
+}
 
 function nativeClient() {
   const worker = Bun.spawn(
@@ -42,7 +81,7 @@ function nativeClient() {
   };
 }
 
-test("Expo HTML pairs a client through the native transport and sends a turn to a desktop node", async () => {
+test("Scan the desktop QR, approve a native Expo client, and send a turn through the relay", async () => {
   const { html } = await Bun.file(
     join(root, "apps/mobile/dist/workbench.json"),
   ).json();
@@ -57,9 +96,53 @@ test("Expo HTML pairs a client through the native transport and sends a turn to 
     expect(url).toMatch(/^ws:\/\/127\.0\.0\.1:/);
     await core.useEchoFixture();
     await core.open("Mobile bridge");
-    await core.call("network.create", { relayUrl: url, deviceId: "desktop" });
     const desktop = browser.pages()[0];
-    await connect(desktop, core.call);
+    await connect(desktop, async (method, params) => {
+      if (method === "network.create") {
+        // Leave the desktop defaults untouched, redirect only in the harness.
+        expect(params).toEqual({ deviceId: "desktop" });
+        return core.call(method, { ...params, relayUrl: url });
+      }
+      return core.call(method, params);
+    });
+    const client = createClient(native);
+    await client.open();
+    expect(client.snapshot().phase).toBe("idle");
+    await desktop.getByRole("button", { name: "Devices", exact: true }).click();
+    await desktop.getByRole("button", { name: "Connect phone" }).click();
+    const { fingerprint } = await client.join(await scan(desktop));
+    expect(client.snapshot().phase).toBe("pending");
+    const pairing = desktop.getByRole("dialog", { name: "Connect phone" });
+    expect(await pairing.locator("code").innerText()).toBe(fingerprint);
+    const approve = pairing.getByRole("button", { name: "Approve pairing" });
+    expect(await approve.isDisabled()).toBe(true);
+    await pairing
+      .getByRole("checkbox", { name: "The fingerprints match" })
+      .click();
+    await approve.click();
+    await pairing.waitFor({ state: "hidden" });
+    const peer = desktop.getByRole("button", {
+      name: "Use phone",
+      exact: true,
+    });
+    await peer.waitFor();
+    expect(await peer.isDisabled()).toBe(true);
+    for (let i = 0; i < 100 && client.snapshot().phase === "pending"; i++)
+      await Bun.sleep(50);
+    expect(client.snapshot()).toEqual({
+      phase: "connected",
+      deviceId: "phone",
+    });
+    await desktop.getByRole("button", { name: "Connect phone" }).click();
+    await desktop.getByRole("img", { name: "QR code for phone-2" }).waitFor();
+    await desktop.keyboard.press("Escape");
+    await pairing.waitFor({ state: "hidden" });
+    // The same name is available only if closing cancelled the unused invite.
+    await desktop.getByRole("button", { name: "Connect phone" }).click();
+    await desktop.getByRole("img", { name: "QR code for phone-2" }).waitFor();
+    await desktop.keyboard.press("Escape");
+    await pairing.waitFor({ state: "hidden" });
+    await desktop.getByRole("button", { name: "Close devices" }).click();
     const phone = await browser.newPage();
     phone.on("pageerror", (e) => errors.push(e.message));
     phone.setDefaultTimeout(9500);
@@ -69,8 +152,7 @@ test("Expo HTML pairs a client through the native transport and sends a turn to 
     await phone.route(origin, (route) =>
       route.fulfill({ contentType: "text/html", body: html }),
     );
-    const dispatch = bridge(native);
-    await phone.exposeFunction("infPost", dispatch);
+    await phone.exposeFunction("infPost", client.send);
     await phone.addInitScript(() => {
       const view = window as unknown as Window & {
         infPost: (
@@ -86,38 +168,6 @@ test("Expo HTML pairs a client through the native transport and sends a turn to 
       };
     });
     await phone.goto(origin);
-    const dialog = phone.getByRole("dialog", { name: "Devices" });
-    await dialog.getByLabel("Invitation token").waitFor();
-    expect(
-      await dialog.getByRole("button", { name: "Use this computer" }).count(),
-    ).toBe(0);
-    expect(await dialog.getByText("Create network").count()).toBe(0);
-    if (process.env.INF_UI_EVIDENCE)
-      await phone.screenshot({ path: join(home, "mobile-join.png") });
-    const { token } = await core.call("network.invite", {
-      deviceId: "phone",
-      role: "client",
-    });
-    await dialog.getByLabel("Invitation token").fill(token);
-    await dialog.getByRole("button", { name: "Join", exact: true }).click();
-    const fingerprint = await dialog.locator("code").innerText();
-    await desktop.getByRole("button", { name: "Devices" }).click();
-    expect(
-      await desktop
-        .getByRole("dialog", { name: "Devices" })
-        .locator("code")
-        .innerText(),
-    ).toBe(fingerprint);
-    await desktop
-      .getByRole("checkbox", { name: "The fingerprints match" })
-      .click();
-    await desktop.getByRole("button", { name: "Approve pairing" }).click();
-    await desktop.getByRole("button", { name: "Use phone" }).waitFor();
-    expect(
-      await desktop.getByRole("button", { name: "Use phone" }).isDisabled(),
-    ).toBe(true);
-    await desktop.getByRole("button", { name: "Close devices" }).click();
-    await dialog.waitFor({ state: "hidden" });
     const message = phone.getByRole("textbox", {
       name: "Message",
       exact: true,

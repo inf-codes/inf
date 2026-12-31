@@ -36,7 +36,7 @@
     "market:check": "bun plugins-marketplace/cli.ts check",
     "test:core": "bun run build:core && bun run build:frontend && cargo test --locked --workspace && bun test apps/core/tests",
     "test:views": "bun run build:core && bun apps/mobile/embed.ts && bun test ./packages/ui-runtime/tests/*.browser.ts",
-    "test": "bun run test:core && bun test packages plugins plugins-marketplace/tests apps/cli apps/web/tests",
+    "test": "bun run test:core && bun test packages plugins plugins-marketplace/tests apps/cli apps/web/tests apps/mobile/bridge.test.ts",
     "typecheck": "turbo run typecheck",
     "lint": "biome lint .",
     "format": "biome format --write .",

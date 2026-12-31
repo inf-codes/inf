@@ -28,6 +28,9 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await message.fill("Local draft");
     await button(a, "Devices").click();
     await a.getByLabel("Device name").fill("desktop");
+    expect(await a.getByLabel("Relay URL").inputValue()).toBe(
+      "wss://relay.inf.codes/v1",
+    );
     await a.getByLabel("Relay URL").fill(url);
     await button(a, "Create").click();
     await a.getByLabel("New device name").fill("laptop");

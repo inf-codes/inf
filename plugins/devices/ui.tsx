@@ -11,6 +11,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
+import { QrCode } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import {
@@ -28,15 +29,18 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 
+import { PhonePairing } from "./phone";
+
 type Peer = Network["peers"][number];
 interface Invite {
   id: string;
   deviceId: string;
   role: Peer["role"];
   token: string;
+  qrToken: string;
   expiresAt: number;
 }
-type Request = Omit<Invite, "token"> & { fingerprint: string };
+type Request = Omit<Invite, "token" | "qrToken"> & { fingerprint: string };
 
 function Approval({
   item,
@@ -182,11 +186,29 @@ function Devices({
   const [revoke, setRevoke] = useState<string>();
   const [mode, setMode] = useState<"create" | "join">("create");
   const [device, setDevice] = useState("");
-  const [relay, setRelay] = useState("ws://127.0.0.1:7766/v1");
+  const [relay, setRelay] = useState<string>();
+  const endpoint = relay ?? network?.relayUrl ?? "";
   const [token, setToken] = useState("");
   const [role, setRole] = useState<Peer["role"]>("node");
   const [fingerprint, setFingerprint] = useState("");
   const [invitation, setInvitation] = useState<Invite>();
+  const phone = invitation?.role === "client" ? invitation : undefined;
+  const session = useRef(0);
+  const activePhone = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!open) {
+      setInvitation((previous) =>
+        previous?.role === "client" ? undefined : previous,
+      );
+      return;
+    }
+    return () => {
+      session.current++;
+      const id = activePhone.current;
+      activePhone.current = undefined;
+      if (id) void local("network.cancel", { id }).catch(() => {});
+    };
+  }, [open, local]);
   const active = network?.peers.find((peer) => peer.deviceId === selected);
   const offline = !!error || (!!selected && network && !active?.online);
   const name =
@@ -229,9 +251,6 @@ function Devices({
         if (!Array.isArray(next?.peers))
           throw Error("Device management unavailable");
         setNetwork(next);
-        setInvitation((item) =>
-          item && item.expiresAt * 1000 > Date.now() ? item : undefined,
-        );
         if (next.configured || next.pairingError) setFingerprint("");
         if (open && next.owner) {
           const requests = await local<Request[]>("network.pending", {});
@@ -251,6 +270,19 @@ function Devices({
     };
   }, [open, local, refresh]);
 
+  useEffect(() => {
+    if (!invitation) return;
+    const timeout = setTimeout(
+      () => {
+        activePhone.current = undefined;
+        setInvitation(undefined);
+        setNotice("Invitation expired. Create a new invitation to try again.");
+      },
+      Math.max(0, invitation.expiresAt * 1000 - Date.now()),
+    );
+    return () => clearTimeout(timeout);
+  }, [invitation]);
+
   async function run(action: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -263,6 +295,44 @@ function Devices({
       setBusy(false);
       update((n) => n + 1);
     }
+  }
+
+  async function createNetwork() {
+    const created = await local<Network>("network.create", {
+      deviceId: device.trim() || "desktop",
+      ...(relay === undefined ? {} : { relayUrl: relay.trim() }),
+    });
+    setNetwork(created);
+    setDevice("");
+    return created;
+  }
+
+  async function invite(client: Peer["role"], quick = false) {
+    if (!network) return;
+    const current = session.current;
+    const owner = network.configured ? network : await createNetwork();
+    if (session.current !== current) return;
+    let deviceId = device.trim();
+    if (quick && (!network.configured || !deviceId)) {
+      const taken = new Set([
+        owner.deviceId,
+        ...owner.peers.map((p) => p.deviceId),
+        ...pending.map((p) => p.deviceId),
+      ]);
+      deviceId = "phone";
+      for (let i = 2; taken.has(deviceId); i++) deviceId = `phone-${i}`;
+    }
+    const next = await local<Invite>("network.invite", {
+      deviceId,
+      role: client,
+    });
+    if (current !== session.current) {
+      await local("network.cancel", { id: next.id });
+      return;
+    }
+    if (next.role === "client") activePhone.current = next.id;
+    setInvitation(next);
+    setDevice("");
   }
 
   function switchTo(peer: string | null) {
@@ -278,11 +348,26 @@ function Devices({
       if (approved)
         await local("network.approve", { id, fingerprint: approved });
       else await local("network.cancel", { id });
-      if (invitation?.id === id) setInvitation(undefined);
+      if (invitation?.id === id) {
+        activePhone.current = undefined;
+        setInvitation(undefined);
+      }
       setPending((all) => all.filter((item) => item.id !== id));
     });
   }
 
+  function approval(request: Request) {
+    return (
+      <Approval
+        key={request.id + request.fingerprint}
+        item={request}
+        busy={busy}
+        approve={() => resolvePairing(request.id, request.fingerprint)}
+        cancel={() => resolvePairing(request.id)}
+      />
+    );
+  }
+  const phoneRequest = pending.find((item) => item.id === phone?.id);
   const peers = network?.peers ?? [];
   const content = (
     <div className="min-w-0 space-y-4 [&_form]:flex [&_form]:flex-col [&_form]:items-start [&_form]:gap-3">
@@ -398,20 +483,60 @@ function Devices({
       {network?.configured && (
         <p className="wrap-anywhere text-[12px] text-dim">
           Network · {network.networkId}
+          {network.relayUrl && (
+            <span className="block">
+              {network.relayUrl} ·{" "}
+              {network.relayConnected ? "Connected" : "Connecting…"}
+            </span>
+          )}
         </p>
       )}
+      {network &&
+        !network.mobile &&
+        !invitation &&
+        !fingerprint &&
+        (network.owner || (!network.configured && mode === "create")) && (
+          <div className="space-y-2">
+            <Button
+              type="button"
+              className="min-h-10 sm:min-h-8"
+              disabled={busy || (!network.configured && !endpoint.trim())}
+              onClick={() => run(() => invite("client", true))}
+            >
+              <QrCode aria-hidden="true" />
+              Connect phone
+            </Button>
+            {!network.configured && (
+              <p className="text-xs text-muted-foreground wrap-anywhere">
+                Create a private network on {endpoint} and scan a one-time QR
+                code.
+              </p>
+            )}
+          </div>
+        )}
       {network?.owner && (
         <>
-          {pending.map((request) => (
-            <Approval
-              key={request.id + request.fingerprint}
-              item={request}
+          {pending.filter((item) => item.id !== phone?.id).map(approval)}
+          {phone ? (
+            <PhonePairing
+              key={phone.id}
+              phone={phone.deviceId}
+              token={phone.qrToken ?? phone.token}
+              expiresAt={phone.expiresAt}
+              approval={phoneRequest && approval(phoneRequest)}
+              fallback={
+                <Connecting
+                  token={phone.token}
+                  clear={() => resolvePairing(phone.id)}
+                />
+              }
               busy={busy}
-              approve={() => resolvePairing(request.id, request.fingerprint)}
-              cancel={() => resolvePairing(request.id)}
+              cancel={() => resolvePairing(phone.id)}
+              error={notice || failure}
+              connected={network.relayConnected}
+              loopback={!!network.relayUrl?.startsWith("ws:")}
             />
-          ))}
-          {invitation ? (
+          ) : invitation ? (
             !pending.some((request) => request.id === invitation.id) && (
               <Connecting
                 token={invitation.token}
@@ -423,15 +548,7 @@ function Devices({
               className="border-t border-line pt-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                void run(async () => {
-                  setInvitation(
-                    await local<Invite>("network.invite", {
-                      deviceId: device.trim(),
-                      role,
-                    }),
-                  );
-                  setDevice("");
-                });
+                void run(() => invite(role));
               }}
             >
               <h3 className="m-0 text-[14px] font-[550]">Invite a device</h3>
@@ -517,13 +634,7 @@ function Devices({
                 onSubmit={(event) => {
                   event.preventDefault();
                   void run(async () => {
-                    setNetwork(
-                      await local<Network>("network.create", {
-                        relayUrl: relay.trim(),
-                        deviceId: device.trim(),
-                      }),
-                    );
-                    setDevice("");
+                    await createNetwork();
                   });
                 }}
               >
@@ -542,13 +653,13 @@ function Devices({
                     type="url"
                     required
                     spellCheck={false}
-                    value={relay}
+                    value={endpoint}
                     onChange={(event) => setRelay(event.target.value)}
                   />
                 </Label>
                 <Button
                   type="submit"
-                  disabled={busy || !device.trim() || !relay.trim()}
+                  disabled={busy || !device.trim() || !endpoint.trim()}
                 >
                   Create
                 </Button>
