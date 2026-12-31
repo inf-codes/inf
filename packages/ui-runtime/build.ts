@@ -1,5 +1,6 @@
 import { join, resolve } from "node:path";
 import policy from "./distribution.json";
+import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
 import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
@@ -21,6 +22,7 @@ const out = requested
   : (process.env.INF_VIEW_DIST ?? join(base, "dist"));
 const scripts: string[] = [];
 const styles: string[] = [];
+const media = JSON.stringify(await pluginMedia());
 
 async function bundle(
   name: string,
@@ -34,9 +36,6 @@ async function bundle(
     format: "iife",
     minify: true,
     entrypoints: [entry],
-    // Inline trusted gallery assets in the same signed view as their markup.
-    // Expo embeds these bundles offline and cannot resolve desktop asset URLs.
-    loader: { ".webp": "dataurl" },
     files:
       source && style
         ? {
@@ -46,7 +45,10 @@ async function bundle(
         : {},
     outdir: out,
     naming: { entry: `${name}.[ext]`, asset: `${name}-[name]-[hash].[ext]` },
-    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "globalThis.__INF_PLUGIN_MEDIA__": media,
+    },
     plugins: source
       ? [
           {

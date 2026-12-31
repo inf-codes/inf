@@ -104,6 +104,18 @@ export interface Message {
   role: "user" | "assistant";
   text: string;
 }
+/** Display fields shared by server plugins and UI manifests. */
+export interface PluginMetadata {
+  name?: string;
+  description?: string;
+  author?: string;
+  category?: string;
+  icon?: string;
+  usage?: string;
+  readme?: string;
+  keywords?: string[];
+  screenshots?: string[] | Record<string, string[]>;
+}
 export interface Snapshot {
   identity: { nodeId: string; deviceId: string; networkId: string };
   projects: Project[];
@@ -111,7 +123,7 @@ export interface Snapshot {
   chats: Chat[];
   turns: Turn[];
   messages: Message[];
-  plugins: {
+  plugins: (PluginMetadata & {
     id: string;
     version: string;
     enabled?: boolean;
@@ -120,7 +132,7 @@ export interface Snapshot {
     bindingRevision?: number;
     permissions: string[];
     provider?: { id: string; name: string } | null;
-  }[];
+  })[];
   cursor: number;
 }
 

@@ -25,7 +25,8 @@ import { Switch } from "@inf.codes/ui/components/switch";
 import { Icon } from "@inf.codes/ui-runtime";
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { type Entry, type Filters, sorts } from "./catalog";
-import { BuiltinScreens } from "./screenshots";
+import { PluginIcon } from "./previews";
+import { Screenshots } from "./screenshots";
 
 export function Toolbar({
   filters,
@@ -214,7 +215,7 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
 }
 
 function Publisher({ entry }: { entry: Entry }) {
-  if (entry.kind === "Repository") return null;
+  if (!entry.publisher) return null;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       {entry.source === "Built-in" && (
@@ -309,7 +310,7 @@ export function Collection({
           >
             <h3 className="m-0 flex min-w-0 items-center gap-3 text-(length:--text-message) font-semibold tracking-tight">
               <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-foreground/[0.07] motion-safe:transition-transform motion-safe:group-hover/plugin:scale-105">
-                <Icon glyph={entry.icon} size={18} />
+                <PluginIcon entry={entry} size={18} />
               </span>
               <button
                 type="button"
@@ -330,15 +331,13 @@ export function Collection({
             </p>
             <Permissions entry={entry} summary />
             <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1">
+              <Publisher entry={entry} />
               {entry.kind === "Repository" ? (
                 <span className="text-xs">
                   <SourceLink url={entry.repository} />
                 </span>
               ) : (
-                <>
-                  <Publisher entry={entry} />
-                  <Actions entry={entry} controls={controls} />
-                </>
+                <Actions entry={entry} controls={controls} />
               )}
             </div>
           </li>
@@ -377,7 +376,7 @@ function Related({ items, controls }: { items: Entry[]; controls: Controls }) {
               className="h-auto w-full justify-start gap-2.5 rounded-none p-2.5 text-left text-(length:--text-ui) transition-colors focus-visible:ring-inset"
             >
               <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-input bg-foreground/[0.04] text-muted-foreground">
-                <Icon glyph={item.icon} size={20} />
+                <PluginIcon entry={item} size={20} />
               </span>
               <span className="min-w-0">
                 <span className="block truncate font-semibold">
@@ -468,7 +467,7 @@ export function Details({
               tabIndex={-1}
               className="ui-title flex items-center gap-3 outline-none"
             >
-              <Icon glyph={entry.icon} size={24} />
+              <PluginIcon entry={entry} size={24} />
               {entry.title}
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-(length:--text-ui)">
@@ -489,6 +488,16 @@ export function Details({
                   {entry.source}
                 </span>
               )}
+              {entry.readme && (
+                <a
+                  className="inline-flex items-center gap-1 text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  href={entry.readme}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  README <Icon glyph={external} size={14} />
+                </a>
+              )}
             </div>
           </div>
           {entry.kind !== "Repository" && (
@@ -501,7 +510,7 @@ export function Details({
         <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {entry.description}
         </p>
-        {entry.source === "Built-in" && <BuiltinScreens id={entry.id} />}
+        <Screenshots entry={entry} />
         {entry.usage && (
           <section className="ui-card border-border space-y-3 p-4 leading-relaxed text-muted-foreground sm:p-5">
             <div>
@@ -515,11 +524,21 @@ export function Details({
         <section className="mt-6">
           <h2 className="ui-heading mb-3">Information</h2>
           <dl className="ui-card grid border-border [&_dd]:m-0 grid-cols-2 gap-4 p-4 text-(length:--text-ui) [&_dt]:mb-0.5 [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-muted-foreground">
-            {entry.kind !== "Repository" && (
+            {entry.version && (
               <div>
                 <dt>Version</dt>
                 <dd>
                   <code>{entry.version}</code>
+                </dd>
+              </div>
+            )}
+            {entry.kind === "Repository" && entry.permissions && (
+              <div className="col-span-2">
+                <dt>Declared permissions</dt>
+                <dd>
+                  <code>
+                    {entry.permissions.join(", ") || "No permissions"}
+                  </code>
                 </dd>
               </div>
             )}

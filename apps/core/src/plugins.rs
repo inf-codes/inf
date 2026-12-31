@@ -1,5 +1,5 @@
 use crate::{Core, Error, Result, database::private_directory, plugin_storage::PluginStorage};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,6 +18,15 @@ struct Package {
 struct Manifest {
     id: String,
     version: String,
+    name: Option<String>,
+    description: Option<String>,
+    author: Option<String>,
+    category: Option<String>,
+    icon: Option<String>,
+    usage: Option<String>,
+    readme: Option<String>,
+    keywords: Option<Vec<String>>,
+    screenshots: Option<Screenshots>,
     entries: Entries,
     permissions: Vec<String>,
     methods: Vec<String>,
@@ -33,6 +42,14 @@ struct Manifest {
     #[serde(default)]
     migrations: Vec<Value>,
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(untagged)]
+enum Screenshots {
+    Shared(Vec<String>),
+    Localized(BTreeMap<String, Vec<String>>),
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entries {
@@ -301,7 +318,7 @@ impl Core {
                     .provider
                     .as_ref()
                     .map(|p| json!({"id": p.id, "name": p.name}));
-                Ok(json!({
+                let mut info = json!({
                     "id": m.id,
                     "version": m.version,
                     "permissions": m.permissions,
@@ -314,7 +331,25 @@ impl Core {
                     "bindingRevision": binding_revision,
                     "methods": methods,
                     "provider": provider,
-                }))
+                });
+                // Forward only declared presentation fields. Runtime state and
+                // permissions always come from the loaded package and Core.
+                for (field, value) in [
+                    ("name", json!(m.name)),
+                    ("description", json!(m.description)),
+                    ("author", json!(m.author)),
+                    ("category", json!(m.category)),
+                    ("icon", json!(m.icon)),
+                    ("usage", json!(m.usage)),
+                    ("readme", json!(m.readme)),
+                    ("keywords", json!(m.keywords)),
+                    ("screenshots", json!(m.screenshots)),
+                ] {
+                    if !value.is_null() {
+                        info[field] = value;
+                    }
+                }
+                Ok(info)
             })
             .collect()
     }
@@ -639,6 +674,71 @@ impl Core {
                 Ok(result)
             }
             _ => self.entity(method, &params),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn manifest(id: &str) -> Value {
+        json!({
+            "id": id, "version": "1.0.0", "entries": {"server": "server.js"},
+            "permissions": [], "methods": ["run"],
+        })
+    }
+
+    #[test]
+    fn plugin_metadata_survives_snapshot_and_list() -> Result<()> {
+        let metadata = json!({
+            "name": "Reader", "description": "Read notes", "author": "Alice",
+            "category": "Tools", "icon": "icon.svg", "usage": "Select a note.",
+            "readme": "README.md", "keywords": ["notes", "reader"],
+            "screenshots": { "en": ["en.png"], "ru": ["ru.png"] },
+        });
+        let mut localized = manifest("alice.reader");
+        localized
+            .as_object_mut()
+            .unwrap()
+            .extend(metadata.as_object().unwrap().clone());
+        let mut shared = manifest("alice.shared");
+        shared["screenshots"] = json!(["preview.png"]);
+        let packages = [localized, shared, manifest("alice.legacy")]
+            .map(|manifest| json!({"manifest": manifest, "source": "export default () => null"}));
+        let profile = std::env::temp_dir().join(format!("inf-plugins-{}", crate::database::id()));
+        private_directory(&profile)?;
+        let catalog = profile.join("plugins.json");
+        std::fs::write(&catalog, serde_json::to_vec(&packages)?)?;
+        let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
+        let list = core.call("plugins.list", json!({}))?;
+        assert_eq!(list, core.call("state.snapshot", json!({}))?["plugins"]);
+        let by_id = |id: &str| {
+            list.as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["id"] == id)
+                .unwrap()
+        };
+        for (key, value) in metadata.as_object().unwrap() {
+            assert_eq!(by_id("alice.reader").get(key), Some(value));
+            assert_eq!(by_id("alice.legacy").get(key), None);
+        }
+        assert_eq!(by_id("alice.shared")["screenshots"], json!(["preview.png"]));
+        Ok(())
+    }
+
+    #[test]
+    fn metadata_does_not_allow_unknown_or_mistyped_fields() {
+        for (key, value) in [
+            ("enabled", json!(false)),
+            ("name", json!(123)),
+            ("keywords", json!("reader")),
+            ("screenshots", json!({"en":"preview.png"})),
+        ] {
+            let mut input = manifest("alice.example");
+            input[key] = value;
+            assert!(serde_json::from_value::<Manifest>(input).is_err(), "{key}");
         }
     }
 }

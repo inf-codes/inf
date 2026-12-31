@@ -1,6 +1,12 @@
 {
   "id": "inf.automation",
   "version": "0.1.0",
+  "name": "Automation",
+  "description": "Schedule reports and run background jobs.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:clock",
+  "usage": "Open Settings → Jobs to run a worker now or schedule it for later.",
   "entries": { "server": "server.ts" },
   "permissions": ["jobs.run", "chats.read", "db.own"],
   "jobs": { "report": { "cron": "0 9 * * 1-5" } },

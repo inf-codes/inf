@@ -1,6 +1,12 @@
 {
   "id": "inf.providers",
   "version": "1.0.0",
+  "name": "Providers",
+  "description": "Configure providers and their local executables.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:cpu",
+  "usage": "Open Settings → Providers to check local connections and choose a default provider.",
   "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

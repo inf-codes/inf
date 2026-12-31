@@ -1,6 +1,12 @@
 {
   "id": "inf.tasks-view",
   "version": "1.0.0",
+  "name": "Task list",
+  "description": "Review tasks and change their status.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:list-checks",
+  "usage": "Open Tasks to browse the active list, filter by chat or restore tasks from the archive.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.sidebar.pages/v1", "settings.pages/v1"]

@@ -1,6 +1,13 @@
 {
   "id": "example.discord-bot",
   "version": "0.1.0",
+  "name": "Discord bot",
+  "description": "Start a turn from a command sent by one user in a Discord channel.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:chats",
+  "usage": "Configure the channel, sender, destination chat and bot token. Send !inf followed by a task in the channel.",
+  "readme": "README.md",
   "entries": { "server": "server.ts" },
   "permissions": [
     "jobs.run",

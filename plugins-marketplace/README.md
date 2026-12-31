@@ -1,9 +1,8 @@
 # Plugin directory
 
 [marketplace.json](marketplace.json) lists plugin IDs and public GitHub repositories.
-The marketplace reads this list when the app is built. Opening a listing lets
-you inspect the source. Listing a repository grants no permissions and runs
-no code.
+The app bundles the directory. Each plugin owns its listing in `plugin.json`.
+Adding a repository grants no permissions and runs no plugin code.
 
 ## Add a plugin
 
@@ -23,3 +22,45 @@ without a branch, file path or `.git` suffix. Keep the source, releases and
 installation instructions in the linked repository.
 
 Run `bun run market:check` to validate the list offline.
+
+## Write the listing
+
+Put `plugin.json` in the root of the repository's default branch. The ID
+must match the directory entry. Include a name or description for the card.
+The following example shows the display fields alongside a server entry.
+
+```json
+{
+  "id": "alice.notes",
+  "version": "1.0.0",
+  "name": "Project notes",
+  "description": "Pin notes to the current workspace.",
+  "author": "Alice",
+  "category": "Projects",
+  "keywords": ["notes", "pin"],
+  "usage": "Choose Notes in the sidebar and select New note.",
+  "icon": "art/icon.svg",
+  "screenshots": ["art/notes.webp"],
+  "readme": "README.md",
+  "entries": { "server": "server.js" },
+  "methods": ["list"],
+  "permissions": ["db.own"]
+}
+```
+
+Use repository-relative file paths. The client links to the README on GitHub.
+For localized screenshots, supply a language map such as
+`{"en":["art/en.webp"],"ru":["art/ru.webp"]}`. The viewer tries the full
+locale, language, English and finally the first available group.
+
+When Plugins opens, the client fetches the root manifest from GitHub
+(`HEAD/plugin.json`, up to 128 KiB). It caches validated fields for an hour.
+**Check for updates** also refreshes listings. If GitHub is unreachable or
+the manifest fails validation, the client shows cached details up to 30 days
+old or just the repository link. The manifest cannot enable installation.
+Package offers and their permissions come from a separately trusted feed.
+
+Bundled plugins use the installed UI manifest or the server snapshot from Core.
+Their icons can use Phosphor names such as `ph:sparkle`. The UI build embeds
+referenced images from the plugin directory or shared `apps/web/app/assets`
+so the bundled gallery works offline.

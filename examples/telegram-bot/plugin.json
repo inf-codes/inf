@@ -1,6 +1,13 @@
 {
   "id": "example.telegram-bot",
   "version": "0.1.0",
+  "name": "Telegram bot",
+  "description": "Start a turn from a private Telegram message sent by one user.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:chats",
+  "usage": "Configure the sender, destination chat and bot token. Send the bot a private text message.",
+  "readme": "README.md",
   "entries": { "server": "server.ts" },
   "permissions": [
     "jobs.run",

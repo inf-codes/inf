@@ -1,6 +1,13 @@
 {
   "id": "inf.files",
   "version": "0.1.0",
+  "name": "Workspace files",
+  "description": "Read and edit text files and review Git changes.",
+  "author": "inf.codes",
+  "category": "Projects",
+  "icon": "ph:files",
+  "usage": "Browse a workspace in Files and select Changes to inspect the working tree.",
+  "readme": "README.md",
   "entries": {
     "server": "server.ts"
   },

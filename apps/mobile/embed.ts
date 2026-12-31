@@ -29,14 +29,14 @@ for (const [tag, file, id] of html.matchAll(
       `<style data-view="${id}">${css.replace(/<\/style/gi, "<\\/style")}</style>`,
   );
 }
-// Inline scripts run after the root container has been parsed. No network assets.
+// The app boots offline. Only public plugin metadata and images use GitHub.
 const scripts = html.match(/<script>[\s\S]*?<\/script>/g) ?? [];
 html = html
   .replace(/<script>[\s\S]*?<\/script>/g, "")
   .replace("</body>", () => scripts.join("") + "</body>");
 html = html.replace(
   "<head>",
-  `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'">`,
+  `<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; connect-src https://raw.githubusercontent.com; img-src data: blob: https://raw.githubusercontent.com; font-src data:; base-uri 'none'; form-action 'none'">`,
 );
 if (!scripts.length || html.includes('src="./'))
   throw Error("Incomplete mobile WebView bundle");

@@ -1,6 +1,17 @@
 {
   "id": "inf.chat-view",
   "version": "1.0.0",
+  "name": "Chat messages",
+  "description": "Read messages and inspect active turns.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:chat-teardrop-dots",
+  "usage": "Open a chat to read its timeline. Use message actions to copy text or quote a reply.",
+  "readme": "README.md",
+  "screenshots": {
+    "en": ["chat-desktop-en.webp", "chat-phone-en.webp"],
+    "ru": ["chat-desktop-ru.webp", "chat-phone-ru.webp"]
+  },
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.main/v1", "workbench.header.actions/v1"]

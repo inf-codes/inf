@@ -377,7 +377,9 @@ work for processes on the same host.
 Open **Plugins** and select a card to see the plugin details. Choose
 **Source code** to open its repository. To [list your plugin](plugins-marketplace/README.md),
 submit its ID and GitHub URL in an issue or a pull request. The directory
-contains links only. Adding a link does not install code.
+contains links only. Plugins displays the metadata from each installed manifest
+and reads community listings from the repository's root `plugin.json`.
+Adding a link does not install code.
 
 With Core running, point the CLI at the local profile. Replace `laptop`
 with a paired computer's device name.

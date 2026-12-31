@@ -1,6 +1,12 @@
 {
   "id": "inf.files-view",
   "version": "1.0.0",
+  "name": "Files",
+  "description": "Browse workspace files and review local edits.",
+  "author": "inf.codes",
+  "category": "Projects",
+  "icon": "ph:folder-open",
+  "usage": "Choose Files, select a workspace, then open a file to edit or view its changes.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.sidebar.pages/v1"]

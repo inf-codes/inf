@@ -1,6 +1,6 @@
-import type { Registry, View } from "./index";
+import type { PluginMetadata, Registry, View } from "./index";
 
-export interface ViewManifest {
+export interface ViewManifest extends PluginMetadata {
   id: string;
   version: string;
   permissions: string[];

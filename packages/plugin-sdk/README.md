@@ -6,11 +6,19 @@ Create a directory under `plugins/`. Put this manifest in `plugin.json`.
 {
   "id": "example.titles",
   "version": "0.1.0",
+  "name": "Chat titles",
+  "description": "List the titles of chats in a workspace.",
+  "author": "Example",
+  "category": "Chats",
+  "icon": "ph:chats",
+  "usage": "Call titles with a workspace ID.",
   "entries": { "server": "server.ts" },
   "permissions": ["chats.read"],
   "methods": ["titles"]
 }
 ```
+
+The [marketplace listing](../../plugins-marketplace/README.md#write-the-listing) uses the same manifest. Optional fields include `keywords`, `readme` and `screenshots`. Core includes the declared metadata in `plugins.list` and `state.snapshot`.
 
 In `server.ts`, export a dispatcher and register the listed methods. Use `server.js` in the manifest for JavaScript. For editor type resolution, declare `"@inf.codes/plugin-sdk": "workspace:*"` in the plugin's package dependencies.
 

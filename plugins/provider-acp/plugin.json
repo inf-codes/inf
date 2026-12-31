@@ -1,6 +1,12 @@
 {
   "id": "inf.provider-acp",
   "version": "0.1.0",
+  "name": "ACP",
+  "description": "Connect a local Agent Client Protocol provider.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:terminal-window",
+  "usage": "Choose this provider in the composer. Review its availability in Settings → Providers.",
   "entries": {
     "server": "server.ts"
   },

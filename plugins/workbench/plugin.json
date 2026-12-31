@@ -1,6 +1,12 @@
 {
   "id": "inf.workbench",
   "version": "1.0.0",
+  "name": "Workbench",
+  "description": "Host the application layout, navigation and extension slots.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:desktop",
+  "usage": "Use the navigation bar to switch sections. Drag the sidebar edge to resize it.",
   "requires": { "uiApi": "^1.0.0", "slots": ["app.root/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

@@ -1,6 +1,16 @@
 {
   "id": "inf.devices",
   "version": "1.0.0",
+  "name": "Devices",
+  "description": "Inspect connected devices and remote workspaces.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:devices",
+  "usage": "Choose Devices to connect another computer or phone. Compare both fingerprints before approving.",
+  "screenshots": {
+    "en": ["devices-desktop-en.webp", "devices-phone-en.webp"],
+    "ru": ["devices-desktop-ru.webp", "devices-phone-ru.webp"]
+  },
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.node/v1", "settings.pages/v1"]

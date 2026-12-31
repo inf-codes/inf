@@ -1,6 +1,12 @@
 {
   "id": "inf.provider-claude",
   "version": "0.1.0",
+  "name": "Claude Code",
+  "description": "Use a local Claude Code process for turns.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:terminal-window",
+  "usage": "Choose this provider in the composer. Review its availability in Settings → Providers.",
   "entries": {
     "server": "server.ts"
   },

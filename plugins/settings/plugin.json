@@ -1,6 +1,12 @@
 {
   "id": "inf.settings",
   "version": "1.0.0",
+  "name": "Settings",
+  "description": "Browse settings pages contributed by plugins.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:gear",
+  "usage": "Select Settings from the navigation bar and open a page contributed by a plugin.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.tools/v1", "workbench.pages/v1"]

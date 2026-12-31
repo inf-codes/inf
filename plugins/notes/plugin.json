@@ -1,6 +1,12 @@
 {
   "id": "inf.notes",
   "version": "0.1.0",
+  "name": "Notes",
+  "description": "Store notes and pin one for quick access.",
+  "author": "inf.codes",
+  "category": "Other",
+  "icon": "ph:package",
+  "usage": "Use the inf.notes plugin methods to add a note, pin it or start a chat with the note as its title.",
   "entries": {
     "server": "server.ts"
   },

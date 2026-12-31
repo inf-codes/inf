@@ -154,7 +154,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
         ),
     ).toBe(true);
     await enlarge.first().click();
-    const viewer = page.getByRole("dialog", { name: /Chats on desktop/ });
+    const viewer = page.getByRole("dialog", { name: /Chat list on desktop/ });
     await viewer.waitFor();
     const expanded = viewer.getByRole("img");
     await button("Zoom in").click({ trial: true });
@@ -169,7 +169,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
       await expanded.evaluate((image) => image.clientWidth),
     ).toBeGreaterThan(width);
     await page.keyboard.press("ArrowRight");
-    await page.getByRole("dialog", { name: /Chats on phone/ }).waitFor();
+    await page.getByRole("dialog", { name: /Chat list on phone/ }).waitFor();
     await button("Zoom in").waitFor();
     await button("Previous screenshot").click();
     await viewer.waitFor();
@@ -230,7 +230,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     await shot("phone-detail");
     await dark("phone-detail");
     await enlarge.last().click();
-    await page.getByRole("dialog", { name: /Chats on phone/ }).waitFor();
+    await page.getByRole("dialog", { name: /Chat list on phone/ }).waitFor();
     await button("Zoom in").click();
     await button("Fit image").waitFor();
     await button("Close preview").click();

@@ -1,6 +1,12 @@
 {
   "id": "inf.tasks",
   "version": "0.1.0",
+  "name": "Tasks",
+  "description": "Store tasks and their progress.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:list-checks",
+  "usage": "Create tasks in a chat. Review their status in Tasks.",
   "entries": {
     "server": "server.ts"
   },

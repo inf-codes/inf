@@ -31,7 +31,22 @@ test("the public directory maps unique plugin IDs to GitHub repositories only", 
   for (const folder of readdirSync(join(root, "plugins"))) {
     const file = Bun.file(join(root, "plugins", folder, "plugin.json"));
     if (!(await file.exists())) continue;
-    builtins.push((await file.json()).id);
+    const manifest = await file.json();
+    expect(manifest.id).toBe(`inf.${folder}`);
+    for (const key of [
+      "name",
+      "description",
+      "author",
+      "category",
+      "icon",
+      "usage",
+    ])
+      expect(manifest[key]).toMatch(/\S/);
+    if (manifest.readme)
+      expect(
+        await Bun.file(join(root, "plugins", folder, manifest.readme)).exists(),
+      ).toBe(true);
+    builtins.push(manifest.id);
   }
   expect(
     [...links.keys()].filter((id) => id.startsWith("inf.")).sort(),

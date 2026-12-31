@@ -1,6 +1,12 @@
 {
   "id": "inf.projects",
   "version": "0.1.0",
+  "name": "Projects",
+  "description": "Open repositories and create workspaces and chats.",
+  "author": "inf.codes",
+  "category": "Projects",
+  "icon": "ph:folder-open",
+  "usage": "Choose Open repository in Chats and enter a Git working directory on the selected computer.",
   "entries": {
     "server": "server.ts"
   },

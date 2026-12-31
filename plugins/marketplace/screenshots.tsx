@@ -11,24 +11,32 @@ import {
 } from "@inf.codes/ui/components/dialog";
 import { Icon } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
-import { builtinScreens } from "./previews";
+import type { Entry } from "./catalog";
+import { imageUrl, localizedScreens } from "./previews";
 
 type Shot = { src: string; alt: string };
-export function BuiltinScreens({ id }: { id: string }) {
-  const images = builtinScreens(
-    id,
-    document.documentElement.lang || navigator.language,
-  );
-  if (!images) return null;
-  const topic = id === "inf.devices" ? "Devices" : "Chats";
-  return (
-    <Gallery
-      shots={images.map((src, i) => ({
+export function Screenshots({ entry }: { entry: Entry }) {
+  const language =
+    typeof document === "undefined"
+      ? "en"
+      : document.documentElement.lang || navigator.language;
+  const files = localizedScreens(entry.screenshots, language);
+  const shots = files.flatMap((file, i) => {
+    const src = imageUrl(entry.id, file);
+    if (!src) return [];
+    const device = /-(desktop|phone)-/.exec(file)?.[1];
+    return [
+      {
         src,
-        alt: [topic, "on", i ? "phone" : "desktop"].join(" "),
-      }))}
-    />
-  );
+        alt: device
+          ? `${entry.title} on ${device}`
+          : `${entry.title} screenshot ${i + 1}`,
+      },
+    ];
+  });
+  return shots.length ? (
+    <Gallery key={JSON.stringify(files)} shots={shots} />
+  ) : null;
 }
 
 function Gallery({ shots }: { shots: Shot[] }) {
@@ -50,14 +58,14 @@ function Gallery({ shots }: { shots: Shot[] }) {
         {shots.map(({ src, alt }, i) =>
           failed.has(i) ? (
             <p
-              key={alt}
+              key={src}
               className="grid h-44 w-52 max-w-[80%] shrink-0 place-content-center rounded-xl border border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground sm:h-60"
             >
               Could not load {alt}
             </p>
           ) : (
             <Button
-              key={alt}
+              key={src}
               type="button"
               variant="ghost"
               aria-label={`Enlarge ${alt}`}
@@ -71,6 +79,7 @@ function Gallery({ shots }: { shots: Shot[] }) {
             >
               <img
                 src={src}
+                referrerPolicy="no-referrer"
                 alt={alt}
                 draggable={false}
                 onError={() => fail((current) => new Set(current).add(i))}
@@ -192,6 +201,7 @@ function Viewer({
         >
           <img
             ref={image}
+            referrerPolicy="no-referrer"
             alt={shot.alt}
             src={shot.src}
             draggable={false}

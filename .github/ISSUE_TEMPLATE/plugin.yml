@@ -14,7 +14,7 @@ body:
     id: repository
     attributes:
       label: Repository
-      description: Link to the public repository containing the plugin.
+      description: Link to the public repository with plugin.json at the root of its default branch.
       placeholder: https://github.com/alice/example-notes
     validations:
       required: true

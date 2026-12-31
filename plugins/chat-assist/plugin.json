@@ -1,6 +1,12 @@
 {
   "id": "inf.chat-assist",
   "version": "1.0.0",
+  "name": "Chat suggestions",
+  "description": "Suggest follow-up messages and short titles after Codex replies.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:sparkle",
+  "usage": "In Settings → Chat suggestions, enable follow-ups or automatic titles. These may use additional Codex requests.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["settings.pages/v1", "composer.suggestion/v1"]

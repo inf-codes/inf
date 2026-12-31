@@ -14,6 +14,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import {
   type Catalog,
+  directory,
   type Entry,
   entries,
   type Filters,
@@ -22,6 +23,8 @@ import {
 } from "./catalog";
 import { listen } from "./launcher";
 import { Collection, type Controls, Details, Toolbar } from "./presentation";
+import { PluginIcon } from "./previews";
+import { fetchMetadata, type RepositoryMetadata } from "./repositories";
 
 const area = "workbench.pages/v1";
 
@@ -62,6 +65,10 @@ function Packages({ active }: PageProps) {
   const { state, query, call, selected } = useCore();
   const views = useViews();
   const [catalog, setCatalog] = useState<Catalog>();
+  const [metadata, setMetadata] = useState(
+    () => new Map<string, RepositoryMetadata>(),
+  );
+  const downloads = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,7 +80,13 @@ function Packages({ active }: PageProps) {
   const strip = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const source = selected === null ? catalog : undefined;
-  const all = entries(installed, state?.plugins ?? [], source);
+  const all = entries(
+    installed,
+    state?.plugins ?? [],
+    source,
+    directory,
+    metadata,
+  );
   const current = all.find((item) => item.id === selectedId);
   const categories = [...new Set(all.map((item) => item.category))].sort();
   const groups = search(all, filters);
@@ -102,6 +115,7 @@ function Packages({ active }: PageProps) {
     if (id === selectedId) select(rest[index] ?? rest.at(-1) ?? "");
   }
   async function check(report = false) {
+    if (report) loadDirectory(true);
     const [server, local] = await Promise.allSettled([
       selected === null ? query<Catalog>("market.list", {}) : undefined,
       views?.scan(),
@@ -175,6 +189,22 @@ function Packages({ active }: PageProps) {
         }
       }),
   };
+  function loadDirectory(refresh = false) {
+    downloads.current?.abort();
+    downloads.current = new AbortController();
+    void fetchMetadata(
+      directory,
+      (id, fields) => {
+        setMetadata((previous) => new Map(previous).set(id, fields));
+      },
+      { signal: downloads.current.signal, refresh },
+    );
+  }
+  useEffect(() => {
+    if (!active) return;
+    loadDirectory();
+    return () => downloads.current?.abort();
+  }, [active]);
   useEffect(() => {
     if (!active) return;
     void run(check);
@@ -259,7 +289,7 @@ function Packages({ active }: PageProps) {
                   aria-current={id === selectedId ? "page" : undefined}
                   onClick={() => select(id)}
                 >
-                  <Icon glyph={item.icon} size={15} />
+                  <PluginIcon entry={item} size={15} />
                   <span className="truncate">{item.title}</span>
                 </Button>
                 <Button

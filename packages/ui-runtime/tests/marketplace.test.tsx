@@ -1,4 +1,3 @@
-/// <reference path="../../../plugins/marketplace/assets.d.ts" />
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -8,6 +7,7 @@ import {
   search,
 } from "../../../plugins/marketplace/catalog";
 import { Collection, Details } from "../../../plugins/marketplace/presentation";
+import { localizedScreens } from "../../../plugins/marketplace/previews";
 
 const link = {
   id: "fixture.reader",
@@ -26,6 +26,103 @@ const offer: Catalog["plugins"][number] = {
   repository: "https://github.com/fixture/release",
 };
 const controls = { busy: false, change() {}, open() {} };
+
+test("active manifests drive presentation and search for both UI and server plugins", () => {
+  const display = {
+    name: "Custom name",
+    author: "Another author",
+    category: "Custom",
+    description: "A new description",
+    usage: "Click here.",
+    icon: "ph:gear",
+    keywords: ["unique-search-key"],
+    version: "2.0.0",
+    permissions: [],
+  };
+  const all = entries(
+    [
+      {
+        ...display,
+        id: "inf.chat-assist",
+        enabled: true,
+        required: false,
+        requires: { uiApi: "^1.0.0", slots: [] },
+        restore: undefined,
+        candidate: undefined,
+      },
+    ],
+    [{ ...display, id: "inf.projects", readme: "README.md" }],
+  );
+  expect(all.map((item) => item.kind)).toEqual(["Interface", "Server"]);
+  for (const item of all)
+    expect(item).toMatchObject({
+      title: display.name,
+      publisher: display.author,
+      description: display.description,
+      source: "Built-in",
+      category: display.category,
+      usage: display.usage,
+      icon: display.icon,
+    });
+  expect(all[1].readme).toBe(
+    "https://github.com/inf-codes/inf/blob/main/plugins/projects/README.md",
+  );
+  expect(search(all, { ...initial, query: "unique-search-key" })).toEqual([
+    ["Custom", all],
+  ]);
+});
+
+test("a repository listing renders the declared details but cannot become an install offer", () => {
+  const base = "https://raw.githubusercontent.com/fixture/reader/HEAD/";
+  const fields = {
+    name: "Quick reader",
+    description: "Search my chats",
+    author: "Me",
+    version: "1.1.0",
+    permissions: ["chats.read"],
+    usage: "Open Search",
+    icon: base + "icon.svg",
+    screenshots: { en: [base + "preview.webp"], ru: [base + "ru.webp"] },
+    readme: link.repository + "/blob/HEAD/README.md",
+  };
+  const [entry] = entries(
+    [],
+    [],
+    undefined,
+    [link],
+    new Map([[link.id, fields]]),
+  );
+  expect(entry.kind).toBe("Repository");
+  expect(entry.offer).toBeUndefined();
+  expect(localizedScreens(entry.screenshots, "ru-RU")).toEqual(
+    fields.screenshots.ru,
+  );
+  expect(localizedScreens(entry.screenshots, "es")).toEqual(
+    fields.screenshots.en,
+  );
+  const html = renderToStaticMarkup(
+    <Details
+      entry={entry}
+      related={[]}
+      controls={controls}
+      backToList={() => {}}
+      category={() => {}}
+    />,
+  );
+  for (const field of [
+    fields.name,
+    fields.description,
+    fields.author,
+    fields.version,
+    fields.usage,
+    fields.permissions[0],
+    fields.readme,
+    fields.icon,
+    fields.screenshots.en[0],
+  ])
+    expect(html).toContain(field);
+  expect(html).not.toMatch(/Install|role="switch"/);
+});
 
 test("a repository entry has a source link and no invented package or actions", () => {
   const results = entries([], [], undefined, [link]);

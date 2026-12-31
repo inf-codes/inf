@@ -1,6 +1,12 @@
 {
   "id": "inf.composer",
   "version": "1.0.0",
+  "name": "Composer",
+  "description": "Send a message to the selected provider.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:pencil-line",
+  "usage": "Choose a provider under the message box. Add files or type a prompt, then press Send.",
   "requires": { "uiApi": "^1.0.0", "slots": ["chat.composer/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

@@ -1,6 +1,12 @@
 {
   "id": "inf.operations",
   "version": "1.0.0",
+  "name": "Operations",
+  "description": "Manage background jobs and secret access.",
+  "author": "inf.codes",
+  "category": "Tasks",
+  "icon": "ph:wrench",
+  "usage": "Open Settings to review background jobs or manage secrets on the local computer.",
   "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

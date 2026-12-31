@@ -1,6 +1,12 @@
 {
   "id": "inf.provider-test",
   "version": "0.1.0",
+  "name": "Local echo",
+  "description": "Echo test messages and simulate provider interactions without a model.",
+  "author": "inf.codes",
+  "category": "Tests",
+  "icon": "ph:terminal-window",
+  "usage": "Use the Core test harness to exercise streaming, questions, failures and cancellation.",
   "entries": { "server": "server.js" },
   "permissions": ["provider.run"],
   "provider": { "id": "inf.provider-test", "name": "Local echo" },

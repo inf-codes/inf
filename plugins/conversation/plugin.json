@@ -1,6 +1,12 @@
 {
   "id": "inf.conversation",
   "version": "0.1.0",
+  "name": "Conversations",
+  "description": "Select a provider and manage chat turns.",
+  "author": "inf.codes",
+  "category": "Chats",
+  "icon": "ph:chat-teardrop-dots",
+  "usage": "Send a message, reply to a question or stop a running turn in the open conversation.",
   "entries": {
     "server": "server.ts"
   },

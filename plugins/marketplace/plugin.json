@@ -1,6 +1,12 @@
 {
   "id": "inf.marketplace",
   "version": "1.0.0",
+  "name": "Marketplace",
+  "description": "Review plugins and available updates.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:plug",
+  "usage": "Browse categories or search by name. Open a card to check permissions and updates.",
   "requires": {
     "uiApi": "^1.0.0",
     "slots": ["workbench.tools/v1", "workbench.pages/v1"]

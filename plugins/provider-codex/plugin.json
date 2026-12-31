@@ -1,6 +1,12 @@
 {
   "id": "inf.provider-codex",
   "version": "0.1.0",
+  "name": "Codex",
+  "description": "Connect to the local Codex app server.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:terminal-window",
+  "usage": "Choose this provider in the composer. Review its availability in Settings → Providers.",
   "entries": {
     "server": "server.ts"
   },
