@@ -56,6 +56,7 @@ fn main() {
         return;
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let profile = std::env::var_os("INF_PROFILE")
                 .map(std::path::PathBuf::from)

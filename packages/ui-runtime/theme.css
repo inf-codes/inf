@@ -1,0 +1,18 @@
+/* Shared utility names. The active workbench owns the palette. */
+@theme inline {
+  --spacing: 4px;
+  --color-canvas: var(--canvas);
+  --color-nav: var(--nav);
+  --color-subtle: var(--subtle);
+  --color-hover: var(--hover);
+  --color-line: var(--line);
+  --color-border: var(--border);
+  --color-text: var(--text);
+  --color-dim: var(--dim);
+  --color-description: var(--muted-foreground);
+  --color-brand: var(--brand);
+  --color-selected: var(--selected);
+  --color-danger: var(--danger);
+  --font-mono: var(--mono);
+  --shadow-panel: var(--shadow);
+}

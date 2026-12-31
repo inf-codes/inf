@@ -1,4 +1,11 @@
 import pencil from "@iconify-icons/ph/pencil-simple";
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@inf.codes/ui/components/dialog";
+import { Input } from "@inf.codes/ui/components/input";
 import {
   type Chat,
   defineView,
@@ -6,36 +13,41 @@ import {
   Icon,
   type Selection,
   Slot,
-  type Turn,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { SyntaxTheme } from "./code";
+import { Questions } from "./questions";
+import { EmptyChat, type Reading, Timeline } from "./timeline";
 
 function Rename({ chat }: { chat: Chat }) {
   const { plugin } = useCore();
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(chat.title);
   const [revision, setRevision] = useState(chat.revision);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   return (
-    <>
-      <button
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        variant="ghost"
         type="button"
-        className="wb-icon"
+        size="icon-sm"
+        className="text-dim max-[721px]:size-9"
         title="Rename chat"
         aria-label="Rename chat"
         onClick={() => {
           setTitle(chat.title);
           setRevision(chat.revision);
           setError("");
-          dialog.current?.showModal();
+          setOpen(true);
         }}
       >
         <Icon glyph={pencil} size={15} />
-      </button>
-      <dialog className="cv-rename" ref={dialog} aria-label="Rename chat">
+      </Button>
+      <DialogContent showCloseButton={false} className="w-[min(360px,90vw)]">
         <form
+          className="flex flex-wrap justify-end gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
             setPending(true);
@@ -45,7 +57,7 @@ function Rename({ chat }: { chat: Chat }) {
                 title: title.trim(),
                 expectedRevision: revision,
               });
-              dialog.current?.close();
+              setOpen(false);
             } catch (reason) {
               setError(errorMessage(reason));
             } finally {
@@ -53,136 +65,117 @@ function Rename({ chat }: { chat: Chat }) {
             }
           }}
         >
-          <label htmlFor="chat-title">Rename chat</label>
-          <input
+          <DialogTitle className="w-full">Rename chat</DialogTitle>
+          <Input
+            className="w-full rounded-[7px] border border-border p-2 max-[721px]:text-[16px]"
             id="chat-title"
+            aria-label="Rename chat"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
           />
-          {error && <p role="alert">{error}</p>}
-          <button type="button" onClick={() => dialog.current?.close()}>
+          {error && (
+            <p className="w-full text-danger" role="alert">
+              {error}
+            </p>
+          )}
+          <Button variant="ghost" type="button" onClick={() => setOpen(false)}>
             Cancel
-          </button>
-          <button
-            className="wb-primary"
-            type="submit"
-            disabled={!title.trim() || pending}
-          >
+          </Button>
+          <Button type="submit" disabled={!title.trim() || pending}>
             Save
-          </button>
+          </Button>
         </form>
-      </dialog>
-    </>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-function Status({ turn }: { turn: Turn }) {
-  switch (turn.status) {
-    case "failed":
-      return <p role="alert">{turn.error || "Provider failed"}</p>;
-    case "cancelled":
-      return <p className="cv-note">Stopped</p>;
-    case "interrupted":
-      return <p className="cv-note">Interrupted. No messages were resent.</p>;
-    case "running":
-      return (
-        <p className="cv-note" role="status">
-          Running…
-        </p>
-      );
-    case "waiting_for_input":
-      return (
-        <p className="cv-question">
-          {turn.question || "Waiting for your reply"}
-        </p>
-      );
-    case "completed":
-      return null;
-  }
-}
-
-function Timeline({ chat }: { chat: Chat }) {
-  const { state } = useCore();
-  const timeline = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const messages =
-    state?.messages.filter((message) => message.chatId === chat.id) ?? [];
-  const turns = state?.turns.filter((turn) => turn.chatId === chat.id) ?? [];
-
-  useLayoutEffect(() => {
-    const node = timeline.current;
-    if (node && follow.current) node.scrollTop = node.scrollHeight;
-  });
-
-  // Keep the terminal outcome visible with its turn, including failed
-  // requests with no assistant message.
-  const groups = new Map<string, typeof messages>();
-  for (const message of messages) {
-    const group = groups.get(message.turnId) ?? [];
-    group.push(message);
-    groups.set(message.turnId, group);
+function Archived({ chat }: { chat: Chat }) {
+  const { plugin } = useCore();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function restore() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await plugin("inf.conversation", "update", {
+        chatId: chat.id,
+        expectedRevision: chat.revision,
+        archived: false,
+      });
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
   }
   return (
-    <div
-      className="cv-history"
-      ref={timeline}
-      role="log"
-      aria-label="Messages"
-      onScroll={(e) => {
-        const node = e.currentTarget;
-        follow.current =
-          node.scrollHeight - node.clientHeight - node.scrollTop < 48;
-      }}
-    >
-      <div className="cv-column">
-        {!turns.length && (
-          <div className="cv-empty">
-            <span className="wb-logo" />
-            <h1>Start a conversation</h1>
-            <p>The local test provider echoes your messages.</p>
-            <p>
-              Try <code>/ask Continue?</code> for a question or{" "}
-              <code>/wait</code> to test stopping a turn.
-            </p>
-          </div>
-        )}
-        {turns.map((turn) => (
-          <section key={turn.id}>
-            {groups.get(turn.id)?.map((message) => (
-              <article key={message.id} className={`cv-${message.role}`}>
-                <strong>
-                  {message.role === "user" ? "You" : turn.providerId}
-                </strong>
-                <p>{message.text}</p>
-                <Slot
-                  name="chat.message.actions/v1"
-                  context={{ message, turn }}
-                />
-              </article>
-            ))}
-            <Status turn={turn} />
-          </section>
-        ))}
-      </div>
+    <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-3 text-center text-[13px] text-dim">
+      <p role="status">Archived chat. Restore it to continue.</p>
+      <Button
+        size="sm"
+        variant="outline"
+        aria-label="Restore this chat"
+        disabled={busy}
+        onClick={restore}
+      >
+        Restore
+      </Button>
+      {error && (
+        <p role="alert" className="w-full wrap-anywhere text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
 function Conversation(context: Selection) {
-  if (!context.chat) return null;
+  const [bookmarks] = useState(() => new Map<string, Reading>());
+  const { state } = useCore();
+  if (!context.chat)
+    return context.draft ? (
+      <>
+        <EmptyChat />
+        <Slot name="chat.composer/v1" context={context} />
+      </>
+    ) : null;
+  const waiting = state?.turns.find(
+    (t) => t.chatId === context.chat?.id && t.status === "waiting_for_input",
+  );
+  const rich = !!waiting?.questions?.length;
   return (
     <>
-      <Timeline key={context.chat.id} chat={context.chat} />
-      <Slot name="chat.composer/v1" context={context} />
+      <SyntaxTheme>
+        <Timeline
+          key={JSON.stringify([
+            state?.identity.networkId,
+            state?.identity.nodeId,
+            context.chat.id,
+          ])}
+          chat={context.chat}
+          openChat={context.openChat}
+          bookmarks={bookmarks}
+        />
+      </SyntaxTheme>
+      {context.chat.archived ? (
+        <Archived key={context.chat.id} chat={context.chat} />
+      ) : rich ? (
+        <Slot name="chat.questions/v1" context={context} />
+      ) : (
+        <Slot name="chat.composer/v1" context={context} />
+      )}
     </>
   );
 }
 
 export default defineView((ui) => {
+  ui.slots.add("chat.questions/v1", Questions);
   ui.slots.add("workbench.main/v1", Conversation);
   ui.slots.add(
     "workbench.header.actions/v1",
-    ({ chat }: Selection) => chat && <Rename key={chat.id} chat={chat} />,
+    ({ chat }: Selection) =>
+      chat && !chat.archived && <Rename key={chat.id} chat={chat} />,
   );
 });

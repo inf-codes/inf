@@ -1,0 +1,12 @@
+{
+  "extends": "../../packages/tsconfig/base.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@inf.codes/plugin-sdk/server": [
+        "../../packages/plugin-sdk/src/server.ts"
+      ]
+    }
+  },
+  "include": ["*.ts"]
+}

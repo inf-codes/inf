@@ -1,11 +1,20 @@
 //! Embedded, local-first server shared by the desktop and headless hosts.
+mod chat;
 mod database;
 mod error;
 mod plugin_storage;
 pub use error::{Error, Result};
 mod entities;
+mod files;
+mod interactions;
+mod jobs;
+mod marketplace;
+mod network;
 mod plugins;
+mod resources;
+mod schema;
 mod socket;
+mod transfer;
 mod transport;
 mod turns;
 
@@ -23,6 +32,9 @@ struct Inner {
     db: Database,
     worker: PathBuf,
     plugins: Registry,
+    market: marketplace::Marketplace,
+    resources: resources::Resources,
+    mesh: network::Mesh,
 }
 
 /// One active owner per profile. All transports share the same state and authority.
@@ -33,13 +45,22 @@ impl Core {
     /// The embedding host supplies a trusted local catalog and a worker executable
     /// that handles --plugin-worker before starting its UI or opening a profile.
     pub fn open(profile: &Path, worker: PathBuf, catalog: &Path) -> Result<Self> {
+        #[allow(deprecated, reason = "Ring is the workspace TLS backend")]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let db = Database::open(profile)?;
         let plugins = plugins::load(profile, catalog)?;
-        Ok(Self(Arc::new(Inner {
+        let core = Self(Arc::new(Inner {
             db,
             worker,
             plugins,
-        })))
+            market: marketplace::Marketplace::new(profile),
+            resources: resources::Resources::open(profile)?,
+            mesh: network::Mesh::new(profile),
+        }));
+        core.restore_marketplace()?;
+        core.connect()?;
+        core.start_jobs()?;
+        Ok(core)
     }
 
     /// Trusted local client interface. Plugin callbacks use the narrower SDK dispatcher.
@@ -48,7 +69,20 @@ impl Core {
             return Err(Error::invalid("Expected params object"));
         }
         match method {
+            "network.ping" | "network.list" | "network.call" | "network.sync" | "secrets.grant"
+            | "secrets.share" | "network.create" | "network.join" | "network.pending"
+            | "network.approve" | "network.cancel" | "network.revoke" | "network.invite" => {
+                self.network(method, params)
+            }
             "state.snapshot" => self.snapshot(),
+            "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
+            "market.list" | "market.install" | "market.enable" | "market.views" => {
+                self.marketplace(method, params)
+            }
+            "jobs.transfer" => self.transfer(params),
+            "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => {
+                self.jobs(method, params, None)
+            }
             "events.list" => Ok(Value::Array(
                 self.0.db.events(
                     params["after"]
@@ -56,7 +90,11 @@ impl Core {
                         .ok_or_else(|| Error::invalid("Missing cursor"))?,
                 )?,
             )),
-            "plugins.list" => Ok(json!(self.plugin_info())),
+            "plugins.enable" => self.enable_plugin(&params),
+            "plugins.list" => Ok(json!(self.plugin_info(&*self.0.db.read()?)?)),
+            "secrets.set" | "secrets.status" | "secrets.remove" => {
+                self.0.resources.manage(method, params)
+            }
             "plugin.call" => self.invoke(serde_json::from_value(params)?, &[], None),
             "turns.cancel" => self.cancel(&params),
             "turns.respond" => self.respond(&params),

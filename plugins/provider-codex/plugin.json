@@ -1,0 +1,135 @@
+{
+  "id": "inf.provider-codex",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": [
+    "provider.run",
+    "values.own",
+    "process.run:codex/session",
+    "process.run:codex/check",
+    "process.run:codex/assist",
+    "jobs.run",
+    "messages.read",
+    "chats.read",
+    "chats.write",
+    "turns.read"
+  ],
+  "provider": {
+    "id": "inf.provider-codex",
+    "name": "Codex",
+    "optional": true
+  },
+  "methods": [
+    "provider.run",
+    "provider.respond",
+    "check",
+    "limits",
+    "preferences",
+    "configure",
+    "skills",
+    "assist",
+    "assistSettings",
+    "configureAssist",
+    "worker.assist"
+  ],
+  "schemas": {
+    "skills": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "limits": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "preferences": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "configure": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["model", "expectedRevision"]
+    },
+    "assistSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "assist": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId"]
+    },
+    "configureAssist": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "titles": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["enabled", "titles", "limit", "expectedRevision"]
+    }
+  },
+  "binaries": {
+    "codex": {
+      "source": "installed",
+      "operations": {
+        "check": {
+          "args": ["app-server", "--listen", "stdio://"],
+          "mode": "stdio",
+          "cwd": "private",
+          "timeoutMs": 15000
+        },
+        "session": {
+          "args": ["app-server", "--listen", "stdio://"],
+          "mode": "stdio",
+          "cwd": "workspace",
+          "timeoutMs": 300000
+        },
+        "assist": {
+          "args": ["app-server", "--listen", "stdio://"],
+          "mode": "stdio",
+          "cwd": "private",
+          "timeoutMs": 28000
+        }
+      }
+    }
+  },
+  "jobs": {
+    "assist": {}
+  }
+}

@@ -130,8 +130,9 @@ test("empty profile has no fabricated chats, providers or projects", async () =>
   const html = renderToStaticMarkup(
     <Runtime registry={registryWith()} client={client} />,
   );
-  expect(html).toContain("Repository path");
-  expect(html).not.toContain("New chat");
+  expect(html).toContain("Open repository");
+  expect(html).toContain("Message composer");
+  expect(initial.chats).toEqual([]);
   expect(html).not.toContain("Local echo");
 });
 

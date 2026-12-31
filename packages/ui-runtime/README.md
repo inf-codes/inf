@@ -41,6 +41,12 @@ export default defineView((ui) => {
 
 The workbench's [selection contract](../../plugins/workbench/slots.ts) is shared by the sidebar, blank workspace, header actions and main region. The chat view supplies `chat.message.actions/v1` and `chat.composer/v1`. The composer supplies `composer.actions/v1`. A rewritten workbench can preserve the contracts and render those views in a new layout.
 
+## Metadata reads
+
+A client shares an in-memory `useCore().metadata` cache across its mounted views. Use `metadata.key(identity, plugin, method)` for a parameterless metadata read with the same response shape in each view. Pass the plugin version and its binary binding revision. A different node, network, release or binary binding gets a fresh entry.
+
+Use `metadata.peek(key)` for synchronous rendering and `metadata.load(key, fetch, refresh)` for a coalesced read. The default freshness window is 30 seconds. A manual refresh skips it and keeps the previous result visible for up to ten minutes, even if a refresh fails. The cache keeps up to 32 settled entries. It never writes to disk. Commands, credentials and chat content do not belong in this cache.
+
 ## Transport
 
 `Client` accepts a transport function. Desktop binds it to the Tauri `call` command. Subscribers observe one ordered snapshot. The client polls `events.list` after the snapshot cursor, fetches a fresh snapshot after changes and retries reads after disconnection. It never automatically repeats a command. An unchanged draft reuses its operation ID if the user retries a failed send in the current session.

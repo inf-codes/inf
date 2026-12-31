@@ -1,69 +1,76 @@
-.cp-footer {
-  padding: 6px 24px 24px;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
+@tailwind utilities;
+
+[data-prompt-body]:has([data-composer-prediction]) textarea {
+  touch-action: pan-y pinch-zoom;
 }
-.cp-composer {
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  width: min(100%, var(--column));
-  margin: auto;
-  padding: 14px 14px 11px;
+
+[data-prompt-body]:has([data-composer-prediction]) textarea::placeholder {
+  opacity: 0;
 }
-.cp-composer:focus-within {
-  border-color: color-mix(in srgb, var(--brand) 60%, var(--border));
+
+[data-chat-composer] [data-chat-destination] button {
+  height: 1.875rem;
 }
-.cp-composer [role="alert"] {
-  margin-bottom: 8px;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  color: var(--danger);
-}
-.cp-composer textarea {
-  display: block;
-  outline: none;
-  width: 100%;
-  resize: none;
-  field-sizing: content;
-  font-size: 14px;
-  min-height: 44px;
-  max-height: 30dvh;
-  overscroll-behavior: contain;
-}
-.cp-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-  color: var(--dim);
-  font-size: 12px;
-}
-.cp-toolbar > span {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  margin-right: auto;
-}
-.cp-toolbar .wb-primary {
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  padding: 0;
-}
-.cp-stop {
-  color: var(--text);
-  border: 1px solid var(--border);
-  height: 30px;
-  padding: 0 9px;
-}
-@media (max-width: 720px) {
-  .cp-footer {
-    padding: 6px 12px 12px;
+
+@media (pointer: coarse) {
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    height: 2.25rem;
+    min-height: 2.25rem;
   }
-  .cp-toolbar .wb-primary {
-    width: 38px;
-    height: 38px;
+}
+
+/* The terminal and keyboard can leave only a few lines for the editor. */
+@container editor-pane (height < 30rem) {
+  [data-chat-composer] {
+    --prompt-max-height: 5.25rem;
   }
-  .cp-composer textarea {
-    font-size: 16px;
+  [data-chat-composer] [data-prompt-toolbar] {
+    margin-top: 0;
+  }
+  [data-chat-field] {
+    margin-top: 0.25rem;
+  }
+}
+@container editor-pane (height < 22rem) {
+  [data-chat-composer] {
+    --prompt-max-height: 3.75rem;
+    padding-bottom: 0.125rem;
+    max-height: calc(100% - 4.75rem);
+  }
+  [data-chat-field] form {
+    padding-block: 0.25rem;
+  }
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    min-height: 1.75rem;
+    height: 1.75rem;
+  }
+}
+@container editor-pane (height < 20rem) {
+  [data-chat-composer] [data-prompt-toolbar] button {
+    height: 2rem;
+  }
+  [data-chat-field] form {
+    padding-block: 0.125rem;
+  }
+}
+@container editor-pane (height < 17rem) {
+  [data-chat-composer] {
+    max-height: calc(100% - 4rem);
+    --prompt-max-height: 1.5rem;
+  }
+  [data-chat-composer] [data-prompt-body] textarea,
+  [data-chat-composer] [data-prompt-mirror] {
+    padding-block: 0;
+  }
+  [data-chat-field] {
+    margin-top: 0.125rem;
+  }
+  [data-chat-composer] [data-chat-destination],
+  [data-chat-composer] [data-chat-destination] button {
+    min-height: 1.5rem;
+    height: 1.5rem;
   }
 }

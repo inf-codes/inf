@@ -1,0 +1,17 @@
+{
+  "id": "inf.chat-assist",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "composer.suggestion/v1"]
+  },
+  "entries": {
+    "view": "ui.tsx",
+    "style": "style.css"
+  },
+  "permissions": [
+    "rpc:inf.provider-codex/assistSettings",
+    "rpc:inf.provider-codex/configureAssist",
+    "rpc:inf.provider-codex/assist"
+  ]
+}

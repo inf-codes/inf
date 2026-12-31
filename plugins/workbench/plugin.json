@@ -3,5 +3,11 @@
   "version": "1.0.0",
   "requires": { "uiApi": "^1.0.0", "slots": ["app.root/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
-  "permissions": ["projects.read", "workspaces.read", "chats.read"]
+  "permissions": [
+    "projects.read",
+    "workspaces.read",
+    "chats.read",
+    "rpc:inf.projects/chat",
+    "rpc:inf.projects/open"
+  ]
 }

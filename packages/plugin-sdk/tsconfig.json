@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig/bun.json",
   "compilerOptions": {
+    "allowImportingTsExtensions": true,
     "allowJs": true,
     "checkJs": true
   },
@@ -11,6 +12,12 @@
     "../../plugins/projects/*.ts",
     "../../plugins/conversation/*.ts",
     "../../plugins/notes/*.ts",
-    "../../plugins/provider-test/*.js"
+    "../../plugins/tasks/*.ts",
+    "../../plugins/automation/*.ts",
+    "../../plugins/provider-acp/*.ts",
+    "../../plugins/provider-claude/*.ts",
+    "../../plugins/provider-codex/*.ts",
+    "../../plugins/provider-notes/*.ts",
+    "../../fixtures/echo/*.js"
   ]
 }

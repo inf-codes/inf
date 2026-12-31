@@ -1,0 +1,20 @@
+{
+  "id": "inf.operations",
+  "version": "1.0.0",
+  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "network.read",
+    "jobs.list",
+    "jobs.enqueue",
+    "jobs.run",
+    "jobs.pause",
+    "jobs.cancel",
+    "jobs.transfer",
+    "secrets.status",
+    "secrets.set",
+    "secrets.remove",
+    "secrets.grant",
+    "secrets.share"
+  ]
+}

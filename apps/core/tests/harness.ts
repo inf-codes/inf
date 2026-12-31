@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { buildPlugin } from "../../../packages/plugin-sdk/build";
 
 export const root = resolve(import.meta.dir, "../../..");
 export const target = resolve(root, process.env.CARGO_TARGET_DIR ?? "target");
@@ -9,7 +10,22 @@ export const executable = join(
   "debug",
   process.platform === "win32" ? "inf-core.exe" : "inf-core",
 );
-export const catalog = join(root, "apps/desktop/dist/plugins.json");
+export const productionCatalog = join(root, "apps/desktop/dist/plugins.json");
+// Compile test fixtures only for this process. Desktop and marketplace builds
+// enumerate plugins/ exclusively and never see the fixture catalog.
+const fixture = join(root, "fixtures/echo");
+await buildPlugin(fixture);
+export const catalog = join(newProfile(), "fixtures.json");
+await Bun.write(
+  catalog,
+  JSON.stringify([
+    ...(await Bun.file(productionCatalog).json()),
+    {
+      manifest: await Bun.file(join(fixture, "dist/plugin.json")).json(),
+      source: await Bun.file(join(fixture, "dist/server.js")).text(),
+    },
+  ]),
+);
 
 export function newProfile() {
   const path = join(
@@ -20,13 +36,18 @@ export function newProfile() {
   return path;
 }
 
-export function start(profile = newProfile(), plugins = catalog) {
+export function start(
+  profile = newProfile(),
+  plugins = catalog,
+  env?: Record<string, string>,
+) {
   const proc = Bun.spawn(
     [executable, "--profile", profile, "--plugins", plugins],
     {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
+      env,
     },
   );
   const reader = proc.stdout.pipeThrough(new TextDecoderStream()).getReader();
@@ -68,6 +89,11 @@ export function start(profile = newProfile(), plugins = catalog) {
     call,
     plugin,
     conversation,
+    useEchoFixture: () =>
+      conversation("setDefaultProvider", {
+        providerId: "inf.provider-test",
+        expectedRevision: 0,
+      }),
     open: (title = "First chat") =>
       plugin("inf.projects", "open", { path: root, title }),
     async waitFor(turnId: string, status: string) {

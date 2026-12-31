@@ -1,0 +1,49 @@
+{
+  "id": "inf.provider-claude",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": ["provider.run", "process.run:claude/prompt"],
+  "provider": {
+    "id": "inf.provider-claude",
+    "name": "Claude Code",
+    "optional": true
+  },
+  "methods": ["provider.run", "provider.respond"],
+  "binaries": {
+    "claude": {
+      "source": "installed",
+      "operations": {
+        "prompt": {
+          "args": [
+            "--print",
+            "--safe-mode",
+            "--input-format",
+            "stream-json",
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--include-partial-messages",
+            "--no-session-persistence",
+            "--strict-mcp-config",
+            "--disallowedTools",
+            "mcp__*",
+            "--tools",
+            "",
+            "--disable-slash-commands",
+            "--permission-mode",
+            "dontAsk",
+            "--permission-prompts",
+            "none",
+            "--max-turns",
+            "1"
+          ],
+          "mode": "stdio",
+          "cwd": "private",
+          "timeoutMs": 300000
+        }
+      }
+    }
+  }
+}

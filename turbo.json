@@ -1,7 +1,7 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "globalDependencies": ["packages/tsconfig/*.json"],
-  "globalPassThroughEnv": ["BB_THREAD_STORAGE"],
+  "globalPassThroughEnv": ["BB_THREAD_STORAGE", "INF_UI_EVIDENCE"],
   "tasks": {
     "dev": {
       "cache": false,

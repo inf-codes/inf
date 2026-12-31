@@ -1,5 +1,12 @@
 /** Build checked-out server plugins without importing their entry points into Bun. */
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  realpathSync,
+} from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Migration } from "./src/server";
 
@@ -25,6 +32,8 @@ function sources(directory: string): Bun.BunPlugin {
         ) {
           return { path: sdk };
         }
+        if (importer === sdk && (path === "./resources" || path === "./files"))
+          return { path: join(import.meta.dir, `src/${path.slice(2)}.ts`) };
         if (importer && !path.startsWith("./") && !path.startsWith("../")) {
           throw new Error(`Unsupported plugin import: ${path}`);
         }
@@ -115,6 +124,37 @@ export async function buildPlugin(root: string) {
   for (const path of [dist, server, metadata]) {
     if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
       throw new Error(`Refusing to overwrite symlink: ${path}`);
+    }
+  }
+  for (const entry of Object.values(manifest.binaries ?? {}) as {
+    source: string;
+    targets?: Record<string, string>;
+    hashes?: Record<string, string>;
+  }[]) {
+    if (entry.source !== "bundled") continue;
+    entry.hashes = {};
+    for (const [platform, relative] of Object.entries(entry.targets ?? {})) {
+      if (
+        !/^bin\/[a-zA-Z0-9._/-]+$/.test(relative) ||
+        relative
+          .split("/")
+          .some((part) => !part || part === "." || part === "..")
+      )
+        throw Error("Invalid bundled binary path");
+      const src = localFile(directory, relative);
+      let output = dist;
+      for (const part of relative.split("/")) {
+        output = join(output, part);
+        if (lstatSync(output, { throwIfNoEntry: false })?.isSymbolicLink())
+          throw Error("Refusing to overwrite binary symlink");
+      }
+      const data = await Bun.file(src).bytes();
+      mkdirSync(dirname(output), { recursive: true });
+      await Bun.write(output, data);
+      chmodSync(output, 0o700);
+      entry.hashes[platform] = new Bun.CryptoHasher("sha256")
+        .update(data)
+        .digest("hex");
     }
   }
   manifest.entries.server = "server.js";

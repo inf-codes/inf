@@ -1,10 +1,26 @@
 {
   "root": "inf.workbench",
+  "required": [
+    "inf.workbench",
+    "inf.marketplace",
+    "inf.chat-list",
+    "inf.chat-view",
+    "inf.composer",
+    "inf.devices"
+  ],
   "views": {
     "inf.workbench": "workbench",
     "inf.chat-list": "chat-list",
     "inf.chat-view": "chat-view",
     "inf.composer": "composer",
-    "inf.marketplace": "marketplace"
+    "inf.marketplace": "marketplace",
+    "inf.settings": "settings",
+    "inf.providers": "providers",
+    "inf.chat-assist": "chat-assist",
+    "inf.files-view": "files-view",
+    "inf.tasks-view": "tasks-view",
+    "inf.task-button": "task-button",
+    "inf.devices": "devices",
+    "inf.operations": "operations"
   }
 }

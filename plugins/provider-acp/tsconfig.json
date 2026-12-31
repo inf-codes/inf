@@ -1,0 +1,4 @@
+{
+  "extends": "@inf.codes/tsconfig/base.json",
+  "include": ["server.ts"]
+}

@@ -13,8 +13,17 @@ import {
   type Project,
   type Workspace,
 } from "./client";
+import {
+  type Definitions,
+  describePages,
+  type NavigationAPI,
+  navigationSlot,
+  PageHistory,
+  useNavigationArea,
+} from "./navigation";
 
 export * from "./client";
+export { type Area, PageOutlet, type PageProps } from "./navigation";
 export * from "./updates";
 
 import type { LocalViews } from "./updates";
@@ -24,11 +33,16 @@ export interface Selection {
   project?: Project;
   workspace?: Workspace;
   chat?: Chat;
-  openChat(id: string): void;
+  openChat(id: string, peer?: string | null): void;
+  openSidebar?(): void;
+  newChat?(workspaceId?: string, peer?: string | null): void;
+  createChat?(operationId: string): Promise<Chat>;
+  draft?: { workspaceId?: string; id: string };
   openRepository(): void;
+  closeRepository?(): void;
 }
 
-interface ViewAPI {
+interface ViewAPI extends NavigationAPI {
   slots: {
     add<P extends object>(name: string, view: ComponentType<P>): void;
   };
@@ -38,37 +52,77 @@ export type View = (api: ViewAPI) => void;
 export const defineView = (setup: View) => setup;
 
 const root = "app.root/v1";
-type Contribution = { id: string; key: number; View: ComponentType<object> };
+type Contribution = {
+  id: string;
+  key: number;
+  View: ComponentType<object>;
+  navigation?: Definitions;
+};
 type Contributions = ReadonlyMap<string, Contribution>;
 const empty: readonly Contribution[] = [];
 
 export class Registry {
+  readonly #histories = new Map<string, PageHistory>();
   readonly #requiredRoot: string;
   readonly #slots = new Map<string, Contribution[]>();
   readonly #installed = new Map<string, Contributions>();
+  readonly #disabled = new Set<string>();
   readonly #listeners = new Set<() => void>();
   readonly #failed = new WeakSet<Contributions>();
   #nextKey = 0;
   onRenderError?: (id: string) => void;
 
-  constructor(requiredRoot: string) {
+  constructor(
+    requiredRoot: string,
+    private readonly mandatory: readonly string[] = [],
+  ) {
     this.#requiredRoot = requiredRoot;
   }
 
   #stage(id: string, setup: View): Contributions {
     const pending = new Map<string, Contribution>();
     const key = this.#nextKey++;
+    const definitions: Definitions = { areas: [], items: [], pages: [] };
+    const add: ViewAPI["slots"]["add"] = (name, view) => {
+      if (name === root && id !== this.#requiredRoot) {
+        throw Error(`The root slot belongs to ${this.#requiredRoot}`);
+      }
+      if (pending.has(name)) throw Error(`Duplicate slot: ${id}/${name}`);
+      pending.set(name, { id, key, View: view as ComponentType<object> });
+    };
     setup({
       slots: {
-        add: (name, view) => {
-          if (name === root && id !== this.#requiredRoot) {
-            throw Error(`The root slot belongs to ${this.#requiredRoot}`);
-          }
-          if (pending.has(name)) throw Error(`Duplicate slot: ${id}/${name}`);
-          pending.set(name, { id, key, View: view as ComponentType<object> });
+        add(name, view) {
+          if (name === navigationSlot || name.startsWith("ui.page/"))
+            throw Error("Reserved navigation slot");
+          add(name, view);
         },
       },
+      ...describePages(id, definitions, add),
     });
+    if (definitions.areas.length || definitions.pages.length) {
+      for (const area of definitions.areas) {
+        if (
+          [...this.#installed].some(
+            ([other, views]) =>
+              other !== id &&
+              views.get(navigationSlot)?.navigation?.areas.includes(area),
+          )
+        ) {
+          throw Error(`Area already owned: ${area}`);
+        }
+      }
+      pending.set(navigationSlot, {
+        id,
+        key,
+        View: () => null,
+        navigation: {
+          areas: [...definitions.areas],
+          pages: [...definitions.pages],
+          items: [...definitions.items],
+        },
+      });
+    }
     if (id === this.#requiredRoot && !pending.has(root)) {
       throw Error("Missing required root view");
     }
@@ -76,17 +130,41 @@ export class Registry {
     return new Map(pending);
   }
 
+  isRequired(id: string) {
+    return id === this.#requiredRoot || this.mandatory.includes(id);
+  }
+  enabled(id: string) {
+    return !this.#disabled.has(id);
+  }
+  setEnabled(id: string, enabled: boolean) {
+    const views = this.#installed.get(id);
+    if (!views) throw Error("Unknown UI plugin");
+    if (!enabled && this.isRequired(id))
+      throw Object.assign(Error("Required plugin"), {
+        code: "builtin_required",
+      });
+    if (enabled === this.enabled(id)) return;
+    if (enabled) this.#disabled.delete(id);
+    else this.#disabled.add(id);
+    this.#publish(id, views);
+  }
   #publish(id: string, views: Contributions) {
-    for (const [name, contribution] of views) {
-      const current = this.get(name);
-      this.#slots.set(
-        name,
-        this.#installed.has(id)
-          ? current.map((item) => (item.id === id ? contribution : item))
-          : [...current, contribution],
-      );
-    }
     this.#installed.set(id, views);
+    for (const name of views.keys()) {
+      const current: Contribution[] = [];
+      for (const [owner, contributions] of this.#installed) {
+        const view = contributions.get(name);
+        if (view && this.enabled(owner)) current.push(view);
+      }
+      this.#slots.set(name, current);
+    }
+    if (views.has(navigationSlot)) {
+      const definitions = this.get(navigationSlot).flatMap(
+        (entry) => entry.navigation ?? [],
+      );
+      for (const history of this.#histories.values())
+        history.reconcile(definitions);
+    }
     // Publish all slot changes before notifying the first React subscriber.
     for (const notify of this.#listeners) notify();
   }
@@ -135,6 +213,18 @@ export class Registry {
   get(name: string): readonly Contribution[] {
     return this.#slots.get(name) ?? empty;
   }
+
+  historyFor(node: string) {
+    let history = this.#histories.get(node);
+    if (!history) {
+      history = new PageHistory(node.startsWith("local:"));
+      history.reconcile(
+        this.get(navigationSlot).flatMap((entry) => entry.navigation ?? []),
+      );
+      this.#histories.set(node, history);
+    }
+    return history;
+  }
 }
 
 interface Session {
@@ -158,11 +248,31 @@ export function useCore() {
     client.getSnapshot,
     client.getSnapshot,
   );
-  return { ...connection, call: client.call, plugin: client.plugin };
+  return {
+    ...connection,
+    call: client.call,
+    plugin: client.plugin,
+    local: client.local,
+    query: client.query,
+    metadata: client.metadata,
+    selectNode: client.selectNode,
+  };
 }
 
 export function useViews() {
   return useSession().views;
+}
+
+export function useArea(name: string) {
+  const { client, registry } = useSession();
+  const current = () => {
+    const { state, selected } = client.getSnapshot();
+    return state
+      ? `${selected === null ? "local" : "remote"}:${state.identity.nodeId}`
+      : "";
+  };
+  const node = useSyncExternalStore(client.subscribe, current, current);
+  return useNavigationArea(name, registry.historyFor(node));
 }
 
 class Boundary extends Component<

@@ -1,9 +1,12 @@
 {
   "id": "inf.conversation",
   "version": "0.1.0",
-  "entries": { "server": "server.ts" },
+  "entries": {
+    "server": "server.ts"
+  },
   "permissions": [
     "chats.read",
+    "providers.read",
     "chats.write",
     "messages.read",
     "turns.write",
@@ -13,12 +16,365 @@
   "methods": [
     "send",
     "setProvider",
+    "getProvider",
+    "setDefaultProvider",
     "get",
     "list",
     "rename",
     "history",
     "turn",
     "cancel",
-    "respond"
-  ]
+    "respond",
+    "queue",
+    "queued",
+    "dequeue",
+    "attachments",
+    "update",
+    "fork",
+    "forward",
+    "steer",
+    "retry",
+    "page"
+  ],
+  "schemas": {
+    "getProvider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        }
+      }
+    },
+    "setDefaultProvider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providerId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["providerId", "expectedRevision"]
+    },
+    "send": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "providerId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string",
+          "enum": ["read-only", "workspace-write", "auto", "full"]
+        },
+        "attachments": {
+          "type": "array"
+        },
+        "serviceTier": {
+          "type": "string"
+        },
+        "sessionOptions": {
+          "type": "object"
+        },
+        "promptMode": {
+          "type": "string",
+          "enum": ["plan"]
+        }
+      },
+      "required": ["chatId", "text", "operationId"]
+    },
+    "setProvider": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "providerId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["chatId", "providerId"]
+    },
+    "get": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId"]
+    },
+    "list": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        }
+      },
+      "required": []
+    },
+    "rename": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        }
+      },
+      "required": ["chatId", "title", "expectedRevision"]
+    },
+    "history": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId"]
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId"]
+    },
+    "cancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId"]
+    },
+    "respond": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        },
+        "interactionId": {
+          "type": "string"
+        },
+        "answer": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId", "interactionId", "answer"]
+    },
+    "queue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "providerId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "effort": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string",
+          "enum": ["read-only", "workspace-write", "auto", "full"]
+        },
+        "attachments": {
+          "type": "array"
+        },
+        "serviceTier": {
+          "type": "string"
+        },
+        "sessionOptions": {
+          "type": "object"
+        },
+        "promptMode": {
+          "type": "string",
+          "enum": ["plan"]
+        }
+      },
+      "required": ["chatId", "text", "operationId"]
+    },
+    "queued": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId"]
+    },
+    "dequeue": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "id"]
+    },
+    "attachments": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        },
+        "output": {
+          "type": "boolean"
+        }
+      },
+      "required": ["turnId"]
+    },
+    "update": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "expectedRevision": {
+          "type": "integer"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "archived": {
+          "type": "boolean"
+        },
+        "deleted": {
+          "type": "boolean"
+        }
+      },
+      "required": ["chatId", "expectedRevision"]
+    },
+    "forward": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "messageId", "operationId"]
+    },
+    "fork": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "turnId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        }
+      },
+      "required": ["chatId", "turnId", "operationId"]
+    },
+    "steer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId", "operationId", "text"]
+    },
+    "retry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "turnId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string"
+        }
+      },
+      "required": ["turnId", "operationId"]
+    },
+    "page": {
+      "type": "object",
+      "properties": {
+        "chatId": {
+          "type": "string"
+        },
+        "beforeTurnId": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      },
+      "required": ["chatId"],
+      "additionalProperties": false
+    }
+  }
 }

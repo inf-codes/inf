@@ -1,114 +1,186 @@
-.cv-rename {
-  width: min(360px, 90vw);
-  border: 1px solid var(--border);
-  background: var(--canvas);
-  border-radius: 14px;
-  box-shadow: var(--shadow);
-  padding: 18px;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
+@tailwind utilities;
+
+@layer components {
+  .chat-wordmark {
+    display: inline-block;
+    background: currentColor;
+    aspect-ratio: 540 / 144;
+    /* Local copy of ui/brand/inf-pixel-horizontal.svg for standalone releases. */
+    mask:
+      url("data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1NDAiIGhlaWdodD0iMTQ0IiB2aWV3Qm94PSIwIDAgNTQwIDE0NCIgZmlsbD0iY3VycmVudENvbG9yIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9ImluZiI+CiAgPHRpdGxlPmluZjwvdGl0bGU+CiAgPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBkPSJNNDQgMEg5NlYxOEgxMTRWMzZIMTMwVjUwSDE0MlYzNkgxNThWMThIMTc2VjBIMjI4VjE4SDI0OFYzNkgyNzJWMTA0SDI1MlYxMjRIMjMyVjE0NEgxNjhWMTI0SDE1MFYxMDRIMTIyVjEyNEgxMDRWMTQ0SDQwVjEyNEgyMFYxMDRIMFYzNkgyNFYxOEg0NFpNNTYgNDRIODhWNjJIMTA2Vjg4SDg4VjEwNEg1NlY4OEgzOFY2Mkg1NlpNMTg0IDQ0SDIxNlY2MkgyMzRWODhIMjE2VjEwNEgxODRWODhIMTY2VjYySDE4NFoiLz4KICA8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgzMTYgMjUpIHNjYWxlKDIpIj4KICAgIDxwYXRoIGQ9Ik04IDFIMTlWMTBIOFpNMSAxNUgyMFYzOUgyOVY0N0gwVjM5SDEwVjIyLjVIMVoiLz4KICAgIDxwYXRoIGQ9Ik0zOSAxNUg0OC41VjE5LjNDNTAuNiAxNS45IDU0IDE0LjEgNTguOSAxNC4xQzY2LjUgMTQuMSA3MSAxOC42IDcxIDI2LjZWNDdINjFWMjguM0M2MSAyNC4zIDU5LjMgMjIuMiA1NS43IDIyLjJDNTEuNSAyMi4yIDQ5IDI0LjggNDkgMjlWNDdIMzlaIi8+CiAgICA8cGF0aCBkPSJNODIgMzlIODlWMjIuNUg4MVYxNUg4OVYxM0M4OSA0IDk0LjIgMCAxMDQgMEMxMDYuOSAwIDEwOS43IC4zIDExMiAxVjguNkMxMTAgOC4xIDEwOC4yIDcuOCAxMDUuOSA3LjhDMTAxLjEgNy44IDk5IDkuMyA5OSAxMy4yVjE1SDExMFYyMi41SDk5VjM5SDEwN1Y0N0g4MloiLz4KICA8L2c+Cjwvc3ZnPgo=")
+      center / contain no-repeat;
+  }
 }
-.cv-rename::backdrop {
-  background: #0004;
+
+.empty-chat .chat-wordmark + svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: auto;
 }
-.cv-rename form {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 16px;
+.empty-chat ~ [data-chat-composer] {
+  max-height: 100%;
+}
+.chat-history .chat-content {
+  width: 100%;
+  min-height: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.chat-content > * + * {
+  margin-top: 1.25rem;
+}
+.chat-history .chat-viewport {
+  padding-inline: var(--chat-gutter, 1.25rem);
+  padding-top: 1.5rem;
+}
+.chat-history .chat-rail {
+  width: min(2rem, max(var(--chat-gutter, 1.25rem), (100% - 48rem) / 2));
+}
+.chat-prompt-actions {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  max-width: 100%;
+  border-radius: 1rem;
+  background: var(--background);
+  z-index: 1;
+}
+.chat-export {
+  position: absolute;
+  bottom: calc(var(--composer-height, 0px) + 0.25rem);
+  right: 2px;
+}
+.chat-extra,
+.chat-prompt-actions,
+.chat-export {
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+[data-slot="message"]:is(:hover, :focus-within)
+  :is(.chat-prompt-actions, .chat-extra),
+.chat-export:is(:hover, :focus-within),
+.chat-prompt-actions:has([role="alert"]) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .chat-prompt-actions {
+    position: static;
+  }
+  .chat-extra,
+  .chat-prompt-actions,
+  .chat-export {
+    opacity: 1;
+  }
+}
+@container editor-pane (height < 17rem) {
+  .chat-history .chat-viewport {
+    --message-spacing: 0.25rem;
+  }
+  /* Fit the final line and its actions above the keyboard and terminal. */
+  .chat-history [data-slot="response-actions"] {
+    margin-top: 0.25rem;
+  }
+}
+/* The rail and jump button use the uncovered area. The scrollport always
+   extends to the bottom, including while tasks or reviews are visible. */
+[data-chat-pane]:has(> .chat-history ~ [data-chat-composer]) {
   justify-content: flex-end;
 }
-.cv-rename label {
-  width: 100%;
-  font-size: 15px;
-  font-weight: 600;
+.chat-history:has(~ [data-chat-composer]) {
+  --message-overlap: var(--composer-height, 0px);
+  --jump-gap: 0.25rem;
+  position: absolute;
+  inset: 0;
+  padding-bottom: var(--message-overlap);
 }
-.cv-rename input {
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  padding: 8px;
-  width: 100%;
+.chat-history .chat-viewport {
+  --message-tail: var(--message-spacing, 1.5rem);
+  height: calc(100% + var(--message-overlap, 0px));
+  padding-bottom: calc(var(--message-tail) + var(--message-overlap, 0px));
+  scroll-padding-bottom: var(--message-overlap, 0px);
 }
-.cv-history {
-  display: flex;
-  padding: 0 24px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  flex: 1;
-  overflow-wrap: anywhere;
+.chat-history:has(~ [data-chat-composer]) .chat-viewport {
+  --edge: calc(100% - var(--message-overlap));
+  --fade-edge: var(--edge);
+  --fade: max(1.25rem, var(--message-spacing, 2.5rem));
+  --message-fade: linear-gradient(
+    to bottom,
+    black calc(var(--fade-edge) - var(--fade)),
+    rgb(0 0 0 / 82%) calc(var(--fade-edge) - var(--fade) * 0.5),
+    rgb(0 0 0 / 15%) var(--fade-edge),
+    transparent calc(var(--fade-edge) + 0.5rem)
+  );
+  mask-image: var(--message-fade);
+  /* Exclude invisible links from hit testing. Keep both empty gutters
+     scrollable alongside the composer, including beside its footer. */
+  --side: max(
+    var(--chat-gutter, 1.25rem),
+    (100% - var(--container-3xl, 48rem)) /
+    2
+  );
+  --end: calc(var(--edge) + 0.5rem);
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    calc(100% - var(--side)) 100%,
+    calc(100% - var(--side)) var(--end),
+    var(--side) var(--end),
+    var(--side) 100%,
+    0 100%
+  );
 }
-.cv-column {
-  width: min(100%, var(--column));
-  margin: auto;
-  padding: 28px 4px;
-  font-size: 14px;
-  line-height: 1.65;
-}
-.cv-column:has(section) {
-  margin-top: 0;
-}
-.cv-empty {
-  text-align: center;
-  color: var(--dim);
-  text-wrap: pretty;
-  font-size: 13px;
-}
-.cv-empty .wb-logo {
-  width: 44px;
-  height: 24px;
-  color: var(--brand);
-}
-.cv-empty h1 {
-  font-size: 23px;
-  letter-spacing: -0.7px;
-  color: var(--text);
-  font-weight: 600;
-  margin: 8px 0;
-}
-.cv-empty code {
-  color: var(--secondary);
-  font: 12px var(--mono);
-  background: var(--subtle);
-  padding: 2px 4px;
-  border-radius: 4px;
-}
-.cv-column section + section {
-  margin-top: 28px;
-}
-.cv-column article {
-  margin-bottom: 20px;
-  white-space: pre-wrap;
-}
-.cv-column strong {
-  font-size: 12px;
-  color: var(--dim);
-  font-weight: 550;
-  display: block;
-  margin-bottom: 4px;
-}
-.cv-user {
-  padding: 12px 16px;
-  background: var(--subtle);
-  border-radius: 13px;
-}
-.cv-assistant strong {
-  color: var(--brand);
-}
-.cv-note {
-  color: var(--dim);
-  font-size: 13px;
-}
-.cv-question {
-  font-weight: 550;
-  white-space: pre-wrap;
-}
-.cv-column [role="alert"],
-.cv-rename [role="alert"] {
-  color: var(--danger);
-  width: 100%;
-}
-@media (max-width: 720px) {
-  .cv-history {
-    padding: 0 12px;
+/* Fade the whole line behind the jump button. Keep the extra fade out
+   of short panes where the keyboard and terminal leave only a few lines. */
+.chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
+  --fade-edge: calc(
+    var(--edge) -
+    clamp(0px, var(--edge) - 5rem, var(--message-tail) + var(--jump-gap))
+  );
+  mask-image:
+    var(--message-fade),
+    radial-gradient(
+      circle at 50% calc(var(--edge) - var(--jump-gap) - 1rem),
+      transparent 1rem,
+      black 2.5rem
+    );
+  mask-composite: intersect;
+
+  /* The mask hides pixels but leaves links clickable. Start at the end
+     of the content box, just inside the bottom padding. Keep this strip
+     in the scrollport so wheel and touch gestures still reach the chat. */
+  &::before {
+    content: "";
+    display: block;
+    position: sticky;
+    top: 100%;
+    z-index: 1;
+    height: calc(var(--message-tail) + 0.5rem);
+    margin-bottom: calc(-1 * (var(--message-tail) + 0.5rem));
   }
-  .cv-rename input {
-    font-size: 16px;
+}
+@layer base {
+  /* Let individual controls, including incoming reports, set their own
+     scroll margins. Other keyboard targets should clear the fade. */
+  .chat-history[data-jump-visible]:has(~ [data-chat-composer])
+    .chat-viewport
+    :focus-visible {
+    scroll-margin-bottom: 4rem;
+  }
+}
+@container editor-pane (height >= 32rem) and (width >= 30rem) {
+  /* Center the empty state only when the logo and editor both fit. */
+  .empty-chat:has(~ [data-new-chat]) {
+    align-items: flex-end;
+    padding-bottom: 1.75rem;
+  }
+  .empty-chat ~ [data-new-chat] {
+    flex: 1 0 auto;
+  }
+  .empty-chat ~ [data-new-chat] [role="listbox"] {
+    max-height: min(15rem, 26cqh);
   }
 }

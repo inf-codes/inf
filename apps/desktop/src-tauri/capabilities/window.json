@@ -1,0 +1,10 @@
+{
+  "identifier": "window-frame",
+  "description": "Drag the window by its title bar and choose a local repository.",
+  "windows": ["main"],
+  "permissions": [
+    "dialog:allow-open",
+    "core:window:allow-start-dragging",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

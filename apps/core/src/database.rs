@@ -7,7 +7,18 @@ use std::fs::{File, OpenOptions};
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_initial.sql"),
+    include_str!("../migrations/002_network.sql"),
+    include_str!("../migrations/003_jobs.sql"),
+    include_str!("../migrations/004_transfers.sql"),
+    include_str!("../migrations/005_marketplace.sql"),
+    include_str!("../migrations/006_bindings.sql"),
+    include_str!("../migrations/007_chat.sql"),
+    include_str!("../migrations/008_live.sql"),
+    include_str!("../migrations/009_plugin_state.sql"),
+    include_str!("../migrations/010_binding_revisions.sql"),
+];
 
 pub(crate) struct Database {
     conn: Mutex<Connection>,
@@ -68,7 +79,7 @@ impl Database {
             params![id(), id(), id()],
         )?;
         // Never replay a turn after losing ownership of its worker.
-        let interrupted=tx.prepare("UPDATE turns SET status='interrupted', interaction_id=NULL, question=NULL WHERE status IN ('running','waiting_for_input') RETURNING id")?
+        let interrupted=tx.prepare("UPDATE turns SET status='interrupted', interaction_id=NULL, question=NULL,live_question=0,report=json_remove(report,'$.choices','$.questions','$.canSteer') WHERE status IN ('running','waiting_for_input') RETURNING id")?
             .query_map([],|row| row.get::<_,String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
         for turn_id in interrupted {
             emit(
@@ -107,8 +118,14 @@ impl Database {
             conn.prepare("SELECT seq,kind,data FROM events WHERE seq>? ORDER BY seq LIMIT 512")?;
         let mut rows = stmt.query([after])?;
         let mut events = vec![];
+        let mut bytes = 0;
         while let Some(row) = rows.next()? {
-            let data: Value = serde_json::from_str(&row.get::<_, String>(2)?)?;
+            let raw: String = row.get(2)?;
+            bytes += raw.len() + 128;
+            if !events.is_empty() && bytes > 2 * 1024 * 1024 {
+                break;
+            }
+            let data: Value = serde_json::from_str(&raw)?;
             events.push(serde_json::json!({"seq":row.get::<_,i64>(0)?,"kind":row.get::<_,String>(1)?,"data":data}));
         }
         Ok(events)
@@ -173,6 +190,29 @@ fn migrate(conn: &mut Connection, dir: &Path, steps: &[&str]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_bindings_survive_revision_migration() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("inf-bindings-{}", id()));
+        private_directory(&dir)?;
+        let mut db = Connection::open(dir.join("core.sqlite"))?;
+        migrate(&mut db, &dir, &MIGRATIONS[..9])?;
+        db.execute(
+            "INSERT INTO native_bindings(plugin,binary,version,path,sha256,operations)
+             VALUES('example','tool','1.0','/local/tool','digest','{}')",
+            [],
+        )?;
+        migrate(&mut db, &dir, MIGRATIONS)?;
+        assert_eq!(crate::Core::binding_revision(&db, "example")?, 0);
+        assert!(
+            db.prepare(
+                "SELECT 1 FROM native_bindings WHERE plugin='example' AND binary='tool'
+             AND version='1.0' AND path='/local/tool' AND sha256='digest' AND operations='{}'",
+            )?
+            .exists([])?
+        );
+        Ok(())
+    }
 
     #[test]
     fn backup_rollback_and_checksum_guard() -> Result<()> {

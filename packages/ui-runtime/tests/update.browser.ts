@@ -59,9 +59,9 @@ test("signed, independently built chat list preserves the draft and active turn"
     import {defineView,useCore} from "@inf.codes/ui-runtime";
     function List({openChat,openRepository}) {
       const {state}=useCore();
-      return <nav className="updated-list">
+      return <nav className="flex flex-1 flex-col p-[19px]">
         <h2>Conversations</h2>
-        {state.chats.map(c=><button type="button" key={c.id} onClick={()=>openChat(c.id)}>{c.title}</button>)}
+        {state.chats.map(c=><button className="block text-brand py-2.5" type="button" key={c.id} onClick={()=>openChat(c.id)}>{c.title}</button>)}
         <button type="button" onClick={openRepository}>Open another</button>
       </nav>;
     }
@@ -71,10 +71,7 @@ test("signed, independently built chat list preserves the draft and active turn"
     });
   `,
   );
-  await Bun.write(
-    join(source, "style.css"),
-    ".updated-list{flex:1;padding:20px}.updated-list button{display:block;color:var(--brand);padding:10px 0}",
-  );
+  await Bun.write(join(source, "style.css"), "@tailwind utilities;");
   const browser = await chromium.launchPersistentContext(
     join(home, "browser"),
     {
@@ -85,6 +82,7 @@ test("signed, independently built chat list preserves the draft and active turn"
   );
   const core = start();
   try {
+    await core.useEchoFixture();
     const page = browser.pages()[0];
     const errors: string[] = [];
     const releases: string[] = [];
@@ -110,10 +108,15 @@ test("signed, independently built chat list preserves the draft and active turn"
       page.getByRole("button", { name, exact: true });
     const message = page.getByRole("textbox", { name: "Message", exact: true });
     const shot = async (name: string) => {
-      await page.screenshot({ path: join(home, `${name}.png`) });
+      if (process.env.INF_UI_EVIDENCE)
+        await page.screenshot({ path: join(home, `${name}.png`) });
     };
-    await page.getByLabel("Repository path").fill(repo);
-    await page.locator("form").getByRole("button").click();
+    await button("Open repository").click();
+    const dialog = page.getByRole("dialog", { name: "Add project" });
+    await dialog.getByLabel("Project folder").fill(repo);
+    await dialog.getByRole("button", { name: "Add", exact: true }).click();
+    await button("New chat in sample").waitFor();
+    expect((await core.call("state.snapshot")).chats).toHaveLength(0);
     await message.fill("/wait");
     await message.press("Enter");
     await button("Stop").waitFor();
@@ -141,6 +144,14 @@ test("signed, independently built chat list preserves the draft and active turn"
     expect(await core.call("state.snapshot")).toEqual(before);
     expect(await hashes()).toEqual(original);
     await shot("after");
+    const updated = page.locator("nav").filter({ hasText: "Conversations" });
+    expect(
+      await updated.evaluate((el) => getComputedStyle(el).paddingTop),
+    ).toBe("19px");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator("aside").first().waitFor({ state: "hidden" });
+    expect(await page.locator("aside").first().isVisible()).toBe(false);
+    await page.setViewportSize({ width: 1200, height: 800 });
     await page.reload();
     await page.getByText("Conversations", { exact: true }).waitFor();
     await button("Plugins").click();
@@ -150,7 +161,7 @@ test("signed, independently built chat list preserves the draft and active turn"
     await button("Stop").click();
     await page.getByText("Stopped", { exact: true }).waitFor();
     expect(errors).toEqual([]);
-    console.info("UI update evidence", home);
+    if (process.env.INF_UI_EVIDENCE) console.info("UI update evidence", home);
   } finally {
     await browser.close();
     await core.stop();

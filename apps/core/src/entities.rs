@@ -8,11 +8,25 @@ use std::{path::Path, process::Command};
 
 const PROJECTS: &str = "SELECT json_object('id',id,'name',name,'path',path) FROM projects";
 const WORKSPACES: &str = "SELECT json_object('id',id,'projectId',project_id,'nodeId',node_id,'path',path) FROM workspaces";
-const CHATS: &str = "SELECT json_object('id',id,'workspaceId',workspace_id,'title',title,'revision',revision) FROM chats";
-const MESSAGES: &str = "SELECT json_object('id',id,'chatId',chat_id,'turnId',turn_id,'role',role,'text',text) FROM messages";
-const TURNS: &str = "SELECT json_object('id',id,'chatId',chat_id,'providerId',provider_id,
-    'executionNodeId',execution_node_id,'status',status,'question',question,
-    'interactionId',interaction_id,'error',error) FROM turns";
+const CHATS: &str =
+    "SELECT json_object('id',id,'workspaceId',workspace_id,'title',title,'revision',revision,
+  'pinned',json(iif(pinned,'true','false')),'archived',json(iif(archived,'true','false')),
+  'updatedAt',updated_at,'createdAt',created_at) FROM chats WHERE deleted=0";
+const MESSAGES: &str =
+    "SELECT json_object('id',id,'chatId',chat_id,'turnId',turn_id,'role',role,'text',text)
+  FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
+// Snapshots carry attachment metadata only. Bytes are fetched per turn.
+const TURNS: &str = "SELECT json_patch(json_object('id',id,'chatId',chat_id,'providerId',provider_id,
+    'executionNodeId',execution_node_id,'status',status,'question',question,'createdAt',created_at,
+    'interactionId',interaction_id,'error',error,
+    'model',json_extract(options,'$.model'),'effort',json_extract(options,'$.effort'),
+    'permission',json_extract(options,'$.permission'),'promptMode',json_extract(options,'$.promptMode'),
+    'sessionOptions',json_extract(options,'$.sessionOptions'),'serviceTier',json_extract(options,'$.serviceTier'),
+    'retryOf',json_extract(options,'$.retryOf'),
+    'attachments',json((SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
+        FROM json_each(turns.options,'$.attachments'))),
+    'images',json((SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
+        FROM json_each(turns.images)))),report) FROM turns WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
 
 fn list(c: &Connection, sql: &str, params: impl Params) -> Result<Value> {
     let mut stmt = c.prepare(&format!("{sql} ORDER BY rowid"))?;
@@ -25,8 +39,17 @@ fn list(c: &Connection, sql: &str, params: impl Params) -> Result<Value> {
 }
 
 fn get(c: &Connection, sql: &str, key: &str) -> Result<Value> {
-    let row: String = c.query_row(&format!("{sql} WHERE id=?"), [key], |r| r.get(0))?;
+    let join = if matches!(sql, CHATS | TURNS | MESSAGES) {
+        "AND"
+    } else {
+        "WHERE"
+    };
+    let row: String = c.query_row(&format!("{sql} {join} id=?"), [key], |r| r.get(0))?;
     Ok(serde_json::from_str(&row)?)
+}
+
+pub(crate) fn chat(c: &Connection, key: &str) -> Result<Value> {
+    get(c, CHATS, key)
 }
 
 pub(crate) fn turn(c: &Connection, key: &str) -> Result<Value> {
@@ -46,19 +69,23 @@ fn optional<'a>(input: &'a Value, key: &str) -> Result<Option<&'a str>> {
 
 // Only inspect working-copy metadata. A linked worktree shares its common
 // directory with the main checkout, but has its own canonical root.
-fn repository(input: &Value) -> Result<(String, String)> {
-    let path = Path::new(field(input, "path")?);
-    if !path.is_absolute() {
-        return Err(Error::invalid("Expected an absolute working directory"));
-    }
-    let path = path.canonicalize()?;
+fn git() -> Command {
     let mut cmd = Command::new("git");
     for (name, _) in std::env::vars_os() {
         if name.to_string_lossy().starts_with("GIT_") {
             cmd.env_remove(name);
         }
     }
-    let output = cmd
+    cmd
+}
+
+fn repository(input: &Value) -> Result<(String, String)> {
+    let path = Path::new(field(input, "path")?);
+    if !path.is_absolute() {
+        return Err(Error::invalid("Expected an absolute working directory"));
+    }
+    let path = path.canonicalize()?;
+    let output = git()
         .arg("-C")
         .arg(&path)
         .args([
@@ -90,6 +117,64 @@ fn repository(input: &Value) -> Result<(String, String)> {
     ))
 }
 
+struct History {
+    turns: Vec<Value>,
+    messages: Vec<Value>,
+    oldest: Option<String>,
+}
+
+// Slice on turn boundaries so approvals, tool output and replies travel together.
+// A page is limited by its serialized size as well as by row count.
+fn history(c: &Connection, chat: Option<&str>, before: i64, limit: usize) -> Result<History> {
+    let filter = if chat.is_some() {
+        " AND chat_id=?2"
+    } else {
+        ""
+    };
+    let mut query =
+        c.prepare_cached(&format!("{TURNS} AND rowid<?1{filter} ORDER BY rowid DESC"))?;
+    let mut rows = if let Some(id) = chat {
+        query.query(params![before, id])?
+    } else {
+        query.query([before])?
+    };
+    let mut messages = Vec::new();
+    let mut turns = Vec::new();
+    let mut oldest = None;
+    let mut bytes = 0;
+    let mut message_query =
+        c.prepare_cached(&format!("{MESSAGES} AND turn_id=? ORDER BY rowid DESC"))?;
+    while let Some(row) = rows.next()? {
+        let raw: String = row.get(0)?;
+        let item: Value = serde_json::from_str(&raw)?;
+        let id = field(&item, "id")?;
+        if turns.len() >= limit {
+            oldest = Some(id.to_owned());
+            break;
+        }
+        let mut group = message_query
+            .query_map([id], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let size = raw.len() + group.iter().map(|m| m.len() + 1).sum::<usize>() + 1;
+        if !turns.is_empty() && bytes + size > 2 * 1024 * 1024 {
+            oldest = Some(id.to_owned());
+            break;
+        }
+        bytes += size;
+        for data in group.drain(..) {
+            messages.push(serde_json::from_str::<Value>(&data)?)
+        }
+        turns.push(item);
+    }
+    turns.reverse();
+    messages.reverse();
+    Ok(History {
+        turns,
+        messages,
+        oldest,
+    })
+}
+
 impl Core {
     pub(crate) fn snapshot(&self) -> Result<Value> {
         let c = self.0.db.read()?;
@@ -101,17 +186,79 @@ impl Core {
         let cursor = c.query_row("SELECT coalesce(max(seq),0) FROM events", [], |r| {
             r.get::<_, i64>(0)
         })?;
+        let mut page = history(&c, None, i64::MAX, 100)?;
+        let mut chats = list(&c, CHATS, [])?;
+        if let Some(cutoff) = page.oldest
+            && let Some(entries) = chats.as_array_mut()
+        {
+            // Other chats may fill the history budget while a tool is waiting
+            // for input. A live turn is always the last turn in its chat.
+            let boundary: i64 =
+                c.query_row("SELECT rowid FROM turns WHERE id=?", [cutoff], |row| {
+                    row.get(0)
+                })?;
+            let active = "status IN ('running','waiting_for_input')";
+            let mut live = c.prepare_cached(&format!(
+                "{TURNS} AND rowid<=? AND {active} ORDER BY rowid DESC"
+            ))?;
+            let mut older_turns = Vec::new();
+            let mut older_messages = Vec::new();
+            let mut messages =
+                c.prepare_cached(&format!("{MESSAGES} AND turn_id=? ORDER BY rowid DESC"))?;
+            for raw in live.query_map([boundary], |row| row.get::<_, String>(0))? {
+                let item: Value = serde_json::from_str(&raw?)?;
+                for row in
+                    messages.query_map([field(&item, "id")?], |row| row.get::<_, String>(0))?
+                {
+                    older_messages.push(serde_json::from_str::<Value>(&row?)?);
+                }
+                older_turns.push(item);
+            }
+            page.turns.splice(0..0, older_turns.into_iter().rev());
+            page.messages.splice(0..0, older_messages.into_iter().rev());
+            let mut query = c.prepare_cached(&format!(
+                "SELECT 1 FROM turns WHERE chat_id=? AND rowid<=? AND NOT ({active}) LIMIT 1"
+            ))?;
+            for chat in entries {
+                if query.exists(params![field(chat, "id")?, boundary])? {
+                    chat["hasMore"] = json!(true);
+                }
+            }
+        }
         Ok(json!({
             "identity":{"networkId":network,"deviceId":device,"nodeId":node},
             "projects":list(&c,PROJECTS,[])?, "workspaces":list(&c,WORKSPACES,[])?,
-            "chats":list(&c,CHATS,[])?, "messages":list(&c,MESSAGES,[])?,
-            "turns":list(&c,TURNS,[])?, "cursor":cursor,"plugins":self.plugin_info()
+            "chats":chats,"messages":page.messages,"turns":page.turns, "cursor":cursor,"plugins":self.plugin_info(&c)?
         }))
     }
 
     pub(crate) fn entity(&self, method: &str, p: &Value) -> Result<Value> {
         let db = &self.0.db;
         match method {
+            "projects.scratch" => {
+                // Use a private, persistent working tree. Never initialize the
+                // user's current directory or write into a selected checkout.
+                let path = self.0.resources.workspace_root().join("scratch");
+                crate::database::private_directory(&path)?;
+                let git_dir = path.join(".git");
+                if !git_dir.try_exists()? && !git_dir.is_symlink() {
+                    let result = git()
+                        .arg("-C")
+                        .arg(&path)
+                        .args(["init", "--quiet", "--template="])
+                        .output()?;
+                    if !result.status.success() {
+                        return Err(Error::new("git_error", "Could not prepare scratch folder"));
+                    }
+                }
+                if git_dir.is_symlink() || !git_dir.is_dir() {
+                    return Err(Error::invalid("Invalid scratch repository"));
+                }
+                self.entity(
+                    "projects.create",
+                    &json!({"path":path,"name":field(p,"name")?}),
+                )
+            }
             "projects.create" => {
                 let (path, common) = repository(p)?;
                 let name = optional(p, "name")?.unwrap_or_else(|| {
@@ -159,11 +306,19 @@ impl Core {
                 let workspace = field(p, "workspaceId")?;
                 get(c, WORKSPACES, workspace)?;
                 let title = optional(p, "title")?.unwrap_or_default();
+                let operation=optional(p,"operationId")?;
+                let initiator=optional(p,"initiator")?.unwrap_or_default();
+                if let Some(op)=operation && let Some((existing,original))=c.query_row("SELECT chat_id,title FROM chat_creations WHERE initiator=? AND operation_id=?",params![initiator,op],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
+                    let current=chat(c,&existing)?;
+                    if current["workspaceId"]!=workspace || original!=title{return Err(Error::new("operation_conflict","Chat request changed"))}
+                    return Ok(current)
+                }
                 let key = id();
                 c.execute(
                     "INSERT INTO chats(id,workspace_id,title) VALUES(?,?,?)",
                     params![key, workspace, title],
                 )?;
+                if let Some(op)=operation{c.execute("INSERT INTO chat_creations VALUES(?,?,?,?)",params![initiator,op,key,title])?;}
                 let chat = get(c, CHATS, &key)?;
                 emit(c, "chat.created", &chat)?;
                 Ok(chat)
@@ -184,15 +339,34 @@ impl Core {
                 emit(c, "chat.renamed", &chat)?;
                 Ok(chat)
             }),
+            "chats.update" => self.update_chat(p),
+            "turns.attachments" => self.attachments(p),
+            "turns.queued" => list(
+                &*db.read()?,
+                "SELECT json_object('id',id,'text',input,'providerId',provider_id) FROM pending_turns WHERE chat_id=?",
+                [field(p, "chatId")?],
+            ),
+            "turns.dequeue" => self.dequeue(p),
             "chats.get" => get(&*db.read()?, CHATS, field(p, "chatId")?),
             "chats.list" => list(
                 &*db.read()?,
-                &format!("{CHATS} WHERE ?1 IS NULL OR workspace_id=?1"),
+                &format!("{CHATS} AND (?1 IS NULL OR workspace_id=?1)"),
                 [optional(p, "workspaceId")?],
             ),
+            "messages.page"=>{
+                let c=db.read()?;
+                let key=field(p,"chatId")?;
+                chat(&c,key)?;
+                let limit=match p.get("limit"){Some(v)=>v.as_u64().filter(|n|(1..=100).contains(n)).ok_or_else(||Error::invalid("Limit must be 1 to 100"))?,None=>20};
+                let before=if let Some(cursor)=optional(p,"beforeTurnId")?{
+                    c.query_row("SELECT rowid FROM turns WHERE id=? AND chat_id=?",params![cursor,key],|r|r.get(0))?
+                }else{i64::MAX};
+                let page=history(&c,Some(key),before,limit as usize)?;
+                Ok(json!({"turns":page.turns,"messages":page.messages,"hasMore":page.oldest.is_some()}))
+            }
             "messages.list" => list(
                 &*db.read()?,
-                &format!("{MESSAGES} WHERE chat_id=?"),
+                &format!("{MESSAGES} AND chat_id=?"),
                 [field(p, "chatId")?],
             ),
             "turns.get" => turn(&*db.read()?, field(p, "turnId")?),

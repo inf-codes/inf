@@ -3,16 +3,25 @@
   "productName": "inf.codes",
   "identifier": "codes.inf.ade",
   "version": "0.1.0",
-  "build": { "frontendDist": "../../../packages/ui-runtime/dist" },
+  "build": {
+    "frontendDist": "../../../packages/ui-runtime/dist"
+  },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "title": "inf.codes",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 740,
-        "minHeight": 480
+        "width": 1240,
+        "dragDropEnabled": false,
+        "height": 780,
+        "minWidth": 480,
+        "minHeight": 420,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": {
+          "x": 16,
+          "y": 24
+        }
       }
     ],
     "security": {
@@ -21,6 +30,15 @@
   },
   "bundle": {
     "active": true,
-    "resources": { "../dist/plugins.json": "plugins.json" }
+    "resources": {
+      "../dist/plugins.json": "plugins.json"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }

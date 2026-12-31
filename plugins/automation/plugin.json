@@ -1,0 +1,16 @@
+{
+  "id": "inf.automation",
+  "version": "0.1.0",
+  "entries": { "server": "server.ts" },
+  "permissions": ["jobs.run", "chats.read", "db.own"],
+  "jobs": { "report": { "cron": "0 9 * * 1-5" } },
+  "methods": [
+    "worker.report",
+    "list",
+    "pause",
+    "run",
+    "enqueue",
+    "cancel",
+    "reports"
+  ]
+}

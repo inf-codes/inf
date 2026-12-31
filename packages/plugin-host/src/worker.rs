@@ -6,7 +6,14 @@ use rquickjs::{
     CatchResultExt, CaughtError, Context, Ctx, Function, Module, Runtime, promise::MaybePromise,
 };
 use serde_json::{Value, json};
-use std::{io, time::Instant};
+use std::{
+    io,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
+    time::{Duration, Instant},
+};
 
 pub fn main() -> io::Result<()> {
     let request = wire::receive(&mut io::stdin().lock())?;
@@ -16,26 +23,32 @@ pub fn main() -> io::Result<()> {
 
 fn execute(request: Request) -> PluginResult {
     let deadline = Instant::now() + wire::TIMEOUT;
+    let waits = Arc::new(AtomicU64::new(0));
+    let budget = waits.clone();
+    let expired =
+        move || Instant::now() >= deadline + Duration::from_micros(budget.load(Ordering::Relaxed));
     let runtime = Runtime::new().map_err(engine_error)?;
     runtime.set_memory_limit(32 * 1024 * 1024);
     runtime.set_max_stack_size(512 * 1024);
-    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    runtime.set_interrupt_handler(Some(Box::new(expired.clone())));
     let context = Context::full(&runtime).map_err(engine_error)?;
     context.with(|ctx| {
-        let output = dispatch(&ctx, request).catch(&ctx).map_err(|error| {
-            if Instant::now() >= deadline {
-                return wire::timeout_error();
-            }
-            if let CaughtError::Exception(ex) = error {
-                let code = ex
-                    .as_object()
-                    .get::<_, String>("code")
-                    .unwrap_or_else(|_| "plugin_error".into());
-                let message = ex.message().unwrap_or_else(|| "Plugin failed".into());
-                return json!({ "code": code, "message": message });
-            }
-            json!({ "code": "plugin_error", "message": error.to_string() })
-        })?;
+        let output = dispatch(&ctx, request, waits)
+            .catch(&ctx)
+            .map_err(|error| {
+                if expired() {
+                    return wire::timeout_error();
+                }
+                if let CaughtError::Exception(ex) = error {
+                    let code = ex
+                        .as_object()
+                        .get::<_, String>("code")
+                        .unwrap_or_else(|_| "plugin_error".into());
+                    let message = ex.message().unwrap_or_else(|| "Plugin failed".into());
+                    return json!({ "code": code, "message": message });
+                }
+                json!({ "code": "plugin_error", "message": error.to_string() })
+            })?;
         serde_json::from_str(&output).map_err(|_| {
             json!({
                 "code": "plugin_error", "message": "Result must be serializable JSON"
@@ -48,13 +61,28 @@ fn engine_error(error: rquickjs::Error) -> Value {
     json!({ "code": "plugin_host", "message": error.to_string() })
 }
 
-fn dispatch<'js>(ctx: &Ctx<'js>, request: Request) -> rquickjs::Result<String> {
+fn dispatch<'js>(
+    ctx: &Ctx<'js>,
+    request: Request,
+    waits: Arc<AtomicU64>,
+) -> rquickjs::Result<String> {
+    let bridge = move |method: String, params: String| {
+        let started = Instant::now();
+        let reply = call_host(method, params);
+        waits.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        reply
+    };
     ctx.globals()
-        .set("__infCall", Function::new(ctx.clone(), call_host)?)?;
+        .set("__infCall", Function::new(ctx.clone(), bridge)?)?;
     // No module loader, network, OS bindings, environment or filesystem.
     let (module, ready) = Module::declare(ctx.clone(), "server.js", request.source)?.eval()?;
     ready.finish::<()>()?;
     let handler: Function = module.get("default")?;
+    // The host reserves the empty method for a startup check before installation.
+    // Plugin manifests cannot export it.
+    if request.method.is_empty() {
+        return Ok("null".into());
+    }
     let params = ctx.json_parse(request.params.to_string())?;
     let output: MaybePromise = handler.call((request.method, params))?;
     let value = output.finish::<rquickjs::Value>()?;

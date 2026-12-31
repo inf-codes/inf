@@ -1,6 +1,7 @@
 import { join, resolve } from "node:path";
 import policy from "./distribution.json";
 import { pack, publisher } from "./publisher";
+import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
 const requested = Bun.argv[2] === "--pack" ? Bun.argv[3] : undefined;
@@ -21,14 +22,28 @@ const out = requested
 const scripts: string[] = [];
 const styles: string[] = [];
 
-async function bundle(name: string, dir: string, source?: string) {
+async function bundle(
+  name: string,
+  dir: string,
+  source?: string,
+  style?: string,
+) {
   const entry = join(dir, source ? "view.ts" : "main.tsx");
   const { outputs } = await Bun.build({
     target: "browser",
     format: "iife",
     minify: true,
     entrypoints: [entry],
-    files: source ? { [entry]: source } : {},
+    // Inline trusted gallery assets in the same signed view as their markup.
+    // Expo embeds these bundles offline and cannot resolve desktop asset URLs.
+    loader: { ".webp": "dataurl" },
+    files:
+      source && style
+        ? {
+            [entry]: source,
+            [join(dir, style)]: await stylesheet(dir, style, name),
+          }
+        : {},
     outdir: out,
     naming: { entry: `${name}.[ext]`, asset: `${name}-[name]-[hash].[ext]` },
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
@@ -40,12 +55,22 @@ async function bundle(name: string, dir: string, source?: string) {
               build.onResolve(
                 {
                   filter:
-                    /^(react|react\/jsx-runtime|@inf\.codes\/ui-runtime)$/,
+                    /^(react|react-dom|react\/jsx-runtime|@inf\.codes\/ui-runtime|@inf\.codes\/ui\/(components|agents)\/[\w/-]+)$/,
                 },
-                ({ path }) => ({ path, namespace: "ui" }),
+                ({ path }) => {
+                  if (
+                    path.startsWith("@inf.codes/ui/") &&
+                    !componentNames.has(path)
+                  )
+                    throw Error(`Unsupported shared component ${path}`);
+                  return { path, namespace: "ui" };
+                },
               );
               build.onLoad({ filter: /.*/, namespace: "ui" }, ({ path }) => ({
-                contents: `module.exports = window.__INF_UI__.modules[${JSON.stringify(path)}]`,
+                contents:
+                  path === "react/jsx-runtime"
+                    ? `module.exports = window.__INF_UI__.jsxFor(${JSON.stringify(name)})`
+                    : `module.exports = window.__INF_UI__.modules[${JSON.stringify(path)}]`,
                 loader: "js",
               }));
             },
@@ -73,9 +98,16 @@ async function bundle(name: string, dir: string, source?: string) {
 
 // Local distribution policy is authoritative. Repository contents or a
 // marketplace manifest alone cannot opt a view into the desktop WebView.
-if (!Object.hasOwn(policy.views, policy.root))
+if (
+  !Object.hasOwn(policy.views, policy.root) ||
+  policy.required.some((id) => !Object.hasOwn(policy.views, id))
+)
   throw Error("Missing required root");
-if (!requested) await bundle("host", join(base, "src"));
+if (!requested) {
+  await bundle("host", join(base, "src"));
+  await Bun.write(join(out, "ui.css"), await sharedStyles());
+  styles.push('<link rel="stylesheet" href="./ui.css" data-view="ui">');
+}
 for (const [id, folder] of Object.entries(policy.views)) {
   if (requested && requested !== id) continue;
   if (!/^[\w.-]+$/.test(id) || !/^[\w-]+$/.test(folder))
@@ -98,6 +130,7 @@ for (const [id, folder] of Object.entries(policy.views)) {
     import view from "./${view}";
     window.__INF_UI__.${requested ? "stage" : "register"}(${JSON.stringify(manifest)}, view);
   `,
+    style,
   );
   if (requested)
     await pack(id, {
@@ -118,7 +151,7 @@ if (!requested)
 ${styles.join("\n")}
 ${scripts.join("\n")}
 </head>
-<body><div id="app" data-root="${policy.root}" data-publisher="${await publisher()}"></div></body>
+<body><div id="app" data-root="${policy.root}" data-required="${policy.required.join(",")}" data-publisher="${await publisher()}"></div></body>
 </html>
 `,
   );

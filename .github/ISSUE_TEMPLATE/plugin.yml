@@ -1,46 +1,24 @@
 name: Submit a community plugin
-description: Add or update a plugin hosted in your own public GitHub repository.
+description: Suggest a public repository for review or request a new release review.
 title: "[Plugin] "
 body:
   - type: markdown
     attributes:
       value: |
-        Follow the [packaging guide](https://github.com/inf-codes/inf/blob/main/plugin-marketplace/README.md#submit-a-community-plugin).
-        A maintainer can turn the listing into a metadata-only PR. You can also submit that PR yourself.
+        Follow the [packaging guide](https://github.com/inf-codes/inf/blob/main/plugins-marketplace/README.md).
+        A maintainer reviews and pins the release before publication.
+        Do not include secrets, access tokens or private repositories.
   - type: input
-    id: package
+    id: repository
     attributes:
-      label: Compiled plugin
-      description: Link to the public JSON bundle at a full 40-character commit. Keep the source in the same repository.
-      placeholder: https://raw.githubusercontent.com/owner/repo/commit/dist/plugin.json
+      label: Repository
+      description: Public GitHub repository owned by the plugin publisher.
+      placeholder: https://github.com/alice/example-notes
     validations:
       required: true
-  - type: textarea
-    id: description
+  - type: input
+    id: manifest
     attributes:
-      label: Description, category and tags
-      description: What can people do with the plugin? Include a short catalog description, a category and optional search tags.
-    validations:
-      required: true
-  - type: textarea
-    id: permissions
-    attributes:
-      label: How to test and why access is needed
-      description: Include build steps and explain each requested permission. Use synthetic data only.
-    validations:
-      required: true
-  - type: textarea
-    id: screenshots
-    attributes:
-      label: Screenshots
-      description: Up to six repository-relative paths at the same commit, each with a short text alternative. PNG, JPEG or WebP, up to 2 MiB and 4096 pixels per side. Omit private data.
-      placeholder: screenshots/search.webp — Search results for a sample project
-  - type: checkboxes
-    id: ownership
-    attributes:
-      label: Publication
-      options:
-        - label: I am authorized to publish this plugin and its screenshots.
-          required: true
-        - label: The linked package corresponds to the public source at this commit.
-          required: true
+      label: Manifest path
+      description: Use a repository-relative path when plugin.json is in a subdirectory.
+      placeholder: dist/plugin.json

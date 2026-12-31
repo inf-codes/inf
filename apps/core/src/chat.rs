@@ -1,0 +1,321 @@
+//! Transactional chat metadata, immutable branch history and typed turn data.
+use crate::{
+    Core, Error, Result,
+    database::{emit, id},
+    entities::{chat, field, turn},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attachment<'a> {
+    name: String,
+    mime: &'a str,
+    data: &'a str,
+}
+
+fn validate_file(file: &Value, image_only: bool) -> Result<usize> {
+    let raw = serde_json::to_string(file)?;
+    let file: Attachment = serde_json::from_str(&raw)?;
+    if file.name.trim().is_empty()
+        || file.name.len() > 512
+        || file.name.contains(['/', '\\'])
+        || file.name.chars().any(char::is_control)
+    {
+        return Err(Error::invalid("Invalid attachment name"));
+    }
+    let bytes = STANDARD
+        .decode(file.data)
+        .map_err(|_| Error::invalid("Invalid attachment encoding"))?;
+    let valid = match file.mime {
+        "text/plain" if !image_only => std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0),
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
+        "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        _ => false,
+    };
+    if !valid {
+        return Err(Error::invalid("Invalid attachment type or contents"));
+    }
+    Ok(bytes.len())
+}
+
+pub(crate) fn options(p: &Value, retry_of: Option<&str>) -> Result<String> {
+    let mut result = json!({});
+    if let Some(source) = retry_of {
+        result["retryOf"] = json!(source);
+    }
+    if p.get("permission").is_some_and(|v| {
+        !matches!(
+            v.as_str(),
+            Some("read-only" | "workspace-write" | "auto" | "full")
+        )
+    }) || p.get("promptMode").is_some_and(|v| v != "plan")
+    {
+        return Err(Error::invalid("Unknown turn mode"));
+    }
+    if let Some(options) = p.get("sessionOptions") {
+        if !options.as_object().is_some_and(|o| {
+            o.len() <= 16
+                && o.iter().all(|(k, v)| {
+                    k.len() <= 64
+                        && !k.is_empty()
+                        && (v.is_boolean()
+                            || v.as_str()
+                                .is_some_and(|s| s.len() <= 64 && !s.chars().any(char::is_control)))
+                })
+        }) {
+            return Err(Error::invalid("Invalid session options"));
+        }
+        result["sessionOptions"] = options.clone();
+    }
+    for key in ["model", "effort", "permission", "promptMode", "serviceTier"] {
+        if p.get(key).is_some() {
+            let val = field(p, key)?;
+            if val.len() > 192 || val.chars().any(char::is_control) {
+                return Err(Error::invalid("Invalid provider option"));
+            }
+            result[key] = json!(val);
+        }
+    }
+    if let Some(raw) = p.get("attachments") {
+        let files = raw
+            .as_array()
+            .filter(|a| a.len() <= 16)
+            .ok_or_else(|| Error::invalid("Expected up to 16 files"))?;
+        let mut bytes = 0;
+        for file in files {
+            bytes += validate_file(file, false)?;
+            if bytes > 1_800_000 {
+                return Err(Error::invalid("Attachments exceed 1.8 MB"));
+            }
+        }
+        if !files.is_empty() {
+            result["attachments"] = raw.clone();
+        }
+    }
+    Ok(serde_json::to_string(&result)?)
+}
+
+fn merge(old: &mut Value, fields: &Value) {
+    if let (Some(dst), Some(src)) = (old.as_object_mut(), fields.as_object()) {
+        dst.extend(src.clone())
+    }
+}
+
+fn trim(items: &mut Vec<Value>, count: usize, limit: usize) -> Result<()> {
+    while items.len() > count || serde_json::to_vec(items)?.len() > limit {
+        items.remove(0);
+    }
+    Ok(())
+}
+
+impl Core {
+    pub(crate) fn update_chat(&self, p: &Value) -> Result<Value> {
+        let key = field(p, "chatId")?;
+        let revision = p["expectedRevision"]
+            .as_i64()
+            .ok_or_else(|| Error::invalid("Missing revision"))?;
+        let flag = |name: &str| {
+            p.get(name)
+                .map(|v| {
+                    v.as_bool()
+                        .ok_or_else(|| Error::invalid("Expected boolean"))
+                })
+                .transpose()
+        };
+        let (pinned, archived, deleted) = (flag("pinned")?, flag("archived")?, flag("deleted")?);
+        if pinned.is_none() && archived.is_none() && deleted != Some(true) {
+            return Err(Error::invalid("Expected chat change"));
+        }
+        self.0.db.write(|c|{
+            let current=chat(c,key)?;
+            if current["revision"]!=revision {return Err(Error::new("revision_conflict","Chat has changed"))}
+            if (archived==Some(true) || deleted==Some(true)) && c.prepare("SELECT 1 FROM turns WHERE chat_id=?1 AND status IN ('running','waiting_for_input') UNION ALL SELECT 1 FROM pending_turns WHERE chat_id=?1")?.exists([key])? {
+                return Err(Error::new("chat_busy","Stop the active turn and remove queued messages first"));
+            }
+            // Tombstones hide content from new reads without destroying history or operation receipts.
+            c.execute("UPDATE chats SET pinned=coalesce(?,pinned), archived=coalesce(?,archived), deleted=coalesce(?,deleted), revision=revision+1 WHERE id=?",params![pinned,archived,deleted,key])?;
+            let result=if deleted==Some(true){json!({"id":key,"deleted":true})}else{chat(c,key)?};
+            emit(c,"chat.updated",&result)?;
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn fork(&self, p: &Value, initiator: &str) -> Result<Value> {
+        let parent = field(p, "chatId")?;
+        let until = field(p, "turnId")?;
+        let op = field(p, "operationId")?;
+        let title = field(p, "title")?;
+        self.0.db.write(|c|{
+            if let Some((source,existing))=c.query_row("SELECT f.turn_id,f.chat_id FROM chat_forks f JOIN turns t ON t.id=f.turn_id WHERE f.initiator=? AND f.operation_id=? AND t.chat_id=?",params![initiator,op,parent],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
+                if source!=until{return Err(Error::new("operation_conflict","Fork request changed"))}
+                return chat(c,&existing);
+            }
+            let source=chat(c,parent)?;
+            let end:i64=c.query_row("SELECT rowid FROM turns WHERE id=? AND chat_id=? AND status='completed'",params![until,parent],|r|r.get(0))?;
+            let branch=id();
+            c.execute("INSERT INTO chats(id,workspace_id,title) VALUES(?,?,?)",params![branch,field(&source,"workspaceId")?,title])?;
+            c.execute("INSERT INTO chat_forks(initiator,operation_id,turn_id,chat_id) VALUES(?,?,?,?)",params![initiator,op,until,branch])?;
+            let mut query=c.prepare("SELECT id FROM turns WHERE chat_id=? AND rowid<=? ORDER BY rowid")?;
+            for row in query.query_map(params![parent,end],|r|r.get::<_,String>(0))?{
+                let old=row?;
+                let key=id();
+                c.execute("INSERT INTO turns(id,chat_id,execution_node_id,provider_id,status,initiator,operation_id,input,answer,error,created_at,options,report,images)
+                SELECT ?1,?2,execution_node_id,provider_id,status,'fork',?1,input,answer,error,created_at,options,report,images FROM turns WHERE id=?3",params![key,branch,old])?;
+                c.execute("INSERT INTO messages(id,chat_id,turn_id,role,text) SELECT lower(hex(randomblob(16))),?,?,role,text FROM messages WHERE turn_id=? ORDER BY rowid",params![branch,key,old])?;
+            }
+            let result=chat(c,&branch)?;
+            emit(c,"chat.created",&result)?;
+            Ok(result)
+        })
+    }
+
+    pub(crate) fn attachments(&self, p: &Value) -> Result<Value> {
+        let key = field(p, "turnId")?;
+        let c = self.0.db.read()?;
+        let data:String=c.query_row("SELECT CASE WHEN ? THEN images ELSE coalesce(options->'attachments','[]') END FROM turns WHERE id=? AND chat_id IN (SELECT id FROM chats WHERE deleted=0)",params![p["output"]==true,key],|r|r.get(0))?;
+        Ok(serde_json::from_str(&data)?)
+    }
+
+    pub(crate) fn image(&self, key: &str, file: &Value) -> Result<Value> {
+        validate_file(file, true)?;
+        self.0.db.write(|c|{
+            let changed=c.execute("UPDATE turns SET images=json_insert(images,'$[#]',json(?1)) WHERE id=?2 AND status='running' AND json_array_length(images)<16 AND length(images)+length(?1)<3600000",params![file.to_string(),key])?;
+            if changed==0{return Err(Error::new("output_limit","Turn closed or image limit reached"))}
+            emit(c,"turn.image",json!({"turnId":key}))?;
+            Ok(Value::Null)
+        })
+    }
+
+    pub(crate) fn report(&self, key: &str, p: &Value) -> Result<Value> {
+        self.0.db.write(|c| {
+            let raw: String = c.query_row(
+                "SELECT report FROM turns WHERE id=? AND status='running'",
+                [key],
+                |r| r.get(0),
+            )?;
+            let mut report: Value = serde_json::from_str(&raw)?;
+            if let Some(flag)=p.get("canSteer").and_then(Value::as_bool){report["canSteer"]=json!(flag)}
+            if let Some(agent)=p.get("subagent"){
+                field(agent,"name")?;
+                field(agent,"status")?;
+                let key=field(agent,"id")?;
+                if !agent.as_object().is_some_and(|o|o.iter().all(|(k,v)|matches!(k.as_str(),"id"|"status"|"name"|"task"|"result")&&v.is_string())) || agent.to_string().len()>49152{return Err(Error::invalid("Invalid agent activity"))}
+                if report["subagents"].is_null(){report["subagents"]=json!([])}
+                let agents=report["subagents"].as_array_mut().ok_or_else(||Error::invalid("Invalid agents"))?;
+                if let Some(old)=agents.iter_mut().find(|r|r["id"]==key){merge(old,agent)}else{agents.push(agent.clone())}
+                trim(agents,32,128*1024)?;
+            }
+            if let Some(item) = p.get("activity") {
+                let activity_id = field(item, "id")?;
+                field(item, "kind")?;
+                field(item, "title")?;
+                if !item.as_object().is_some_and(|o|o.iter().all(|(k,v)|match k.as_str(){
+                    "id"|"kind"|"title"|"status"|"detail"|"command"|"cwd"|"agentId"|"tool"=>v.is_string(),
+                    "paths"=>v.as_array().is_some_and(|a|a.iter().all(Value::is_string)),
+                    "exitCode"=>v.is_i64(),
+                    "offset"|"startedAt"|"endedAt"|"order"=>v.is_u64(),
+                    _=>false,
+                })) || item.to_string().len()>65536{return Err(Error::invalid("Invalid activity"))}
+                if report["activities"].is_null(){report["activities"]=json!([])}
+                let items=report["activities"].as_array_mut().ok_or_else(||Error::invalid("Invalid activity list"))?;
+                let now:i64=c.query_row("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)",[],|r|r.get(0))?;
+                let old=items.iter().position(|v|v["id"]==activity_id);
+                let mut activity=item.clone();
+                if let Some(index)=old{
+                    let mut prev=items[index].clone();
+                    merge(&mut prev,item);
+                    for k in ["offset","order","startedAt"]{if let Some(value)=items[index].get(k){prev[k]=value.clone()}}
+                    activity=prev;
+                }else{
+                    // JavaScript slices the concatenated assistant transcript by UTF-16 code unit.
+                    let mut query=c.prepare_cached("SELECT text FROM messages WHERE turn_id=? AND role='assistant' ORDER BY rowid")?;
+                    let offset=query.query_map([key],|r|r.get::<_,String>(0))?.try_fold(0,|n,s|s.map(|s|n+s.encode_utf16().count()))?;
+                    activity["offset"]=json!(offset);
+                    activity["order"]=json!(items.last().and_then(|v|v["order"].as_u64()).map_or(items.len() as u64, |n|n+1));
+                    if activity["startedAt"].is_null(){activity["startedAt"]=json!(now);}
+                }
+                if matches!(activity["status"].as_str(),Some("completed"|"failed"|"cancelled"|"declined"|"stopped"|"done"|"error")) && activity["endedAt"].is_null(){activity["endedAt"]=json!(now);}
+                if let Some(index)=old{items[index]=activity}else{items.push(activity)}
+                trim(items,256,256*1024)?;
+            }
+            if let Some(usage) = p.get("usage") {
+                let used = usage["used"]
+                    .as_u64()
+                    .ok_or_else(|| Error::invalid("Invalid usage"))?;
+                let limit = usage["limit"]
+                    .as_u64()
+                    .ok_or_else(|| Error::invalid("Invalid context limit"))?;
+                report["usage"] = json!({"used":used,"limit":limit});
+                for key in ["input","output"]{if let Some(n)=usage[key].as_u64(){report["usage"][key]=json!(n)}}
+            }
+            if p.get("model").is_some() {
+                let model = field(p, "model")?;
+                if model.len() > 192 {
+                    return Err(Error::invalid("Invalid model name"));
+                }
+                report["model"] = json!(model);
+            }
+            c.execute(
+                "UPDATE turns SET report=? WHERE id=?",
+                params![report.to_string(), key],
+            )?;
+            emit(c, "turn.report", json!({"turnId":key}))?;
+            Ok(Value::Null)
+        })
+    }
+
+    // Interactive protocols must reply on the original connection. Keep that
+    // worker alive without holding a SQLite transaction while the user decides.
+    pub(crate) fn ask(&self, key: &str, p: &Value) -> Result<Value> {
+        let question = field(p, "question")?;
+        let choices = p.get("choices").cloned().unwrap_or(json!([]));
+        if !choices.as_array().is_some_and(|a| {
+            a.len() <= 32
+                && a.iter().all(|v| {
+                    v.as_str()
+                        .is_some_and(|s| !s.trim().is_empty() && s.len() <= 512)
+                })
+        }) {
+            return Err(Error::invalid("Invalid choices"));
+        }
+        let questions = p.get("questions");
+        if let Some(value) = questions {
+            crate::interactions::validate_questions(value)?;
+            if choices != json!([]) {
+                return Err(Error::invalid("Unexpected choices for a form"));
+            }
+        }
+        let interaction = id();
+        self.0.db.write(|c|{
+            let n=c.execute("UPDATE turns SET live_question=1,status='waiting_for_input',interaction_id=?,question=?,answer=NULL,report=json_set(report,'$.choices',json(?)) WHERE id=? AND status='running'",params![interaction,question,choices.to_string(),key])?;
+            if n==0{return Err(Error::new("turn_closed","Turn is no longer active"))}
+            if let Some(value)=questions{c.execute("UPDATE turns SET report=json_set(report,'$.questions',json(?)) WHERE id=?",params![value.to_string(),key])?;}
+            emit(c,"turn.waiting_for_input",turn(c,key)?)
+        })?;
+        let started = Instant::now();
+        loop {
+            if started.elapsed() > Duration::from_secs(240) {
+                return Err(Error::new("timeout", "Interaction expired"));
+            }
+            let (status, answer): (String, Option<String>) = self.0.db.read()?.query_row(
+                "SELECT status,answer FROM turns WHERE id=?",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            match status.as_str() {
+                "waiting_for_input" => std::thread::sleep(Duration::from_millis(80)),
+                "running" if questions.is_some() => {
+                    return Ok(serde_json::from_str(answer.as_deref().unwrap_or("{}"))?);
+                }
+                "running" => return Ok(json!(answer)),
+                _ => return Err(Error::new("turn_closed", "Interaction closed")),
+            }
+        }
+    }
+}

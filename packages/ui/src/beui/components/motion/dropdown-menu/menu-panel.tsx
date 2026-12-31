@@ -249,6 +249,7 @@ export function MenuPanel({
       ref={panelRef}
       id={id}
       role="menu"
+      data-slot="menu-panel"
       aria-labelledby={labelledBy}
       aria-orientation="vertical"
       tabIndex={-1}

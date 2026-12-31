@@ -89,7 +89,7 @@ pub(crate) fn exchange(
     mut output: impl Write,
     single: bool,
 ) -> io::Result<()> {
-    const LIMIT: u64 = 2 * 1024 * 1024;
+    const LIMIT: u64 = 4 * 1024 * 1024;
     loop {
         let mut frame = Vec::new();
         if input

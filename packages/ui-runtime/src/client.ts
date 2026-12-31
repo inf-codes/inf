@@ -1,3 +1,5 @@
+import { MetadataCache } from "./metadata";
+
 export interface Project {
   id: string;
   name: string;
@@ -13,8 +15,57 @@ export interface Chat {
   workspaceId: string;
   title: string;
   revision: number;
+  pinned?: boolean;
+  hasMore?: boolean;
+  archived?: boolean;
+  createdAt?: number;
+  updatedAt?: number;
 }
+export interface Attachment {
+  name: string;
+  mime: string;
+  data: string;
+}
+export interface Activity {
+  id: string;
+  kind: string;
+  title: string;
+  detail?: string;
+  status?: string;
+  offset?: number;
+  order?: number;
+  startedAt?: number;
+  endedAt?: number;
+  command?: string;
+  cwd?: string;
+  exitCode?: number;
+  agentId?: string;
+  tool?: string;
+  paths?: string[];
+}
+export type Question = {
+  id: string;
+  prompt: string;
+  shortLabel?: string;
+  allowFreeText: boolean;
+  multiSelect: boolean;
+  required: boolean;
+  options: {
+    label: string;
+    value: string;
+    description?: string;
+    preview?: string;
+  }[];
+};
+export type Subagent = {
+  id: string;
+  name: string;
+  status: string;
+  task?: string;
+  result?: string;
+};
 export interface Turn {
+  origin?: { chatId: string; title: string; messageId: string; taskId: string };
   id: string;
   chatId: string;
   status:
@@ -25,6 +76,23 @@ export interface Turn {
     | "failed"
     | "interrupted";
   providerId: string;
+  createdAt?: number;
+  model?: string;
+  effort?: string;
+  permission?: "read-only" | "workspace-write" | "auto" | "full";
+  serviceTier?: string;
+  promptMode?: "plan";
+  sessionOptions?: Record<string, boolean | string>;
+  choices?: string[];
+  attachments?: Omit<Attachment, "data">[];
+  images?: Omit<Attachment, "data">[];
+  activities?: Activity[];
+  subagents?: Subagent[];
+  questions?: Question[];
+  steers?: string[];
+  canSteer?: boolean;
+  retryOf?: string;
+  usage?: { used: number; limit: number; input?: number; output?: number };
   question?: string | null;
   interactionId?: string | null;
   error?: string | null;
@@ -43,13 +111,36 @@ export interface Snapshot {
   chats: Chat[];
   turns: Turn[];
   messages: Message[];
-  plugins: { id: string; version: string; permissions: string[] }[];
+  plugins: {
+    id: string;
+    version: string;
+    enabled?: boolean;
+    required?: boolean;
+    configured?: boolean;
+    bindingRevision?: number;
+    permissions: string[];
+    provider?: { id: string; name: string } | null;
+  }[];
   cursor: number;
 }
 
 type Params = Record<string, unknown>;
 export type Transport = (method: string, params: Params) => Promise<unknown>;
-type Connection = { state: Snapshot | null; error: string | null };
+export interface Network {
+  deviceId: string;
+  nodeId: string;
+  networkId: string;
+  configured: boolean;
+  mobile?: boolean;
+  owner: boolean;
+  pairingError?: string | null;
+  peers: { deviceId: string; role: "node" | "client"; online: boolean }[];
+}
+type Connection = {
+  state: Snapshot | null;
+  error: string | null;
+  selected: string | null;
+};
 
 export function errorMessage(error: unknown): string {
   if (error && typeof error === "object" && "message" in error) {
@@ -61,16 +152,40 @@ export function errorMessage(error: unknown): string {
 // All views in one client session observe the same ordered snapshots.
 // No commands are replayed on reconnect.
 export class Client {
+  readonly metadata = new MetadataCache();
   readonly #transport: Transport;
-  #connection: Connection = { state: null, error: null };
+  #connection: Connection = { state: null, error: null, selected: null };
+  #switch = 0;
   #listeners = new Set<() => void>();
   #pending = Promise.resolve();
 
-  constructor(transport: Transport) {
+  constructor(
+    transport: Transport,
+    private mobile = false,
+  ) {
     this.#transport = transport;
   }
 
   getSnapshot = () => this.#connection;
+  local = <T = unknown>(method: string, params: Params): Promise<T> =>
+    this.#transport(method, params) as Promise<T>;
+
+  query = <T = unknown>(method: string, params: Params): Promise<T> =>
+    this.#route(this.#connection.selected, method, params) as Promise<T>;
+
+  #route = (peer: string | null, method: string, params: Params) =>
+    peer === null
+      ? this.#transport(method, params)
+      : this.#transport("network.call", { peer, method, params });
+
+  selectNode = async (peer: string | null) => {
+    const token = ++this.#switch;
+    const state = (await this.#route(peer, "state.snapshot", {})) as Snapshot;
+    if (token !== this.#switch) return;
+    this.#connection = { state, selected: peer, error: null };
+    this.#pending = Promise.resolve();
+    for (const notify of this.#listeners) notify();
+  };
   subscribe = (notify: () => void) => {
     this.#listeners.add(notify);
     return () => this.#listeners.delete(notify);
@@ -78,20 +193,33 @@ export class Client {
 
   refresh = (poll = false): Promise<void> => {
     this.#pending = this.#pending.then(async () => {
-      const { state, error } = this.#connection;
+      const current = this.#connection;
+      const { state, error, selected } = current;
       try {
+        if (this.mobile && selected === null) {
+          const network = await this.local<Network>("network.list", {});
+          const peer = network.peers.find((p) => p.online && p.role === "node");
+          if (!peer || current !== this.#connection) return;
+          await this.selectNode(peer.deviceId);
+          return;
+        }
         if (poll && state && !error) {
-          const events = (await this.#transport("events.list", {
+          const events = (await this.#route(selected, "events.list", {
             after: state.cursor,
           })) as { seq: number }[];
           if (!events.length) return;
         }
-        const next = (await this.#transport("state.snapshot", {})) as Snapshot;
-        this.#connection = { state: next, error: null };
+        const next = (await this.#route(
+          selected,
+          "state.snapshot",
+          {},
+        )) as Snapshot;
+        if (this.#connection !== current) return;
+        this.#connection = { state: next, error: null, selected };
       } catch (reason) {
         const message = errorMessage(reason);
-        if (error === message) return;
-        this.#connection = { state, error: message };
+        if (this.#connection !== current || error === message) return;
+        this.#connection = { state, error: message, selected };
       }
       for (const notify of this.#listeners) notify();
     });
@@ -113,8 +241,9 @@ export class Client {
   }
 
   call = async <T = unknown>(method: string, params: Params): Promise<T> => {
-    const result = await this.#transport(method, params);
-    await this.refresh();
+    const { selected } = this.#connection;
+    const result = await this.#route(selected, method, params);
+    if (selected === this.#connection.selected) await this.refresh();
     return result as T;
   };
 

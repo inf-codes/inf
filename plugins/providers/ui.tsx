@@ -1,0 +1,585 @@
+import { Badge } from "@inf.codes/ui/components/badge";
+import { Button } from "@inf.codes/ui/components/button";
+import {
+  Bot,
+  ChevronDown,
+  LoaderCircle,
+  Monitor,
+  RotateCw,
+} from "@inf.codes/ui/components/icons";
+import { Input } from "@inf.codes/ui/components/input";
+import { Label } from "@inf.codes/ui/components/label";
+import { providerMark } from "@inf.codes/ui/components/provider-icons";
+import { SelectField } from "@inf.codes/ui/components/select";
+import { Switch } from "@inf.codes/ui/components/switch";
+import {
+  defineView,
+  errorMessage,
+  type Network,
+  type PageProps,
+  type Snapshot,
+  useCore,
+} from "@inf.codes/ui-runtime";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+
+type Tool = {
+  plugin: string;
+  version: string;
+  bindingRevision?: number;
+  binary: string;
+  path: string | null;
+  suggested: string | null;
+  configured: boolean;
+  operations: Record<string, { args: string[] }>;
+};
+type Check = {
+  connected: boolean;
+  signedIn: boolean;
+  authType?: string;
+  models: { id: string; name: string; default: boolean }[];
+};
+type Preferences = { revision: number; model: string };
+type Choice = { defaultRevision: number; providerId: string };
+const codex = "inf.provider-codex";
+
+function Connection({
+  identity,
+  tool,
+  reload,
+}: {
+  identity: Pick<Network, "nodeId" | "networkId">;
+  tool: Tool;
+  reload: () => Promise<void>;
+}) {
+  const { local, call, selected, metadata } = useCore();
+  const request = selected === null ? call : local;
+  const plugin = <T,>(plugin: string, method: string, params: object) =>
+    request<T>("plugin.call", { plugin, method, params });
+  const [path, setPath] = useState(tool.path ?? tool.suggested ?? "");
+  const [prefs, setPrefs] = useState<Preferences>();
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState("");
+  const [saved, setSaved] = useState(false);
+  const supported = tool.plugin === codex;
+  const changed = path.trim() !== tool.path;
+  const busy = Boolean(progress);
+  const binary = { plugin: tool.plugin, binary: tool.binary };
+  const key = (bindingRevision = tool.bindingRevision) =>
+    metadata.key(
+      identity,
+      { id: tool.plugin, version: tool.version, bindingRevision },
+      "check",
+    );
+  const snapshot = () =>
+    supported && tool.configured && !changed
+      ? metadata.peek<Check>(key())
+      : undefined;
+  const check = useSyncExternalStore(metadata.subscribe, snapshot, snapshot);
+  useEffect(() => {
+    if (!supported) return;
+    void local<Preferences>("plugin.call", {
+      plugin: codex,
+      method: "preferences",
+      params: {},
+    }).then(setPrefs, (e) => setError(errorMessage(e)));
+  }, [local, supported]);
+  async function run(label: string, action: () => Promise<void>) {
+    setError("");
+    setProgress(label);
+    setSaved(false);
+    try {
+      await action();
+    } catch (error) {
+      setError(errorMessage(error));
+    } finally {
+      setProgress("");
+    }
+  }
+  async function connect() {
+    let revision = tool.bindingRevision;
+    if (!tool.configured || changed) {
+      const bound = await request<{ path: string; bindingRevision?: number }>(
+        "binaries.bind",
+        {
+          ...binary,
+          path: path.trim(),
+        },
+      );
+      metadata.invalidate(key());
+      revision = bound.bindingRevision;
+      setPath(bound.path);
+      await reload();
+    }
+    if (supported) {
+      setProgress("Checking Codex…");
+      await metadata.load(
+        key(revision),
+        async () => {
+          const reply = await local<Check>("plugin.call", {
+            plugin: codex,
+            method: "check",
+            params: {},
+          });
+          if (!Array.isArray(reply?.models))
+            throw Error("Invalid model catalog");
+          return reply;
+        },
+        true,
+      );
+      setPrefs(await plugin<Preferences>(codex, "preferences", {}));
+    }
+  }
+  const mainAction =
+    tool.configured && !changed
+      ? "Check connection"
+      : supported
+        ? "Connect & check"
+        : "Connect";
+  const active = tool.configured && !changed;
+  return (
+    <div className="ui-reveal mt-4 min-w-0 rounded-xl border border-border bg-background p-3">
+      <Badge
+        variant={check?.signedIn ? "secondary" : "outline"}
+        className={check?.signedIn ? "bg-selected text-brand" : ""}
+      >
+        {check?.signedIn
+          ? check.authType === "chatgpt"
+            ? "Signed in · ChatGPT"
+            : "Signed in"
+          : check
+            ? "Sign in required"
+            : tool.configured
+              ? "Configured"
+              : "Not configured"}
+      </Badge>
+      <p className="mt-1 mb-4 text-[13px] text-muted-foreground">
+        {supported
+          ? "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message."
+          : tool.binary === "agent"
+            ? "Choose a local agent that accepts ACP over standard input."
+            : "Uses the CLI installed on this computer with its local account."}
+      </p>
+      <Label htmlFor={tool.plugin + "-path"} className="mb-2 text-[13px]">
+        Executable path
+      </Label>
+      <Input
+        id={tool.plugin + "-path"}
+        value={path}
+        disabled={busy}
+        placeholder={`/path/to/${tool.binary}`}
+        onChange={(event) => {
+          setError("");
+          setPath(event.target.value);
+        }}
+        className="h-9 font-mono"
+      />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {(!active || supported) && (
+          <Button
+            disabled={!path.trim() || busy}
+            onClick={() => run("Connecting…", connect)}
+          >
+            {progress || mainAction}
+          </Button>
+        )}
+        {tool.suggested && path !== tool.suggested && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setPath(tool.suggested ?? "");
+            }}
+          >
+            Use detected path
+          </Button>
+        )}
+        {tool.configured && (
+          <Button
+            variant="ghost"
+            disabled={busy}
+            className="ml-auto"
+            onClick={() =>
+              run("Disconnecting…", async () => {
+                await request("binaries.unbind", binary);
+                metadata.invalidate(key());
+                await reload();
+              })
+            }
+          >
+            Disconnect
+          </Button>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-danger wrap-anywhere">
+          {error}
+        </p>
+      )}
+      {check && !check.signedIn && (
+        <p role="status" className="mt-3">
+          Run <code>codex login</code> in Terminal, then check the connection
+          again.
+        </p>
+      )}
+      {supported && active && prefs && (
+        <div className="mt-4 border-t border-border pt-4">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <Label htmlFor="codex-model">Model</Label>
+            <span className="text-xs text-muted-foreground" role="status">
+              {saved
+                ? "Model saved"
+                : check
+                  ? `${check.models.length} models`
+                  : "Check connection to load models"}
+            </span>
+          </div>
+          <SelectField
+            id="codex-model"
+            className="w-full"
+            aria-label="Model"
+            value={prefs.model}
+            disabled={busy || !check?.models.length}
+            items={[
+              { value: "", label: "Codex default" },
+              ...(prefs.model &&
+              !check?.models.some((m) => m.id === prefs.model)
+                ? [{ value: prefs.model, label: prefs.model }]
+                : []),
+              ...(check?.models ?? []).map((m) => ({
+                value: m.id,
+                label: m.name + (m.default ? " · default" : ""),
+              })),
+            ]}
+            onValueChange={(model) => {
+              void run("Saving…", async () => {
+                const updated = await plugin<Preferences>(codex, "configure", {
+                  model,
+                  expectedRevision: prefs.revision,
+                });
+                setPrefs(updated);
+                setSaved(true);
+              });
+            }}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Installed = Snapshot["plugins"];
+type Machine = {
+  id: string | null;
+  name: string;
+  online: boolean;
+  identity?: Pick<Network, "nodeId" | "networkId">;
+};
+const kinds: Record<string, string> = {
+  [codex]: "Codex App Server",
+  "inf.provider-claude": "Claude Code CLI",
+  "inf.provider-acp": "ACP",
+};
+function MachinePage({
+  machine,
+  active,
+}: {
+  machine: Machine;
+  active: boolean;
+}) {
+  const { state, selected, call, local } = useCore();
+  const [tools, setTools] = useState<Tool[]>([]);
+  const [entries, setEntries] = useState<Installed>([]);
+  const [expanded, show] = useState<string>();
+  const [choice, choose] = useState<Choice>();
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  const { identity } = machine;
+  const current = selected === machine.id;
+  const available = machine.online && active;
+  const installed = (current ? (state?.plugins ?? []) : entries).filter(
+    (p) => p.provider,
+  );
+  const providers = installed.flatMap((p) =>
+    p.provider && p.enabled !== false && p.configured !== false
+      ? [p.provider]
+      : [],
+  );
+  const native = installed.filter(
+    (p) => p.required === false || tools.some((tool) => tool.plugin === p.id),
+  );
+  const read = useCallback(
+    <T,>(method: string, params: Record<string, unknown>) =>
+      machine.id === null
+        ? local<T>(method, params)
+        : local<T>("network.call", { peer: machine.id, method, params }),
+    [machine.id, local],
+  );
+  const reload = useCallback(async () => {
+    const [list, bindings, pref] = await Promise.all([
+      current ? [] : read<Installed>("plugins.list", {}),
+      machine.id === null ? local<Tool[]>("binaries.list", {}) : [],
+      read<Choice>("plugin.call", {
+        plugin: "inf.conversation",
+        method: "getProvider",
+        params: {},
+      }),
+    ]);
+    setEntries(list);
+    setTools(bindings);
+    choose(pref);
+  }, [machine.id, local, current, read]);
+  useEffect(() => {
+    if (available) void reload().catch((e) => setError(errorMessage(e)));
+  }, [available, reload]);
+  async function change(
+    id: string,
+    method?: string,
+    params: Record<string, unknown> = {},
+  ) {
+    if (!available || pending) return;
+    setError("");
+    setPending(id);
+    try {
+      if (method) await (current ? call : read)(method, params);
+      if (method === "plugins.enable" && expanded === id) show(undefined);
+      await reload();
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending("");
+    }
+  }
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-(length:--text-ui) text-muted-foreground">
+          {machine.online
+            ? `Agents on ${machine.name}`
+            : `${machine.name} is offline. Reconnect to change its settings.`}
+        </p>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-10 shrink-0 sm:size-8"
+          disabled={!available || !!pending}
+          aria-label="Check installed CLIs"
+          title="Check installed CLIs"
+          onClick={() =>
+            void change("refresh-list", current ? "plugins.list" : undefined)
+          }
+        >
+          <RotateCw
+            aria-hidden
+            className={
+              pending === "refresh-list" ? "motion-safe:animate-spin" : ""
+            }
+          />
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="text-(length:--text-ui) text-destructive">
+          {error}
+        </p>
+      )}
+      <ul className="ui-group @container m-0 list-none">
+        {native.map(
+          ({ id, provider, required, enabled = true, configured }) => {
+            const name = provider?.name ?? id;
+            const visible = expanded === id && enabled && machine.online;
+            const binaries = tools.filter((tool) => tool.plugin === id);
+            return (
+              <li key={id} className="py-4">
+                <section aria-label={name}>
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-2 @min-[21rem]:gap-x-3">
+                    {providerMark(id) ?? (
+                      <Bot aria-hidden className="size-4 shrink-0" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className="text-sm font-medium [overflow-wrap:anywhere]"
+                        title={name}
+                      >
+                        {name}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {kinds[id] ?? name} ·{" "}
+                        {!enabled
+                          ? "Disabled"
+                          : configured === false
+                            ? "Not configured"
+                            : "Enabled"}
+                      </p>
+                    </div>
+                    {machine.online && enabled && !!binaries.length && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:bg-muted sm:h-8"
+                        aria-expanded={visible}
+                        aria-label={`Configure ${name}`}
+                        onClick={() => show(visible ? undefined : id)}
+                      >
+                        Configure
+                        <ChevronDown
+                          className="size-3.5 motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
+                          aria-hidden
+                        />
+                      </Button>
+                    )}
+                    {required === false && (
+                      <span className="relative flex items-center">
+                        {pending === id && (
+                          <LoaderCircle
+                            className="absolute right-full mr-1 size-4 motion-safe:animate-spin"
+                            aria-hidden
+                          />
+                        )}
+                        <Switch
+                          checked={enabled}
+                          disabled={!available || !!pending}
+                          aria-label={name}
+                          title={`${enabled ? "Disable" : "Enable"} ${name}`}
+                          aria-busy={pending === id}
+                          onCheckedChange={(next) =>
+                            void change(id, "plugins.enable", {
+                              id,
+                              enabled: next,
+                            })
+                          }
+                        />
+                      </span>
+                    )}
+                  </div>
+                  {visible &&
+                    identity &&
+                    binaries.map((tool) => (
+                      <Connection
+                        key={tool.binary}
+                        identity={identity}
+                        tool={tool}
+                        reload={reload}
+                      />
+                    ))}
+                </section>
+              </li>
+            );
+          },
+        )}
+      </ul>
+      {machine.online && machine.id !== null && (
+        <p className="ui-hint">Connect command-line tools on {machine.name}.</p>
+      )}
+      {choice && (
+        <div className="ui-row">
+          <Label htmlFor="default-provider">Default provider</Label>
+          <SelectField
+            aria-label="Default provider"
+            id="default-provider"
+            value={choice.providerId}
+            disabled={!available || !!pending}
+            className="h-10 w-full sm:h-8 sm:w-fit"
+            placeholder="Unavailable — choose another provider"
+            items={providers.map((p) => ({
+              value: p.id,
+              label: p.name,
+              icon: providerMark(p.id),
+            }))}
+            onValueChange={(providerId) =>
+              void change("default", "plugin.call", {
+                plugin: "inf.conversation",
+                method: "setDefaultProvider",
+                params: {
+                  providerId,
+                  expectedRevision: choice.defaultRevision,
+                },
+              })
+            }
+          />
+        </div>
+      )}
+    </>
+  );
+}
+
+function Providers({ active }: PageProps) {
+  const { local, state, selected } = useCore();
+  const [target, setTarget] = useState(selected);
+  const [network, setNetwork] = useState<Network>();
+  useEffect(() => {
+    if (!active) return;
+    let stopped = false;
+    const load = () =>
+      local<Network>("network.list", {}).then(
+        (value) => {
+          if (!stopped && Array.isArray(value?.peers)) setNetwork(value);
+        },
+        () => {},
+      );
+    void load();
+    const timer = setInterval(load, 5000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [active, local]);
+  const machines: Machine[] = network
+    ? [
+        ...(network.mobile
+          ? []
+          : [
+              {
+                id: null,
+                identity: network,
+                name: network.configured ? network.deviceId : "This computer",
+                online: true,
+              },
+            ]),
+        ...network.peers
+          .filter((p) => p.role === "node")
+          .map((p) => ({ id: p.deviceId, name: p.deviceId, online: p.online })),
+      ]
+    : [
+        {
+          id: selected,
+          identity: selected === null ? state?.identity : undefined,
+          name: selected ?? state?.identity.deviceId ?? "This computer",
+          online: true,
+        },
+      ];
+  const machine = machines.find((m) => m.id === target) ?? machines[0];
+  if (!machine)
+    return (
+      <p role="status" className="ui-empty">
+        Connect a computer to manage providers.
+      </p>
+    );
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
+      <SelectField
+        aria-label="Computer"
+        className="h-10 w-full sm:h-8 sm:w-fit"
+        value={machine.id ?? ""}
+        onValueChange={(id) => setTarget(id || null)}
+        items={machines.map((m) => ({
+          value: m.id ?? "",
+          icon: <Monitor aria-hidden />,
+          label: m.name + (m.online ? "" : " · Offline"),
+        }))}
+      />
+      <MachinePage key={machine.id ?? ""} machine={machine} active={active} />
+    </div>
+  );
+}
+
+export default defineView((ui) => {
+  const area = "settings.pages/v1";
+  const page = ui.pages.register({ area, id: "providers", render: Providers });
+  ui.navigation.add(area, {
+    id: "providers",
+    label: "Providers",
+    order: -10,
+    page,
+  });
+});

@@ -1,6 +1,6 @@
 # Core implementation notes
 
-See [the roadmap](../docs/core-plan.md#roadmap), [server SDK](../packages/plugin-sdk/README.md) and [UI runtime](../packages/ui-runtime/README.md). This checkout implements the local foundation and selected parts of the next two stages. The public website and older release workflows describe other builds.
+See [the roadmap](../docs/core-plan.md#roadmap), [server SDK](../packages/plugin-sdk/README.md) and [UI runtime](../packages/ui-runtime/README.md). This checkout includes the embedded and headless Core, the device mesh, the Expo bridge and the plugin workbench. The public website and older release workflows describe other builds.
 
 ## Run and verify
 
@@ -34,10 +34,13 @@ Without `--listen` the process also reads newline-delimited requests like `{"id"
 ## Invariants
 
 - Core owns Git working-copy identity, local network/device/node IDs, messages, turn transitions and a transactional event journal. The full snapshot and cursor share a read lock. A replay of the same operation returns the stored turn. A changed input under the same key fails. On startup active turns become interrupted and are never resent automatically.
-- Product policy belongs in TS/JS. The projects plugin composes several entity writes. Conversation picks a stored chat provider when no override is supplied. The echo provider understands `/ask`, `/wait` and `/fail`. A QuickJS subprocess handles one method with a deadline. Cancellation closes the turn and rejects late output. An already running worker can live until exit or timeout.
+- Product policy belongs in TS/JS. The projects plugin composes several entity writes. Conversation picks a stored chat provider when no override is supplied. The echo provider lives under `fixtures/echo` and only runs in tests that explicitly load it. The optional Codex, ACP and Claude Code plugins are disabled independently. The picker excludes disconnected or disabled providers. A QuickJS subprocess handles one method with a deadline. Cancellation closes the turn and rejects late output. An already running worker can live until exit or timeout.
 - Keep host operations behind the server permission dispatcher. A package gets all its declared supported rights. There is no per-right prompt or toggle. Cross-plugin RPC requires a named export and a matching `rpc:plugin/method` permission. Server packages have separate SQL databases and revisioned values. Never edit a migration that has already shipped.
-- The UI distribution controls ownership of the mandatory root. Trusted React views share the WebView, React and the local snapshot. Their permissions are descriptive. A signed local view update can replace the same slot set without restarting Core. The server catalog still requires restart. A replacement test exercises a different TS policy on the same Rust executable.
+- The UI distribution controls ownership of the mandatory root. Trusted React views share the WebView, React and the local snapshot. Their permissions are descriptive. A signed local view update can replace the same slot set without restarting Core. Packaged server changes require rebuilding the catalog and restarting Core. See the [marketplace](../plugins-marketplace/README.md) for installing additional server packages. A replacement test exercises a different TS policy on the same Rust executable.
 
-## Remaining work
+## Navigation and verification
 
-First harden UI capability isolation, startup recovery and builtin distribution policy, then add public catalog intake, typed RPC discovery, settings/routes and full parity tests. Relay, pairing, Expo, real providers, secret distribution, native helpers, background jobs and task transfer remain on the roadmap. The local IDs and event cursor do not provide remote synchronization.
+- The [shell](chat-shell.md), [composer](chat-composer.md) and [renderer](chat-renderer.md) matrices link the original components to their plugins, tests and remaining gaps. See the parent of `d05ceba0` for source.
+- Run `INF_TEST_CODEX="$(command -v codex)" bun run test:views` to include the installed app-server. The test uses an isolated CLI home and a local Responses endpoint. `INF_MARKET_BROWSER=1 bun run test` enables the optional marketplace checks.
+- See [relay operations](../apps/relay/README.md), [device transport](../packages/transport/README.md) and the [mobile build](../apps/mobile/README.md). A transfer hands off eligible pending jobs. Live agent processes and unsent drafts stay on the originating client.
+- Remaining work includes isolation of third-party UI, a published catalog service, physical device checks and further parity work listed in the matrices.

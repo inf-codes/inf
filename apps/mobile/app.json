@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "inf.codes",
+    "slug": "inf-codes",
+    "version": "0.1.0",
+    "ios": { "bundleIdentifier": "codes.inf.mobile" },
+    "android": { "package": "codes.inf.mobile" }
+  }
+}

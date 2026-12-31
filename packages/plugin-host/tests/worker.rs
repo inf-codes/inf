@@ -61,7 +61,10 @@ fn main() {
         );
     }
 
-    let oversized = run("export default () => 'x'.repeat(3 * 1024 * 1024)", no_calls).unwrap_err();
+    let attachment = run("export default () => 'x'.repeat(2400000)", no_calls).unwrap();
+    assert_eq!(attachment.as_str().unwrap().len(), 2400000);
+    let oversized = run("export default () => 'x'.repeat(4 * 1024 * 1024)", no_calls)
+        .expect_err("Request over the 4 MiB wire limit");
     assert_eq!(oversized["code"], "plugin_host");
     let mut calls = 0;
     let limit = run(

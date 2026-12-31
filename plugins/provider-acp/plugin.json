@@ -1,0 +1,45 @@
+{
+  "id": "inf.provider-acp",
+  "version": "0.1.0",
+  "entries": {
+    "server": "server.ts"
+  },
+  "permissions": [
+    "provider.run",
+    "values.own",
+    "process.run:agent/session",
+    "process.run:agent/catalog"
+  ],
+  "provider": {
+    "id": "inf.provider-acp",
+    "name": "ACP",
+    "optional": true
+  },
+  "methods": ["provider.run", "provider.respond", "catalog"],
+  "binaries": {
+    "agent": {
+      "source": "installed",
+      "operations": {
+        "session": {
+          "args": [],
+          "mode": "stdio",
+          "cwd": "workspace",
+          "timeoutMs": 300000
+        },
+        "catalog": {
+          "args": [],
+          "mode": "stdio",
+          "cwd": "private",
+          "timeoutMs": 12000
+        }
+      }
+    }
+  },
+  "schemas": {
+    "catalog": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+}

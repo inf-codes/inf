@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmod, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { decode, endpoint, parse } from "./index";
+import { decode, endpoint, flags, parse } from "./index";
 
 const prefix = ["--profile", "my profile", "plugin"];
 
@@ -50,6 +50,35 @@ test("flags are strings, --json preserves types", () => {
     params: { text: "Hello world", id: "42" },
   });
   expect(typed.params.params).toEqual({ id: 42, nested: [null, false] });
+});
+
+test("schema flags handle kebab-case names, repeated strings and explicit false", () => {
+  const schema = {
+    properties: {
+      archived: { type: "boolean" },
+      expectedRevision: { type: "integer" },
+      tags: { type: "array" },
+    },
+    required: [],
+  };
+  expect(
+    flags(schema, [
+      "--no-archived",
+      "--expected-revision",
+      "2",
+      "--tags",
+      "a",
+      "--tags",
+      "b",
+    ]),
+  ).toEqual({ archived: false, expectedRevision: 2, tags: ["a", "b"] });
+  for (const args of [
+    ["--archived", "--no-archived"],
+    ["--no-tags"],
+    ["--expected-revision", "1.5"],
+    ["--unknown"],
+  ])
+    expect(() => flags(schema, args)).toThrow();
 });
 
 test("invalid arguments fail before opening a socket", () => {

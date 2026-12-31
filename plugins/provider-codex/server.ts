@@ -1,0 +1,1264 @@
+import {
+  type Activity,
+  branchContext,
+  definePlugin,
+  type Input,
+  integer,
+  type NativeStream,
+  type PluginContext,
+  PluginError,
+  type ProviderRequest,
+  type ProviderResult,
+  type Subagent,
+  text,
+} from "@inf.codes/plugin-sdk/server";
+
+import { installAssist } from "./assist.ts";
+
+function object(value: unknown): Input {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new PluginError("codex_protocol", "Expected a Codex object");
+  }
+  return value as Input;
+}
+
+async function initialize(server: NativeStream, plan = false) {
+  await request(server, 1, "initialize", {
+    ...(plan ? { capabilities: { experimentalApi: true } } : {}),
+    clientInfo: { name: "inf_codes", title: "Inf", version: "0.1.0" },
+  });
+  await server.write({ method: "initialized" });
+}
+
+const modelKey = { scope: "profile", key: "model" } as const;
+const modelId = /^[a-zA-Z0-9][a-zA-Z0-9._:+/-]{0,191}$/;
+
+async function preferences(ctx: PluginContext) {
+  const saved = await ctx.values.get(modelKey);
+  return {
+    model: typeof saved?.value === "string" ? saved.value : "",
+    revision: saved?.revision ?? 0,
+  };
+}
+
+async function listModels(server: NativeStream) {
+  const models: {
+    id: string;
+    name: string;
+    default: boolean;
+    supportedEfforts?: string[];
+    serviceTiers?: string[];
+    plan?: boolean;
+  }[] = [];
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < 8; page++) {
+    const result = await request(server, 3 + page, "model/list", {
+      cursor,
+      limit: 100,
+      includeHidden: false,
+    });
+    if (!Array.isArray(result.data) || result.data.length > 100)
+      throw new PluginError("codex_protocol", "Invalid model list");
+    for (const raw of result.data) {
+      const row = object(raw);
+      if (row.hidden === true) continue;
+      const id = row.model ?? row.id;
+      if (typeof id !== "string" || !modelId.test(id) || seen.has(id)) continue;
+      seen.add(id);
+      const name =
+        typeof row.displayName === "string" && row.displayName.trim()
+          ? row.displayName.slice(0, 192)
+          : id;
+      const supportedEfforts = Array.isArray(row.supportedReasoningEfforts)
+        ? row.supportedReasoningEfforts.flatMap((entry) => {
+            const level = object(entry).reasoningEffort;
+            return typeof level === "string" && validEffort.test(level)
+              ? [level]
+              : [];
+          })
+        : undefined;
+      models.push({
+        id,
+        name,
+        default: row.isDefault === true,
+        supportedEfforts,
+        plan: supportedEfforts?.length ? true : undefined,
+        serviceTiers: Array.isArray(row.serviceTiers)
+          ? row.serviceTiers.flatMap((t) => {
+              const id = object(t).id;
+              return typeof id === "string" && modelId.test(id) ? [id] : [];
+            })
+          : undefined,
+      });
+    }
+    if (result.nextCursor == null) return models;
+    cursor = text(result, "nextCursor");
+  }
+  throw new PluginError("codex_protocol", "Too many model pages");
+}
+
+// The limits panel requests this on demand. Only send displayable windows
+// to the UI, never the account identifier, plan or payment details.
+async function limits(ctx: PluginContext) {
+  const server = await ctx.process.spawn({
+    binary: "codex",
+    operation: "check",
+  });
+  try {
+    await initialize(server);
+    const data = await request(server, 2, "account/rateLimits/read", {});
+    const buckets = data.rateLimitsByLimitId
+      ? Object.values(object(data.rateLimitsByLimitId))
+      : [];
+    if (!buckets.length && data.rateLimits) buckets.push(data.rateLimits);
+    const windows = [];
+    for (const entry of buckets.slice(0, 32)) {
+      if (!entry) continue;
+      const bucket = object(entry);
+      for (const key of ["primary", "secondary"]) {
+        if (!bucket[key]) continue;
+        const { usedPercent, resetsAt, windowDurationMins } = object(
+          bucket[key],
+        );
+        if (
+          typeof usedPercent !== "number" ||
+          !Number.isFinite(usedPercent) ||
+          usedPercent < 0
+        )
+          continue;
+        const period =
+          typeof windowDurationMins === "number" &&
+          windowDurationMins > 0 &&
+          Number.isSafeInteger(windowDurationMins)
+            ? windowDurationMins
+            : undefined;
+        const label = period
+          ? period % 1440 === 0
+            ? `${period / 1440}d`
+            : period % 60 === 0
+              ? `${period / 60}h`
+              : `${period}m`
+          : key === "primary"
+            ? "Primary"
+            : "Secondary";
+        const title = short(bucket.limitName ?? bucket.limitId, 80);
+        windows.push({
+          name:
+            title && title.toLowerCase() !== "codex"
+              ? `${title} · ${label}`
+              : label,
+          usedPercent,
+          ...(period && { windowDurationMins: period }),
+          ...(typeof resetsAt === "number" &&
+            Number.isSafeInteger(resetsAt) &&
+            resetsAt > 0 &&
+            resetsAt < 8640000000000 && { resetsAt }),
+        });
+      }
+    }
+    return { windows };
+  } finally {
+    await server.stop();
+  }
+}
+
+async function check(ctx: PluginContext) {
+  const server = await ctx.process.spawn({
+    binary: "codex",
+    operation: "check",
+  });
+  try {
+    await initialize(server);
+    const { account } = await request(server, 2, "account/read", {
+      refreshToken: false,
+    });
+    const type = account === null ? undefined : object(account).type;
+    // Keep account details, hints and credentials out of the public RPC.
+    const authType =
+      type === "apiKey" || type === "chatgpt" || type === "amazonBedrock"
+        ? type
+        : undefined;
+    return {
+      connected: true,
+      signedIn: account !== null,
+      authType,
+      models: await listModels(server),
+    };
+  } finally {
+    await server.stop();
+  }
+}
+
+// App Server uses newline-delimited messages without a jsonrpc field. Answer
+// requests explicitly so an unsupported tool never waits for a silent client.
+const validEffort = /^(none|minimal|low|medium|high|xhigh)$/;
+type Session = {
+  ctx: PluginContext;
+  threadId: string;
+  turnId: string;
+  write: boolean;
+  steering: Map<string, string>;
+  agents: Map<string, Subagent>;
+};
+
+async function next(server: NativeStream, session?: Session): Promise<Input> {
+  while (true) {
+    const event = session
+      ? await server.readEvent()
+      : { frame: await server.read() };
+    if ("steer" in event) {
+      if (!session)
+        throw new PluginError("codex_protocol", "Missing active turn");
+      const id = "steer-" + event.steer.id;
+      session.steering.set(id, event.steer.id);
+      await server.write({
+        id,
+        method: "turn/steer",
+        params: {
+          threadId: session.threadId,
+          expectedTurnId: session.turnId,
+          input: [{ type: "text", text: event.steer.text }],
+        },
+      });
+      continue;
+    }
+    const frame = event.frame;
+    if (session && typeof frame.id === "string" && !frame.method) {
+      const id = session.steering.get(frame.id);
+      if (id) {
+        const accepted =
+          !frame.error &&
+          !!frame.result &&
+          object(frame.result).turnId === session.turnId;
+        await session.ctx.turn.steered({ id, accepted });
+        session.steering.delete(frame.id);
+        continue;
+      }
+    }
+    if (frame.id === undefined || typeof frame.method !== "string")
+      return frame;
+    const approval =
+      frame.method === "item/commandExecution/requestApproval" ||
+      frame.method === "item/fileChange/requestApproval";
+    const params = frame.params ? object(frame.params) : {};
+    const active =
+      session &&
+      params.threadId === session.threadId &&
+      params.turnId === session.turnId;
+    if (approval) {
+      let decision = "decline";
+      if (active && session.write) {
+        const change = frame.method === "item/fileChange/requestApproval";
+        const detail = change ? params.grantRoot : params.command;
+        const reason = typeof params.reason === "string" ? params.reason : "";
+        if (
+          typeof detail === "string" &&
+          detail.trim() &&
+          detail.length < 8192
+        ) {
+          const question = [
+            change
+              ? "Allow Codex to edit this location?"
+              : "Allow this command outside the sandbox?",
+            detail,
+            reason,
+          ]
+            .filter(Boolean)
+            .join("\n");
+          const answer = await session.ctx.turn.ask({
+            question,
+            choices: ["Decline", "Allow once"],
+          });
+          if (answer === "Allow once") decision = "accept";
+        }
+      }
+      await server.write({ id: frame.id, result: { decision } });
+    } else if (
+      active &&
+      frame.method === "item/tool/requestUserInput" &&
+      Array.isArray(params.questions)
+    ) {
+      const answers: Record<string, { answers: string[] }> =
+        Object.create(null);
+      const questions = params.questions
+        .map(object)
+        .filter((q) => q.isSecret !== true)
+        .map((q) => {
+          const options = Array.isArray(q.options)
+            ? q.options.map((entry) => {
+                const option = object(entry);
+                const label = text(option, "label");
+                return {
+                  label,
+                  value: label,
+                  description: short(option.description, 2048) || undefined,
+                };
+              })
+            : [];
+          return {
+            id: text(q, "id"),
+            prompt: text(q, "question"),
+            shortLabel: short(q.header, 120) || undefined,
+            options,
+            required: true,
+            allowFreeText: q.isOther === true || options.length === 0,
+            multiSelect: q.multiSelect === true,
+          };
+        });
+      if (questions.length) {
+        const values = await session.ctx.turn.askForm({
+          question: "Questions from Codex",
+          questions,
+        });
+        for (const q of questions)
+          answers[q.id] = { answers: values[q.id] ?? [] };
+      }
+      await server.write({ id: frame.id, result: { answers } });
+    } else
+      await server.write({
+        id: frame.id,
+        error: { code: -32601, message: "Unsupported client method" },
+      });
+  }
+}
+
+async function request(
+  server: NativeStream,
+  id: number,
+  method: string,
+  params: Input,
+  pending?: Input[],
+) {
+  await server.write({ id, method, params });
+  while (true) {
+    const frame = await next(server);
+    if (frame.id === undefined) {
+      if (pending) {
+        if (pending.length >= 128)
+          throw new PluginError(
+            "codex_protocol",
+            "Too many early notifications",
+          );
+        pending.push(frame);
+      }
+      continue;
+    }
+    if (frame.id !== id)
+      throw new PluginError("codex_protocol", "Unexpected response ID");
+    if (frame.error) {
+      const error = object(frame.error);
+      const message = typeof error.message === "string" ? error.message : "";
+      if (
+        method === "thread/resume" &&
+        error.code === -32600 &&
+        message === `no rollout found for thread id ${params.threadId}`
+      )
+        throw new PluginError(
+          "codex_missing_thread",
+          "Codex did not persist this session",
+        );
+      const hint = /readOnly\.access/.test(message)
+        ? "Unsupported read-only policy"
+        : /model.*(not supported|not found|unavailable)/i.test(message)
+          ? "Choose an available model in Settings → Providers"
+          : /unauthorized|authentication|sign in/i.test(message)
+            ? "Check sign-in in Settings → Providers"
+            : error.code === -32602 || error.code === -32600
+              ? "Invalid parameters"
+              : "Request refused";
+      const code = Number.isSafeInteger(error.code) ? ` (${error.code})` : "";
+      throw new PluginError(
+        "codex_error",
+        `Codex rejected ${method}${code}. ${hint}`,
+      );
+    }
+    return object(frame.result);
+  }
+}
+
+function short(value: unknown, limit = 8000) {
+  if (typeof value !== "string") return "";
+  // Keep the JSON bridge valid when the limit falls between a surrogate pair.
+  return value
+    .slice(0, limit)
+    .replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "")
+    .replace(/(?![\t\n\r])\p{Cc}/gu, "�");
+}
+
+function record(value: unknown): value is Input {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function rows(value: unknown) {
+  return Array.isArray(value) ? value.slice(0, 32).filter(record) : [];
+}
+function toolText(value: unknown) {
+  return rows(value)
+    .filter(
+      (row) =>
+        row.type === undefined ||
+        row.type === "text" ||
+        row.type === "inputText" ||
+        row.type === "outputText",
+    )
+    .map((row) => short(row.text))
+    .filter(Boolean)
+    .join("\n");
+}
+function identifier(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 256 &&
+    !!value.trim() &&
+    value.trim() === value &&
+    !/\p{Cc}/u.test(value)
+  );
+}
+
+function phase(value: unknown) {
+  switch (value) {
+    case "pendingInit":
+    case "pending_init":
+    case "pending":
+    case "running":
+    case "inProgress":
+    case "in_progress":
+    case "started":
+    case "interacted":
+      return "running";
+    case "waiting":
+    case "paused":
+    case "requires_action":
+    case "waitingForInput":
+      return "waiting";
+    case "completed":
+    case "done":
+    case "end_turn":
+    case "success":
+      return "completed";
+    case "error":
+    case "errored":
+    case "failed":
+    case "notFound":
+    case "not_found":
+      return "failed";
+    case "declined":
+    case "interrupted":
+    case "cancelled":
+    case "canceled":
+    case "killed":
+    case "stopped":
+    case "shutdown":
+    case "shutDown":
+      return "cancelled";
+  }
+}
+function settled(status: string) {
+  return (
+    status === "completed" || status === "failed" || status === "cancelled"
+  );
+}
+
+// Child membership is scoped to one parent turn. A path, a call ID and an
+// arbitrary notification from a different thread never establish membership.
+async function delegation(session: Session, item: Input, done: boolean) {
+  const activity = item.type === "subAgentActivity";
+  const states = record(item.agentsStates) ? item.agentsStates : {};
+  const receivers = activity
+    ? [item.agentThreadId]
+    : Array.isArray(item.receiverThreadIds)
+      ? item.receiverThreadIds
+      : [];
+  const targets =
+    receivers.length || activity ? receivers : Object.keys(states);
+  const launch = item.tool === "spawnAgent" || item.tool === "resumeAgent";
+  const registered: string[] = [];
+  for (const id of new Set(targets.slice(0, 32))) {
+    if (!identifier(id) || id === session.threadId) continue;
+    const prior = session.agents.get(id);
+    if (!prior && session.agents.size >= 32) continue;
+    const raw = Object.hasOwn(states, id) ? states[id] : undefined;
+    const state = record(raw) ? raw : {};
+    let status = activity
+      ? phase(item.kind)
+      : (phase(state.status) ?? phase(raw));
+    let message = state.message;
+    if (!status)
+      for (const key of ["completed", "errored", "failed", "interrupted"]) {
+        if (!Object.hasOwn(state, key)) continue;
+        status = phase(key);
+        message = state[key];
+        break;
+      }
+    if (!receivers.length && !status && !prior) continue;
+    if (
+      !status &&
+      item.tool === "closeAgent" &&
+      done &&
+      phase(item.status) === "completed"
+    )
+      status = "cancelled";
+    if (!status && launch && phase(item.status) === "failed") status = "failed";
+    if (prior && settled(prior.status) && status !== prior.status) {
+      status = prior.status;
+      message = undefined;
+    }
+    status ??= prior?.status ?? "running";
+    const name =
+      short(state.nickname, 128).trim() ||
+      short(state.agentNickname, 128).trim() ||
+      short(item.agentPath, 256).split("/").at(-1)?.trim() ||
+      prior?.name ||
+      "Agent " + id.slice(0, 8);
+    const prompt = launch ? short(item.prompt, 512).trim().split("\n")[0] : "";
+    const row: Subagent = {
+      id,
+      name,
+      status,
+      task:
+        prior?.task ||
+        (prompt &&
+        !/^(?:[[{<]|system:|developer:|you are |instructions:)/i.test(prompt)
+          ? prompt
+          : undefined),
+      result: (settled(status) && short(message, 4000).trim()) || prior?.result,
+    };
+    if (
+      !prior ||
+      prior.name !== name ||
+      prior.status !== status ||
+      prior.task !== row.task ||
+      prior.result !== row.result
+    ) {
+      await session.ctx.turn.report({ subagent: row });
+      session.agents.set(id, row);
+    }
+    registered.push(id);
+  }
+  return registered;
+}
+
+// The isolated JS runtime has no browser URL API. Accept only unambiguous
+// HTTP(S) authorities with DNS names. Strip query and fragment before storing.
+function source(value: unknown) {
+  if (
+    typeof value !== "string" ||
+    value.length > 2048 ||
+    /[\s\\\p{Cc}]/u.test(value)
+  )
+    return;
+  const match = /^(https?):\/\/([a-z0-9.-]+)(?::(\d{1,5}))?(\/[^?#]*)?$/i.exec(
+    value.split(/[?#]/, 1)[0],
+  );
+  if (!match) return;
+  const [, scheme, hostname, port, path] = match;
+  const host = hostname.toLowerCase();
+  if (
+    host.length > 253 ||
+    !/[.][a-z][a-z0-9-]+$/.test(host) ||
+    host
+      .split(".")
+      .some((part) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(part)) ||
+    /\.(?:local|localhost|internal|localdomain|lan|home|invalid|onion)$/.test(
+      host,
+    ) ||
+    (port && (!Number(port) || Number(port) > 65535))
+  )
+    return;
+  return {
+    host,
+    url:
+      scheme.toLowerCase() +
+      "://" +
+      host +
+      (port ? ":" + port : "") +
+      (path || "/"),
+  };
+}
+
+type Tool = Input & { id: string };
+async function activity(
+  session: Session,
+  item: Tool,
+  done: boolean,
+  agentId?: string,
+) {
+  const { ctx } = session;
+  const { id } = item;
+  const status = phase(item.status) || (done ? "completed" : "running");
+  const report = (
+    kind: string,
+    title: string,
+    detail?: string,
+    extra?: Partial<Activity>,
+  ) =>
+    ctx.turn.report({
+      activity: {
+        id,
+        agentId,
+        status,
+        kind,
+        title: short(title, 320).trim() || kind,
+        detail: short(detail) || undefined,
+        ...extra,
+      },
+    });
+  switch (item.type) {
+    case "commandExecution":
+      return report(
+        "Command",
+        short(item.command),
+        short(item.aggregatedOutput),
+        {
+          command: short(item.command, 4096) || undefined,
+          cwd: short(item.cwd, 1024) || undefined,
+          exitCode:
+            typeof item.exitCode === "number" &&
+            Number.isSafeInteger(item.exitCode)
+              ? item.exitCode
+              : undefined,
+        },
+      );
+    case "fileChange": {
+      const changes = rows(item.changes);
+      const paths = changes
+        .map((row) => short(row.path, 256).trim())
+        .filter(Boolean);
+      const preview = short(item.aggregatedOutput);
+      const body = changes
+        .map((row) =>
+          [short(row.path, 256), short(row.diff)].filter(Boolean).join("\n"),
+        )
+        .filter(Boolean)
+        .join("\n");
+      return report(
+        "Changes",
+        paths.join(", "),
+        preview && (!done || !changes.some((c) => short(c.diff)))
+          ? [paths.length === 1 ? paths[0] : undefined, preview]
+              .filter(Boolean)
+              .join("\n")
+          : body,
+        { paths: paths.length ? paths : undefined },
+      );
+    }
+    case "mcpToolCall":
+    case "dynamicToolCall":
+      return report(
+        "Tool",
+        [short(item.server), short(item.tool)].filter(Boolean).join(" / "),
+        short(record(item.error) ? item.error.message : item.error) ||
+          short(item.output) ||
+          toolText(item.contentItems) ||
+          toolText(record(item.result) ? item.result.content : undefined),
+        { tool: short(item.tool, 256) },
+      );
+    case "plan":
+      return report("Plan", "Plan", short(item.text));
+    case "webSearch":
+    case "webFetch":
+    case "citation": {
+      const action = record(item.action) ? item.action : {};
+      const link = source(item.url) ?? source(action.url);
+      const query = short(item.query, 320) || short(action.query, 320);
+      if (item.type === "webSearch")
+        await report(
+          "Search",
+          /https?:\/\//i.test(query) ? (link?.host ?? "Search") : query,
+        );
+      if (!link || !done) return;
+      const title = short(item.title, 240).trim();
+      return report(
+        "Citation",
+        title && !/https?:\/\//i.test(title) ? title : link.host,
+        link.url,
+        { id: "inf:citation:" + id },
+      );
+    }
+    case "collabAgentToolCall":
+    case "subAgentActivity": {
+      const agents = await delegation(session, item, done);
+      if (!agents.length) return;
+      return report(
+        "Subagent",
+        short(item.tool) || short(item.agentPath),
+        phase(item.kind),
+        {
+          agentId: agents.length === 1 ? agents[0] : undefined,
+          tool: short(item.tool, 128) || undefined,
+        },
+      );
+    }
+    case "contextCompaction":
+      return report("Context", "Compact context");
+    case "imageGeneration": {
+      if (done && typeof item.result === "string" && item.result) {
+        const data = item.result.replace(
+          /^data:image\/(?:png|webp|jpeg);base64,/,
+          "",
+        );
+        const format = data.startsWith("/9j/")
+          ? "jpeg"
+          : data.startsWith("UklGR")
+            ? "webp"
+            : "png";
+        try {
+          await ctx.turn.image({
+            name: "generated." + format,
+            mime: `image/${format}`,
+            data,
+          });
+        } catch {
+          return report(
+            "Image",
+            "Image preview unavailable",
+            short(item.savedPath),
+          );
+        }
+      }
+      return report(
+        "Image",
+        "Generate image",
+        short(item.savedPath) || short(item.revisedPrompt),
+      );
+    }
+  }
+}
+
+async function prompt(
+  ctx: PluginContext,
+  input: ProviderRequest,
+): Promise<ProviderResult> {
+  const server = await ctx.process.spawn({
+    binary: "codex",
+    operation: "session",
+  });
+  try {
+    const plan = input.promptMode === "plan";
+    await initialize(server, plan);
+    const model = input.model ?? (await preferences(ctx)).model;
+    if (
+      (model && !modelId.test(model)) ||
+      (input.effort && !validEffort.test(input.effort))
+    )
+      throw new PluginError(
+        "invalid_params",
+        "Invalid model or reasoning effort",
+      );
+    const full = input.permission === "full";
+    const write =
+      input.permission === "workspace-write" || input.permission === "auto";
+    const approvalPolicy = full ? "never" : "on-request";
+    const approvalsReviewer =
+      input.permission === "auto" ? "auto_review" : "user";
+    const selected = model ? { model } : {};
+    const key = { scope: "chat", id: input.chatId, key: "threadId" } as const;
+    const prior = await ctx.values.get(key);
+    const policy = {
+      ...selected,
+      cwd: server.cwd,
+      approvalPolicy,
+      approvalsReviewer,
+      sandbox: full
+        ? "danger-full-access"
+        : write
+          ? "workspace-write"
+          : "read-only",
+    };
+    // Older builds stored a thread ID before the first turn was accepted.
+    // Codex only creates its rollout at the first successful turn/start.
+    // Reopen only on its explicit missing-rollout response, before submitting
+    // any input. A timeout or an ambiguous turn must never trigger a retry.
+    let opened: Input;
+    let resumed = false;
+    let forked = false;
+    if (typeof prior?.value === "string") {
+      try {
+        opened = await request(server, 2, "thread/resume", {
+          ...policy,
+          threadId: prior.value,
+        });
+        resumed = true;
+      } catch (error) {
+        if (
+          !(error instanceof PluginError) ||
+          error.code !== "codex_missing_thread"
+        )
+          throw error;
+        opened = await request(server, 5, "thread/start", policy);
+      }
+    } else {
+      const fork = input.forkFrom
+        ? (
+            await ctx.values.get({
+              scope: "profile",
+              key: "fork." + input.forkFrom,
+            })
+          )?.value
+        : null;
+      if (
+        fork &&
+        typeof fork === "object" &&
+        !Array.isArray(fork) &&
+        typeof fork.threadId === "string" &&
+        typeof fork.turnId === "string"
+      ) {
+        forked = true;
+        opened = await request(server, 2, "thread/fork", {
+          ...policy,
+          threadId: fork.threadId,
+          lastTurnId: fork.turnId,
+        });
+      } else opened = await request(server, 2, "thread/start", policy);
+    }
+    const threadId = text(object(opened.thread), "id");
+    if (resumed && prior?.value !== threadId)
+      throw new PluginError("codex_protocol", "Unexpected resumed thread");
+
+    const actual = short(opened.model, 192) || model;
+    if (plan && !actual)
+      throw new PluginError("invalid_params", "Choose a model to start a plan");
+    const pending: Input[] = [];
+    const started = await request(
+      server,
+      3,
+      "turn/start",
+      {
+        ...selected,
+        threadId,
+        effort: input.effort,
+        serviceTierForTurn: input.serviceTier,
+        ...(plan
+          ? {
+              collaborationMode: {
+                mode: "plan",
+                settings: {
+                  model: actual,
+                  reasoning_effort: input.effort ?? null,
+                  developer_instructions: null,
+                },
+              },
+            }
+          : {}),
+        input: [
+          ...(!resumed && !forked && input.history?.length
+            ? [{ type: "text", text: branchContext(input) }]
+            : []),
+          ...(input.attachments ?? []).map((file) =>
+            file.mime === "text/plain"
+              ? { type: "text", text: file.name + "\n" + file.content }
+              : {
+                  type: "image",
+                  url: "data:" + file.mime + ";base64," + file.data,
+                },
+          ),
+          { type: "text", text: input.text },
+        ],
+        cwd: server.cwd,
+        approvalPolicy,
+        approvalsReviewer,
+        sandboxPolicy: full
+          ? { type: "dangerFullAccess" }
+          : write
+            ? {
+                type: "workspaceWrite",
+                networkAccess: false,
+                writableRoots: [server.cwd],
+                excludeSlashTmp: true,
+                excludeTmpdirEnvVar: true,
+              }
+            : {
+                type: "readOnly",
+                networkAccess: false,
+              },
+      },
+      pending,
+    );
+    const turnId = text(object(started.turn), "id");
+    await server.cancelWith({
+      id: 4,
+      method: "turn/interrupt",
+      params: { threadId, turnId },
+    });
+    if (!resumed)
+      await ctx.values.set({
+        ...key,
+        value: threadId,
+        expectedRevision: prior?.revision ?? 0,
+      });
+    await ctx.values.set({
+      scope: "profile",
+      key: "fork." + input.turnId,
+      value: { threadId, turnId },
+      expectedRevision: 0,
+    });
+    await ctx.turn.report({ model: actual || undefined, canSteer: true });
+    const session: Session = {
+      ctx,
+      threadId,
+      turnId,
+      write,
+      steering: new Map(),
+      agents: new Map(),
+    };
+    const streamed = new Set<string>();
+    const tools = new Map<string, Tool>();
+    let lastMessage: string | undefined;
+    async function append(id: string, value: string) {
+      await ctx.turn.delta({
+        text: (lastMessage && lastMessage !== id ? "\n\n" : "") + value,
+      });
+      lastMessage = id;
+      streamed.add(id);
+    }
+    while (true) {
+      const frame = pending.shift() ?? (await next(server, session));
+      if (
+        ![
+          "item/agentMessage/delta",
+          "item/commandExecution/outputDelta",
+          "item/fileChange/outputDelta",
+          "turn/plan/updated",
+          "item/started",
+          "item/completed",
+          "thread/tokenUsage/updated",
+          "turn/completed",
+        ].includes(String(frame.method))
+      )
+        continue;
+      if (!record(frame.params)) continue;
+      const params = frame.params;
+      let agentId: string | undefined;
+      if (params.threadId !== threadId) {
+        if (!identifier(params.threadId) || !identifier(params.turnId))
+          continue;
+        const agent = session.agents.get(params.threadId);
+        if (!agent || settled(agent.status)) continue;
+        if (
+          frame.method !== "item/started" &&
+          frame.method !== "item/completed" &&
+          frame.method !== "item/commandExecution/outputDelta" &&
+          frame.method !== "item/fileChange/outputDelta"
+        )
+          continue;
+        agentId = agent.id;
+      }
+      // The store merges by activity id, including across nested turns. Keep
+      // ordinary root ids stable, escaping the namespace used for child keys.
+      const toolId = (id: string) =>
+        agentId
+          ? "inf:child:" + JSON.stringify([agentId, params.turnId, id])
+          : id.startsWith("inf:")
+            ? "inf:root:" + id
+            : id;
+      if (frame.method === "turn/completed") {
+        const turn = object(params.turn);
+        if (turn.id !== turnId) continue;
+        if (turn.status !== "completed") {
+          const failure = turn.error ? object(turn.error) : {};
+          const info =
+            typeof failure.codexErrorInfo === "string"
+              ? failure.codexErrorInfo
+              : "";
+          const hint: Record<string, string> = {
+            unauthorized: "Check Codex sign-in in Settings → Providers",
+            usageLimitExceeded: "Codex usage limit reached",
+            contextWindowExceeded: "This thread has reached its context limit",
+            serverOverloaded: "Codex is temporarily overloaded",
+            badRequest: "Check the selected model in Settings → Providers",
+          };
+          throw new PluginError(
+            "codex_stopped",
+            hint[info] ?? "Codex did not complete the turn",
+          );
+        }
+        return { status: "completed" };
+      }
+      if (!agentId && params.turnId !== turnId) continue;
+      if (frame.method === "thread/tokenUsage/updated") {
+        if (!record(params.tokenUsage) || !record(params.tokenUsage.last))
+          continue;
+        const data = params.tokenUsage;
+        const last = params.tokenUsage.last;
+        const used = last.totalTokens;
+        const limit = data.modelContextWindow ?? 0;
+        if (
+          typeof used === "number" &&
+          typeof limit === "number" &&
+          Number.isSafeInteger(used) &&
+          Number.isSafeInteger(limit) &&
+          used >= 0 &&
+          limit >= 0
+        ) {
+          await ctx.turn.report({
+            usage: {
+              used,
+              limit,
+              input:
+                typeof last.inputTokens === "number"
+                  ? last.inputTokens
+                  : undefined,
+              output:
+                typeof last.outputTokens === "number"
+                  ? last.outputTokens
+                  : undefined,
+            },
+          });
+        }
+        continue;
+      }
+      if (frame.method === "turn/plan/updated") {
+        if (Array.isArray(params.plan)) {
+          const steps = rows(params.plan).filter((step) =>
+            short(step.step).trim(),
+          );
+          if (!steps.length) continue;
+          await ctx.turn.report({
+            activity: {
+              id: "plan-" + turnId,
+              kind: "Plan",
+              title: "Plan",
+              status: steps.every((row) => row.status === "completed")
+                ? "completed"
+                : "running",
+              detail: short(
+                steps
+                  .map(
+                    (row) =>
+                      "- [" +
+                      (row.status === "completed"
+                        ? "x"
+                        : row.status === "inProgress"
+                          ? "-"
+                          : " ") +
+                      "] " +
+                      short(row.step),
+                  )
+                  .join("\n"),
+              ),
+            },
+          });
+        }
+        continue;
+      }
+      if (
+        frame.method === "item/commandExecution/outputDelta" ||
+        frame.method === "item/fileChange/outputDelta"
+      ) {
+        if (!identifier(params.itemId)) continue;
+        const item = tools.get(toolId(params.itemId));
+        if (
+          item &&
+          frame.method === "item/" + item.type + "/outputDelta" &&
+          typeof params.delta === "string"
+        ) {
+          item.aggregatedOutput = (
+            short(item.aggregatedOutput) + params.delta
+          ).slice(-8000);
+          await activity(session, item, false, agentId);
+        }
+        continue;
+      }
+      if (frame.method === "item/agentMessage/delta") {
+        if (typeof params.delta === "string" && params.delta) {
+          await append(text(params, "itemId"), params.delta);
+        }
+      } else {
+        if (!record(params.item) || !identifier(params.item.id)) continue;
+        const item: Tool = { ...params.item, id: toolId(params.item.id) };
+        if (
+          agentId &&
+          (typeof item.type !== "string" ||
+            ![
+              "commandExecution",
+              "fileChange",
+              "mcpToolCall",
+              "dynamicToolCall",
+              "webSearch",
+              "webFetch",
+              "citation",
+              "plan",
+            ].includes(item.type))
+        )
+          continue;
+        const done = frame.method === "item/completed";
+        if (item.type === "commandExecution" || item.type === "fileChange") {
+          if (done) {
+            const partial = tools.get(item.id);
+            if (partial && partial.type === item.type) {
+              if (!short(item.aggregatedOutput))
+                item.aggregatedOutput = partial.aggregatedOutput;
+              if (!short(item.command)) item.command = partial.command;
+              if (!rows(item.changes).length) item.changes = partial.changes;
+            }
+            tools.delete(item.id);
+          } else if (tools.size < 64) {
+            // Delta state is deliberately independent of the full provider
+            // notification, which may contain a very large initial diff.
+            tools.set(item.id, {
+              id: item.id,
+              type: item.type,
+              command: short(item.command, 4096),
+              cwd: short(item.cwd, 1024),
+              aggregatedOutput: short(item.aggregatedOutput),
+              changes: rows(item.changes).map((c) => ({
+                path: short(c.path, 256),
+              })),
+            });
+          }
+        }
+        await activity(session, item, done, agentId);
+        if (
+          done &&
+          item.type === "agentMessage" &&
+          !streamed.has(params.item.id) &&
+          typeof item.text === "string" &&
+          item.text
+        ) {
+          await append(params.item.id, item.text);
+        }
+      }
+    }
+  } finally {
+    await server.stop();
+  }
+}
+
+async function assist(ctx: PluginContext, content: string, model?: string) {
+  const server = await ctx.process.spawn({
+    binary: "codex",
+    operation: "assist",
+  });
+  try {
+    await initialize(server);
+    const opened = await request(server, 2, "thread/start", {
+      model,
+      ephemeral: true,
+      cwd: server.cwd,
+      sandbox: "read-only",
+      approvalPolicy: "never",
+      baseInstructions:
+        "Return JSON metadata only. Never invoke tools or access files.",
+      config: { web_search: "disabled", features: { shell_tool: false } },
+    });
+    const threadId = text(object(opened.thread), "id");
+    const pending: Input[] = [];
+    const started = await request(
+      server,
+      3,
+      "turn/start",
+      {
+        threadId,
+        model,
+        approvalPolicy: "never",
+        sandboxPolicy: { type: "readOnly", networkAccess: false },
+        input: [{ type: "text", text: content }],
+        outputSchema: {
+          type: "object",
+          properties: { title: { type: "string" }, reply: { type: "string" } },
+          required: ["title", "reply"],
+          additionalProperties: false,
+        },
+      },
+      pending,
+    );
+    const turnId = text(object(started.turn), "id");
+    let output = "";
+    while (true) {
+      const event = pending.shift() ?? (await next(server));
+      if (!event.params) continue;
+      const params = object(event.params);
+      if (params.threadId !== threadId) continue;
+      if (event.method === "turn/completed") {
+        const turn = object(params.turn);
+        if (turn.id !== turnId) continue;
+        if (turn.status !== "completed")
+          throw new PluginError("codex_stopped", "Suggestion did not complete");
+        return output;
+      }
+      if (params.turnId !== turnId) continue;
+      if (event.method === "item/agentMessage/delta")
+        output += short(params.delta);
+      if (
+        event.method === "item/completed" &&
+        object(params.item).type === "agentMessage"
+      )
+        output = short(object(params.item).text) || output;
+      if (output.length > 4096)
+        throw new PluginError("output_limit", "Suggestion was too long");
+    }
+  } finally {
+    await server.stop();
+  }
+}
+
+export default definePlugin((ctx) => {
+  installAssist(ctx, (prompt, model) => assist(ctx, prompt, model));
+  ctx.rpc.handle("check", () => check(ctx));
+  ctx.rpc.handle("limits", () => limits(ctx));
+  ctx.rpc.handle("skills", async () => {
+    const server = await ctx.process.spawn({
+      binary: "codex",
+      operation: "check",
+    });
+    try {
+      await initialize(server);
+      const { data } = await request(server, 2, "skills/list", {
+        cwds: [server.cwd],
+      });
+      if (!Array.isArray(data))
+        throw new PluginError("codex_protocol", "Invalid skill list");
+      const skills = new Map<string, { name: string; description: string }>();
+      for (const entry of data) {
+        const list = object(entry).skills;
+        if (!Array.isArray(list)) continue;
+        for (const row of list) {
+          const skill = object(row);
+          const name = short(skill.name, 180);
+          if (
+            skill.enabled === false ||
+            !name ||
+            !/^[-a-zA-Z0-9._:]+$/.test(name) ||
+            skills.has(name)
+          )
+            continue;
+          skills.set(name, {
+            name,
+            description: short(
+              skill.shortDescription ?? skill.description,
+              300,
+            ),
+          });
+          if (skills.size === 500) return [...skills.values()];
+        }
+      }
+      return [...skills.values()];
+    } finally {
+      await server.stop();
+    }
+  });
+  ctx.rpc.handle("preferences", () => preferences(ctx));
+  ctx.rpc.handle("configure", async (input) => {
+    const model = input.model;
+    if (typeof model !== "string" || (model !== "" && !modelId.test(model)))
+      throw new PluginError(
+        "invalid_params",
+        "Expected a model ID or an empty string",
+      );
+    const { revision } = await ctx.values.set({
+      ...modelKey,
+      value: model,
+      expectedRevision: integer(input, "expectedRevision"),
+    });
+    return { model, revision };
+  });
+  ctx.providers.register({
+    run: (input) => prompt(ctx, input),
+    respond() {
+      throw new PluginError(
+        "unsupported",
+        "This adapter declines interactive approvals",
+      );
+    },
+  });
+});

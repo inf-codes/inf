@@ -1,0 +1,712 @@
+use super::{Binary, Cwd, Mode, Operation, Session, Source, denied, protected_file};
+use crate::{
+    Core, Error, Result,
+    database::{emit, id, private_directory},
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+const MAX_LINE: usize = 4 * 1024 * 1024;
+const MAX_STREAM: usize = 16 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    plugin: String,
+    version: String,
+    binary: String,
+    operation: String,
+    source: Source,
+    path: PathBuf,
+    sha256: String,
+    policy: Operation,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Launch {
+    binary: String,
+    operation: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Handle {
+    id: String,
+    message: Option<Value>,
+}
+
+fn untrusted() -> Error {
+    Error::new(
+        "binary_untrusted",
+        "No matching owner-approved binary and operation on this node",
+    )
+}
+
+struct Binding {
+    version: String,
+    path: PathBuf,
+    sha256: String,
+    operations: String,
+}
+
+impl Binding {
+    fn read(db: &Connection, plugin: &str, binary: &str) -> Result<Option<Self>> {
+        Ok(db
+            .prepare_cached(
+                "SELECT version,path,sha256,operations FROM native_bindings
+                 WHERE plugin=? AND binary=?",
+            )?
+            .query_row([plugin, binary], |row| {
+                Ok(Self {
+                    version: row.get(0)?,
+                    path: PathBuf::from(row.get::<_, String>(1)?),
+                    sha256: row.get(2)?,
+                    operations: row.get(3)?,
+                })
+            })
+            .optional()?)
+    }
+
+    fn configured(&self, version: &str, tool: &Binary) -> bool {
+        self.version == version
+            && serde_json::to_string(&tool.operations).is_ok_and(|ops| ops == self.operations)
+            && self.path.is_file()
+    }
+}
+
+// Called in the same write transaction as the binding change. The events
+// table uses its sequence as the rowid. Even a rebind with identical values
+// gets a fresh sequence, without putting the path or digest into the event.
+fn binding_changed(db: &Connection, kind: &str, plugin: &str, binary: &str) -> Result<i64> {
+    emit(db, kind, json!({"plugin": plugin, "binary": binary}))?;
+    let revision = db.last_insert_rowid();
+    db.execute(
+        "INSERT INTO native_binding_revisions(plugin,revision) VALUES(?,?)
+         ON CONFLICT(plugin) DO UPDATE SET revision=excluded.revision",
+        params![plugin, revision],
+    )?;
+    Ok(revision)
+}
+
+fn discover(name: &str) -> Option<PathBuf> {
+    let mut dirs = vec![];
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        dirs.push(home.join(".local/bin"));
+        dirs.push(home.join(".bun/bin"));
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&paths));
+    }
+    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+    dirs.into_iter()
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+impl Core {
+    pub(crate) fn binding_revision(db: &Connection, id: &str) -> Result<i64> {
+        Ok(db
+            .prepare_cached("SELECT revision FROM native_binding_revisions WHERE plugin=?")?
+            .query_row([id], |row| row.get(0))
+            .optional()?
+            .unwrap_or(0))
+    }
+
+    // Called with the snapshot lock already held. Keep paths, digests and
+    // launch arguments on the host.
+    pub(crate) fn provider_configured(
+        &self,
+        c: &Connection,
+        id: &str,
+        plugin: &crate::plugins::Plugin,
+    ) -> Result<bool> {
+        let Some(tools) = plugin.installed_tools() else {
+            return Ok(true);
+        };
+        for (name, tool) in tools {
+            if tool.source != Source::Installed {
+                continue;
+            }
+            if !Binding::read(c, id, name)?
+                .is_some_and(|binding| binding.configured(plugin.version(), tool))
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn bound(&self, plugin: &str, binary: &str) -> Result<Option<Binding>> {
+        let db = self.0.db.read()?;
+        Binding::read(&db, plugin, binary)
+    }
+
+    // Local control plane only. The caller chooses a program, never its args
+    // or environment. All operations in a provider release are bound together.
+    pub(crate) fn bindings(&self, method: &str, request: Value) -> Result<Value> {
+        use crate::entities::field;
+        if method == "binaries.list" {
+            let mut list = vec![];
+            for (id, plugin) in &self.0.plugins {
+                let Some(tools) = plugin.installed_tools() else {
+                    continue;
+                };
+                for (name, tool) in tools {
+                    if tool.source != Source::Installed {
+                        continue;
+                    }
+                    let (current, revision) = {
+                        let db = self.0.db.read()?;
+                        (
+                            Binding::read(&db, id, name)?,
+                            Self::binding_revision(&db, id)?,
+                        )
+                    };
+                    let configured = current
+                        .as_ref()
+                        .is_some_and(|binding| binding.configured(plugin.version(), tool));
+                    let path = current.as_ref().map(|b| b.path.clone());
+                    let suggested = discover(name).filter(|candidate| {
+                        candidate.canonicalize().ok().as_ref() != path.as_ref()
+                    });
+                    list.push(json!({
+                        "plugin": id, "version": plugin.version(), "binary": name,
+                        "path": path, "configured": configured, "bindingRevision": revision,
+                        "suggested": suggested, "operations": tool.operations,
+                    }));
+                }
+            }
+            return Ok(Value::Array(list));
+        }
+        let id = field(&request, "plugin")?;
+        let name = field(&request, "binary")?;
+        let plugin = self.0.plugins.get(id).ok_or_else(denied)?;
+        let tool = plugin
+            .installed_tools()
+            .and_then(|tools| tools.get(name))
+            .filter(|tool| tool.source == Source::Installed)
+            .ok_or_else(denied)?;
+        if method == "binaries.unbind" {
+            return self.0.db.write(|db| {
+                db.execute(
+                    "DELETE FROM native_bindings WHERE plugin=? AND binary=?",
+                    [id, name],
+                )?;
+                binding_changed(db, "binary.detached", id, name)?;
+                Ok(Value::Null)
+            });
+        }
+        let path = Path::new(field(&request, "path")?);
+        if !path.is_absolute() {
+            return Err(Error::invalid("Use the absolute path to the executable"));
+        }
+        let path = path
+            .canonicalize()
+            .map_err(|_| Error::new("not_found", "Executable not found"))?;
+        let sha = program_hash(&path)?;
+        let policy = serde_json::to_string(&tool.operations)?;
+        self.0.db.write(|db| {
+            db.execute(
+                "INSERT INTO native_bindings(plugin,binary,version,path,sha256,operations)
+                 VALUES(?,?,?,?,?,?)
+                 ON CONFLICT(plugin,binary) DO UPDATE SET
+                   version=excluded.version, path=excluded.path,
+                   sha256=excluded.sha256, operations=excluded.operations",
+                params![
+                    id,
+                    name,
+                    plugin.version(),
+                    path.to_str().ok_or_else(denied)?,
+                    sha,
+                    policy
+                ],
+            )?;
+            let revision = binding_changed(db, "binary.bound", id, name)?;
+            Ok(json!({
+                "path": path, "configured": true, "sha256": sha,
+                "bindingRevision": revision,
+            }))
+        })
+    }
+}
+fn invalid_output() -> Error {
+    Error::new(
+        "process_output",
+        "Process output was invalid or exceeded the allowed size",
+    )
+}
+fn closed() -> Error {
+    Error::new("process_closed", "Process closed its stream")
+}
+
+fn target() -> String {
+    let platform = if cfg!(target_os = "macos") {
+        "apple-darwin"
+    } else if cfg!(all(target_os = "linux", target_env = "musl")) {
+        "unknown-linux-musl"
+    } else if cfg!(target_os = "linux") {
+        "unknown-linux-gnu"
+    } else {
+        "unsupported"
+    };
+    format!("{}-{platform}", std::env::consts::ARCH)
+}
+
+fn workspace(core: &Core, turn: &str) -> Result<PathBuf> {
+    let path:Option<String>=core.0.db.read()?.query_row(
+        "SELECT w.path FROM turns t JOIN chats c ON c.id=t.chat_id JOIN workspaces w ON w.id=c.workspace_id
+         WHERE t.id=? AND t.status='running'", [turn], |row|row.get(0)).optional()?;
+    path.map(PathBuf::from)
+        .ok_or_else(|| Error::new("turn_closed", "Turn no longer active"))
+}
+
+impl Session<'_> {
+    fn authorize(&self, launch: &Launch, mode: Mode) -> Result<(PathBuf, &Operation, bool)> {
+        let binary = self.binaries.get(&launch.binary).ok_or_else(denied)?;
+        let op = binary
+            .operations
+            .get(&launch.operation)
+            .ok_or_else(denied)?;
+        if mode != op.mode
+            || !self.permissions.contains(&format!(
+                "process.run:{}/{}",
+                launch.binary, launch.operation
+            ))
+        {
+            return Err(denied());
+        }
+        if binary.source == Source::Installed
+            && let Some(binding) = self.core.bound(self.plugin, &launch.binary)?
+        {
+            // A new operation needs a new binding. Existing, byte-equivalent
+            // policies can keep working while the owner reviews the addition.
+            let trusted: BTreeMap<String, Operation> = serde_json::from_str(&binding.operations)?;
+            if binding.version != self.version || trusted.get(&launch.operation) != Some(op) {
+                return Err(untrusted());
+            }
+            verify(&binding.path, &binding.sha256)?;
+            return Ok((binding.path, op, true));
+        }
+        let mut file = protected_file(&self.resources.profile.join("trusted-binaries.json"))
+            .map_err(|_| untrusted())?;
+        if file.metadata()?.len() > 1024 * 1024 {
+            return Err(untrusted());
+        }
+        let grants: Vec<Grant> = serde_json::from_reader(&mut file).map_err(|_| untrusted())?;
+        let grant = grants
+            .into_iter()
+            .find(|g| {
+                g.plugin == self.plugin
+                    && g.version == self.version
+                    && g.binary == launch.binary
+                    && g.operation == launch.operation
+                    && g.policy == *op
+                    && g.source == binary.source
+            })
+            .ok_or_else(untrusted)?;
+        let program = match grant.source {
+            Source::Installed => grant.path,
+            Source::Bundled => {
+                let target = target();
+                let path = binary.targets.get(&target).ok_or_else(|| {
+                    Error::new("unsupported_target", "No bundled binary for this node")
+                })?;
+                if binary.hashes.get(&target) != Some(&grant.sha256) {
+                    return Err(untrusted());
+                }
+                grant.path.join(path)
+            }
+        };
+        verify(&program, &grant.sha256)?;
+        Ok((program, op, false))
+    }
+
+    fn launch(&self, request: Launch, mode: Mode) -> Result<(Running, PathBuf)> {
+        let (program, op, local_account) = self.authorize(&request, mode)?;
+        let cwd = match op.cwd {
+            Cwd::Workspace => {
+                let root = workspace(self.core, self.turn_id.ok_or_else(denied)?)?;
+                if root.canonicalize()? != root {
+                    return Err(denied());
+                }
+                root
+            }
+            Cwd::Private => {
+                let base = self.resources.profile.join("native");
+                private_directory(&base)?;
+                let dir = base.join(self.plugin);
+                private_directory(&dir)?;
+                dir
+            }
+        };
+        let mut command = Command::new(program);
+        let stdio = op.mode == Mode::Stdio;
+        // A secret-bearing operation has an exit status only. Removing output
+        // pipes entirely also handles split, escaped and transformed secrets.
+        let capture = op.secret_env.is_empty();
+        command
+            .current_dir(&cwd)
+            .env_clear()
+            .args(&op.args)
+            .stdin(if stdio { Stdio::piped() } else { Stdio::null() })
+            .stdout(if capture {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stderr(Stdio::null());
+        // A provider connected through local Settings uses the desktop user's
+        // CLI profile. Never inherit API keys or the host's whole environment.
+        if local_account {
+            for name in [
+                "HOME",
+                "USER",
+                "PATH",
+                "LANG",
+                "TMPDIR",
+                "XDG_CONFIG_HOME",
+                "XDG_DATA_HOME",
+            ] {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
+        }
+        for (env, binding) in &op.secret_env {
+            let value = self.resources.secret(self.plugin, binding)?;
+            command.env(env, value.as_str());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        let deadline = self
+            .deadline
+            .min(Instant::now() + Duration::from_millis(op.timeout_ms.unwrap_or(30000)));
+        ensure_active(self.core, self.turn_id, deadline)?;
+        let child = command
+            .spawn()
+            .map_err(|_| Error::new("process_start", "Unable to start approved program"))?;
+        let running = Running {
+            id: id(),
+            child,
+            deadline,
+            buffer: Vec::new(),
+            received: 0,
+            cancellation: None,
+        };
+        #[cfg(unix)]
+        {
+            if let Some(input) = running.child.stdin.as_ref() {
+                nonblocking(input)?
+            }
+            if let Some(output) = running.child.stdout.as_ref() {
+                nonblocking(output)?
+            }
+        }
+        Ok((running, cwd))
+    }
+
+    pub(super) fn process_call(&mut self, method: &str, params: Value) -> Result<Value> {
+        match method {
+            "process.run" | "process.spawn" => {
+                if self.process.is_some() {
+                    return Err(Error::new("process_busy", "Stop the active process first"));
+                }
+                let launch: Launch = serde_json::from_value(params)?;
+                if method == "process.run" {
+                    let (mut child, _) = self.launch(launch, Mode::Run)?;
+                    return child.finish(self.core, self.turn_id);
+                }
+                let (child, cwd) = self.launch(launch, Mode::Stdio)?;
+                let response = json!({"id":child.id,"cwd":cwd});
+                self.process = Some(child);
+                Ok(response)
+            }
+            "process.write" | "process.readEvent" | "process.read" | "process.stop"
+            | "process.cancelWith" | "process.closeInput" => {
+                let handle: Handle = serde_json::from_value(params)?;
+                if self.process.is_none() && method == "process.stop" {
+                    return Ok(Value::Null);
+                }
+                let child = self
+                    .process
+                    .as_mut()
+                    .filter(|p| p.id == handle.id)
+                    .ok_or_else(denied)?;
+                if method == "process.stop" {
+                    self.process = None;
+                    return Ok(Value::Null);
+                }
+                if method == "process.closeInput" {
+                    child.child.stdin = None;
+                    return Ok(Value::Null);
+                }
+                let outcome = if method == "process.write" || method == "process.cancelWith" {
+                    let message = handle
+                        .message
+                        .filter(Value::is_object)
+                        .ok_or_else(|| Error::invalid("Expected JSON object"))?;
+                    if method == "process.cancelWith" {
+                        let mut bytes = serde_json::to_vec(&message)?;
+                        if bytes.len() > 4096 {
+                            return Err(Error::invalid("Cancellation frame too large"));
+                        }
+                        bytes.push(b'\n');
+                        child.cancellation = Some(bytes);
+                        return Ok(Value::Null);
+                    }
+                    child.write(self.core, self.turn_id, message)
+                } else {
+                    child.read(self.core, self.turn_id, method == "process.readEvent")
+                };
+                if let Err(error) = &outcome {
+                    if error.code == "turn_closed" || error.code == "process_timeout" {
+                        child.cancel();
+                    }
+                    self.process = None;
+                }
+                outcome
+            }
+            _ => Err(denied()),
+        }
+    }
+}
+
+fn verify(program: &Path, expected: &str) -> Result<()> {
+    if program_hash(program)? != expected {
+        return Err(untrusted());
+    }
+    Ok(())
+}
+
+fn program_hash(program: &Path) -> Result<String> {
+    if !program.is_absolute() || program.canonicalize().map_err(|_| untrusted())? != program {
+        return Err(untrusted());
+    }
+    let meta = program.symlink_metadata()?;
+    if !meta.is_file() || meta.len() > 512 * 1024 * 1024 {
+        return Err(untrusted());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: geteuid has no preconditions and returns the effective user ID.
+        let uid = unsafe { libc::geteuid() };
+        for path in program.ancestors() {
+            let m = path.symlink_metadata()?;
+            if m.is_symlink()
+                || (m.uid() != uid && m.uid() != 0)
+                || (m.mode() & 0o022 != 0 && (!m.is_dir() || m.mode() & libc::S_ISVTX as u32 == 0))
+            {
+                return Err(untrusted());
+            }
+        }
+        if meta.mode() & 0o111 == 0 || meta.mode() & 0o6000 != 0 {
+            return Err(untrusted());
+        }
+    }
+    let mut file = File::open(program)?;
+    let mut digest = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buffer = vec![0; 128 * 1024];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buffer[..n]);
+    }
+    use std::fmt::Write as _;
+    Ok(digest
+        .finish()
+        .as_ref()
+        .iter()
+        .fold(String::with_capacity(64), |mut s, byte| {
+            write!(&mut s, "{byte:02x}").expect("write to string");
+            s
+        }))
+}
+
+#[cfg(unix)]
+fn nonblocking(pipe: &impl std::os::fd::AsRawFd) -> Result<()> {
+    let fd = pipe.as_raw_fd();
+    // SAFETY: the child owns the pipe for this entire call. F_GETFL takes no
+    // extra argument and F_SETFL takes the integer flags read immediately before.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags < 0 || libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) < 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+    }
+    Ok(())
+}
+
+pub(super) struct Running {
+    id: String,
+    child: Child,
+    deadline: Instant,
+    buffer: Vec<u8>,
+    received: usize,
+    cancellation: Option<Vec<u8>>,
+}
+
+fn ensure_active(core: &Core, turn: Option<&str>, deadline: Instant) -> Result<()> {
+    if Instant::now() >= deadline {
+        return Err(Error::new(
+            "process_timeout",
+            "Native operation exceeded its deadline",
+        ));
+    }
+    if let Some(id) = turn {
+        workspace(core, id)?;
+    }
+    Ok(())
+}
+
+impl Running {
+    fn cancel(&mut self) {
+        if let (Some(bytes), Some(pipe)) = (self.cancellation.take(), self.child.stdin.as_mut()) {
+            // A best-effort protocol notification with a bounded grace period.
+            // The pipe is nonblocking. Drop still terminates unresponsive agents.
+            if pipe.write_all(&bytes).is_ok() {
+                thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+
+    fn write(&mut self, core: &Core, turn: Option<&str>, message: Value) -> Result<Value> {
+        let mut bytes = serde_json::to_vec(&message)?;
+        if bytes.len() > MAX_LINE {
+            return Err(Error::invalid("Process message too large"));
+        }
+        bytes.push(b'\n');
+        let mut pending = bytes.as_slice();
+        let pipe = self.child.stdin.as_mut().ok_or_else(closed)?;
+        while !pending.is_empty() {
+            ensure_active(core, turn, self.deadline)?;
+            match pipe.write(pending) {
+                Ok(0) => return Err(closed()),
+                Ok(written) => pending = &pending[written..],
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(_) => return Err(closed()),
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn pump(&mut self) -> Result<bool> {
+        let Some(pipe) = self.child.stdout.as_mut() else {
+            return Ok(false);
+        };
+        let mut chunk = [0; 8192];
+        match pipe.read(&mut chunk) {
+            Ok(0) => return Ok(false),
+            Ok(n) => {
+                self.received += n;
+                if self.received > MAX_STREAM || self.buffer.len() + n > MAX_LINE + 8192 {
+                    return Err(invalid_output());
+                }
+                self.buffer.extend_from_slice(&chunk[..n]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(10))
+            }
+            Err(_) => return Err(closed()),
+        }
+        Ok(true)
+    }
+
+    fn read(&mut self, core: &Core, turn: Option<&str>, controls: bool) -> Result<Value> {
+        let mut next_poll = std::time::Instant::now();
+        loop {
+            ensure_active(core, turn, self.deadline)?;
+            if controls
+                && let Some(key) = turn
+                && next_poll.elapsed() > Duration::ZERO
+            {
+                if let Some(steer) = core.claim_steer(key)? {
+                    return Ok(json!({"steer":steer}));
+                }
+                next_poll = std::time::Instant::now() + Duration::from_millis(75);
+            }
+            if let Some(end) = self.buffer.iter().position(|&b| b == b'\n') {
+                if end > MAX_LINE {
+                    return Err(invalid_output());
+                }
+                let message: Value =
+                    serde_json::from_slice(&self.buffer[..end]).map_err(|_| invalid_output())?;
+                if !message.is_object() {
+                    return Err(invalid_output());
+                }
+                self.buffer.drain(..=end);
+                return Ok(if controls {
+                    json!({"frame":message})
+                } else {
+                    message
+                });
+            }
+            if self.buffer.len() > MAX_LINE {
+                return Err(invalid_output());
+            }
+            if !self.pump()? {
+                return Err(closed());
+            }
+        }
+    }
+
+    fn finish(&mut self, core: &Core, turn: Option<&str>) -> Result<Value> {
+        loop {
+            ensure_active(core, turn, self.deadline)?;
+            if !self.pump()? {
+                break;
+            }
+            if self.buffer.len() > MAX_LINE {
+                return Err(invalid_output());
+            }
+        }
+        let status = loop {
+            ensure_active(core, turn, self.deadline)?;
+            if let Some(status) = self.child.try_wait()? {
+                break status;
+            }
+            thread::sleep(Duration::from_millis(10));
+        };
+        let stdout = if self.child.stdout.is_some() {
+            Some(std::str::from_utf8(&self.buffer).map_err(|_| invalid_output())?)
+        } else {
+            None
+        };
+        Ok(json!({"exitCode":status.code(),"stdout":stdout}))
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        {
+            // SAFETY: the spawned process is the leader of its own group.
+            // A negative pid targets that group, including child processes.
+            unsafe {
+                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}

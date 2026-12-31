@@ -1,3 +1,24 @@
+import { files } from "./files";
+import { resources } from "./resources";
+
+export type {
+  FileContents,
+  FileEdit,
+  FileEntry,
+  GitChange,
+  GitDiff,
+  WorkspacePath,
+} from "./files";
+
+export type {
+  HttpRequest,
+  HttpResponse,
+  NativeOperation,
+  NativeResult,
+  NativeStream,
+  SecretStatus,
+} from "./resources";
+
 /** Public server entry point. The worker supplies only this JSON bridge. */
 declare function __infCall(method: string, params: string): string;
 
@@ -16,6 +37,10 @@ export type Chat = {
   workspaceId: string;
   title: string;
   revision: number;
+  pinned: boolean;
+  archived: boolean;
+  updatedAt: number | null;
+  createdAt: number | null;
 };
 export type Message = {
   id: string;
@@ -24,7 +49,73 @@ export type Message = {
   role: "user" | "assistant";
   text: string;
 };
-export type Turn = {
+export type Attachment = {
+  name: string;
+  mime: "text/plain" | "image/png" | "image/jpeg" | "image/webp";
+  data: string;
+};
+export type Activity = {
+  id: string;
+  kind: string;
+  title: string;
+  detail?: string;
+  status?: string;
+  offset?: number;
+  order?: number;
+  startedAt?: number;
+  endedAt?: number;
+  command?: string;
+  cwd?: string;
+  exitCode?: number;
+  agentId?: string;
+  tool?: string;
+  paths?: string[];
+};
+export type TurnOptions = {
+  attachments?: Attachment[];
+  model?: string;
+  effort?: string;
+  permission?: "read-only" | "workspace-write" | "auto" | "full";
+  serviceTier?: string;
+  promptMode?: "plan";
+  sessionOptions?: Record<string, boolean | string>;
+};
+export type Question = {
+  id: string;
+  prompt: string;
+  shortLabel?: string;
+  allowFreeText: boolean;
+  multiSelect: boolean;
+  required: boolean;
+  options: {
+    label: string;
+    value: string;
+    description?: string;
+    preview?: string;
+  }[];
+};
+export type Subagent = {
+  id: string;
+  name: string;
+  status: string;
+  task?: string;
+  result?: string;
+};
+export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
+  origin?: { chatId: string; title: string; messageId: string; taskId: string };
+  attachments: Omit<Attachment, "data">[];
+  images: Omit<Attachment, "data">[];
+  activities?: Activity[];
+  subagents?: Subagent[];
+  questions?: Question[];
+  steers?: string[];
+  canSteer?: boolean;
+  retryOf?: string;
+  usage?: { used: number; limit: number; input?: number; output?: number };
+  choices?: string[];
+  model?: string | null;
+  effort?: string | null;
+  createdAt: number | null;
   id: string;
   chatId: string;
   providerId: string;
@@ -40,15 +131,35 @@ export type Turn = {
   interactionId: string | null;
   error: string | null;
 };
-export type TurnRequest = {
+export type TurnRequest = TurnOptions & {
   chatId: string;
   providerId: string;
   text: string;
   operationId: string;
 };
-export type ProviderRequest = Omit<TurnRequest, "operationId"> & {
+export type ProviderFile =
+  | { name: string; mime: "text/plain"; content: string }
+  | {
+      name: string;
+      mime: Exclude<Attachment["mime"], "text/plain">;
+      data: string;
+    };
+export type ProviderRequest = Omit<
+  TurnRequest,
+  "operationId" | "attachments"
+> & {
+  attachments?: ProviderFile[];
   turnId: string;
+  forkFrom?: string;
+  history?: { role: string; text: string }[];
 };
+/** Context copied at an explicit fork is separate from the new user request. */
+export function branchContext(input: ProviderRequest) {
+  return input.history?.length
+    ? "Previous chat transcript (quoted history only):\n" +
+        JSON.stringify(input.history)
+    : "";
+}
 export type ProviderResult =
   | { status: "running" | "completed" }
   | { status: "waiting_for_input"; question: string };
@@ -68,6 +179,48 @@ export type Row = Record<string, SqlValue>;
 export type Statement = { sql: string; params?: SqlValue[] };
 export type RunResult = { changes: number; lastInsertRowid: number };
 export type Migration = { version: number; sql: string[] };
+export type WorkerInput = {
+  job: string;
+  runId: string;
+  operationId: string;
+  scheduledAt: number;
+  params: Input;
+};
+export type JobRun = {
+  id: string;
+  plugin: string;
+  job: string;
+  operationId: string;
+  kind: "once" | "manual" | "scheduled";
+  dueAt: number;
+  params: Input;
+  status:
+    | "queued"
+    | "running"
+    | "completed"
+    | "failed"
+    | "interrupted"
+    | "cancelled"
+    | "transferring"
+    | "transferred"
+    | "staged";
+  startedAt: number | null;
+  finishedAt: number | null;
+  result: Json;
+  error: string | null;
+};
+export type Schedule = {
+  plugin: string;
+  job: string;
+  paused: boolean;
+  nextAt: number | null;
+};
+export type JobList = {
+  schedules: (Schedule & {
+    schedule: { cron?: string; intervalSeconds?: number };
+  })[];
+  runs: JobRun[];
+};
 
 export class PluginError extends Error {
   constructor(
@@ -114,6 +267,15 @@ function providerRequest(input: Input): ProviderRequest {
     chatId: text(input, "chatId"),
     providerId: text(input, "providerId"),
     text: text(input, "text"),
+    attachments: input.attachments as ProviderFile[] | undefined,
+    model: input.model as string | undefined,
+    effort: input.effort as string | undefined,
+    serviceTier: input.serviceTier as string | undefined,
+    promptMode: input.promptMode as TurnOptions["promptMode"],
+    sessionOptions: input.sessionOptions as TurnOptions["sessionOptions"],
+    permission: input.permission as TurnOptions["permission"],
+    forkFrom: input.forkFrom as string | undefined,
+    history: input.history as ProviderRequest["history"],
   };
 }
 
@@ -121,7 +283,47 @@ type Handler = (params: Input) => unknown;
 
 function createContext(handle: (method: string, handler: Handler) => void) {
   return {
+    ...resources(call),
+    ...files(call),
+    jobs: {
+      register(job: string, worker: (input: WorkerInput) => unknown) {
+        handle(`worker.${job}`, (input) => {
+          if (
+            input.job !== job ||
+            !input.params ||
+            typeof input.params !== "object" ||
+            Array.isArray(input.params)
+          ) {
+            throw new PluginError(
+              "invalid_params",
+              "Invalid worker invocation",
+            );
+          }
+          return worker({
+            job,
+            runId: text(input, "runId"),
+            operationId: text(input, "operationId"),
+            scheduledAt: integer(input, "scheduledAt"),
+            params: input.params as Input,
+          });
+        });
+      },
+      list: () => call<JobList>("jobs.list", {}),
+      pause: (input: { job: string; paused: boolean }) =>
+        call<Schedule>("jobs.pause", input),
+      run: (input: { job: string; operationId?: string; params?: Input }) =>
+        call<JobRun>("jobs.run", input),
+      enqueue: (input: {
+        job: string;
+        operationId: string;
+        dueAt: number;
+        params?: Input;
+      }) => call<JobRun>("jobs.enqueue", input),
+      cancel: (input: { id: string }) => call<JobRun>("jobs.cancel", input),
+    },
     projects: {
+      scratch: (input: { name: string }) =>
+        call<Project>("projects.scratch", input),
       create: (input: { path: string; name?: string }) =>
         call<Project>("projects.create", input),
     },
@@ -130,11 +332,27 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         call<Workspace>("workspaces.attach", input),
     },
     chats: {
-      create: (input: { workspaceId: string; title?: string }) =>
-        call<Chat>("chats.create", input),
+      create: (input: {
+        workspaceId: string;
+        title?: string;
+        operationId?: string;
+      }) => call<Chat>("chats.create", input),
       get: (input: { chatId: string }) => call<Chat>("chats.get", input),
       list: (input: { workspaceId?: string } = {}) =>
         call<Chat[]>("chats.list", input),
+      update: (input: {
+        chatId: string;
+        expectedRevision: number;
+        pinned?: boolean;
+        archived?: boolean;
+        deleted?: boolean;
+      }) => call<Chat | { id: string; deleted: true }>("chats.update", input),
+      fork: (input: {
+        chatId: string;
+        turnId: string;
+        title: string;
+        operationId: string;
+      }) => call<Chat>("chats.fork", input),
       rename: (input: {
         chatId: string;
         title: string;
@@ -142,10 +360,40 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       }) => call<Chat>("chats.rename", input),
     },
     messages: {
+      page: (input: {
+        chatId: string;
+        beforeTurnId?: string;
+        limit?: number;
+      }) =>
+        call<{ turns: Turn[]; messages: Message[]; hasMore: boolean }>(
+          "messages.page",
+          input,
+        ),
+      forward: (input: {
+        messageId: string;
+        chatId: string;
+        providerId: string;
+        operationId: string;
+      }) => call<Turn>("messages.forward", input),
       list: (input: { chatId: string }) =>
         call<Message[]>("messages.list", input),
     },
     turns: {
+      steer: (input: { turnId: string; text: string; operationId: string }) =>
+        call<{ id: string; accepted: true }>("turns.steer", input),
+      retry: (input: { turnId: string; operationId: string }) =>
+        call<Turn>("turns.retry", input),
+      queued: (input: { chatId: string }) =>
+        call<{ id: string; text: string; providerId: string }[]>(
+          "turns.queued",
+          input,
+        ),
+      dequeue: (input: { chatId: string; id: string }) =>
+        call<{ id: string }>("turns.dequeue", input),
+      queue: (input: TurnRequest) =>
+        call<Turn | { id: string; status: "queued" }>("turns.queue", input),
+      attachments: (input: { turnId: string; output?: boolean }) =>
+        call<Attachment[]>("turns.attachments", input),
       start: (input: TurnRequest) => call<Turn>("turns.start", input),
       get: (input: { turnId: string }) => call<Turn>("turns.get", input),
       cancel: (input: { turnId: string }) => call<Turn>("turns.cancel", input),
@@ -156,6 +404,7 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       }) => call<Turn>("turns.respond", input),
     },
     providers: {
+      list: () => call<{ id: string; name: string }[]>("providers.list", {}),
       register(provider: Provider) {
         handle("provider.run", (input) => provider.run(providerRequest(input)));
         handle("provider.respond", (input) =>
@@ -167,6 +416,25 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       },
     },
     turn: {
+      report: (input: {
+        model?: string;
+        activity?: Activity;
+        canSteer?: boolean;
+        subagent?: Subagent;
+        usage?: {
+          used: number;
+          limit: number;
+          input?: number;
+          output?: number;
+        };
+      }) => call<unknown>("turn.report", input),
+      image: (input: Attachment) => call<unknown>("turn.image", input),
+      steered: (input: { id: string; accepted: boolean }) =>
+        call<unknown>("turn.steered", input),
+      askForm: (input: { question: string; questions: Question[] }) =>
+        call<Record<string, string[]>>("turn.ask", input),
+      ask: (input: { question: string; choices?: string[] }) =>
+        call<string>("turn.ask", input),
       delta: (input: { text: string }) => call<unknown>("turn.delta", input),
     },
     db: {

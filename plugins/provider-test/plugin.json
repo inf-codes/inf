@@ -1,8 +1,0 @@
-{
-  "id": "inf.provider-test",
-  "version": "0.1.0",
-  "entries": { "server": "server.js" },
-  "permissions": ["provider.run"],
-  "provider": { "id": "inf.provider-test", "name": "Test" },
-  "methods": ["provider.run", "provider.respond"]
-}

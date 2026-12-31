@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import provider from "../../../fixtures/echo/server";
 import conversation from "../../../plugins/conversation/server";
 import notes from "../../../plugins/notes/server";
 import projects from "../../../plugins/projects/server";
-import provider from "../../../plugins/provider-test/server";
 import { parseMigrations } from "../build";
 import { definePlugin, type Input } from "../src/server";
 
@@ -39,7 +39,11 @@ test("a plugin can compose a project, workspace and first chat", async () => {
 
 test("chat preference is resolved by the plugin and an explicit provider wins", async () => {
   const input = { chatId: "c", text: "  hello ", operationId: "op" };
-  const calls = mockHost(() => ({ value: "saved" }));
+  const calls = mockHost((method) =>
+    method === "chats.get"
+      ? { id: "c", title: "Existing chat", revision: 1 }
+      : { value: "saved" },
+  );
   await conversation("send", input);
   await conversation("send", {
     ...input,
@@ -48,7 +52,9 @@ test("chat preference is resolved by the plugin and an explicit provider wins", 
   });
   expect(calls).toEqual([
     ["values.get", { scope: "chat", id: "c", key: "providerId" }],
+    ["chats.get", { chatId: "c" }],
     ["turns.start", { ...input, providerId: "saved" }],
+    ["chats.get", { chatId: "c" }],
     ["turns.start", { ...input, operationId: "op2", providerId: "chosen" }],
   ]);
 });

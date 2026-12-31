@@ -1,0 +1,7 @@
+{
+  "extends": "../packages/tsconfig/bun.json",
+  "compilerOptions": {
+    "typeRoots": ["../packages/plugin-sdk/node_modules/@types"]
+  },
+  "include": ["*.ts", "tests/*.ts"]
+}

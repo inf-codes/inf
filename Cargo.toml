@@ -1,6 +1,6 @@
 [workspace]
-members = ["apps/core", "apps/desktop/src-tauri", "packages/plugin-host"]
-default-members = ["apps/core", "packages/plugin-host"]
+members = ["apps/core", "apps/desktop/src-tauri", "apps/relay", "packages/plugin-host", "packages/transport"]
+default-members = ["apps/core", "apps/relay", "packages/plugin-host", "packages/transport"]
 resolver = "3"
 
 [workspace.dependencies]

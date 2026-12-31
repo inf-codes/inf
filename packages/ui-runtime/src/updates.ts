@@ -106,17 +106,30 @@ export class LocalViews {
   list() {
     return Array.from(this.#active, ([id, active]) => ({
       ...active.manifest,
+      enabled: this.registry.enabled(id),
+      required: this.registry.isRequired(id),
       restore: active.restore,
       candidate: this.#candidates.get(id)?.manifest,
     }));
   }
 
-  async scan() {
+  setEnabled(id: string, enabled: boolean) {
+    if (!this.#prefix || this.#busy) throw Error("View registry unavailable");
+    this.registry.setEnabled(id, enabled);
+    try {
+      localStorage.setItem(this.#prefix + id + ".enabled", String(enabled));
+    } catch (e) {
+      this.registry.setEnabled(id, !enabled);
+      throw e;
+    }
+  }
+
+  async scan(additional: string[] = []) {
     if (this.#busy) throw Error("Update in progress");
     this.#candidates.clear();
     if (!this.publisher) return;
     const errors: string[] = [];
-    for (const envelope of await this.read()) {
+    for (const envelope of [...(await this.read()), ...additional]) {
       try {
         const release = await verifyRelease(envelope, this.publisher);
         const { id, version } = release.manifest;
@@ -134,9 +147,14 @@ export class LocalViews {
 
   async restoreProfile(nodeId: string) {
     this.#prefix = `inf.views.v1.${nodeId}.`;
-    if (!this.publisher) return;
     for (const [id, current] of this.#active) {
       try {
+        if (
+          !this.registry.isRequired(id) &&
+          localStorage.getItem(this.#prefix + id + ".enabled") === "false"
+        )
+          this.registry.setEnabled(id, false);
+        if (!this.publisher) continue;
         const saved = localStorage.getItem(this.#prefix + id);
         if (!saved) continue;
         const release = await verifyRelease(saved, this.publisher);

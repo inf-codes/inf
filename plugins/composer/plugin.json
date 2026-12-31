@@ -3,5 +3,21 @@
   "version": "1.0.0",
   "requires": { "uiApi": "^1.0.0", "slots": ["chat.composer/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
-  "permissions": ["turns.read", "turns.write", "rpc:inf.conversation/send"]
+  "permissions": [
+    "turns.read",
+    "turns.write",
+    "rpc:inf.conversation/send",
+    "rpc:inf.conversation/queue",
+    "rpc:inf.conversation/steer",
+    "rpc:inf.conversation/queued",
+    "rpc:inf.conversation/dequeue",
+    "rpc:inf.files/list",
+    "rpc:inf.files/read",
+    "rpc:inf.provider-codex/preferences",
+    "rpc:inf.provider-codex/check",
+    "rpc:inf.provider-acp/catalog",
+    "rpc:inf.provider-codex/skills",
+    "rpc:inf.conversation/getProvider",
+    "rpc:inf.conversation/setProvider"
+  ]
 }

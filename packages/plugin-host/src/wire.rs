@@ -10,7 +10,7 @@ use std::{
     time::Duration,
 };
 
-const MAX_FRAME: usize = 2 * 1024 * 1024;
+const MAX_FRAME: usize = 4 * 1024 * 1024;
 const MAX_CALLS: usize = 256;
 pub const TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -78,8 +78,10 @@ pub fn invoke(
     source: &str,
     method: &str,
     params: Value,
+    timeout: Duration,
     callback: impl FnMut(&str, Value) -> PluginResult,
 ) -> PluginResult {
+    let timeout = timeout.min(Duration::from_secs(305));
     let request = Request {
         source: source.into(),
         method: method.into(),
@@ -104,14 +106,15 @@ pub fn invoke(
         .name("plugin-watchdog".into())
         .spawn(move || {
             let expired = matches!(
-                stop.recv_timeout(TIMEOUT),
+                stop.recv_timeout(timeout),
                 Err(mpsc::RecvTimeoutError::Timeout)
             );
             drop(worker);
             expired
         })
         .map_err(host_error)?;
-    let result = exchange(writer, reader, request, callback);
+    let max_calls = if timeout > TIMEOUT { 16384 } else { MAX_CALLS };
+    let result = exchange(writer, reader, request, max_calls, callback);
     drop(done);
     if watchdog.join().unwrap_or(true) {
         Err(timeout_error())
@@ -124,14 +127,15 @@ fn exchange(
     mut writer: impl Write,
     mut reader: impl BufRead,
     request: Request,
+    max_calls: usize,
     mut callback: impl FnMut(&str, Value) -> PluginResult,
 ) -> PluginResult {
     send(&mut writer, request).map_err(host_error)?;
-    for index in 0..=MAX_CALLS {
+    for index in 0..=max_calls {
         match receive(&mut reader).map_err(host_error)? {
             Event::End { result } => return result,
             Event::Call { method, params } => {
-                if index == MAX_CALLS
+                if index == max_calls
                     || method.is_empty()
                     || method.len() > 128
                     || !params.is_object()
@@ -175,7 +179,7 @@ mod tests {
             method: "test".into(),
             params: json!({}),
         };
-        let result = exchange(io::sink(), &reply[..], request, |_, _| {
+        let result = exchange(io::sink(), &reply[..], request, MAX_CALLS, |_, _| {
             panic!("Unexpected callback")
         });
         assert_eq!(result.unwrap_err()["code"], "plugin_limit");
@@ -189,6 +193,7 @@ mod tests {
             "",
             "test",
             json!({}),
+            TIMEOUT,
             |_, _| unreachable!(),
         );
         assert_eq!(result.unwrap_err()["code"], "plugin_host");

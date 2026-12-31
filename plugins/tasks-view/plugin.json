@@ -1,0 +1,17 @@
+{
+  "id": "inf.tasks-view",
+  "version": "1.0.0",
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.sidebar.pages/v1", "settings.pages/v1"]
+  },
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "permissions": [
+    "chats.read",
+    "rpc:inf.tasks/list",
+    "rpc:inf.tasks/get",
+    "rpc:inf.tasks/setStatus",
+    "rpc:inf.tasks/preferences",
+    "rpc:inf.tasks/setPreferences"
+  ]
+}

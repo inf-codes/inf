@@ -18,19 +18,24 @@ export default definePlugin((ctx) => {
   );
   ctx.rpc.handle("chat", (input) =>
     ctx.chats.create({
+      operationId: optional(input, "operationId"),
       workspaceId: text(input, "workspaceId"),
       title: optional(input, "title"),
     }),
   );
   ctx.rpc.handle("open", async (input) => {
-    const path = text(input, "path");
     const title = optional(input, "title");
-    const project = await create(input);
+    const project =
+      input.scratch === true
+        ? await ctx.projects.scratch({ name: "Personal" })
+        : await create(input);
+    const path = input.scratch === true ? project.path : text(input, "path");
     const workspace = await ctx.workspaces.attach({
       projectId: project.id,
       path,
     });
     const chat = await ctx.chats.create({
+      operationId: optional(input, "operationId"),
       workspaceId: workspace.id,
       title: title ?? project.name,
     });

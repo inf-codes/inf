@@ -11,7 +11,14 @@
     "workspaces.read",
     "chats.read",
     "turns.read",
-    "rpc:inf.projects/open",
+    "network.read",
+    "rpc:inf.provider-codex/limits",
+    "network.call",
+    "network.sync",
+    "rpc:inf.conversation/rename",
+    "rpc:inf.conversation/update",
+    "rpc:inf.projects/create",
+    "dialog.open-directory",
     "rpc:inf.projects/attach",
     "rpc:inf.projects/chat"
   ]

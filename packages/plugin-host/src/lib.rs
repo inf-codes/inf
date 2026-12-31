@@ -1,6 +1,6 @@
 //! One isolated QuickJS subprocess per invocation. Core authorizes every callback.
 use serde_json::Value;
-use std::{io, path::Path};
+use std::{io, path::Path, time::Duration};
 
 mod wire;
 mod worker;
@@ -20,5 +20,18 @@ pub fn invoke(
     params: Value,
     callback: impl FnMut(&str, Value) -> PluginResult,
 ) -> PluginResult {
-    wire::invoke(program, source, method, params, callback)
+    invoke_with_timeout(program, source, method, params, wire::TIMEOUT, callback)
+}
+
+/// Allow Core to reserve more wall time for blocking operations such as
+/// streaming an agent response. The JavaScript execution budget stays fixed.
+pub fn invoke_with_timeout(
+    program: &Path,
+    source: &str,
+    method: &str,
+    params: Value,
+    timeout: Duration,
+    callback: impl FnMut(&str, Value) -> PluginResult,
+) -> PluginResult {
+    wire::invoke(program, source, method, params, timeout, callback)
 }

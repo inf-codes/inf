@@ -1,14 +1,41 @@
 import {
   definePlugin,
+  type Input,
   integer,
   PluginError,
+  type TurnOptions,
   text,
 } from "@inf.codes/plugin-sdk/server";
 
 const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
+const defaultProvider = { scope: "profile", key: "providerId" } as const;
 
 export default definePlugin((ctx) => {
+  ctx.rpc.handle("getProvider", async (input) => {
+    const stored =
+      input.chatId === undefined
+        ? null
+        : await ctx.values.get(preference(text(input, "chatId")));
+    const fallback = await ctx.values.get(defaultProvider);
+    // Retired providers can remain in older chat preferences. Use the local
+    // notebook for a missing adapter, never silently send to another model.
+    const preferred = stored?.value ?? fallback?.value;
+    const available =
+      preferred && (await ctx.providers.list()).some((p) => p.id === preferred);
+    return {
+      providerId: available ? preferred : "inf.provider-notes",
+      revision: stored?.revision ?? 0,
+      defaultRevision: fallback?.revision ?? 0,
+    };
+  });
+  ctx.rpc.handle("setDefaultProvider", (input) =>
+    ctx.values.set({
+      ...defaultProvider,
+      value: text(input, "providerId"),
+      expectedRevision: integer(input, "expectedRevision"),
+    }),
+  );
   ctx.rpc.handle("setProvider", (input) =>
     ctx.values.set({
       ...preference(text(input, "chatId")),
@@ -19,11 +46,12 @@ export default definePlugin((ctx) => {
           : integer(input, "expectedRevision"),
     }),
   );
-  ctx.rpc.handle("send", async (input) => {
+  const submit = async (input: Input, queued: boolean) => {
     const chatId = text(input, "chatId");
     const providerId =
       input.providerId === undefined
-        ? (await ctx.values.get(preference(chatId)))?.value
+        ? ((await ctx.values.get(preference(chatId)))?.value ??
+          (await ctx.values.get(defaultProvider))?.value)
         : text(input, "providerId");
     if (typeof providerId !== "string" || !providerId.trim()) {
       throw new PluginError(
@@ -31,13 +59,100 @@ export default definePlugin((ctx) => {
         "Choose a provider for this chat",
       );
     }
-    return ctx.turns.start({
+    const chat = await ctx.chats.get({ chatId });
+    const message = text(input, "text");
+    const options = input as TurnOptions;
+    const result = await (queued ? ctx.turns.queue : ctx.turns.start)({
+      model: options.model,
+      effort: options.effort,
+      permission: options.permission,
+      serviceTier: options.serviceTier,
+      sessionOptions: options.sessionOptions,
+      promptMode: options.promptMode,
+      attachments: options.attachments,
       chatId,
       providerId,
-      text: text(input, "text"),
+      text: message,
       operationId: text(input, "operationId"),
     });
+    if (!chat.title || (chat.title === "New chat" && chat.revision === 1)) {
+      // Only seed an unconfigured chat. A later manual choice always wins.
+      await ctx.values
+        .set({ ...preference(chatId), value: providerId, expectedRevision: 0 })
+        .catch(() => undefined);
+      const title = Array.from(message.trim().replace(/\s+/gu, " "))
+        .slice(0, 80)
+        .join("");
+      // Sending already succeeded. A concurrent rename must win without causing a retry.
+      await ctx.chats
+        .rename({ chatId, title, expectedRevision: chat.revision })
+        .catch(() => undefined);
+    }
+    return result;
+  };
+  ctx.rpc.handle("steer", (input) =>
+    ctx.turns.steer({
+      turnId: text(input, "turnId"),
+      text: text(input, "text"),
+      operationId: text(input, "operationId"),
+    }),
+  );
+  ctx.rpc.handle("retry", (input) =>
+    ctx.turns.retry({
+      turnId: text(input, "turnId"),
+      operationId: text(input, "operationId"),
+    }),
+  );
+  ctx.rpc.handle("send", (input) => submit(input, false));
+  ctx.rpc.handle("queue", (input) => submit(input, true));
+  ctx.rpc.handle("queued", (input) =>
+    ctx.turns.queued({ chatId: text(input, "chatId") }),
+  );
+  ctx.rpc.handle("dequeue", (input) =>
+    ctx.turns.dequeue({ chatId: text(input, "chatId"), id: text(input, "id") }),
+  );
+  ctx.rpc.handle("attachments", (input) =>
+    ctx.turns.attachments({
+      turnId: text(input, "turnId"),
+      output: input.output === true,
+    }),
+  );
+  ctx.rpc.handle("update", (input) =>
+    ctx.chats.update({
+      chatId: text(input, "chatId"),
+      expectedRevision: integer(input, "expectedRevision"),
+      pinned: input.pinned as boolean | undefined,
+      archived: input.archived as boolean | undefined,
+      deleted: input.deleted as boolean | undefined,
+    }),
+  );
+  ctx.rpc.handle("fork", async (input) => {
+    const chatId = text(input, "chatId");
+    const source = await ctx.chats.get({ chatId });
+    const turnId = text(input, "turnId");
+    const branch = await ctx.chats.fork({
+      chatId,
+      turnId,
+      operationId: text(input, "operationId"),
+      title: "Fork · " + source.title,
+    });
+    const { providerId } = await ctx.turns.get({ turnId });
+    await ctx.values
+      .set({ ...preference(branch.id), value: providerId, expectedRevision: 0 })
+      .catch((e) => {
+        if (!(e instanceof PluginError) || e.code !== "revision_conflict")
+          throw e;
+      });
+    return branch;
   });
+  ctx.rpc.handle("forward", (input) =>
+    ctx.messages.forward({
+      messageId: text(input, "messageId"),
+      chatId: text(input, "chatId"),
+      operationId: text(input, "operationId"),
+      providerId: "inf.provider-notes",
+    }),
+  );
   ctx.rpc.handle("get", (input) =>
     ctx.chats.get({ chatId: text(input, "chatId") }),
   );
@@ -54,6 +169,16 @@ export default definePlugin((ctx) => {
       chatId: text(input, "chatId"),
       title: text(input, "title"),
       expectedRevision: integer(input, "expectedRevision"),
+    }),
+  );
+  ctx.rpc.handle("page", (input) =>
+    ctx.messages.page({
+      chatId: text(input, "chatId"),
+      beforeTurnId:
+        input.beforeTurnId === undefined
+          ? undefined
+          : text(input, "beforeTurnId"),
+      limit: input.limit === undefined ? undefined : integer(input, "limit"),
     }),
   );
   ctx.rpc.handle("history", (input) =>

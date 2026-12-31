@@ -7,11 +7,15 @@ const usage = `bun apps/cli/index.ts --profile <path> plugin list
 bun apps/cli/index.ts --profile <path> plugin info <id>
 bun apps/cli/index.ts --profile <path> plugin <id> <method> [--field value ... | --json '{"field":42}']
 
-Requires a running Core for the profile. Flags pass strings. Use --json for typed fields.`;
+bun apps/cli/index.ts --profile <path> devices
+bun apps/cli/index.ts --profile <path> --node <peer> plugin <id> <method> --help
+
+Requires a running Core for the profile. Declared flags follow the plugin schema.
+Use --json for nested objects. Use --flag or --no-flag for booleans.`;
 
 type Command = {
   profile: string;
-  method: "plugins.list" | "plugin.call";
+  method: string;
   params: Record<string, unknown>;
   selectPlugin?: string;
 };
@@ -210,14 +214,123 @@ async function request(command: Command): Promise<string> {
   });
 }
 
+interface InputSchema {
+  properties: Record<string, { type: string; enum?: string[] }>;
+  required: string[];
+}
+interface Descriptor {
+  methods: string[];
+  schemas?: Record<string, InputSchema>;
+}
+
+function flagName(key: string) {
+  return key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+}
+
+export function flags(schema: InputSchema, argv: string[]) {
+  const keys = Object.keys(schema.properties);
+  const input: Record<string, unknown> = Object.create(null);
+  for (let i = 0; i < argv.length; i++) {
+    const raw = argv[i];
+    if (!raw.startsWith("--")) throw new CliError("usage", "Expected --field");
+    const negative = raw.startsWith("--no-");
+    const name = raw.slice(negative ? 5 : 2);
+    const key = keys.find((k) => k === name || flagName(k) === name);
+    if (!key) throw new CliError("usage", `Unknown flag ${raw}`);
+    const { type } = schema.properties[key];
+    if (type !== "array" && Object.hasOwn(input, key))
+      throw new CliError("usage", `Duplicate flag ${raw}`);
+    if (type === "boolean") {
+      input[key] = !negative;
+      continue;
+    }
+    const next = argv[++i];
+    if (negative || next === undefined || next.startsWith("--"))
+      throw new CliError("usage", `Expected a value for ${raw}`);
+    if (type === "array") {
+      const items = (input[key] as string[] | undefined) ?? [];
+      items.push(next);
+      input[key] = items;
+    } else if (type === "number" || type === "integer") {
+      const n = Number(next);
+      if (
+        !next.trim() ||
+        !Number.isFinite(n) ||
+        (type === "integer" && !Number.isSafeInteger(n))
+      )
+        throw new CliError("usage", `Expected ${type} for ${raw}`);
+      input[key] = n;
+    } else input[key] = next;
+  }
+  return input;
+}
+
+async function execute(args: string[]) {
+  const argv = [...args];
+  if (argv[0] !== "--profile" && process.env.INF_PROFILE)
+    argv.unshift("--profile", process.env.INF_PROFILE);
+  const peer = argv[2] === "--node" ? argv.splice(2, 2)[1] : undefined;
+  async function send(command: Command) {
+    const wire = peer
+      ? {
+          profile: command.profile,
+          method: "network.call",
+          params: { peer, method: command.method, params: command.params },
+        }
+      : command;
+    return decode(command, await request(wire));
+  }
+  if (
+    argv[0] === "--profile" &&
+    argv[1] &&
+    argv[2] === "devices" &&
+    argv.length === 3
+  )
+    return send({ profile: argv[1], method: "network.list", params: {} });
+  const [flag, profile, group, plugin, method, ...options] = argv;
+  if (
+    group !== "plugin" ||
+    !plugin ||
+    plugin === "list" ||
+    plugin === "info" ||
+    !method
+  )
+    return send(parse(argv));
+  const info = (await send(
+    parse([flag, profile, group, "info", plugin]),
+  )) as Descriptor;
+  if (method === "--help") return info;
+  if (!info.methods.includes(method))
+    throw new CliError("method_not_found", "Method is not exported");
+  const schema = info.schemas?.[method];
+  if (options[0] === "--help")
+    return {
+      plugin,
+      method,
+      schema,
+      flags: Object.keys(schema?.properties ?? {}).map(
+        (k) => "--" + flagName(k),
+      ),
+    };
+  if (options.at(-1) === "--json") options.pop();
+  if (options[0] === "--input" && options[1] === "-" && options.length === 2)
+    options.splice(0, 2, "--json", await Bun.stdin.text());
+  if (!schema || options[0] === "--json")
+    return send(parse([flag, profile, group, plugin, method, ...options]));
+  return send({
+    profile,
+    method: "plugin.call",
+    params: { plugin, method, params: flags(schema, options) },
+  });
+}
+
 if (import.meta.main) {
   const argv = Bun.argv.slice(2);
   if (argv.length === 1 && argv[0] === "--help") {
     console.log(usage);
   } else {
     try {
-      const command = parse(argv);
-      const result = decode(command, await request(command));
+      const result = await execute(argv);
       console.log(JSON.stringify(result, null, 2));
     } catch (error) {
       const { code, message }: NodeJS.ErrnoException =

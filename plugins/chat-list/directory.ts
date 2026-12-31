@@ -1,0 +1,256 @@
+import {
+  type Chat,
+  type Network,
+  type Snapshot,
+  useCore,
+  type Workspace,
+} from "@inf.codes/ui-runtime";
+import { useEffect, useState } from "react";
+
+type Peer = string | null;
+type Directory = ReturnType<typeof summarize>;
+export type Source = {
+  peer: Peer;
+  name: string;
+  index: Directory;
+  offline?: boolean;
+};
+export type ProjectOption = {
+  source: Source;
+  workspace: Workspace;
+  name: string;
+  key: string;
+};
+export type Row = {
+  source: Source;
+  chat: Chat;
+  project?: ProjectOption;
+  turn?: ReturnType<Directory["last"]["get"]>;
+};
+
+function summarize(state: Snapshot) {
+  const { identity, chats, workspaces, projects, cursor } = state;
+  // Do not retain messages, attachments or activity payloads from other nodes.
+  const last = new Map(
+    state.turns.map(({ id, chatId, status, providerId, subagents }) => [
+      chatId,
+      {
+        id,
+        status,
+        providerId,
+        subagents: subagents?.map(({ id, name, status, task }) => ({
+          id,
+          name,
+          status,
+          task,
+        })),
+      },
+    ]),
+  );
+  return {
+    identity,
+    chats,
+    workspaces,
+    projects,
+    cursor,
+    last,
+    codex: state.plugins.find((item) => item.id === "inf.provider-codex"),
+  };
+}
+
+export function useDirectory() {
+  const { state, selected, local, plugin } = useCore();
+  const [others, setOthers] = useState<Source[]>([]);
+  const [revision, refresh] = useState(0);
+  const networkId = state?.identity.networkId;
+  function request<T>(
+    peer: Peer,
+    method: string,
+    params: Record<string, unknown> = {},
+  ) {
+    return peer === null
+      ? local<T>(method, params)
+      : local<T>("network.call", { peer, method, params });
+  }
+  useEffect(() => {
+    if (!networkId) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    let previous: Source[] = [];
+    async function read() {
+      try {
+        const network = await local<Network>("network.list", {});
+        if (cancelled) return;
+        const peers: Peer[] = network.peers
+          .filter((item) => item.role === "node")
+          .map((item) => item.deviceId);
+        if (!network.mobile) peers.unshift(null);
+        const entries = await Promise.all(
+          peers
+            .filter((peer) => peer !== selected)
+            .map(async (peer): Promise<Source | undefined> => {
+              try {
+                const cached = previous.find((item) => item.peer === peer);
+                if (
+                  peer !== null &&
+                  !network.peers.find((item) => item.deviceId === peer)?.online
+                ) {
+                  if (network.mobile)
+                    return cached && { ...cached, offline: true };
+                  // Core scopes cached snapshots to the current network and peer key.
+                  const [entry] = await local<{ snapshot: Snapshot | null }[]>(
+                    "network.sync",
+                    { peer },
+                  );
+                  const data = entry?.snapshot;
+                  if (!data || data.identity.networkId !== networkId) return;
+                  return {
+                    peer,
+                    name: peer,
+                    index: summarize(data),
+                    offline: true,
+                  };
+                }
+                if (cached && !cached.offline) {
+                  const events = await request<unknown[]>(peer, "events.list", {
+                    after: cached.index.cursor,
+                  });
+                  if (!events.length) return cached;
+                }
+                const result = await request<Snapshot>(peer, "state.snapshot");
+                if (result.identity.networkId !== networkId) return;
+                return {
+                  peer,
+                  name: peer ?? network.deviceId,
+                  index: summarize(result),
+                };
+              } catch {
+                return;
+              }
+            }),
+        );
+        if (cancelled) return;
+        previous = entries.filter((item): item is Source => !!item);
+        setOthers(previous);
+      } catch {
+        if (!cancelled) setOthers([]);
+      } finally {
+        if (!cancelled) timer = setTimeout(read, 4000);
+      }
+    }
+    void read();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [selected, local, networkId, revision]);
+
+  async function invoke<T>(
+    peer: Peer,
+    target: string,
+    method: string,
+    params: Record<string, unknown>,
+  ) {
+    if (peer === selected) return plugin<T>(target, method, params);
+    const result = await request<T>(peer, "plugin.call", {
+      plugin: target,
+      method,
+      params,
+    });
+    refresh((n) => n + 1);
+    return result;
+  }
+
+  const sources: Source[] = state
+    ? [
+        {
+          peer: selected,
+          name:
+            selected ??
+            (/^[a-f0-9-]{36}$/i.test(state.identity.deviceId)
+              ? "This computer"
+              : state.identity.deviceId),
+          index: summarize(state),
+        },
+        ...others.filter(
+          (entry) =>
+            entry.peer !== selected &&
+            entry.index.identity.networkId === networkId,
+        ),
+      ]
+    : [];
+  const projects: ProjectOption[] = [];
+  const rows: Row[] = [];
+  for (const source of sources) {
+    const { workspaces, projects: repos, chats, last } = source.index;
+    const byId = new Map<string, ProjectOption>();
+    for (const workspace of workspaces) {
+      const repo = repos.find((item) => item.id === workspace.projectId);
+      const dir = workspace.path.split(/[\\/]/).at(-1) ?? workspace.path;
+      const name = !repo
+        ? dir
+        : repo.path === workspace.path
+          ? repo.name
+          : `${repo.name} / ${dir}`;
+      const item = {
+        source,
+        workspace,
+        name,
+        key: `${source.index.identity.nodeId}:${workspace.id}`,
+      };
+      projects.push(item);
+      byId.set(workspace.id, item);
+    }
+    for (const chat of chats)
+      rows.push({
+        source,
+        chat,
+        project: byId.get(chat.workspaceId),
+        turn: last.get(chat.id),
+      });
+  }
+  return { sources, projects, rows, invoke };
+}
+
+export function date(chat: Chat) {
+  return chat.updatedAt ?? chat.createdAt ?? 0;
+}
+
+export function period(chat: Chat) {
+  const time = date(chat);
+  if (!time) return "Earlier";
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  if (time >= midnight.getTime()) return "Today";
+  midnight.setDate(midnight.getDate() - 1);
+  if (time >= midnight.getTime()) return "Yesterday";
+  midnight.setDate(midnight.getDate() - 6);
+  if (time >= midnight.getTime()) return "Previous 7 days";
+  midnight.setDate(midnight.getDate() - 23);
+  if (time >= midnight.getTime()) return "Previous 30 days";
+  return "Earlier";
+}
+
+export function groupChats(rows: Row[], byProject: boolean) {
+  const groups = new Map<string, { key: string; label: string; rows: Row[] }>();
+  const ordered = [...rows]
+    .reverse()
+    .sort(
+      (a, b) =>
+        Number(!!b.chat.pinned) - Number(!!a.chat.pinned) ||
+        date(b.chat) - date(a.chat),
+    );
+  for (const row of ordered) {
+    const pinned = row.chat.pinned;
+    const label = pinned
+      ? "Pinned"
+      : byProject
+        ? (row.project?.name ?? "No project")
+        : period(row.chat);
+    const key = byProject && !pinned ? (row.project?.key ?? "none") : label;
+    const group = groups.get(key) ?? { key, label, rows: [] };
+    group.rows.push(row);
+    groups.set(key, group);
+  }
+  return [...groups.values()];
+}

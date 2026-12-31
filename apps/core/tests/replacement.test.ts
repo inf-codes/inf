@@ -26,8 +26,8 @@ export default definePlugin(({ projects, workspaces, chats, rpc }) => {
   rpc.handle("chat", chat);
   rpc.handle("open", async (p) => {
     const title = option(p, "title");
-    const project = await create(p);
-    const workspace = await attach({ path: p.path, projectId: project.id });
+    const project = p.scratch===true?await projects.scratch({name:"Personal"}):await create(p);
+    const workspace = await attach({ path: p.scratch===true?project.path:p.path, projectId: project.id });
     const first = await chat({ workspaceId: workspace.id, title: title ?? project.name + " / Inbox" });
     return { project, workspace, chat: first };
   });

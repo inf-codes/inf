@@ -1,0 +1,87 @@
+# Inf transport
+
+The synchronous Rust API owns one outbound WebSocket per registered device.
+The host supplies a thread-safe RPC handler and decides which application
+methods, scopes and resources each authenticated device can use. The relay has
+no application permissions. See the [relay setup](../../apps/relay/README.md).
+
+## Start a network
+
+1. On the first machine create `Config::owner(relay_url, device_id)?` and
+   call `config.save(profile)?`. This creates a fresh network and owner keys.
+2. On each launch call `Node::start(Config::load(profile)?, handler)?`. The
+   handler takes the sender device ID and a JSON value, and returns JSON.
+   Keep the returned Node alive. A handler referring to its host should
+   capture a weak reference to avoid a cycle.
+3. List peers with `node.peers()` and request JSON with
+   `node.request(peer_id, payload)?`. Calls block for up to 30 seconds. Do
+   not hold Core locks across a remote call. On `outcome_unknown` reconcile
+   the operation ID with the executor before retrying. No request is replayed
+   automatically on reconnect.
+4. Bind local permissions and caches to the peer fingerprint. It covers the
+   network, device ID, role and both public keys. A replacement device using
+   the same name receives a different fingerprint.
+
+## Enroll and revoke
+
+The owner calls `node.invite(device_id, Role::Client)?` for a phone or
+`Role::Node` for a computer. Send the returned opaque token privately by
+QR or another authenticated channel. Do not log it or include it in publicly
+accessible links. Tokens expire after 120 seconds.
+
+The new installation calls `Pairing::begin_for(token, expected_role)?`. It
+generates its own permanent keys and sends a signed identity claim over a
+separate two-party Noise channel. The token grants access only to that
+temporary channel. The owner sees the claim in `node.pending()`. Compare
+`pairing.fingerprint()` and the pending fingerprint on the two devices, then
+call `node.approve(invitation_id, fingerprint)?` or
+`node.cancel_invite(invitation_id)?`. The first valid identity binds the
+invitation. A second identity cannot claim it. Finish on the new device
+with `pairing.finish()?.save(profile)?`, then load the profile and start a
+normal Node. All enrollment calls should run off the UI thread.
+
+The owner calls `node.revoke(device_id)?`. Enrollment and revocation update
+an Ed25519-signed, versioned membership snapshot. Connected devices exchange
+snapshots inside their authenticated channel before accepting RPC. A newer
+valid snapshot reconnects the transport, interrupting pending calls. When
+loaded from disk, later snapshots are stored beside the immutable private
+`mesh.json` as `members-<network>-<version>.json`. Keep the entire private
+profile together. Use a single owning application for each profile.
+
+Changes propagate when an authorized device with a newer signed snapshot is
+reachable. Two isolated devices that only have the same old snapshot cannot
+detect an unseen revocation. Hosts should require fresh authority for sensitive
+operations during a partition. This implementation has one owner and no
+owner transfer or recovery key.
+
+## Protocol and native clients
+
+Each pair uses Snow's Noise KK exchange with pinned X25519 public keys,
+ChaChaPoly and SHA-256. The prologue binds the device identities. No command
+travels in a handshake. Noise's ordered record counters reject replay and
+new sessions use fresh handshakes. RPC envelopes up to 4 MiB are divided
+into 60 KiB chunks inside the encrypted channel. A node permits 32 pending
+requests, eight concurrent handlers and 32 trusted peers.
+
+The native ABI in [inf_transport.h](include/inf_transport.h) exposes
+`inf_transport_call` and `inf_transport_free` from the static and dynamic
+libraries. Pass UTF-8 JSON `{"method":"peers","params":{}}`. The caller must
+free the returned string once. Replies are `{"result":...}` or
+`{"error":{"code":"...","message":"..."}}`. A successful transport request
+wraps the remote application's response, including any application error.
+
+| Method      | Parameters    | Result                             |
+| ----------- | ------------- | ---------------------------------- |
+| open        | profile       | deviceId, or error code not_paired |
+| pair.begin  | token         | fingerprint                        |
+| pair.finish | profile       | deviceId, with connection opened   |
+| pair.cancel | none          | null                               |
+| peers       | none          | peer array                         |
+| request     | peer, payload | remote response                    |
+| close       | none          | null                               |
+
+The native client accepts only the client role, with outbound calls to nodes.
+It owns one active session per process. Supply the profile path from native
+code using an app-private directory excluded from backups. Keep device keys
+out of the React layer. Schedule calls on background threads. Cancelling a
+pending approval may run on another thread.
