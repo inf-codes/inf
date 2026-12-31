@@ -369,14 +369,15 @@ export function MessageScroller({
     const targets = railTargetsRef.current;
     if (!viewport || targets.length === 0) return;
 
-    if (viewport.scrollTop <= followThreshold) {
+    const extent = viewport.scrollHeight - viewport.clientHeight;
+    // In short transcripts the two edge thresholds can overlap.
+    const edge = Math.min(followThreshold, extent / 2);
+    if (viewport.scrollTop <= edge) {
       setActiveRailId(targets[0].id);
       return;
     }
 
-    const distanceFromEnd =
-      viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight;
-    if (distanceFromEnd <= followThreshold) {
+    if (extent - viewport.scrollTop <= edge) {
       setActiveRailId(targets[targets.length - 1].id);
       return;
     }
@@ -663,6 +664,7 @@ export function MessageScroller({
   }, []);
   const jumpToLatest = () => {
     if (history) return history.scrollTo(history.items.length - 1);
+    setActiveRailId(railItems.at(-1)?.id ?? "");
     setFollowing(true);
     scrollToEnd(reduce || !smooth ? "auto" : "smooth");
   };

@@ -207,7 +207,7 @@ export function useVirtualRows({
     let height = 0;
     let width = 0;
     let extent = 0;
-    let expected = -1;
+    let expected: number | undefined;
     let target: number | undefined;
     let input = false;
     let clipped = 0;
@@ -314,11 +314,17 @@ export function useVirtualRows({
       else setView(next);
     }
 
+    // WebKit's rubber-band scroll can report negative positions and values
+    // past the end. Neither is a real anchor for the next scroll or resize.
+    function scrollPosition(raw: number, limit: number) {
+      return Math.max(0, Math.min(raw, limit));
+    }
+
     function moved(top: number, limit: number) {
       // Removing an estimate or closing an overlay can clamp scrollTop
       // before ResizeObserver delivers the new extent. That is not a gesture.
       if (
-        expected < 0 ||
+        expected === undefined ||
         Math.abs(top - Math.min(expected, limit)) <= 0.5 ||
         (position.following && !input && extent !== limit)
       )
@@ -334,8 +340,8 @@ export function useVirtualRows({
 
     function resize(entries?: ResizeObserverEntry[]) {
       if (!box || !list || !length || !box.clientHeight) return;
-      const top = box.scrollTop;
       const limit = Math.max(0, box.scrollHeight - box.clientHeight);
+      const top = scrollPosition(box.scrollTop, limit);
       // The user can scroll after a render but before observer delivery.
       // Capture that intent against the old heights before replacing them.
       const scrolled = !!entries && moved(top, limit);
@@ -411,18 +417,21 @@ export function useVirtualRows({
         follow && target === undefined && (clipped || height > previousHeight)
           ? Math.max(0, next - extent)
           : 0;
-      expected = Math.max(0, Math.min(next, extent));
+      expected = scrollPosition(next, extent);
       if (Math.abs(top - expected) > 0.5) box.scrollTop = expected;
       if (measuredTarget) target = undefined;
       sync(expected, scrolled);
     }
 
     function onScroll() {
-      if (!box || !height || !length) return;
-      const top = box.scrollTop;
-      if (Math.abs(top - expected) <= 0.5) return;
+      if (!box || !height || !length || expected === undefined) return;
+      const raw = box.scrollTop;
+      if (Math.abs(raw - expected) <= 0.5) return;
       const limit =
-        top < expected ? box.scrollHeight - box.clientHeight : extent;
+        raw < expected
+          ? Math.max(0, box.scrollHeight - box.clientHeight)
+          : extent;
+      const top = scrollPosition(raw, limit);
       if (moved(top, limit)) sync(top, true);
     }
 

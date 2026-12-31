@@ -67,7 +67,7 @@ export interface PreviewRailProps {
   showPreview?: boolean;
   /** Which side of the rail the vertical preview card sits on. Default: "after" */
   previewSide?: "before" | "after";
-  /** Keep the selected tick lit when nothing is hovered or focused. Default: false */
+  /** Keep the selected tick lit independently of the preview. Default: false */
   highlightActive?: boolean;
   /** Length of each tick's slot along the rail (px). Default: 24 */
   itemSize?: number;
@@ -88,20 +88,19 @@ export interface PreviewRailProps {
 const RailTick = memo(function RailTick({
   horizontal,
   scale,
-  reduce,
 }: {
   horizontal: boolean;
   scale: number;
-  reduce: boolean;
 }) {
   return (
-    <motion.span
+    <span
       data-slot="preview-rail-tick"
       aria-hidden="true"
-      animate={horizontal ? { scaleY: scale } : { scaleX: scale }}
-      transition={reduce ? { duration: 0 } : SPRING_LAYOUT}
+      style={{
+        transform: horizontal ? `scaleY(${scale})` : `scaleX(${scale})`,
+      }}
       className={cn(
-        "block bg-current",
+        "block bg-current motion-safe:transition-transform motion-safe:duration-100 motion-safe:ease-out",
         horizontal ? "h-12 w-0.5 origin-bottom" : "h-0.5 w-12 origin-left",
         scale === 1 && "text-foreground",
       )}
@@ -193,7 +192,7 @@ export function PreviewRail({
   const [offset, setOffset] = useState(0);
   const focus = useRef<number | null>(null);
   const capacity = windowed
-    ? Math.max(1, Math.ceil((windowed.height - 32) / itemSize))
+    ? Math.max(1, Math.floor((windowed.height - 32) / itemSize))
     : items.length;
   const scrollable = capacity < items.length;
   const first = scrollable
@@ -246,8 +245,13 @@ export function PreviewRail({
     }
   });
   const displayedId = hoveredId ?? pinnedId ?? focusedId ?? "";
-  const highlightedId = displayedId || (highlightActive ? selectedId : "");
-  const displayedIndex = visible.findIndex((item) => item.id === highlightedId);
+  const displayedIndex = visible.findIndex((item) => item.id === displayedId);
+  // The transcript can scroll while a stationary pointer, keyboard focus
+  // or touch preview stays on another message. Keep the current tick longest.
+  const highlightedId = highlightActive ? selectedId : displayedId;
+  const highlightedIndex = highlightActive
+    ? visible.findIndex((item) => item.id === selectedId)
+    : displayedIndex;
   const previews = windowed
     ? displayedId && displayedIndex >= 0
       ? [visible[displayedIndex]]
@@ -369,23 +373,21 @@ export function PreviewRail({
           const selected = item.id === selectedId;
           const highlighted = item.id === highlightedId;
           const distance =
-            retained || displayedIndex < 0
+            retained || highlightedIndex < 0
               ? Number.POSITIVE_INFINITY
-              : Math.abs(index - displayedIndex);
+              : Math.abs(index - highlightedIndex);
           const scale = highlighted
             ? 1
-            : distance === 1
-              ? 0.68
-              : distance === 2
-                ? 0.44
-                : 0.25;
+            : item.id === displayedId
+              ? 0.8
+              : distance === 1
+                ? 0.68
+                : distance === 2
+                  ? 0.44
+                  : 0.25;
 
           const itemContent = (
-            <RailTick
-              horizontal={isHorizontal}
-              reduce={!!reduce}
-              scale={scale}
-            />
+            <RailTick horizontal={isHorizontal} scale={scale} />
           );
 
           const sharedClassName = cn(
