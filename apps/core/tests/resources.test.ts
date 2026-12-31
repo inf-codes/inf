@@ -462,12 +462,14 @@ native(
           assert.equal(params.includeHidden,false);
           if(step===4){
             assert.equal(params.cursor,undefined);
-            send({data:[{id:"internal",model:"fake-a",displayName:"Example A",isDefault:true,metadata:"private"},
+            send({data:[{id:"internal",model:"fake-a",displayName:"Example A",isDefault:true,metadata:"private",
+                supportedReasoningEfforts:["xhigh",{reasoningEffort:"max"},"ultra",{reasoningEffort:"persistent"},"max","invalid",null],
+                serviceTiers:[{id:"priority",name:"Fast"},"fast",null,"other"]},
               {model:"hidden",hidden:true}],nextCursor:"next"});
           }else{
             assert.equal(params.cursor,"next");
             await Bun.write("checked","yes");
-            send({data:[{id:"fake-b"},{model:"fake-a"}],nextCursor:null});
+            send({data:[{id:"fake-b",additionalSpeedTiers:["fast","ultrafast"]},{model:"fake-a"}],nextCursor:null});
           }
         }
       }
@@ -487,8 +489,20 @@ native(
       },
     ]);
     const models = [
-      { id: "fake-a", name: "Example A", default: true },
-      { id: "fake-b", name: "fake-b", default: false },
+      {
+        id: "fake-a",
+        name: "Example A",
+        default: true,
+        supportedEfforts: ["xhigh", "max", "ultra", "persistent"],
+        plan: true,
+        serviceTiers: ["default", "fast"],
+      },
+      {
+        id: "fake-b",
+        name: "fake-b",
+        default: false,
+        serviceTiers: ["default", "fast", "ultrafast"],
+      },
     ];
     const core = start(profile, file);
     try {

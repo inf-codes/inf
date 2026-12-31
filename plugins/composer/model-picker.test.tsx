@@ -107,6 +107,28 @@ test("the footer is driven by actual capabilities and exposes slider steps to ke
   expect(view).toContain('role="combobox"');
   expect(view).toContain("Ultrafast");
   expect(view).not.toContain(labels.premium);
+  const extended = {
+    ...model,
+    efforts: [...model.efforts, "max", "ultra", "persistent"],
+    serviceTiers: ["default", "fast"],
+  };
+  const codex = { ...agent, id: "inf.provider-codex" };
+  const previous = {
+    ...choice,
+    provider: codex.id,
+    effort: "persistent",
+    serviceTier: "priority",
+  };
+  const selected = modelChoice(codex, extended, previous);
+  expect(selected.serviceTier).toBe("fast");
+  const extendedView = renderToStaticMarkup(
+    <ModelControls choice={selected} model={extended} onChange={change} />,
+  );
+  expect(extendedView).toContain('aria-valuetext="Persistent"');
+  expect(extendedView).toContain('aria-valuenow="7"');
+  expect(extendedView).toContain("Fast");
+  expect(extendedView).not.toContain("Priority");
+  expect(modelChoice(codex, model, selected).effort).toBeUndefined();
   const none = renderToStaticMarkup(
     <ModelControls
       choice={choice}
@@ -120,10 +142,18 @@ test("the footer is driven by actual capabilities and exposes slider steps to ke
 
 test("compact model indicators reflect supported effort and speed without pretending to know custom levels", () => {
   expect(
-    ["none", "low", "medium", "high", "xhigh", "max", "ultra", "custom"].map(
-      reasoningBars,
-    ),
-  ).toEqual([0, 1, 2, 3, 4, 5, 6, undefined]);
+    [
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+      "ultra",
+      "persistent",
+      "custom",
+    ].map(reasoningBars),
+  ).toEqual([0, 1, 2, 3, 4, 5, 6, 7, undefined]);
   const view = (tier: string, effort: string) =>
     renderToStaticMarkup(<ModelIndicators effort={effort} tier={tier} />);
   expect(view("fast", "medium").match(/data-icon="lightning"/g)).toHaveLength(

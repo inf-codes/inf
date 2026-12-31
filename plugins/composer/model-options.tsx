@@ -154,7 +154,7 @@ export function ModelControls({ model, choice, onChange }: OptionProps) {
       {levels.length > 0 && (
         <div className="flex min-w-0 flex-1 items-center gap-1">
           <span
-            className="w-[4.25rem] max-w-[42%] truncate text-(length:--text-ui) font-medium"
+            className="w-[5rem] max-w-[48%] truncate text-(length:--text-ui) font-medium"
             title={steps[effort]}
           >
             {steps[effort]}
@@ -178,7 +178,11 @@ export function ModelControls({ model, choice, onChange }: OptionProps) {
           value={speed === "default" ? "" : speed}
           className="ml-auto w-[6.75rem] max-w-[44%] shrink-0 text-(length:--text-ui) font-medium"
           onValueChange={(next) =>
-            onChange({ ...choice, serviceTier: next || undefined })
+            onChange({
+              ...choice,
+              serviceTier:
+                next || (speeds.includes("default") ? "default" : undefined),
+            })
           }
           items={[
             {

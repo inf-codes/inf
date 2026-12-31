@@ -78,25 +78,37 @@ async function listModels(server: NativeStream, pending?: Input[]) {
           ? row.displayName.slice(0, 192)
           : id;
       const supportedEfforts = Array.isArray(row.supportedReasoningEfforts)
-        ? row.supportedReasoningEfforts.flatMap((entry) => {
-            const level = object(entry).reasoningEffort;
-            return typeof level === "string" && validEffort.test(level)
-              ? [level]
-              : [];
-          })
+        ? [
+            ...new Set(
+              row.supportedReasoningEfforts.flatMap((entry) => {
+                const level = record(entry) ? entry.reasoningEffort : entry;
+                return typeof level === "string" && validEffort.test(level)
+                  ? [level]
+                  : [];
+              }),
+            ),
+          ]
         : undefined;
+      // Different app-server versions advertise the speed as a string or
+      // an object. Preserve the capabilities of this model only.
+      const tiers = Array.isArray(row.serviceTiers)
+        ? row.serviceTiers
+        : row.additionalSpeedTiers;
+      const speeds = new Set(["default"]);
+      if (Array.isArray(tiers)) {
+        for (const tier of tiers) {
+          const key = record(tier) ? tier.id : tier;
+          if (key === "priority" || key === "fast") speeds.add("fast");
+          if (key === "ultrafast") speeds.add(key);
+        }
+      }
       models.push({
         id,
         name,
         default: row.isDefault === true,
         supportedEfforts,
         plan: supportedEfforts?.length ? true : undefined,
-        serviceTiers: Array.isArray(row.serviceTiers)
-          ? row.serviceTiers.flatMap((t) => {
-              const id = object(t).id;
-              return typeof id === "string" && modelId.test(id) ? [id] : [];
-            })
-          : undefined,
+        serviceTiers: speeds.size > 1 ? [...speeds] : undefined,
       });
     }
     if (result.nextCursor == null) return models;
@@ -199,7 +211,8 @@ async function check(ctx: PluginContext) {
 
 // App Server uses newline-delimited messages without a jsonrpc field. Answer
 // requests explicitly so an unsupported tool never waits for a silent client.
-const validEffort = /^(none|minimal|low|medium|high|xhigh)$/;
+const validEffort =
+  /^(none|minimal|low|medium|high|xhigh|max|ultra|persistent)$/;
 type Session = {
   ctx: PluginContext;
   threadId: string;
@@ -913,7 +926,8 @@ async function prompt(
         ...selected,
         threadId,
         effort: input.effort,
-        serviceTierForTurn: input.serviceTier,
+        serviceTierForTurn:
+          input.serviceTier === "priority" ? "fast" : input.serviceTier,
         ...((resumed || forked) && bridge.instructions
           ? {
               additionalContext: {

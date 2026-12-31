@@ -92,7 +92,10 @@ export function useProvider(
     model: value.model,
     modelName: available ? label : undefined,
     effort: value.effort,
-    serviceTier: value.serviceTier,
+    serviceTier:
+      provider === codex && value.serviceTier === "priority"
+        ? "fast"
+        : value.serviceTier,
     promptMode: value.promptMode,
     sessionOptions: value.sessionOptions,
     permission: value.permission,

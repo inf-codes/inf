@@ -59,10 +59,10 @@ export function ModelIndicators({
     >
       {(bars !== undefined || !effort) && (
         <span
-          className="inline-flex h-3 items-end gap-px"
+          className="inline-flex h-3.5 items-end gap-px"
           data-effort-bars={bars ?? "auto"}
         >
-          {[1, 2, 3, 4, 5, 6].map((level) => (
+          {[1, 2, 3, 4, 5, 6, 7].map((level) => (
             <span
               key={level}
               className="w-[2px] rounded-sm bg-current transition-opacity duration-100 motion-reduce:transition-none"

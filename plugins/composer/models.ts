@@ -93,7 +93,10 @@ export function modelChoice(
   const active = model ?? fallback;
   const saved = previous?.provider === agent.id ? previous : null;
   const effort = saved?.effort;
-  const tier = saved?.serviceTier;
+  const tier =
+    agent.id === codex && saved?.serviceTier === "priority"
+      ? "fast"
+      : saved?.serviceTier;
   const fields = agent.sessionOptions ? (active?.sessionOptions ?? []) : [];
   const sessionOptions = selectedOptions(fields, saved?.sessionOptions ?? {});
   return {
@@ -143,5 +146,7 @@ export function reasoningBars(level: string) {
       return 5;
     case "ultra":
       return 6;
+    case "persistent":
+      return 7;
   }
 }

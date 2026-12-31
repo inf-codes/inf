@@ -192,6 +192,8 @@ native(
       }
       assert.equal(params.collaborationMode.mode,"plan");
       assert.equal(params.serviceTierForTurn,"fast");
+      assert.equal(params.effort,"persistent");
+      assert.equal(params.collaborationMode.settings.reasoning_effort,"persistent");
       reply({turn:{id:turnId}});
       notify("item/agentMessage/delta",{itemId:"m1",delta:"Hi 🐧"});
       notify("item/started",{item:{type:"commandExecution",id:"a",command:"example",cwd:"/example"}});
@@ -265,6 +267,7 @@ native(
         promptMode: "plan",
         permission: "auto",
         serviceTier: "fast",
+        effort: "persistent",
       });
       const q = await core.waitFor(id, "waiting_for_input");
       expect(q.questions[0].options[0].description).toBe("Sky");

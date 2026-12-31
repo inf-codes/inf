@@ -82,7 +82,14 @@ export function useModelLoader(
       const rows = result.models.map((m) => ({
         ...m,
         efforts: m.supportedEfforts ?? [],
-        serviceTiers: m.serviceTiers ?? [],
+        serviceTiers:
+          id === codex
+            ? [
+                ...new Set(
+                  m.serviceTiers?.map((t) => (t === "priority" ? "fast" : t)),
+                ),
+              ]
+            : (m.serviceTiers ?? []),
         default: override ? m.id === fallback : m.default,
       }));
       normalized.set(result, rows);
