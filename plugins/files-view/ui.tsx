@@ -431,14 +431,10 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
   );
 }
 
-function Toggle({
-  rightPanel,
-  header = false,
-  workspace,
-}: Selection & { header?: boolean }) {
+function Toggle({ rightPanel, workspace }: Selection) {
   if (!rightPanel) return null;
   const active = rightPanel.active === id;
-  const label = header ? "Open chat files" : "Files";
+  const label = "Open chat files";
   return (
     <Tooltip>
       <TooltipTrigger
@@ -449,21 +445,17 @@ function Toggle({
             aria-pressed={active}
             variant="ghost"
             size="icon"
-            className={
-              header
-                ? "size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
-                : "size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-            }
+            className="size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
             onClick={() => rightPanel.show(active ? undefined : id)}
           />
         }
       >
-        <Icon glyph={header ? sidebar : folder} size={header ? 16 : 18} />
+        <Icon glyph={sidebar} size={16} />
       </TooltipTrigger>
-      <TooltipContent side={header ? "bottom" : "right"}>
+      <TooltipContent side="bottom">
         {active
           ? "Close files"
-          : header && workspace
+          : workspace
             ? "Files · " + workspace.path
             : label}
       </TooltipContent>
@@ -472,9 +464,6 @@ function Toggle({
 }
 
 export default defineView((ui) => {
-  ui.slots.add<Selection>("workbench.tools/v1", Toggle);
-  ui.slots.add<Selection>("workbench.header.trailing/v1", (selection) => (
-    <Toggle {...selection} header />
-  ));
+  ui.slots.add<Selection>("workbench.header.trailing/v1", Toggle);
   ui.slots.add<Selection>("workbench.right/v1", Files);
 });

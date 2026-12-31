@@ -1,6 +1,6 @@
 {
   "id": "inf.files-view",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "Files",
   "description": "Browse workspace files and review local edits.",
   "author": "inf.codes",
@@ -9,11 +9,7 @@
   "usage": "Open Files from the chat header to browse its current workspace, edit in Monaco or review Git changes.",
   "requires": {
     "uiApi": "^1.0.0",
-    "slots": [
-      "workbench.tools/v1",
-      "workbench.header.trailing/v1",
-      "workbench.right/v1"
-    ]
+    "slots": ["workbench.header.trailing/v1", "workbench.right/v1"]
   },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

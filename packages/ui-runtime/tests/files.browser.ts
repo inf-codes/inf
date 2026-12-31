@@ -87,6 +87,7 @@ test.skipIf(process.platform === "win32")(
         exact: true,
       });
       await button("Design notes").click();
+      expect(await button("Files").count()).toBe(0);
       await open.click();
       await panel.getByText("main", { exact: true }).waitFor();
       expect(await selector.inputValue()).toBe(first.id);
@@ -199,7 +200,8 @@ test.skipIf(process.platform === "win32")(
       await shot("files-mobile");
       await button("Close file").click();
       await button("Close files").click();
-      await button("Files").click();
+      expect(await button("Files").count()).toBe(0);
+      await open.click();
       await page
         .getByRole("dialog")
         .getByRole("button", { name: "Browse", exact: true })

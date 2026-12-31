@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
+import { chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPlugin } from "../../../packages/plugin-sdk/build";
 import { catalog, newProfile, start } from "./harness";
@@ -192,6 +194,131 @@ test("turn provenance distinguishes identical prompts and survives nested forks"
     await core.stop();
   }
 });
+
+test.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+  "Inf Control creates and reuses an approved Git worktree as the Codex working folder",
+  async () => {
+    const profile = realpathSync(newProfile());
+    const repo = join(profile, "project");
+    const destination = `${repo}-verify`;
+    mkdirSync(repo);
+    function git(...args: string[]) {
+      const result = Bun.spawnSync(["git", "-C", repo, ...args], {
+        env: {
+          PATH: process.env.PATH,
+          GIT_CONFIG_GLOBAL: "/dev/null",
+          GIT_CONFIG_NOSYSTEM: "1",
+        },
+      });
+      if (result.exitCode) throw Error(result.stderr.toString());
+    }
+    git("init", "--quiet", "--template=", "--initial-branch=main");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "--allow-empty",
+      "--quiet",
+      "-m",
+      "Initial fixture",
+    );
+    const providerId = "inf.provider-codex";
+    const path = join(profile, "codex");
+    await Bun.write(
+      path,
+      `#!${process.execPath} --no-env-file
+import assert from "node:assert/strict";
+const emit = frame => console.log(JSON.stringify(frame));
+const threadId = "local-thread", turnId = "local-turn";
+for await (const line of console) {
+  const {method, id, params} = JSON.parse(line);
+  if (method === "initialize") emit({id, result: {}});
+  if (method === "thread/start") {
+    assert.equal(params.cwd, process.cwd());
+    assert.equal(params.sandbox, "read-only");
+    emit({id, result: {thread: {id: threadId}}});
+  }
+  if (method === "turn/start") {
+    assert.equal(params.cwd, process.cwd());
+    emit({id, result: {turn: {id: turnId}}});
+    emit({method: "item/agentMessage/delta", params: {threadId, turnId, itemId: "cwd", delta: process.cwd()}});
+    emit({method: "turn/completed", params: {threadId, turnId, turn: {id: turnId, status: "completed"}}});
+  }
+}
+`,
+    );
+    await chmod(path, 0o700);
+    const core = start(profile);
+    try {
+      await core.call("binaries.bind", {
+        plugin: providerId,
+        binary: "codex",
+        path,
+      });
+      const { chat, project } = await core.plugin("inf.projects", "open", {
+        path: repo,
+      });
+      const { request, read, call } = api(core);
+      const branch = (workspaceId: string) =>
+        core.plugin("inf.files", "branch", { workspaceId });
+      const delegate = async (worktree: string, title: string) => {
+        const proposal = await request(chat.id, {
+          action: "start",
+          provider: providerId,
+          title,
+          message: "Report your working directory",
+          worktree,
+        });
+        expect(proposal.status).toBe("awaiting_confirmation");
+        const [review] = (await read()).proposals;
+        expect(review.workspacePath).toBe(destination);
+        const creating = worktree.startsWith("new:");
+        expect(review.branch).toBe(creating ? "inf/verify" : undefined);
+        expect(existsSync(destination)).toBe(!creating);
+        const { chatId } = await call("decide", {
+          id: review.id,
+          proof: review.proof,
+          approve: true,
+        });
+        const { turns } = await core.conversation("page", { chatId });
+        expect(turns).toHaveLength(1);
+        await core.waitFor(turns[0].id, "completed");
+        const history = await core.conversation("history", { chatId });
+        expect(history[1]).toMatchObject({
+          role: "assistant",
+          text: destination,
+        });
+        return chatId;
+      };
+      const first = await delegate("new:verify", "Worker");
+      const { items } = await request(chat.id, { action: "worktrees" });
+      expect(items).toHaveLength(2);
+      const linked = items.find(
+        (item: { name: string }) => item.name === "project-verify",
+      );
+      expect(linked.current).toBe(false);
+      const second = await delegate(linked.id, "Reviewer");
+      expect(second).not.toBe(first);
+      const state = await core.call("state.snapshot");
+      expect(state.workspaces).toHaveLength(2);
+      const selected = state.workspaces.find(
+        (ws: { path: string }) => ws.path === destination,
+      );
+      expect(selected.projectId).toBe(project.id);
+      for (const id of [first, second])
+        expect(state.chats).toContainEqual(
+          expect.objectContaining({ id, workspaceId: selected.id }),
+        );
+      expect(await branch(selected.id)).toEqual({ branch: "inf/verify" });
+      expect(await branch(chat.workspaceId)).toEqual({ branch: "main" });
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
 
 test("unanswered reviews are invalidated on disable and restart", async () => {
   let core = start();
