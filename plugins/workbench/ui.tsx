@@ -59,7 +59,7 @@ function Workbench() {
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
   const { width, gap, divider, narrow } = usePanelWidth();
-  const [panelId, showPanel] = useState<string>();
+  const [panels, showPanel] = useState(() => new Map<string, string>());
   const [compactPanel, setCompactPanel] = useState(narrow);
   const content = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -179,6 +179,11 @@ function Workbench() {
     });
     return chat;
   }
+  const panelKey = JSON.stringify([
+    state?.identity.networkId,
+    node,
+    chat?.id ?? draft?.id,
+  ]);
   const context: Selection = {
     project,
     workspace,
@@ -191,14 +196,20 @@ function Workbench() {
     closeRepository: () => setOpening(undefined),
     openSidebar: showChats,
     rightPanel: {
-      active: screens.activeId ? undefined : panelId,
+      active: screens.activeId ? undefined : panels.get(panelKey),
       compact: compactPanel,
       show(id) {
         if (id) {
           screens.clear();
           closeDrawer();
         }
-        showPanel(id);
+        showPanel((previous) => {
+          const next = new Map(previous);
+          next.delete(panelKey);
+          if (id) next.set(panelKey, id);
+          if (next.size > 128) next.delete(next.keys().next().value ?? "");
+          return next;
+        });
       },
     },
   };

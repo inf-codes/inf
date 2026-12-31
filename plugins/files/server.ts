@@ -57,11 +57,14 @@ export default definePlugin((ctx) => {
     const header = [
       "--- /dev/null",
       `+++ b/${file.path}`,
-      `@@ -0,0 +1,${lines.length} @@`,
+      `@@ -0,0 +${lines.length ? 1 : 0},${lines.length} @@`,
     ];
+    const body = lines.map((line) => `+${line}`);
+    if (content && !content.endsWith("\n"))
+      body.push("\\ No newline at end of file");
     return {
       path: file.path,
-      diff: [...header, ...lines.map((line) => "+" + line), ""].join("\n"),
+      diff: [...header, ...body, ""].join("\n"),
     };
   });
 });

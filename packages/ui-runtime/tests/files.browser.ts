@@ -86,6 +86,10 @@ test.skipIf(process.platform === "win32")(
         name: "Open chat files",
         exact: true,
       });
+      const changes = page.locator("main > header").getByRole("button", {
+        name: "Open Git changes",
+        exact: true,
+      });
       await button("Design notes").click();
       expect(await button("Files").count()).toBe(0);
       await open.click();
@@ -93,11 +97,31 @@ test.skipIf(process.platform === "win32")(
       expect(await selector.inputValue()).toBe(first.id);
       await button("Close files").click();
       await button("Review release notes").click();
+      await changes.getByText("4", { exact: true }).waitFor();
+      await changes.click();
+      await panel.getByText("feature/editor", { exact: true }).waitFor();
+      await button("Diff example.txt").waitFor();
+      await shot("git-changes");
+      await button("Diff example.txt").click();
+      await panel
+        .locator('[data-change="added"]')
+        .getByText("<strong>Untracked</strong>", { exact: true })
+        .waitFor();
+      await button("Close file").click();
+      await changes.click();
+      await panel.waitFor({ state: "hidden" });
       await open.click();
       await panel.getByText("feature/editor", { exact: true }).waitFor();
       expect(await selector.inputValue()).toBe(id);
       await selector.selectOption(first.id);
       await panel.getByText("main", { exact: true }).waitFor();
+      await button("Changes").click();
+      await button("Diff src/note.txt").waitFor();
+      expect(await selector.inputValue()).toBe(first.id);
+      await button("Browse").click();
+      await changes.click();
+      await button("Diff example.txt").waitFor();
+      expect(await selector.inputValue()).toBe(id);
       await button("Close files").click();
       await open.click();
       await panel.getByText("feature/editor", { exact: true }).waitFor();
@@ -142,7 +166,15 @@ test.skipIf(process.platform === "win32")(
         .waitFor();
       await page.setViewportSize(desktop ?? { width: 1200, height: 800 });
       await lines.getByText("Unsaved text", { exact: true }).waitFor();
+      await changes.click();
+      await button("Diff example.txt").click();
+      await panel.locator('[data-change="added"]').waitFor();
+      await button("Close file").click();
+      await open.click();
+      await lines.getByText("Unsaved text", { exact: true }).waitFor();
       await button("Design notes").click();
+      await panel.waitFor({ state: "hidden" });
+      await open.click();
       await panel.getByText("main", { exact: true }).waitFor();
       expect(await selector.inputValue()).toBe(first.id);
       await button("Review release notes").click();
@@ -180,19 +212,27 @@ test.skipIf(process.platform === "win32")(
       await button("Changes").click();
       await button("Diff src/note.txt").click();
       const diff = panel.getByRole("region", { name: "Diff · src/note.txt" });
-      expect(await diff.locator("pre").textContent()).toContain(
-        "-Original\n+From workbench\n",
-      );
+      expect(
+        await diff.locator('[data-change="removed"]').textContent(),
+      ).toContain("Original");
+      expect(
+        await diff.locator('[data-change="added"]').textContent(),
+      ).toContain("From workbench");
       await shot("files-diff");
+      await button("Design notes").click();
+      await panel.getByText("main", { exact: true }).waitFor();
+      expect(await diff.count()).toBe(0);
+      await button("Review release notes").click();
+      await diff.locator('[data-change="added"]').waitFor();
       await button("Close file").click();
       await page.setViewportSize({ width: 390, height: 844 });
       await button("Diff example.txt").click();
       const mobile = page
         .getByRole("dialog")
         .getByRole("region", { name: "Diff · example.txt" });
-      expect(await mobile.locator("pre").textContent()).toContain(
-        "+<strong>Untracked</strong>",
-      );
+      expect(
+        await mobile.locator('[data-change="added"]').textContent(),
+      ).toContain("+<strong>Untracked</strong>");
       expect(await mobile.locator("strong").count()).toBe(0);
       expect(
         await mobile.evaluate((el) => el.scrollWidth <= el.clientWidth),

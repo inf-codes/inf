@@ -12,14 +12,23 @@ loads Monaco from the app and supports **Cmd+S** or **Ctrl+S**. Unsaved drafts
 stay in memory per computer and workspace while switching chats. Save before
 reloading the app or replacing the plugin.
 
-| Method | Fields in addition to workspaceId           | Result                                                   |
-| ------ | ------------------------------------------- | -------------------------------------------------------- |
-| list   | path (optional, defaults to workspace root) | Entries with name, path and kind                         |
-| read   | path                                        | Path, text content and revision                          |
-| write  | path, content, expectedRevision             | Updated text and revision                                |
-| branch | none                                        | Current worktree branch name or null for detached HEAD   |
-| status | none                                        | Paths and two-character Git status                       |
-| diff   | path                                        | Working tree diff against the index or untracked preview |
+| Method | Fields in addition to workspaceId           | Result                                                 |
+| ------ | ------------------------------------------- | ------------------------------------------------------ |
+| list   | path (optional, defaults to workspace root) | Entries with name, path and kind                       |
+| read   | path                                        | Path, text content and revision                        |
+| write  | path, content, expectedRevision             | Updated text and revision                              |
+| branch | none                                        | Current worktree branch name or null for detached HEAD |
+| status | none                                        | Paths and two-character Git status                     |
+| diff   | path                                        | Unified text patch for one changed file                |
+
+Use the chat's current workspace to review edits. Git status returns the
+two porcelain columns for the index and working tree. A rename appears as
+a deletion and an addition, so each path can be checked separately. For
+tracked files the preview compares the working copy to HEAD, including
+staged changes. If a local edit exactly reverses a staged edit, the preview
+shows the local edit against the index. Before the first commit it compares
+to the index and falls back to the staged addition. Untracked files appear
+as additions. Binary content cannot be previewed as text.
 
 `branch` returns `{ "branch": "feature/chat" }` for a named branch, including
 one with no commits. It never switches branches. Use the chat's `workspaceId`

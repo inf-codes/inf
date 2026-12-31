@@ -1,6 +1,6 @@
 {
   "id": "inf.files",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "name": "Workspace files",
   "description": "Read and edit text files and review Git changes.",
   "author": "inf.codes",

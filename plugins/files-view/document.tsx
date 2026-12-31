@@ -1,4 +1,6 @@
 import back from "@iconify-icons/ph/arrow-left";
+import refresh from "@iconify-icons/ph/arrows-clockwise";
+import { FileDiff } from "@inf.codes/ui/agents/file-diff";
 import { Button } from "@inf.codes/ui/components/button";
 import { CodeEditor } from "@inf.codes/ui/components/code-editor";
 import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
@@ -17,41 +19,29 @@ type Request = {
   scope: string;
 };
 
-function Diff({ text }: { text: string }) {
-  if (!text)
+function Diff({ text, path }: { text: string; path: string }) {
+  if (!text) {
     return (
-      <p className="text-sm text-muted-foreground">
-        No unstaged changes in this file.
+      <p className="p-3 text-sm text-muted-foreground">
+        No changes in this file.
       </p>
     );
-  let offset = 0;
-  let hunk = false;
-  const lines = text.split("\n");
-  if (lines.at(-1) === "") lines.pop();
+  }
+  // The pane already labels the file. Keep the Git preamble for copying
+  // and for mode-only patches that don't have any hunks.
+  const firstHunk = text.search(/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/m);
   return (
-    <pre className="m-0 min-h-0 flex-1 overflow-auto bg-background py-2 font-mono text-[13px] leading-5">
-      <code className="block min-w-max">
-        {lines.map((line) => {
-          offset += line.length + 1;
-          if (line.startsWith("@@")) hunk = true;
-          const style = line.startsWith("@@")
-            ? "bg-muted text-muted-foreground"
-            : hunk && line.startsWith("+")
-              ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-              : hunk && line.startsWith("-")
-                ? "bg-red-500/10 text-red-800 dark:text-red-300"
-                : hunk
-                  ? ""
-                  : "text-muted-foreground";
-          return (
-            <span key={offset} className={`block px-3 ${style}`}>
-              {line}
-              {"\n"}
-            </span>
-          );
-        })}
-      </code>
-    </pre>
+    <div className="min-h-0 min-w-0 flex-1 overflow-auto px-3 pb-2 [container-type:size] [&_[data-slot=file-diff-viewport]]:max-h-[max(4rem,calc(100cqh-3rem))]!">
+      <FileDiff
+        file={path}
+        patch={firstHunk > 0 ? text.slice(firstHunk) : text}
+        copyText={text}
+        status="complete"
+        labels={{ applied: "Working tree changes" }}
+        defaultOpen
+        className="min-w-0 [&_[role=region]>div]:pl-0"
+      />
+    </div>
   );
 }
 
@@ -108,7 +98,7 @@ export function DocumentPane({
       setReview(action);
       return;
     }
-    drafts.delete(scope);
+    if (!diff) drafts.delete(scope);
     if (action === "close") return close();
     setReview(undefined);
     setSaved(false);
@@ -160,13 +150,17 @@ export function DocumentPane({
         >
           <Icon glyph={back} size={16} />
         </Button>
-        <span
-          dir="rtl"
-          className="min-w-0 truncate text-left font-mono text-xs"
-          title={path}
-        >
-          <bdi dir="ltr">{path}</bdi>
-        </span>
+        {diff ? (
+          <span className="text-xs text-muted-foreground">Back to changes</span>
+        ) : (
+          <span
+            dir="rtl"
+            className="min-w-0 truncate text-left font-mono text-xs"
+            title={path}
+          >
+            <bdi dir="ltr">{path}</bdi>
+          </span>
+        )}
         {dirty && (
           <span
             aria-hidden="true"
@@ -174,7 +168,16 @@ export function DocumentPane({
           />
         )}
         {diff && (
-          <span className="ms-auto text-xs text-muted-foreground">Diff</span>
+          <Button
+            className="ml-auto"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Reload diff"
+            title="Reload diff"
+            onClick={() => request("reload")}
+          >
+            <Icon glyph={refresh} />
+          </Button>
         )}
       </div>
       {file && (
@@ -201,7 +204,9 @@ export function DocumentPane({
           )}
         </div>
       )}
-      {document && "diff" in document && <Diff text={document.diff} />}
+      {document && "diff" in document && (
+        <Diff path={path} text={document.diff} />
+      )}
       {!document && !error && (
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
@@ -213,43 +218,45 @@ export function DocumentPane({
           {error}
         </p>
       )}
-      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-3 py-2">
-        {review ? (
-          <>
-            <p className="mr-auto text-sm">Discard unsaved changes?</p>
-            <Button variant="outline" onClick={() => setReview(undefined)}>
-              Keep editing
-            </Button>
-            <Button variant="destructive" onClick={() => request(review)}>
-              {review === "close" ? "Discard changes" : "Discard and reload"}
-            </Button>
-          </>
-        ) : (
-          <>
-            {file && (
-              <span
-                role="status"
-                className="mr-auto text-xs text-muted-foreground"
-              >
-                {saved ? "Saved" : dirty ? "Unsaved" : "UTF-8"}
-              </span>
-            )}
-            <Button
-              variant="ghost"
-              disabled={saving}
-              onClick={() => request("reload")}
-            >
-              Reload
-            </Button>
-
-            {file && (
-              <Button disabled={!dirty || saving} onClick={save}>
-                {saving ? "Saving…" : "Save"}
+      {!diff && (
+        <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-3 py-2">
+          {review ? (
+            <>
+              <p className="mr-auto text-sm">Discard unsaved changes?</p>
+              <Button variant="outline" onClick={() => setReview(undefined)}>
+                Keep editing
               </Button>
-            )}
-          </>
-        )}
-      </div>
+              <Button variant="destructive" onClick={() => request(review)}>
+                {review === "close" ? "Discard changes" : "Discard and reload"}
+              </Button>
+            </>
+          ) : (
+            <>
+              {file && (
+                <span
+                  role="status"
+                  className="mr-auto text-xs text-muted-foreground"
+                >
+                  {saved ? "Saved" : dirty ? "Unsaved" : "UTF-8"}
+                </span>
+              )}
+              <Button
+                variant="ghost"
+                disabled={saving}
+                onClick={() => request("reload")}
+              >
+                Reload
+              </Button>
+
+              {file && (
+                <Button disabled={!dirty || saving} onClick={save}>
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }

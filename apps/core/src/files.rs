@@ -116,6 +116,10 @@ mod unix {
     }
 
     fn child(parent: &File, name: &str, flags: OFlags) -> Result<File> {
+        open_child(parent, name, flags).map_err(|_| denied())
+    }
+
+    fn open_child(parent: &File, name: &str, flags: OFlags) -> rustix::io::Result<File> {
         openat(
             parent,
             name,
@@ -123,7 +127,6 @@ mod unix {
             Mode::empty(),
         )
         .map(File::from)
-        .map_err(|_| denied())
     }
 
     fn root(path: &Path) -> Result<File> {
@@ -148,13 +151,23 @@ mod unix {
     }
 
     fn directory(parent: &File, path: &str) -> Result<File> {
+        find_directory(parent, path)?.ok_or_else(denied)
+    }
+
+    // A Git deletion can include the last file of a directory. Only a
+    // genuinely absent component is a candidate for a deletion preview.
+    fn find_directory(parent: &File, path: &str) -> Result<Option<File>> {
         let mut current = parent.try_clone()?;
         if path.is_empty() {
-            return Ok(current);
+            return Ok(Some(current));
         }
         validate(path)?;
         for name in path.split('/') {
-            current = child(&current, name, OFlags::RDONLY | OFlags::DIRECTORY)?;
+            current = match open_child(&current, name, OFlags::RDONLY | OFlags::DIRECTORY) {
+                Ok(dir) => dir,
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                Err(_) => return Err(denied()),
+            };
             // Nested repositories are separate workspaces.
             if !matches!(
                 statat(&current, ".git", AtFlags::SYMLINK_NOFOLLOW),
@@ -163,7 +176,7 @@ mod unix {
                 return Err(denied());
             }
         }
-        Ok(current)
+        Ok(Some(current))
     }
 
     fn text(file: &mut File) -> Result<String> {
@@ -381,31 +394,91 @@ mod unix {
             Ok(json!({"branch": (!name.is_empty()).then_some(name)}))
         }
 
-        fn git(&self, path: Option<&str>) -> Result<Value> {
-            let git_dir = self.checked_git_dir()?;
-            if let Some(path) = path {
+        fn review_file_exists(&self, path: &str) -> Result<bool> {
+            validate(path)?;
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            let Some(dir) = find_directory(&self.root, parent)? else {
+                return Ok(false);
+            };
+            match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(meta)
+                    if FileType::from_raw_mode(meta.st_mode) == FileType::RegularFile
+                        && meta.st_nlink == 1 =>
+                {
+                    Ok(true)
+                }
+                Err(rustix::io::Errno::NOENT) => Ok(false),
+                _ => Err(denied()),
+            }
+        }
+
+        fn diff(&self, git_dir: &Path, path: &str) -> Result<Value> {
+            let file = if self.review_file_exists(path)? {
                 let mut file = self.file(path, false)?;
-                text(&mut file)?;
-                let diff = git_command(
-                    &self.path,
-                    &git_dir,
-                    &[
-                        "diff",
-                        "--no-color",
-                        "--no-ext-diff",
-                        "--no-textconv",
-                        "--no-renames",
-                        "--ignore-submodules=all",
-                        "--",
-                        path,
-                    ],
-                )?;
+                text(&mut file).map_err(|error| {
+                    if error.code == "permission_denied" {
+                        Error::new(
+                            "permission_denied",
+                            "Diff previews require a UTF-8 text file.",
+                        )
+                    } else {
+                        error
+                    }
+                })?;
+                Some(file)
+            } else {
+                None
+            };
+            let patch = |base: &[&str]| {
+                let mut args = vec![
+                    "-c",
+                    "core.quotePath=false",
+                    "diff",
+                    "--raw",
+                    "-z",
+                    "--patch",
+                    "--no-color",
+                    "--no-ext-diff",
+                    "--no-textconv",
+                    "--no-renames",
+                    "--ignore-submodules=all",
+                ];
+                args.extend_from_slice(base);
+                args.extend(["--", path]);
+                git_command(&self.path, git_dir, &args)
+            };
+            // Show the net edit including the index. Before the first commit
+            // there is no HEAD. A working edit can also undo a staged change.
+            let head = git_command(&self.path, git_dir, &["rev-parse", "--revs-only", "HEAD"])?;
+            let mut output = if head.is_empty() {
+                patch(&[])?
+            } else {
+                patch(&["HEAD"])?
+            };
+            if output.is_empty() {
+                output = if head.is_empty() {
+                    patch(&["--cached"])?
+                } else {
+                    patch(&[])?
+                };
+            }
+            let diff = review_patch(&output, path, file.is_some())?;
+            if let Some(file) = file {
                 let check = self.file(path, false)?.metadata()?;
                 let original = file.metadata()?;
                 if (original.dev(), original.ino()) != (check.dev(), check.ino()) {
                     return Err(conflict());
                 }
-                return Ok(json!({"path":path,"diff":diff}));
+            } else if self.review_file_exists(path)? {
+                return Err(conflict());
+            }
+            Ok(json!({"path":path,"diff":diff}))
+        }
+
+        fn git(&self, path: Option<&str>) -> Result<Value> {
+            let git_dir = self.checked_git_dir()?;
+            if let Some(path) = path {
+                return self.diff(&git_dir, path);
             }
             let changes = git_command(
                 &self.path,
@@ -424,18 +497,9 @@ mod unix {
                 let (Some(status), Some(path)) = (record.get(..2), record.get(3..)) else {
                     continue;
                 };
-                if validate(path).is_err() {
-                    continue;
-                }
-                let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-                let Ok(dir) = directory(&self.root, parent) else {
-                    continue;
-                };
-                match statat(&dir, name, AtFlags::SYMLINK_NOFOLLOW) {
-                    Ok(meta)
-                        if FileType::from_raw_mode(meta.st_mode) == FileType::RegularFile
-                            && meta.st_nlink == 1 => {}
-                    Err(rustix::io::Errno::NOENT) if status.contains('D') => (),
+                match self.review_file_exists(path) {
+                    Ok(true) => (),
+                    Ok(false) if status.contains('D') => (),
                     _ => continue,
                 }
                 if rows.len() >= LIST_LIMIT {
@@ -445,6 +509,31 @@ mod unix {
             }
             Ok(Value::Array(rows))
         }
+    }
+
+    // A literal pathspec can still refer to a whole deleted directory.
+    // Require a single exact regular-file record before exposing data.
+    fn review_patch<'a>(output: &'a str, path: &str, present: bool) -> Result<&'a str> {
+        if output.is_empty() && present {
+            return Ok("");
+        }
+        let (raw, body) = output.split_once("\0\0").ok_or_else(denied)?;
+        let (meta, name) = raw.split_once('\0').ok_or_else(denied)?;
+        let mut modes = meta.strip_prefix(':').ok_or_else(denied)?.split(' ');
+        let regular = |mode: Option<&str>| matches!(mode, Some("100644" | "100755" | "000000"));
+        if name != path
+            || !regular(modes.next())
+            || !regular(modes.next())
+            || (!present && !meta.ends_with(" D"))
+            || body.contains('\0')
+        {
+            return Err(denied());
+        }
+        // A missing file has no on-disk length to check before previewing it.
+        if !present && body.len() as u64 > FILE_LIMIT {
+            return Err(limit());
+        }
+        Ok(body)
     }
 
     // Only fixed Git operations and a read-only configuration check
