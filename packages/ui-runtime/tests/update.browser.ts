@@ -86,6 +86,8 @@ test("signed, independently built chat list preserves the draft and active turn"
     const page = browser.pages()[0];
     const errors: string[] = [];
     const releases: string[] = [];
+    const marketplaceCalls = new Set<string>();
+    let feedOffline = false;
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(4000);
     await page.exposeFunction(
@@ -93,6 +95,10 @@ test("signed, independently built chat list preserves the draft and active turn"
       async (cmd: string, args: { method: string; params: object }) => {
         if (cmd === "view_catalog") return releases;
         expect(cmd).toBe("call");
+        if (args.method.startsWith("market.")) {
+          marketplaceCalls.add(args.method);
+          if (feedOffline) throw Error("Server feed offline");
+        }
         return core.call(args.method, args.params);
       },
     );
@@ -133,8 +139,11 @@ test("signed, independently built chat list preserves the draft and active turn"
     await page.getByText(/Invalid publisher signature/).waitFor();
     expect(await button(`Update to ${version}`).count()).toBe(0);
     releases[0] = signed;
+    feedOffline = true;
     await button("Check for updates").click();
     await button(`Update to ${version}`).waitFor();
+    await page.getByText(/Server feed offline/).waitFor();
+    feedOffline = false;
     await shot("permissions");
     await button(`Update to ${version}`).click();
     await button("Roll back").waitFor();
@@ -160,6 +169,7 @@ test("signed, independently built chat list preserves the draft and active turn"
     await button("New chat in sample").waitFor();
     await button("Stop").click();
     await page.getByText("Stopped", { exact: true }).waitFor();
+    expect([...marketplaceCalls]).toEqual(["market.list"]);
     expect(errors).toEqual([]);
     if (process.env.INF_UI_EVIDENCE) console.info("UI update evidence", home);
   } finally {

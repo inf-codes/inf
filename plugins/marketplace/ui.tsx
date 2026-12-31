@@ -102,10 +102,14 @@ function Packages({ active }: PageProps) {
     if (id === selectedId) select(rest[index] ?? rest.at(-1) ?? "");
   }
   async function check(report = false) {
-    const feed =
-      selected === null ? await query<Catalog>("market.list", {}) : undefined;
+    const [server, local] = await Promise.allSettled([
+      selected === null ? query<Catalog>("market.list", {}) : undefined,
+      views?.scan(),
+    ]);
+    const feed = server.status === "fulfilled" ? server.value : undefined;
     setCatalog(feed);
-    await views?.scan(await query<string[]>("market.views", {}));
+    if (server.status === "rejected") throw server.reason;
+    if (local.status === "rejected") throw local.reason;
     if (!report) return;
     const available = entries(
       views?.list() ?? [],
@@ -125,7 +129,7 @@ function Packages({ active }: PageProps) {
     setNotice(
       status +
         (feed?.configured === false
-          ? " No community catalog configured."
+          ? " No server package feed configured."
           : selected !== null
             ? " Community updates require a local connection."
             : ""),
@@ -150,6 +154,7 @@ function Packages({ active }: PageProps) {
     open,
     change: (entry, action) =>
       void run(async () => {
+        if (entry.kind === "Repository") return;
         const { view, id, offer } = entry;
         if (view && views) {
           if (action === "toggle") views.setEnabled(id, !view.enabled);
@@ -338,6 +343,7 @@ function Packages({ active }: PageProps) {
             controls={controls}
             related={all.filter(
               (entry) =>
+                !!current.publisher &&
                 entry.publisher === current.publisher &&
                 entry.source === current.source &&
                 entry !== current,

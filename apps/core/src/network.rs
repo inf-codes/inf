@@ -44,8 +44,7 @@ fn denied() -> Error {
 fn public(method: &str) -> bool {
     matches!(
         method,
-        "market.views"
-            | "network.ping"
+        "network.ping"
             | "state.snapshot"
             | "events.list"
             | "plugins.list"

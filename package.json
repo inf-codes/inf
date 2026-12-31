@@ -32,15 +32,14 @@
     "views:pack": "bun --no-macros packages/ui-runtime/build.ts --pack",
     "build:desktop": "bun run build:plugins && bun run build:frontend && cargo build --locked --release -p inf-desktop",
     "build:web": "turbo run build --filter=web",
-    "market:generate": "bun plugins-marketplace/cli.ts generate",
-    "market:check": "bun plugins-marketplace/cli.ts check",
+    "market:check": "bun test ./apps/core/tests/repositories.test.ts",
     "test:core": "bun run build:core && bun run build:frontend && cargo test --locked --workspace && bun test apps/core/tests",
     "test:views": "bun run build:core && bun apps/mobile/embed.ts && bun test ./packages/ui-runtime/tests/*.browser.ts",
-    "test": "bun run test:core && bun test packages plugins plugins-marketplace/tests apps/cli apps/web/tests apps/mobile/bridge.test.ts",
+    "test": "bun run test:core && bun test packages plugins apps/cli apps/web/tests apps/mobile/bridge.test.ts",
     "typecheck": "turbo run typecheck",
     "lint": "biome lint .",
     "format": "biome format --write .",
-    "check": "biome check . && turbo run typecheck && bun run --cwd packages/plugin-sdk tsc --noEmit -p ../../plugins-marketplace/tsconfig.json && bun run market:check",
+    "check": "biome check . && turbo run typecheck && bun run market:check",
     "ui:add": "bun run --cwd packages/ui shadcn add"
   },
   "devDependencies": {

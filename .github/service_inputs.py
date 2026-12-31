@@ -1,4 +1,4 @@
-"""Classify automatic service runs from the two Git trees, without resolving crates."""
+"""Classify relay runs from two Git trees without resolving crates."""
 
 import json
 import os
@@ -164,20 +164,14 @@ def needs_relay(changes, before, after):
         return True
 
 
-def services(event, changes, before, after):
+def relay_inputs(event, changes, before, after):
     workflow = event == "pull_request" and any(
-        p in (".github/workflows/relay.yml", ".github/workflows.test.ts")
+        p in (".github/workflows/relay.yml", ".github/relay-workflow.test.ts",
+              ".github/release-policy.ts")
         or p.startswith((".github/actions/rust-cache/", ".github/service_inputs"))
         for p in changes
     )
-    # Docs imports globals.css, whose Tailwind @source scans all of ui/src.
-    sites = any(
-        path in ("package.json", "bun.lock")
-        or path.startswith(("apps/web/", "apps/docs/", "packages/ui/", "packages/tsconfig/"))
-        or path.startswith("deployment/sites/") and not path.endswith(".md")
-        for path in changes
-    )
-    return {"relay": needs_relay(changes, before, after), "sites": sites, "workflow": workflow}
+    return {"relay": needs_relay(changes, before, after), "workflow": workflow}
 
 
 def changed_files(base, head):
@@ -212,11 +206,11 @@ def classify(event, base, head):
         ["git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
         stdout=subprocess.DEVNULL,
     ).returncode == 1:
-        print("Missing base, verifying both services", file=sys.stderr)
-        return {"relay": True, "sites": True, "workflow": False}
+        print("Missing base, verifying relay", file=sys.stderr)
+        return {"relay": True, "workflow": False}
     # PRs compare the base with the tested merge commit. Pushes compare before/after.
     changes = changed_files(base, head)
-    outputs = services(event, changes, lambda p: read(base, p), lambda p: read(head, p))
+    outputs = relay_inputs(event, changes, lambda p: read(base, p), lambda p: read(head, p))
     if event == "push" and not outputs["relay"] and cargo_inputs(changes):
         # A newer Cargo.lock can make the host reject an earlier, real relay
         # release. Only skip if the deployed revision also covers that release.

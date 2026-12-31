@@ -93,11 +93,13 @@ servers to visit. They still expect the original canonical URLs and links.
 <details>
 <summary>Maintainer setup, verification and rollback</summary>
 
-The [workflow](../../.github/workflows/relay.yml) builds both images and
+The [Sites workflow](../../.github/workflows/sites.yml) builds both images and
 checks the sites in Chrome. Site changes on `main` deploy both sites together,
 independently of the relay. Pull requests and README-only changes here
-never deploy. For a manual run on `main`, choose `sites` for both sites,
-`relay` for the relay alone or `all` for both deployments.
+never deploy. For a manual deployment, select **Actions → Sites → Run workflow**
+and choose `main`. This workflow has no target selector and runs only the two
+site builds and their checks. Both `apps/web` and `apps/docs` must be available
+at the selected revision.
 
 Keep shared UI changes in the site checks. The docs import
 [globals.css](../../packages/ui/src/styles/globals.css), which tells Tailwind
@@ -108,6 +110,16 @@ The sites use the [restricted runner](../relay/README.md#relay-deployments-for-i
 and a separate `sites-production` environment limited to `main`. The runner
 sends only the commit SHA to the [systemd socket](host/inf-sites-deploy.socket).
 The sites need no deployment secret.
+
+When migrating from the combined workflow, add
+`inf-codes/inf/.github/workflows/sites.yml@refs/heads/main` to the selected
+workflows for runner group `relay-production`. Keep the existing
+`inf-codes/inf/.github/workflows/relay.yml@refs/heads/main` entry for Relay.
+Keep the group restricted to `inf-codes/inf`. On an existing host, install
+the reviewed [deployment script](host/deploy.sh) at
+`/opt/inf-codes/sites/host/deploy.sh` as root with mode `0700` before the first
+release from Sites. Its revision check now follows `sites.yml`. The site
+socket, environment, image names and ports stay the same.
 
 Prepare nginx and Certbot as above. Leave ports `3100` and `3101` free for
 the [service](host/inf-sites-deploy@.service). It needs Git, Docker Compose,

@@ -112,8 +112,14 @@ to run the complete suite before tagging. Only stable `vX.Y.Z` tags publish inst
 and send the iOS build to TestFlight. The macOS check probes Avrea for iOS SDK
 27.2, which provides the iPhone Duo layout guide. If it is unavailable, the
 unsigned iOS app builds on GitHub's `xcode-27` image. Export, signing and upload
-stay on Avrea. The two production deployment jobs still use local Unix sockets
-on the deployment host.
+stay on Avrea.
+
+[Relay](.github/workflows/relay.yml) and [Sites](.github/workflows/sites.yml)
+have independent builds, triggers and production deployments. To release one
+service manually, open its workflow in Actions, select **Run workflow** and
+choose `main`. The self-hosted runner contacts a separate local socket for
+each deployment. See the [Relay](deployment/relay/README.md) and
+[Sites](deployment/sites/README.md) instructions for runner configuration.
 
 The Windows ConPTY test runs in parallel with desktop packaging. It opens
 real shells on a separate Windows runner and must pass before publication.
@@ -368,17 +374,10 @@ work for processes on the same host.
 - For an isolated headless fixture on one host, see the
   [offline provisioning instructions](apps/relay/README.md#local-use).
 
-To try the [example plugin](examples/chat-count), open **Plugins → Catalog → Install from folder**
-on a computer. Select the folder, review the permissions and choose **Install**.
-Only install code you trust. Changes apply to the entire group.
-
-On desktop, **Plugins → Catalog** groups built-in and third-party plugins by
-category. Select a GitHub username to visit the author's repository or open
-**Source code** on the plugin page to inspect the listed commit.
-
-To [submit a plugin](plugin-marketplace/README.md#submit-a-community-plugin),
-select **Submit a plugin** next to **Install from folder** or open a
-metadata-only PR. Keep the source, package and screenshots in your repository.
+Open **Plugins** and select a card to see the plugin details. Choose
+**Source code** to open its repository. To [list your plugin](plugins-marketplace/README.md),
+submit its ID and GitHub URL in an issue or a pull request. The directory
+contains links only. Adding a link does not install code.
 
 With Core running, point the CLI at the local profile. Replace `laptop`
 with a paired computer's device name.

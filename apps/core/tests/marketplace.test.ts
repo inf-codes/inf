@@ -1,13 +1,8 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { verifyRelease } from "../../../packages/ui-runtime/src/updates";
-import { encode, generate } from "../../../plugins-marketplace/catalog";
-import { artifact, type Plugin } from "../../../plugins-marketplace/model";
-import { publicKey, signBytes } from "../../../plugins-marketplace/review";
-import { viewFixture } from "../../../plugins-marketplace/tests/view-fixture";
 import { newProfile, start } from "./harness";
 
 type Instance = ReturnType<typeof start>;
@@ -25,17 +20,30 @@ const publisher = "alice";
 const repository = "https://github.com/alice/notebook";
 const error = (code: string) => expect.objectContaining({ code });
 
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value));
+
+function artifact(kind: string, url: string, bytes: Buffer) {
+  return {
+    kind,
+    url,
+    bytes: bytes.byteLength,
+    sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+  };
+}
+
+// A separately configured package mirror can still restore existing installs.
+// The public repository directory contains no executable package metadata.
 function mirror() {
   const profile = newProfile();
   const directory = join(profile, "marketplace");
   const artifacts = join(directory, "artifacts");
   mkdirSync(artifacts, { recursive: true, mode: 0o700 });
-  const signingKey = generateKeyPairSync("ed25519")
-    .privateKey.export({ format: "pem", type: "pkcs8" })
-    .toString();
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const { x } = publicKey.export({ format: "jwk" });
+  if (!x) throw Error("Missing test public key");
   writeFileSync(
     join(directory, "trust.json"),
-    encode({ publicKey: publicKey(signingKey) }),
+    encode({ publicKey: Buffer.from(x, "base64url").toString("base64") }),
     { mode: 0o600 },
   );
   const index = join(directory, "marketplace.json");
@@ -53,9 +61,8 @@ function mirror() {
     options: {
       failedMigration?: boolean;
       permission?: string;
-      change?: (entry: Plugin) => void;
+      change?: (entry: { permissions: string[] }) => void;
       source?: string;
-      views?: Plugin[];
     } = {},
   ) {
     const migrations = [
@@ -102,7 +109,7 @@ function mirror() {
     const prefix = `https://raw.githubusercontent.com/alice/notebook/${commit}/dist`;
     const manifest = artifact("manifest", prefix + "/plugin.json", meta);
     const server = artifact("server", prefix + "/server.js", source);
-    const entry: Plugin = {
+    const entry = {
       id,
       version,
       publisher,
@@ -123,10 +130,10 @@ function mirror() {
     const data = encode({
       schemaVersion: 1,
       revision,
-      plugins: [entry, ...(options.views ?? [])],
+      plugins: [entry],
     });
     writeFileSync(index, data);
-    writeFileSync(signature, signBytes(data, signingKey) + "\n");
+    writeFileSync(signature, sign(null, data, privateKey).toString("base64"));
     const args = { id, version, revision };
     return {
       args,
@@ -137,32 +144,8 @@ function mirror() {
       install: (core: Instance) => core.call("market.install", args),
     };
   }
-  return { profile, launch, publish, index, signature, artifacts };
+  return { profile, launch, publish, index, signature };
 }
-
-test("market.views preserves signed bytes and the client independently verifies the publisher", async () => {
-  const fixture = viewFixture();
-  const { plugins } = generate(fixture.base);
-  const market = mirror();
-  const release = plugins[0].artifacts.find((part) => part.kind === "view");
-  if (!release) throw Error("Missing UI envelope");
-  const file = join(market.artifacts, release.sha256);
-  writeFileSync(file, fixture.envelope);
-  market.publish(1, "1.0.0", { views: plugins });
-  const core = market.launch();
-  const envelopes = await core.call("market.views");
-  expect(envelopes).toEqual([fixture.envelope]);
-  expect((await verifyRelease(envelopes[0], fixture.pub)).manifest.id).toBe(
-    fixture.id,
-  );
-  await expect(verifyRelease(envelopes[0], viewFixture().pub)).rejects.toThrow(
-    "signature",
-  );
-  writeFileSync(file, fixture.envelope.replace("chats.read", "files.read"));
-  await expect(core.call("market.views")).rejects.toEqual(
-    error("market_invalid"),
-  );
-});
 
 test("signed install, disable, restart, re-enable and upgrade retain database contents", async () => {
   const market = mirror();
@@ -212,7 +195,7 @@ test("signed install, disable, restart, re-enable and upgrade retain database co
   );
 });
 
-test("reject altered index, artifact bytes, review races and rollback of index or version", async () => {
+test("reject altered index, artifact bytes, revision races and rollback of index or version", async () => {
   const market = mirror();
   const initial = market.publish(8, "1.1.0");
   const core = market.launch();

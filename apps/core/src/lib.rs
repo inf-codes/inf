@@ -76,9 +76,7 @@ impl Core {
             }
             "state.snapshot" => self.snapshot(),
             "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
-            "market.list" | "market.install" | "market.enable" | "market.views" => {
-                self.marketplace(method, params)
-            }
+            "market.list" | "market.install" | "market.enable" => self.marketplace(method, params),
             "jobs.transfer" => self.transfer(params),
             "jobs.list" | "jobs.pause" | "jobs.run" | "jobs.enqueue" | "jobs.cancel" => {
                 self.jobs(method, params, None)

@@ -157,6 +157,7 @@ export type Controls = {
   open(entry: Entry): void;
 };
 function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
+  if (entry.kind === "Repository") return null;
   const { offer, view, installed, enabled, required, id } = entry;
   const { busy, change } = controls;
   return (
@@ -213,6 +214,7 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
 }
 
 function Publisher({ entry }: { entry: Entry }) {
+  if (entry.kind === "Repository") return null;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       {entry.source === "Built-in" && (
@@ -225,6 +227,20 @@ function Publisher({ entry }: { entry: Entry }) {
   );
 }
 
+function SourceLink({ url }: { url: string }) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="relative z-20 inline-flex min-w-0 items-center gap-1 rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+    >
+      <Icon glyph={source} size={14} />
+      Source code <Icon glyph={external} size={14} />
+    </a>
+  );
+}
+
 function Permissions({
   entry,
   summary = false,
@@ -232,6 +248,7 @@ function Permissions({
   entry: Entry;
   summary?: boolean;
 }) {
+  if (entry.kind === "Repository") return null;
   const after = entry.view?.candidate?.permissions ?? entry.offer?.permissions;
   if (
     !after ||
@@ -313,8 +330,16 @@ export function Collection({
             </p>
             <Permissions entry={entry} summary />
             <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1">
-              <Publisher entry={entry} />
-              <Actions entry={entry} controls={controls} />
+              {entry.kind === "Repository" ? (
+                <span className="text-xs">
+                  <SourceLink url={entry.repository} />
+                </span>
+              ) : (
+                <>
+                  <Publisher entry={entry} />
+                  <Actions entry={entry} controls={controls} />
+                </>
+              )}
             </div>
           </li>
         ))}
@@ -371,6 +396,7 @@ function Related({ items, controls }: { items: Entry[]; controls: Controls }) {
 }
 
 function Capabilities({ entry }: { entry: Entry }) {
+  if (entry.kind === "Repository") return null;
   const rows = [
     { icon: app, label: "Runs in", value: entry.kind },
     ...(entry.view?.requires.slots?.length
@@ -429,10 +455,6 @@ export function Details({
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const repo = entry.repository;
-  const url =
-    repo && /^https:\/\/github\.com\/[a-z\d_.-]+\/[a-z\d_.-]+\/?$/i.test(repo)
-      ? repo
-      : undefined;
   return (
     <main
       aria-label={entry.title}
@@ -459,16 +481,8 @@ export function Details({
                 <Icon glyph={tag} size={12} />
                 {entry.category}
               </Button>
-              {url ? (
-                <a
-                  href={url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-w-0 items-center gap-1 rounded-sm text-muted-foreground underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
-                >
-                  <Icon glyph={source} size={14} />
-                  Source code <Icon glyph={external} size={14} />
-                </a>
+              {repo ? (
+                <SourceLink url={repo} />
               ) : (
                 <span className="inline-flex items-center gap-1 text-muted-foreground">
                   <Icon glyph={source} size={14} />
@@ -477,10 +491,12 @@ export function Details({
               )}
             </div>
           </div>
-          <div className="flex min-h-8 flex-wrap items-center gap-3">
-            <Permissions entry={entry} summary />
-            <Actions entry={entry} controls={controls} />
-          </div>
+          {entry.kind !== "Repository" && (
+            <div className="flex min-h-8 flex-wrap items-center gap-3">
+              <Permissions entry={entry} summary />
+              <Actions entry={entry} controls={controls} />
+            </div>
+          )}
         </header>
         <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {entry.description}
@@ -499,12 +515,14 @@ export function Details({
         <section className="mt-6">
           <h2 className="ui-heading mb-3">Information</h2>
           <dl className="ui-card grid border-border [&_dd]:m-0 grid-cols-2 gap-4 p-4 text-(length:--text-ui) [&_dt]:mb-0.5 [&_dt]:text-xs [&_dt]:font-medium [&_dt]:text-muted-foreground">
-            <div>
-              <dt>Version</dt>
-              <dd>
-                <code>{entry.version}</code>
-              </dd>
-            </div>
+            {entry.kind !== "Repository" && (
+              <div>
+                <dt>Version</dt>
+                <dd>
+                  <code>{entry.version}</code>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>Source</dt>
               <dd>{entry.source}</dd>
@@ -515,18 +533,20 @@ export function Details({
                 <code>{entry.id}</code>
               </dd>
             </div>
-            <div>
-              <dt>State</dt>
-              <dd>
-                {entry.required
-                  ? "Required"
-                  : !entry.installed
-                    ? "Available"
-                    : entry.enabled
-                      ? "Enabled"
-                      : "Disabled"}
-              </dd>
-            </div>
+            {entry.kind !== "Repository" && (
+              <div>
+                <dt>State</dt>
+                <dd>
+                  {entry.required
+                    ? "Required"
+                    : !entry.installed
+                      ? "Available"
+                      : entry.enabled
+                        ? "Enabled"
+                        : "Disabled"}
+                </dd>
+              </div>
+            )}
             {repo && (
               <div className="col-span-2">
                 <dt>Repository</dt>
@@ -545,14 +565,16 @@ export function Details({
             )}
           </dl>
         </section>
-        <section className="mt-6">
-          <h2 className="ui-heading mb-3">Capabilities</h2>
-          <Capabilities entry={entry} />
-          <p className="mt-3 text-xs text-muted-foreground">
-            Installing or updating a plugin grants all listed permissions.
-          </p>
-          <Permissions entry={entry} />
-        </section>
+        {entry.kind !== "Repository" && (
+          <section className="mt-6">
+            <h2 className="ui-heading mb-3">Capabilities</h2>
+            <Capabilities entry={entry} />
+            <p className="mt-3 text-xs text-muted-foreground">
+              Installing or updating a plugin grants all listed permissions.
+            </p>
+            <Permissions entry={entry} />
+          </section>
+        )}
         <Related items={related} controls={controls} />
         <Button
           variant="ghost"

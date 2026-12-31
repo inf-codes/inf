@@ -1,24 +1,20 @@
 name: Submit a community plugin
-description: Suggest a public repository for review or request a new release review.
+description: Add a public GitHub repository to the plugin directory.
 title: "[Plugin] "
 body:
-  - type: markdown
+  - type: input
+    id: plugin-id
     attributes:
-      value: |
-        Follow the [packaging guide](https://github.com/inf-codes/inf/blob/main/plugins-marketplace/README.md).
-        A maintainer reviews and pins the release before publication.
-        Do not include secrets, access tokens or private repositories.
+      label: Plugin ID
+      description: Use the ID from plugin.json, prefixed with the GitHub owner.
+      placeholder: alice.notes
+    validations:
+      required: true
   - type: input
     id: repository
     attributes:
       label: Repository
-      description: Public GitHub repository owned by the plugin publisher.
+      description: Link to the public repository containing the plugin.
       placeholder: https://github.com/alice/example-notes
     validations:
       required: true
-  - type: input
-    id: manifest
-    attributes:
-      label: Manifest path
-      description: Use a repository-relative path when plugin.json is in a subdirectory.
-      placeholder: dist/plugin.json

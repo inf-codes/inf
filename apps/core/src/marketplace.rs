@@ -331,7 +331,6 @@ impl Core {
         let Some(trust) = market.trust()? else {
             return match method {
                 "market.list" => Ok(json!({"configured":false,"plugins":[]})),
-                "market.views" => Ok(json!([])),
                 _ => Err(invalid()),
             };
         };
@@ -385,23 +384,6 @@ impl Core {
                 plugins.push(data);
             }
             return Ok(json!({"configured":true,"revision":index.revision,"plugins":plugins}));
-        }
-        if method == "market.views" {
-            drop(db);
-            let mut views = vec![];
-            for e in index
-                .plugins
-                .iter()
-                .filter(|e| {
-                    e.source == "official"
-                        && e.kind == "view"
-                        && e.artifacts.iter().any(|a| a.kind == "view")
-                })
-                .take(32)
-            {
-                views.push(e.artifact("view")?.read(market, &trust)?);
-            }
-            return Ok(json!(views));
         }
         let id = field(&params, "id")?;
         let entry = index

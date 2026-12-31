@@ -18,7 +18,8 @@ import sparkle from "@iconify-icons/ph/sparkle";
 import terminal from "@iconify-icons/ph/terminal-window";
 import wrench from "@iconify-icons/ph/wrench";
 import type { LocalViews, Snapshot } from "@inf.codes/ui-runtime";
-import { descriptions } from "../../plugins-marketplace/descriptions";
+import marketplace from "../../plugins-marketplace/marketplace.json";
+import { descriptions } from "./descriptions";
 
 type View = ReturnType<LocalViews["list"]>[number];
 type Metadata = {
@@ -159,30 +160,64 @@ export type Catalog = {
     commit?: string | null;
   }[];
 };
-export type Entry = Metadata & {
-  id: string;
-  title: string;
-  description: string;
+type Repository = { id: string; repository: string };
+const official = "https://github.com/inf-codes/inf";
+
+// The repository directory is a source of links, never of executable offers.
+function repositoryLink(id: string, value?: string) {
+  if (
+    !value ||
+    !/^https:\/\/github\.com\/[a-z\d][a-z\d-]*\/[a-z\d_.-]+\/?$/i.test(value)
+  )
+    return;
+  const url = value.replace(/\/$/, "");
+  if (url.endsWith("/.") || url.endsWith("/..")) return;
+  if (url === official && /^inf\.[a-z0-9-]+$/.test(id))
+    return `${official}/tree/main/plugins/${id.slice(4)}`;
+  return url;
+}
+
+type Package = {
+  kind: "Interface" | "Server";
   version: string;
   publisher: string;
-  kind: "Interface" | "Server";
-  source: "Community" | "Built-in" | "Local";
+  permissions: string[];
   installed: boolean;
   enabled: boolean;
   required: boolean;
-  permissions: string[];
-  view?: View;
-  offer?: Catalog["plugins"][number];
-  repository?: string;
-  commit?: string | null;
 };
+type Link = {
+  kind: "Repository";
+  installed: false;
+  repository: string;
+  version?: never;
+  publisher?: never;
+  permissions?: never;
+  enabled?: never;
+  required?: never;
+};
+export type Entry = Metadata &
+  (Package | Link) & {
+    id: string;
+    title: string;
+    description: string;
+    source: "Community" | "Built-in" | "Local";
+    view?: View;
+    offer?: Catalog["plugins"][number];
+    repository?: string;
+    commit?: string | null;
+  };
 
 export function entries(
   views: View[],
   server: Snapshot["plugins"],
   catalog?: Catalog,
+  repositories: readonly Repository[] = marketplace.plugins,
 ) {
   const merged = new Map<string, Entry>();
+  const links = new Map(
+    repositories.map(({ id, repository }) => [id, repository]),
+  );
   const listings = new Map(catalog?.plugins?.map((item) => [item.id, item]));
   function add(
     data: {
@@ -226,7 +261,7 @@ export function entries(
       enabled: offer?.enabled ?? view?.enabled ?? data.enabled !== false,
       view,
       offer,
-      repository: listed?.repository,
+      repository: repositoryLink(id, listed?.repository || links.get(id)),
       commit: listed?.commit,
     });
   }
@@ -240,6 +275,23 @@ export function entries(
     )
       continue;
     add(server.find((item) => item.id === offer.id) ?? offer, undefined, offer);
+  }
+  for (const [id, value] of links) {
+    if (merged.has(id) || id.startsWith("inf.")) continue;
+    const repository = repositoryLink(id, value);
+    if (!repository) continue;
+    merged.set(id, {
+      id,
+      title: id,
+      kind: "Repository",
+      source: "Community",
+      category: "Community",
+      icon: box,
+      description: repository.slice("https://".length),
+      usage: "",
+      installed: false,
+      repository,
+    });
   }
   return [...merged.values()];
 }
@@ -296,7 +348,7 @@ export function search(all: Entry[], filters: Filters) {
   for (const group of grouped.values())
     group.sort((a, b) => {
       const alpha = a.title.localeCompare(b.title);
-      const active = Number(b.enabled) - Number(a.enabled);
+      const active = Number(!!b.enabled) - Number(!!a.enabled);
       switch (filters.sort) {
         case "Enabled first":
           return active || alpha;

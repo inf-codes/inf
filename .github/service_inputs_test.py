@@ -4,7 +4,7 @@ import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
-from service_inputs import classify, deployed_relay, services
+from service_inputs import classify, deployed_relay, relay_inputs
 
 
 CORE = "apps/core/Cargo.toml"
@@ -42,21 +42,20 @@ class ServiceInputs(unittest.TestCase):
         self.head = deepcopy(self.base)
         self.edges = {p["name"]: p["dependencies"] for p in self.head["Cargo.lock"]["package"]}
 
-    def check(self, *paths, relay=False, sites=False, workflow=False, status="M"):
+    def check(self, *paths, relay=False, workflow=False, status="M"):
         changes = {path: status for path in paths}
         for event in ("pull_request", "push"):
             with self.subTest(event=event, changes=changes):
-                result = services(event, changes, self.base.__getitem__, self.head.__getitem__)
+                result = relay_inputs(event, changes, self.base.__getitem__, self.head.__getitem__)
                 self.assertEqual(result, {
                     "relay": relay,
-                    "sites": sites,
                     "workflow": workflow and event == "pull_request",
                 })
 
     def test_shared_cache_action_verifies_containers_without_deploying(self):
         self.check(".github/actions/rust-cache/action.yml", workflow=True)
 
-    def test_core_dependencies_do_not_ship_but_prompt_classes_reach_docs(self):
+    def test_core_and_website_dependencies_do_not_ship_with_relay(self):
         self.head[CORE]["dev-dependencies"] = {"tempfile": "1.0.0"}
         self.head[CORE]["target"] = {"cfg(unix)": {"dependencies": {
             "rustix": {"version": "1.0.0", "features": ["fs"]},
@@ -65,8 +64,8 @@ class ServiceInputs(unittest.TestCase):
         paths = (CORE, "Cargo.lock", "apps/core/src/lib.rs",
                  "apps/core/tests/wire.rs")
         self.check(*paths)
-        self.check(*paths, "packages/ui/src/beui/components/agents/prompt-editor.tsx", sites=True)
-        self.check(*paths, "apps/docs/content/docs/chats.en.mdx", sites=True)
+        self.check(*paths, "packages/ui/src/beui/components/agents/prompt-editor.tsx")
+        self.check(*paths, "apps/docs/content/docs/chats.en.mdx")
         self.check(*paths, "packages/transport/src/link.rs", relay=True)
         self.check(*paths, "packages/transport/src/wire.rs", relay=True)
         self.check(*paths, ".cargo/config.toml", relay=True)
@@ -78,7 +77,7 @@ class ServiceInputs(unittest.TestCase):
         self.edges["inf-plugin-host"].append("winapi-util")
         self.edges["open"].append("dunce")
         self.check("Cargo.lock", DESKTOP, HOST)
-        self.check("Cargo.lock", DESKTOP, HOST, "apps/docs/content/docs/settings.mdx", sites=True)
+        self.check("Cargo.lock", DESKTOP, HOST, "apps/docs/content/docs/settings.mdx")
 
     def test_transitive_transport_changes_still_build(self):
         for name in ("shared", "transport"):
@@ -106,7 +105,7 @@ class ServiceInputs(unittest.TestCase):
         for event in ("pull_request", "push"):
             for base in ("0" * 40, "f" * 40):
                 self.assertEqual(classify(event, base, "HEAD"), {
-                    "relay": True, "sites": True, "workflow": False,
+                    "relay": True, "workflow": False,
                 })
             with patch("service_inputs.git", return_value=diff) as git:
                 self.assertTrue(classify(event, "HEAD", "HEAD")["relay"])
@@ -159,7 +158,7 @@ class ServiceInputs(unittest.TestCase):
             "packages/ui/src/styles/themes.css", "packages/tsconfig/base.json", "package.json",
             "bun.lock", "deployment/sites/Dockerfile.dockerignore", "deployment/sites/host/build.sh",
         ):
-            self.check(path, sites=True)
+            self.check(path)
         for path in (
             "Cargo.toml", "apps/relay/src/main.rs", "packages/transport/src/lib.rs",
             "deployment/relay/compose.yaml", "deployment/relay/Dockerfile.dockerignore",
@@ -168,7 +167,9 @@ class ServiceInputs(unittest.TestCase):
         self.check("deployment/sites/README.md", "deployment/relay/README.md")
         self.check(".github/workflows/relay.yml", workflow=True)
         self.check(".github/service_inputs.py", workflow=True)
-        self.check(".github/workflows.test.ts", workflow=True)
+        self.check(".github/relay-workflow.test.ts", workflow=True)
+        self.check(".github/release-policy.ts", workflow=True)
+        self.check(".github/workflows/sites.yml", ".github/sites-workflow.test.ts")
         self.check("packages/transport/README.md", "apps/relay/README.md")
 
 

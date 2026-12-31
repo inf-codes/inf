@@ -88,12 +88,12 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     expect(await toggle("inf.projects", "Disable").count()).toBe(0);
     // The title, illustration, body and footer are a single hit target.
     // Hold the pointer down too: active transforms used to collapse the overlay.
-    const notebook = button("Details for Notebook");
-    const card = notebook.locator("xpath=ancestor::li[1]");
-    async function openNotebook(x: number, y: number) {
+    const composer = button("Details for Composer");
+    const card = composer.locator("xpath=ancestor::li[1]");
+    async function openComposer(x: number, y: number) {
       await card.scrollIntoViewIfNeeded();
       const bounds = await card.boundingBox();
-      if (!bounds) throw Error("Notebook card missing");
+      if (!bounds) throw Error("Composer card missing");
       await page.mouse.move(
         bounds.x + bounds.width * x,
         bounds.y + bounds.height * y,
@@ -101,16 +101,16 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
       await page.mouse.down();
       await page.waitForTimeout(170);
       await page.mouse.up();
-      await page.getByRole("main", { name: "Notebook" }).waitFor();
-      await button("Close Notebook").click();
-      await notebook.waitFor();
+      await page.getByRole("main", { name: "Composer" }).waitFor();
+      await button("Close Composer").click();
+      await composer.waitFor();
     }
-    await openNotebook(0.5, 0.53);
-    await openNotebook(0.12, 0.2);
-    await openNotebook(0.87, 0.8);
-    await openNotebook(0.96, 0.09);
-    await notebook.press("Enter");
-    await button("Close Notebook").click();
+    await openComposer(0.5, 0.53);
+    await openComposer(0.12, 0.2);
+    await openComposer(0.87, 0.8);
+    await openComposer(0.96, 0.09);
+    await composer.press("Enter");
+    await button("Close Composer").click();
     await shot("desktop");
     await dark("desktop");
     expect(
@@ -127,6 +127,15 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     expect(titles).toEqual([...titles].sort((a, b) => b.localeCompare(a)));
     await search.fill("chat");
     await button("Details for Chat list").click();
+    const chatDetails = page.getByRole("main", {
+      name: "Chat list",
+      exact: true,
+    });
+    expect(
+      await chatDetails
+        .getByRole("link", { name: "Source code" })
+        .getAttribute("href"),
+    ).toBe("https://github.com/inf-codes/inf/tree/main/plugins/chat-list");
     await shot("detail");
 
     await dark("detail");
@@ -194,6 +203,11 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     const detail = page.getByRole("main", { name: "Quick lookup" });
     await detail.getByText("chats.read", { exact: true }).waitFor();
     await detail.getByText(offer.repository, { exact: true }).waitFor();
+    expect(
+      await detail
+        .getByRole("link", { name: "Source code" })
+        .getAttribute("href"),
+    ).toBe(offer.repository);
     await detail.getByText(offer.commit, { exact: true }).waitFor();
     await button("Install").click();
     await page.getByRole("switch", { name: "Disable fixture.example" }).click();
@@ -209,7 +223,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     await search.fill("");
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await columns()).toBe(1);
-    await openNotebook(0.7, 0.5);
+    await openComposer(0.7, 0.5);
     await shot("phone");
     await dark("phone");
     await button("Details for Chat list").click();

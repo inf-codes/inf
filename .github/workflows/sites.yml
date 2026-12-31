@@ -1,0 +1,123 @@
+name: Sites
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deployment/sites/**"
+      - "apps/web/**"
+      - "apps/docs/**"
+      - "packages/ui/**"
+      - "packages/tsconfig/**"
+      - "package.json"
+      - "bun.lock"
+      - "!deployment/sites/**/*.md"
+  pull_request:
+    paths:
+      - ".github/workflows/sites.yml"
+      - ".github/sites-workflow.test.ts"
+      - ".github/release-policy.ts"
+      - "deployment/sites/**"
+      - "apps/web/**"
+      - "apps/docs/**"
+      - "packages/ui/**"
+      - "packages/tsconfig/**"
+      - "package.json"
+      - "bun.lock"
+      - "!deployment/sites/**/*.md"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-sites:
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: avrea-ubuntu-24.04-8-vcpu
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: deployment/sites/compose.yaml
+      SITES_TAG: ${{ github.sha }}
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Check site release policy
+        run: bun test ./.github/sites-workflow.test.ts
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Build the website image
+        uses: &build-image docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: deployment/sites/Dockerfile
+          build-args: APP=web
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: inf-codes-web:${{ github.sha }}
+          load: true
+          cache-from: type=gha,url_v2=https://cache.avrea.com/,scope=web
+          cache-to: type=gha,url_v2=https://cache.avrea.com/,scope=web,mode=max
+      - name: Build the documentation image
+        uses: *build-image
+        with:
+          context: .
+          file: deployment/sites/Dockerfile
+          build-args: APP=docs
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          tags: inf-codes-docs:${{ github.sha }}
+          load: true
+          cache-from: type=gha,url_v2=https://cache.avrea.com/,scope=docs
+          cache-to: type=gha,url_v2=https://cache.avrea.com/,scope=docs,mode=max
+      - name: Check standalone images and their published ports
+        run: |
+          set -euo pipefail
+          shellcheck deployment/sites/host/*.sh
+          docker compose config --quiet
+          docker compose up --detach --no-build --wait --wait-timeout 60
+          test "$(docker compose port web 3000)" = "127.0.0.1:3100"
+          test "$(docker compose port docs 3000)" = "127.0.0.1:3101"
+          for site in web docs; do
+            test "$(docker compose exec -T "$site" id -u)" = 1000
+          done
+      - name: Check both locales, previews, guides and search in Chrome
+        run: |
+          bun install --ignore-scripts --frozen-lockfile --filter web
+          bun test ./apps/web/tests/sites.browser.ts
+
+  deploy-sites:
+    needs: [verify-sites]
+    concurrency: deploy-sites-production
+    if: >-
+      github.repository == 'inf-codes/inf' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions: {}
+    environment:
+      name: sites-production
+      url: https://inf.codes
+    runs-on:
+      group: relay-production
+      labels: [self-hosted, linux, x64, inf-relay]
+    timeout-minutes: 17
+    steps:
+      - name: Deploy both sites through the local release service
+        shell: python3 -I {0}
+        run: |
+          import os, socket
+
+          revision = os.environ["GITHUB_SHA"]
+          with socket.socket(socket.AF_UNIX) as client:
+              client.settimeout(930)
+              client.connect("/run/inf-sites-deploy.sock")
+              client.sendall(f"{revision}\n".encode())
+              client.shutdown(socket.SHUT_WR)
+              if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
+                  raise SystemExit("Deployment failed. Check inf-sites-deploy on the host.")
+          print(f"Sites ready at {revision}")

@@ -28,9 +28,11 @@ control of routing keys. Membership checks happen on the clients.
 
 1. Keep the existing Linux x64 runner in group `relay-production`, with labels
    `self-hosted`, `linux`, `x64`, `inf-relay`. **Before enabling the socket**,
-   restrict that group to repository `inf-codes/inf` and selected workflow
-   `inf-codes/inf/.github/workflows/relay.yml@refs/heads/main`. A job condition
-   alone cannot constrain a workflow modified in a pull request.
+   restrict that group to repository `inf-codes/inf` and selected workflows.
+   Keep `inf-codes/inf/.github/workflows/relay.yml@refs/heads/main` for Relay.
+   If the group also runs [Sites](../sites/README.md), add
+   `inf-codes/inf/.github/workflows/sites.yml@refs/heads/main` separately.
+   Never allow arbitrary refs or pull request workflows on this host.
 2. Protect `main` and restrict the `relay-production` environment to that
    branch. Require review of workflow, Dockerfile and deployment changes.
    Keep the separate `sites-production` environment and socket.
@@ -40,10 +42,12 @@ control of routing keys. Membership checks happen on the clients.
    drop-in for a runner installed in `/home/inf-runner/actions-runner`.
    Check its writable path against the installed unit before applying it.
 
-The [workflow](../../.github/workflows/relay.yml) runs PR verification on
+The [Relay workflow](../../.github/workflows/relay.yml) runs PR verification on
 separate build machines. It runs both Rust test suites, release tests, a
-local image build and a Compose health check. On qualifying pushes to main
-or a manual run from main with target `relay`, the production job sends
+local image build and a Compose health check. Only relay, transport, deployment
+and relevant Cargo changes trigger automatic releases from `main`. Relay runs
+independently of website builds and tests. On qualifying pushes to main
+or a manual run from main, the production job sends
 one 40-character SHA to the local socket. It has no checkout, artifacts,
 Docker access or token permissions. The host independently fetches public
 main and rejects a commit outside its history or superseded relay inputs.
@@ -95,7 +99,8 @@ systemctl status inf-relay-v1-deploy.socket
 
 ## Rollout and operation
 
-1. Run **Relay and sites** on `main` with target **relay**. An initial push
+1. Select **Actions → Relay → Run workflow** and choose `main`. The workflow
+   has no target selector and deploys only the relay. An initial push
    before host provisioning can fail safely. Retry after installation.
 2. The service verifies the running container, then makes an HTTPS upgrade
    over loopback with normal certificate and hostname validation. Both the

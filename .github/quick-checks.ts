@@ -27,7 +27,7 @@ export function checksFor(files: string[]) {
       "packages/{ui,tsconfig,i18n}/**",
       "packages/app/{plugin-sdk,mobile-bridge}/**",
       "examples/**",
-      "plugin-marketplace/**",
+      "plugins-marketplace/**",
       "apps/web/app/assets/*.webp",
       "plugins/**/*.{ts,tsx,json,css}",
       "plugins/*/{server,desktop}.rs",
@@ -86,7 +86,6 @@ export function checksFor(files: string[]) {
     changed(
       "apps/server/**",
       "packages/app/runtime/**",
-      "plugin-marketplace/marketplace.json",
       "plugins/*/instructions.md",
       "plugins/*/schema.*",
       "plugins/voice/fixtures/**",
@@ -118,10 +117,9 @@ if (import.meta.main) {
   }
   if (checks.shared || checks.workspaces.length) {
     await $`bun install --frozen-lockfile`;
-    if (files.includes("plugin-marketplace/community.json"))
-      await $`bun plugin-marketplace/submit.ts check ${Bun.argv[2] ?? ""}`;
     const filters = checks.workspaces.map((name) => `--filter=${name}`);
     await $`bun run check ${checks.shared ? [] : filters}`;
+    if (checks.shared) await $`bun run build:core`;
     await $`bun test ${checks.shared ? [] : checks.tests}`;
   }
   if (checks.rust) {

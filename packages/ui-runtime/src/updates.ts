@@ -124,12 +124,12 @@ export class LocalViews {
     }
   }
 
-  async scan(additional: string[] = []) {
+  async scan() {
     if (this.#busy) throw Error("Update in progress");
     this.#candidates.clear();
     if (!this.publisher) return;
     const errors: string[] = [];
-    for (const envelope of [...(await this.read()), ...additional]) {
+    for (const envelope of await this.read()) {
       try {
         const release = await verifyRelease(envelope, this.publisher);
         const { id, version } = release.manifest;
