@@ -1,9 +1,11 @@
 import { defineView, type Selection, useCore } from "@inf.codes/ui-runtime";
+import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { AddProject } from "./add-project";
 import { ChatList } from "./list";
 
 function OpenRepository(context: Selection) {
   const { state, plugin, selected, error } = useCore();
+  const names = useDeviceNames();
   if (!state) return null;
   const close = () => context.closeRepository?.();
   return (
@@ -11,7 +13,11 @@ function OpenRepository(context: Selection) {
       key={state.identity.nodeId}
       dispatch={plugin}
       nodeId={state.identity.nodeId}
-      device={selected ?? state.identity.deviceId}
+      device={
+        names.get(selected ?? state.identity.deviceId) ??
+        selected ??
+        state.identity.deviceId
+      }
       local={
         selected === null &&
         typeof window !== "undefined" &&

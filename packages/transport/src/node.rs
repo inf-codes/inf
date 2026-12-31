@@ -41,6 +41,8 @@ pub struct Peer {
     pub fingerprint: String,
     pub role: Role,
     pub online: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub owner: bool,
 }
 
 struct State {
@@ -146,6 +148,7 @@ impl Node {
                 fingerprint: p.fingerprint(),
                 role: p.role,
                 online: online.contains_key(&p.route),
+                owner: config.membership.as_ref().is_some_and(|m| m.owner == p.route),
             })
             .collect::<Vec<_>>();
         peers.sort_by(|a, b| a.device_id.cmp(&b.device_id));

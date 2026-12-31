@@ -347,18 +347,32 @@ Set `BROWSER_SHOTS` to an existing directory outside the checkout for screenshot
 <details>
 <summary>Set up a device group and use the CLI</summary>
 
-In **Settings → Devices**, create the network on one computer. To use a
-[private relay](deployment/relay/README.md), set the **Relay URL** to
-`wss://your-host/v1` before creating the network. Loopback addresses only
-work for processes on the same host.
+Open **Settings → Inf Devices** on the computer that will approve new devices.
+The first invitation creates a private network automatically. To use a
+[private relay](deployment/relay/README.md), select **Create network** first
+and set **Relay URL** to `wss://your-host/v1`. Loopback addresses only work
+for processes on the same host.
 
-- On the owner, enter a **New device name**, choose **Node** and select
-  **Create invitation**. On the other computer, choose **Join network** and
-  paste the one-time token. Compare the seven emoji in order before approving.
-- Use **Connect phone** once per phone. Each phone gets a client identity.
-  It can switch between online nodes without becoming an execution host.
+- **Connect phone** shows a one-time QR code. Scan it in Inf on the phone.
+  Phones can switch between online computers and control their sessions.
+- **Add computer or server → Inf app** generates a code for another computer.
+  On that computer, open **Inf Devices → Join network** and paste the code.
+  If it already belongs to a network, create a separate local profile in
+  the dialog. Inf opens a new window with its own Core, chats and projects.
+- **Add computer or server → Server CLI** generates a code for a headless
+  computer. On the server, set `INF_PROFILE` to the running Core's profile
+  directory and run `bun apps/cli/index.ts devices join` from the repository.
+  Paste the code at the hidden prompt. For a fresh Unix server, run
+  `bun run build:core` first and keep
+  `target/debug/inf-core --profile "$INF_PROFILE" --plugins apps/desktop/dist/plugins.json --listen`
+  running in another terminal.
 - For an isolated headless fixture on one host, see the
   [offline provisioning instructions](apps/relay/README.md#local-use).
+
+Compare all seven emoji in order before approving each device on the owner.
+On the owner, use **⋯ → Rename** to change its display name across the network.
+The device ID used by the CLI stays the same. **⋯ → Revoke access** removes a
+peer. Reconnecting requires a new invitation.
 
 Open **Plugins** and select a card to see the plugin details. Choose
 **Source code** to open its repository. To [list your plugin](plugins-marketplace/README.md),
@@ -368,7 +382,7 @@ and reads community listings from the repository's root `plugin.json`.
 Adding a link does not install code.
 
 With Core running, point the CLI at the local profile. Replace `laptop`
-with a paired computer's device name.
+with a paired computer's device ID.
 
 ```sh
 bun apps/cli/index.ts --profile "$INF_PROFILE" devices

@@ -22,6 +22,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/012_unified_releases.sql"),
     include_str!("../migrations/013_linked_worktrees.sql"),
     include_str!("../migrations/014_shared_secret_sources.sql"),
+    include_str!("../migrations/015_device_names.sql"),
 ];
 
 pub(crate) struct Database {

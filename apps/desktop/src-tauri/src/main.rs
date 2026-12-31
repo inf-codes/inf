@@ -4,6 +4,7 @@ use inf_core::Core;
 use serde_json::Value;
 use tauri::Manager;
 
+mod profiles;
 mod updates;
 
 // Compatibility with clients that predate node-scoped views.* RPCs.
@@ -14,12 +15,23 @@ fn view_catalog(core: tauri::State<'_, Core>) -> Result<Vec<String>, inf_core::E
 
 #[tauri::command]
 async fn call(
+    window: tauri::WebviewWindow,
     core: tauri::State<'_, Core>,
+    profiles: tauri::State<'_, profiles::Profiles>,
     method: String,
     params: Value,
 ) -> Result<Value, inf_core::Error> {
+    if matches!(method.as_str(), "network.openProfile" | "network.profiles") {
+        updates::local(&window).map_err(|_| {
+            inf_core::Error::new(
+                "permission_denied",
+                "Only the desktop can open network profiles.",
+            )
+        })?;
+    }
     let core = core.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || core.call(&method, params))
+    let profiles = profiles.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || profiles.call(&core, &method, params))
         .await
         .map_err(|_| inf_core::Error::new("internal", "Core worker stopped"))?
 }
@@ -28,6 +40,10 @@ fn main() {
     if inf_core::is_worker() {
         inf_core::worker_main().expect("Plugin worker failed");
         return;
+    }
+    let mut context = tauri::generate_context!();
+    if profiles::separate_window() {
+        context.config_mut().app.windows[0].create = false;
     }
     tauri::Builder::default()
         .manage(updates::Pending::default())
@@ -38,10 +54,13 @@ fn main() {
                 .map(std::path::PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?.join("default"));
             let catalog = app.path().resource_dir()?.join("plugins.json");
+            let profiles = profiles::Profiles::from_environment(&profile)?;
             let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
             #[cfg(unix)]
             core.listen(&profile)?;
             app.manage(core);
+            app.manage(profiles.clone());
+            profiles.ready(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -51,6 +70,6 @@ fn main() {
             updates::check_desktop_update,
             updates::install_desktop_update,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("Could not start desktop host");
 }

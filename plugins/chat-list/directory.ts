@@ -6,6 +6,7 @@ import {
   type Workspace,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
+import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 
 type Peer = string | null;
 type Directory = ReturnType<typeof summarize>;
@@ -66,6 +67,7 @@ function summarize(state: Snapshot) {
 }
 
 export function useDirectory() {
+  const names = useDeviceNames();
   const { state, selected, local, plugin } = useCore();
   const [others, setOthers] = useState<Source[]>([]);
   const [revision, refresh] = useState(0);
@@ -168,7 +170,7 @@ export function useDirectory() {
     return result;
   }
 
-  const sources: Source[] = state
+  const rawSources: Source[] = state
     ? [
         {
           peer: selected,
@@ -186,6 +188,10 @@ export function useDirectory() {
         ),
       ]
     : [];
+  const sources = rawSources.map((source) => ({
+    ...source,
+    name: names.get(source.index.identity.deviceId) ?? source.name,
+  }));
   const projects: ProjectOption[] = [];
   const rows: Row[] = [];
   for (const source of sources) {

@@ -2,15 +2,21 @@ import { constants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { dirname, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { pairingEmoji } from "../../packages/transport/pairing";
 
 const usage = `bun apps/cli/index.ts --profile <path> plugin list
 bun apps/cli/index.ts --profile <path> plugin info <id>
 bun apps/cli/index.ts --profile <path> plugin <id> <method> [--field value ... | --json '{"field":42}']
 
 bun apps/cli/index.ts --profile <path> devices
+bun apps/cli/index.ts --profile <path> devices join
 bun apps/cli/index.ts --profile <path> --node <peer> plugin <id> <method> --help
 
-Requires a running Core for the profile. Declared flags follow the plugin schema.
+Use --profile or set INF_PROFILE to the running Core's profile directory.
+For devices join, paste a computer invitation at the hidden prompt or pipe it via stdin.
+Compare the seven emoji before approving on the computer that created the network.
+Declared flags follow the plugin schema.
 Use --json for nested objects. Use --flag or --no-flag for booleans.`;
 
 type Command = {
@@ -265,10 +271,116 @@ export function flags(schema: InputSchema, argv: string[]) {
   return input;
 }
 
+async function invitation() {
+  const tty = !!process.stdin.isTTY;
+  // Raw terminal mode with no output stream keeps the token out of scrollback.
+  const reader = createInterface({
+    input: process.stdin,
+    terminal: tty,
+    historySize: 0,
+  });
+  try {
+    if (tty) {
+      if (!process.stdin.isRaw)
+        throw new CliError("unsafe_terminal", "Cannot hide terminal input.");
+      process.stderr.write(
+        "Paste the computer invitation and press Enter (hidden) ",
+      );
+    }
+    const line = await new Promise<string>((resolve, reject) => {
+      reader.once("line", resolve);
+      reader.once("error", reject);
+      reader.once("close", () => resolve(""));
+      reader.once("SIGINT", () => reader.close());
+    });
+    const token = line.trim();
+    if (!token || token.length > 8192)
+      throw new CliError(
+        "invalid_invitation",
+        "Expected a computer invitation on stdin.",
+      );
+    return token;
+  } finally {
+    reader.close();
+    if (tty) process.stderr.write("\n");
+  }
+}
+
+async function joinNetwork(profile: string) {
+  const list = { profile, method: "network.list", params: {} };
+  const status = async () =>
+    decode(list, await request(list)) as {
+      configured: boolean;
+      deviceId: string;
+      networkId: string;
+      relayConnected: boolean;
+      pairingError?: string;
+    };
+  const current = await status().catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ECONNREFUSED")
+      throw new CliError(
+        "core_unavailable",
+        "Start Core on this server with the same --profile directory first.",
+      );
+    throw error;
+  });
+  if (current.configured)
+    throw new CliError(
+      "already_connected",
+      "This profile already belongs to a network.",
+    );
+  const join = {
+    profile,
+    method: "network.join",
+    params: { token: await invitation() },
+  };
+  const { fingerprint } = decode(join, await request(join)) as {
+    fingerprint: string;
+  };
+  const emoji = pairingEmoji(fingerprint);
+  if (!emoji)
+    throw new CliError("protocol_error", "Invalid pairing fingerprint.");
+  console.error(
+    `Compare these seven emoji on the owner computer before approving.\n${emoji}\nFull fingerprint  ${fingerprint}\nWaiting for approval…`,
+  );
+  // Core completes enrollment independently. Never resubmit the one-time token.
+  const deadline = performance.now() + 125_000;
+  while (performance.now() < deadline) {
+    const state = await status();
+    if (state.pairingError)
+      throw new CliError("pairing_failed", state.pairingError);
+    if (state.configured)
+      return {
+        joined: true,
+        deviceId: state.deviceId,
+        networkId: state.networkId,
+        relayConnected: state.relayConnected,
+      };
+    await Bun.sleep(500);
+  }
+  throw new CliError(
+    "timeout",
+    "Pairing status unknown. Check with devices before trying again.",
+  );
+}
+
 async function execute(args: string[]) {
   const argv = [...args];
   if (argv[0] !== "--profile" && process.env.INF_PROFILE)
     argv.unshift("--profile", process.env.INF_PROFILE);
+  if (
+    argv[0] === "--profile" &&
+    argv[1] &&
+    argv[2] === "devices" &&
+    argv[3] === "join"
+  ) {
+    if (argv.length !== 4)
+      throw new CliError(
+        "usage",
+        "Use devices join with the invitation on stdin only.",
+      );
+    return joinNetwork(argv[1]);
+  }
   const peer = argv[2] === "--node" ? argv.splice(2, 2)[1] : undefined;
   async function send(command: Command) {
     const wire = peer

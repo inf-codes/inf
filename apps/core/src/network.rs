@@ -1,14 +1,18 @@
 use crate::{Core, Error, Result, entities::field};
 use inf_transport::{Config, Node, PRODUCTION_RELAY, Peer, Role};
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 pub(crate) struct Mesh {
     profile: PathBuf,
     active: Mutex<Option<Arc<Node>>>,
     pairing: Mutex<PairingState>,
+    fingerprint: OnceLock<String>,
+    // Serialize local label changes with owner membership changes.
+    membership: Mutex<()>,
 }
 
 #[derive(Default)]
@@ -23,10 +27,52 @@ impl Mesh {
             profile: profile.into(),
             active: Mutex::new(None),
             pairing: Mutex::default(),
+            fingerprint: OnceLock::new(),
+            membership: Mutex::new(()),
         }
     }
     fn node(&self) -> Option<Arc<Node>> {
         self.active.lock().unwrap().clone()
+    }
+
+    fn members<'a>(
+        &'a self,
+        node: &'a Node,
+        peers: &'a [Peer],
+    ) -> impl Iterator<Item = (&'a str, &'a str)> {
+        self.fingerprint
+            .get()
+            .map(|fp| (node.device_id(), fp.as_str()))
+            .into_iter()
+            .chain(
+                peers
+                    .iter()
+                    .map(|p| (p.device_id.as_str(), p.fingerprint.as_str())),
+            )
+    }
+
+    fn names(
+        &self,
+        db: &Connection,
+        node: &Node,
+        peers: &[Peer],
+    ) -> Result<BTreeMap<String, String>> {
+        if !node.is_owner() {
+            return Ok(BTreeMap::new());
+        }
+        let mut stmt = db.prepare(
+            "SELECT fingerprint,name FROM device_names WHERE network=(SELECT network_id FROM identity)"
+        )?;
+        let mut labels = stmt
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+        // Never expose stale labels, even if a process stopped mid-revocation.
+        Ok(self
+            .members(node, peers)
+            .filter_map(|(id, fp)| labels.remove(fp).map(|name| (id.to_owned(), name)))
+            .collect())
     }
 }
 
@@ -40,12 +86,37 @@ fn denied() -> Error {
     Error::new("permission_denied", "Device or method not authorized")
 }
 
+fn clear_name(db: &Connection, fingerprint: &str) -> Result<()> {
+    db.execute(
+        "DELETE FROM device_names WHERE network=(SELECT network_id FROM identity) AND fingerprint=?",
+        [fingerprint],
+    )?;
+    Ok(())
+}
+
+fn name_key(value: &str) -> String {
+    value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+fn invalid_character(c: char) -> bool {
+    c.is_control()
+        || matches!(c,
+            '\u{061C}' | '\u{200B}' | '\u{200E}' | '\u{200F}' | '\u{2028}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}' | '\u{FEFF}'
+        )
+}
+
 // Enrolled devices may manage releases from this node's trusted catalogs.
 // Key management, native bindings, secrets and nested forwarding stay local.
 fn public(method: &str) -> bool {
     matches!(
         method,
         "network.ping"
+            | "network.names"
             | "voice.models"
             | "voice.download"
             | "voice.transcribeLocal"
@@ -114,6 +185,7 @@ impl Core {
             Ok(())
         })?;
         let weak = Arc::downgrade(&self.0);
+        let fingerprint = config.identity().fingerprint();
         let node = Node::start(
             config,
             Arc::new(move |sender, body| {
@@ -127,6 +199,9 @@ impl Core {
                 }
             }),
         )?;
+        mesh.fingerprint
+            .set(fingerprint)
+            .map_err(|_| Error::new("already_connected", "Already configured"))?;
         *active = Some(Arc::new(node));
         Ok(())
     }
@@ -225,12 +300,85 @@ impl Core {
             [],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
-        Ok(json!({
+        let mut result = json!({
             "networkId":network, "deviceId":id, "nodeId":node, "configured":active.is_some(),
             "relayUrl":active.as_ref().map_or_else(|| PRODUCTION_RELAY.to_owned(), |node| node.relay_url()),
             "relayConnected":active.as_ref().is_some_and(|node| node.relay_connected()),
-            "owner":active.is_some_and(|node|node.is_owner()), "peers":peers, "pairingError":error
-        }))
+            "owner":active.as_ref().is_some_and(|node|node.is_owner()), "peers":peers, "pairingError":error
+        });
+        if let Some(active) = active {
+            let names = self.0.mesh.names(&db, &active, &peers)?;
+            if let Some(name) = names.get(&id) {
+                result["displayName"] = json!(name);
+            }
+            for (index, peer) in peers.iter().enumerate() {
+                if let Some(name) = names.get(&peer.device_id) {
+                    result["peers"][index]["displayName"] = json!(name);
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn device_names(&self, node: &Node) -> Result<BTreeMap<String, String>> {
+        let peers = node.peers();
+        let db = self.0.db.read()?;
+        self.0.mesh.names(&db, node, &peers)
+    }
+
+    fn rename_device(&self, node: &Node, params: &Value) -> Result<Value> {
+        if !node.is_owner() {
+            return Err(inf_transport::Error::OwnerOnly.into());
+        }
+        let id = field(params, "deviceId")?;
+        let raw = params["name"]
+            .as_str()
+            .ok_or_else(|| Error::invalid("Expected a device name"))?;
+        let name = raw.trim();
+        if name.chars().count() > 48 || raw.chars().any(invalid_character) {
+            return Err(Error::invalid(
+                "Use up to 48 characters without control characters.",
+            ));
+        }
+        let peers = node.peers();
+        let mesh = &self.0.mesh;
+        let fingerprint = mesh
+            .members(node, &peers)
+            .find(|(member, _)| *member == id)
+            .map(|(_, fingerprint)| fingerprint)
+            .ok_or_else(|| Error::invalid("Unknown device"))?;
+        self.0.db.write(|db| {
+            if name.is_empty() {
+                return clear_name(db, fingerprint);
+            }
+            let names = mesh.names(db, node, &peers)?;
+            let key = name_key(name);
+            let conflict = mesh.members(node, &peers).any(|(member, _)| {
+                member != id && (member.eq_ignore_ascii_case(&key)
+                    || names.get(member).is_some_and(|other| name_key(other) == key))
+            });
+            if conflict {
+                return Err(Error::invalid("Another device already uses this name."));
+            }
+            db.execute(
+                "INSERT INTO device_names(network,fingerprint,name) VALUES((SELECT network_id FROM identity),?,?)
+                 ON CONFLICT(network,fingerprint) DO UPDATE SET name=excluded.name",
+                params![fingerprint, name],
+            )?;
+            Ok(())
+        })?;
+        self.network_list()
+    }
+
+    fn check_invited_name(&self, node: &Node, id: &str) -> Result<()> {
+        if self
+            .device_names(node)?
+            .values()
+            .any(|name| name_key(name).eq_ignore_ascii_case(id))
+        {
+            return Err(Error::invalid("Another device already uses this name."));
+        }
+        Ok(())
     }
 
     fn enroll(&self, method: &str, params: &Value) -> Result<Value> {
@@ -298,6 +446,12 @@ impl Core {
         if method == "network.list" {
             return self.network_list();
         }
+        if method == "network.names" {
+            return match self.0.mesh.node() {
+                Some(node) => Ok(json!(self.device_names(&node)?)),
+                None => Ok(json!({})),
+            };
+        }
         if matches!(method, "network.create" | "network.join") {
             return self.enroll(method, &params);
         }
@@ -306,8 +460,15 @@ impl Core {
             .mesh
             .node()
             .ok_or_else(|| Error::new("not_paired", "No network configured"))?;
+        let _membership = matches!(
+            method,
+            "network.rename" | "network.invite" | "network.approve" | "network.revoke"
+        )
+        .then(|| self.0.mesh.membership.lock().unwrap());
         match method {
+            "network.rename" => return self.rename_device(&node, &params),
             "network.invite" => {
+                self.check_invited_name(&node, field(&params, "deviceId")?)?;
                 return Ok(json!(node.invite(
                     field(&params, "deviceId")?,
                     serde_json::from_value(params["role"].clone())?
@@ -315,7 +476,11 @@ impl Core {
             }
             "network.pending" => return Ok(json!(node.pending())),
             "network.approve" => {
-                node.approve(field(&params, "id")?, field(&params, "fingerprint")?)?;
+                let id = field(&params, "id")?;
+                if let Some(request) = node.pending().iter().find(|p| p.id == id) {
+                    self.check_invited_name(&node, &request.device_id)?;
+                }
+                node.approve(id, field(&params, "fingerprint")?)?;
                 return Ok(Value::Null);
             }
             "network.cancel" => {
@@ -324,8 +489,10 @@ impl Core {
             }
             "network.revoke" => {
                 let id = field(&params, "deviceId")?;
+                let peer = device(&node, id)?;
                 node.revoke(id)?;
                 self.0.db.write(|db| {
+                    clear_name(db, &peer.fingerprint)?;
                     db.execute("DELETE FROM network_cache WHERE peer=?", [id])?;
                     db.execute("DELETE FROM shared_secret_sources WHERE peer=?", [id])?;
                     Ok(())

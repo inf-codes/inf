@@ -1,12 +1,12 @@
 {
   "id": "inf.devices",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "name": "Devices",
-  "description": "Inspect connected devices and remote workspaces.",
+  "description": "Connect phones, computers and servers in one private network.",
   "author": "inf.codes",
   "category": "Workspace",
   "icon": "ph:devices",
-  "usage": "Choose Devices to connect another computer or phone. Compare both fingerprints before approving.",
+  "usage": "Open Devices on the network owner. Choose Connect phone for a QR code or Add computer or server for a one-time invitation. Compare all seven emoji before approving.",
   "screenshots": {
     "en": ["devices-desktop-en.webp", "devices-phone-en.webp"],
     "ru": ["devices-desktop-ru.webp", "devices-phone-ru.webp"]

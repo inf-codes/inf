@@ -30,6 +30,7 @@ import { SelectField } from "@inf.codes/ui/components/select";
 import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import { type Network, type Selection, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
+import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { NewWorktree } from "./worktree";
 
 function localLabel(id?: string) {
@@ -37,7 +38,12 @@ function localLabel(id?: string) {
 }
 export function useDevice() {
   const { selected, state } = useCore();
-  return selected ?? localLabel(state?.identity.deviceId);
+  const names = useDeviceNames();
+  return (
+    names.get(selected ?? state?.identity.deviceId ?? "") ??
+    selected ??
+    localLabel(state?.identity.deviceId)
+  );
 }
 
 function machineIcon(name: string, available: boolean) {
@@ -70,6 +76,7 @@ function Computer({
 }) {
   const { local, error, selected } = useCore();
   const device = useDevice();
+  const names = useDeviceNames();
   const description = `${device} ${error ? "offline" : "online"}`;
   const [network, setNetwork] = useState<Network>();
   const fresh = !!selection.draft;
@@ -113,14 +120,15 @@ function Computer({
     .filter((p) => p.role === "node")
     .map((p) => ({
       value: p.deviceId,
-      label: p.deviceId,
+      label: names.get(p.deviceId) ?? p.deviceId,
       icon: machineIcon(p.deviceId, p.online),
       disabled: !p.online,
     }));
   if (!network?.mobile)
     items.unshift({
       value: "",
-      label: localLabel(network?.deviceId),
+      label:
+        names.get(network?.deviceId ?? "") ?? localLabel(network?.deviceId),
       icon: machineIcon("local", true),
       disabled: false,
     });

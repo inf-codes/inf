@@ -134,7 +134,7 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
         .count(),
     ).toBe(0);
     await desktop
-      .getByRole("button", { name: "Revoke phone", exact: true })
+      .getByRole("button", { name: "Manage phone", exact: true })
       .waitFor();
     for (let i = 0; i < 100 && client.snapshot().phase === "pending"; i++)
       await Bun.sleep(50);
@@ -202,8 +202,9 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
     const settings = phone.getByRole("main", { name: "Settings" });
     await settings.getByRole("heading", { name: "This phone" }).waitFor();
     await settings.getByText("phone", { exact: true }).waitFor();
-    await settings.getByRole("button", { name: "Check connection" }).click();
-    await settings.getByText(/^Latency \d+ ms$/).waitFor();
+    await settings.getByRole("button", { name: "Manage desktop" }).click();
+    await phone.getByRole("menuitem", { name: "Check connection" }).click();
+    await settings.getByText(/^\d+ ms$/).waitFor();
     expect(
       await settings.getByRole("button", { name: "Connect phone" }).count(),
     ).toBe(0);
@@ -236,13 +237,14 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
       });
     await desktop.getByRole("button", { name: "Devices", exact: true }).click();
     await desktop
-      .getByRole("button", { name: "Revoke phone", exact: true })
+      .getByRole("button", { name: "Manage phone", exact: true })
       .click();
+    await desktop.getByRole("menuitem", { name: "Revoke access" }).click();
     await desktop
       .getByRole("button", { name: "Revoke access", exact: true })
       .click();
     await desktop
-      .getByRole("button", { name: "Revoke phone", exact: true })
+      .getByRole("button", { name: "Manage phone", exact: true })
       .waitFor({ state: "hidden" });
     await expect
       .poll(async () => {

@@ -87,6 +87,8 @@ impl Core {
         // Catalog locations, verification keys, binary paths and code are
         // exclusively host inputs. Never accept them in release requests.
         let fields: Option<&[&str]> = match method {
+            "network.rename" => Some(&["deviceId", "name"]),
+            "network.names" => Some(&[]),
             "views.list" | "market.list" | "binaries.discover" => Some(&[]),
             "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
             "market.rollback" => Some(&["id", "version"]),
@@ -101,11 +103,11 @@ impl Core {
             return Err(Error::invalid("Unexpected plugin parameter"));
         }
         match method {
-            "network.ping" | "network.list" | "network.call" | "network.sync" | "secrets.grant"
-            | "secrets.share" | "network.create" | "network.join" | "network.pending"
-            | "network.approve" | "network.cancel" | "network.revoke" | "network.invite" => {
-                self.network(method, params)
-            }
+            "network.rename" if local => self.network(method, params),
+            "network.ping" | "network.list" | "network.names" | "network.call" | "network.sync"
+            | "secrets.grant" | "secrets.share" | "network.create" | "network.join"
+            | "network.pending" | "network.approve" | "network.cancel" | "network.revoke"
+            | "network.invite" => self.network(method, params),
             "state.snapshot" => self.snapshot(),
             "voice.transcribe" => self.dictate(params),
             "voice.transcribeLocal" | "voice.models" | "voice.download" => {

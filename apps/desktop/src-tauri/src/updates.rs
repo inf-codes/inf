@@ -37,7 +37,7 @@ fn app_origin(label: &str, url: &Url) -> bool {
         && url.password().is_none()
 }
 
-fn local(window: &WebviewWindow) -> Result<(), &'static str> {
+pub(super) fn local(window: &WebviewWindow) -> Result<(), &'static str> {
     if window
         .url()
         .is_ok_and(|url| app_origin(window.label(), &url))

@@ -10,17 +10,12 @@ import {
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
 import {
-  ChevronRight,
+  CircleCheck,
   MonitorSmartphone,
+  Plus,
   QrCode,
 } from "@inf.codes/ui/components/icons";
-import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "@inf.codes/ui/components/native-select";
-import { Textarea } from "@inf.codes/ui/components/textarea";
 import {
   defineView,
   errorMessage,
@@ -32,8 +27,19 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import { pairingEmoji } from "../../packages/transport/pairing";
-import { Machines, PhoneList } from "./machines";
+import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
+import { Machines, PhoneList, Presence } from "./machines";
+import { ownerNames, useNameSync } from "./names";
 import { PhonePairing } from "./phone";
+import { JoinNetwork } from "./profiles";
+import {
+  AddDevices,
+  ComputerInvite,
+  InvitationCode,
+  NetworkDetails,
+  type Setup,
+  SetupForm,
+} from "./setup";
 
 type Peer = Network["peers"][number];
 interface Invite {
@@ -42,6 +48,7 @@ interface Invite {
   role: Peer["role"];
   token: string;
   qrToken: string;
+  terminal?: boolean;
   expiresAt: number;
 }
 type Request = Omit<Invite, "token" | "qrToken"> & { fingerprint: string };
@@ -83,11 +90,12 @@ function Approval({
   const [verified, verify] = useState(false);
   return (
     <section className="ui-card space-y-3 p-4">
-      <h3 className="ui-heading wrap-anywhere">
-        Pair {item.deviceId} · {item.role}
-      </h3>
+      <h3 className="ui-heading wrap-anywhere">Connect {item.deviceId}?</h3>
       <p className="text-xs text-muted-foreground">
-        Compare all seven emoji in order on both devices.
+        Compare all seven emoji in order on both devices.{" "}
+        {item.role === "node"
+          ? "This computer can run agents and access other computers in your network."
+          : "This phone can control computers on your network."}
       </p>
       <Fingerprint value={item.fingerprint} />
       <Label className="flex items-center gap-2">
@@ -98,7 +106,7 @@ function Approval({
         />
         The emoji match
       </Label>
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-2">
         <Button type="button" disabled={busy || !verified} onClick={approve}>
           Approve pairing
         </Button>
@@ -113,44 +121,6 @@ function Approval({
         </Button>
       </div>
     </section>
-  );
-}
-
-function Connecting({ token, clear }: { token: string; clear(): void }) {
-  const [copied, setCopied] = useState(false);
-  const field = useRef<HTMLTextAreaElement>(null);
-  return (
-    <div className="space-y-2">
-      <p>Paste this one-time token on the joining device within two minutes.</p>
-      <Textarea
-        className="resize-none font-mono text-[11px]"
-        rows={3}
-        aria-label="Invitation token"
-        readOnly
-        ref={field}
-        value={token}
-        onFocus={(event) => event.currentTarget.select()}
-      />
-      <div className="flex items-center gap-4">
-        <Button
-          type="button"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(token);
-              setCopied(true);
-            } catch {
-              field.current?.focus();
-              field.current?.select();
-            }
-          }}
-        >
-          {copied ? "Copied" : "Copy token"}
-        </Button>
-        <Button variant="ghost" type="button" onClick={clear}>
-          Cancel invitation
-        </Button>
-      </div>
-    </div>
   );
 }
 
@@ -178,38 +148,44 @@ function Devices({
   const [failure, setFailure] = useState("");
   const [refresh, update] = useState(0);
   const [network, setNetwork] = useState<Network>();
+  const names = useDeviceNames();
+  useNameSync(inline ? undefined : network);
   const [pending, setPending] = useState<Request[]>([]);
   const [revoke, setRevoke] = useState<string>();
-  const [mode, setMode] = useState<"create" | "join">("create");
-  const [device, setDevice] = useState("");
-  const [relay, setRelay] = useState<string>();
-  const endpoint = relay ?? network?.relayUrl ?? "";
-  const [token, setToken] = useState("");
-  const [role, setRole] = useState<Peer["role"]>("node");
+  const [mode, setMode] = useState<Setup>();
+  const [success, setSuccess] = useState("");
   const [fingerprint, setFingerprint] = useState("");
   const [invitation, setInvitation] = useState<Invite>();
   const phone = invitation?.role === "client" ? invitation : undefined;
   const session = useRef(0);
-  const activePhone = useRef<string | undefined>(undefined);
+  const activeInvite = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!open) {
-      setInvitation((previous) =>
-        previous?.role === "client" ? undefined : previous,
-      );
+      setInvitation(undefined);
       return;
     }
     return () => {
       session.current++;
-      const id = activePhone.current;
-      activePhone.current = undefined;
+      const id = activeInvite.current;
+      activeInvite.current = undefined;
       if (id) void local("network.cancel", { id }).catch(() => {});
     };
   }, [open, local]);
   const active = network?.peers.find((peer) => peer.deviceId === selected);
   const offline = !!error || active?.online === false;
   const name =
-    selected ?? (network?.mobile ? "Choose a node" : "This computer");
+    names.get(selected ?? network?.deviceId ?? "") ??
+    selected ??
+    (network?.mobile ? "Choose a computer" : "This computer");
   const prompted = useRef(false);
+  const openedJoin = useRef(false);
+  useEffect(() => {
+    if (!network?.joinOnOpen || network.configured || openedJoin.current)
+      return;
+    openedJoin.current = true;
+    setMode("join");
+    if (!open) show();
+  });
   useEffect(() => {
     if (inline) return;
     function shortcut(event: KeyboardEvent) {
@@ -258,7 +234,8 @@ function Devices({
     if (!open) {
       setNotice("");
       setRevoke(undefined);
-      setToken("");
+      setMode(undefined);
+      setSuccess("");
     }
   }, [open]);
 
@@ -272,7 +249,11 @@ function Devices({
         if (!Array.isArray(next?.peers))
           throw Error("Device management unavailable");
         setNetwork(next);
-        if (next.configured || next.pairingError) setFingerprint("");
+        if (next.configured || next.pairingError) {
+          setFingerprint("");
+          if (next.configured)
+            setMode((previous) => (previous === "join" ? undefined : previous));
+        }
         if (open && next.owner) {
           const requests = await local<Request[]>("network.pending", {});
           if (!stopped) setPending(requests);
@@ -295,7 +276,7 @@ function Devices({
     if (!invitation) return;
     const timeout = setTimeout(
       () => {
-        activePhone.current = undefined;
+        activeInvite.current = undefined;
         setInvitation(undefined);
         setNotice("Invitation expired. Create a new invitation to try again.");
       },
@@ -308,6 +289,7 @@ function Devices({
     if (busy) return;
     setBusy(true);
     setNotice("");
+    setSuccess("");
     try {
       await action();
     } catch (reason) {
@@ -318,23 +300,22 @@ function Devices({
     }
   }
 
-  async function createNetwork() {
+  async function createNetwork(name = "desktop", relay?: string) {
     const created = await local<Network>("network.create", {
-      deviceId: device.trim() || "desktop",
-      ...(relay === undefined ? {} : { relayUrl: relay.trim() }),
+      deviceId: name,
+      ...(relay === undefined ? {} : { relayUrl: relay }),
     });
     setNetwork(created);
-    setDevice("");
     return created;
   }
 
-  async function invite(client: Peer["role"], quick = false) {
+  async function invite(role: Peer["role"], name?: string, terminal?: boolean) {
     if (!network) return;
     const current = session.current;
     const owner = network.configured ? network : await createNetwork();
     if (session.current !== current) return;
-    let deviceId = device.trim();
-    if (quick && (!network.configured || !deviceId)) {
+    let deviceId = name;
+    if (!deviceId) {
       const taken = new Set([
         owner.deviceId,
         ...owner.peers.map((p) => p.deviceId),
@@ -343,17 +324,20 @@ function Devices({
       deviceId = "phone";
       for (let i = 2; taken.has(deviceId); i++) deviceId = `phone-${i}`;
     }
-    const next = await local<Invite>("network.invite", {
-      deviceId,
-      role: client,
-    });
+    const next = await local<Invite>("network.invite", { deviceId, role });
     if (current !== session.current) {
       await local("network.cancel", { id: next.id });
       return;
     }
-    if (next.role === "client") activePhone.current = next.id;
-    setInvitation(next);
-    setDevice("");
+    activeInvite.current = next.id;
+    setInvitation({ ...next, terminal });
+    setMode(undefined);
+  }
+
+  function setup(next?: Setup) {
+    setNotice("");
+    setSuccess("");
+    setMode(next);
   }
 
   function switchTo(peer: string | null) {
@@ -367,11 +351,13 @@ function Devices({
 
   function resolvePairing(id: string, approved?: string) {
     return run(async () => {
-      if (approved)
+      if (approved) {
+        const name = pending.find((item) => item.id === id)?.deviceId;
         await local("network.approve", { id, fingerprint: approved });
-      else await local("network.cancel", { id });
+        setSuccess(name ? `Access granted to ${name}.` : "Pairing approved.");
+      } else await local("network.cancel", { id });
       if (invitation?.id === id) {
-        activePhone.current = undefined;
+        activeInvite.current = undefined;
         setInvitation(undefined);
       }
       setPending((all) => all.filter((item) => item.id !== id));
@@ -392,19 +378,84 @@ function Devices({
   const phoneRequest = pending.find((item) => item.id === phone?.id);
   const phones = network?.peers.filter((peer) => peer.role === "client") ?? [];
   const onRevoke = network?.owner ? setRevoke : undefined;
+  const onRename = network?.owner
+    ? async (deviceId: string, name: string) => {
+        const updated = await local<Network>("network.rename", {
+          deviceId,
+          name,
+        });
+        ownerNames(updated);
+        setNetwork(updated);
+        update((n) => n + 1);
+      }
+    : undefined;
+  const canInvite =
+    network && !network.mobile && (network.owner || !network.configured);
+  const setupMode = network?.mobile && !network.configured ? "join" : mode;
+  const connected = network?.peers.some((p) => p.role === "node" && p.online);
+  const problem = notice || failure || network?.pairingError;
   const content = (
     <>
+      {!network && !failure && (
+        <p className="ui-hint" role="status">
+          Loading devices…
+        </p>
+      )}
       {network && (
         <>
-          {!network.mobile || network.configured ? (
-            <p className={inline ? "ui-hint md:-mt-3" : "ui-hint"}>
-              {network.mobile
-                ? "Select a computer to open its projects and chats."
-                : "Select a computer, check connections and pair phones."}
+          {!network.mobile &&
+            (network.configured ? (
+              <div
+                className={`flex flex-wrap items-center gap-x-3 gap-y-1 text-[length:var(--text-ui)] ${inline ? "md:-mt-3" : ""}`}
+              >
+                <span className="flex items-center gap-1.5 font-medium">
+                  <Presence online={!!network.relayConnected} />
+                  {network.relayConnected
+                    ? "Relay connected"
+                    : "Connecting to relay…"}
+                </span>
+                <span className="text-muted-foreground">
+                  {network.owner
+                    ? "You manage access from this computer."
+                    : "Only the network owner can add devices."}
+                </span>
+                <JoinNetwork />
+              </div>
+            ) : (
+              !fingerprint &&
+              !setupMode && (
+                <div
+                  className={`flex flex-wrap items-center gap-2 ${inline ? "md:-mt-3" : ""}`}
+                >
+                  <p className="ui-hint">
+                    Add your first device or join with an invitation.
+                  </p>
+                  <Button
+                    type="button"
+                    className="ml-auto pointer-coarse:h-10"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => setup("join")}
+                  >
+                    <Plus aria-hidden="true" /> Join network
+                  </Button>
+                </div>
+              )
+            ))}
+          {network.owner &&
+            pending.filter((item) => item.id !== phone?.id).map(approval)}
+          {success && (
+            <p
+              role="status"
+              className="flex items-center gap-2 text-sm wrap-anywhere"
+            >
+              <CircleCheck aria-hidden="true" className="size-4 shrink-0" />
+              {success}
             </p>
-          ) : null}
+          )}
           {network.mobile && network.canReconnect && (
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="space-y-2">
               <Button
                 type="button"
                 className="min-h-11"
@@ -414,55 +465,127 @@ function Devices({
                 <QrCode aria-hidden="true" />
                 Connect computer
               </Button>
-              {!network.peers.some(
-                (peer) => peer.role === "node" && peer.online,
-              ) && (
-                <p className="ui-hint min-w-0 flex-1 basis-48">
-                  If access was revoked, scan a new QR code from Connect phone
-                  on your computer.
-                </p>
-              )}
+              <p className="ui-hint text-xs">
+                {connected
+                  ? "To add another server to this network, choose Add computer or server on the owner computer."
+                  : "Open Inf on a paired computer. If access was revoked, choose Connect phone there and scan the new QR code."}
+              </p>
             </div>
           )}
+          {phone && network.owner && (
+            <PhonePairing
+              key={phone.id}
+              phone={phone.deviceId}
+              token={phone.qrToken ?? phone.token}
+              expiresAt={phone.expiresAt}
+              approval={phoneRequest && approval(phoneRequest)}
+              fallback={
+                <InvitationCode
+                  token={phone.token}
+                  busy={busy}
+                  clear={() => resolvePairing(phone.id)}
+                />
+              }
+              busy={busy}
+              cancel={() => resolvePairing(phone.id)}
+              error={notice || failure}
+              connected={network.relayConnected}
+              loopback={!!network.relayUrl?.startsWith("ws:")}
+            />
+          )}
+          {network.owner &&
+            invitation?.role === "node" &&
+            !pending.some((p) => p.id === invitation.id) && (
+              <ComputerInvite
+                key={invitation.id}
+                invitation={invitation}
+                busy={busy}
+                clear={() => resolvePairing(invitation.id)}
+              />
+            )}
+          {!network.configured && fingerprint ? (
+            <section className="ui-card space-y-3 p-4">
+              <h3 className="ui-heading">Confirm on the other computer</h3>
+              <p className="ui-hint">
+                Compare all seven emoji in order. If they match, choose Approve
+                pairing on the computer that created the invitation.
+              </p>
+              <Fingerprint value={fingerprint} />
+              <p className="text-xs text-muted-foreground" role="status">
+                Waiting for approval…
+              </p>
+            </section>
+          ) : (
+            !invitation &&
+            (canInvite || (network.mobile && !network.configured)) &&
+            (setupMode ? (
+              <SetupForm
+                key={setupMode}
+                mode={setupMode}
+                network={network}
+                busy={busy}
+                back={() => setup()}
+                submit={({ name, relay, token, terminal }) =>
+                  run(async () => {
+                    if (setupMode === "create") {
+                      await createNetwork(name, relay);
+                      setMode(undefined);
+                      setSuccess(
+                        "Network created. You can now invite other devices.",
+                      );
+                    } else if (setupMode === "join") {
+                      const result = await local<{ fingerprint: string }>(
+                        "network.join",
+                        { token },
+                      );
+                      setFingerprint(result.fingerprint);
+                      setMode(undefined);
+                    } else {
+                      await invite("node", name, terminal);
+                    }
+                  })
+                }
+              />
+            ) : (
+              <AddDevices
+                configured={network.configured}
+                busy={busy}
+                show={setup}
+                phone={() => run(() => invite("client"))}
+              />
+            ))
+          )}
+        </>
+      )}
+      {problem && !phone && !revoke && (
+        <p role="alert" className="text-danger wrap-anywhere">
+          {problem}
+        </p>
+      )}
+      {network && (!network.mobile || network.configured) && (
+        <>
           <Machines
             network={network}
             onSelect={switchTo}
             busy={busy}
             onRevoke={onRevoke}
+            onRename={onRename}
           />
-          {network.mobile && network.configured ? (
-            <section className="space-y-3">
-              <h3 className="ui-heading">This phone</h3>
+          {network.mobile ? (
+            <PhoneList phones={[{ deviceId: network.deviceId }]} busy={busy} />
+          ) : (
+            phones.length > 0 && (
               <PhoneList
-                phones={[{ deviceId: network.deviceId }]}
+                phones={phones}
                 busy={busy}
+                onRevoke={onRevoke}
+                onRename={onRename}
               />
-            </section>
-          ) : !network.mobile &&
-            (phones.length > 0 || network.owner || !network.configured) ? (
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="ui-heading">Phones</h3>
-                {(network.owner || !network.configured) && (
-                  <Button
-                    type="button"
-                    className="min-h-10 sm:min-h-8"
-                    disabled={
-                      busy ||
-                      !!invitation ||
-                      !!fingerprint ||
-                      (!network.configured && !endpoint.trim())
-                    }
-                    onClick={() => run(() => invite("client", true))}
-                  >
-                    <QrCode aria-hidden="true" />
-                    Connect phone
-                  </Button>
-                )}
-              </div>
-              <PhoneList phones={phones} busy={busy} onRevoke={onRevoke} />
-            </section>
-          ) : null}
+            )
+          )}
+          {!network.mobile && network.configured && (
+            <NetworkDetails network={network} />
+          )}
         </>
       )}
       {revoke && (
@@ -475,7 +598,7 @@ function Devices({
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">
-                Revoke access for {revoke}?
+                Revoke access for {names.get(revoke) ?? revoke}?
               </DialogTitle>
               <DialogDescription>
                 This device will lose access to the network. To reconnect, it
@@ -513,215 +636,6 @@ function Devices({
             )}
           </DialogContent>
         </Dialog>
-      )}
-      {network?.owner && (
-        <>
-          {pending.filter((item) => item.id !== phone?.id).map(approval)}
-          {phone ? (
-            <PhonePairing
-              key={phone.id}
-              phone={phone.deviceId}
-              token={phone.qrToken ?? phone.token}
-              expiresAt={phone.expiresAt}
-              approval={phoneRequest && approval(phoneRequest)}
-              fallback={
-                <Connecting
-                  token={phone.token}
-                  clear={() => resolvePairing(phone.id)}
-                />
-              }
-              busy={busy}
-              cancel={() => resolvePairing(phone.id)}
-              error={notice || failure}
-              connected={network.relayConnected}
-              loopback={!!network.relayUrl?.startsWith("ws:")}
-            />
-          ) : invitation ? (
-            !pending.some((request) => request.id === invitation.id) && (
-              <Connecting
-                token={invitation.token}
-                clear={() => resolvePairing(invitation.id)}
-              />
-            )
-          ) : null}
-        </>
-      )}
-      {network && !network.configured && fingerprint && (
-        <div className="ui-card space-y-2 p-4">
-          <p>
-            Check that the seven emoji appear in the same order on both devices.
-          </p>
-          <Fingerprint value={fingerprint} />
-          <p className="text-xs text-muted-foreground" role="status">
-            Waiting for approval…
-          </p>
-        </div>
-      )}
-      {network && !fingerprint && (
-        <details
-          className="group min-w-0 space-y-4 text-sm [&_form]:flex [&_form]:flex-col [&_form]:items-start [&_form]:gap-3"
-          open={network.mobile && !network.configured ? true : undefined}
-          hidden={network.mobile && network.configured}
-        >
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              className="size-4 group-open:rotate-90"
-              aria-hidden="true"
-            />
-            Network settings
-          </summary>
-          <div className="ui-card space-y-4 p-4">
-            {network.configured && (
-              <p className="wrap-anywhere text-xs text-muted-foreground">
-                Network · {network.networkId}
-                {network.relayUrl && (
-                  <span className="block">
-                    {network.relayUrl} ·{" "}
-                    {network.relayConnected ? "Connected" : "Connecting…"}
-                  </span>
-                )}
-              </p>
-            )}
-            {network.owner && !invitation && (
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void run(() => invite(role));
-                }}
-              >
-                <h3 className="ui-heading">Invite a device</h3>
-                <Label className="w-full flex-col items-stretch gap-1.5">
-                  New device name
-                  <Input
-                    required
-                    value={device}
-                    onChange={(event) => setDevice(event.target.value)}
-                    placeholder="laptop"
-                  />
-                </Label>
-                <Label className="w-full flex-col items-stretch gap-1.5">
-                  Role
-                  <NativeSelect
-                    className="w-full"
-                    value={role}
-                    onChange={(event) =>
-                      setRole(event.target.value === "node" ? "node" : "client")
-                    }
-                  >
-                    <NativeSelectOption value="node">
-                      Node · execute actions
-                    </NativeSelectOption>
-                    <NativeSelectOption value="client">
-                      Client · control nodes
-                    </NativeSelectOption>
-                  </NativeSelect>
-                </Label>
-                <Button type="submit" disabled={busy || !device.trim()}>
-                  Create invitation
-                </Button>
-              </form>
-            )}
-            {!network.configured && (
-              <>
-                {network.mobile ? (
-                  <p>
-                    Join a network with a client invitation from your computer.
-                  </p>
-                ) : (
-                  <nav aria-label="Network setup" className="ui-segments">
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      className="ui-segment h-9 aria-current:bg-background aria-current:text-foreground aria-current:shadow-sm"
-                      aria-current={mode === "create" ? "true" : undefined}
-                      onClick={() => setMode("create")}
-                    >
-                      Create network
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      type="button"
-                      className="ui-segment h-9 aria-current:bg-background aria-current:text-foreground aria-current:shadow-sm"
-                      aria-current={mode === "join" ? "true" : undefined}
-                      onClick={() => setMode("join")}
-                    >
-                      Join network
-                    </Button>
-                  </nav>
-                )}
-                {mode === "create" && !network.mobile ? (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void run(async () => {
-                        await createNetwork();
-                      });
-                    }}
-                  >
-                    <Label className="w-full flex-col items-stretch gap-1.5">
-                      Device name
-                      <Input
-                        value={device}
-                        onChange={(event) => setDevice(event.target.value)}
-                        required
-                        placeholder="desktop"
-                      />
-                    </Label>
-                    <Label className="w-full flex-col items-stretch gap-1.5">
-                      Relay URL
-                      <Input
-                        type="url"
-                        required
-                        spellCheck={false}
-                        value={endpoint}
-                        onChange={(event) => setRelay(event.target.value)}
-                      />
-                    </Label>
-                    <Button
-                      type="submit"
-                      disabled={busy || !device.trim() || !endpoint.trim()}
-                    >
-                      Create
-                    </Button>
-                  </form>
-                ) : (
-                  <form
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      void run(async () => {
-                        const result = await local<{ fingerprint: string }>(
-                          "network.join",
-                          { token: token.trim() },
-                        );
-                        setFingerprint(result.fingerprint);
-                        setToken("");
-                      });
-                    }}
-                  >
-                    <Label className="w-full flex-col items-stretch gap-1.5">
-                      Invitation token
-                      <Input
-                        type="password"
-                        autoComplete="off"
-                        required
-                        value={token}
-                        onChange={(event) => setToken(event.target.value)}
-                      />
-                    </Label>
-                    <Button type="submit" disabled={busy || !token.trim()}>
-                      Join
-                    </Button>
-                  </form>
-                )}
-              </>
-            )}
-          </div>
-        </details>
-      )}
-      {(notice || failure || network?.pairingError) && (
-        <p className="wrap-anywhere text-danger" role="alert">
-          {notice || failure || network?.pairingError}
-        </p>
       )}
     </>
   );

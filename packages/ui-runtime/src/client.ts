@@ -148,6 +148,8 @@ type Params = Record<string, unknown>;
 export type Transport = (method: string, params: Params) => Promise<unknown>;
 export interface Network {
   deviceId: string;
+  displayName?: string;
+  joinOnOpen?: boolean;
   nodeId: string;
   networkId: string;
   configured: boolean;
@@ -157,7 +159,14 @@ export interface Network {
   canReconnect?: boolean;
   owner: boolean;
   pairingError?: string | null;
-  peers: { deviceId: string; role: "node" | "client"; online: boolean }[];
+  peers: {
+    deviceId: string;
+    displayName?: string;
+    fingerprint?: string;
+    role: "node" | "client";
+    online: boolean;
+    owner?: boolean;
+  }[];
 }
 type Connection = {
   state: Snapshot | null;
