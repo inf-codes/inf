@@ -277,7 +277,7 @@ Leave inf.codes running on your computer and keep it online.
 
 1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use. Existing networks keep their relay.
 2. Open the [mobile app](apps/mobile/README.md), tap **Scan QR code**, scan the computer screen, then tap **Connect**. You can also choose an image or enter the invitation manually.
-3. Compare the fingerprints on both screens. If they match, select **The fingerprints match** and **Approve pairing** on the computer. Choose an online computer to open its chats.
+3. Compare all seven emoji in order on both screens. Expand **Full fingerprint** for the complete value. If they match, select **The emoji match** and **Approve pairing** on the computer. Choose an online computer to open its chats.
 
 **Keep the QR code private.** It expires in two minutes. A paired phone can read chats and run commands on the computers in the network. To revoke access, choose **Revoke** next to the phone in **Devices** and confirm. Pair again after upgrading from the previous relay protocol.
 
@@ -368,7 +368,7 @@ work for processes on the same host.
 
 - On the owner, enter a **New device name**, choose **Node** and select
   **Create invitation**. On the other computer, choose **Join network** and
-  paste the one-time token. Compare the fingerprints before approving.
+  paste the one-time token. Compare the seven emoji in order before approving.
 - Use **Connect phone** once per phone. Each phone gets a client identity.
   It can switch between online nodes without becoming an execution host.
 - For an isolated headless fixture on one host, see the

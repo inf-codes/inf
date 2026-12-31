@@ -19,6 +19,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { pairingEmoji } from "../../packages/transport/pairing";
 import { type Connection, invitation } from "./bridge";
 import { copy } from "./messages";
 
@@ -48,6 +49,8 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
   const [permission, askPermission] = useCameraPermissions();
   const [mode, setMode] = useState<Mode>("idle");
   const [denied, setDenied] = useState(false);
+  const [expanded, setExpanded] = useState("");
+  const emoji = state.phase === "pending" && pairingEmoji(state.fingerprint);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState(
     state.phase === "idle" && state.error ? copy[state.error] : undefined,
@@ -207,18 +210,50 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
             </>
           ) : state.phase === "pending" ? (
             <>
-              <Text
-                selectable
-                style={[
-                  styles.names,
-                  {
-                    color: foreground,
-                    backgroundColor: light ? "#ffffff" : "#202020",
-                  },
-                ]}
-              >
-                {state.fingerprint}
-              </Text>
+              {emoji && (
+                <Text
+                  style={[
+                    styles.emoji,
+                    { backgroundColor: light ? "#ffffff" : "#202020" },
+                  ]}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                >
+                  {emoji}
+                </Text>
+              )}
+              {emoji && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    expanded: expanded === state.fingerprint,
+                  }}
+                  hitSlop={8}
+                  onPress={() =>
+                    setExpanded(
+                      expanded === state.fingerprint ? "" : state.fingerprint,
+                    )
+                  }
+                >
+                  <Text style={{ color: subdued, fontSize: 14 }}>
+                    {expanded === state.fingerprint ? copy.hide : copy.full}
+                  </Text>
+                </Pressable>
+              )}
+              {(!emoji || expanded === state.fingerprint) && (
+                <Text
+                  selectable
+                  style={[
+                    styles.names,
+                    {
+                      color: foreground,
+                      backgroundColor: light ? "#ffffff" : "#202020",
+                    },
+                  ]}
+                >
+                  {state.fingerprint}
+                </Text>
+              )}
               <Text style={[styles.text, { color: subdued }]}>
                 {copy.verify}
               </Text>
@@ -345,6 +380,15 @@ const styles = StyleSheet.create({
     letterSpacing: -0.5,
   },
   text: { fontSize: 16, lineHeight: 23, textAlign: "center" },
+  emoji: {
+    width: "100%",
+    fontSize: 31,
+    padding: 14,
+    borderRadius: 16,
+    overflow: "hidden",
+    writingDirection: "ltr",
+    textAlign: "center",
+  },
   names: {
     padding: 16,
     width: "100%",

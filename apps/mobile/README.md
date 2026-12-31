@@ -30,7 +30,7 @@ when upgrading from the previous relay protocol.
 
 1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use and shows the QR code. An existing network retains its relay. A loopback URL is only suitable for a local test.
 2. On the phone, tap **Scan QR code** and point the camera at the computer screen. You can also choose a photo containing a single code or paste the invitation using **Enter invitation code**. Keep the one-time invitation private.
-3. Tap **Connect** on the phone. Compare the fingerprint with the one in **Devices** on the owner computer. If they match, select **The fingerprints match** and **Approve pairing** on the computer. If they differ, cancel on the phone and decline on the computer.
+3. Tap **Connect** on the phone. Compare the seven emoji with those in **Devices** on the owner computer, in order. If they match, select **The emoji match** and **Approve pairing** on the computer. If they differ, cancel on the phone and decline on the computer.
 4. The workspace opens after approval. Select an online computer to open a chat. The native transport restores the saved profile on subsequent launches.
 
 Invitations expire after two minutes. If an invitation expires or is declined, request a fresh one. Camera permission is optional for photo import and manual entry. A phone can call the connected computers and cannot register a local agent binary.

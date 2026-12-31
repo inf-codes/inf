@@ -31,6 +31,7 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 
+import { pairingEmoji } from "../../packages/transport/pairing";
 import { Machines, PhoneList } from "./machines";
 import { PhonePairing } from "./phone";
 
@@ -44,6 +45,29 @@ interface Invite {
   expiresAt: number;
 }
 type Request = Omit<Invite, "token" | "qrToken"> & { fingerprint: string };
+
+function Fingerprint({ value }: { value: string }) {
+  const emoji = pairingEmoji(value);
+  const full = (
+    <code className="block wrap-anywhere font-mono text-sm">{value}</code>
+  );
+  if (!emoji) return full;
+  return (
+    <>
+      <p
+        dir="ltr"
+        data-pairing-emoji=""
+        className="rounded-xl bg-muted py-3 text-center text-[clamp(20px,4vw,30px)] leading-normal"
+      >
+        {emoji}
+      </p>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">Full fingerprint</summary>
+        {full}
+      </details>
+    </>
+  );
+}
 
 function Approval({
   item,
@@ -63,18 +87,16 @@ function Approval({
         Pair {item.deviceId} · {item.role}
       </h3>
       <p className="text-xs text-muted-foreground">
-        Compare this fingerprint with the one displayed on the joining device.
+        Compare all seven emoji in order on both devices.
       </p>
-      <code className="block wrap-anywhere font-mono text-[14px] font-[600] tracking-[0.5px]">
-        {item.fingerprint}
-      </code>
+      <Fingerprint value={item.fingerprint} />
       <Label className="flex items-center gap-2">
         <Checkbox
           checked={verified}
           onCheckedChange={verify}
-          aria-label="The fingerprints match"
+          aria-label="The emoji match"
         />
-        The fingerprints match
+        The emoji match
       </Label>
       <div className="flex items-center gap-4">
         <Button type="button" disabled={busy || !verified} onClick={approve}>
@@ -506,12 +528,9 @@ function Devices({
       {network && !network.configured && fingerprint && (
         <div className="ui-card space-y-2 p-4">
           <p>
-            Compare this fingerprint with the one on the network owner’s device
-            before approving.
+            Check that the seven emoji appear in the same order on both devices.
           </p>
-          <code className="block wrap-anywhere font-mono font-[600]">
-            {fingerprint}
-          </code>
+          <Fingerprint value={fingerprint} />
           <p className="text-xs text-muted-foreground" role="status">
             Waiting for approval…
           </p>

@@ -25,9 +25,11 @@ const messages = {
     next: "Continue",
     opening: "Opening workspace",
     joining: "Connecting…",
-    pending: "Compare fingerprints",
+    pending: "Compare emoji",
+    full: "Full fingerprint",
+    hide: "Hide fingerprint",
     verify:
-      "Compare this fingerprint with the one in Devices. Approve on the owner computer only if they match.",
+      "Approve on the computer only if all seven emoji appear in the same order on both devices.",
     refused:
       "Pairing was not approved or the code expired. Create a new invitation to try again.",
     unavailable: "The computer is offline. Check its connection and try again.",
@@ -61,9 +63,11 @@ const messages = {
     next: "Продолжить",
     opening: "Открываем рабочее окно",
     joining: "Подключаемся…",
-    pending: "Сверьте отпечатки",
+    pending: "Сверьте эмодзи",
+    full: "Показать отпечаток",
+    hide: "Скрыть отпечаток",
     verify:
-      "Сравните этот отпечаток с тем, что показан в разделе «Устройства». Подтвердите подключение на компьютере владельца, только если они совпадают.",
+      "Подтвердите подключение на компьютере, только если все семь эмодзи на обоих устройствах идут в одном порядке.",
     refused:
       "Подключение не подтверждено или срок действия кода истёк. Создайте новое приглашение.",
     unavailable:

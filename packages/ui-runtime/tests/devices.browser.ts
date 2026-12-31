@@ -59,10 +59,19 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await button(b, "Join network").click();
     await b.getByLabel("Invitation token").fill(token);
     await button(b, "Join").click();
+    const symbols = await settings(b)
+      .locator("[data-pairing-emoji]")
+      .innerText();
+    expect(symbols.split(" ")).toHaveLength(7);
+    expect(await settings(a).locator("[data-pairing-emoji]").innerText()).toBe(
+      symbols,
+    );
+    for (const page of [a, b])
+      await settings(page).getByText("Full fingerprint").click();
     const fingerprint = await settings(b).locator("code").innerText();
     expect(await settings(a).locator("code").innerText()).toBe(fingerprint);
     expect(await button(a, "Approve pairing").isDisabled()).toBe(true);
-    await a.getByRole("checkbox", { name: "The fingerprints match" }).click();
+    await a.getByRole("checkbox", { name: "The emoji match" }).click();
     await button(a, "Approve pairing").click();
     await button(b, "Use desktop").waitFor();
     await button(b, "Close settings").click();

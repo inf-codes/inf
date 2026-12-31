@@ -4,6 +4,7 @@ import jsQR from "jsqr";
 import type { Page } from "playwright-core";
 import { newProfile, root, start } from "../../../apps/core/tests/harness";
 import { createClient, invitation } from "../../../apps/mobile/bridge";
+import { pairingEmoji } from "../../transport/pairing";
 import { desktopHarness, startRelay } from "./browser";
 
 // Decode the displayed SVG independently of the QR encoder, without ever
@@ -113,12 +114,14 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
     const { fingerprint } = await client.join(await scan(desktop));
     expect(client.snapshot().phase).toBe("pending");
     const pairing = desktop.getByRole("dialog", { name: "Connect phone" });
+    expect(await pairing.locator("[data-pairing-emoji]").innerText()).toBe(
+      pairingEmoji(fingerprint) as string,
+    );
+    await pairing.getByText("Full fingerprint").click();
     expect(await pairing.locator("code").innerText()).toBe(fingerprint);
     const approve = pairing.getByRole("button", { name: "Approve pairing" });
     expect(await approve.isDisabled()).toBe(true);
-    await pairing
-      .getByRole("checkbox", { name: "The fingerprints match" })
-      .click();
+    await pairing.getByRole("checkbox", { name: "The emoji match" }).click();
     await approve.click();
     await pairing.waitFor({ state: "hidden" });
     await desktop.getByText("phone", { exact: true }).waitFor();
