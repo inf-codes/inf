@@ -44,6 +44,11 @@ After a verified download, save your work before confirming the restart.
 Release APKs can download updates on unmetered connections. Android asks
 you to confirm installation. On iOS, use TestFlight or the App Store.
 
+Devices using the same computer share [interface preferences](packages/ui-runtime/README.md#shared-preferences).
+Changing the theme, sidebar or voice input on your phone updates the open desktop app.
+When you start a speech model download, open **Settings → Voice input** on either
+device to follow its progress. The model stays on the computer running the chat.
+
 [All releases and signatures](https://github.com/inf-codes/inf/releases) ·
 [How to update](https://docs.inf.codes/en/settings#desktop-updates)
 

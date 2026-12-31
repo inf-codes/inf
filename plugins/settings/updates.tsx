@@ -12,6 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
+import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type AppUpdate,
   type AppUpdateAction,
@@ -20,6 +21,7 @@ import {
 import { useEffect, useId, useSyncExternalStore } from "react";
 
 type Enabled = Exclude<AppUpdate, { enabled: false }>;
+const automaticKey = "inf.codes.automatic-updates";
 type Snapshot = {
   update?: AppUpdate | null;
   pending?: boolean;
@@ -64,6 +66,8 @@ export function useUpdates() {
     publish({ pending: true, error: undefined });
     try {
       await local("updates.action", command);
+      if (command.operation === "automatic")
+        savePreference(automaticKey, String(command.enabled));
     } catch {
       publish({ error: "Couldn’t complete the update request. Try again." });
     } finally {
@@ -104,7 +108,27 @@ export function useUpdateWatcher() {
       }
       reading = true;
       try {
-        const update = await local<AppUpdate | null>("updates.info", {});
+        let update = await local<AppUpdate | null>("updates.info", {});
+        // Share only the switch. Update checks and installation commands
+        // always target the local shell and never travel over the relay.
+        if (active && update && update.enabled !== false && !snapshot.pending) {
+          let value: string | null = null;
+          try {
+            value = localStorage.getItem(automaticKey);
+          } catch {
+            // A private WebView can still show the native setting.
+          }
+          if (
+            (value === "true" || value === "false") &&
+            update.automatic !== (value === "true")
+          ) {
+            await local("updates.action", {
+              operation: "automatic",
+              enabled: value === "true",
+            });
+            update = await local<AppUpdate | null>("updates.info", {});
+          }
+        }
         if (active) publish({ update: update?.current ? update : null });
       } catch {
         // Older app builds don't have a local updater.
@@ -117,12 +141,14 @@ export function useUpdateWatcher() {
         }
       }
     }
+    const unsubscribe = onPreference(automaticKey, refresh);
     window.addEventListener("inf:updates", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
     void refresh();
     return () => {
       active = false;
+      unsubscribe();
       window.removeEventListener("inf:updates", refresh);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);

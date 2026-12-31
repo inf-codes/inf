@@ -216,7 +216,7 @@ export function Appearance() {
   return (
     <>
       <p className="ui-hint md:-mt-3">
-        Your active theme and code colors stay on this device.
+        Follow system uses each device’s light or dark mode.
       </p>
       <section>
         <div className="mb-3 flex items-center justify-between gap-2">

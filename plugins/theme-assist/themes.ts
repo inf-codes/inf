@@ -1,3 +1,4 @@
+import { preferenceEdited } from "@inf.codes/ui/lib/preferences";
 import { useCore } from "@inf.codes/ui-runtime";
 import { useMemo, useSyncExternalStore } from "react";
 import {
@@ -20,9 +21,11 @@ const changed = "inf.settings.appearance";
 function subscribe(listener: () => void) {
   window.addEventListener("storage", listener);
   window.addEventListener(changed, listener);
+  window.addEventListener("inf.preferences.applied", listener);
   return () => {
     window.removeEventListener("storage", listener);
     window.removeEventListener(changed, listener);
+    window.removeEventListener("inf.preferences.applied", listener);
   };
 }
 
@@ -44,6 +47,8 @@ export function writeSetting(key: string, value: string) {
   } catch {
     throw Error("Could not save your changes on this device.");
   }
+  if (key === selectionKey || key === "inf.codes.codeScheme")
+    preferenceEdited(key, value);
   window.dispatchEvent(new Event(changed));
 }
 

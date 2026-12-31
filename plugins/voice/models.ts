@@ -47,7 +47,10 @@ export function readModels(value: unknown): Model[] | null {
 
 // The caller is keyed by node. A download continues on that node if the
 // settings page closes. Only the read is retried after a lost reply.
-export function useModels(enabled = true) {
+export function useModels(
+  source: "settings" | "composer" | undefined,
+  preferred?: string,
+) {
   const { query } = useCore();
   const [models, setModels] = useState<Model[] | null>();
   const [pending, setPending] = useState(false);
@@ -56,25 +59,43 @@ export function useModels(enabled = true) {
   const busy = useRef(false);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!source) return;
     let live = true;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reading = false;
     async function read() {
+      if (!live || reading || document.hidden) return;
+      clearTimeout(timer);
+      reading = true;
       const result = await query("voice.models", {}).then(
         readModels,
         () => null,
       );
+      reading = false;
       if (!live) return;
       setModels(result);
-      if (result?.some((m) => m.status === "downloading"))
+      // Downloads don't advance the chat cursor. Keep watching a visible
+      // composer only while its local model is missing or downloading.
+      if (result?.some((m) => m.status === "downloading")) {
         timer = setTimeout(read, 500);
+      } else if (source === "settings") timer = setTimeout(read, 2000);
+      else if (
+        !result?.some(
+          (m) => m.status === "ready" && (!preferred || m.id === preferred),
+        )
+      )
+        timer = setTimeout(read, 8000);
     }
     void read();
+    window.addEventListener("focus", read);
+    document.addEventListener("visibilitychange", read);
     return () => {
       live = false;
       clearTimeout(timer);
+      window.removeEventListener("focus", read);
+      document.removeEventListener("visibilitychange", read);
     };
-  }, [enabled, query, revision]);
+  }, [source, preferred, query, revision]);
 
   function refresh() {
     setError(undefined);

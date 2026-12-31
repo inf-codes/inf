@@ -35,7 +35,7 @@ function sidebar(page: Page, home: string) {
   return { rail, button, prefs, customize, order, shot };
 }
 
-test("per-device tool order, keyboard movement, recovery and plugin reload", async () => {
+test("saved tool order, keyboard movement, recovery and plugin reload", async () => {
   const { home, browser, connect, errors } = await desktopHarness();
   const core = start();
   try {

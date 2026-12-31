@@ -53,6 +53,10 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.preferences",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.projects",
       "repository": "https://github.com/inf-codes/inf"
     },

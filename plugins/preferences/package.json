@@ -1,0 +1,20 @@
+{
+  "name": "@inf.codes/plugin-preferences",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contract": "./contract.ts"
+  },
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@inf.codes/plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "typescript": "catalog:"
+  }
+}

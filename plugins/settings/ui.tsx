@@ -14,6 +14,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
+import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   defineView,
   Icon,
@@ -22,7 +23,7 @@ import {
   useArea,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Appearance, useAppearance } from "./appearance";
 import {
   UpdateIndicator,
@@ -45,6 +46,14 @@ function General() {
     }
   });
   const [error, warn] = useState(false);
+  useLayoutEffect(
+    () =>
+      onPreference(confirmDelete, (value) => {
+        ask(value !== "false");
+        warn(false);
+      }),
+    [],
+  );
   return (
     <>
       <UpdateSettings />
@@ -61,15 +70,9 @@ function General() {
             <Switch
               id="delete-confirmation"
               checked={confirm}
-              onCheckedChange={(value) => {
-                try {
-                  localStorage.setItem(confirmDelete, String(value));
-                  ask(value);
-                  warn(false);
-                } catch {
-                  warn(true);
-                }
-              }}
+              onCheckedChange={(value) =>
+                warn(!savePreference(confirmDelete, String(value)))
+              }
             />
           </label>
         </div>

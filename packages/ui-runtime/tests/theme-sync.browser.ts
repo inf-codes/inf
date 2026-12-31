@@ -22,7 +22,7 @@ async function primary(page: Page, color: string) {
   );
 }
 
-test("the desktop and Expo WebView share saved palettes but choose themes independently", async () => {
+test("the desktop and Expo WebView sync saved palettes and theme selection", async () => {
   const desktop = await desktopHarness();
   const mobile = await mobileHarness();
   const page = desktop.browser.pages()[0];
@@ -99,9 +99,6 @@ test("the desktop and Expo WebView share saved palettes but choose themes indepe
     await selected(page, "Harbor");
     await primary(page, "#1e3668");
     await button(phone, "Harbor").waitFor();
-    await selected(phone, "Follow system");
-    expect(await phone.locator("html[data-custom-frame]").count()).toBe(0);
-    await button(phone, "Harbor").tap();
     await selected(phone, "Harbor");
     await primary(phone, "#1e3668");
 
@@ -121,7 +118,7 @@ test("the desktop and Expo WebView share saved palettes but choose themes indepe
     await manage("Marina", "Remove");
     const remove = phone.getByRole("dialog", { name: "Remove theme?" });
     expect(await remove.innerText()).toContain("shared library on all devices");
-    await selected(page, "Marina");
+    await selected(page, "OLED");
     if (process.env.INF_UI_EVIDENCE) {
       for (const [client, name] of [
         [page, "desktop"],
@@ -140,9 +137,9 @@ test("the desktop and Expo WebView share saved palettes but choose themes indepe
     }
     await selected(phone, "OLED");
     await phone.locator('html.dark[data-theme="oled"]').waitFor();
-    await selected(page, "Follow system");
+    await selected(page, "OLED");
     await page
-      .locator("html:not(.dark,[data-custom-frame],[data-theme])")
+      .locator('html.dark[data-theme="oled"]:not([data-custom-frame])')
       .waitFor();
     await primary(page, "");
     expect(desktop.errors).toEqual([]);

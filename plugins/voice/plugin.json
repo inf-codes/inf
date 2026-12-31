@@ -1,6 +1,6 @@
 {
   "id": "inf.voice",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "name": "Voice input",
   "description": "Dictate a message into your chat draft.",
   "author": "inf.codes",

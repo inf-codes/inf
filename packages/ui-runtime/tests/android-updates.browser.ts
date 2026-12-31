@@ -93,6 +93,20 @@ test("phone update commands stay on the device, with Android permission and iOS 
     const auto = panel.getByRole("switch", { name: /unmetered networks/ });
     await auto.tap();
     await expect.poll(() => auto.isChecked()).toBe(false);
+    const key = "inf.codes.automatic-updates";
+    const preferences = () => core.plugin("inf.preferences", "read");
+    await expect
+      .poll(preferences)
+      .toMatchObject({ values: { [key]: "false" } });
+    for (const enabled of [true, false]) {
+      await core.plugin("inf.preferences", "patch", {
+        expectedRevision: (await preferences()).revision,
+        changes: { [key]: String(enabled) },
+      });
+      await expect
+        .poll(() => auto.isChecked(), { timeout: 8000 })
+        .toBe(enabled);
+    }
     await button("Check for updates").tap();
     await show({
       ...android,
@@ -136,6 +150,8 @@ test("phone update commands stay on the device, with Android permission and iOS 
     await show({ ...android, status: "ready", ready: version });
     await button("Install").tap();
     expect(commands).toEqual([
+      { operation: "automatic", enabled: false },
+      { operation: "automatic", enabled: true },
       { operation: "automatic", enabled: false },
       { operation: "check" },
       { operation: "download", version },

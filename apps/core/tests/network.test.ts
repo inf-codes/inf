@@ -52,6 +52,43 @@ async function cluster(run: (owner: Server, peer: Server) => Promise<void>) {
 }
 
 test.skipIf(process.platform === "win32")(
+  "paired clients share preferences on the selected node and detect conflicting edits",
+  async () => {
+    await cluster(async (desktop, laptop) => {
+      const plugin = "inf.preferences";
+      const remote = (method: string, params = {}) =>
+        desktop.call("network.call", {
+          peer: "laptop",
+          method: "plugin.call",
+          params: { plugin, method, params },
+        });
+      const initial = await remote("read");
+      const changes = { "inf.codes.theme": "oled" };
+      await remote("patch", { changes, expectedRevision: initial.revision });
+      const current = await laptop.plugin(plugin, "read");
+      expect(current).toEqual({ revision: 1, values: changes });
+      expect(await desktop.plugin(plugin, "read")).toEqual(initial);
+      const layout = { "inf.workbench.sidebar-width": "auto" };
+      await laptop.plugin(plugin, "patch", {
+        changes: layout,
+        expectedRevision: current.revision,
+      });
+      await expect(
+        remote("patch", {
+          changes: { "inf.codes.theme": "light" },
+          expectedRevision: current.revision,
+        }),
+      ).rejects.toMatchObject({ code: "revision_conflict" });
+      expect(await remote("read")).toEqual({
+        revision: 2,
+        values: { ...changes, ...layout },
+      });
+    });
+  },
+  25000,
+);
+
+test.skipIf(process.platform === "win32")(
   "paired clients share the selected computer's theme library over the relay",
   async () => {
     await cluster(async (a, b) => {

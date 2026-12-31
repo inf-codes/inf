@@ -30,15 +30,25 @@ Keep the plugin type and contributed slots stable across signed updates. Older c
 
 When retiring an entire optional view, remove it from `views` and add its ID to `retired` in `distribution.json`. Core reports that ID as disabled so a paired client stops rendering its bundled copy. An absent catalog entry alone leaves the local copy active.
 
+## Shared preferences
+
+The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping, shortcut order and visibility, sidebar width, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen still fits the sidebar to its available space. Microphone access and app installation remain local actions.
+
+Workbench imports existing choices on the first connection only for settings the computer hasn't set. Each computer has its own cache and queue of offline edits. A save sends just the changed fields with the last read revision. On a conflict, Workbench reads again and reapplies pending edits. Independent edits merge. For the same field, the last accepted write wins. A host without `inf.preferences` uses local settings.
+
+Built-in views report explicit edits with `preferenceEdited(key, value)` from `@inf.codes/ui/lib/preferences` and use `onPreference` to apply incoming values without writing back. Register new interface keys in the [shared contract](../../plugins/preferences/contract.ts) with a validator and a Workbench default. Keep private data, CLI paths, credentials and chat drafts out of this store. Server plugins retain their own settings and revision checks.
+
+An open **Voice input** page also watches `voice.models` on the selected computer. A transfer started by a different client appears even if the microphone is off. Only the device where you pressed **Download** submits the download request.
+
 ## Custom themes
 
 Open **Settings → Appearance → New theme** to start with the current palette. The editor previews the colors and adjusts contrast for readability. On a phone, swipe through the palette while the save and cancel controls stay in reach.
 
-The selected computer stores **My themes** in its Core profile through the built-in `inf.themes` plugin. Paired clients share additions, edits and removals. Each device chooses its own active theme and syntax colors. Removing the active theme returns that device to the system appearance.
+The selected computer stores **My themes** in its Core profile through the built-in `inf.themes` plugin. Paired clients share additions, edits, removals and the active theme. Removing the active theme selects **Follow system**, which follows each device's own light or dark mode.
 
 Existing local themes join the first computer's library. Each additional computer has a separate cache. Changes made offline sync on reconnect. Concurrent edits to a palette are kept as separate copies. When connected to an older computer without the library plugin, themes remain local.
 
-The optional **Theme suggestions** plugin provides the `propose_theme` tool and its chat widget together. Ask an agent to make a theme for Inf, for example “Design a dark ocean theme with mint highlights.” Each proposal contains a name and hex colors. The computer saves suggestions with the originating chat. **Install theme** adds a copy to **My themes**. **Apply theme** switches to it on this device. Disabling suggestions leaves saved palettes available in Settings.
+The optional **Theme suggestions** plugin provides the `propose_theme` tool and its chat widget together. Ask an agent to make a theme for Inf, for example “Design a dark ocean theme with mint highlights.” Each proposal contains a name and hex colors. The computer saves suggestions with the originating chat. **Install theme** adds a copy to **My themes**. **Apply theme** switches connected clients to it. Disabling suggestions leaves saved palettes available in Settings.
 
 ## Drafts in saved replies
 

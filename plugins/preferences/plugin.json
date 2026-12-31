@@ -1,0 +1,29 @@
+{
+  "id": "inf.preferences",
+  "version": "1.0.0",
+  "name": "Shared preferences",
+  "description": "Keep interface settings in sync across devices using this computer.",
+  "author": "inf.codes",
+  "category": "Workspace",
+  "icon": "ph:sliders-horizontal",
+  "usage": "Change a preference in Settings or the workspace. Other devices connected to this computer pick up the change automatically.",
+  "entries": { "server": "server.ts" },
+  "permissions": ["values.own"],
+  "methods": ["read", "patch"],
+  "schemas": {
+    "read": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {}
+    },
+    "patch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "changes": { "type": "object" }
+      },
+      "required": ["expectedRevision", "changes"]
+    }
+  }
+}

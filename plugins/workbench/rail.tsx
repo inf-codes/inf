@@ -16,6 +16,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
+import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type PointerEvent,
   type ReactNode,
@@ -36,9 +37,9 @@ interface Tool {
 const storage = "inf.workbench.rail.v1";
 const defaults: Preferences = { order: [], hidden: [] };
 
-function saved(): Preferences {
+function saved(raw?: string): Preferences {
   try {
-    const data = JSON.parse(localStorage.getItem(storage) ?? "null");
+    const data = JSON.parse(raw ?? localStorage.getItem(storage) ?? "null");
     const keys = (value: unknown) =>
       Array.isArray(value)
         ? value.filter((key) => typeof key === "string")
@@ -107,6 +108,10 @@ interface Drag {
 export function ToolRail({ children }: { children: ReactNode }) {
   const { rail, tools } = useTools();
   const [prefs, setPrefs] = useState(saved);
+  useLayoutEffect(
+    () => onPreference(storage, (value) => setPrefs(saved(value))),
+    [],
+  );
   const [open, setOpen] = useState(false);
   const drag = useRef<Drag | null>(null);
   const moved = useRef(false);
@@ -134,12 +139,7 @@ export function ToolRail({ children }: { children: ReactNode }) {
   }, [sorted, visible]);
 
   function save(next: Preferences) {
-    setPrefs(next);
-    try {
-      localStorage.setItem(storage, JSON.stringify(next));
-    } catch {
-      // Private WebViews still support customizations within this session.
-    }
+    savePreference(storage, JSON.stringify(next));
   }
   function move(from: Tool, to?: Tool) {
     if (!to || from.id === to.id || !order.includes(from.id)) return;

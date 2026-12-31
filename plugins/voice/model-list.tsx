@@ -2,7 +2,6 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Check, Download, RotateCw } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useCore } from "@inf.codes/ui-runtime";
-import { useEffect } from "react";
 import { t } from "./i18n";
 import { type Model, useModels } from "./models";
 import {
@@ -13,30 +12,48 @@ import {
   voice,
 } from "./preferences";
 
-export function LocalModels() {
+export function LocalModels({ showList }: { showList: boolean }) {
   const { state, selected, error } = useCore();
   if (!state || error)
-    return (
+    return showList ? (
       <p role="status" className="ui-hint">
         {t("offline")}
       </p>
-    );
+    ) : null;
   const node = state.identity.nodeId;
   return (
-    <Catalog key={node} node={node} label={selected ?? t("thisComputer")} />
+    <Catalog
+      key={JSON.stringify([state.identity.networkId, node, selected])}
+      node={node}
+      label={selected ?? t("thisComputer")}
+      showList={showList}
+    />
   );
 }
 
-function Catalog({ node, label }: { node: string; label: string }) {
+function Catalog({
+  node,
+  label,
+  showList,
+}: {
+  node: string;
+  label: string;
+  showList: boolean;
+}) {
   const preference = usePreference(node);
-  const { models, pending, error, refresh, download } = useModels();
+  const { models, pending, error, refresh, download } = useModels("settings");
   const selected = selectedModel(models, preference);
   const languages = selected ? languagesFor(selected) : [];
-  const active = pending || models?.some((m) => m.status === "downloading");
-  const failure = models === null ? "listFailed" : error;
-  useEffect(() => {
-    if (selected && preference.model !== selected) voice.choose(node, selected);
-  }, [node, selected, preference.model]);
+  const downloads = models?.filter((m) => m.status === "downloading");
+  const active = pending || !!downloads?.length;
+  const failure = !showList
+    ? undefined
+    : models === null
+      ? "listFailed"
+      : error;
+  // The fallback model is derived. A remote reset must not generate a
+  // new preference write merely because this page is open.
+  if (!showList && !downloads?.length) return null;
 
   return (
     <div className="w-full min-w-0 space-y-3">
@@ -65,9 +82,11 @@ function Catalog({ node, label }: { node: string; label: string }) {
       {models && (
         <>
           <p className="ui-hint">
-            {t(selected ? "installedHint" : "downloadHint", { node: label })}
+            {showList
+              ? t(selected ? "installedHint" : "downloadHint", { node: label })
+              : label}
           </p>
-          {selected && languages.length > 0 && (
+          {showList && selected && languages.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-(length:--text-ui)">{t("language")}</span>
               <SelectField<Language>
@@ -85,7 +104,7 @@ function Catalog({ node, label }: { node: string; label: string }) {
             </div>
           )}
           <ul className="ui-group">
-            {models.map((m) => (
+            {(showList ? models : downloads)?.map((m) => (
               <ModelRow
                 key={m.id}
                 model={m}

@@ -26,13 +26,14 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
+import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type Chat,
   errorMessage,
   type Selection,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useWorktreeBranches } from "./branches";
 import { groupChats, type Row, useDirectory } from "./directory";
 import { Limits } from "./limits";
@@ -59,6 +60,13 @@ export function ChatList(context: Selection) {
       return true;
     }
   });
+  useLayoutEffect(
+    () =>
+      onPreference("inf.chat-list.grouping", (value) =>
+        group(value !== "recent"),
+      ),
+    [],
+  );
   const [search, filter] = useState("");
   const [collapsed, fold] = useState<string[]>([]);
   const [dialog, edit] = useState<Action>();
@@ -191,11 +199,8 @@ export function ChatList(context: Selection) {
       );
       // Only a confirmed deletion can change this preference. Cancelling or
       // failing to reach a remote computer must leave it untouched.
-      if ("deleted" in update && skip) {
-        try {
-          localStorage.setItem(confirmDeleteKey, "false");
-        } catch {}
-      }
+      if ("deleted" in update && skip)
+        savePreference(confirmDeleteKey, "false");
       edit(undefined);
     } catch (reason) {
       fail(errorMessage(reason));
@@ -310,13 +315,10 @@ export function ChatList(context: Selection) {
                 variant="ghost"
                 className="h-10 justify-start text-muted-foreground md:pointer-fine:h-9"
                 onClick={() => {
-                  group(!byProject);
-                  try {
-                    localStorage.setItem(
-                      "inf.chat-list.grouping",
-                      byProject ? "recent" : "project",
-                    );
-                  } catch {}
+                  savePreference(
+                    "inf.chat-list.grouping",
+                    byProject ? "recent" : "project",
+                  );
                   setFilters(false);
                 }}
               >

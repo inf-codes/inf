@@ -140,6 +140,13 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await page
       .getByRole("heading", { name: "Pinned" })
       .waitFor({ state: "hidden" });
+    const confirmation = page.getByRole("switch", {
+      name: "Ask before deleting a chat",
+    });
+    await button("Settings").click();
+    await button("General").click();
+    expect(await confirmation.isChecked()).toBe(true);
+    await button("Close settings").click();
     await button("Actions for Migration plan").click();
     await menu("Delete…").click();
     await page.getByRole("checkbox", { name: "Don't ask again" }).click();
@@ -168,6 +175,8 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("Search across projects").click();
     await header.getByText("Search across projects").waitFor();
     await button("Settings").click();
+    await button("General").click();
+    expect(await confirmation.isChecked()).toBe(false);
     await page.keyboard.press("ControlOrMeta+n");
     await header.getByText("New chat").waitFor();
     expect(await input.inputValue()).toBe("Created on send");

@@ -1,3 +1,4 @@
+import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const storage = "inf.workbench.sidebar-width";
@@ -22,9 +23,9 @@ function measure() {
   return { viewport, auto, max, fold: folded ? { division, gap } : null };
 }
 
-function saved() {
+function saved(raw?: string) {
   try {
-    const value = Number(localStorage.getItem(storage));
+    const value = Number(raw ?? localStorage.getItem(storage));
     if (value >= 224 && value <= 480) return value;
   } catch {
     // Server rendering and private WebViews may not have local storage.
@@ -33,6 +34,10 @@ function saved() {
 
 export function usePanelWidth() {
   const [custom, set] = useState(saved);
+  useLayoutEffect(
+    () => onPreference(storage, (value) => set(saved(value))),
+    [],
+  );
   const [{ viewport, auto, max, fold }, resize] = useState(measure);
   const drag = useRef<{ start: number; width: number } | null>(null);
   useLayoutEffect(() => {
@@ -48,12 +53,7 @@ export function usePanelWidth() {
       value === undefined
         ? undefined
         : Math.round(Math.min(Math.max(value, 224), max));
-    set(next);
-    try {
-      localStorage.setItem(storage, next ? String(next) : "auto");
-    } catch {
-      /* The width still applies to the current session. */
-    }
+    savePreference(storage, next ? String(next) : "auto");
   }
   const divider = fold ? null : (
     <hr

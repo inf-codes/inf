@@ -48,9 +48,9 @@ export function VoiceSettings({ active }: PageProps) {
       {choices.map(({ id, description }) => (
         <TabsContent key={id} value={id} className="min-w-0 space-y-5">
           <p className="ui-hint">{t(description)}</p>
-          {id === "local" && mode === "local" && active && <LocalModels />}
         </TabsContent>
       ))}
+      {active && <LocalModels showList={mode === "local"} />}
     </Tabs>
   );
 }

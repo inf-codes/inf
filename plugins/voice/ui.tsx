@@ -32,7 +32,10 @@ function Capture({
   const screens = useArea("workbench.pages/v1");
   const settings = useArea("settings.pages/v1");
   const preference = usePreference(node);
-  const { models, refresh } = useModels(mode === "local");
+  const { models, refresh } = useModels(
+    mode === "local" ? "composer" : undefined,
+    preference.model,
+  );
   const model = selectedModel(models, preference);
   const target: VoiceTarget | null =
     mode === "codex"

@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/plugin-preferences": "workspace:*",
     "@inf.codes/ui-runtime": "workspace:*",
     "react": "catalog:",
     "react-dom": "catalog:",

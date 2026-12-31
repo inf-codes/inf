@@ -37,6 +37,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ActivityButton } from "./activity";
+import { usePreferences } from "./preferences";
 import { ToolRail } from "./rail";
 import { useHistory, usePanelWidth } from "./sidebar";
 import type { Selection } from "./slots";
@@ -59,6 +60,7 @@ function Workbench() {
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
   const { width, gap, divider, narrow } = usePanelWidth();
+  usePreferences();
   const [panels, showPanel] = useState(() => new Map<string, string>());
   const [compactPanel, setCompactPanel] = useState(narrow);
   const content = useRef<HTMLDivElement>(null);
