@@ -5,14 +5,20 @@ import { start } from "../../../apps/core/tests/harness";
 import { desktopHarness } from "./browser";
 
 test.skipIf(process.platform === "win32")(
-  "files browse an isolated workspace, preserve conflicting drafts and show working tree diffs",
+  "chat files open the selected worktree on the right, preserve Monaco drafts and show diffs",
   async () => {
     const { home, browser, connect, errors } = await desktopHarness();
     const core = start();
+    const page = browser.pages()[0];
+    const shot = (name: string) =>
+      process.env.INF_UI_EVIDENCE &&
+      page.screenshot({
+        path: join(home, `${name}.png`),
+        animations: "disabled",
+      });
     try {
-      const repo = join(home, "sample");
-      mkdirSync(join(repo, "src"), { recursive: true });
-      const git = (...args: string[]) => {
+      await core.useEchoFixture();
+      const git = (repo: string, ...args: string[]) => {
         const result = Bun.spawnSync(["/usr/bin/git", "-C", repo, ...args], {
           env: {
             PATH: "/usr/bin:/bin",
@@ -22,73 +28,167 @@ test.skipIf(process.platform === "win32")(
         });
         if (result.exitCode) throw Error(result.stderr.toString());
       };
-      git("init", "--quiet", "--template=");
-      const path = join(repo, "src", "note.txt");
+      async function workspace(
+        name: string,
+        branch: string,
+        title: string,
+        content: string,
+      ) {
+        const repo = join(home, name);
+        mkdirSync(join(repo, "src"), { recursive: true });
+        git(repo, "init", "--quiet", "--template=", "--initial-branch", branch);
+        const path = join(repo, "src", "note.txt");
+        await Bun.write(path, content);
+        git(repo, "add", "--", "src/note.txt");
+        const { workspace } = await core.plugin("inf.projects", "open", {
+          path: repo,
+          title,
+        });
+        return { repo, path, id: workspace.id };
+      }
+      const first = await workspace("atlas", "main", "Design notes", "Other\n");
+      const { repo, path, id } = await workspace(
+        "orbit",
+        "feature/editor",
+        "Review release notes",
+        "Original\n",
+      );
       const windows = join(repo, "src", "windows.txt");
-      await Bun.write(path, "Original\n");
       await Bun.write(windows, "First\r\nSecond\r\n");
-      git("add", "--", "src/note.txt");
+      await Bun.write(
+        join(repo, "nginx", "sites-http.conf"),
+        [
+          "server {",
+          "    listen 80;",
+          "    listen [::]:80;",
+          "    server_name example.com;",
+          "",
+          "    location / {",
+          "        return 308 https://$host$request_uri;",
+          "    }",
+          "}",
+          "",
+        ].join("\n"),
+      );
       await Bun.write(
         join(repo, "example.txt"),
         "<strong>Untracked</strong>\n",
       );
-      await core.plugin("inf.projects", "open", { path: repo });
-      const page = browser.pages()[0];
       await connect(page, core.call);
-      const shot = (name: string) =>
-        process.env.INF_UI_EVIDENCE &&
-        page.screenshot({
-          path: join(home, `${name}.png`),
-          animations: "disabled",
-        });
+      await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
-      await button("Files").click();
+      const panel = page.getByRole("complementary", {
+        name: "Workspace files",
+      });
+      const selector = panel.getByLabel("Workspace", { exact: true });
+      const open = page.locator("main > header").getByRole("button", {
+        name: "Open chat files",
+        exact: true,
+      });
+      await button("Design notes").click();
+      await open.click();
+      await panel.getByText("main", { exact: true }).waitFor();
+      expect(await selector.inputValue()).toBe(first.id);
+      await button("Close files").click();
+      await button("Review release notes").click();
+      await open.click();
+      await panel.getByText("feature/editor", { exact: true }).waitFor();
+      expect(await selector.inputValue()).toBe(id);
+      await selector.selectOption(first.id);
+      await panel.getByText("main", { exact: true }).waitFor();
+      await button("Close files").click();
+      await open.click();
+      await panel.getByText("feature/editor", { exact: true }).waitFor();
+      expect(await selector.inputValue()).toBe(id);
+      await shot("files-branch");
+      await button("nginx").click();
+      await button("sites-http.conf").click();
+      await panel
+        .locator(".monaco-editor .view-lines")
+        .getByText("listen", { exact: true })
+        .first()
+        .waitFor();
+      await shot("files-nginx");
+      await button("Close file").click();
+      await button("Parent directory").click();
       await button("src").click();
       await button("note.txt").click();
-      const modal = page.getByRole("dialog", { name: "Edit · src/note.txt" });
-      const editor = modal.getByLabel("File content");
-      expect(await editor.inputValue()).toBe("Original\n");
-      await editor.fill("Unsaved text");
-      await button("Close").click();
+      const note = panel.getByRole("region", { name: "Edit · src/note.txt" });
+      const lines = panel.locator(".monaco-editor .view-lines");
+      async function replace(text: string) {
+        await lines.locator(".view-line").first().click();
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.insertText(text);
+      }
+      await note.getByText("Original", { exact: true }).waitFor();
+      await lines.waitFor();
+      expect(await page.getByRole("dialog").count()).toBe(0);
+      const chatRight = await page
+        .locator("[data-chat-pane]")
+        .evaluate((el) => el.getBoundingClientRect().right);
+      expect(chatRight).toBeGreaterThan(300);
+      expect(
+        await panel.evaluate((el) => el.getBoundingClientRect().left),
+      ).toBeGreaterThanOrEqual(chatRight - 1);
+      await shot("files-monaco");
+      await replace("Unsaved text");
+      const desktop = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page
+        .getByRole("dialog", { name: "Workspace files" })
+        .getByText("Unsaved text", { exact: true })
+        .waitFor();
+      await page.setViewportSize(desktop ?? { width: 1200, height: 800 });
+      await lines.getByText("Unsaved text", { exact: true }).waitFor();
+      await button("Design notes").click();
+      await panel.getByText("main", { exact: true }).waitFor();
+      expect(await selector.inputValue()).toBe(first.id);
+      await button("Review release notes").click();
+      await lines.getByText("Unsaved text", { exact: true }).waitFor();
+      expect(await selector.inputValue()).toBe(id);
+      await button("Close file").click();
       await button("Keep editing").click();
-      expect(await editor.inputValue()).toBe("Unsaved text");
+      await lines.getByText("Unsaved text", { exact: true }).waitFor();
       await Bun.write(path, "External edit\n");
       await button("Save").click();
-      await modal.getByRole("alert").waitFor();
-      expect(await editor.inputValue()).toBe("Unsaved text");
+      await note.getByRole("alert").waitFor();
+      await lines.getByText("Unsaved text", { exact: true }).waitFor();
       expect(await Bun.file(path).text()).toBe("External edit\n");
       await shot("files-conflict");
       await button("Reload").click();
       await button("Discard and reload").click();
-      expect(await editor.inputValue()).toBe("External edit\n");
-      await editor.fill("From workbench\n");
+      await lines.getByText("External edit", { exact: true }).waitFor();
+      await replace("From workbench\n");
       await button("Save").click();
-      await modal.getByText("Saved", { exact: true }).waitFor();
+      await note.getByText("Saved", { exact: true }).waitFor();
       expect(await Bun.file(path).text()).toBe("From workbench\n");
-      await button("Close").click();
+      expect(await Bun.file(first.path).text()).toBe("Other\n");
+      await button("Close file").click();
       await button("windows.txt").click();
-      const windowsEditor = page.getByLabel("File content");
-      expect(await windowsEditor.inputValue()).toBe("First\nSecond\n");
+      await lines.getByText("First", { exact: true }).waitFor();
+      await lines.getByText("Second", { exact: true }).waitFor();
       expect(await button("Save").isDisabled()).toBe(true);
-      await windowsEditor.fill("One\nTwo\n");
-      await windowsEditor.press("ControlOrMeta+s");
+      await replace("One\nTwo\n");
+      await page.keyboard.press("ControlOrMeta+s");
       await page.getByText("Saved", { exact: true }).waitFor();
       expect(await Bun.file(windows).text()).toBe("One\r\nTwo\r\n");
-      await button("Close").click();
+      await button("Close file").click();
       await button("Parent directory").click();
       await button("src").waitFor();
       await button("Changes").click();
       await button("Diff src/note.txt").click();
-      const diff = page.getByRole("dialog", { name: "Diff · src/note.txt" });
+      const diff = panel.getByRole("region", { name: "Diff · src/note.txt" });
       expect(await diff.locator("pre").textContent()).toContain(
         "-Original\n+From workbench\n",
       );
       await shot("files-diff");
-      await button("Close").click();
+      await button("Close file").click();
       await page.setViewportSize({ width: 390, height: 844 });
       await button("Diff example.txt").click();
-      const mobile = page.getByRole("dialog", { name: "Diff · example.txt" });
+      const mobile = page
+        .getByRole("dialog")
+        .getByRole("region", { name: "Diff · example.txt" });
       expect(await mobile.locator("pre").textContent()).toContain(
         "+<strong>Untracked</strong>",
       );
@@ -97,11 +197,23 @@ test.skipIf(process.platform === "win32")(
         await mobile.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
       await shot("files-mobile");
-      await button("Close").click();
+      await button("Close file").click();
+      await button("Close files").click();
+      await button("Files").click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Browse", exact: true })
+        .waitFor();
       expect(errors).toEqual([]);
+    } catch (error) {
+      if (process.env.INF_UI_EVIDENCE)
+        await page
+          .screenshot({ path: join(home, "files-error.png") })
+          .catch(() => {});
+      throw error;
+    } finally {
       if (process.env.INF_UI_EVIDENCE)
         console.log("File browser screenshots", home);
-    } finally {
       await browser.close();
       await core.stop();
     }

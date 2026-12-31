@@ -2,6 +2,9 @@ import up from "@iconify-icons/ph/arrow-up";
 import refresh from "@iconify-icons/ph/arrows-clockwise";
 import file from "@iconify-icons/ph/file-text";
 import folder from "@iconify-icons/ph/folder-simple";
+import branchIcon from "@iconify-icons/ph/git-branch";
+import sidebar from "@iconify-icons/ph/sidebar-simple";
+import closeIcon from "@iconify-icons/ph/x";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -9,38 +12,56 @@ import {
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
 import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@inf.codes/ui/components/sheet";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@inf.codes/ui/components/tooltip";
+import {
   defineView,
   errorMessage,
   Icon,
-  type PageProps,
+  type Selection,
   useCore,
+  type Workspace,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useState } from "react";
-import { DocumentDialog } from "./document";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { DocumentPane, type Drafts } from "./document";
 
 type Entry = { name: string; path: string; kind: "file" | "directory" };
 type Change = { path: string; status: string };
 type Row = Entry | Change;
 type Result = { key: string; entries?: Row[]; error?: string };
 
+const id = "inf.files-view";
+
 function Explorer({
   workspaceId,
-  active,
+  drafts,
+  scope,
 }: {
   workspaceId: string;
-  active: boolean;
+  drafts: Drafts;
+  scope: string;
 }) {
   const { query, state } = useCore();
-  const [directory, browse] = useState("");
+  const [path, open] = useState(() => drafts.get(scope)?.file.path);
+  const [directory, browse] = useState(
+    () => path?.split("/").slice(0, -1).join("/") ?? "",
+  );
   const [changes, showChanges] = useState(false);
-  const [path, open] = useState<string>();
   const [result, setResult] = useState<Result>();
   const [version, refreshList] = useState(0);
   const key = changes ? "status" : `list:${directory}`;
   const current = result?.key === key ? result : null;
   const cursor = state?.cursor;
   useEffect(() => {
-    if (!active || path) return;
+    if (path) return;
     let cancelled = false;
     const load = () => {
       query<Row[]>("plugin.call", {
@@ -65,19 +86,21 @@ function Explorer({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [
-    workspaceId,
-    key,
-    changes,
-    directory,
-    path,
-    active,
-    cursor,
-    version,
-    query,
-  ]);
+  }, [workspaceId, key, changes, directory, path, cursor, version, query]);
+  if (path)
+    return (
+      <DocumentPane
+        key={path}
+        workspaceId={workspaceId}
+        path={path}
+        scope={scope}
+        drafts={drafts}
+        diff={changes}
+        close={() => open(undefined)}
+      />
+    );
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 px-2 py-2">
       <div className="flex items-center gap-1">
         <Button
           size="sm"
@@ -169,73 +192,289 @@ function Explorer({
           })
         )}
       </div>
-      {active && path && (
-        <DocumentDialog
-          key={path}
-          workspaceId={workspaceId}
-          path={path}
-          diff={changes}
-          close={() => open(undefined)}
+    </div>
+  );
+}
+
+function Branch({ workspace }: { workspace: Workspace }) {
+  const { query } = useCore();
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    let current = true;
+    async function read() {
+      try {
+        const { branch } = await query<{ branch: string | null }>(
+          "plugin.call",
+          {
+            plugin: "inf.files",
+            method: "branch",
+            params: { workspaceId: workspace.id },
+          },
+        );
+        if (current) setName(branch ?? "Detached HEAD");
+      } catch {
+        // Scratch chats and older hosts can still provide files.
+        if (current) setName(undefined);
+      }
+    }
+    void read();
+    window.addEventListener("focus", read);
+    return () => {
+      current = false;
+      window.removeEventListener("focus", read);
+    };
+  }, [query, workspace.id]);
+  if (!name) return null;
+  return (
+    <div
+      className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+      title={name}
+    >
+      <Icon glyph={branchIcon} size={14} />
+      <bdi dir="ltr" className="truncate">
+        {name}
+      </bdi>
+    </div>
+  );
+}
+
+function Browser({
+  current,
+  drafts,
+  close,
+  node,
+}: {
+  current?: Workspace;
+  drafts: Drafts;
+  close: () => void;
+  node: string;
+}) {
+  const { state } = useCore();
+  const [override, select] = useState("");
+  const workspaces = state?.workspaces ?? [];
+  const workspace =
+    workspaces.find((item) => item.id === override) ?? current ?? workspaces[0];
+  const enabled = state?.plugins.some(
+    (item) => item.id === "inf.files" && item.enabled !== false,
+  );
+  const scope = JSON.stringify([node, workspace?.id]);
+  return (
+    <>
+      <header className="flex min-w-0 items-center gap-2 border-b bg-sidebar py-2 ps-3 pe-2">
+        <Icon glyph={folder} size={18} />
+        {workspace ? (
+          <div className="flex min-w-0 flex-1 flex-col">
+            <NativeSelect
+              size="sm"
+              className="w-full min-w-0 [&_select]:truncate [&_select]:border-transparent [&_select]:bg-transparent [&_select]:pl-0 [&_select]:font-medium [&_select]:hover:bg-accent"
+              aria-label="Workspace"
+              title={workspace.path}
+              value={workspace.id}
+              onChange={(event) => select(event.target.value)}
+            >
+              {workspaces.map((item) => (
+                <NativeSelectOption key={item.id} value={item.id}>
+                  {item.path.split(/[\\/]/).at(-1)}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+            {enabled && <Branch key={scope} workspace={workspace} />}
+          </div>
+        ) : (
+          <span className="flex-1 font-medium">Files</span>
+        )}
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close files"
+          title="Close files"
+          onClick={close}
+        >
+          <Icon glyph={closeIcon} size={16} />
+        </Button>
+      </header>
+      {!enabled || !workspace ? (
+        <p className="p-4 text-sm text-muted-foreground">
+          {!enabled
+            ? "The files plugin is unavailable on this node."
+            : "Open a repository in Chats to browse its files."}
+        </p>
+      ) : (
+        <Explorer
+          key={scope}
+          workspaceId={workspace.id}
+          drafts={drafts}
+          scope={scope}
         />
       )}
     </>
   );
 }
 
-function Files({ active }: PageProps) {
-  const { state } = useCore();
-  const [selected, select] = useState("");
-  const workspaces = state?.workspaces ?? [];
-  const workspace =
-    workspaces.find((item) => item.id === selected) ?? workspaces[0];
-  const enabled = state?.plugins.some((item) => item.id === "inf.files");
+function Panel({
+  compact,
+  close,
+  children,
+}: {
+  compact: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const [width, resize] = useState(50);
+  // Moving this portal between the split pane and sheet keeps the editor model,
+  // unsaved changes, scroll position and current directory across rotations.
+  const [host] = useState(() => {
+    const element = document.createElement("div");
+    element.style.display = "contents";
+    return element;
+  });
+  const drag = useRef<{ start: number; percent: number; total: number }>(null);
+  const change = (n: number) => resize(Math.min(75, Math.max(28, n)));
+  const body = (
+    <div
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      ref={(el) => {
+        if (el && host.parentNode !== el) el.appendChild(host);
+      }}
+    />
+  );
   return (
-    <section
-      aria-label="Workspace files"
-      className="flex min-h-0 flex-1 flex-col gap-2 p-3"
-    >
-      {!enabled ? (
-        <p className="p-2 text-sm text-muted-foreground">
-          The files plugin is unavailable on this node.
-        </p>
-      ) : !workspace ? (
-        <p className="p-2 text-sm text-muted-foreground">
-          Open a repository in Chats to browse its files.
-        </p>
-      ) : (
-        <>
-          <NativeSelect
-            className="w-full [&_select]:truncate"
-            aria-label="Workspace"
-            title={workspace.path}
-            value={workspace.id}
-            onChange={(event) => select(event.target.value)}
+    <>
+      {createPortal(children, host)}
+      {compact ? (
+        <Sheet
+          open
+          onOpenChange={(open) => {
+            if (!open) close();
+          }}
+        >
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            className="gap-0 bg-background data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
           >
-            {workspaces.map((item) => (
-              <NativeSelectOption key={item.id} value={item.id}>
-                {item.path.split(/[\\/]/).at(-1)} · {item.path}
-              </NativeSelectOption>
-            ))}
-          </NativeSelect>
-          <Explorer
-            key={workspace.id}
-            workspaceId={workspace.id}
-            active={active}
+            <SheetTitle className="sr-only">Workspace files</SheetTitle>
+            {body}
+          </SheetContent>
+        </Sheet>
+      ) : (
+        <aside
+          aria-label="Workspace files"
+          className="relative flex min-h-0 shrink-0 flex-col border-s bg-background"
+          style={{ width: "clamp(320px, " + width + "%, calc(100% - 340px))" }}
+        >
+          <hr
+            className="absolute inset-y-0 -left-1 z-10 m-0 h-full w-2 cursor-col-resize touch-none border-0 hover:bg-brand/20 focus-visible:bg-brand/30"
+            aria-label="Resize files"
+            aria-orientation="vertical"
+            aria-valuenow={Math.round(width)}
+            aria-valuemin={28}
+            aria-valuemax={75}
+            tabIndex={0}
+            onDoubleClick={() => resize(50)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowLeft") change(width + 3);
+              else if (e.key === "ArrowRight") change(width - 3);
+              else if (e.key === "Enter") resize(50);
+              else return;
+              e.preventDefault();
+            }}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              const el = e.currentTarget;
+              const pane = el.parentElement;
+              const total = pane?.parentElement?.clientWidth;
+              if (!total || !pane) return;
+              e.preventDefault();
+              el.setPointerCapture(e.pointerId);
+              drag.current = {
+                start: e.clientX,
+                percent: (100 * pane.offsetWidth) / total,
+                total,
+              };
+            }}
+            onLostPointerCapture={() => {
+              drag.current = null;
+            }}
+            onPointerMove={(e) => {
+              const d = drag.current;
+              if (d && e.currentTarget.hasPointerCapture(e.pointerId))
+                change(d.percent + ((d.start - e.clientX) * 100) / d.total);
+            }}
           />
-        </>
+          {body}
+        </aside>
       )}
-    </section>
+    </>
+  );
+}
+
+function Files({ workspace, chat, draft, rightPanel }: Selection) {
+  const { state } = useCore();
+  const [drafts] = useState<Drafts>(() => new Map());
+  if (rightPanel?.active !== id || !state) return null;
+  const node = JSON.stringify([
+    state.identity.networkId,
+    state.identity.nodeId,
+  ]);
+  const close = () => rightPanel.show();
+  return (
+    <Panel compact={rightPanel.compact} close={close}>
+      <Browser
+        key={JSON.stringify([node, chat?.id ?? draft?.id])}
+        current={workspace}
+        drafts={drafts}
+        node={node}
+        close={close}
+      />
+    </Panel>
+  );
+}
+
+function Toggle({
+  rightPanel,
+  header = false,
+  workspace,
+}: Selection & { header?: boolean }) {
+  if (!rightPanel) return null;
+  const active = rightPanel.active === id;
+  const label = header ? "Open chat files" : "Files";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            aria-label={label}
+            aria-pressed={active}
+            variant="ghost"
+            size="icon"
+            className={
+              header
+                ? "size-9 shrink-0 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:size-7 [&>span]:-scale-x-100"
+                : "size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
+            }
+            onClick={() => rightPanel.show(active ? undefined : id)}
+          />
+        }
+      >
+        <Icon glyph={header ? sidebar : folder} size={header ? 16 : 18} />
+      </TooltipTrigger>
+      <TooltipContent side={header ? "bottom" : "right"}>
+        {active
+          ? "Close files"
+          : header && workspace
+            ? "Files · " + workspace.path
+            : label}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
 export default defineView((ui) => {
-  const area = "workbench.sidebar.pages/v1";
-  const page = ui.pages.register({ id: "files", area, render: Files });
-  ui.navigation.add(area, {
-    id: "files",
-    page,
-    label: "Files",
-    icon: folder,
-    order: 30,
-  });
+  ui.slots.add<Selection>("workbench.tools/v1", Toggle);
+  ui.slots.add<Selection>("workbench.header.trailing/v1", (selection) => (
+    <Toggle {...selection} header />
+  ));
+  ui.slots.add<Selection>("workbench.right/v1", Files);
 });

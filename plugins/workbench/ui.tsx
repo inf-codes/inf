@@ -31,6 +31,7 @@ import {
   Fragment,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -57,6 +58,21 @@ function Workbench() {
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
   const { width, gap, divider, narrow } = usePanelWidth();
+  const [panelId, showPanel] = useState<string>();
+  const [compactPanel, setCompactPanel] = useState(narrow);
+  const content = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = content.current;
+    if (!node) return;
+    const update = () => {
+      // Measure after the chat list, any display fold and system bar.
+      if (node.clientWidth) setCompactPanel(node.clientWidth < 720);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    update();
+    return () => observer.disconnect();
+  }, []);
   const screens = useArea("workbench.pages/v1");
   const pages = useArea("workbench.sidebar.pages/v1");
   const route = pages.routes.at(-1);
@@ -173,6 +189,17 @@ function Workbench() {
     openRepository,
     closeRepository: () => setOpening(undefined),
     openSidebar: showChats,
+    rightPanel: {
+      active: screens.activeId ? undefined : panelId,
+      compact: compactPanel,
+      show(id) {
+        if (id) {
+          screens.clear();
+          closeDrawer();
+        }
+        showPanel(id);
+      },
+    },
   };
 
   useEffect(() => {
@@ -425,6 +452,9 @@ function Workbench() {
                 <Slot name="workbench.header.actions/v1" context={context} />
               )}
               <span className="flex-1" data-tauri-drag-region="" />
+              {workspace && !opening && (
+                <Slot name="workbench.header.trailing/v1" context={context} />
+              )}
               {workspace && (
                 <ActivityButton
                   compact
@@ -487,28 +517,31 @@ function Workbench() {
                 {divider}
               </aside>
             )}
-            <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              {(error || failure) && (
-                <div
-                  role="alert"
-                  className="wrap-anywhere px-5 py-3 text-danger"
-                >
-                  {failure || error}
-                </div>
-              )}
-              {(chat || draft) && (
-                <div
-                  data-chat-pane=""
-                  className="workspace-editor relative flex min-h-0 min-w-0 flex-1 flex-col [&[hidden]]:hidden"
-                >
-                  <Slot name="workbench.main/v1" context={context} />
-                </div>
-              )}
-              {state && opening && (
-                <Slot name="workbench.blank/v1" context={context} />
-              )}
+            <div ref={content} className="flex min-h-0 min-w-0 flex-1">
+              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+                {(error || failure) && (
+                  <div
+                    role="alert"
+                    className="wrap-anywhere px-5 py-3 text-danger"
+                  >
+                    {failure || error}
+                  </div>
+                )}
+                {(chat || draft) && (
+                  <div
+                    data-chat-pane=""
+                    className="workspace-editor relative flex min-h-0 min-w-0 flex-1 flex-col [&[hidden]]:hidden"
+                  >
+                    <Slot name="workbench.main/v1" context={context} />
+                  </div>
+                )}
+                {state && opening && (
+                  <Slot name="workbench.blank/v1" context={context} />
+                )}
 
-              <Slot name="workbench.bottom/v1" context={context} />
+                <Slot name="workbench.bottom/v1" context={context} />
+              </div>
+              <Slot name="workbench.right/v1" context={context} />
             </div>
           </div>
         </main>

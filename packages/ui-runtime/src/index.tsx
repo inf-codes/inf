@@ -40,6 +40,12 @@ export interface Selection {
   draft?: { workspaceId?: string; id: string };
   openRepository(): void;
   closeRepository?(): void;
+  /** Shared by the tool rail, trailing header actions and the right pane. */
+  rightPanel?: {
+    active?: string;
+    compact: boolean;
+    show(id?: string): void;
+  };
 }
 
 interface ViewAPI extends NavigationAPI {

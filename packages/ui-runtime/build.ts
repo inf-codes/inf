@@ -35,6 +35,25 @@ const scripts: string[] = [];
 const styles: string[] = [];
 const media = JSON.stringify(await pluginMedia());
 
+// Expo embeds a single HTML document and signed views share host controls.
+// Bundle the worker only in the host, without a separate network asset.
+async function editorWorker() {
+  const { outputs } = await Bun.build({
+    entrypoints: [
+      Bun.resolveSync(
+        "monaco-editor/editor/editor.worker",
+        join(base, "../ui"),
+      ),
+    ],
+    target: "browser",
+    format: "iife",
+    minify: true,
+  });
+  if (outputs.length !== 1 || !outputs[0].path.endsWith(".js"))
+    throw Error("The editor worker must be self-contained");
+  return JSON.stringify(await outputs[0].text());
+}
+
 async function bundle(
   name: string,
   dir: string,
@@ -46,6 +65,7 @@ async function bundle(
     target: "browser",
     format: "iife",
     minify: true,
+    loader: { ".ttf": "dataurl" },
     entrypoints: [entry],
     files:
       source && style
@@ -59,6 +79,12 @@ async function bundle(
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
       "globalThis.__INF_PLUGIN_MEDIA__": media,
+      ...(!source && {
+        // The IIFE must parse even though the default ESM worker URL
+        // is never used by our offline MonacoEnvironment.
+        "import.meta.url": "document.baseURI",
+        __INF_EDITOR_WORKER__: await editorWorker(),
+      }),
     },
     plugins: source
       ? [

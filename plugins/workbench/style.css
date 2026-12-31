@@ -466,6 +466,11 @@ body {
   flex: none;
   margin-right: 4px;
 }
+@media (max-width: 420px) {
+  .workspace-titlebar svg[data-mascot] {
+    display: none;
+  }
+}
 @media (max-width: 767px) {
   [data-mac-window] .workbench {
     grid-template-rows: 45px minmax(0, 1fr) auto;

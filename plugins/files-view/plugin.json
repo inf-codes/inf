@@ -1,15 +1,19 @@
 {
   "id": "inf.files-view",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Files",
   "description": "Browse workspace files and review local edits.",
   "author": "inf.codes",
   "category": "Projects",
   "icon": "ph:folder-open",
-  "usage": "Choose Files, select a workspace, then open a file to edit or view its changes.",
+  "usage": "Open Files from the chat header to browse its current workspace, edit in Monaco or review Git changes.",
   "requires": {
     "uiApi": "^1.0.0",
-    "slots": ["workbench.sidebar.pages/v1"]
+    "slots": [
+      "workbench.tools/v1",
+      "workbench.header.trailing/v1",
+      "workbench.right/v1"
+    ]
   },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [
@@ -18,6 +22,7 @@
     "rpc:inf.files/read",
     "rpc:inf.files/write",
     "rpc:inf.files/status",
+    "rpc:inf.files/branch",
     "rpc:inf.files/diff"
   ]
 }

@@ -769,7 +769,7 @@ impl Core {
             "providers.list" => "providers.read",
             "files.list" | "files.read" => "files.read",
             "files.write" => "files.write",
-            "git.status" | "git.diff" => "git.read",
+            "git.branch" | "git.status" | "git.diff" => "git.read",
             "projects.list" => "projects.read",
             "projects.create" | "projects.scratch" => "projects.write",
             "workspaces.list" => "workspaces.read",

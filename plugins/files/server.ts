@@ -33,6 +33,9 @@ export default definePlugin((ctx) => {
       expectedRevision: text(input, "expectedRevision"),
     });
   });
+  ctx.rpc.handle("branch", (input) =>
+    ctx.git.branch({ workspaceId: text(input, "workspaceId") }),
+  );
   ctx.rpc.handle("status", async (input) => {
     const changes = await ctx.git.status({
       workspaceId: text(input, "workspaceId"),

@@ -1,6 +1,6 @@
 {
   "id": "inf.files",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "Workspace files",
   "description": "Read and edit text files and review Git changes.",
   "author": "inf.codes",
@@ -12,7 +12,7 @@
     "server": "server.ts"
   },
   "permissions": ["files.read", "files.write", "git.read"],
-  "methods": ["list", "read", "write", "status", "diff"],
+  "methods": ["list", "read", "write", "branch", "status", "diff"],
   "schemas": {
     "list": {
       "type": "object",
@@ -58,6 +58,16 @@
         }
       },
       "required": ["workspaceId", "path", "content", "expectedRevision"]
+    },
+    "branch": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string"
+        }
+      },
+      "required": ["workspaceId"]
     },
     "status": {
       "type": "object",

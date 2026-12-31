@@ -1,21 +1,20 @@
+import back from "@iconify-icons/ph/arrow-left";
 import { Button } from "@inf.codes/ui/components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "@inf.codes/ui/components/dialog";
-import { Textarea } from "@inf.codes/ui/components/textarea";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import { CodeEditor } from "@inf.codes/ui/components/code-editor";
+import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
 type FileText = { path: string; content: string; revision: string };
 type Preview = { path: string; diff: string };
+export type Drafts = Map<string, { file: FileText; text: string }>;
 const normalized = (text: string) => text.replace(/\r\n?/g, "\n");
 type Request = {
   workspaceId: string;
   path: string;
   diff: boolean;
   close(): void;
+  drafts: Drafts;
+  scope: string;
 };
 
 function Diff({ text }: { text: string }) {
@@ -30,7 +29,7 @@ function Diff({ text }: { text: string }) {
   const lines = text.split("\n");
   if (lines.at(-1) === "") lines.pop();
   return (
-    <pre className="m-0 min-h-0 overflow-auto rounded-lg border border-border bg-background py-2 font-mono text-[13px] leading-5">
+    <pre className="m-0 min-h-0 flex-1 overflow-auto bg-background py-2 font-mono text-[13px] leading-5">
       <code className="block min-w-max">
         {lines.map((line) => {
           offset += line.length + 1;
@@ -56,10 +55,23 @@ function Diff({ text }: { text: string }) {
   );
 }
 
-export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
+export function DocumentPane({
+  workspaceId,
+  path,
+  diff,
+  close,
+  drafts,
+  scope,
+}: Request) {
   const { plugin, query } = useCore();
-  const [document, setDocument] = useState<FileText | Preview>();
-  const [draft, setDraft] = useState("");
+  const [initial] = useState(() => {
+    const saved = drafts.get(scope);
+    return !diff && saved?.file.path === path ? saved : undefined;
+  });
+  const [document, setDocument] = useState<FileText | Preview | undefined>(
+    initial?.file,
+  );
+  const [draft, setDraft] = useState(initial?.text ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [review, setReview] = useState<"reload" | "close">();
@@ -69,6 +81,7 @@ export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
   const dirty = file && draft !== normalized(file.content);
 
   useEffect(() => {
+    if (initial && !version) return;
     let current = true;
     query<FileText | Preview>("plugin.call", {
       plugin: "inf.files",
@@ -87,14 +100,15 @@ export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
     return () => {
       current = false;
     };
-  }, [workspaceId, path, diff, query, version]);
+  }, [workspaceId, path, diff, query, version, initial]);
 
   function request(action: "reload" | "close") {
     if (saving) return;
-    if (dirty && !review) {
+    if (dirty && review !== action) {
       setReview(action);
       return;
     }
+    drafts.delete(scope);
     if (action === "close") return close();
     setReview(undefined);
     setSaved(false);
@@ -104,11 +118,12 @@ export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
   }
 
   async function save() {
-    if (!file || !dirty || saving) return;
+    if (!file || !dirty || saving || review) return;
+    const pending = drafts.get(scope);
     setSaving(true);
     setError("");
     try {
-      // Textareas normalize line endings to LF. Preserve a file's CRLF convention.
+      // The editor model uses LF. Preserve a file's CRLF convention.
       const crlf =
         file.content.includes("\r\n") && !/(^|[^\r])\n/.test(file.content);
       const result = await plugin<FileText>("inf.files", "write", {
@@ -117,6 +132,7 @@ export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
         content: crlf ? draft.replaceAll("\n", "\r\n") : draft,
         expectedRevision: file.revision,
       });
+      if (drafts.get(scope) === pending) drafts.delete(scope);
       setDocument(result);
       setDraft(normalized(result.content));
       setSaved(true);
@@ -129,101 +145,111 @@ export function DocumentDialog({ workspaceId, path, diff, close }: Request) {
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (next || saving) return;
-        if (review) setReview(undefined);
-        else request("close");
-      }}
+    <section
+      aria-label={(diff ? "Diff · " : "Edit · ") + path}
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <DialogContent
-        showCloseButton={false}
-        className={`flex max-h-[85dvh] flex-col gap-3 p-4 sm:max-w-[min(960px,94vw)] ${file ? "h-[80dvh]" : ""}`}
-      >
-        <DialogTitle className="truncate" title={path}>
-          {diff ? "Diff" : "Edit"} · {path}
-        </DialogTitle>
-        {file && (
-          <Textarea
-            aria-label="File content"
-            className="min-h-24 flex-1 resize-none overflow-auto font-mono leading-5 [field-sizing:fixed]"
-            wrap="off"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="none"
-            readOnly={saving}
-            value={draft}
-            onKeyDown={(event) => {
-              if (
-                (event.metaKey || event.ctrlKey) &&
-                event.key.toLowerCase() === "s"
-              ) {
-                event.preventDefault();
-                if (!review) void save();
-              }
-            }}
-            onChange={(event) => {
-              setDraft(event.currentTarget.value);
-              setSaved(false);
-              setError("");
-              setReview(undefined);
-            }}
+      <div className="flex min-h-10 items-center gap-2 border-b px-2">
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Close file"
+          title="Back to files"
+          disabled={saving}
+          onClick={() => request("close")}
+        >
+          <Icon glyph={back} size={16} />
+        </Button>
+        <span
+          dir="rtl"
+          className="min-w-0 truncate text-left font-mono text-xs"
+          title={path}
+        >
+          <bdi dir="ltr">{path}</bdi>
+        </span>
+        {dirty && (
+          <span
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-full bg-brand"
           />
         )}
-        {document && "diff" in document && <Diff text={document.diff} />}
-        {!document && !error && (
-          <p className="text-sm text-muted-foreground">Loading…</p>
+        {diff && (
+          <span className="ms-auto text-xs text-muted-foreground">Diff</span>
         )}
-        {error && (
-          <p role="alert" className="wrap-anywhere text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <div className="mt-auto flex flex-wrap items-center justify-end gap-2">
-          {review ? (
-            <>
-              <p className="mr-auto text-sm">Discard unsaved changes?</p>
-              <Button variant="outline" onClick={() => setReview(undefined)}>
-                Keep editing
-              </Button>
-              <Button variant="destructive" onClick={() => request(review)}>
-                {review === "close" ? "Discard changes" : "Discard and reload"}
-              </Button>
-            </>
+      </div>
+      {file && (
+        <div className="min-h-0 min-w-0 flex-1">
+          {CodeEditor ? (
+            <CodeEditor
+              path={path}
+              value={draft}
+              readOnly={saving}
+              onSave={() => void save()}
+              onChange={(text) => {
+                if (text === normalized(file.content)) drafts.delete(scope);
+                else drafts.set(scope, { file, text });
+                setDraft(text);
+                setSaved(false);
+                setError("");
+                setReview(undefined);
+              }}
+            />
           ) : (
-            <>
-              {file && (
-                <span
-                  role="status"
-                  className="mr-auto text-xs text-muted-foreground"
-                >
-                  {saved ? "Saved" : dirty ? "Unsaved" : "UTF-8"}
-                </span>
-              )}
-              <Button
-                variant="ghost"
-                disabled={saving}
-                onClick={() => request("reload")}
-              >
-                Reload
-              </Button>
-              <Button
-                variant="outline"
-                disabled={saving}
-                onClick={() => request("close")}
-              >
-                Close
-              </Button>
-              {file && (
-                <Button disabled={!dirty || saving} onClick={save}>
-                  {saving ? "Saving…" : "Save"}
-                </Button>
-              )}
-            </>
+            <p className="p-3 text-sm text-muted-foreground">
+              Update the app to edit files with Monaco.
+            </p>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+      )}
+      {document && "diff" in document && <Diff text={document.diff} />}
+      {!document && !error && (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      )}
+      {error && (
+        <p
+          role="alert"
+          className="max-h-28 overflow-y-auto wrap-anywhere px-3 py-2 text-sm text-destructive"
+        >
+          {error}
+        </p>
+      )}
+      <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-3 py-2">
+        {review ? (
+          <>
+            <p className="mr-auto text-sm">Discard unsaved changes?</p>
+            <Button variant="outline" onClick={() => setReview(undefined)}>
+              Keep editing
+            </Button>
+            <Button variant="destructive" onClick={() => request(review)}>
+              {review === "close" ? "Discard changes" : "Discard and reload"}
+            </Button>
+          </>
+        ) : (
+          <>
+            {file && (
+              <span
+                role="status"
+                className="mr-auto text-xs text-muted-foreground"
+              >
+                {saved ? "Saved" : dirty ? "Unsaved" : "UTF-8"}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              disabled={saving}
+              onClick={() => request("reload")}
+            >
+              Reload
+            </Button>
+
+            {file && (
+              <Button disabled={!dirty || saving} onClick={save}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            )}
+          </>
+        )}
+      </div>
+    </section>
   );
 }

@@ -327,7 +327,7 @@ mod unix {
             }
         }
 
-        fn git(&self, path: Option<&str>) -> Result<Value> {
+        fn checked_git_dir(&self) -> Result<PathBuf> {
             let git_dir = self.git_dir()?;
             let common = root(&self.common)?;
             let config = child(&common, "config", OFlags::RDONLY)?.metadata()?;
@@ -367,6 +367,22 @@ mod unix {
                     return Err(denied());
                 }
             }
+            Ok(git_dir)
+        }
+
+        fn branch(&self) -> Result<Value> {
+            // HEAD belongs to the individual worktree, even before its first commit.
+            let name = git_command(
+                &self.path,
+                &self.checked_git_dir()?,
+                &["branch", "--show-current"],
+            )?;
+            let name = name.trim_end_matches('\n');
+            Ok(json!({"branch": (!name.is_empty()).then_some(name)}))
+        }
+
+        fn git(&self, path: Option<&str>) -> Result<Value> {
+            let git_dir = self.checked_git_dir()?;
             if let Some(path) = path {
                 let mut file = self.file(path, false)?;
                 text(&mut file)?;
@@ -431,7 +447,7 @@ mod unix {
         }
     }
 
-    // Only the two fixed Git operations and a read-only configuration check
+    // Only fixed Git operations and a read-only configuration check
     // are used. No caller-supplied flags, revision, executable, shell or env.
     fn git_command(root: &Path, git_dir: &Path, args: &[&str]) -> Result<String> {
         let mut process = Command::new("/usr/bin/git")
@@ -526,6 +542,7 @@ mod unix {
                     })?;
                     Ok(saved)
                 }
+                "git.branch" => workspace.branch(),
                 "git.status" => workspace.git(None),
                 "git.diff" => workspace.git(Some(field(p, "path")?)),
                 _ => Err(denied()),

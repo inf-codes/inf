@@ -54,6 +54,49 @@ const unixTest = process.platform === "win32" ? test.skip : test;
 const error = (code: string) => expect.objectContaining({ code });
 
 unixTest(
+  "branch follows the selected worktree, including unborn and detached HEAD",
+  async () => {
+    const { run, core, repo, profile } = await fixture();
+    git(repo, "symbolic-ref", "HEAD", "refs/heads/main");
+    expect(await run("branch")).toEqual({ branch: "main" });
+    git(
+      repo,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "Initial fixture",
+    );
+    for (const [name, branch] of [
+      ["linked", "feature/chat"],
+      ["detached", null],
+    ] as const) {
+      const path = join(profile, name);
+      git(
+        repo,
+        "worktree",
+        "add",
+        "--no-checkout",
+        ...(branch ? ["-b", branch] : ["--detach"]),
+        path,
+        "HEAD",
+      );
+      const { chat } = await core.plugin("inf.projects", "open", { path });
+      expect(await run("branch", { workspaceId: chat.workspaceId })).toEqual({
+        branch,
+      });
+    }
+    expect(await run("branch")).toEqual({ branch: "main" });
+    await expect(run("branch", { path: repo })).rejects.toEqual(
+      error("invalid_params"),
+    );
+  },
+);
+
+unixTest(
   "list, read, compare-and-write and Git changes are scoped to a synthetic workspace",
   async () => {
     const { run, core, file, repo } = await fixture();
@@ -202,15 +245,17 @@ unixTest(
         content: "changed",
       }),
     ).rejects.toEqual(error("permission_denied"));
+    await expect(run("branch")).rejects.toEqual(error("permission_denied"));
     await expect(run("status")).rejects.toEqual(error("permission_denied"));
   },
 );
 
 unixTest(
-  "configured Git filters are rejected before status and diff",
+  "configured Git filters are rejected before branch, status and diff",
   async () => {
     const { run, repo } = await fixture();
     git(repo, "config", "--local", "filter.example.clean", "false");
+    await expect(run("branch")).rejects.toEqual(error("permission_denied"));
     await expect(run("status")).rejects.toEqual(error("permission_denied"));
     await expect(run("diff", { path: "note.txt" })).rejects.toEqual(
       error("permission_denied"),

@@ -21,6 +21,8 @@ export function files(call: <T>(method: string, params: object) => Promise<T>) {
       write: (input: FileEdit) => call<FileContents>("files.write", input),
     },
     git: {
+      branch: (input: { workspaceId: string }) =>
+        call<{ branch: string | null }>("git.branch", input),
       status: (input: { workspaceId: string }) =>
         call<GitChange[]>("git.status", input),
       diff: (input: WorkspacePath) => call<GitDiff>("git.diff", input),
