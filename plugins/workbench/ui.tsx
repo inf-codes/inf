@@ -56,7 +56,7 @@ function Workbench() {
   const [navigation, setNavigation] = useState<boolean>();
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
-  const { width, divider, narrow } = usePanelWidth();
+  const { width, gap, divider, narrow } = usePanelWidth();
   const screens = useArea("workbench.pages/v1");
   const pages = useArea("workbench.sidebar.pages/v1");
   const route = pages.routes.at(-1);
@@ -307,7 +307,12 @@ function Workbench() {
     <TooltipProvider delay={350}>
       <div
         className="workbench"
-        style={{ "--list": String(width).concat("px") } as CSSProperties}
+        style={
+          {
+            "--list": `${width}px`,
+            "--division-gap": `${gap}px`,
+          } as CSSProperties
+        }
       >
         <nav aria-label="Tools" className="workspace-rail">
           <ActivityButton

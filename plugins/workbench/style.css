@@ -362,6 +362,104 @@ body {
   font-size: 16px;
 }
 
+/* The iOS bar guide excludes system controls. Reuse the existing rail there
+   and give its former column back to the editor, including in compact mode. */
+[data-vertical-bar] .workbench {
+  --rail: 0px;
+  grid-template-rows: 50px minmax(0, 1fr);
+}
+[data-vertical-bar="right"] .workbench {
+  padding-right: var(--bar-inset);
+}
+[data-vertical-bar="left"] .workbench {
+  padding-left: var(--bar-inset);
+}
+/* Dialogs and drawers render in portals outside the padded workbench. */
+[data-vertical-bar]
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  left: calc((100% - var(--bar-inset)) / 2);
+  width: calc(100% - var(--bar-inset) - 2rem);
+}
+[data-vertical-bar="left"]
+  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"]) {
+  left: calc((100% + var(--bar-inset)) / 2);
+}
+[data-vertical-bar]
+  [data-slot="sheet-content"]:is([data-side="left"], [data-side="right"]) {
+  max-width: calc(100% - var(--bar-inset));
+}
+[data-vertical-bar="left"] [data-slot="sheet-content"][data-side="left"] {
+  left: var(--bar-inset);
+}
+[data-vertical-bar="right"] [data-slot="sheet-content"][data-side="right"] {
+  right: var(--bar-inset);
+}
+[data-vertical-bar] .workspace-rail {
+  position: fixed;
+  top: var(--bar-top);
+  bottom: var(--bar-bottom);
+  width: var(--bar-width);
+  z-index: 1;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  border: none;
+}
+[data-vertical-bar="left"] .workspace-rail {
+  left: var(--bar-offset);
+}
+[data-vertical-bar="right"] .workspace-rail {
+  right: var(--bar-offset);
+}
+[data-vertical-bar] .workspace-rail > :first-child {
+  margin-top: auto;
+}
+[data-vertical-bar] .workspace-rail > :last-child {
+  margin-bottom: 6px;
+}
+[data-vertical-bar] .workspace-titlebar {
+  margin-right: 0;
+  border-bottom: 1px solid var(--separator, var(--border));
+}
+[data-vertical-bar] .workspace-navigation {
+  gap: 2px;
+}
+[data-vertical-bar] .workspace-navigation button {
+  min-height: 44px;
+}
+[data-vertical-bar] nav.workspace-sidebar > button {
+  min-height: 44px;
+}
+[data-mobile-app][data-vertical-bar] .workspace-rail button {
+  width: min(48px, 100%);
+  min-width: 0;
+  height: 48px;
+  flex: none;
+  border-radius: var(--radius-xl);
+}
+[data-vertical-bar] .workspace-panels {
+  border: 0;
+  border-radius: 0;
+}
+@media (min-width: 768px) {
+  [data-vertical-bar] .workspace-navigation[data-sidebar="true"] {
+    width: var(--list);
+  }
+  [data-vertical-bar] .workspace-navigation[data-sidebar="true"],
+  [data-vertical-bar] .workspace-sidebar {
+    margin-right: var(--division-gap);
+  }
+}
+@media (min-height: 480px) {
+  [data-vertical-bar] [data-chat-composer] {
+    padding-bottom: 14px;
+  }
+}
+
 .workspace-titlebar svg[data-mascot] {
   width: 34px;
   height: 18px;

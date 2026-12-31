@@ -245,7 +245,7 @@ export function Picker({
       return (
         <MenuOption
           type="button"
-          className="w-full justify-start text-(length:--text-ui)"
+          className="w-full justify-start text-(length:--text-ui) pointer-coarse:h-11"
           data-model-position={position}
           onClick={() => select(provider)}
         >
@@ -259,7 +259,7 @@ export function Picker({
     return (
       <MenuOption
         type="button"
-        className="h-11 w-full justify-start gap-2 px-2.5 text-(length:--text-ui) font-normal aria-pressed:font-medium md:h-9"
+        className="h-11 w-full justify-start gap-2 px-2.5 text-(length:--text-ui) font-normal aria-pressed:font-medium md:pointer-fine:h-9"
         data-model-position={position}
         title={model.name}
         aria-pressed={checked}
@@ -337,7 +337,7 @@ export function Picker({
   }
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-col text-(length:--text-ui)">
+    <div className="flex min-h-0 min-w-0 flex-col overflow-y-auto overscroll-contain text-(length:--text-ui)">
       <div className="flex shrink-0 items-center gap-1 border-b pr-1 pl-3">
         <Search
           className="size-3.5 shrink-0 text-muted-foreground"
@@ -348,7 +348,7 @@ export function Picker({
           type="search"
           aria-label={t("search")}
           placeholder={t("search")}
-          className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 md:h-9 md:text-(length:--text-ui) dark:bg-transparent"
+          className="h-11 flex-1 border-0 bg-transparent px-1 text-base focus-visible:ring-0 md:pointer-fine:h-9 md:pointer-fine:text-(length:--text-ui) dark:bg-transparent"
           value={query}
           onKeyDown={navigate}
           onChange={(event) => {
@@ -360,7 +360,7 @@ export function Picker({
           type="button"
           size="icon-sm"
           variant="ghost"
-          className="size-10 md:size-8"
+          className="size-10 md:pointer-fine:size-8"
           aria-label={t("refreshModels")}
           title={t("refreshModels")}
           disabled={loading || !shown.length}
@@ -377,11 +377,11 @@ export function Picker({
         </Button>
       </div>
 
-      <div className="flex h-[min(42dvh,18rem)] min-h-24 min-w-0 flex-1 basis-auto md:h-[13.5rem]">
+      <div className="flex h-[min(42dvh,18rem)] min-h-11 min-w-0 flex-1 basis-auto md:pointer-fine:h-[13.5rem]">
         {agent && draft ? (
           <>
-            <div className="flex w-12 shrink-0 flex-col border-r p-1 md:w-[2.625rem]">
-              <MenuHighlights className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto overscroll-contain">
+            <div className="flex w-12 shrink-0 flex-col overflow-y-auto overscroll-contain border-r p-1 md:pointer-fine:w-[2.625rem]">
+              <MenuHighlights className="flex min-h-10 flex-1 flex-col items-center overflow-y-auto overscroll-contain md:pointer-fine:min-h-8">
                 {agents.map((item) => (
                   <MenuOption
                     key={item.id}
@@ -389,7 +389,7 @@ export function Picker({
                     aria-label={t("selectAgent", { name: item.name })}
                     title={item.name}
                     aria-pressed={item.id === agent.id && !searching}
-                    className="size-10 p-0 aria-pressed:bg-accent md:size-8 [&_svg]:size-[18px]"
+                    className="size-10 p-0 aria-pressed:bg-accent md:pointer-fine:size-8 [&_svg]:size-[18px]"
                     onClick={() => {
                       if (list.current) list.current.scrollTop = 0;
                       browse(item.id);
@@ -409,7 +409,7 @@ export function Picker({
                         type="button"
                         size="icon-sm"
                         variant="ghost"
-                        className="mt-1 size-10 text-muted-foreground aria-expanded:bg-muted md:size-8"
+                        className="mt-1 size-10 text-muted-foreground aria-expanded:bg-muted md:pointer-fine:size-8"
                         aria-label={t("more")}
                         title={t("more")}
                       />
@@ -463,7 +463,7 @@ export function Picker({
             )}
           </>
         ) : (
-          <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-3 overflow-y-auto p-4">
+          <div className="flex min-w-0 flex-1 flex-col items-start justify-center-safe gap-3 overflow-y-auto p-4">
             <p role="status" className="text-muted-foreground">
               {t(
                 choice && choice.provider !== notes
@@ -491,7 +491,7 @@ export function Picker({
         <ModelControls choice={draft} model={active} onChange={update} />
       )}
       {draft && agent && !!active?.sessionOptions?.length && (
-        <div className="max-h-[20dvh] space-y-2 overflow-auto border-t px-3 py-2">
+        <div className="max-h-[max(3.75rem,20dvh)] shrink-0 space-y-2 overflow-auto border-t px-3 py-2">
           <ExtraOptions
             agent={agent}
             choice={draft}

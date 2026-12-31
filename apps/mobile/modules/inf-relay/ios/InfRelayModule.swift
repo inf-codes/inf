@@ -4,6 +4,13 @@ import Foundation
 public final class InfRelayModule: Module {
   public func definition() -> ModuleDefinition {
     Name("InfRelay")
+    View(WorkspaceLayoutView.self) {
+      Events("onBarChange")
+      OnViewDidUpdateProps { (view: WorkspaceLayoutView) in
+        view.setNeedsLayout()
+      }
+    }
+
     AsyncFunction("call") { (request: String) throws -> String in
       let fm = FileManager.default
       var dir = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,

@@ -1,8 +1,26 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const storage = "inf.workbench.sidebar-width";
-const bounds = (width: number) =>
-  Math.round(Math.min(Math.max(width, 224), 480, window.innerWidth - 410));
+function measure() {
+  const root =
+    typeof document === "undefined" ? undefined : document.documentElement;
+  const viewport = typeof window === "undefined" ? 1120 : window.innerWidth;
+  const mobile = root?.hasAttribute("data-mobile-app");
+  const bar = root?.dataset.verticalBar;
+  const read = (key: string) =>
+    Number.parseFloat(root?.style.getPropertyValue(`--bar-${key}`) ?? "") || 0;
+  const available = viewport - (bar ? read("inset") : 56);
+  const division = bar ? read("division") : 0;
+  const gap = read("gap");
+  // Only align a real two-pane layout. Never squeeze chat into a sliver in
+  // a narrow window while UIKit moves the app between displays.
+  const folded = division >= 224 && division + gap + 336 <= available;
+  const auto = mobile
+    ? Math.max(228, Math.min(296, Math.round(available * 0.28)))
+    : Math.max(264, Math.min(324, Math.round(viewport * 0.24)));
+  const max = Math.min(480, Math.max(224, available - 354));
+  return { viewport, auto, max, fold: folded ? { division, gap } : null };
+}
 
 function saved() {
   try {
@@ -15,21 +33,21 @@ function saved() {
 
 export function usePanelWidth() {
   const [custom, set] = useState(saved);
-  const [viewport, resize] = useState(
-    typeof window === "undefined" ? 1120 : window.innerWidth,
-  );
+  const [{ viewport, auto, max, fold }, resize] = useState(measure);
   const drag = useRef<{ start: number; width: number } | null>(null);
-  useEffect(() => {
-    const update = () => resize(window.innerWidth);
+  useLayoutEffect(() => {
+    const update = () => resize(measure());
     window.addEventListener("resize", update);
+    // The WebView can receive its initial UIKit geometry during React's mount.
+    update();
     return () => window.removeEventListener("resize", update);
   }, []);
-  const width = Math.min(
-    custom ?? Math.max(264, Math.min(324, Math.round(viewport * 0.24))),
-    Math.max(224, viewport - 410),
-  );
+  const width = fold?.division ?? Math.min(custom ?? auto, max);
   function change(value?: number) {
-    const next = value === undefined ? undefined : bounds(value);
+    const next =
+      value === undefined
+        ? undefined
+        : Math.round(Math.min(Math.max(value, 224), max));
     set(next);
     try {
       localStorage.setItem(storage, next ? String(next) : "auto");
@@ -37,12 +55,12 @@ export function usePanelWidth() {
       /* The width still applies to the current session. */
     }
   }
-  const divider = (
+  const divider = fold ? null : (
     <hr
       aria-label="Resize sidebar"
       aria-orientation="vertical"
       aria-valuemin={224}
-      aria-valuemax={Math.min(480, viewport - 410)}
+      aria-valuemax={max}
       aria-valuenow={width}
       tabIndex={0}
       title="Drag to resize · Double-click to reset"
@@ -71,7 +89,7 @@ export function usePanelWidth() {
       }}
     />
   );
-  return { width, divider, narrow: viewport < 768 };
+  return { width, gap: fold?.gap ?? 0, divider, narrow: viewport < 768 };
 }
 
 export type Visit = { peer: string | null; id: string };

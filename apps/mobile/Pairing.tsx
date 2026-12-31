@@ -18,7 +18,10 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { pairingEmoji } from "../../packages/transport/pairing";
 import { type Connection, invitation } from "./bridge";
 import { copy } from "./messages";
@@ -57,7 +60,10 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
   );
   const scanned = useRef(false);
   const token = useRef("");
-  const { width, height } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const width = window.width - insets.left - insets.right;
+  const height = window.height - insets.top - insets.bottom;
   const opening =
     state.phase === "opening" ||
     state.phase === "joining" ||
@@ -149,7 +155,7 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
   }
 
   const title = titles[state.phase === "idle" ? mode : state.phase];
-  const horizontal = width >= 650 && height <= 650 && camera;
+  const horizontal = camera && width >= 650 && width > height;
   return (
     <SafeAreaView style={[styles.root, { backgroundColor: background }]}>
       <ScrollView
@@ -163,7 +169,14 @@ export function Pairing({ state, onJoin, onCancel, onRetry }: Props) {
             style={[
               styles.camera,
               {
-                width: Math.max(164, Math.min(width - 72, height * 0.49, 360)),
+                width: Math.max(
+                  164,
+                  Math.min(
+                    horizontal ? width * 0.4 : width - 72,
+                    height * 0.49,
+                    360,
+                  ),
+                ),
               },
             ]}
           >

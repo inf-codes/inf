@@ -32,6 +32,14 @@ In `infcodes.xcworkspace`, sign the `infcodes` scheme with the team for
 The new transport stores its own profile in Application Support. Pair again
 when upgrading from the previous relay protocol.
 
+## iPhone Duo
+
+Install the pods with the iOS 27.2 SDK or newer to enable the system bar and fold guides. Older SDKs build with standard safe areas. The first update with these guides requires a new native app build.
+
+On either display, the workbench places navigation in the free part of the system bar when UIKit offers it. With two panes open, an active fold temporarily takes precedence over the saved sidebar width. Opening the device flat restores that width. The keyboard resizes the existing WebView so the selected chat and draft survive display changes.
+
+After `bun run build:core`, run `bun test ./packages/ui-runtime/tests/duo*.browser.ts` from the repository root with Chrome installed. The tests inject both bar positions, a fold and a reduced viewport into the embedded frontend. On the Duo simulator, also open **Devices**, partially fold the display, rotate it and switch to the cover display while editing a draft to check the native handoff.
+
 ## Pairing
 
 1. On the owner computer, choose **Settings → Devices → Connect phone**. This creates a network on `wss://relay.inf.codes/v1` on first use and shows the QR code. An existing network retains its relay. A loopback URL is only suitable for a local test.

@@ -12,4 +12,9 @@ Pod::Spec.new do |s|
   s.source_files = '*.{swift,h}'
   s.vendored_libraries = 'libinf_transport.a'
   s.frameworks = 'Security', 'SystemConfiguration'
+  # Older SDKs still use the standard safe area and keyboard guide.
+  sdk = Pod::Executable.execute_command('xcrun', %w[--sdk iphoneos --show-sdk-version]).strip
+  if Gem::Version.new(sdk) >= Gem::Version.new('27.2')
+    s.pod_target_xcconfig = { 'SWIFT_ACTIVE_COMPILATION_CONDITIONS' => '$(inherited) INF_VERTICAL_BAR' }
+  end
 end

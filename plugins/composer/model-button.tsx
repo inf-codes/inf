@@ -104,9 +104,11 @@ export const ModelButton = memo(function ModelButton({
   const search = useRef<HTMLInputElement>(null);
   const [pane, setPane] = useState<HTMLElement>();
   const bindTrigger = useCallback((button: HTMLButtonElement | null) => {
-    // The portal spans the WebView, but the chat already excludes the system bar.
+    // The workbench's <main> uses display: contents. Only the editor has
+    // real bounds that exclude both the sidebar and the system bar.
     setPane(
-      button?.closest<HTMLElement>("[data-mobile-app] main") ?? undefined,
+      button?.closest<HTMLElement>("[data-mobile-app] [data-chat-pane]") ??
+        undefined,
     );
   }, []);
   const { choice, providers, manage, load } = selector;
@@ -245,7 +247,7 @@ export const ModelButton = memo(function ModelButton({
         collisionBoundary={pane}
         collisionAvoidance={{ align: "shift" }}
         sideOffset={10}
-        initialFocus={search}
+        initialFocus={pane ? false : search}
         className="w-[min(26rem,calc(100vw-1rem),var(--available-width))] max-h-[min(88dvh,var(--available-height))] gap-0 overflow-hidden p-0"
       >
         <PopoverTitle className="sr-only">{title}</PopoverTitle>

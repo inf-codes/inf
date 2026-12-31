@@ -1,17 +1,92 @@
-import { registerRootComponent } from "expo";
+import { registerRootComponent, requireNativeView } from "expo";
 import { requireNativeModule } from "expo-modules-core";
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Platform, StyleSheet, View, type ViewProps } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { WebView } from "react-native-webview";
 import { createClient } from "./bridge";
 import workbench from "./dist/workbench.json";
+import type { WorkspaceLayout } from "./layout";
 import { Pairing } from "./Pairing";
 
 const client = createClient(requireNativeModule("InfRelay"));
 const origin = "https://mobile.inf.invalid/";
+const source = { html: workbench.html, baseUrl: origin };
+const Layout =
+  Platform.OS === "ios"
+    ? requireNativeView<
+        ViewProps & {
+          onBarChange(event: { nativeEvent: WorkspaceLayout }): void;
+        }
+      >("InfRelay")
+    : null;
+
+function Workspace() {
+  const view = useRef<WebView<object>>(null);
+  const [{ bar, keyboard }, setLayout] = useState<WorkspaceLayout>({
+    bar: { edge: "none" },
+    keyboard: 0,
+  });
+  const script = `window.__infLayout?.(${JSON.stringify(bar)});true;`;
+  useEffect(() => {
+    view.current?.injectJavaScript(script);
+  }, [script]);
+
+  // Measure the whole window, independently of the web content and keyboard.
+  // When UIKit provides a bar guide, the workbench owns the horizontal insets.
+  return (
+    <View style={{ flex: 1 }}>
+      {Layout && (
+        <Layout
+          style={StyleSheet.absoluteFill}
+          pointerEvents="none"
+          onBarChange={({ nativeEvent: { bar, keyboard } }) =>
+            setLayout({ bar, keyboard })
+          }
+        />
+      )}
+      <SafeAreaView
+        style={{ flex: 1, marginBottom: keyboard }}
+        edges={
+          bar.edge !== "none"
+            ? ["top"]
+            : keyboard
+              ? ["top", "left", "right"]
+              : undefined
+        }
+      >
+        <WebView<object>
+          ref={view}
+          source={source}
+          onLoad={() => view.current?.injectJavaScript(script)}
+          automaticallyAdjustContentInsets={false}
+          contentInsetAdjustmentBehavior="never"
+          bounces={false}
+          hideKeyboardAccessoryView
+          overScrollMode="never"
+          scrollEnabled={false}
+          originWhitelist={["*"]}
+          allowFileAccess={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          setSupportMultipleWindows={false}
+          onShouldStartLoadWithRequest={(req) =>
+            req.url === origin || req.url === "about:blank"
+          }
+          onMessage={async (event) => {
+            const { url, data } = event.nativeEvent;
+            if (url !== origin && url !== "about:blank") return;
+            const response = await client.send(data);
+            view.current?.injectJavaScript(
+              `window.__infReply?.(${JSON.stringify(response)});true;`,
+            );
+          }}
+        />
+      </SafeAreaView>
+    </View>
+  );
+}
 
 function App() {
-  const view = useRef<WebView<object>>(null);
   const state = useSyncExternalStore(client.subscribe, client.snapshot);
   return (
     <SafeAreaProvider>
@@ -24,27 +99,7 @@ function App() {
           onRetry={client.open}
         />
       ) : (
-        <SafeAreaView style={{ flex: 1 }}>
-          <WebView<object>
-            ref={view}
-            source={{ html: workbench.html, baseUrl: origin }}
-            originWhitelist={["*"]}
-            allowFileAccess={false}
-            javaScriptCanOpenWindowsAutomatically={false}
-            setSupportMultipleWindows={false}
-            onShouldStartLoadWithRequest={(req) =>
-              req.url === origin || req.url === "about:blank"
-            }
-            onMessage={async (event) => {
-              const { url, data } = event.nativeEvent;
-              if (url !== origin && url !== "about:blank") return;
-              const response = await client.send(data);
-              view.current?.injectJavaScript(
-                `window.__infReply?.(${JSON.stringify(response)});true;`,
-              );
-            }}
-          />
-        </SafeAreaView>
+        <Workspace />
       )}
     </SafeAreaProvider>
   );
