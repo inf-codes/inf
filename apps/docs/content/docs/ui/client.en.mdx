@@ -3,6 +3,8 @@ title: "UI client and host"
 description: "Understand how a trusted view selects a computer, synchronizes state and loads views."
 ---
 
+Use this guide when working on the app or a [trusted view](/en/release/distribution#signed). For a folder install, start with [the available parts of useCore](/en/ui/isolation). Scratchpad only needs `plugin` to load a note.
+
 ## Subscribe to Core
 
 `useCore()` subscribes the component to a `Client`. It returns `state: Snapshot | null`, `error`, `selected` and client functions. `selected` holds the selected device ID or `null` for local mode. A disconnection can leave a previous snapshot visible. Show the error alongside stale data. [Isolated views](/en/ui/isolation) receive only projected state and `plugin`.

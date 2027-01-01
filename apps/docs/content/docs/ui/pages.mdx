@@ -5,6 +5,17 @@ description: "Добавьте страницу в настройки, откр�
 
 ## Пункт настроек
 
+[Скачать reader.zip](/examples/reader.zip) · [Как установить из папки](/release/distribution#install)
+
+Откройте настройки. Выберите **Reading options** и проверьте, что открылась страница с тем же заголовком.
+
+<details>
+<summary>Посмотреть plugin.json</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/reader.json</include>
+
+</details>
+
 Объявите `settings.pages/v1` в `requires.slots`. Сначала зарегистрируйте страницу, затем добавьте пункт меню в той же области.
 
 <include meta="[ui.tsx]">../../../examples/recipes/page.tsx</include>
@@ -13,7 +24,7 @@ description: "Добавьте страницу в настройки, откр�
 
 ## Выберите область
 
-- `workbench.pages/v1` показывает полноэкранную страницу. Для кнопки запуска в `workbench.tools/v1` используйте [пример первой заметки](/quickstart).
+- `workbench.pages/v1` показывает полноэкранную страницу. Для кнопки запуска в `workbench.tools/v1` используйте [пример первой заметки](/tutorial/save#source).
 - `workbench.sidebar.pages/v1` используется для страниц бокового меню. Группа объединит связанные пункты.
 - `settings.pages/v1` добавляет раздел настроек.
 - Для собственной области вызовите `ui.navigation.defineArea("example.reader.inside/v1")` при установке представления. Начните имя со своего ID и точки. В родительском компоненте передайте `const area = useArea("example.reader.inside/v1")` в `<PageOutlet area={area} />`.

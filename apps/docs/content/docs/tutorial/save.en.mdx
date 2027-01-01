@@ -1,0 +1,47 @@
+---
+title: "How Save works"
+description: "Follow the text from the input field to storage and back."
+---
+
+import { RequestPath } from "@/components/request-path";
+
+Open the `scratchpad` folder in your editor. Keep the files unchanged for now. We will trace the **Save** click from [the previous step](/en/quickstart).
+
+## Where the text lives
+
+In `ui.tsx`, React holds two copies of the note. `draft` changes on each keystroke. `note` holds the last response from the computer. Editing the draft leaves `note` intact, so you can undo an edit before saving.
+
+In `server.ts`, `load` reads the saved note and `save` writes it. The term “server” refers to the part of your plugin running on the selected computer. The app runs it for you.
+
+## What happened on the first save
+
+Find `save()` in `ui.tsx`. It passes the plugin ID, method and form data to `plugin(...)`. Calling a server method from the view is a **remote procedure call (RPC)**. Select each stage to see where `Hello` went.
+
+<RequestPath lang="en" />
+
+Open `plugin.json` to see how the plugin gets permission to do this.
+
+- `methods` declares `load` and `save`. The schema under `schemas.save` requires `body` and `revision`.
+- `viewPermissions` lets the view call those methods. For example, `rpc:example.scratchpad/save` allows the call to `save`.
+- `permissions` grants `values.own` to the server. It can store the note in this plugin's own data store.
+
+## Why the revision matters
+
+When there is no note yet, `load` returns an empty string at revision `0`. The server passes this number as `expectedRevision` to [`ctx.values.set`](/en/reference#ctx.values.set). The first write succeeds and returns `{ value: "Hello", revision: 1 }`.
+
+If two windows have read revision `1`, the first save creates revision `2`. The second window will send the outdated revision `1`. The computer rejects the write and the second window keeps the text in `draft`.
+
+<details id="source">
+<summary>All four Scratchpad 1.0.0 files</summary>
+
+<include meta="[plugin.json]">../../../examples/scratchpad/plugin.json</include>
+
+<include meta="[server.ts]">../../../examples/scratchpad/server.ts</include>
+
+<include meta="[ui.tsx]">../../../examples/scratchpad/ui.tsx</include>
+
+<include meta="[style.css]">../../../examples/scratchpad/style.css</include>
+
+</details>
+
+**Check your work.** Add an exclamation point to the note without pressing **Save**. You now see `Hello!` in the field and still see **Revision 1** below the button. In the next step you will restore `Hello` with one click.

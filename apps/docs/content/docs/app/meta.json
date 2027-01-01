@@ -1,0 +1,18 @@
+{
+  "title": "Приложение",
+  "root": true,
+  "pages": [
+    "---Начало работы---",
+    "../agents",
+    "../chats",
+    "../worktrees",
+    "../mobile",
+    "---Возможности---",
+    "../plugins",
+    "../inf-control",
+    "../terminal",
+    "../browser",
+    "../computer-use",
+    "../settings"
+  ]
+}

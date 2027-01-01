@@ -5,6 +5,17 @@ description: "Add a settings page, open a page from a button or build a nested n
 
 ## Add a settings entry
 
+[Download reader.zip](/examples/reader.zip) · [Install from a folder](/en/release/distribution#install)
+
+Open settings and select **Reading options**. Verify that a page with the same heading opens.
+
+<details>
+<summary>View plugin.json</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/reader.json</include>
+
+</details>
+
 Declare `settings.pages/v1` in `requires.slots`. Register the page first, then add a menu item in the same area.
 
 <include meta="[ui.tsx]">../../../examples/recipes/page.tsx</include>
@@ -13,7 +24,7 @@ Declare `settings.pages/v1` in `requires.slots`. Register the page first, then a
 
 ## Choose an area
 
-- `workbench.pages/v1` displays a full page. Use the [first note example](/en/quickstart) for a launcher in `workbench.tools/v1`.
+- `workbench.pages/v1` displays a full page. Use the [first note example](/en/tutorial/save#source) for a launcher in `workbench.tools/v1`.
 - `workbench.sidebar.pages/v1` hosts sidebar pages. Group related entries together.
 - `settings.pages/v1` adds a settings section.
 - For a nested area, call `ui.navigation.defineArea("example.reader.inside/v1")` during setup. Start the name with your ID and a dot. In the parent, pass `const area = useArea("example.reader.inside/v1")` to `<PageOutlet area={area} />`.

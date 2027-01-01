@@ -1,4 +1,4 @@
 {
   "title": "Интерфейс",
-  "pages": ["views", "pages", "slots", "isolation", "client", "themes"]
+  "pages": ["views", "isolation", "slots", "pages", "themes", "client"]
 }

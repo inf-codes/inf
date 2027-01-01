@@ -1,0 +1,31 @@
+---
+title: "Test and share"
+description: "Check the update and share the edited source folder."
+---
+
+## Test saving after the update
+
+Start with `Hello` and **Revision 1** in Scratchpad `1.0.1`. If a note already existed at the start of the tutorial, look for a single increment from its current revision.
+
+| Action | Expected result |
+| --- | --- |
+| Replace the text with `Hello again` | Both buttons are enabled. The revision is still `1` |
+| Press **Save** | You see **Revision 2**. Both buttons are disabled |
+| Add `!` and press **Reset draft** | The text returns to `Hello again` and the revision stays at `2` |
+| Press **Back** and reopen Scratchpad | The page loads `Hello again` and **Revision 2** |
+
+If the button is missing, check the installed version in **Plugins**. If the field is empty, check the computer, profile and `id` in `plugin.json`. These determine which record the plugin reads.
+
+## Send someone a copy
+
+1. Put only your edited `plugin.json`, `server.ts`, `ui.tsx` and `style.css` from version `1.0.1` into a `scratchpad` folder. Compress the directory into a ZIP using your file manager.
+2. With Bun installed, the recipient extracts the ZIP and [selects the folder in inf.codes](/en/release/distribution#install).
+3. On another computer with a fresh profile the recipient will see two buttons, an empty note and **Revision 0**. Your saved text stays in the profile on your computer. The archive only contains source code.
+
+If the recipient has no Bun installation, [build a folder containing isolated.json](/en/release/distribution#folder). For a public project choose your own ID. Update it in `plugin.json`, both `rpc:` grants and `const id` in `ui.tsx`. This starts a separate data store.
+
+## What to try next
+
+- [Add a panel to a chat](/en/ui/slots#panel) with React.
+- [Store multiple notes](/en/server/storage#sqlite) in a SQLite table.
+- [Test the load method from the CLI](/en/release/testing) with your current revision.

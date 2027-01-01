@@ -5,13 +5,35 @@ description: "Choose where to display a component, inspect its props and handle 
 
 ## Quote a message
 
+[Download quote.zip](/examples/quote.zip) · [Install from a folder](/en/release/distribution#install)
+
+Select a phrase in a chat that allows input and press **Explain**. Look for the quote in the draft.
+
+<details>
+<summary>View plugin.json</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/quote.json</include>
+
+</details>
+
 A slot is a named location where a host view mounts contributions from other plugins. The `/v1` suffix belongs to its contract. Declare `chat.selection.actions/v1` in `requires.slots` for this example. An isolated view needs `messages.read` and `composer.insertText`.
 
 <include meta="[ui.tsx]">../../../examples/recipes/quote.tsx</include>
 
-Select text in one message and click **Explain**. `chatSelectionSlot` holds the slot name. `ChatSelectionActions` carries the original `text`, a Markdown `quotation` with skill mentions escaped, `role` and the chat, turn and message IDs. `insertText` appends to the draft. The user decides when to send. Hide the action when `canCompose` is false. Use `dismiss()` after other actions to close the bar.
+`chatSelectionSlot` holds the slot name. `ChatSelectionActions` carries the original `text`, a Markdown `quotation` with skill mentions escaped, `role` and the chat, turn and message IDs. `insertText` appends to the draft. The user decides when to send. Hide the action when `canCompose` is false. Use `dismiss()` after other actions to close the bar.
 
-## Open a panel
+## Open a panel [#panel]
+
+[Download overview.zip](/examples/overview.zip) · [Install from a folder](/en/release/distribution#install)
+
+Open a chat and press **Overview** in the header. The panel shows the chat title. Press the button again to close it.
+
+<details>
+<summary>View plugin.json</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/overview.json</include>
+
+</details>
 
 For this folder example set ID `example.overview`, grant `chats.read` and declare both slots below. On narrow screens the host supplies the sheet.
 
@@ -19,7 +41,7 @@ For this folder example set ID `example.overview`, grant `chats.read` and declar
 
 In trusted views, `Selection` includes the current `project`, `workspace`, `chat`, an optional `draft` and actions such as `openChat(id)`. Check optional fields before use. In wide layouts, fill the allocated column with one element. In compact trusted panels apply `rightPanel.sheet?.style` and render `rightPanel.sheet?.divider`. [Isolated components](/en/ui/isolation) receive a smaller context.
 
-## Extension point map
+## Extension point map [#map]
 
 | Slot | Location and host data |
 | --- | --- |
@@ -40,6 +62,6 @@ In trusted views, `Selection` includes the current `project`, `workspace`, `chat
 
 [Page areas](/en/ui/pages) register separately. `app.root/v1` belongs to the root view. `ui.navigation/v1` and `ui.page/*` are reserved. To publish your own trusted slot, render `<Slot name="example.reader.actions/v1" context={{ chat }} />` and document the props for contributors. In isolation, `Slot` can see only your components.
 
-## Find a missing button
+## Find a missing button [#inspect]
 
 Enable **Settings → Slot Inspector** and press **Cmd/Ctrl + Shift + L**. Check the owner, version suffix and whether the current screen mounts the slot. A registered contribution can exist without a mounted outlet. In trusted views, `useSlotCatalog()` returns `SlotInfo` entries with names and owners. `useSlotInspection(active)` requests markers without remounting content.

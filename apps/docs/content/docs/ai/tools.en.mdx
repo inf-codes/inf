@@ -3,6 +3,8 @@ title: "Tools and forms"
 description: "Declare a tool, handle model arguments and ask a question in the current chat."
 ---
 
+A tool gives the agent an action it can invoke while working. A server plugin describes the action, the [provider](/en/ai/providers) exposes it to the model and Core dispatches the call to the handler. For an action the user selects per request, see [skills](/en/ai/skills).
+
 ## A minimal tool
 
 A trusted server declares one `tool` block and the private `tool.run` method. Use up to 64 ASCII letters, digits, `_` or `-` in the tool name. The prefix `inf_skill_` is reserved. Include a short description, a closed `inputSchema` and optional usage `instructions`. Register the tool owner and provider separately.

@@ -3,9 +3,13 @@ title: "Turns, queues and attachments"
 description: "Send a task to a provider, follow its progress and handle input requests and interruptions."
 ---
 
+Here a plugin sends a request to an existing agent. A folder install can read turn status with `turns.read`. To send a request, use a [community package or a trusted server](/en/permissions#server) with `turns.write`. To handle requests with your own code, start with [providers](/en/ai/providers).
+
 ## Submit once
 
 A `Turn` groups a request, its execution and its result. A `TurnRequest` requires `chatId`, `providerId`, `text` and `operationId`. Generate the operation ID at the initiator and keep it through acknowledgement. If the connection drops, repeat exactly the same request with the same ID. Give new tasks new IDs.
+
+Save the helper as `turns.ts` next to `server.ts`. From a handler, call `submit(ctx, request)`. The response includes the request ID and its initial status.
 
 <include meta="[turns.ts]">../../../examples/recipes/turns.ts</include>
 

@@ -3,9 +3,20 @@ title: "React views"
 description: "Register a component in the app and connect it to your plugin's server."
 ---
 
-## How a View works
+## Label a pinned chat
 
-`@inf.codes/ui-runtime` connects React components to the inf.codes window. Default-export the result of `defineView`. A `View` function describes contributions synchronously. Call hooks inside components and write data from user actions.
+[Download pinned.zip](/examples/pinned.zip) · [Install from a folder](/en/release/distribution#install)
+
+Open a pinned chat and look for **Pinned** in the header. Switch to an unpinned chat and check that the label disappears.
+
+<details>
+<summary>View plugin.json</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/pinned.json</include>
+
+</details>
+
+`@inf.codes/ui-runtime` connects React components to the inf.codes window. Default-export the result of `defineView`. Register components synchronously inside the `View` function. Call hooks inside components and write data from user actions.
 
 <include meta="[ui.tsx]">../../../examples/recipes/view.tsx</include>
 
@@ -24,7 +35,7 @@ The example labels pinned chats in the header. Add `workbench.header.trailing/v1
 
 Inside a component, call `const { state, plugin } = useCore()`. While loading, `state` may be `null`. Handle a missing selection too. If the computer or chat changes, ignore late responses from the previous selection. Keep the draft separate from the saved copy.
 
-`await plugin<Result>("example.scratchpad", "load", {})` sends a request to the selected node. Grant `rpc:example.scratchpad/load` for an isolated view. Update component state on success. On failure, offer to retry the read. [Scratchpad](/en/quickstart) shows loading and revision-checked writes.
+`await plugin<Result>("example.scratchpad", "load", {})` sends a request to the selected node. Grant `rpc:example.scratchpad/load` for an isolated view. Update component state on success. On failure, offer to retry the read. [Scratchpad](/en/tutorial/save#source) shows loading and revision-checked writes.
 
 ## Styles and builds
 

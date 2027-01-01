@@ -3,6 +3,8 @@ title: "The providerTools adapter"
 description: "Gather one turn's tools and skills, pass results back to the agent and finish a response stream correctly."
 ---
 
+This example extends the [provider implementation](/en/ai/providers). If the model supports tool calls, pass its stream function to `forward` in `adapter.ts`. It uses `providerTools` to handle text and calls within a single turn.
+
 ## Prepare a turn
 
 Call `await providerTools(ctx, input, models?, continueQuestions?)` from `@inf.codes/plugin-sdk/tools` once inside `Provider.run`. Call history and markers belong to this turn alone.

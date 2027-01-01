@@ -3,6 +3,8 @@ title: "Agent providers"
 description: "Implement turn handling, response streaming, input requests and progress reporting."
 ---
 
+A provider connects a chat to an agent. The caller [sends a request](/en/server/turns) through `ctx.turns`. The provider uses `ctx.turn` to produce the reply. Start with the two files below and build them in a [local Core catalog](/en/release/local). Folder installation cannot load a provider.
+
 ## Local example without a model
 
 A provider is a trusted server with the `provider.run` grant. Both private methods are required. The `provider.id` must equal the plugin ID. This provider echoes a request and waits for input on `/ask`.

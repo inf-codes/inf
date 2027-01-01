@@ -3,6 +3,8 @@ title: "Native processes"
 description: "Declare CLI operations, get owner approval and choose between a single run and streaming JSON."
 ---
 
+To check a program's version, call `ctx.process.run` from the `server.ts` of a [trusted plugin](/en/release/local). Use `ctx.process.spawn` for a process that accepts commands and emits events. The [ACP guide](/en/ai/acp) shows that pattern.
+
 ## Declare an operation
 
 Native operations require a trusted package. Add a binary declaration with fixed arguments, mode and working directory to the manifest. This example assumes a CLI that supports `--version`.

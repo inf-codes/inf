@@ -3,9 +3,24 @@ title: "Обработчики и RPC"
 description: "Принимайте один объект, проверяйте входные поля и возвращайте результат в JSON."
 ---
 
-## Зарегистрируйте метод
+RPC — это запрос из интерфейса или CLI к именованному методу на выбранном компьютере. В [Scratchpad](/tutorial/save) вызов `plugin(id, "save", { body: "Hello", revision: 0 })` попадает в функцию, зарегистрированную через `ctx.rpc.handle("save", …)` в `server.ts`. Core проверяет запрос и запускает эту функцию. Через аргумент `ctx` SDK передаёт в `definePlugin` доступные плагину методы.
 
-Импортируйте `definePlugin` из `@inf.codes/plugin-sdk/server` или корня пакета. Для примера объявите `"methods": ["titles"]` и `"permissions": ["chats.read"]`. Обработчик вернёт названия активных чатов рабочей области.
+## Регистрация метода [#handle]
+
+[Скачать titles.zip](/examples/titles.zip) · [Как установить из папки](/release/distribution#install)
+
+**Chat count** — самостоятельный плагин. Откройте чат в рабочей области и нажмите **Count chats** в заголовке. На кнопке появится количество активных чатов этой области.
+
+<details>
+<summary>Посмотреть plugin.json и ui.tsx</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/titles.json</include>
+
+<include meta="[ui.tsx]">../../../examples/recipes/titles-view.tsx</include>
+
+</details>
+
+Откройте `plugin.json`. Интерфейс читает ID рабочей области с правом `workspaces.read` и вызывает `rpc:example.titles/titles`. У сервера есть право `chats.read`. В `server.ts` найдите метод `titles`. Он возвращает названия активных чатов.
 
 <include meta="[server.ts]">../../../examples/recipes/titles.ts</include>
 
@@ -13,28 +28,23 @@ description: "Принимайте один объект, проверяйте �
 
 `Input` имеет тип `Record<string, unknown>`. Обработчик может вернуть `Json` или промис. `text(input, "workspaceId")` проверяет непустую строку и возвращает исходное значение с пробелами. `integer(input, "limit")` принимает безопасное неотрицательное целое. Для доменной ошибки используйте `throw new PluginError("invalid_params", "Choose a workspace")`. Укажите понятное действие для исправления, исключите секреты.
 
-## Опишите вход для Core и CLI
+## Схема аргументов для Core и CLI [#schema]
 
-Добавьте в манифест фрагмент ниже. Core проверит вызов до запуска обработчика. [CLI](/release/testing) построит подсказки для аргументов.
-
-```json
-{
-  "schemas": {
-    "titles": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "workspaceId": { "type": "string", "maxLength": 128 }
-      },
-      "required": ["workspaceId"]
-    }
-  }
-}
-```
+Посмотрите `schemas.titles` в манифесте выше. Обязательное поле `workspaceId` принимает строку длиной до 128 символов. Core проверяет аргументы перед вызовом `titles`. [CLI](/release/testing#load) использует ту же схему для `--help`.
 
 Схема относится к объявленному методу. Корень — закрытый объект. Используйте ключи в `lowerCamelCase` и перечислите обязательные поля в `required`. Неизвестные ключи отклоняются. Поддерживаются строки с `enum` и `maxLength` в символах, `integer` с `minimum`, `number`, `boolean`, `object` и `array`. Для массива задайте `items` как строковый тип либо закрытый объект. Вложенность ограничена четырьмя уровнями. Проверяйте смысл значений и содержимое произвольного объекта в обработчике.
 
-## Вызовите другой плагин
+## Проверка результата [#result]
+
+Передайте реальный ID рабочей области в `workspaceId`. В компоненте получите `plugin` из `useCore()` и вызовите в обработчике события.
+
+```ts
+const titles = await plugin<string[]>("example.titles", "titles", { workspaceId });
+```
+
+Для двух активных чатов вы получите, например, `["Release notes", "Tests"]`. Без активных чатов метод вернёт `[]`. Если пропустить `workspaceId`, Core отклонит вызов до запроса к списку чатов.
+
+## Вызов другого плагина [#call]
 
 В сервере пакета сообщества или доверенного плагина запросите `rpc:example.titles/titles`. Метод должен быть публичным, а адресат установлен и включён на этом компьютере.
 

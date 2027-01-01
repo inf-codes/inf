@@ -1,0 +1,46 @@
+---
+title: "Add a reset button"
+description: "Add a Reset draft button that restores the last saved text."
+---
+
+Keep working in the same `scratchpad` directory. The button will copy `note.value` to `draft`. Both values are already in the window, so the change only needs view code.
+
+## Put the button next to Save
+
+Open `ui.tsx`. In the `Scratchpad` component, find `{busy ? "Saving…" : "Save"}`. Insert this code immediately after the closing `</button>`, just before the line containing `{error &&`.
+
+```tsx title="ui.tsx"
+<button
+  type="button"
+  disabled={!note || busy || draft === note.value}
+  onClick={() => {
+    if (!note) return;
+    setDraft(note.value);
+    setError("");
+  }}
+>
+  Reset draft
+</button>
+```
+
+The button is available when the note has loaded, saving has finished and the draft differs from the saved copy. Add some space between the buttons at the end of `style.css`.
+
+```css title="style.css"
+button + button {
+  margin-inline-start: 0.75rem;
+}
+```
+
+## Update the installed version
+
+1. In `plugin.json` change `"version": "1.0.0"` to `"version": "1.0.1"`. Keep the same ID you installed in step 1 (normally `example.scratchpad`). The app uses that ID to find the saved note.
+2. Save all three edited files. Leave `server.ts` and the permissions unchanged.
+3. Open **This computer → Plugins → Install from folder**. Select the edited directory, check version `1.0.1` and confirm installation.
+
+The app keeps a snapshot of the plugin. After each source change, increase the version and install the folder again. Replacing the view closes any unsaved draft.
+
+## Try the button
+
+Reopen Scratchpad. You should see the saved `Hello` and two buttons. Add `!`, press **Reset draft** and check the revision.
+
+**Check your work.** The text returns to `Hello` and you still see **Revision 1**. **Reset draft** becomes disabled again. Resetting changes only the draft.

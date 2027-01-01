@@ -2,7 +2,9 @@ import "../globals.css";
 import { i18nProvider } from "fumadocs-ui/i18n";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { RootProvider } from "fumadocs-ui/provider/next";
+import Link from "next/link";
 import { i18n } from "@/lib/i18n";
+import { navigation } from "@/lib/navigation";
 import { getPage } from "@/lib/routes";
 import { source } from "@/lib/source";
 import { translations } from "@/lib/translations";
@@ -12,8 +14,11 @@ export default async function Layout({
   children,
   params,
 }: LayoutProps<"/[[...slug]]">) {
-  const { locale: lang = i18n.defaultLanguage } = await getPage(params);
-  const home = lang === "en" ? "/en" : "/";
+  const { locale: lang = i18n.defaultLanguage, url } = await getPage(params);
+  const { tree, isApp } = navigation(source.getPageTree(lang), url);
+  const en = lang === "en";
+  const home = en ? "/en" : "/";
+  const app = en ? "/en/agents" : "/agents";
   return (
     <html lang={lang} suppressHydrationWarning>
       <body>
@@ -22,18 +27,32 @@ export default async function Layout({
           theme={{ disableTransitionOnChange: true }}
         >
           <DocsLayout
-            tree={source.getPageTree(lang)}
-            sidebar={{ defaultOpenLevel: 0 }}
+            tree={tree}
+            sidebar={{
+              defaultOpenLevel: 0,
+              banner: (
+                <nav
+                  aria-label={en ? "Documentation" : "Документация"}
+                  className="doc-areas"
+                >
+                  <Link href={home} aria-current={isApp ? undefined : "true"}>
+                    {en ? "Plugin SDK" : "SDK плагинов"}
+                  </Link>
+                  <Link href={app} aria-current={isApp ? "true" : undefined}>
+                    {en ? "App guide" : "Приложение"}
+                  </Link>
+                </nav>
+              ),
+              footer: (
+                <a className="site-link" href={`https://inf.codes${home}`}>
+                  {en ? "Visit inf.codes" : "На сайт inf.codes"}{" "}
+                  <span aria-hidden="true">↗</span>
+                </a>
+              ),
+            }}
             githubUrl="https://github.com/inf-codes/inf"
-            links={[
-              {
-                text: lang === "en" ? "Visit inf.codes" : "На сайт inf.codes",
-                url: `https://inf.codes${home}`,
-                external: true,
-              },
-            ]}
             nav={{
-              url: home,
+              url: isApp ? app : home,
               title: (
                 <span className="brand">
                   <span className="inf-mark" aria-hidden="true" />

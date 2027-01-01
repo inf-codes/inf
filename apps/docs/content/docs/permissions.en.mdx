@@ -1,31 +1,43 @@
 ---
 title: "Permissions and trust"
-description: "Choose an installation channel by where the code runs and which operations it needs."
+description: "Find the grant for each side of a call and check whether your installation supports it."
 ---
 
-## Where the boundary sits
+## Follow one save [#save]
 
-When you open a computer's plugin on your phone, its view runs on the phone. A `plugin(id, method, params)` call travels to the selected computer. Core checks access, runs the server handler and returns JSON. Each computer has independent data.
+When you press **Save** in [Scratchpad](/en/tutorial/save), the view sends the text to the selected computer. On a phone the view runs on the phone. The handler and the note stay on the computer.
 
-| Server channel | What you can request in `permissions` |
+| Which code runs | Check in `plugin.json` |
 | --- | --- |
-| Isolated folder | `db.own`, `values.own`, `chats.read`, `messages.read`, `turns.read` |
-| Third-party community package | The above plus `skills.provide`, `chats.write`, `turns.write` and individual `rpc:<id>/<method>` grants |
-| Trusted local or bundled package | Also projects, workspaces, files, Git, workers, processes, networking, providers and tools, subject to [per-method grants](/en/reference) |
+| `ui.tsx` calls `plugin("example.scratchpad", "save", …)` | `viewPermissions` contains `rpc:example.scratchpad/save`. The address must match the plugin ID and method. |
+| `server.ts` registers the handler | `methods` includes `save`. The input must pass `schemas.save`. |
+| The handler calls `ctx.values.set` | `permissions` includes `values.own` for server storage. |
 
-These are ceilings. Ask for the smallest set that supports the feature. Title search needs just `chats.read`. Reading the conversation needs a separate `messages.read` grant. Argument and invocation checks still apply after installation.
+Each check is independent. The view also needs `rpc:example.scratchpad/load` to read a note. **Reset draft** only changes React state, so it needs no further grants.
 
-## What a view receives
+## Server permissions [#server]
 
-A standalone view lists its grants in `permissions`. When a server exists, use `viewPermissions`. An isolated view can request `identity.read`, `projects.read`, `workspaces.read`, `chats.read`, `messages.read`, `turns.read` and `composer.insertText`. These control [projected state and actions](/en/ui/isolation). Seeing projects on screen does not grant `ctx.projects.list` to the server.
+Find a method in the [API reference](/en/reference) and check its minimum access level. The installation limits what you may put in `permissions`. List only what you use.
 
-Give the view one grant per method it calls. For example, `rpc:example.scratchpad/save` allows only `save` on `example.scratchpad`. The ID must match and the method must appear in `methods`. An isolated view cannot call a different plugin.
+| Installation | Available server grants |
+| --- | --- |
+| [Folder](/en/release/distribution#folder) | `db.own`, `values.own`, `chats.read`, `messages.read`, `turns.read` |
+| [Community package](/en/release/distribution#server) | The above plus `skills.provide`, `chats.write`, `turns.write` and individual `rpc:<id>/<method>` grants |
+| Trusted local or bundled plugin | Also projects, workspaces, files, Git, jobs, processes, networking, providers and tools. Each method still checks its grants and calling context. |
+
+For a title search, request `chats.read`. Add `messages.read` only if you search the actual messages.
+
+## View permissions [#view]
+
+A view without a server uses `permissions`. A combined plugin uses `viewPermissions` for its view and `permissions` for its server.
+
+An [isolated view](/en/ui/isolation) can ask for `identity.read`, `projects.read`, `workspaces.read`, `chats.read`, `messages.read`, `turns.read` and `composer.insertText`. These control the data visible to the view and the actions it can take. Even if the view can display projects, `ctx.projects.list` still needs a trusted server. An isolated view can only request `rpc:` grants for its own declared methods.
 
 <Callout type="warn" title="Review the publisher">
 A publisher-signed view shares the app WebView, React host and state. Its permission list describes expected use. Review the code and dependencies before signing. Signing the UI does not elevate community server permissions.
 </Callout>
 
-## Following the call chain
+## Calling another plugin [#chain]
 
 - `ctx.rpc.call` checks the exact target. Each server uses its own grants for its operations.
 - A community caller or skill in the chain keeps restrictions in effect even inside a trusted method. In particular, `start` and `queue` allow only an explicit `read-only` mode or an omitted mode. The chain cannot use `respond`, `steer` or `retry`.

@@ -3,6 +3,8 @@ title: "Files and Git"
 description: "Review changes and save text only when the file still matches the revision you read."
 ---
 
+Place `files.ts` next to `server.ts` in a [trusted plugin](/en/release/local). In a handler, call `preview(ctx, { workspaceId, path })`. Take the ID from the [workspace](/en/server/projects) and the path from `ctx.files.list`. The response has the text and revision in `current` and either a change set or `null` in `diff`.
+
 ## Read and update
 
 These trusted server calls operate inside the selected workspace. Request `files.read` to read, `files.write` to edit and `git.read` for comparisons.

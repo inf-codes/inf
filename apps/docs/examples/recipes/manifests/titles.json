@@ -1,0 +1,29 @@
+{
+  "id": "example.titles",
+  "name": "Chat count",
+  "version": "1.0.0",
+  "entries": {
+    "view": "ui.tsx",
+    "server": "server.ts"
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.header.trailing/v1"]
+  },
+  "permissions": ["chats.read"],
+  "methods": ["titles"],
+  "viewPermissions": ["workspaces.read", "rpc:example.titles/titles"],
+  "schemas": {
+    "titles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 128
+        }
+      },
+      "required": ["workspaceId"]
+    }
+  }
+}

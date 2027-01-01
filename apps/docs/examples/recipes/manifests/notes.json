@@ -1,0 +1,30 @@
+{
+  "id": "example.notes",
+  "name": "Notes",
+  "version": "1.0.0",
+  "entries": {
+    "view": "ui.tsx",
+    "server": "server.ts",
+    "style": "style.css"
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.tools/v1", "workbench.pages/v1"]
+  },
+  "permissions": ["db.own"],
+  "methods": ["add", "recent"],
+  "viewPermissions": ["rpc:example.notes/add", "rpc:example.notes/recent"],
+  "schemas": {
+    "add": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string",
+          "maxLength": 2000
+        }
+      },
+      "required": ["body"]
+    }
+  }
+}
