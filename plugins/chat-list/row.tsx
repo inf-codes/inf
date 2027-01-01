@@ -291,10 +291,12 @@ export function ChatRow({
           disabled={source.offline}
           onClick={open}
         >
-          {current && (
-            <Selection group="current-chat" className="chat-highlight" />
-          )}
-          <span className="col-span-full flex min-w-0 items-center justify-between gap-2 leading-5">
+          {/* WebKit shrinks subgrid tracks when a direct child is inserted.
+              Keep this line static so the highlight still covers the button. */}
+          <span className="col-span-full flex min-w-0 items-center justify-between gap-2 rounded-[inherit] leading-5">
+            {current && (
+              <Selection group="current-chat" className="chat-highlight" />
+            )}
             {compact ? (
               <>
                 <AgentIcon provider={turn?.providerId} />

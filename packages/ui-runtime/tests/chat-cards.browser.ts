@@ -75,7 +75,8 @@ test("phone chat rows keep their project, status and long-press actions across l
     await button("Chats").tap();
     await chat.getByText("feature/checkout").waitFor();
     expect(await chat.getAttribute("aria-current")).toBe("page");
-    const selection = chat.locator(':scope > span[aria-hidden="true"]');
+    const selection = chat.locator(":scope > span > .chat-highlight");
+    expect(await selection.boundingBox()).toEqual(await chat.boundingBox());
     expect(
       await selection.evaluate((el) => getComputedStyle(el).backgroundColor),
     ).not.toBe("rgba(0, 0, 0, 0)");
@@ -383,6 +384,24 @@ test("Active shows a checkout and its child requests together, and can sort wait
     await button("Sort chats").click();
     await button("Recent activity").click();
     expect(await order()).toEqual(recent);
+    // Both the selected and previously selected rows must keep their right edge.
+    const docs = button("Improve docs search");
+    for (const chat of [docs, checkout, docs]) {
+      await chat.click();
+      expect(await chat.getAttribute("aria-current")).toBe("page");
+      for (const row of [docs, checkout]) {
+        const right = await row.evaluate((el) => {
+          const edge = el.getBoundingClientRect().right;
+          const padding = Number.parseFloat(getComputedStyle(el).paddingRight);
+          return Array.from(
+            el.querySelectorAll('time, [data-slot="provider-icon"]'),
+            (item) =>
+              Math.round(edge - padding - item.getBoundingClientRect().right),
+          );
+        });
+        expect(right).toEqual([0, 0]);
+      }
+    }
     await page.getByRole("separator", { name: "Resize sidebar" }).press("Home");
     if (process.env.INF_UI_EVIDENCE) {
       await side.screenshot({

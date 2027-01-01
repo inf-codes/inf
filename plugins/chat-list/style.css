@@ -9,7 +9,7 @@
   z-index: 50;
 }
 
-[data-chat-result] > .chat-highlight {
+[data-chat-result] .chat-highlight {
   background-color: color-mix(in srgb, var(--foreground) 7%, transparent);
 }
 
