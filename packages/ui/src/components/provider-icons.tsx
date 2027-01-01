@@ -1,5 +1,11 @@
+import { Hand } from "./icons";
+
 // Monochrome marks from bb-app 0.52.0 (MIT), see LICENSE.bb.
 const marks = new Map([
+  [
+    "inf.provider-freehand",
+    <Hand data-slot="provider-icon" aria-hidden className="size-4 shrink-0" />,
+  ],
   [
     "inf.provider-codex",
     <svg

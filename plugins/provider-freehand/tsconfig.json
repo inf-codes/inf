@@ -1,4 +1,4 @@
 {
-  "extends": "@inf.codes/tsconfig/react.json",
-  "include": ["*.ts", "*.tsx"]
+  "extends": "@inf.codes/tsconfig/base.json",
+  "include": ["*.ts"]
 }

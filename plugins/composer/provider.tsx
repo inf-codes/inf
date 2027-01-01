@@ -41,7 +41,7 @@ export function useProvider(
   const providers: AgentInfo[] = useMemo(
     () =>
       (plugins ?? []).flatMap(({ provider: p, enabled, configured }) =>
-        p && p.id !== freehand && enabled !== false && configured !== false
+        p && enabled !== false && configured !== false
           ? [
               {
                 ...p,
@@ -94,7 +94,8 @@ export function useProvider(
   // selection. Defaults can change with the provider and have no saved name.
   const label =
     displayName(selected?.id, selected?.name) ??
-    displayName(value.model, value.modelName);
+    displayName(value.model, value.modelName) ??
+    (provider === freehand ? value.model : undefined);
   const choice: Choice = {
     provider,
     model: value.model,

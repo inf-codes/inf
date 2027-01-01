@@ -49,6 +49,56 @@ struct Launch {
     reusable: bool,
 }
 
+impl Launch {
+    // The operation opts in to these two flags. Their values only come from the
+    // running turn, never from the process.spawn payload or a previous stream.
+    fn turn_args(
+        &self,
+        db: &Connection,
+        turn: Option<&str>,
+        provider: &str,
+    ) -> Result<Vec<String>> {
+        if self.reusable {
+            return Err(denied());
+        }
+        let turn = turn.ok_or_else(denied)?;
+        let (model, effort): (Option<String>, Option<String>) = db
+            .query_row(
+                "SELECT json_extract(options, '$.model'), json_extract(options, '$.effort')
+                 FROM turns WHERE id=? AND provider_id=? AND status='running'",
+                [turn, provider],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| Error::new("turn_closed", "Turn no longer active"))?;
+        let mut args = Vec::new();
+        if let Some(model) = model {
+            if model.len() > 192
+                || !model
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                || !model
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".:/_+@-".contains(&b))
+            {
+                return Err(Error::invalid("Invalid model for provider command"));
+            }
+            args.extend(["--model".into(), model]);
+        }
+        if let Some(effort) = effort {
+            if !matches!(
+                effort.as_str(),
+                "none" | "low" | "medium" | "high" | "xhigh" | "max" | "persistent"
+            ) {
+                return Err(Error::invalid("Invalid effort for provider command"));
+            }
+            args.extend(["--effort".into(), effort]);
+        }
+        Ok(args)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Handle {
@@ -398,6 +448,11 @@ impl Session<'_> {
 
     fn launch(&self, request: Launch, mode: Mode) -> Result<(Running, PathBuf)> {
         let (program, op, revision) = self.authorize(&request, mode)?;
+        let turn_args = if op.turn_args {
+            request.turn_args(&*self.core.0.db.read()?, self.turn_id, self.plugin)?
+        } else {
+            Vec::new()
+        };
         let cwd = match op.cwd {
             Cwd::Workspace => {
                 let root = workspace(self.core, self.turn_id.ok_or_else(denied)?)?;
@@ -434,6 +489,7 @@ impl Session<'_> {
         command
             .current_dir(&cwd)
             .env_clear()
+            .args(turn_args)
             .args(&op.args)
             .stdin(if stdio { Stdio::piped() } else { Stdio::null() })
             .stdout(if capture {
@@ -899,6 +955,66 @@ impl Drop for Running {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_args_are_scoped_to_the_live_provider_and_cannot_be_overridden() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE turns(id TEXT, provider_id TEXT, status TEXT, options TEXT);
+             INSERT INTO turns VALUES('t','agent','running','{}'),('old','agent','completed','{}');",
+        )
+        .unwrap();
+        let mut input = json!({"binary":"agent","operation":"session"});
+        let mut launch: Launch = serde_json::from_value(input.clone()).unwrap();
+        for key in ["args", "model", "effort", "turnArgs"] {
+            input[key] = json!("override");
+            assert!(serde_json::from_value::<Launch>(input.clone()).is_err());
+            input.as_object_mut().unwrap().remove(key);
+        }
+        assert!(launch.turn_args(&db, None, "agent").is_err());
+        assert!(launch.turn_args(&db, Some("old"), "agent").is_err());
+        assert!(launch.turn_args(&db, Some("t"), "other").is_err());
+        let args = |options: Value| {
+            db.execute(
+                "UPDATE turns SET options=? WHERE id='t'",
+                [options.to_string()],
+            )
+            .unwrap();
+            launch.turn_args(&db, Some("t"), "agent")
+        };
+        assert!(args(json!({"permission":"full"})).unwrap().is_empty());
+        let slug = "9A-b/c.d:e_f+g@h";
+        assert_eq!(
+            args(json!({"model":slug,"effort":"xhigh"})).unwrap(),
+            ["--model", slug, "--effort", "xhigh"]
+        );
+        assert_eq!(args(json!({"model":"a".repeat(192)})).unwrap().len(), 2);
+        for effort in [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "persistent",
+        ] {
+            assert_eq!(
+                args(json!({"effort":effort})).unwrap(),
+                ["--effort", effort]
+            );
+        }
+        for invalid in [
+            "", "--help", "../a", "/a", "m n", "n=v", "m\n", "á", "m;id", "m\0",
+        ] {
+            assert!(args(json!({"model":invalid})).is_err());
+        }
+        assert!(args(json!({"model":"a".repeat(193)})).is_err());
+        assert!(args(json!({"effort":"ultra"})).is_err());
+        assert!(args(json!({"effort":"--help"})).is_err());
+        args(json!({})).unwrap();
+        launch.reusable = true;
+        assert!(launch.turn_args(&db, Some("t"), "agent").is_err());
+    }
 
     #[test]
     fn provider_deadline_survives_five_minutes_and_expires_at_48_hours() {

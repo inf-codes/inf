@@ -51,6 +51,8 @@ export interface ModelSelector {
   providers: AgentInfo[];
   load: ModelLoader;
   choice: Choice | null;
+  /** Settings of a temporarily superseded provider when browsing back to it. */
+  previousChoice?: Choice;
   manage?: () => void;
   choose: (next: Choice | null) => void;
 }

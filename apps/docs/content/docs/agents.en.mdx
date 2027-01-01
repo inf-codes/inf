@@ -22,15 +22,22 @@ An agent can work for up to 48 hours per turn. Use **Stop** to interrupt it. Inf
 
 If Codex or Claude Code signals a retry after the reply has started streaming, Inf can stop the retry to avoid duplicating a partial response. Check the last message and any file changes before asking the agent to continue.
 
-## Freehand mode
+## Freehand
 
-1. [Install Freehand](https://github.com/microsoft/FreeHand#install) on the computer with your project, run `freehand login` and select your model in the CLI.
-2. In **Settings → Providers → Freehand**, connect the executable. On macOS and Linux, `command -v freehand` shows the path. Inf adds the `acp` argument.
-3. Click the hand icon below the message field and confirm access for this chat. **Freehand runs commands with your account's permissions without asking again.** It can access the network and files outside the project.
+You can choose Freehand as the default provider in Settings. Click **Review access** in each new chat to grant permission before sending.
 
-Freehand keeps a separate session for each chat. Turn the mode back on to resume that session. Turning it off or reloading Inf restores your previous model for new messages. Queued messages keep their original permissions.
+1. [Install Freehand](https://github.com/microsoft/FreeHand#install) on the computer with your project and run `freehand login`. Inf detects standard installations on macOS and Linux.
+2. Open **Settings → Providers → Freehand → Configure** and click **Check connection**. If Inf couldn't find Freehand, enter the path from `command -v freehand` without arguments and click **Connect & check**. Inf runs `freehand models` to list models for the active Freehand connection.
+3. Open the model picker below the message field. Choose **Freehand** and a model. If the list is empty, choose **Provider default** to use Freehand's configured model.
+4. Confirm full access separately in each trusted chat. **Freehand runs commands with your account's permissions without asking again.** It can access the network and files outside the project.
 
-Confirm full access for each GitHub launch and each message to Freehand in [Inf Control](/en/inf-control). Freehand can modify files even during a pull request review. To schedule an automation, choose a chat whose last completed reply came from Freehand and allow full access for every run of that task. Turning off the chat switch leaves the automation running.
+When you pick a specific model, you can also set **Reasoning effort**. The CLI doesn't report which levels each model supports. If a model rejects the selected level, try **Auto**.
+
+Changing the model or reasoning effort starts a new Freehand session in the same chat. Inf quotes up to 96,000 bytes of recent text from completed Freehand exchanges. The quote excludes old attachments, tool calls, tool results and messages from other providers. Your full conversation stays in Inf.
+
+Access applies only to this chat on this device. Click **Full access** below the message field (**Full** on narrow screens) to restore your previous provider and model. Switching providers, reconnecting the executable or reloading Inf clears the grant for new messages. Active requests and queued messages keep their original permissions.
+
+Confirm full access for each GitHub launch and each message to Freehand in [Inf Control](/en/inf-control). Freehand can modify files even during a pull request review. To schedule an automation, choose a chat whose last completed reply came from Freehand and allow full access for every run of that task. Switching providers in the chat leaves the automation running.
 
 ## When a provider does not respond
 

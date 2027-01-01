@@ -192,6 +192,7 @@ export const ModelButton = memo(function ModelButton({
       nodeId={nodeId}
       load={load}
       choice={choice}
+      previousChoice={selector.previousChoice}
       inputRef={search}
       adjust={selector.choose}
       lockedProvider={lockedProvider}

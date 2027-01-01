@@ -96,6 +96,7 @@ export const access = {
   "ctx.providers.list": ["trusted", "providers.read", providers],
   "ctx.providers.register": ["trusted", "provider.run", providers],
   "ctx.tools.register": ["trusted", "tool + tool.run", tools],
+  "ctx.turn.history": ["trusted", "provider.run", providers],
   "ctx.turn.skills": ["trusted", "provider.run", "/ai/skills"],
   "ctx.turn.tools": ["trusted", "provider.run", tools],
   "ctx.turn.callTool": ["trusted", "provider.run", tools],

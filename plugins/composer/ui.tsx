@@ -47,6 +47,7 @@ import {
   resized,
 } from "./files";
 import { useFreehand } from "./freehand";
+import { FreehandAccess } from "./freehand-access";
 import { deleteInline, InlineFiles, insertInline } from "./inline-files";
 import { ModelButton } from "./model-button";
 import { type Choice, codex, freehand, notes, usesAcp } from "./models";
@@ -202,14 +203,23 @@ function Editor({
   const device = useDevice();
   const savedModel =
     providerId === provider?.providerId ? provider.model : undefined;
+  const freehandTurn =
+    turn ?? (last?.providerId === freehand ? last : undefined);
   const catalog = useProvider(
     providerId,
-    !draft.model && savedModel ? { ...draft, model: savedModel } : draft,
+    isFreehand
+      ? (mode.choice ?? {
+          model: freehandTurn?.model ?? undefined,
+          effort: freehandTurn?.effort ?? undefined,
+        })
+      : !draft.model && savedModel
+        ? { ...draft, model: savedModel }
+        : draft,
     last,
     revision,
   );
   const { providers } = catalog;
-  const available = isFreehand ? mode.active : catalog.available;
+  const available = catalog.available;
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
   const isCodex = available && providerId === codex && !waiting;
   const permissionScope = isCodex
@@ -233,6 +243,7 @@ function Editor({
     !locked &&
     !error &&
     available &&
+    (!isFreehand || mode.active) &&
     (waiting || !problem) &&
     (!isCodex || editable);
   const enabled =
@@ -241,7 +252,7 @@ function Editor({
     length <= 4096;
   const usage =
     last?.providerId === providerId &&
-    (isFreehand || !draft.model || last.model === draft.model)
+    (!catalog.choice.model || last.model === catalog.choice.model)
       ? last.usage
       : undefined;
 
@@ -446,7 +457,13 @@ function Editor({
                 }
               : {}),
             ...(isAcp ? { sessionOptions: draft.sessionOptions } : {}),
-            ...(isFreehand ? { permission: "full" } : {}),
+            ...(isFreehand
+              ? {
+                  permission: "full",
+                  model: mode.choice?.model,
+                  effort: mode.choice?.effort,
+                }
+              : {}),
             ...(isCodex ? { permission: access.value } : {}),
           },
         );
@@ -525,6 +542,13 @@ function Editor({
       (turn && id !== providerId)
     )
       return;
+    if (id === freehand) {
+      if (!next || reading || error || problem || (pending && !mode.active))
+        return;
+      mode.select(next);
+      if (mode.active) edit({});
+      return;
+    }
     const options = {
       model: next?.model,
       modelName: next?.modelName,
@@ -534,10 +558,12 @@ function Editor({
       sessionOptions: next?.sessionOptions,
     };
     if (selection.draft) {
+      if (mode.active) mode.leave();
       edit({ ...options, selectedProvider: id });
       return;
     }
-    if (id === providerId && id !== suggestion) {
+    if (id === baseProvider && id !== suggestion) {
+      if (mode.active) mode.leave();
       edit(options);
       return;
     }
@@ -553,6 +579,7 @@ function Editor({
         },
       );
       choose({ providerId: id, revision: saved.revision });
+      if (mode.active) mode.leave();
       edit(options);
     } catch (reason) {
       patch({ error: errorMessage(reason) });
@@ -795,7 +822,6 @@ function Editor({
   }
 
   const suggestions = useSuggestions({
-    modelPicker: !isFreehand,
     acpCommands: catalog.commands,
     workspaceId,
     current,
@@ -1333,35 +1359,54 @@ function Editor({
                   review(false);
                 }}
               />
+              <FreehandAccess
+                mode={mode}
+                device={device}
+                selected={
+                  isFreehand && available && !turn ? catalog.choice : undefined
+                }
+                disabled={
+                  locked ||
+                  reading ||
+                  !!turn ||
+                  pending ||
+                  !!error ||
+                  !!problem ||
+                  !provider
+                }
+                reset={() => {
+                  close();
+                  edit({});
+                }}
+              />
               <Slot
                 name="composer.actions/v1"
-                context={{
-                  chat: selection.chat,
-                  turn,
-                  freehand: mode.control(
-                    device,
-                    locked ||
-                      reading ||
-                      !!turn ||
-                      pending ||
-                      !!error ||
-                      !!problem ||
-                      !provider,
-                    () => {
-                      close();
-                      edit({});
-                    },
-                  ),
-                }}
+                context={{ chat: selection.chat, turn }}
               />
               <div
                 data-prompt-controls=""
                 className="ml-auto flex min-w-0 shrink items-center gap-1 @max-[23rem]/editor:gap-0"
               >
-                {!waiting && !mode.active && (
+                {!waiting && (
                   <ModelButton
                     selector={{
                       ...catalog,
+                      previousChoice:
+                        mode.active && baseProvider !== freehand
+                          ? {
+                              provider: baseProvider,
+                              model:
+                                draft.model ??
+                                (baseProvider === provider?.providerId
+                                  ? provider.model
+                                  : undefined),
+                              modelName: draft.modelName,
+                              effort: draft.effort,
+                              serviceTier: draft.serviceTier,
+                              promptMode: draft.promptMode,
+                              sessionOptions: draft.sessionOptions,
+                            }
+                          : undefined,
                       choose: (choice) =>
                         void setProvider(
                           choice?.provider ?? notes,

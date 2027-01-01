@@ -86,6 +86,46 @@ test("server-only code changes, manual versions and host requirements are respec
   expect(() => plan(previous, candidate)).toThrow(/missing plugin/i);
 });
 
+test("the Freehand toggle retires only on hosts with the server-only provider", () => {
+  const transition = (id: string, minimum: string, version: string) => {
+    const manifest = { id, version: "0.1.1" };
+    const old = {
+      ...previous,
+      catalog: {
+        views: [],
+        servers: [],
+        required: [],
+        minimum: { [id]: "1.3.1" },
+      },
+      views: [
+        {
+          manifest: { ...manifest, unified: true },
+          backend: manifest,
+          payload: "toggle",
+          file: "",
+          server: "",
+        },
+      ],
+    };
+    return plan(old, {
+      ...next(),
+      catalog: {
+        ...old.catalog,
+        minimum: { [id]: minimum },
+        servers: [{ manifest: { id, version }, source: "" }],
+      },
+      views: [],
+    });
+  };
+  const id = "inf.provider-freehand";
+  expect(transition(id, "1.3.2", "0.2.0").changed).toEqual([id]);
+  expect(() => transition(id, "1.3.1", "0.2.0")).toThrow(/incompatible/);
+  expect(() => transition(id, "1.3.2", "0.1.2")).toThrow(/incompatible/);
+  expect(() => transition("inf.other", "1.3.2", "0.2.0")).toThrow(
+    /incompatible/,
+  );
+});
+
 function github(
   change?: "main" | "files" | "head" | "author" | "diverged",
   existing = false,

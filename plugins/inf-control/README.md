@@ -25,7 +25,9 @@ Ask the agent explicitly to use `inf_control`. Codex can call a dynamic tool. Pr
 
 For a Git project, `create` and `start` accept an existing worktree reference or `new:slug`. The review shows the proposed path and branch. Send a self-contained assignment. Chat history and private instructions are not forwarded automatically.
 
-For [Freehand](../provider-freehand), use `provider: "freehand"` and leave out the model. Inf asks for full access before each delivery to this agent, including follow-ups and replies. The approval applies to that message only. Freehand can run commands and modify files outside the workspace without further prompts.
+For [Freehand](../provider-freehand), use `provider: "freehand"`. To choose a model, call `models` with that provider and pass the returned model ID as `model` to `create` or `start`. Inf Control remembers this choice for the first delivery to an empty chat. Follow-ups use the model from the latest turn.
+
+Inf asks for full access before each delivery to Freehand, including follow-ups and replies. The approval applies to that message only. Freehand can run commands and modify files outside the workspace without further prompts.
 
 A SQLite database stores settings, assignments, delivery history and pending reviews. The worker reconciles queued deliveries and checks for cancellation, changes to the receiving chat and expiry. After disabling the plugin or restarting Core, old session approvals and chains cannot authorize new deliveries.
 

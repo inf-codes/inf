@@ -8,8 +8,15 @@ async function executable(path: string) {
   await Bun.write(
     path,
     `#!${process.execPath} --no-env-file
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === "models") {
+  if (await Bun.file(${JSON.stringify(`${path}.offline`)}).exists()) process.exit(1);
+  console.log("fh-alpha  (Alpha)");
+  console.log("fh-beta  (Beta)");
+  process.exit(0);
+}
 const sessionId = "test";
-const isFreehand = process.argv[2] === "acp";
+const isFreehand = args.at(-1) === "acp";
 const configOptions = isFreehand ? [] : [
   {id:"model",currentValue:"local",options:[{value:"local",name:"Local model"}]},
   {id:"thinking",name:"Thinking",type:"boolean",currentValue:false},
@@ -25,8 +32,8 @@ for await (const line of console) {
     emit({id,result:{}});
   }
   else if (method === "session/prompt") {
-    if (params.prompt[0]?.text === "Wait for cancel") continue;
-    const text = isFreehand ? "Freehand completed" : "Thinking " + thinking;
+    if (params.prompt.some(part => part.text === "Wait for cancel")) continue;
+    const text = isFreehand ? "Freehand " + args.join(" ") : "Thinking " + thinking;
     emit({method:"session/update", params:{sessionId, update:{sessionUpdate:"agent_message_chunk", content:{type:"text", text}}}});
     emit({id, result:{stopReason:"end_turn"}});
   } else throw Error(method);
@@ -36,7 +43,7 @@ for await (const line of console) {
 }
 
 test.skipIf(process.platform === "win32")(
-  "Freehand is an explicit per-chat override and never changes the default or stores full access",
+  "The shared picker sends Freehand models and effort with per-chat full access",
   async () => {
     const { browser, connect, errors, home } = await desktopHarness();
     const core = start();
@@ -45,12 +52,29 @@ test.skipIf(process.platform === "win32")(
     const path = join(home, "freehand");
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
-    const toggle = page
-      .getByRole("form")
-      .getByRole("switch", { name: "Freehand" });
-    const active = () => toggle.getAttribute("aria-checked");
     const input = page.getByRole("textbox", { name: "Message", exact: true });
     const picker = button("Model and reasoning");
+    const freehand = button("Show models for Freehand");
+    const full = button("Full access");
+    const acp = button("Show models for ACP");
+    const search = page.getByRole("searchbox");
+    const selected = (name: string) =>
+      picker.filter({ hasText: name }).waitFor();
+    const closePicker = async () => {
+      await page.keyboard.press("Escape");
+      await search.waitFor({ state: "hidden" });
+    };
+    const selectAlpha = async () => {
+      await picker.click();
+      await freehand.click();
+      await button("Alpha").click();
+    };
+    const enable = async () => {
+      await selectAlpha();
+      await button("Enable Freehand").click();
+      await selected("Alpha");
+      await full.waitFor();
+    };
     const shot = async (label: string) => {
       if (process.env.INF_UI_EVIDENCE)
         await page.screenshot({
@@ -76,7 +100,10 @@ test.skipIf(process.platform === "win32")(
       });
       await connect(page, core.call);
       await input.waitFor();
-      expect(await toggle.count()).toBe(0);
+      await picker.click();
+      await acp.waitFor();
+      expect(await freehand.count()).toBe(0);
+      await closePicker();
       await button("Settings").click();
       await button("Configure Freehand").click();
       const settings = page.getByRole("region", {
@@ -86,25 +113,31 @@ test.skipIf(process.platform === "win32")(
       await settings.getByText("freehand login").waitFor();
       await settings.getByLabel("Executable path").fill(path);
       await settings
-        .getByRole("button", { name: "Connect", exact: true })
+        .getByRole("button", { name: "Connect & check", exact: true })
         .click();
-      await settings.getByText(/CLI · Available/).waitFor();
+      await settings.getByText("Connected · 2 models").waitFor();
       await button("Close settings").click();
       await button("New chat in Atlas").click();
       await page.getByPlaceholder("Start a new chat…").waitFor();
-      await picker.filter({ hasText: "Local echo" }).waitFor();
+      await selected("Local echo");
+      expect(
+        await page
+          .getByRole("form")
+          .getByRole("switch", { name: "Freehand" })
+          .count(),
+      ).toBe(0);
       await picker.click();
-      expect(await button("Show models for Freehand").count()).toBe(0);
-      await button("Show models for ACP").click();
+      await freehand.waitFor();
+      await acp.click();
       await page
         .getByRole("combobox", { name: "Thinking", exact: true })
         .click();
       await page.getByRole("option", { name: "On", exact: true }).click();
       await button("Local model").click();
-      await picker.filter({ hasText: "Local model" }).waitFor();
+      await selected("Local model");
       await input.fill("Keep my draft");
       await shot("off");
-      await toggle.click();
+      await selectAlpha();
       await page
         .getByRole("dialog")
         .getByText(/without asking/)
@@ -112,18 +145,41 @@ test.skipIf(process.platform === "win32")(
       await button("Enable Freehand").click({ trial: true });
       await shot("warning");
       await button("Cancel").click();
-      expect(await active()).toBe("false");
-      await toggle.click();
-      await button("Enable Freehand").click();
-      await expect.poll(active).toBe("true");
+      await selected("Local model");
+      expect(await full.count()).toBe(0);
       expect(await input.inputValue()).toBe("Keep my draft");
-      expect(await picker.count()).toBe(0);
+      await enable();
+      expect(await input.inputValue()).toBe("Keep my draft");
+      await picker.click();
+      const slider = page.getByRole("slider", { name: "Reasoning effort" });
+      await slider.waitFor();
+      await shot("picker");
+      const levels = await page
+        .locator('[data-slot="slider-track"] [title]')
+        .evaluateAll((steps) =>
+          steps.map((step) => step.getAttribute("title")),
+        );
+      expect(levels).toContain("High");
+      await slider.press("Home");
+      for (let n = 0; n < levels.indexOf("High"); n++)
+        await slider.press("ArrowRight");
+      await closePicker();
+      await selected("High");
       await shot("on");
       await button("Send message").click();
-      await page.getByText("Freehand completed", { exact: true }).waitFor();
-      await expect.poll(active).toBe("true");
+      await page
+        .getByText("Freehand --model fh-alpha --effort high acp", {
+          exact: true,
+        })
+        .waitFor();
+      await selected("Alpha");
       const [turn] = (await core.call("state.snapshot")).turns;
-      expect(turn).toMatchObject({ providerId: id, permission: "full" });
+      expect(turn).toMatchObject({
+        providerId: id,
+        permission: "full",
+        model: "fh-alpha",
+        effort: "high",
+      });
       expect(
         (await core.conversation("getProvider", { chatId: turn.chatId }))
           .providerId,
@@ -131,24 +187,37 @@ test.skipIf(process.platform === "win32")(
       expect((await core.conversation("getProvider", {})).providerId).toBe(
         "inf.provider-test",
       );
+      // The grant belongs to this provider on this computer in this chat.
+      // A model change within it should not need a second confirmation.
+      await picker.click();
+      await search.fill("Freehand beta");
+      await button("Beta").click();
+      await selected("Beta");
+      expect(await button("Enable Freehand").count()).toBe(0);
+      await input.fill("Change the model");
+      await button("Send message").click();
+      await page
+        .getByText("Freehand --model fh-beta --effort high acp", {
+          exact: true,
+        })
+        .waitFor();
       await button("Original chat").click();
-      await expect.poll(active).toBe("false");
+      await selected("Local echo");
       await button("New chat in Atlas").click();
       await page.getByPlaceholder("Start a new chat…").waitFor();
-      await expect.poll(active).toBe("false");
-      await toggle.click();
-      await button("Enable Freehand").click();
-      await expect.poll(active).toBe("true");
+      await selected("Local echo");
+      await enable();
       await button("Original chat").click();
       await button("New chat in Atlas").click();
       await page.getByPlaceholder("Start a new chat…").waitFor();
-      await expect.poll(active).toBe("false");
+      await selected("Local echo");
       await button("Keep my draft").click();
-      await expect.poll(active).toBe("true");
+      await selected("Beta");
       await input.fill("Wait for cancel");
       await button("Send message").click();
       await button("Stop").waitFor();
-      expect(await toggle.isDisabled()).toBe(true);
+      await selected("Beta");
+      expect(await full.isDisabled()).toBe(true);
       await input.fill("Queued follow-up");
       await button("Queue message").click();
       const queue = page.getByRole("group", { name: "Queued messages" });
@@ -160,55 +229,111 @@ test.skipIf(process.platform === "win32")(
       ).toMatchObject([{ text: "Queued follow-up", providerId: id }]);
       await button("Stop").click();
       await queue.getByText(/Queue paused/).waitFor();
-      await toggle.click();
+      await picker.click();
+      await acp.click();
+      await button("Local model").click();
+      await selected("Local model");
+      expect(await full.count()).toBe(0);
       await queue
         .getByText("Freehand · Full access", { exact: true })
         .waitFor();
       await button("Remove from queue").click();
       await queue.waitFor({ state: "detached" });
-      await picker.filter({ hasText: "Local model" }).waitFor();
       await input.fill("Back to normal");
       await button("Send message").click();
       await page.getByText("Thinking true", { exact: true }).waitFor();
-      const normal = (await core.call("state.snapshot")).turns[2];
+      const normal = (await core.call("state.snapshot")).turns.at(-1);
       expect(normal).toMatchObject({
         providerId: "inf.provider-acp",
         model: "local",
       });
       expect(normal.permission).not.toBe("full");
       await page.setViewportSize({ width: 375, height: 812 });
-      await toggle.click();
-      await button("Enable Freehand").click();
-      await expect.poll(active).toBe("true");
+      await enable();
       await input.fill("Stay here");
       await shot("mobile");
-      await page.reload();
-      await expect.poll(active).toBe("false");
+      await full.click();
+      await selected("Local model");
       expect(await input.inputValue()).toBe("Stay here");
-      await toggle.click();
-      await button("Enable Freehand").click();
-      await expect.poll(active).toBe("true");
+      await enable();
+      await page.reload();
+      await selected("Local model");
+      expect(await input.inputValue()).toBe("Stay here");
+      await enable();
       await core.call("binaries.bind", {
         plugin: id,
         binary: "freehand",
         path,
       });
-      await expect.poll(active).toBe("false");
-      await toggle.click();
-      await button("Enable Freehand").click();
-      await expect.poll(active).toBe("true");
+      await selected("Local model");
+      await enable();
       await core.call("plugins.enable", { id, enabled: false });
-      await toggle.waitFor({ state: "detached" });
-      await picker.waitFor();
+      await selected("Local model");
+      await picker.click();
+      await acp.waitFor();
+      expect(await freehand.count()).toBe(0);
+      await closePicker();
       await core.call("plugins.enable", { id, enabled: true });
-      await expect.poll(active).toBe("false");
+      await picker.click();
+      await freehand.waitFor();
+      await closePicker();
+      await selected("Local model");
+      await page.setViewportSize({ width: 1200, height: 800 });
+      await button("Settings").click();
+      await page.getByRole("combobox", { name: "Default provider" }).click();
+      await page.getByRole("option", { name: "Freehand", exact: true }).click();
+      await expect
+        .poll(
+          async () => (await core.conversation("getProvider", {})).providerId,
+        )
+        .toBe(id);
+      await button("Close settings").click();
+      await button("New chat in Atlas").click();
+      await selected("Freehand");
+      await input.fill("Confirm first");
+      expect(await button("Send message").isDisabled()).toBe(true);
+      await button("Review access").click();
+      await button("Enable Freehand").click();
+      await full.waitFor();
+      expect(await button("Send message").isEnabled()).toBe(true);
+      await picker.click();
+      await button("Beta").click();
+      await selected("Beta");
+      await button("Send message").click();
+      await page
+        .getByText("Freehand --model fh-beta acp", { exact: true })
+        .waitFor();
+      await page.reload();
+      await selected("Beta");
+      await button("Review access").waitFor();
+      await input.fill("Confirm again");
+      expect(await button("Send message").isDisabled()).toBe(true);
+      await button("Review access").click();
+      await button("Enable Freehand").click();
+      await full.waitFor();
+      await selected("Beta");
+      // Reconnecting clears both the grant and the cached catalog. Even
+      // when discovery fails, the CLI can still use its configured model.
+      await Bun.write(`${path}.offline`, "1");
+      await core.call("binaries.bind", {
+        plugin: id,
+        binary: "freehand",
+        path,
+      });
+      await button("Review access").waitFor();
+      await picker.click();
+      await button("Provider default").click();
+      await button("Enable Freehand").click();
+      await selected("Freehand");
+      await button("Send message").click();
+      await page.getByText("Freehand acp", { exact: true }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await browser.close();
       await core.stop();
     }
   },
-  35000,
+  45000,
 );
 
 test.skipIf(process.platform === "win32")(
@@ -256,7 +381,7 @@ test.skipIf(process.platform === "win32")(
       const [turn] = (await core.call("state.snapshot")).turns;
       expect(turn).toMatchObject({ providerId: id, permission: "full" });
       // Reopen with a fresh snapshot. The editor pins the owner's snapshot
-      // when opened and should never rely on a grant from the chat switch.
+      // when opened and should never rely on a grant from the composer.
       await page.reload();
       await button("Automations").click();
       await page

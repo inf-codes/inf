@@ -16,8 +16,13 @@ type Entry = {
 
 const discovery = test.skipIf(process.platform === "win32");
 const mockCli = '#!/bin/sh\necho invoked > "$HOME/invoked"\n';
+const freehandRelease =
+  ".freehand-versions/build.a1B2c3D4/tools/freehand-ai/bin/freehand";
 
-async function installation(claude: "local" | "workspace" | "nvm" = "local") {
+async function installation(
+  claude: "local" | "workspace" | "nvm" = "local",
+  freehand = freehandRelease,
+) {
   const home = await realpath(newProfile());
   const bin = join(home, ".local/bin");
   const env = {
@@ -33,6 +38,8 @@ async function installation(claude: "local" | "workspace" | "nvm" = "local") {
   // Shadow every system location, even on a developer machine with these installed.
   for (const name of ["agent", "agy", "gh", "inf-dots"])
     await install(join(bin, name));
+  await install(join(bin, freehand));
+  await symlink(join(bin, freehand), join(bin, "freehand"));
   if (claude === "workspace") {
     const path = join(home, "workspace/bin/claude");
     await install(path);
@@ -339,6 +346,11 @@ discovery(
         configured: false,
         bindingRevision: 0,
       });
+      expect(tools.freehand).toMatchObject({
+        configured: true,
+        path: join(bin, freehandRelease),
+      });
+      expect(tools.freehand.bindingRevision).toBeGreaterThan(0);
       for (const name of ["codex", "claude", "agy"]) {
         expect(tools[name]).toMatchObject({
           configured: true,
@@ -392,7 +404,10 @@ discovery(
 discovery(
   "local enable and explicit refresh skip unsafe files, workspace symlinks and disabled providers",
   async () => {
-    const { home, bin, env } = await installation("workspace");
+    const { home, bin, env } = await installation(
+      "workspace",
+      ".freehand-versions/build.a1B2c3D4/project/tools/freehand-ai/bin/freehand",
+    );
     const profile = newProfile();
     const workspace = join(home, "workspace/bin");
     await chmod(join(bin, "agy"), 0o777);
@@ -408,6 +423,7 @@ discovery(
       expect(initial.codex.bindingRevision).toBe(0);
       expect(initial.agy.bindingRevision).toBe(0);
       expect(initial.claude.bindingRevision).toBe(0);
+      expect(initial.freehand.bindingRevision).toBe(0);
       await chmod(join(bin, "agy"), 0o700);
       const refreshed = byBinary(await core.call("binaries.discover"));
       expect(refreshed.agy.configured).toBe(true);

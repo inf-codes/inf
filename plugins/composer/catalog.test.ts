@@ -34,6 +34,7 @@ test("preload only configured catalog providers, including from an empty chat", 
     codex,
     "inf.provider-antigravity",
     "inf.provider-acp",
+    "inf.provider-freehand",
     "inf.dots",
   ];
   const state = snapshot([

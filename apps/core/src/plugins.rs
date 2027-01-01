@@ -996,7 +996,9 @@ impl Core {
             "turns.steer" | "turns.retry" | "turns.start" | "turns.queue" | "turns.dequeue"
             | "turns.cancel" | "turns.respond" => "turns.write",
             "turns.get" | "turns.queued" | "turns.last" => "turns.read",
-            "turn.steered" | "turn.delta" | "turn.report" | "turn.image" => "provider.run",
+            "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.history" => {
+                "provider.run"
+            }
             "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
             | "jobs.cancel" => "jobs.run",
             "db.run" | "db.batch" | "db.get" | "db.all" => "db.own",
@@ -1082,6 +1084,13 @@ impl Core {
                 self.retry(&params, &chain.join("/"), tool_owner)
             }
             "turns.retry" => Err(denied()),
+            "turn.history" => {
+                let turn = turn_id.ok_or_else(denied)?;
+                if !params.as_object().is_some_and(|p| p.is_empty()) {
+                    return Err(Error::invalid("turn.history takes no arguments"));
+                }
+                self.provider_history(turn, &plugin.manifest.id)
+            }
             "turn.steered" => self.steered(turn_id.ok_or_else(denied)?, &params),
             "turn.report" => self.report(turn_id.ok_or_else(denied)?, &params),
             "turn.image" => self.image(turn_id.ok_or_else(denied)?, &params),

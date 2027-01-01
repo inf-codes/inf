@@ -9,7 +9,9 @@ Enable **Inf Control** in **Plugins**. Type `$` and select `$inf.inf-control:del
 
 A new worker in the same workspace appears as a subchat. For parallel edits choose a [separate Git worktree](/en/worktrees). Review the proposed path, branch and action before confirming.
 
-For [Freehand](/en/agents), specify `provider: "freehand"` and omit the model. Review the message and computer before approving full access for each delivery. Freehand can run commands and modify files outside the project.
+For [Freehand](/en/agents), specify `provider: "freehand"`. To choose a model, call `models` with that provider and pass the returned model ID as `model` to `create` or `start`.
+
+Review the message, model and computer before approving full access for each delivery to Freehand. Freehand can run commands and modify files outside the project.
 
 ## Check the result
 

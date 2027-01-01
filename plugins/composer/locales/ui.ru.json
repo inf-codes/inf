@@ -62,6 +62,7 @@
   "Reply": "Ответить",
   "Restore this chat from the archive to send messages.": "Восстановите чат из архива, чтобы отправлять сообщения.",
   "Retry": "Повторить",
+  "Review access": "Проверить доступ",
   "Send a follow-up now": "Отправить уточнение сейчас",
   "Send message": "Отправить сообщение",
   "Send message (Enter)": "Отправить сообщение (Enter)",
@@ -90,5 +91,10 @@
   "your chat list": "список чатов",
   "{device} offline": "{device} не в сети",
   "{device} online": "{device} в сети",
-  "{percent}% context used": "Использовано {percent}% контекста"
+  "{percent}% context used": "Использовано {percent}% контекста",
+  "Enable Freehand": "Включить Freehand",
+  "Enable Freehand for this chat?": "Включить Freehand для этого чата?",
+  "Freehand can run commands, change files outside the project and access the network without asking. Only use it with projects you trust.": "Freehand сможет без подтверждений выполнять команды, менять файлы за пределами проекта и выходить в сеть. Используйте его только для доверенных проектов.",
+  "Switch providers or reload Inf to end access for new messages. Queued messages keep their access.": "Чтобы отключить полный доступ для новых сообщений, смените провайдера или перезагрузите Inf. Для сообщений в очереди доступ сохранится.",
+  "Turn off Freehand · Full access on {device}": "Выключить Freehand · Полный доступ на компьютере «{device}»"
 }

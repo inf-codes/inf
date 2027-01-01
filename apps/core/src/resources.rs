@@ -69,6 +69,9 @@ enum Cwd {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Operation {
     args: Vec<String>,
+    // Keep existing serialized owner bindings byte-for-byte identical.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    turn_args: bool,
     #[serde(default)]
     mode: Mode,
     #[serde(default)]
@@ -149,6 +152,8 @@ pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()
             if !name(method)
                 || op.args.len() > 64
                 || op.args.iter().any(|a| a.len() > 4096 || a.contains('\0'))
+                || (op.turn_args
+                    && (!provider || op.mode != Mode::Stdio || op.cwd != Cwd::Workspace))
                 || op.timeout().is_zero()
                 || op.timeout() > max_timeout
                 || (op.mode == Mode::Stdio && !op.secret_env.is_empty())
@@ -328,6 +333,38 @@ fn protected_file(_: &Path) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turn_args_only_apply_to_workspace_provider_streams() {
+        let accepts = |mode: &str, cwd: &str, provider: bool| {
+            let binaries: Binaries = serde_json::from_value(json!({
+                "agent": {"source":"installed","operations":{
+                    "session": {"args":["serve"], "turnArgs":true, "mode":mode, "cwd":cwd}
+                }}
+            }))
+            .unwrap();
+            let mut permissions = vec!["process.run:agent/session".into()];
+            if provider {
+                permissions.push("provider.run".into());
+            }
+            validate(&binaries, &permissions).is_ok()
+        };
+        assert!(accepts("stdio", "workspace", true));
+        assert!(!accepts("stdio", "workspace", false));
+        assert!(!accepts("run", "workspace", true));
+        assert!(!accepts("stdio", "private", true));
+    }
+
+    #[test]
+    fn turn_args_require_a_new_binding_only_when_enabled() {
+        let old = r#"{"args":["serve"],"mode":"stdio","cwd":"workspace","timeoutMs":null,"secretEnv":{}}"#;
+        let mut op: Operation = serde_json::from_str(old).unwrap();
+        assert!(!op.turn_args);
+        assert_eq!(serde_json::to_string(&op).unwrap(), old);
+        op.turn_args = true;
+        assert_eq!(serde_json::to_value(&op).unwrap()["turnArgs"], true);
+        assert!(op != serde_json::from_str::<Operation>(old).unwrap());
+    }
 
     #[test]
     fn long_native_timeouts_require_a_streaming_provider() {

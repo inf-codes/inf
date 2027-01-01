@@ -41,13 +41,21 @@ If the local agent program speaks the Agent Client Protocol, use `createAcp` in 
 
 The adapter returns a `provider` and a public `catalog` method. Catalog reads run in a private directory and use `session/options` where supported or a disposable `session/new`. The result contains `models` and `commands`. Turn execution uses the workspace. Select the computer, bind the CLI in **Settings → Providers** and check `catalog` [through the CLI](/en/release/testing) before sending a prompt.
 
-If users select the model in the CLI, as they do with Freehand, you can register just the `provider` and declare only the `session` operation. Set `pluginTools: "selected"` in `createAcp` to include Inf tool instructions only for [selected skills](/en/ai/skills).
+If users select the model exclusively in the CLI, you can register just the `provider` and declare only the `session` operation. Set `pluginTools: "selected"` in `createAcp` to include Inf tool instructions only for [selected skills](/en/ai/skills).
+
+## Pass the model at launch
+
+[Freehand](https://github.com/inf-codes/inf/tree/main/plugins/provider-freehand) accepts the model and reasoning effort at process startup. Its plugin registers a custom `catalog` method that runs `freehand models` in a private directory. Settings and the model picker share the list for the active connection. The CLI doesn't report which reasoning levels each model supports.
+
+For a CLI that accepts these flags, set `turnArgs: true` in the `createAcp` options and `"turnArgs": true` on the manifest's `session` operation. This option requires a provider operation with `"mode": "stdio"` and `"cwd": "workspace"`. Keep only fixed arguments in `args`, such as `["acp"]` for Freehand.
+
+Core validates the current turn's model and effort and prepends the chosen flags to `args`. With both set, the command is `freehand --model MODEL --effort LEVEL acp`. Choosing **Provider default** with no explicit options runs `freehand acp`. Changing the model or effort starts a [new session in the same chat](/en/agents#freehand).
 
 ## Session lifecycle
 
 1. `initialize` negotiates protocol version 1 with empty `clientCapabilities`. The adapter offers no terminal or filesystem through ACP. Interactive permission requests receive a cancelled response. Sign in to the CLI in advance.
 2. The adapter opens a new session with `session/new`, the workspace `cwd` and an empty `mcpServers` list. When the agent supports restoration, the adapter saves `acpSessionId` in chat-scoped `values`. It prefers `session/resume` when the agent advertises `sessionCapabilities.resume`. Otherwise it uses `session/load` with `loadSession` support and ignores replayed history.
-3. Model selection uses `session/set_config_option` or `session/set_model`. The adapter checks `effort`, `serviceTier` and allowed `sessionOptions` against agent choices. Unlisted settings and unknown values yield `invalid_params`. Returning to automatic restores the original value only if the same model session still has the setting Inf applied.
+3. Without `turnArgs`, model selection uses `session/set_config_option` or `session/set_model`. The adapter checks `effort`, `serviceTier` and allowed `sessionOptions` against agent choices. Unlisted settings and unknown values yield `invalid_params`. Returning to automatic restores the original value only if the same model session still has the setting Inf applied.
 4. `session/prompt` receives branch history once in a new session, attachments, [skills](/en/ai/skills), the request and current tool prefixes. Images require `promptCapabilities.image`. A restored session can reuse unchanged tool instructions. The adapter refreshes them after a model change, a reported window change or a drop in context usage. It reads `used` and `size` from the agent's `usage_update` notifications. The agent controls compaction.
 5. If the restored session advertises `compact`, send `/compact` by itself without attachments. The adapter sends only the command. It supplies current tool instructions and references again on the next turn.
 6. Normal completion is `end_turn`. A questionnaire answer can continue once on the same connection. Cancellation uses `session/cancel`. The process stops in `finally`.

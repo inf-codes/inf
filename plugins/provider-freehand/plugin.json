@@ -1,37 +1,54 @@
 {
   "id": "inf.provider-freehand",
-  "version": "0.1.0",
-  "minAppVersion": "1.3.1",
-  "minCoreVersion": "1.3.1",
+  "version": "0.2.0",
+  "minCoreVersion": "1.3.2",
   "name": "Freehand",
   "description": "Use Microsoft Freehand in a chat with its own shell, model and session history.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:hand-palm",
-  "usage": "Run freehand login and connect the freehand executable in Settings → Providers. Turn on Freehand in the composer for a trusted chat. Commands run with your full account access without asking.",
+  "usage": "Run freehand login on the computer with your project. Choose Freehand and a model in the model picker. Confirm full access only for trusted chats. Commands run without asking.",
   "readme": "README.md",
-  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "entries": { "server": "server.ts" },
   "optional": true,
   "provider": {
     "id": "inf.provider-freehand",
     "name": "Freehand",
     "optional": true
   },
-  "permissions": ["provider.run", "values.own", "process.run:freehand/session"],
-  "methods": ["provider.run", "provider.respond"],
+  "permissions": [
+    "provider.run",
+    "values.own",
+    "process.run:freehand/session",
+    "process.run:freehand/catalog"
+  ],
+  "methods": ["provider.run", "provider.respond", "catalog"],
+  "schemas": {
+    "catalog": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  },
   "binaries": {
     "freehand": {
       "source": "installed",
+      "autoDiscover": true,
       "operations": {
+        "catalog": {
+          "args": ["models"],
+          "mode": "run",
+          "cwd": "private",
+          "timeoutMs": 25000
+        },
         "session": {
           "args": ["acp"],
+          "turnArgs": true,
           "mode": "stdio",
           "cwd": "workspace",
           "timeoutMs": 172800000
         }
       }
     }
-  },
-  "requires": { "uiApi": "^1.0.0", "slots": ["composer.actions/v1"] },
-  "viewPermissions": []
+  }
 }

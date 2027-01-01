@@ -323,13 +323,14 @@ async function execute(s: Call, approved?: string) {
       title: text(args, "title").trim(),
       operationId: origin.key,
     });
+    const model = args.model ?? agent.model;
     if (agent.providerId === freehand) {
       if (!chainId)
         await ctx.values.set({
           scope: "chat",
           id: next.id,
           key: "recipient",
-          value: freehand,
+          value: model ? { providerId: freehand, model } : freehand,
           expectedRevision: 0,
         });
     } else
@@ -339,7 +340,7 @@ async function execute(s: Call, approved?: string) {
         params: {
           chatId: next.id,
           providerId: agent.providerId,
-          model: args.model ?? agent.model,
+          model,
           expectedRevision: 0,
         },
       });
@@ -347,7 +348,7 @@ async function execute(s: Call, approved?: string) {
     if (chainId)
       return deliver(s, chainId, next, {
         providerId: agent.providerId,
-        model: args.model ?? agent.model,
+        model,
         previousTurn: null,
       });
     return { status: "created", chat: summary(next) };

@@ -139,12 +139,13 @@ with Chrome installed.
 
 ## Start your first chat
 
-The desktop app includes Codex, Claude Code, [Antigravity](plugins/provider-antigravity)
-and a generic [Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/agents)
+The desktop app includes Codex, Claude Code, [Antigravity](plugins/provider-antigravity),
+[Microsoft Freehand](plugins/provider-freehand) and a generic
+[Agent Client Protocol (ACP)](https://agentclientprotocol.com/get-started/agents)
 adapter. Each runs on the computer that owns the workspace.
 
 1. Install your agent's command-line tool on the computer with your project. Sign in if required.
-2. Open inf.codes. On macOS and Linux, Core detects standard installations of Codex, Claude Code and Antigravity. If you install one with inf.codes open, return to its window. When a single agent is available and you have no saved preference, the composer selects it for new chats.
+2. Open inf.codes. On macOS and Linux, Core detects standard installations of Codex, Claude Code, Antigravity and Freehand. If you install one with inf.codes open, return to its window. When a single agent is eligible as a default and you have no saved preference, the composer selects it for new chats.
 3. Select **New chat** and choose your computer below the message box. Select the folder icon, choose **Add project** and pick your project folder.
 4. Choose a model, review any permission options your agent offers and ask a question about your code.
 
@@ -158,10 +159,11 @@ registered project's HEAD. Personal chats have no worktree action.
 For Antigravity, run `agy login` on the computer that hosts your workspace.
 Choose Antigravity in the model picker. Its limits appear in the sidebar's **Limits** panel.
 
-For [Microsoft Freehand](plugins/provider-freehand), run `freehand login`
-and connect the executable in **Settings → Providers → Freehand**. Use
-the hand switch in a trusted chat. Freehand runs shell commands with your
-account's full access and without approval prompts.
+For Freehand, run `freehand login` on the computer with your project.
+Choose Freehand and a model in the same model picker. Confirm full access
+separately in each trusted chat. **Freehand runs shell commands with your
+account's permissions without asking again.** Click **Full access** to
+return to your previous provider and model.
 
 Use **Settings → Providers** to choose a default, disable an agent or check
 the connection. Use **Configure** for a custom path, a replacement executable

@@ -176,15 +176,17 @@ export async function create(ctx: PluginContext, input: Input) {
     invalid("Configure the source provider first");
   // Never inherit a turn's access mode. Freehand requires its own consent
   // for this task, separate from the plan a model can propose.
-  const agent: Agent = isFreehand
-    ? { provider: freehand, permission: "full" }
-    : {
-        provider: turn.providerId,
-        model: turn.model ?? undefined,
-        effort: turn.effort ?? undefined,
-        serviceTier: turn.serviceTier ?? undefined,
-        promptMode: turn.promptMode ?? undefined,
-      };
+  const agent: Agent = {
+    provider: turn.providerId,
+    model: turn.model ?? undefined,
+    effort: turn.effort ?? undefined,
+    ...(isFreehand
+      ? { permission: "full" }
+      : {
+          serviceTier: turn.serviceTier ?? undefined,
+          promptMode: turn.promptMode ?? undefined,
+        }),
+  };
   const due = await nextAt(ctx, draft);
   await arm(ctx);
   const { changes } = await ctx.db.run({

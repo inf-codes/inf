@@ -65,7 +65,6 @@ export function trigger(text: string, position: number): Trigger | undefined {
 export function useSuggestions({
   workspaceId,
   current,
-  modelPicker,
   codex,
   compact,
   acpProvider,
@@ -77,7 +76,6 @@ export function useSuggestions({
 }: {
   workspaceId: string;
   current?: Trigger;
-  modelPicker: boolean;
   codex: boolean;
   compact: boolean;
   acpProvider?: string;
@@ -241,20 +239,19 @@ export function useSuggestions({
       value: "file",
       action: "mention",
     },
-  ];
-  if (modelPicker)
-    actions.push({
+    {
       icon: robot,
       label: "Choose model",
       value: "model",
       action: "model",
-    });
-  actions.push({
-    icon: gear,
-    label: "Manage providers",
-    value: "providers",
-    action: "providers",
-  });
+    },
+    {
+      icon: gear,
+      label: "Manage providers",
+      value: "providers",
+      action: "providers",
+    },
+  ];
   if (codex || local.length) {
     actions.push({
       icon: lightning,

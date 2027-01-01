@@ -69,7 +69,16 @@ export function plan(previous: Feed, next: Feed) {
   const changed: string[] = [];
   for (const [id, before] of old) {
     const after = current.get(id);
-    if (!after || after.type !== before.type)
+    // Core 1.3.2 ships Freehand as a server and the composer owns access UI.
+    // Older hosts must keep the paired view and server from their own release.
+    const retiredToggle =
+      id === "inf.provider-freehand" &&
+      before.type === "combined" &&
+      before.version.startsWith("0.1.") &&
+      after?.type === "server" &&
+      Bun.semver.order(after.version, "0.2.0") >= 0 &&
+      Bun.semver.order(after.minimum ?? "0.0.0", "1.3.2") >= 0;
+    if (!after || (after.type !== before.type && !retiredToggle))
       throw Error(`Missing plugin or incompatible package type: ${id}`);
   }
   for (const [id, after] of current) {

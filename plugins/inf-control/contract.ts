@@ -2,6 +2,7 @@ import {
   type Chat,
   type Input,
   integer,
+  type Json,
   type PluginContext,
   PluginError,
   type ToolRequest,
@@ -154,6 +155,20 @@ export async function preferred(ctx: PluginContext, chatId: string) {
   );
 }
 export const freehand = "inf.provider-freehand";
+
+function recipient(value?: Json) {
+  // Older chats, and chats using the CLI default, store just the provider ID.
+  if (value === freehand) return { providerId: freehand };
+  if (
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    value.providerId === freehand &&
+    typeof value.model === "string"
+  )
+    return { providerId: freehand, model: value.model };
+}
+
 export async function providers(ctx: PluginContext) {
   return (await ctx.providers.list())
     .filter((p) => p.enabled && p.configured)
@@ -165,17 +180,17 @@ export async function resolveAgent(s: Call, chat: Chat, creating = false) {
   const preference = await preferred(s.ctx, chat.id);
   // An empty chat created for Freehand has a routing hint in Inf Control
   // only. A real turn or an explicit chat preference takes precedence.
-  const hint =
+  const stored =
     !last && !preference.revision && !creating
       ? await s.ctx.values.get({ scope: "chat", id: chat.id, key: "recipient" })
       : null;
+  const hint = recipient(stored?.value);
   const original =
     creating && s.origin.tool
       ? s.origin.tool.providerId
       : preference.revision
         ? preference.providerId
-        : (last?.providerId ??
-          (hint?.value === freehand ? freehand : preference.providerId));
+        : (last?.providerId ?? hint?.providerId ?? preference.providerId);
   const id = chosen && chosen !== "current" ? chosen : original;
   const providerId = (await providers(s.ctx)).find(
     (p) => p.id === id || p.id === `inf.provider-${id}`,
@@ -186,16 +201,16 @@ export async function resolveAgent(s: Call, chat: Chat, creating = false) {
       "provider_unavailable",
     );
   const model =
-    providerId === freehand
-      ? undefined
-      : ((last?.providerId === providerId ? last.model : undefined) ??
-        (preference.providerId === providerId ? preference.model : undefined));
+    (last?.providerId === providerId ? last.model : undefined) ??
+    (hint?.providerId === providerId ? hint.model : undefined) ??
+    (preference.providerId === providerId ? preference.model : undefined);
   return { providerId, model, previousTurn: last?.id ?? null };
 }
 const catalogMethods = new Map([
   ["inf.provider-codex", "check"],
   ["inf.provider-acp", "catalog"],
   ["inf.provider-antigravity", "catalog"],
+  [freehand, "catalog"],
 ]);
 
 export async function models(s: Call, provider: string) {

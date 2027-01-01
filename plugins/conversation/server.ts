@@ -13,7 +13,7 @@ const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
 const defaultProvider = { scope: "profile", key: "providerId" } as const;
 const notebook = "inf.provider-notes";
-// Freehand is a temporary, full-access override for an explicit turn.
+// A preferred provider is never a full-access grant.
 const freehand = "inf.provider-freehand";
 const localAgents = new Set([
   "inf.provider-codex",
@@ -26,7 +26,7 @@ function persistentProvider(input: Input) {
   if (id === freehand)
     throw new PluginError(
       "invalid_params",
-      "Enable Freehand in the chat composer.",
+      "Choose Freehand in the model picker and confirm access in this chat.",
     );
   return id;
 }
@@ -86,7 +86,7 @@ export default definePlugin((ctx) => {
   ctx.rpc.handle("setDefaultProvider", (input) =>
     ctx.values.set({
       ...defaultProvider,
-      value: persistentProvider(input),
+      value: text(input, "providerId"),
       expectedRevision: integer(input, "expectedRevision"),
     }),
   );
@@ -123,6 +123,11 @@ export default definePlugin((ctx) => {
         "Choose a provider for this chat",
       );
     }
+    if (providerId === freehand && input.providerId === undefined)
+      throw new PluginError(
+        "invalid_params",
+        "Select Freehand explicitly and confirm full access for this chat.",
+      );
     const chat = await ctx.chats.get({ chatId });
     const message = text(input, "text");
     const options = input as TurnOptions;

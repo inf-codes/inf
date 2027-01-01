@@ -8,32 +8,46 @@ account's access to files, credentials and the network, including files
 outside the project. Only enable it for trusted work. Use an isolated machine
 for untrusted projects.
 
-## Connect
+## Connect and choose a model
 
 1. [Install the CLI](https://github.com/microsoft/FreeHand#install) on the
-   computer that hosts the workspace. Run `freehand login` there and select
-   the model in Freehand.
+   computer that hosts the workspace and run `freehand login` there. Inf
+   detects standard installations on macOS and Linux.
 2. On that computer, open **Settings → Providers → Freehand → Configure**.
-   Check the executable path and click **Connect**. On macOS or Linux,
-   `command -v freehand` prints the path. Enter the executable path alone.
-3. In the chat composer, select the hand icon and confirm **Enable Freehand**.
-   Turn it off to return to your previous provider and model.
+   Click **Check connection**. For a custom installation, enter the path
+   from `command -v freehand` without arguments and click **Connect & check**.
+   Inf runs `freehand models` to list models for the active Freehand connection.
+3. Open the model picker below the message field. Choose **Freehand** and a
+   model, then confirm full access for this chat. If the list is empty,
+   choose **Provider default** to use Freehand's configured model.
+
+When you pick a specific model, you can also set **Reasoning effort**.
+The CLI doesn't report which levels each model supports. If a model rejects
+the selected level, try **Auto**.
+
+You can set Freehand as the default provider in Settings. Use **Review access**
+in each new chat before sending. The default alone grants no permissions.
+
+Access applies only to this chat on this device. Click **Full access**
+(**Full** on narrow screens) to restore your previous provider and model.
+Switching providers, reconnecting the executable or reloading Inf clears
+the grant for new messages. Stop active work or remove queued messages
+separately.
 
 ## What stays in the chat
 
-- Each chat has its own Freehand session. Turning the mode back on resumes
-  that session. An ordinary provider and Freehand keep separate histories
-  even though both replies appear in the same Inf timeline.
-- The switch applies to new messages in this chat on this client. Reloading
-  Inf clears the switch. Requests already sent or queued keep their original
-  permissions. Stop active work or remove queued messages separately.
-- [Freehand's ACP interface](https://github.com/microsoft/FreeHand/blob/main/docs/acp.md)
-  uses its own model settings. Inf sends the message, attachments, selected
-  skills, plugin context and any explicit fork history. Inf only includes
-  tool instructions for selected skills, including the delegate skill on
-  assignments from Inf Control.
-- Freehand needs full access. To resend a failed turn, use **Retry in composer**
-  and check the mode before sending. Automatic read-only retries cannot run it.
+Each chat has its own Freehand session. Changing the model or reasoning
+effort starts a new session in the same chat. Inf quotes up to 96,000 bytes
+of recent text from completed Freehand exchanges. The quote excludes old
+attachments, tool activity and messages from other providers. Your full
+conversation stays in Inf.
+
+Inf sends the current message, attachments, selected skills, plugin context
+and any explicit fork history. It includes tool instructions only for selected
+skills, including the delegate skill on assignments from Inf Control.
+
+To resend a failed turn, choose **Retry in composer** and check the model
+and access before sending. Automatic read-only retries cannot run Freehand.
 
 ## Other ways to run Freehand
 
@@ -44,4 +58,4 @@ for untrusted projects.
   target computer and assignment before granting access for that message.
 - **Automations** can use a chat with a completed Freehand reply. At creation
   you grant full access for every run of that task. Pause or stop the task in
-  Automations. Turning off the chat switch leaves the task unchanged.
+  Automations. Switching providers in the chat leaves the task unchanged.

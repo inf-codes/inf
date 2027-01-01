@@ -559,6 +559,9 @@ function createContext(handle: (method: string, handler: Handler) => void) {
       },
     },
     turn: {
+      /** Recent completed exchanges with this provider in the running turn's chat. */
+      history: () =>
+        call<NonNullable<ProviderRequest["history"]>>("turn.history", {}),
       skills: () => call<ProviderSkill[]>("turn.skills", {}),
       tools: () => call<ProviderTool[]>("turn.tools", {}),
       callTool: (input: ToolCall) => call<Json>("turn.callTool", input),

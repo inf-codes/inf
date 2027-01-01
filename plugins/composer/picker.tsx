@@ -102,6 +102,7 @@ export function Picker({
   load,
   providers,
   choice,
+  previousChoice,
   choose,
   adjust,
   manage,
@@ -142,12 +143,13 @@ export function Picker({
   );
   const entry = agent && entries?.get(agent.id);
   const models = entry?.models;
-  const previous =
-    pending?.provider === agent?.id && pending
-      ? pending
-      : choice?.provider === agent?.id
-        ? choice
-        : null;
+  function settingsFor(id?: string) {
+    if (pending && pending.provider === id) return pending;
+    if (choice && choice.provider === id) return choice;
+    if (previousChoice && previousChoice.provider === id) return previousChoice;
+    return null;
+  }
+  const previous = settingsFor(agent?.id);
   const selected = previous?.model
     ? models?.find((item) => item.id === previous.model)
     : undefined;
@@ -218,11 +220,10 @@ export function Picker({
   const { rows, keys, options } = catalog;
 
   function select(provider: AgentInfo, model?: Model) {
-    const saved = provider.id === agent?.id ? previous : choice;
     const next = modelChoice(
       provider,
       model,
-      saved,
+      settingsFor(provider.id),
       provider.id === agent?.id ? fallback : undefined,
     );
     choose(next);

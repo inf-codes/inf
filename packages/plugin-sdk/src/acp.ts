@@ -1,6 +1,7 @@
 import {
   branchContext,
   type Input,
+  type Json,
   type NativeStream,
   type PluginContext,
   PluginError,
@@ -119,6 +120,8 @@ type Agent = {
   clientInfo: { name: string; version: string };
   /** Only include tools bound to skills explicitly selected for this turn. */
   pluginTools?: "selected";
+  /** The session operation passes model and effort at launch, outside ACP. */
+  turnArgs?: boolean;
 };
 async function initialize(request: Rpc, clientInfo: Agent["clientInfo"]) {
   const init = await request("initialize", {
@@ -450,7 +453,7 @@ function contextWindow(ctx: PluginContext) {
 
 async function prompt(
   ctx: PluginContext,
-  { binary, clientInfo, pluginTools }: Agent,
+  { binary, clientInfo, pluginTools, turnArgs }: Agent,
   input: ProviderRequest,
 ): Promise<ProviderResult> {
   const agent = await ctx.process.spawn({
@@ -462,7 +465,10 @@ async function prompt(
     const tools = await providerTools(
       ctx,
       input,
-      () => catalog(session),
+      () =>
+        turnArgs && input.model
+          ? [{ id: input.model, name: input.model, default: true }]
+          : catalog(session),
       true,
       pluginTools,
     );
@@ -495,7 +501,19 @@ async function prompt(
       typeof previous?.value === "string"
         ? { sessionId: previous.value }
         : object(previous?.value ?? {});
-    const prior = savedSession.sessionId;
+    // Some CLIs apply launch flags only to session/new. Loading an older
+    // session after a switch would silently ignore the user's selection.
+    const switched =
+      turnArgs &&
+      !!savedSession.sessionId &&
+      ((savedSession.model ?? "") !== (input.model ?? "") ||
+        (savedSession.effort ?? "") !== (input.effort ?? ""));
+    const prior = switched ? undefined : savedSession.sessionId;
+    if (switched)
+      input = {
+        ...input,
+        history: [...(input.history ?? []), ...(await ctx.turn.history())],
+      };
     if (typeof prior === "string" && prior.trim()) {
       sessionId = prior;
       const params = { ...setup, sessionId };
@@ -527,30 +545,45 @@ async function prompt(
     const current =
       config(session, ["model"])?.currentValue ??
       object(session.models ?? {}).currentModelId;
-    if (input.model && input.model !== current) window.changeModel();
+    if (!turnArgs && input.model && input.model !== current)
+      window.changeModel();
     const model =
       input.model ??
       (typeof current === "string" && current.trim() && current.length <= 192
         ? current
         : "");
     const restored = prior === sessionId;
-    const changes = await configure(
-      request,
-      sessionId,
-      session,
-      input,
-      restored && savedSession.model === model
-        ? rows(savedSession.changes)
-        : [],
-    );
+    const changes = turnArgs
+      ? []
+      : await configure(
+          request,
+          sessionId,
+          session,
+          input,
+          restored && savedSession.model === model
+            ? rows(savedSession.changes)
+            : [],
+        );
     if (model) await ctx.turn.report({ model });
-    const state = changes.length ? { changes, model, sessionId } : sessionId;
-    if (persistent && JSON.stringify(previous?.value) !== JSON.stringify(state))
-      await ctx.values.set({
+    const state: Json = turnArgs
+      ? { sessionId, model: input.model ?? "", effort: input.effort ?? "" }
+      : changes.length
+        ? { changes, model, sessionId }
+        : sessionId;
+    const remember = () =>
+      ctx.values.set({
         ...key,
         value: state,
         expectedRevision: previous?.revision ?? 0,
       });
+    // On a failed switch keep the old session usable and include the
+    // transcript again when retrying the new model.
+    if (
+      persistent &&
+      !switched &&
+      JSON.stringify(previous?.value) !== JSON.stringify(state)
+    )
+      await remember();
     const compact =
       restored &&
       !input.attachments?.length &&
@@ -645,6 +678,7 @@ async function prompt(
         "acp_stopped",
         "Agent stopped without completing the prompt",
       );
+    if (persistent && switched) await remember();
     if (persistent && (sharedPolicy || reference)) {
       const value = {
         sessionId,

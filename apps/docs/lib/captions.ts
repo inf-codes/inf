@@ -237,6 +237,10 @@ export const captions = {
     "Зарегистрировать обработчик инструмента",
     "Register a tool handler",
   ],
+  "ctx.turn.history": [
+    "Прочитать историю этого провайдера в текущем чате",
+    "Read this provider's history in the current chat",
+  ],
   "ctx.turn.skills": [
     "Получить навыки текущего хода",
     "Read the skills selected for this turn",

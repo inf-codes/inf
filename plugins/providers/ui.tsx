@@ -77,8 +77,10 @@ function Connection({
   const [readError, report] = useState("");
   const isCodex = tool.plugin === codex;
   const isAntigravity = tool.plugin === antigravity;
-  const supported = isCodex || isAntigravity;
-  const catalogMethod = isAntigravity ? "catalog" : "check";
+  const isFreehand = tool.plugin === freehand;
+  const hasCatalog = isAntigravity || isFreehand;
+  const supported = isCodex || hasCatalog;
+  const catalogMethod = hasCatalog ? "catalog" : "check";
   const changed = path.trim() !== tool.path;
   const busy = Boolean(progress);
   const binary = { plugin: tool.plugin, binary: tool.binary };
@@ -144,7 +146,13 @@ function Connection({
       setPath(undefined);
     }
     if (supported) {
-      setProgress(isCodex ? "Checking Codex…" : "Checking Antigravity…");
+      setProgress(
+        isCodex
+          ? "Checking Codex…"
+          : isFreehand
+            ? "Checking Freehand…"
+            : "Checking Antigravity…",
+      );
       await metadata.load(
         key(revision),
         async () => {
@@ -176,7 +184,7 @@ function Connection({
     (tool.operations.session ?? tool.operations.prompt)?.timeoutMs,
     locale,
   );
-  const connected = isAntigravity ? !!check && !error : check?.signedIn;
+  const connected = hasCatalog ? !!check && !error : check?.signedIn;
   let status = tr(
     tool.configured
       ? "Configured"
@@ -192,7 +200,7 @@ function Connection({
           ? "Signed in · ChatGPT"
           : "Signed in",
     );
-  if (check && isAntigravity && connected)
+  if (check && hasCatalog && connected)
     status = tr("Connected · {count} models", { count: check.models.length });
   return (
     <div className="ui-reveal mt-4 min-w-0 rounded-xl border border-border bg-background p-3">
@@ -216,11 +224,15 @@ function Connection({
               {tr("in Terminal to sign in on this computer.")}
             </>
           )
-        ) : tool.plugin === freehand ? (
+        ) : isFreehand ? (
           <>
-            {tr("Run")} <code>freehand login</code>{" "}
-            {tr("in Terminal to sign in on this computer.")}{" "}
-            {tr("New sessions use the model set in the Freehand CLI.")}
+            {!connected && (
+              <>
+                {tr("Run")} <code>freehand login</code>{" "}
+                {tr("in Terminal to sign in on this computer.")}{" "}
+              </>
+            )}
+            {tr("Choose Freehand in the chat’s model picker.")}
           </>
         ) : isCodex ? (
           tr(
@@ -371,7 +383,6 @@ function DiscoverOnFocus() {
       (p) =>
         p.provider &&
         p.id !== "inf.provider-acp" &&
-        p.id !== freehand &&
         p.enabled !== false &&
         p.configured === false &&
         !p.bindingRevision,
@@ -434,10 +445,7 @@ function MachinePage({
     (p) => p.provider,
   );
   const providers = installed.flatMap((p) =>
-    p.provider &&
-    p.provider.id !== freehand &&
-    p.enabled !== false &&
-    p.configured !== false
+    p.provider && p.enabled !== false && p.configured !== false
       ? [p.provider]
       : [],
   );
@@ -535,7 +543,7 @@ function MachinePage({
             ? `${machine.name} is offline. Reconnect to change its settings.`
             : machine.id === null
               ? tr(
-                  "Inf detects Codex, Claude Code and Antigravity automatically.",
+                  "Inf detects Codex, Claude Code, Antigravity and Freehand automatically.",
                 )
               : `Agents on ${machine.name}`}
         </p>
@@ -643,7 +651,7 @@ function MachinePage({
                   {id === freehand && (
                     <p className="mt-2 text-[13px] text-muted-foreground">
                       {tr(
-                        "Freehand runs commands with your account’s full permissions without asking first. Enable it separately in each chat.",
+                        "Freehand runs commands with your account’s full permissions without asking first. Confirm full access separately in each chat.",
                       )}
                     </p>
                   )}

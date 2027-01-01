@@ -188,5 +188,9 @@ test("reference searches by a task, a namespace or a server permission", () => {
   ]);
   expect(names("", "ctx.files", "folder")).toEqual([]);
   expect(names("", "ctx.files", "trusted")).toContain("ctx.files.write");
+  expect(names("provider.run", "ctx.turn", "trusted")).toContain(
+    "ctx.turn.history",
+  );
+  expect(names("ctx.turn.history", "ctx.turn", "community")).toEqual([]);
   expect(names("", "ctx.turns")).not.toContain("ctx.turn.tools");
 });

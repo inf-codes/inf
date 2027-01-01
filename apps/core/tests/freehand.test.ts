@@ -65,12 +65,26 @@ for await (const line of console) {
       const { chat, workspace } = await core.plugin("inf.projects", "open", {
         scratch: true,
       });
+      const { revision } = await core.conversation("setDefaultProvider", {
+        providerId,
+        expectedRevision: 0,
+      });
+      expect((await core.conversation("getProvider", {})).providerId).toBe(
+        providerId,
+      );
       await expect(
-        core.conversation("setDefaultProvider", {
-          providerId,
-          expectedRevision: 0,
+        core.conversation("send", {
+          chatId: chat.id,
+          text,
+          operationId: "implicit",
+          permission: "full",
         }),
       ).rejects.toMatchObject({ code: "invalid_params" });
+      expect(await Bun.file(launched).exists()).toBe(false);
+      await core.conversation("setDefaultProvider", {
+        providerId: "inf.provider-codex",
+        expectedRevision: revision,
+      });
       await expect(
         core.conversation("setProvider", { chatId: chat.id, providerId }),
       ).rejects.toMatchObject({ code: "invalid_params" });
@@ -94,7 +108,11 @@ for await (const line of console) {
         { permission: "read-only" },
         { permission: "workspace-write" },
         { permission: "auto" },
-        { permission: "full", model: "unsupported" },
+        { permission: "full", model: "--api-base" },
+        { permission: "full", model: "model with spaces" },
+        { permission: "full", effort: "invalid" },
+        { permission: "full", serviceTier: "fast" },
+        { permission: "full", sessionOptions: { thinking: true } },
       ]) {
         await send(chat.id, options, "failed");
         expect(await Bun.file(launched).exists()).toBe(false);
@@ -183,6 +201,13 @@ test.skipIf(process.platform === "win32")(
         path,
         `#!${process.execPath} --no-env-file
 import assert from "node:assert/strict";
+if (process.argv[2] === "models") {
+  console.log("fh-worker  (Worker model)");
+  console.log("fh-later  (Other model)");
+  process.exit(0);
+}
+assert.deepEqual(process.argv.slice(2), ["--model", process.argv[3], "acp"]);
+assert.ok(["fh-worker", "fh-later"].includes(process.argv[3]));
 const emit = frame => console.log(JSON.stringify({jsonrpc:"2.0", ...frame}));
 const sessionId = "worker";
 const update = update => emit({method:"session/update",params:{sessionId,update}});
@@ -216,7 +241,13 @@ for await (const line of console) {
       });
       const request = (args: object) =>
         control("request", { chatId: chat.id, arguments: args });
-      const review = async (args: object) => {
+      expect(
+        (await request({ action: "models", provider: "freehand" })).items,
+      ).toEqual([
+        { id: "fh-worker", name: "Worker model" },
+        { id: "fh-later", name: "Other model" },
+      ]);
+      const review = async (args: object, model?: string) => {
         expect(await request(args)).toEqual({
           status: "awaiting_confirmation",
           sent: false,
@@ -227,6 +258,7 @@ for await (const line of console) {
           fullAccess: true,
           message: "Review this workspace.",
         });
+        expect(proposal.model).toBe(model);
         return (approve: boolean) =>
           control("decide", {
             id: proposal.id,
@@ -238,12 +270,16 @@ for await (const line of console) {
         action: "start",
         title: "Worker",
         provider: "freehand",
+        model: "fh-worker",
         message: "Review this workspace.",
       };
-      const decline = await review(startTask);
+      await expect(
+        request({ ...startTask, model: "missing" }),
+      ).rejects.toMatchObject({ code: "model_unavailable" });
+      const decline = await review(startTask, startTask.model);
       await decline(false);
       expect((await core.call("state.snapshot")).turns).toHaveLength(0);
-      const accept = await review(startTask);
+      const accept = await review(startTask, startTask.model);
       const task = await accept(true);
       await expect(accept(true)).rejects.toMatchObject({
         code: "stale_review",
@@ -256,6 +292,7 @@ for await (const line of console) {
       expect((await page()).turns[0]).toMatchObject({
         providerId,
         permission: "full",
+        model: startTask.model,
       });
       await expect
         .poll(async () => (await control("overview")).deliveries[0]?.final)
@@ -266,11 +303,22 @@ for await (const line of console) {
         text: "Worker report.",
         provider: "inf.provider-test",
       });
-      const followup = await review({
+      const send = {
         action: "send",
         chat: task.chatId,
         message: startTask.message,
-      });
+      };
+      const repeat = await review(send, startTask.model);
+      await repeat(true);
+      await expect
+        .poll(async () => (await page()).turns[1])
+        .toMatchObject({
+          providerId,
+          model: startTask.model,
+          permission: "full",
+          status: "completed",
+        });
+      const followup = await review(send, startTask.model);
       await core.conversation("setProvider", {
         chatId: task.chatId,
         providerId: "inf.provider-test",
@@ -278,18 +326,193 @@ for await (const line of console) {
       await expect(followup(true)).rejects.toMatchObject({
         code: "stale_review",
       });
-      expect((await page()).turns).toHaveLength(1);
+      expect((await page()).turns).toHaveLength(2);
       const empty = await request({
         action: "create",
         title: "Later",
         provider: "freehand",
+        model: "fh-later",
       });
-      const later = await review({
+      const later = await review(
+        { action: "send", chat: empty.chat.id, message: startTask.message },
+        "fh-later",
+      );
+      const { chatId } = await later(true);
+      await expect
+        .poll(
+          async () => (await core.conversation("page", { chatId })).turns[0],
+        )
+        .toMatchObject({
+          providerId,
+          model: "fh-later",
+          permission: "full",
+          status: "completed",
+        });
+      expect(await core.conversation("getProvider", { chatId })).toMatchObject({
+        providerId: "inf.provider-test",
+        revision: 0,
+      });
+      // Old recipient hints store only the provider. They still require review.
+      const legacy = await request({
+        action: "create",
+        title: "CLI default",
+        provider: "freehand",
+      });
+      const useDefault = await review({
         action: "send",
-        chat: empty.chat.id,
+        chat: legacy.chat.id,
         message: startTask.message,
       });
-      await later(false);
+      await useDefault(false);
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "Freehand uses CLI model IDs, resumes matching sessions and carries only its own completed text across switches",
+  async () => {
+    const core = start();
+    const path = join(core.profile, "freehand");
+    const log = join(core.profile, "requests.jsonl");
+    try {
+      await Bun.write(
+        path,
+        `#!${process.execPath} --no-env-file
+import { appendFileSync } from "node:fs";
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === "models") {
+  console.log("org/alpha:1  (Alpha One)");
+  console.log("beta");
+  console.log("beta  (Duplicate)");
+  console.log("--other-flag");
+  console.log("bad slug");
+  console.log("gamma  (Gamma (experimental))");
+  process.exit(0);
+}
+let sessionId;
+for await (const line of console) {
+  const {id, method, params} = JSON.parse(line);
+  const emit = frame => console.log(JSON.stringify({jsonrpc:"2.0", ...frame}));
+  if (method === "initialize") emit({id, result:{protocolVersion:1, agentCapabilities:{loadSession:true}}});
+  else if (method === "session/new" || method === "session/load") {
+    sessionId = params.sessionId ?? crypto.randomUUID();
+    emit({id,result:params.sessionId ? {} : {sessionId}});
+  } else if (method === "session/prompt") {
+    const prompt = params.prompt.map(p => p.text);
+    appendFileSync(${JSON.stringify(log)}, JSON.stringify({args,sessionId,prompt}) + "\\n");
+    if (prompt.includes("Reject this switch")) {
+      emit({id,error:{code:-32000,message:"Rejected"}});
+      continue;
+    }
+    emit({method:"session/update",params:{sessionId,update:{sessionUpdate:"agent_message_chunk", content:{type:"text",text:"Answer"}}}});
+    emit({id,result:{stopReason:"end_turn"}});
+  } else throw Error(method);
+}`,
+      );
+      await chmod(path, 0o700);
+      await core.call("binaries.bind", {
+        plugin: providerId,
+        binary: "freehand",
+        path,
+      });
+      const { models } = await core.plugin(providerId, "catalog");
+      expect(models).toMatchObject([
+        {
+          id: "org/alpha:1",
+          name: "Alpha One",
+          default: false,
+          supportedEfforts: ["low", "medium", "high", "xhigh", "max"],
+        },
+        { id: "beta", name: "beta" },
+        { id: "gamma", name: "Gamma (experimental)" },
+      ]);
+      const { chat } = await core.plugin("inf.projects", "open", {
+        scratch: true,
+      });
+      const send = async (
+        text: string,
+        options: object,
+        status = "completed",
+      ) => {
+        const { id } = await core.conversation("send", {
+          chatId: chat.id,
+          providerId,
+          text,
+          permission: "full",
+          operationId: crypto.randomUUID(),
+          ...options,
+        });
+        return core.waitFor(id, status);
+      };
+      const alpha = { model: "org/alpha:1", effort: "high" };
+      const beta = { model: "beta", effort: "high" };
+      await send("First", alpha);
+      await send("Private to echo", {
+        providerId: "inf.provider-test",
+        permission: "read-only",
+      });
+      await send("Reject this switch", beta, "failed");
+      await send("Continue", alpha);
+      await send("Change models", beta);
+      await send("Change effort", { ...beta, effort: "low" });
+      await send("Use the CLI defaults", {});
+      const requests = (await Bun.file(log).text())
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(requests).toHaveLength(6);
+      const [first, failed, resumed, changed, low, defaults] = requests;
+      expect(first.args).toEqual([
+        "--model",
+        alpha.model,
+        "--effort",
+        "high",
+        "acp",
+      ]);
+      expect(failed.sessionId).not.toBe(first.sessionId);
+      expect(resumed.sessionId).toBe(first.sessionId);
+      expect(resumed.prompt).toEqual(["Continue"]);
+      expect(changed.args).toEqual([
+        "--model",
+        "beta",
+        "--effort",
+        "high",
+        "acp",
+      ]);
+      expect(changed.sessionId).not.toBe(first.sessionId);
+      expect(changed.prompt).toHaveLength(2);
+      expect(JSON.parse(changed.prompt[0].split("\n")[1])).toEqual([
+        { role: "user", text: "First" },
+        { role: "assistant", text: "Answer" },
+        { role: "user", text: "Continue" },
+        { role: "assistant", text: "Answer" },
+      ]);
+      expect(changed.prompt[1]).toBe("Change models");
+      expect(low.args).toEqual(["--model", "beta", "--effort", "low", "acp"]);
+      expect(low.sessionId).not.toBe(changed.sessionId);
+      expect(defaults.args).toEqual(["acp"]);
+      expect(defaults.sessionId).not.toBe(low.sessionId);
+      await send("Schedule this", alpha);
+      const task = await core.plugin("inf.automation", "create", {
+        source: chat.id,
+        requestId: "chosen-model",
+        freehandFullAccess: true,
+        plan: {
+          title: "Review",
+          timezone: "UTC",
+          target: "new",
+          schedule: { kind: "delay", minutes: 15 },
+          steps: ["Review"],
+        },
+      });
+      expect(task.agent).toMatchObject({
+        provider: providerId,
+        permission: "full",
+        ...alpha,
+      });
     } finally {
       await core.stop();
     }

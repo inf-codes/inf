@@ -17,9 +17,9 @@ enum Outcome {
     Running,
 }
 
-const BRANCH_BYTES: usize = 96_000;
+const HISTORY_BYTES: usize = 96_000;
 
-fn branch_excerpt(text: &mut String, limit: usize) {
+fn history_excerpt(text: &mut String, limit: usize) {
     if text.len() <= limit {
         return;
     }
@@ -44,15 +44,23 @@ fn branch_history(c: &Connection, provider: &str, args: &mut Value) -> Result<()
     else {
         return Ok(());
     };
-    // Read newest first. Large branches should never materialize as one
-    // JSON aggregate. Keep whole messages except for an oversized last pair.
     let mut query = c.prepare_cached(
         "SELECT m.role,m.text FROM messages m JOIN turns t ON t.id=m.turn_id
          WHERE m.chat_id=? AND t.initiator='fork' AND t.status='completed' ORDER BY m.rowid DESC",
     )?;
-    let mut rows = query.query([chat])?;
+    let history = bounded_history(query.query([chat])?)?;
+    if original == provider {
+        args["forkFrom"] = json!(source);
+    }
+    args["history"] = history;
+    Ok(())
+}
+
+// Read newest first without materializing the full transcript. Keep whole
+// messages except for an oversized last pair, then return chronological order.
+fn bounded_history(mut rows: rusqlite::Rows<'_>) -> Result<Value> {
     let mut messages = Vec::new();
-    let mut remaining = BRANCH_BYTES;
+    let mut remaining = HISTORY_BYTES;
     while let Some(row) = rows.next()? {
         let text: String = row.get(1)?;
         if text.len() > remaining && messages.len() >= 2 {
@@ -64,25 +72,21 @@ fn branch_history(c: &Connection, provider: &str, args: &mut Value) -> Result<()
             break;
         }
     }
-    // A single large response used to discard the entire fork. Keep the
-    // latest request alongside it, sharing the budget only if necessary.
+    // Keep the latest request alongside a large response, sharing the budget
+    // only if necessary.
     match messages.as_mut_slice() {
-        [(_, last)] => branch_excerpt(last, BRANCH_BYTES),
+        [(_, last)] => history_excerpt(last, HISTORY_BYTES),
         [(_, last), (_, previous)] => {
-            branch_excerpt(last, BRANCH_BYTES - previous.len().min(BRANCH_BYTES / 2));
-            branch_excerpt(previous, BRANCH_BYTES - last.len());
+            history_excerpt(last, HISTORY_BYTES - previous.len().min(HISTORY_BYTES / 2));
+            history_excerpt(previous, HISTORY_BYTES - last.len());
         }
         _ => {}
     }
-    if original == provider {
-        args["forkFrom"] = json!(source);
-    }
-    args["history"] = messages
+    Ok(messages
         .into_iter()
         .rev()
         .map(|(role, text)| json!({ "role": role, "text": text }))
-        .collect();
-    Ok(())
+        .collect())
 }
 
 fn message(c: &Connection, chat: &str, turn: &str, role: &str, text: &str) -> Result<String> {
@@ -120,6 +124,27 @@ impl Submission<'_> {
 }
 
 impl Core {
+    /// Recover visible text for a fresh provider session. Fork context arrives
+    /// separately and forwarded notes never ran through the provider.
+    pub(crate) fn provider_history(&self, turn: &str, provider: &str) -> Result<Value> {
+        let c = self.0.db.read()?;
+        let (chat, before): (String, i64) = c
+            .query_row(
+                "SELECT chat_id,rowid FROM turns WHERE id=? AND provider_id=? AND status='running'",
+                [turn, provider],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| Error::new("turn_closed", "No active provider turn"))?;
+        let mut query = c.prepare_cached(
+            "SELECT m.role,m.text FROM messages m JOIN turns t ON t.id=m.turn_id
+             WHERE m.chat_id=? AND t.chat_id=m.chat_id AND t.provider_id=? AND t.rowid<?
+             AND t.status='completed' AND t.initiator!='fork' AND json_extract(t.report,'$.origin') IS NULL
+             ORDER BY m.rowid DESC",
+        )?;
+        bounded_history(query.query(params![chat, provider, before])?)
+    }
+
     /// Snapshot a settled message into a separate conversation. The sender
     /// provides a reference, never a self-asserted origin or message body.
     pub(crate) fn forward(&self, p: &Value, initiator: &str) -> Result<Value> {

@@ -10,11 +10,11 @@ use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 fn installed(name: &str) -> Option<PathBuf> {
     let mut bins = Vec::new();
     let mut packages = Vec::new();
-    if let Some(home) = std::env::var_os("HOME")
+    let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .and_then(|path| path.canonicalize().ok())
-    {
+        .and_then(|path| path.canonicalize().ok());
+    if let Some(home) = &home {
         bins.extend([".local/bin", ".bun/bin", ".npm-global/bin"].map(|dir| home.join(dir)));
         // nvm exposes the selected Node version on PATH. Only accept that
         // precise installation layout, never a project .bin directory.
@@ -87,7 +87,21 @@ fn installed(name: &str) -> Option<PathBuf> {
         return None;
     }
     path.to_str()?;
-    (bins.iter().any(|dir| path == dir.join(name))
+    // Freehand's installer links ~/.local/bin/freehand into a versioned
+    // Python environment. Only accept that launcher's exact target layout.
+    let managed_freehand = name == "freehand"
+        && home.is_some_and(|home| *bin == home.join(".local/bin"))
+        && path
+            .strip_prefix(bin.join(".freehand-versions"))
+            .ok()
+            .and_then(|target| target.to_str())
+            .and_then(|target| target.strip_prefix("build."))
+            .and_then(|target| target.strip_suffix("/tools/freehand-ai/bin/freehand"))
+            .is_some_and(|id| {
+                id.len() == 8 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            });
+    (managed_freehand
+        || bins.iter().any(|dir| path == dir.join(name))
         || packages.iter().any(|dir| path.starts_with(dir)))
     .then_some(path)
 }

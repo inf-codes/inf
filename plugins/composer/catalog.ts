@@ -2,6 +2,7 @@ import type { useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import {
   codex,
+  freehand,
   type Model,
   type ModelLoader,
   usesAcp,
@@ -52,7 +53,7 @@ export function catalogScopes({
       if (
         !id ||
         id !== plugin.id ||
-        (id !== codex && !usesAcp(id) && id !== "inf.dots")
+        (id !== codex && !usesAcp(id) && id !== freehand && id !== "inf.dots")
       )
         continue;
       const key = metadata.key(

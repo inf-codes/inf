@@ -31,6 +31,14 @@ A provider is a trusted server with the `provider.run` grant. Both private metho
 - With `forkFrom` and `history`, use `branchContext(input)` to quote branch history in a new session. Skip repeated history when restoring a native session. Treat `pluginContext` as reference data. Use the [adapter](/en/ai/adapter) to include skills.
 - Stream text in order with `await ctx.turn.delta({ text })`. Return a `ProviderResult` with `completed` after the last chunk, `waiting_for_input` and a question for a separate answer, or `running` for unfinished work. A regular synchronous handler needs an explicit end. Throw `PluginError` on failure.
 
+## Carry history into a new session
+
+When an agent needs a fresh session in the same chat, call `await ctx.turn.history()` during a running turn. The provider needs the `provider.run` grant. The method takes no arguments. Core identifies the chat and provider from the active turn.
+
+The method returns an array of `{ role, text }` in chronological order. It includes only earlier completed turns by this provider in this chat. Core excludes forwarded messages, copied fork history, attachments and tool activity. The text budget is 96,000 UTF-8 bytes. Core keeps the most recent messages and can shorten the middle of the latest request or reply to fit.
+
+Append these messages to the fork history in `input.history` and use `branchContext` to quote them when opening the session. Skip the quote when restoring an existing session. The [ACP adapter](/en/ai/acp) with `turnArgs: true` handles this when the model or reasoning effort changes.
+
 ## Progress and steering
 
 `ctx.turn.report` accepts `model`, `usage` with `used` and `limit`, an `Activity` as `activity`, a `Subagent` as `subagent` or a `canSteer` flag. Keep the ID stable when updating an activity. Supply useful names, status and a short detail without secrets.

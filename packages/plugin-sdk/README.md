@@ -242,6 +242,10 @@ Core drops response headers, suppresses transport errors containing URLs and rej
 
 Declare binary names and operations in the manifest, with fixed `args`, `mode` (`run` or `stdio`), `cwd` (`private` or the active turn's `workspace`) and an optional `timeoutMs`. Source `installed` uses an existing local executable. Source `bundled` supplies a `targets` map such as `{ "aarch64-apple-darwin": "bin/agent" }`. The builder copies each target and writes its SHA-256 digest.
 
+For a CLI that only accepts model options on startup, Core 1.3.2 supports `turnArgs: true` on a provider's `stdio` operation with `cwd: "workspace"`. It prepends the active turn's validated `--model` and `--effort` flags to the fixed arguments, omitting unset values. The plugin cannot supply arguments in `process.spawn` or reuse this process. Changing this policy requires a new owner binding.
+
+Set `turnArgs: true` on the matching `createAcp` adapter as well. A change to either option starts a new session. The adapter uses `ctx.turn.history()` to quote up to 96,000 bytes of completed text from the same chat and provider. Attachments, forwarded messages and fork context are excluded from this call. Inf supplies fork context separately.
+
 `timeoutMs` defaults to 30,000. Core 1.3.1 accepts 1–172,800,000 ms for a provider's `stdio` operations and 1–300,000 ms otherwise. The deadline is capped by the remaining session time. Outside a provider turn, native operations share 30 seconds. A timeout change requires a matching owner binding or grant.
 
 Installed providers and bundled plugins with discoverable CLIs can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
