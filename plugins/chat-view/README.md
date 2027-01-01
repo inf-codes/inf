@@ -18,6 +18,14 @@ rest of the conversation, stopping if the dialog closes.
 
 ## Message actions
 
+Select text within a single prompt or reply to open the selection bar.
+**Quote** appends a Markdown quote to your draft. **Reply** adds a blank
+line after the quote so you can start typing. **Copy** copies just the selected
+text and offers manual copying when clipboard access fails. Tab moves focus
+from the message to the bar. Escape or a click outside dismisses it.
+While a chat is archived or waiting for an answer, the bar omits draft actions.
+Plugins can contribute [selection actions](../../packages/ui-runtime/README.md#chat-text-selection).
+
 Inf Control deliveries appear on the left with a link to the source chat.
 Only the first input of a turn attributed to Inf Control by Core is eligible.
 Copy and export omit the routing header. The model still receives the original
@@ -70,6 +78,8 @@ provider's supplied data.
 Incoming prompt images are queued near the viewport. Other previews load when opened. The view requests the turn's attachment bytes from
 `inf.conversation/attachments`. Generated images set `output: true`.
 Text files display as UTF-8. Image previews accept PNG, JPEG and WebP.
+On a touch screen, swipe down to close a fitted image in the chat or draft.
+When zoomed in, drag to pan. While annotating, drag to mark an area.
 
 To annotate an image, choose **Annotate**, tap a point or drag a rectangle
 and write a note. With the canvas focused, use arrow keys to position a
@@ -87,7 +97,7 @@ from the repository root.
 ```sh
 bun run --cwd plugins/chat-view typecheck
 bun test ./plugins/chat-view/tests/disclosure.test.ts
-bun test ./packages/ui-runtime/tests/{timeline,disclosure,incoming,questions,appearance}.browser.ts
+bun test ./packages/ui-runtime/tests/{timeline,image-swipe,disclosure,incoming,questions,appearance}.browser.ts
 ```
 
 The tests cover responsive snapshots, clipboard and draft behavior,

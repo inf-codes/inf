@@ -6,6 +6,25 @@ const directive = '::inline-vis{file="reports/notes.md" height="310"}';
 const html = "<strong>Outcome</strong>";
 const fence = `~~~inline-vis\n${html}\n~~~`;
 
+test("a final external chart reference offers recovery without becoming a file read", () => {
+  const line = 'visualize  {"path":"/tmp/mandarins-at-midnight.html"}';
+  const text = `Here is the chart.\n\n${line}\n`;
+  expect(visualBlocks(text, "completed").map((b) => b.data)).toEqual([
+    { external: line },
+  ]);
+  expect(visualBlocks(text, "running")).toEqual([]);
+  for (const example of [
+    `> ${line}`,
+    `~~~text\n${line}\n~~~`,
+    `- ${line}`,
+    `Example: ${line}`,
+    `${line}\nMore`,
+    'visualize {"path":"a.html","extra":1}',
+  ]) {
+    expect(visualBlocks(example, "completed")).toEqual([]);
+  }
+});
+
 test("offer only closed top-level inline-vis fences and standalone file lines in source order", () => {
   const text = ["A summary", fence, "More detail", directive, "End."].join(
     "\n",

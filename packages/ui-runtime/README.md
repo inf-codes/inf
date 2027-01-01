@@ -83,6 +83,41 @@ export default defineView((ui) => {
 
 The workbench's [selection contract](../../plugins/workbench/slots.ts) is shared by the sidebar, blank workspace, header actions and main region. The chat view supplies `chat.message.actions/v1` and `chat.composer/v1`. The composer supplies `composer.actions/v1`. A rewritten workbench can preserve the contracts and render those views in a new layout.
 
+The `chat.composer/v1` context extends the selection with an optional
+`AttachmentPreview` component. Render it with the selected `file`, the current
+`chatId` (or draft ID) and a `close` callback. This lets drafts use the same
+image tools and text viewer as messages without uploading a file. Keep a
+fallback for chat views that only supply the selection.
+
+### Chat text selection
+
+Declare `chat.selection.actions/v1` in your view's `requires.slots`. Chat View mounts
+the slot next to its built-in actions while text is selected within one message.
+`ChatSelectionActions` includes the selected `text`, its Markdown `quotation`
+with skill mentions escaped, and the source `chatId`, `turnId`, `messageId` and
+`role`. Treat the text as untrusted. Only act on a user click.
+
+```tsx
+import { type ChatSelectionActions, defineView } from "@inf.codes/ui-runtime";
+
+export default defineView((ui) => {
+  ui.slots.add<ChatSelectionActions>(
+    "chat.selection.actions/v1",
+    ({ canCompose, quotation, insertText }) =>
+      canCompose ? (
+        <button type="button" onClick={() => insertText(`Explain this passage.\n\n${quotation}`)}>
+          Explain
+        </button>
+      ) : null,
+  );
+});
+```
+
+`insertText` appends to the originating chat's draft, focuses the composer and
+closes the bar on success. It never sends a message. It returns `false` for a
+stale selection or a rejected edit. Hide draft actions when `canCompose` is
+false. Use `dismiss()` to close the bar after other actions.
+
 ## Metadata reads
 
 A client shares an in-memory `useCore().metadata` cache across its mounted views. Use `metadata.key(identity, plugin, method)` for a parameterless metadata read with the same response shape in each view. Pass the plugin version and its binary binding revision. A different node, network, release or binary binding gets a fresh entry.

@@ -1,6 +1,10 @@
 # Inline Vis
 
-Inline Vis is an optional Inf V1 plugin for reading charts, mockups and reports directly in chat on a computer or phone. Enable it and select `$inf.inline-vis:inline-vis` in the composer. The skill gives the agent formatting instructions without exposing a callable tool.
+Inline Vis is an optional Inf V1 plugin for reading charts, mockups and reports directly in chat on a computer or phone. With the plugin enabled, highlight text in a message and choose **Visualize**. Review the quotation and the skill in your draft, add any instructions and send when ready.
+
+For a new request, type `$visualize` and choose `$inf.inline-vis:inline-vis` from the composer suggestions. The full mention gives the agent formatting instructions without exposing a callable tool. The agent can draw an inline chart without file write access.
+
+If a completed reply ends with a standalone `visualize {"path":"chart.html"}` from another viewer, expand the notice to see the original reference. **Redraw in chat** prepares a draft asking the agent to use the data from the conversation. Inf never opens that path or runs external scripts.
 
 ## Show a preview
 

@@ -98,12 +98,18 @@ test("instruction-only skill grants no model-facing RPC and no write or network 
     "files.read",
   ]);
   expect(manifest.methods).toEqual(["preview"]);
-  expect(manifest.requires.slots).toEqual(["chat.widgets/v1"]);
+  expect(manifest.requires.slots).toEqual([
+    "chat.widgets/v1",
+    "chat.selection.actions/v1",
+  ]);
   const skill = await Bun.file(
     import.meta.dir + "/../" + manifest.skills[0],
   ).text();
   const header = Bun.YAML.parse(skill.split("---")[1]);
-  expect(header).toMatchObject({ name: "inline-vis" });
+  expect(header).toMatchObject({
+    name: "inline-vis",
+    description: expect.stringContaining("Visualize"),
+  });
   expect(header).not.toHaveProperty("method");
   expect(skill).toContain("::inline-vis{file=");
 });

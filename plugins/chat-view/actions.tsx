@@ -79,28 +79,42 @@ export function Copy({
         onClick={copyText}
       />
       {state === "manual" && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) set("idle");
-          }}
-        >
-          <DialogContent>
-            <DialogTitle>Copy text</DialogTitle>
-            <Textarea
-              readOnly
-              aria-label="Text to copy"
-              className="max-h-[50dvh] font-mono"
-              value={text}
-              ref={(element) => {
-                element?.select();
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+        <ManualCopy text={text} close={() => set("idle")} />
       )}
     </>
   );
+}
+
+export function ManualCopy({ text, close }: { text: string; close(): void }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent>
+        <DialogTitle>Copy text</DialogTitle>
+        <Textarea
+          readOnly
+          aria-label="Text to copy"
+          className="max-h-[50dvh] font-mono"
+          value={text}
+          ref={(element) => {
+            element?.select();
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Quoted skill references must stay inert when the draft is sent. */
+export function quoteText(text: string) {
+  return text
+    .replace(/\r\n?/g, "\n")
+    .replace(/^/gm, "> ")
+    .replace(/(\p{White_Space})\$(?=[\w.-]+:[\w-])/gu, "$1\\$");
 }
 
 /** This request only appends a draft. The composer acknowledges acceptance. */

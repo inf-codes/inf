@@ -164,6 +164,11 @@ Your [chat list](https://docs.inf.codes/en/chats) shows conversations from all c
 Each computer keeps its own files and chat history. The agent runs on the computer you choose
 and sends the context it needs to your provider.
 
+The Codex permission menu remembers your choice on this client for all chats
+on the selected computer, including new chats and subchats. **Full access**
+requires confirmation and stays enabled after a restart. Choose **Read only**
+in the same menu to turn it off for future messages.
+
 To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
 
 ### Choose project files and agent skills

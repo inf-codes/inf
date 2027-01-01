@@ -15,6 +15,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "@inf.codes/ui/components/icons";
+import { useSwipeDown } from "@inf.codes/ui/hooks/use-swipe-down";
 import { type Attachment, errorMessage } from "@inf.codes/ui-runtime";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { compose, download } from "./actions";
@@ -119,6 +120,7 @@ export function ImagePreview({
   const [annotating, setAnnotating] = useState(false);
   const [zoom, setZoom] = useState<Zoom>();
   const [pan, setPan] = useState(false);
+  const swipe = useSwipeDown(!zoom && !annotating ? close : undefined);
   const [loaded, setLoaded] = useState<"loading" | "ready" | "failed">(
     "loading",
   );
@@ -296,6 +298,7 @@ export function ImagePreview({
         onError={() => setLoaded("failed")}
       />
       <div
+        onTouchStart={(event) => event.stopPropagation()}
         className={
           "flex max-w-full shrink-0 items-center gap-0.5 rounded-2xl bg-popover/95 p-1 text-popover-foreground shadow-floating ring-1 ring-foreground/10 " +
           (editor ? "max-md:[@media(max-height:580px)]:hidden" : "")
@@ -448,12 +451,15 @@ export function ImagePreview({
       }}
       className="h-dvh max-h-none max-w-none grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden rounded-none bg-black/30 p-1 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground ring-0 motion-reduce:animate-none sm:max-w-none sm:px-4"
     >
-      <div className="flex min-h-0 min-w-0 items-center justify-center [container-type:size] [--mark:#2851ca]">
+      <div
+        {...swipe}
+        className={`flex min-h-0 min-w-0 items-center justify-center [container-type:size] [--mark:#2851ca] ${!zoom && !annotating ? "touch-none" : ""}`}
+      >
         <DialogTitle dir="auto" className="sr-only">
           {name}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Tap to zoom, then drag to pan.
+          Swipe down to close. Tap to zoom, then drag to pan.
         </DialogDescription>
         <div
           className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-12rem)]" : ""}`}

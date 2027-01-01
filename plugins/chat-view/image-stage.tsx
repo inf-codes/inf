@@ -21,6 +21,7 @@ type Gesture = {
   id: number;
   start: Point;
   screen: Point;
+  moved?: boolean;
   scroll?: Point;
 };
 
@@ -80,7 +81,8 @@ export function ImageStage({
     setCursor(undefined);
   }
   function down(event: PointerEvent<HTMLButtonElement>) {
-    if (!event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary) return reset();
+    if (event.button !== 0) return;
     // A tap can synthesize a mouse press after pointerup. Keep it from
     // stealing focus back from the newly mounted note editor.
     if (drawing && event.pointerType === "touch") event.preventDefault();
@@ -101,6 +103,8 @@ export function ImageStage({
   function move(event: PointerEvent<HTMLButtonElement>) {
     const g = gesture.current;
     if (!g || g.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - g.screen.x, event.clientY - g.screen.y) >= 5)
+      g.moved = true;
     if (g.scroll && viewport.current) {
       viewport.current.scrollLeft = g.scroll.x + g.screen.x - event.clientX;
       viewport.current.scrollTop = g.scroll.y + g.screen.y - event.clientY;
@@ -123,7 +127,7 @@ export function ImageStage({
     if (!state || pan) {
       const dx = point.x - g.screen.x;
       const dy = point.y - g.screen.y;
-      if (!pan && Math.hypot(dx, dy) < 5) toggleZoom(g.start);
+      if (!pan && !g.moved && Math.hypot(dx, dy) < 5) toggleZoom(g.start);
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();

@@ -1,5 +1,6 @@
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  ChartNoAxesCombined,
   Check,
   ChevronDown,
   ChevronUp,
@@ -8,7 +9,12 @@ import {
   Eye,
   RefreshCw,
 } from "@inf.codes/ui/components/icons";
-import { defineView, useCore } from "@inf.codes/ui-runtime";
+import {
+  type ChatSelectionActions,
+  chatSelectionSlot,
+  defineView,
+  useCore,
+} from "@inf.codes/ui-runtime";
 import {
   type ReactNode,
   useEffect,
@@ -256,14 +262,83 @@ type Context = {
   };
 };
 
+const skill = `$${id}:inline-vis`;
+
+function ExternalChart({
+  source,
+  chatId,
+}: {
+  source: string;
+  chatId?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  function redraw() {
+    // Never open the path or send its contents back to a provider.
+    const text = `${skill}\n\nRedraw the previous chart inline using the data already in this chat. Keep the original language.`;
+    const event = new CustomEvent("inf:compose", {
+      cancelable: true,
+      detail: { chatId, text },
+    });
+    setFailed(window.dispatchEvent(event));
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border p-3 text-sm">
+      <ChartNoAxesCombined
+        className="size-4 text-muted-foreground"
+        aria-hidden
+      />
+      <details className="min-w-36 flex-1">
+        <summary className="cursor-pointer">
+          This chart uses another viewer
+        </summary>
+        <pre className="mt-2 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+          {source}
+        </pre>
+      </details>
+      {chatId && (
+        <Button type="button" size="sm" variant="outline" onClick={redraw}>
+          Redraw in chat
+        </Button>
+      )}
+      {failed && (
+        <p role="alert" className="w-full text-xs text-danger">
+          Couldn’t add the request to the draft.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function InlineVis({ preview }: Context) {
   const { state, selected } = useCore();
-  if (
-    preview?.tag !== "INLINE_VIS" ||
-    !state?.plugins.some((item) => item.id === id && item.enabled !== false)
-  )
+  if (!preview || (preview.tag !== "INLINE_VIS" && preview.tag !== "VISUALIZE"))
     return null;
+  const plugin = state?.plugins.find(
+    (item) => item.id === id && item.enabled !== false,
+  );
+  if (!state || !plugin) return null;
   const { data, chatId, turnId } = preview;
+  if (preview.tag === "VISUALIZE") {
+    if (
+      !data ||
+      typeof data !== "object" ||
+      !("external" in data) ||
+      typeof data.external !== "string"
+    )
+      return null;
+    const writable =
+      !preview.archived &&
+      plugin.skills?.some((item) => item.name === "inline-vis") &&
+      !state.turns.some(
+        (turn) => turn.chatId === chatId && turn.status === "waiting_for_input",
+      );
+    return (
+      <ExternalChart
+        source={data.external}
+        chatId={writable ? chatId : undefined}
+      />
+    );
+  }
   if (
     data &&
     typeof data === "object" &&
@@ -302,6 +377,39 @@ function InlineVis({ preview }: Context) {
   );
 }
 
+function Visualize({
+  canCompose,
+  quotation,
+  insertText,
+}: ChatSelectionActions) {
+  const { state } = useCore();
+  if (
+    !canCompose ||
+    !state?.plugins.some(
+      (plugin) =>
+        plugin.id === id &&
+        plugin.enabled !== false &&
+        plugin.skills?.some((skill) => skill.name === "inline-vis"),
+    )
+  )
+    return null;
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="ghost"
+      className="pointer-coarse:h-10 max-[365px]:[&>[aria-hidden]]:hidden!"
+      onClick={() => insertText(`${skill}\n\n${quotation}`)}
+    >
+      <ChartNoAxesCombined aria-hidden />
+      Visualize
+    </Button>
+  );
+}
+
 export default defineView((ui) => {
   ui.slots.add<Context>("chat.widgets/v1", InlineVis);
+  // Keep the 1.0 slot set on hosts that predate text selection.
+  if (chatSelectionSlot)
+    ui.slots.add<ChatSelectionActions>(chatSelectionSlot, Visualize);
 });

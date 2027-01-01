@@ -4,7 +4,11 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 type Visual = {
   start: number;
   end: number;
-  data: { html: string } | { directive: string } | { writing: true };
+  data:
+    | { html: string }
+    | { directive: string }
+    | { writing: true }
+    | { external: string };
 };
 
 export type ReplyVisuals = {
@@ -19,13 +23,14 @@ export type ReplyVisuals = {
 export function visualBlocks(text: string, status: Turn["status"]) {
   const blocks: Visual[] = [];
   if (
-    !text.includes("inline-vis") ||
+    (!text.includes("inline-vis") && !text.includes("visualize")) ||
     text.length > 100_000 ||
     /(?:^|\n)(?:[>*_#~-][ \t]*){500,}/.test(text)
   )
     return blocks;
   const streaming = status === "running" || status === "waiting_for_input";
   if (!streaming && status !== "completed") return blocks;
+  const last = text.trimEnd().length;
   for (const node of fromMarkdown(text).children) {
     if (blocks.length >= 8) break;
     const start = node.position?.start.offset;
@@ -52,7 +57,8 @@ export function visualBlocks(text: string, status: Turn["status"]) {
       const from = child.position?.start.offset;
       const to = child.position?.end.offset;
       if (from === undefined || to === undefined) continue;
-      const lines = /^ {0,3}(::inline-vis\{[^\r\n]*\})[ \t]*$/gm;
+      const lines =
+        /^ {0,3}(::inline-vis\{[^\r\n]*\}|visualize[ \t]+\{[^\r\n]*\})[ \t]*$/gm;
       for (const line of text.slice(from, to).matchAll(lines)) {
         const at = from + line.index;
         const after = at + line[0].length;
@@ -64,7 +70,20 @@ export function visualBlocks(text: string, status: Turn["status"]) {
           (after < text.length && !/[\r\n]/.test(text[after]))
         )
           continue;
-        blocks.push({ start: at, end: after, data: { directive: line[1] } });
+        const source = line[1];
+        if (source.startsWith("visualize")) {
+          // Other clients emit a final file reference. Keep it inert, even
+          // when its path happens to be inside the current workspace.
+          if (
+            after < last ||
+            source.length > 2048 ||
+            !/^visualize\s+\{\s*"path"\s*:\s*"[^"]+\.html?"\s*\}$/.test(source)
+          )
+            continue;
+          blocks.push({ start: at, end: after, data: { external: source } });
+        } else {
+          blocks.push({ start: at, end: after, data: { directive: source } });
+        }
         if (blocks.length >= 8) return blocks;
       }
     }

@@ -9,7 +9,6 @@ export type Options = {
   sessionOptions?: Record<string, boolean | string>;
 };
 export type Draft = Options & {
-  permission?: "workspace-write" | "read-only" | "full" | "auto";
   text: string;
   attachments: Attachment[];
   operation?: {
@@ -30,23 +29,9 @@ export type Draft = Options & {
 const empty: Draft = { text: "", attachments: [] };
 
 // Keep drafts separate across machines and between an agent question and the
-// next message. Refreshing a tab never restores a temporary write permission.
+// next message. Drafts never carry grants, even when restored or moved.
 export class Drafts {
   #all = new Map<string, Draft>();
-  #connection?: string;
-  // Full access follows the chat on this live connection. Other write modes
-  // belong to one unsent draft. Never restore grants from storage.
-  bindConnection(connection?: string) {
-    if (connection && this.#connection === connection) return;
-    this.#connection = connection;
-    for (const [key, draft] of this.#all) {
-      if (draft.permission) this.set(key, { ...draft, permission: undefined });
-    }
-  }
-  // Read the live grant, not the snapshot captured before an async request.
-  chatPermission(key: string): "full" | undefined {
-    return this.get(key).permission === "full" ? "full" : undefined;
-  }
   #listeners = new Set<() => void>();
   subscribe = (notify: () => void) => {
     this.#listeners.add(notify);
@@ -157,7 +142,7 @@ export class Drafts {
   set(key: string, value: Draft) {
     this.#all.set(key, value);
     try {
-      const { busy, error, permission, inFlight, ...persisted } = value;
+      const { busy, error, inFlight, ...persisted } = value;
       // Reloading during an RPC loses its receipt. Never silently replay an
       // in-flight prompt, queue entry, steer or one-time agent decision.
       if (inFlight) persisted.uncertain = inFlight;

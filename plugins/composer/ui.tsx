@@ -15,10 +15,10 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import {
+  type ComposerContext,
   defineView,
   errorMessage,
   Icon,
-  type Selection,
   Slot,
   type Turn,
   useCore,
@@ -50,6 +50,11 @@ import { ModelButton } from "./model-button";
 import { type Choice, codex, notes, usesAcp } from "./models";
 import { Destination, Usage, useDevice } from "./options";
 import { FullAccess, PermissionMenu } from "./permission-menu";
+import {
+  type Permission,
+  permissionKey,
+  useCodexPermission,
+} from "./permissions";
 import { Previews } from "./previews";
 import { useProvider } from "./provider";
 import { Queue } from "./queue";
@@ -64,7 +69,7 @@ type Preference = {
 type Props = {
   store: Drafts;
   draftKey: string;
-  selection: Selection;
+  selection: ComposerContext;
   openWorktree: (workspaceId: string) => void;
   chatId: string;
   workspaceId: string;
@@ -109,7 +114,7 @@ function Editor({
   turn,
   last,
 }: Props) {
-  const { state, call, plugin, query, error } = useCore();
+  const { state, selected, call, plugin, query, error } = useCore();
   const fresh = !!selection.draft && !selection.chat;
   const mounted = useRef(false);
   const undo = useRef<
@@ -122,7 +127,7 @@ function Editor({
   const [stopping, setStopping] = useState(false);
   const preparing = useRef(false);
   const imports = useRef<{ source: File[] | string; replace?: Trigger }[]>([]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
@@ -196,23 +201,15 @@ function Editor({
     revision,
   );
   const { providers, available } = catalog;
-  const [confirm, review] = useState(false);
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
-  useEffect(() => {
-    // On navigation getProvider has not resolved on the first render.
-    // Clear only once we know the chosen provider changed or is unavailable.
-    if (
-      error ||
-      problem ||
-      ((providerId || provider) && (!available || providerId !== codex))
-    ) {
-      review(false);
-      const current = store.get(draftKey);
-      if (current.permission)
-        store.set(draftKey, { ...current, permission: undefined });
-    }
-  }, [store, draftKey, error, problem, available, providerId, provider]);
   const isCodex = available && providerId === codex && !waiting;
+  const permissionScope = isCodex
+    ? permissionKey(state?.identity, selected)
+    : undefined;
+  const editable = !!permissionScope && !error && !problem;
+  const access = useCodexPermission(permissionScope, editable);
+  const [confirm, review] = useState(false);
+  useLayoutEffect(() => review(false), [editable, access.value]);
   const isAcp = available && usesAcp(providerId);
   const length = lengthOf(draft.text);
   const readOnly = !!(
@@ -223,7 +220,12 @@ function Editor({
   );
   const locked = readOnly || recording;
   const canSend =
-    !reading && !locked && !error && available && (waiting || !problem);
+    !reading &&
+    !locked &&
+    !error &&
+    available &&
+    (waiting || !problem) &&
+    (!isCodex || editable);
   const enabled =
     canSend &&
     (!!draft.text.trim() || !!draft.attachments.length) &&
@@ -240,6 +242,15 @@ function Editor({
   function edit(changes: Partial<Draft>) {
     undo.current = undefined;
     patch({ error: undefined, operation: undefined, ...changes });
+  }
+  function setPermission(next: Permission) {
+    if (locked || !editable || !mounted.current) return;
+    if (access.save(next)) edit({});
+    else
+      patch({
+        error:
+          "Could not save agent permissions. Check the current setting before sending.",
+      });
   }
   function close() {
     setMenu(false);
@@ -326,7 +337,7 @@ function Editor({
       preparing.current ||
       (!answer && !enabled) ||
       live.busy ||
-      live.permission !== draft.permission ||
+      (isCodex && !access.current()) ||
       (steer && !steerEligible)
     )
       return;
@@ -375,7 +386,7 @@ function Editor({
         patch({ createdChatId: destination, inFlight: "send" });
         if (!mounted.current)
           throw Error("Chat created. Return to this draft to send.");
-        if (store.get(draftKey).permission !== draft.permission)
+        if (isCodex && !access.current())
           throw Error("Permissions changed. Check this draft before sending.");
         phase = "send";
       }
@@ -416,7 +427,7 @@ function Editor({
                 }
               : {}),
             ...(isAcp ? { sessionOptions: draft.sessionOptions } : {}),
-            ...(isCodex ? { permission: draft.permission ?? "read-only" } : {}),
+            ...(isCodex ? { permission: access.value } : {}),
           },
         );
         if (!result?.id || (result.chatId && result.chatId !== destination))
@@ -434,7 +445,6 @@ function Editor({
         serviceTier: draft.serviceTier,
         promptMode: draft.promptMode,
         sessionOptions: draft.sessionOptions,
-        permission: isCodex ? store.chatPermission(draftKey) : undefined,
       };
       if (fresh) {
         const key = keyFor(state?.identity.nodeId, destination);
@@ -444,7 +454,6 @@ function Editor({
           !existing.attachments.length &&
           !existing.busy &&
           !existing.operation &&
-          !existing.permission &&
           !existing.selectedProvider &&
           !existing.model
         )
@@ -461,7 +470,6 @@ function Editor({
         inFlight: undefined,
         error: unknown ? undefined : message,
         uncertain: unknown ? phase : undefined,
-        ...(unknown ? { permission: store.chatPermission(draftKey) } : {}),
       });
     }
   }
@@ -503,7 +511,6 @@ function Editor({
       promptMode: next?.promptMode,
       serviceTier: next?.serviceTier,
       sessionOptions: next?.sessionOptions,
-      ...(id !== providerId ? { permission: undefined } : {}),
     };
     if (selection.draft) {
       edit({ ...options, selectedProvider: id });
@@ -643,7 +650,7 @@ function Editor({
         : detail.text;
       const text = [draft.text, incoming].filter(Boolean).join("\n\n");
       check(attachments, text);
-      edit({ text, attachments, permission: store.chatPermission(draftKey) });
+      edit({ text, attachments });
       close();
       focus(text.length);
       event.preventDefault();
@@ -834,6 +841,7 @@ function Editor({
   const messageError =
     draft.error ||
     problem ||
+    (isCodex && !permissionScope && "Cannot identify the target computer.") ||
     ((waiting || provider) && !available
       ? turn
         ? "Provider unavailable on this computer."
@@ -1008,6 +1016,8 @@ function Editor({
               </div>
             )}
             <Previews
+              chatId={chatId}
+              AttachmentPreview={selection.AttachmentPreview}
               files={draft.attachments}
               busy={locked || reading}
               remove={(index) => {
@@ -1270,12 +1280,13 @@ function Editor({
               )}
               {isCodex && (
                 <PermissionMenu
-                  value={draft.permission}
-                  disabled={locked || !!error || !!problem}
+                  device={device}
+                  value={access.value}
+                  disabled={locked || !editable}
                   onChange={(permission) =>
-                    permission === "full" && draft.permission !== "full"
+                    permission === "full" && access.value !== "full"
                       ? review(true)
-                      : edit({ permission })
+                      : setPermission(permission)
                   }
                 />
               )}
@@ -1284,8 +1295,7 @@ function Editor({
                 open={confirm}
                 close={() => review(false)}
                 allow={() => {
-                  if (confirm && isCodex && !locked && !error && !problem)
-                    edit({ permission: "full" });
+                  if (confirm) setPermission("full");
                   review(false);
                 }}
               />
@@ -1335,10 +1345,7 @@ function Editor({
                       const separator =
                         !before.text || /\s$/.test(before.text) ? "" : " ";
                       const text = before.text + separator + phrase;
-                      edit({
-                        text,
-                        permission: store.chatPermission(draftKey),
-                      });
+                      edit({ text });
                       undo.current = {
                         before,
                         after: store.get(draftKey),
@@ -1482,24 +1489,12 @@ function Composer({
   selection,
 }: {
   store: Drafts;
-  selection: Selection;
+  selection: ComposerContext;
 }) {
-  const { state, error } = useCore();
+  const { state, selected } = useCore();
   const { chat, draft } = selection;
   const id = chat?.id ?? draft?.id;
   const node = state?.identity.nodeId;
-  const connection =
-    state &&
-    !error &&
-    state.plugins.some(
-      (p) =>
-        p.provider?.id === codex &&
-        p.enabled !== false &&
-        p.configured !== false,
-    )
-      ? JSON.stringify([state.identity.networkId, node])
-      : undefined;
-  useLayoutEffect(() => store.bindConnection(connection), [store, connection]);
   const transfer = useRef<{
     source: string;
     workspace: string;
@@ -1526,7 +1521,7 @@ function Composer({
   const draftKey = keyFor(state?.identity.nodeId, id, turn?.interactionId);
   return (
     <Editor
-      key={JSON.stringify([state?.identity.networkId, draftKey])}
+      key={JSON.stringify([permissionKey(state?.identity, selected), draftKey])}
       {...{ store, draftKey, selection, turn }}
       openWorktree={(workspace) => {
         transfer.current = { source: draftKey, workspace, node };
@@ -1541,7 +1536,7 @@ function Composer({
 
 export default defineView((ui) => {
   const store = new Drafts();
-  ui.slots.add("chat.composer/v1", (selection: Selection) => (
+  ui.slots.add("chat.composer/v1", (selection: ComposerContext) => (
     <Composer store={store} selection={selection} />
   ));
 });

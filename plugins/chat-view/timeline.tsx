@@ -29,6 +29,7 @@ import {
   transcript,
   useHistory,
 } from "./history";
+import { SelectionActions } from "./selection";
 import { TurnRow } from "./turn";
 
 function Export({
@@ -369,6 +370,8 @@ function Feed({
                   ref={window.measure}
                   data-virtual-row={index}
                   data-turn={item.i === 0 ? turn.id : undefined}
+                  data-message-id={item.message?.id}
+                  data-message-turn={item.message?.turnId}
                   data-from={item.from}
                   data-live-reply={!item.message || undefined}
                   aria-posinset={index + 1}
@@ -401,6 +404,17 @@ function Feed({
           </ol>
         </MessageGroup>
       </MessageScroller>
+      <SelectionActions
+        viewport={viewport}
+        chatId={chat.id}
+        canCompose={
+          !chat.archived &&
+          !state?.turns.some(
+            (turn) =>
+              turn.chatId === chat.id && turn.status === "waiting_for_input",
+          )
+        }
+      />
       {!!items.length && (
         <div className="chat-export">
           <Export chat={chat} read={read} history={history} />

@@ -8,9 +8,11 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
+  type Attachment,
   type Chat,
   type Client,
   errorMessage,
+  type Message,
   type Project,
   type Workspace,
 } from "./client";
@@ -29,6 +31,24 @@ export { type Area, PageOutlet, type PageProps } from "./navigation";
 export * from "./updates";
 
 import type { LocalViews } from "./updates";
+
+/** Older UI hosts lack this export and require an unchanged set of slots on update. */
+export const chatSelectionSlot = "chat.selection.actions/v1";
+
+/** Snapshot for chat.selection.actions/v1. No Range, DOM node or full message. */
+export type ChatSelectionActions = Readonly<{
+  text: string;
+  /** Multiline Markdown blockquote suitable for the draft, with skill mentions escaped. */
+  quotation: string;
+  chatId: string;
+  turnId: string;
+  messageId: string;
+  role: Message["role"];
+  canCompose: boolean;
+  /** Append to this chat’s draft and focus it. Returns false if stale or rejected. */
+  insertText(text: string): boolean;
+  dismiss(): void;
+}>;
 
 /** Shared context for the workbench v1 slots. */
 export interface Selection {
@@ -50,6 +70,17 @@ export interface Selection {
     sheet?: { style: { width: number; maxWidth: string }; divider: ReactNode };
     show(id?: string): void;
   };
+}
+
+export interface AttachmentPreviewProps {
+  file: Attachment;
+  chatId: string;
+  close(): void;
+}
+
+/** chat.composer/v1. Older chat views only provide the selection. */
+export interface ComposerContext extends Selection {
+  AttachmentPreview?: ComponentType<AttachmentPreviewProps>;
 }
 
 interface ViewAPI extends NavigationAPI {

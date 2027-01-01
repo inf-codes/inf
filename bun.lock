@@ -196,6 +196,7 @@
         "katex": "0.19.4",
         "mdast-util-from-markdown": "2.1.0",
         "react": "catalog:",
+        "react-dom": "catalog:",
         "react-markdown": "10.1.0",
         "remark-gfm": "4.0.1",
       },
@@ -203,6 +204,7 @@
         "@inf.codes/tsconfig": "workspace:*",
         "@types/mdast": "4.0.4",
         "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -360,7 +362,7 @@
     },
     "plugins/inline-vis": {
       "name": "@inf.codes/plugin-inline-vis",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
         "@inf.codes/ui": "workspace:*",

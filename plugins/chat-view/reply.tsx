@@ -19,7 +19,12 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({
   const blocks = visuals && segmentBlocks(visuals.blocks, offset, text.length);
   if (!visuals || !blocks?.length)
     return (
-      <Markdown text={text} streaming={streaming} disclosureId={disclosureId} />
+      <Markdown
+        answer
+        text={text}
+        streaming={streaming}
+        disclosureId={disclosureId}
+      />
     );
 
   const { chatId, turnId, archived } = visuals;
@@ -30,6 +35,7 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({
     if (value.trim())
       parts.push(
         <Markdown
+          answer
           key={cursor}
           disclosureId={disclosureId && JSON.stringify([disclosureId, cursor])}
           text={value}
@@ -47,7 +53,7 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({
           name="chat.widgets/v1"
           context={{
             preview: {
-              tag: "INLINE_VIS",
+              tag: "external" in block.data ? "VISUALIZE" : "INLINE_VIS",
               data: block.data,
               chatId,
               turnId,
@@ -56,7 +62,11 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({
           }}
         />
         <div className="hidden first:block">
-          <Markdown text={text.slice(start, cursor)} streaming={streaming} />
+          <Markdown
+            answer
+            text={text.slice(start, cursor)}
+            streaming={streaming}
+          />
         </div>
       </div>,
     );

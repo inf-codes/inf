@@ -273,6 +273,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     });
     await button("Preview note.txt").click();
     const dialog = page.getByRole("dialog", { name: "note.txt" });
+    await dialog.getByRole("button", { name: "Copy attachment" }).waitFor();
     expect(await dialog.locator("pre").textContent()).toBe(
       "Review <strong>this</strong>",
     );
@@ -306,6 +307,13 @@ test("composer keeps drafts, previews attachments and queues a message with expl
         }),
       );
     });
+    await button("Preview shot.png").click();
+    await button("Zoom in").click();
+    await button("Fit image").click();
+    await button("Annotate").waitFor();
+    await button("Download image").waitFor();
+    await page.keyboard.press("Escape");
+    await button("Image canvas").waitFor({ state: "detached" });
     await button("Preview shot.png").waitFor();
     await input.evaluate((el) => {
       const drag = new DataTransfer();
@@ -465,14 +473,14 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await page.locator('[data-chat-model][title*="Plan"]').waitFor();
     await button("Read only").click();
     await page.getByRole("menuitemradio", { name: /Workspace write/ }).click();
-    await button("Workspace write for this message").waitFor();
-    await button("Workspace write for this message").click();
+    await button("Workspace write").waitFor();
+    await button("Workspace write").click();
     await page.getByRole("menuitemradio", { name: /Full access/ }).click();
     await page
       .getByRole("dialog", { name: "Give Codex full access?" })
       .waitFor();
     await button("Cancel").click();
-    await button("Workspace write for this message").waitFor();
+    await button("Workspace write").waitFor();
     await shot("desktop-draft");
     await button("Send message").click();
     await composer
@@ -494,7 +502,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
       "shot.png",
       "extra.txt",
     ]);
-    await button("Read only").waitFor();
+    await button("Workspace write").waitFor();
     await button("6% context used").waitFor();
     await input.fill("Correct this now");
     await button("Send a follow-up now").click();
@@ -511,7 +519,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await button("Remove from queue").waitFor();
     expect(submissions.at(-1)).toMatchObject({
       text: "Next task",
-      permission: "read-only",
+      permission: "workspace-write",
     });
     await shot("desktop");
     await page.setViewportSize({ width: 390, height: 844 });
@@ -553,13 +561,13 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     expect(await button("Stop").isDisabled()).toBe(true);
     expect(stops).toBe(1);
     await button("I checked").click();
-    await button("Read only").click();
+    await button("Workspace write").click();
     await page.getByRole("menuitemradio", { name: /Full access/ }).click();
     await page
       .getByRole("dialog", { name: "Give Codex full access?" })
-      .getByRole("button", { name: "Allow for this chat" })
+      .getByRole("button", { name: "Allow for all chats" })
       .click();
-    await button("Full access for this chat").waitFor();
+    await button("Full access").waitFor();
     offline = true;
     await page.locator('button[aria-label="Queue message"]:disabled').waitFor();
     const sent = submissions.length;
@@ -568,10 +576,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     expect(await input.inputValue()).toBe("Return to me");
     offline = false;
     await page.locator('button[aria-label="Queue message"]:enabled').waitFor();
-    await button("Read only").click();
-    await page.getByRole("menuitemradio", { name: /Full access/ }).click();
-    await button("Allow for this chat").click();
-    await button("Full access for this chat").waitFor();
+    await button("Full access").waitFor();
     Object.assign(state.turns[0], {
       status: "waiting_for_input",
       interactionId: "request",
@@ -585,7 +590,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     await button("Allow once").click();
     await input.waitFor();
     expect(await input.inputValue()).toBe("Return to me");
-    await button("Full access for this chat").waitFor();
+    await button("Full access").waitFor();
     await button("Send message").click();
     await button("Stop").waitFor();
     expect(submissions.at(-1)?.permission).toBe("full");
@@ -596,7 +601,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
       permission: "full",
       text: "Follow up with the same permissions",
     });
-    await button("Full access for this chat").click();
+    await button("Full access").click();
     await page.getByRole("menuitemradio", { name: /Read only/ }).click();
     await button("Remove from queue").click();
     await button("Remove from queue").waitFor({ state: "detached" });
@@ -617,14 +622,16 @@ test("composer keeps drafts, previews attachments and queues a message with expl
   }
 }, 45000);
 
-test("full access moves from a fresh draft to the created chat only, and cannot be restored by a late receipt", async () => {
+test("Codex permissions follow this computer across chats and reloads, and cannot be restored by a late receipt", async () => {
   const { browser, connect, errors } = await desktopHarness();
   const page = browser.pages()[0];
   const button = (name: string) =>
     page.getByRole("button", { name, exact: true });
   const input = page.getByRole("textbox", { name: "Message", exact: true });
-  const full = button("Full access for this chat");
+  const full = button("Full access");
   const id = "inf.provider-codex";
+  const notebook = "inf.provider-notes";
+  let provider = id;
   const state: Snapshot = {
     identity: { networkId: "n", nodeId: "owner", deviceId: "Mac" },
     projects: [{ id: "repo", path: "/Atlas", name: "Atlas" }],
@@ -635,6 +642,12 @@ test("full access moves from a fresh draft to the created chat only, and cannot 
     cursor: 1,
     plugins: [
       { id, version: "1", permissions: [], provider: { id, name: "Codex" } },
+      {
+        id: notebook,
+        version: "1",
+        permissions: [],
+        provider: { id: notebook, name: "No assistant" },
+      },
     ],
   };
   const sent: Submission[] = [];
@@ -651,7 +664,7 @@ test("full access moves from a fresh draft to the created chat only, and cannot 
       const rpc = payload as { method: string; params: Submission };
       switch (rpc.method) {
         case "getProvider":
-          return { providerId: id, revision: 0 };
+          return { providerId: provider, revision: 0 };
         case "preferences":
           return { model: "", revision: 0 };
         case "check":
@@ -679,7 +692,8 @@ test("full access moves from a fresh draft to the created chat only, and cannot 
     await page.getByPlaceholder("Start a new chat…").waitFor();
     await button("Read only").click();
     await page.getByRole("menuitemradio", { name: /Full access/ }).click();
-    await button("Allow for this chat").click();
+    await page.getByText(/current and future chats/).waitFor();
+    await button("Allow for all chats").click();
     await input.fill("First message");
     await button("Send message").click();
     await page.getByText(/Rejected by provider/).waitFor();
@@ -691,15 +705,20 @@ test("full access moves from a fresh draft to the created chat only, and cannot 
     expect(sent[1]).toEqual(sent[0]);
     await button("New chat in Atlas").click();
     await page.getByPlaceholder("Start a new chat…").waitFor();
-    await button("Read only").waitFor();
+    await full.waitFor();
     await button("Other chat").click();
-    await button("Read only").waitFor();
+    await full.waitFor();
     await button("Created chat").click();
     await full.waitFor();
     await input.fill("Second message");
     await button("Send message").click();
     await expect.poll(() => sent.length).toBe(3);
     expect(sent[2]).toMatchObject({ chatId: "created", permission: "full" });
+    await button("Other chat").click();
+    await full.click();
+    await page.getByRole("menuitemradio", { name: /Read only/ }).click();
+    await button("Created chat").click();
+    await button("Read only").waitFor();
     state.plugins[0].enabled = false;
     state.cursor++;
     await page.getByText(/Provider unavailable/).waitFor();
@@ -709,15 +728,120 @@ test("full access moves from a fresh draft to the created chat only, and cannot 
     state.cursor++;
     await button("Read only").click();
     await page.getByRole("menuitemradio", { name: /Full access/ }).click();
-    await button("Allow for this chat").click();
+    await button("Allow for all chats").click();
     await full.waitFor();
-    await input.fill("Keep the words only");
+    await input.fill("Keep this draft");
+    await page.reload();
+    await full.waitFor();
+    expect(await input.inputValue()).toBe("Keep this draft");
+    for (const field of ["networkId", "deviceId", "nodeId"] as const) {
+      const original = state.identity[field];
+      state.identity[field] = "other";
+      await page.reload();
+      await button("Read only").waitFor();
+      state.identity[field] = original;
+      await page.reload();
+      await full.waitFor();
+    }
+    provider = notebook;
+    await page.reload();
+    await page.locator('[data-chat-model][title*="No assistant"]').waitFor();
+    expect(await full.count()).toBe(0);
+    await button("Send message").click();
+    await expect.poll(() => input.inputValue()).toBe("");
+    expect(sent[3].providerId).toBe(notebook);
+    expect(sent[3].permission).toBeUndefined();
+    provider = id;
+    await page.reload();
+    await full.click();
+    await page.getByRole("menuitemradio", { name: /Automatic review/ }).click();
+    await button("Automatic review").waitFor();
+    await page.reload();
+    await button("Automatic review").waitFor();
+    await input.fill("Review automatically");
+    await button("Send message").click();
+    await expect.poll(() => input.inputValue()).toBe("");
+    expect(sent[4].permission).toBe("auto");
+    await button("Automatic review").click();
+    await page.getByRole("menuitemradio", { name: /Read only/ }).click();
     await page.reload();
     await button("Read only").waitFor();
-    expect(await input.inputValue()).toBe("Keep the words only");
     expect(errors).toEqual([]);
   } finally {
     receipt.resolve();
+    await browser.close();
+  }
+}, 30000);
+
+test("revoking access in another window blocks a stale first send and preserves the draft", async () => {
+  const { browser, connect, errors } = await desktopHarness();
+  const page = browser.pages()[0];
+  const other = await browser.newPage();
+  const id = "inf.provider-codex";
+  const state: Snapshot = {
+    identity: { networkId: "n", nodeId: "owner", deviceId: "Mac" },
+    projects: [{ id: "repo", path: "/Atlas", name: "Atlas" }],
+    workspaces: [{ id: "ws", projectId: "repo", path: "/Atlas" }],
+    chats: [{ id: "old", title: "Other chat", workspaceId: "ws", revision: 1 }],
+    messages: [],
+    turns: [],
+    cursor: 1,
+    plugins: [
+      { id, version: "1", permissions: [], provider: { id, name: "Codex" } },
+    ],
+  };
+  const sent: Submission[] = [];
+  const release = Promise.withResolvers<void>();
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  let created = 0;
+  async function bridge(method: string, payload: object) {
+    if (method === "network.list") return { configured: false, peers: [] };
+    if (method === "state.snapshot") return state;
+    if (method !== "plugin.call") return [];
+    const rpc = payload as { method: string; params: Submission };
+    if (rpc.method === "getProvider") return { providerId: id, revision: 0 };
+    if (rpc.method === "preferences") return { model: "", revision: 0 };
+    if (rpc.method === "check") return { models: [] };
+    if (rpc.method === "chat") {
+      created++;
+      await release.promise;
+      const chat = { id: "new", title: "Work", workspaceId: "ws", revision: 1 };
+      state.chats.push(chat);
+      state.cursor++;
+      return chat;
+    }
+    if (rpc.method === "send") {
+      sent.push(rpc.params);
+      return { id: "turn", chatId: "new" };
+    }
+    return [];
+  }
+  try {
+    await connect(page, bridge);
+    await connect(other, bridge);
+    await page.getByRole("button", { name: "New chat in Atlas" }).click();
+    await page.getByPlaceholder("Start a new chat…").waitFor();
+    await page.getByRole("button", { name: "Read only" }).click();
+    await page.getByRole("menuitemradio", { name: /Full access/ }).click();
+    await page.getByRole("button", { name: "Allow for all chats" }).click();
+    const send = page.getByRole("button", { name: "Send message" });
+    await input.fill("Check deployment");
+    await send.click();
+    await expect.poll(() => created).toBe(1);
+    await other.getByRole("button", { name: "Full access" }).click();
+    await other.getByRole("menuitemradio", { name: /Read only/ }).click();
+    await page.getByRole("button", { name: "Read only" }).waitFor();
+    release.resolve();
+    await page.getByText(/Permissions changed/).waitFor();
+    expect(await input.inputValue()).toBe("Check deployment");
+    expect(sent).toHaveLength(0);
+    await send.click();
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toMatchObject({ chatId: "new", permission: "read-only" });
+    expect(created).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    release.resolve();
     await browser.close();
   }
 }, 30000);

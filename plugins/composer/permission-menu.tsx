@@ -18,9 +18,8 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
-import type { Draft } from "./drafts";
+import type { Permission } from "./permissions";
 
-export type Permission = NonNullable<Draft["permission"]>;
 const permissions = [
   {
     value: "read-only",
@@ -30,19 +29,19 @@ const permissions = [
   },
   {
     value: "workspace-write",
-    label: "Workspace write for this message",
+    label: "Workspace write",
     short: "Edit",
     detail: "Allow edits in the workspace. Other actions may need approval.",
   },
   {
     value: "auto",
-    label: "Automatic review for this message",
+    label: "Automatic review",
     short: "Auto",
     detail: "Allow workspace edits and let Codex review approval requests.",
   },
   {
     value: "full",
-    label: "Full access for this chat",
+    label: "Full access",
     short: "Full",
     detail:
       "Allow commands, network access and edits outside the workspace without approval.",
@@ -54,7 +53,8 @@ export function PermissionMenu({
   value = "read-only",
   onChange,
   disabled,
-}: Props & { disabled: boolean }) {
+  device,
+}: Props & { disabled: boolean; device: string }) {
   const active = permissions.find((p) => p.value === value) ?? permissions[0];
   const Glyph =
     value === "full" ? ShieldAlert : value === "auto" ? ShieldCheck : Shield;
@@ -100,6 +100,9 @@ export function PermissionMenu({
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
             Agent permissions
+            <span className="block truncate font-normal">
+              All Codex chats · {device}
+            </span>
           </DropdownMenuLabel>
           <DropdownMenuRadioGroup
             value={active.value}
@@ -157,17 +160,20 @@ export function FullAccess({
       <DialogContent>
         <DialogTitle>Give Codex full access?</DialogTitle>
         <p>
-          For every message you send in this chat, Codex can run commands,
-          access the network and change files anywhere on{" "}
-          <strong>{device}</strong> without asking. Full access ends when you
-          change permissions, switch providers, disconnect or reload.
+          Codex can run commands, access the network and change files anywhere
+          on <strong className="wrap-anywhere">{device}</strong> without asking.
+        </p>
+        <p>
+          This applies to every message you send from this client in all current
+          and future chats on that computer. It stays on after you restart Inf
+          until you change agent permissions.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button type="button" variant="destructive" onClick={allow}>
-            Allow for this chat
+            Allow for all chats
           </Button>
         </div>
       </DialogContent>

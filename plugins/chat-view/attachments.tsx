@@ -8,6 +8,7 @@ import {
 } from "@inf.codes/ui/components/dialog";
 import {
   type Attachment,
+  type AttachmentPreviewProps,
   errorMessage,
   Icon,
   type Turn,
@@ -18,6 +19,7 @@ import {
   type ReactNode,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -236,6 +238,62 @@ export async function loadFiles(
   return result;
 }
 
+function TextPreview({ file }: { file: Attachment }) {
+  const text = useMemo(() => {
+    try {
+      return new TextDecoder("utf-8", { fatal: true }).decode(
+        Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0)),
+      );
+    } catch {
+      return undefined;
+    }
+  }, [file]);
+  return (
+    <DialogContent className="grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(90vw,860px)]">
+      <DialogTitle className="truncate pr-8">{file.name}</DialogTitle>
+      {text === undefined ? (
+        <p role="alert">Couldn’t open this file as UTF-8 text.</p>
+      ) : (
+        <>
+          <pre className="m-0 max-h-[60dvh] overflow-auto overscroll-contain rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
+            {text}
+          </pre>
+          <div className="flex justify-end">
+            <Copy label="Copy attachment" text={text} />
+          </div>
+        </>
+      )}
+    </DialogContent>
+  );
+}
+
+export function AttachmentPreview({
+  file,
+  chatId,
+  close,
+  archived,
+}: AttachmentPreviewProps & { archived?: boolean }) {
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      {file.mime === "text/plain" ? (
+        <TextPreview file={file} />
+      ) : (
+        <ImagePreview
+          file={file}
+          chatId={chatId}
+          close={close}
+          archived={archived}
+        />
+      )}
+    </Dialog>
+  );
+}
+
 export function Files({
   turn,
   archived,
@@ -246,7 +304,7 @@ export function Files({
   output: boolean;
 }) {
   const { query } = useCore();
-  const [preview, setPreview] = useState<{ file: Attachment; text?: string }>();
+  const [preview, setPreview] = useState<Attachment>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const items = output ? turn.images : turn.attachments;
@@ -262,14 +320,7 @@ export function Files({
     setError("");
     try {
       const files = thumbnail.content ?? (await loadFiles(query, turn, output));
-      const file = files[index];
-      const text =
-        file.mime === "text/plain"
-          ? new TextDecoder("utf-8", { fatal: true }).decode(
-              Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0)),
-            )
-          : undefined;
-      setPreview({ file, text });
+      setPreview(files[index]);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -345,33 +396,12 @@ export function Files({
         </p>
       )}
       {preview && (
-        <Dialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setPreview(undefined);
-          }}
-        >
-          {preview.text !== undefined ? (
-            <DialogContent className="grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(90vw,860px)]">
-              <DialogTitle className="truncate pr-8">
-                {preview.file.name}
-              </DialogTitle>
-              <pre className="m-0 max-h-[60dvh] overflow-auto rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
-                {preview.text}
-              </pre>
-              <div className="flex justify-end">
-                <Copy label="Copy attachment" text={preview.text} />
-              </div>
-            </DialogContent>
-          ) : (
-            <ImagePreview
-              file={preview.file}
-              chatId={turn.chatId}
-              close={() => setPreview(undefined)}
-              archived={archived}
-            />
-          )}
-        </Dialog>
+        <AttachmentPreview
+          file={preview}
+          chatId={turn.chatId}
+          close={() => setPreview(undefined)}
+          archived={archived}
+        />
       )}
     </div>
   );

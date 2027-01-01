@@ -145,24 +145,30 @@ const components: Components = {
 
 export const Markdown = memo(function Markdown({
   text,
+  answer = false,
   streaming = false,
   disclosureId,
 }: {
   text: string;
+  answer?: boolean;
   streaming?: boolean;
   disclosureId?: string;
 }) {
   // Avoid building an unbounded syntax tree for a pasted log.
   if (text.length > 100_000 || /(?:^|\n)(?:[>*_#~-][ \t]*){500,}/.test(text))
     return (
-      <p dir="auto" className="whitespace-pre-wrap">
+      <p
+        data-answer={answer ? "" : undefined}
+        dir="auto"
+        className="whitespace-pre-wrap"
+      >
         {text}
       </p>
     );
   const math = equations(text);
   return (
     <div
-      data-answer=""
+      data-answer={answer ? "" : undefined}
       dir="auto"
       className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >

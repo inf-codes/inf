@@ -20,7 +20,7 @@ import {
   useCore,
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Action, Copy, compose } from "./actions";
+import { Action, Copy, compose, quoteText } from "./actions";
 import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
 import { AnnotatedText, Files, loadFiles } from "./attachments";
 import { useDisclosure } from "./disclosure";
@@ -153,7 +153,7 @@ function Actions({
         ? await loadFiles(query, turn, false)
         : undefined;
     if (!current.current) return;
-    const text = mine ? message.text : message.text.replace(/^/gm, "> ");
+    const text = mine ? message.text : quoteText(message.text);
     compose(chat.id, text, files);
   }
   return (
@@ -237,7 +237,8 @@ export function TurnRow({
     !turn.origin &&
     message.chatId === chat.id &&
     message.turnId === turn.id &&
-    message.text.includes("inline-vis") &&
+    (message.text.includes("inline-vis") ||
+      message.text.includes("visualize")) &&
     state?.plugins.some(
       (item) => item.id === "inf.inline-vis" && item.enabled !== false,
     )

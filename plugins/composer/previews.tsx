@@ -4,6 +4,8 @@ import {
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
 import { FileText, X } from "@inf.codes/ui/components/icons";
+import { useSwipeDown } from "@inf.codes/ui/hooks/use-swipe-down";
+import type { ComposerContext } from "@inf.codes/ui-runtime";
 import { useState } from "react";
 import { type Attachment, contents, size } from "./files";
 
@@ -11,16 +13,21 @@ function image(file: Attachment) {
   return `data:${file.mime};base64,${file.data}`;
 }
 export function Previews({
+  chatId,
+  AttachmentPreview,
   files,
   remove,
   busy,
 }: {
+  chatId: string;
+  AttachmentPreview?: ComposerContext["AttachmentPreview"];
   files: Attachment[];
   remove: (index: number) => void;
   busy: boolean;
 }) {
   const [selected, preview] = useState<Attachment>();
   if (!files.length) return null;
+  const close = () => preview(undefined);
   return (
     <>
       <ul
@@ -67,34 +74,47 @@ export function Previews({
           </li>
         ))}
       </ul>
-      <Dialog
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) preview(undefined);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] min-w-0 max-w-[min(94vw,72rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 sm:max-w-[min(94vw,72rem)]">
-          <DialogTitle className="truncate pr-8">{selected?.name}</DialogTitle>
-          {selected && (
-            <>
-              <span className="text-[12px] text-dim">
-                {selected.mime} · {Math.ceil(size(selected) / 1024)} KB
-              </span>
-              {selected.mime === "text/plain" ? (
-                <pre className="m-0 min-w-0 overflow-auto overscroll-contain rounded-lg bg-foreground/5 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
-                  {contents(selected)}
-                </pre>
-              ) : (
-                <img
-                  alt={selected.name}
-                  src={image(selected)}
-                  className="mx-auto max-h-[75dvh] max-w-full object-contain"
-                />
-              )}
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      {selected &&
+        (AttachmentPreview ? (
+          <AttachmentPreview file={selected} chatId={chatId} close={close} />
+        ) : (
+          <FallbackPreview file={selected} close={close} />
+        ))}
     </>
+  );
+}
+
+// Older or alternative chat views can still mount a standalone composer.
+function FallbackPreview({ file, close }: { file: Attachment; close(): void }) {
+  const swipe = useSwipeDown(file.mime === "text/plain" ? undefined : close);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <DialogContent
+        {...swipe}
+        className="max-h-[90dvh] min-w-0 max-w-[min(94vw,72rem)] grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] gap-3 sm:max-w-[min(94vw,72rem)]"
+      >
+        <DialogTitle className="truncate pr-8">{file.name}</DialogTitle>
+        <span className="text-[12px] text-dim">
+          {file.mime} · {Math.ceil(size(file) / 1024)} KB
+        </span>
+        {file.mime === "text/plain" ? (
+          <pre className="m-0 min-w-0 overflow-auto overscroll-contain rounded-lg bg-foreground/5 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">
+            {contents(file)}
+          </pre>
+        ) : (
+          <img
+            alt={file.name}
+            src={image(file)}
+            draggable={false}
+            className="mx-auto max-h-[75dvh] max-w-full touch-pinch-zoom select-none object-contain"
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

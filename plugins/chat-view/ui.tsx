@@ -16,6 +16,7 @@ import {
   useCore,
 } from "@inf.codes/ui-runtime";
 import { useState } from "react";
+import { AttachmentPreview } from "./attachments";
 import { SyntaxTheme } from "./code";
 import { Questions } from "./questions";
 import { EmptyChat, Timeline } from "./timeline";
@@ -133,11 +134,14 @@ function Archived({ chat }: { chat: Chat }) {
 
 function Conversation(context: Selection) {
   const { state } = useCore();
+  const composer = (
+    <Slot name="chat.composer/v1" context={{ ...context, AttachmentPreview }} />
+  );
   if (!context.chat)
     return context.draft ? (
       <>
         <EmptyChat />
-        <Slot name="chat.composer/v1" context={context} />
+        {composer}
       </>
     ) : null;
   const waiting = state?.turns.find(
@@ -162,7 +166,7 @@ function Conversation(context: Selection) {
       ) : rich ? (
         <Slot name="chat.questions/v1" context={context} />
       ) : (
-        <Slot name="chat.composer/v1" context={context} />
+        composer
       )}
     </>
   );

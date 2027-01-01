@@ -1,12 +1,12 @@
 {
   "id": "inf.chat-view",
-  "version": "1.3.5",
+  "version": "1.4.1",
   "name": "Chat messages",
   "description": "Read messages and inspect active turns.",
   "author": "inf.codes",
   "category": "Chats",
   "icon": "ph:chat-teardrop-dots",
-  "usage": "Open a chat to read its timeline. Use message actions to copy text or quote a reply.",
+  "usage": "Select part of a message to quote, reply or copy. Plugins can add actions to the selection.",
   "readme": "README.md",
   "screenshots": {
     "en": ["chat-desktop-en.webp", "chat-phone-en.webp"],
