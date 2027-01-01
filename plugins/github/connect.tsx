@@ -1,7 +1,7 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { useCore } from "@inf.codes/ui-runtime";
+import { useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
 import type { Status } from "./model";
 
@@ -12,6 +12,7 @@ type Props = {
 };
 
 export function Connect({ status, checking, check }: Props) {
+  const { t: tr } = useI18n("ui");
   const { local, selected } = useCore();
   const id = useId();
   const field = useRef<HTMLInputElement>(null);
@@ -73,27 +74,35 @@ export function Connect({ status, checking, check }: Props) {
   return (
     <section className="github-box">
       <h2 className="text-lg font-semibold">
-        {status.configured ? "GitHub connection" : "Connect GitHub"}
+        {status.configured ? tr("GitHub connection") : tr("Connect GitHub")}
       </h2>
       {status.tokenError ? (
         <p role="alert" className="text-destructive">
           {status.tokenError === "rejected"
-            ? "GitHub rejected the saved token. Replace it or remove it in Settings → Secrets to use GitHub CLI."
-            : "The token is saved, but Inf couldn’t verify it with GitHub. Check your connection and token access."}
+            ? tr(
+                "GitHub rejected the saved token. Replace it or remove it in Settings → Secrets to use GitHub CLI.",
+              )
+            : tr(
+                "The token is saved, but Inf couldn’t verify it with GitHub. Check your connection and token access.",
+              )}
         </p>
       ) : status.configured ? (
         <p className="text-muted-foreground">
           {saved
-            ? "Using the saved token. Remove it in Settings → Secrets to use GitHub CLI."
-            : "Using the active GitHub CLI account on this computer."}
+            ? tr(
+                "Using the saved token. Remove it in Settings → Secrets to use GitHub CLI.",
+              )
+            : tr("Using the active GitHub CLI account on this computer.")}
         </p>
       ) : (
         <>
           <p className="text-muted-foreground">
             {status.unavailable
-              ? "Inf couldn’t find a trusted GitHub CLI. Install gh on the selected computer and reopen Inf."
-              : "Inf couldn’t verify the active GitHub CLI account."}{" "}
-            To sign in, run this in the computer’s terminal.
+              ? tr(
+                  "Inf couldn’t find a trusted GitHub CLI. Install gh on the selected computer and reopen Inf.",
+                )
+              : tr("Inf couldn’t verify the active GitHub CLI account.")}{" "}
+            {tr("To sign in, run this in the computer’s terminal.")}
           </p>
           <code className="select-all rounded-lg border bg-muted px-3 py-2">
             gh auth login --hostname github.com
@@ -108,7 +117,7 @@ export function Connect({ status, checking, check }: Props) {
         }}
         disabled={disabled}
       >
-        {checking ? "Checking…" : "Check connection"}
+        {checking ? tr("Checking…") : tr("Check connection")}
       </Button>
       {selected === null && expectedRevision !== undefined ? (
         <details
@@ -120,7 +129,7 @@ export function Connect({ status, checking, check }: Props) {
           }}
         >
           <summary className="cursor-pointer">
-            {saved ? "Replace access token" : "Use an access token"}
+            {saved ? tr("Replace access token") : tr("Use an access token")}
           </summary>
           <form
             className="mt-4 grid min-w-0 gap-2"
@@ -129,7 +138,7 @@ export function Connect({ status, checking, check }: Props) {
               void save();
             }}
           >
-            <Label htmlFor={id}>GitHub access token</Label>
+            <Label htmlFor={id}>{tr("GitHub access token")}</Label>
             <div className="flex min-w-0 flex-wrap gap-2">
               <Input
                 ref={field}
@@ -143,24 +152,25 @@ export function Connect({ status, checking, check }: Props) {
                 maxLength={16384}
                 disabled={disabled}
                 className="min-w-0 flex-[1_1_16rem]"
-                placeholder="Paste your token"
+                placeholder={tr("Paste your token")}
                 aria-describedby={id + "-description"}
               />
               <Button type="submit" disabled={disabled}>
                 {busy
-                  ? "Connecting…"
+                  ? tr("Connecting…")
                   : saved
-                    ? "Replace and connect"
-                    : "Save and connect"}
+                    ? tr("Replace and connect")
+                    : tr("Save and connect")}
               </Button>
             </div>
             <p
               className="text-xs text-muted-foreground"
               id={id + "-description"}
             >
-              {saved ? "Replaces" : "Saves"} github/token in Secrets on this
-              computer. Inf uses it instead of the CLI account until you remove
-              it.
+              {saved ? tr("Replaces") : tr("Saves")}{" "}
+              {tr(
+                "github/token in Secrets on this computer. Inf uses it instead of the CLI account until you remove it.",
+              )}
             </p>
             {error && (
               <p role="alert" className="text-destructive">
@@ -171,7 +181,9 @@ export function Connect({ status, checking, check }: Props) {
         </details>
       ) : (
         <p className="border-t pt-3 text-muted-foreground">
-          To enter an access token, open GitHub in Inf on the selected computer.
+          {tr(
+            "To enter an access token, open GitHub in Inf on the selected computer.",
+          )}
         </p>
       )}
     </section>

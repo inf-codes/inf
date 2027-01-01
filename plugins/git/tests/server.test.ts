@@ -81,7 +81,8 @@ test("manifest limits the server to Git reads, the Files preview and its SQLite 
   expect(manifest).toMatchObject({
     id: "inf.git",
     name: "Git",
-    version: "1.0.2",
+    version: "1.0.3",
+    minAppVersion: "1.3.1",
     optional: true,
   });
   expect(manifest.permissions).toEqual([

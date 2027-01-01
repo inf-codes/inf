@@ -3,11 +3,12 @@ import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { StepSlider } from "@inf.codes/ui/components/slider";
 import { useId } from "react";
-import { t } from "./model-i18n";
+import { useModelLabels } from "./model-i18n";
 import type { AgentInfo, Choice, Model } from "./models";
 import { reasoningName } from "./models";
 
 export function AccessNotice() {
+  const t = useModelLabels();
   return (
     <div
       role="note"
@@ -36,6 +37,7 @@ function Option({
   fallback?: string;
 }) {
   const field = useId();
+  const t = useModelLabels();
   if (!options.length) return null;
   return (
     <div className="flex items-center justify-between gap-2 text-(length:--text-ui)">
@@ -76,6 +78,7 @@ export function ExtraOptions({
   model,
   onChange,
 }: OptionProps & { agent: AgentInfo }) {
+  const t = useModelLabels();
   const fields = agent.sessionOptions ? (model?.sessionOptions ?? []) : [];
   const sessionOptions = choice.sessionOptions ?? {};
   function updateSession(id: string, value: boolean | string | undefined) {
@@ -139,6 +142,7 @@ export function ExtraOptions({
 }
 
 export function ModelControls({ model, choice, onChange }: OptionProps) {
+  const t = useModelLabels();
   const levels = model?.efforts ?? [];
   const speeds = model?.serviceTiers ?? [];
   const canAdjustSpeed = speeds.some((value) => value !== "default");

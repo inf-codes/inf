@@ -16,7 +16,7 @@ import {
   ZoomOut,
 } from "@inf.codes/ui/components/icons";
 import { useSwipeDown } from "@inf.codes/ui/hooks/use-swipe-down";
-import { type Attachment, errorMessage } from "@inf.codes/ui-runtime";
+import { type Attachment, errorMessage, useI18n } from "@inf.codes/ui-runtime";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { compose, download } from "./actions";
 import { AnnotationPanel, annotationAction } from "./annotation-panel";
@@ -114,6 +114,7 @@ export function ImagePreview({
   archived?: boolean;
   close: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const image = useRef<HTMLImageElement>(null);
   const state = useAnnotations();
   const { notes, editor, setError } = state;
@@ -311,8 +312,8 @@ export function ImagePreview({
               className={controlSize}
               variant="ghost"
               size="icon"
-              aria-label="Zoom out"
-              title="Zoom out"
+              aria-label={tr("Zoom out")}
+              title={tr("Zoom out")}
               onClick={() => resize(zoom.level / 2)}
             >
               <ZoomOut />
@@ -321,8 +322,8 @@ export function ImagePreview({
               type="button"
               variant="ghost"
               className="h-9 max-md:h-10 px-2"
-              title="Fit image"
-              aria-label="Fit image"
+              title={tr("Fit image")}
+              aria-label={tr("Fit image")}
               onClick={() => resize(1)}
             >
               <Expand />
@@ -337,8 +338,8 @@ export function ImagePreview({
           className={controlSize}
           variant="ghost"
           size="icon"
-          aria-label="Zoom in"
-          title="Zoom in"
+          aria-label={tr("Zoom in")}
+          title={tr("Zoom in")}
           disabled={!ready || zoom?.level === 8}
           onClick={() => resize((zoom?.level ?? 1) * 2)}
         >
@@ -350,8 +351,8 @@ export function ImagePreview({
             className={controlSize}
             variant={pan ? "secondary" : "ghost"}
             size="icon"
-            aria-label="Pan image"
-            title="Pan image"
+            aria-label={tr("Pan image")}
+            title={tr("Pan image")}
             aria-pressed={pan}
             onClick={() => setPan(!pan)}
           >
@@ -393,8 +394,8 @@ export function ImagePreview({
             className={zoom ? `${controlSize} max-[375px]:hidden` : controlSize}
             variant="ghost"
             size="icon"
-            title="Copy image"
-            aria-label="Copy image"
+            title={tr("Copy image")}
+            aria-label={tr("Copy image")}
             disabled={!ready || copy === "copying"}
             aria-busy={copy === "copying"}
             onClick={copyImage}
@@ -407,8 +408,8 @@ export function ImagePreview({
           className={controlSize}
           variant="ghost"
           size="icon"
-          title="Download image"
-          aria-label="Download image"
+          title={tr("Download image")}
+          aria-label={tr("Download image")}
           disabled={!!editor}
           onClick={() => finish(false)}
         >
@@ -420,8 +421,8 @@ export function ImagePreview({
             className={controlSize}
             variant="ghost"
             size="icon"
-            aria-label="Close image"
-            title="Close image"
+            aria-label={tr("Close image")}
+            title={tr("Close image")}
             onClick={close}
           >
             <X />
@@ -459,7 +460,7 @@ export function ImagePreview({
           {name}
         </DialogTitle>
         <DialogDescription className="sr-only">
-          Swipe down to close. Tap to zoom, then drag to pan.
+          {tr("Swipe down to close. Tap to zoom, then drag to pan.")}
         </DialogDescription>
         <div
           className={`flex max-h-full w-full items-center justify-center gap-3 max-md:flex-col [--image-width:100cqw] [--image-height:calc(100cqh-4rem)] ${annotating ? "[--notes-width:clamp(17rem,30cqw,22rem)] md:[--image-width:calc(100cqw-var(--notes-width)-0.75rem)] max-md:[--image-height:calc(57cqh-4.75rem)] md:items-start" : ""} ${editor ? "max-md:[@media(max-height:580px)]:[--image-height:calc(100cqh-12rem)]" : ""}`}

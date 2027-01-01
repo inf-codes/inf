@@ -1,7 +1,7 @@
 import microphone from "@iconify-icons/ph/microphone";
 import { defineView, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { t } from "./i18n";
+import { useVoiceLabels } from "./i18n";
 import { useModels } from "./models";
 import { selectedModel, usePreference, useVoice } from "./preferences";
 import { type CaptureState, VoiceSession, type VoiceTarget } from "./recording";
@@ -27,6 +27,7 @@ function Capture({
   mode: "local" | "codex";
   page: string;
 }) {
+  const t = useVoiceLabels();
   const { query, selected } = useCore();
   const { voiceBusy, locked } = composer;
   const screens = useArea("workbench.pages/v1");
@@ -182,7 +183,7 @@ export default defineView((ui) => {
   ui.navigation.add(area, {
     id: "dictation",
     page,
-    label: t("title"),
+    label: "Voice input",
     order: 8,
     icon: microphone,
   });

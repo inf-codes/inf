@@ -15,7 +15,7 @@ import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { NativeSelect } from "@inf.codes/ui/components/native-select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { useCore } from "@inf.codes/ui-runtime";
+import { useCore, useI18n } from "@inf.codes/ui-runtime";
 import {
   type RefObject,
   useId,
@@ -50,6 +50,7 @@ function Agent({
   workspaceId,
   close,
 }: Props & { data: Detail; close: () => void }) {
+  const { t: tr } = useI18n("ui");
   const {
     data: options,
     loading,
@@ -111,12 +112,14 @@ function Agent({
   return (
     <section className="github-box">
       <h3 className="font-semibold">
-        {data.pull ? "Review pull request" : "Work on issue"} · {target.repo}#
-        {target.number}
+        {data.pull ? tr("Review pull request") : tr("Work on issue")} ·{" "}
+        {target.repo}#{target.number}
       </h3>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
         <div className="grid min-w-0 gap-2">
-          <Label htmlFor={label}>Workspace for {target.repo}</Label>
+          <Label htmlFor={label}>
+            {tr("Workspace for")} {target.repo}
+          </Label>
           <NativeSelect
             className="w-full min-w-0"
             id={label}
@@ -124,7 +127,7 @@ function Agent({
             value={workspace?.id ?? ""}
             onChange={(e) => pick(e.target.value)}
           >
-            <option value="">Choose workspace</option>
+            <option value="">{tr("Choose workspace")}</option>
             {workspaces.map((w) => (
               <option key={w.id} value={w.id}>
                 {w.path}
@@ -133,7 +136,7 @@ function Agent({
           </NativeSelect>
         </div>
         <div className="grid min-w-0 gap-2">
-          <Label htmlFor={`${label}-agent`}>Agent</Label>
+          <Label htmlFor={`${label}-agent`}>{tr("Agent")}</Label>
           <NativeSelect
             className="w-full min-w-0"
             id={`${label}-agent`}
@@ -141,7 +144,7 @@ function Agent({
             value={provider?.id ?? ""}
             onChange={(e) => choose(e.target.value)}
           >
-            <option value="">Choose agent</option>
+            <option value="">{tr("Choose agent")}</option>
             {providers.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -151,32 +154,37 @@ function Agent({
         </div>
       </div>
       {!workspaces.length ? (
-        <p>Open the repository as a workspace on this computer first.</p>
+        <p>
+          {tr("Open the repository as a workspace on this computer first.")}
+        </p>
       ) : !providers.length ? (
-        <p>Enable and configure an agent in Settings first.</p>
+        <p>{tr("Enable and configure an agent in Settings first.")}</p>
       ) : (
         <p className="text-muted-foreground">
-          {data.pull ? "Start a read-only review" : "Allow local changes"}
+          {data.pull
+            ? tr("Start a read-only review")
+            : tr("Allow local changes")}
           {workspace && (
             <>
               {" "}
-              in{" "}
+              {tr("in")}{" "}
               <code className="select-text text-foreground">
                 {workspace.path}
               </code>
             </>
           )}
-          . A new chat will send the title, link and description to{" "}
-          {provider?.name ?? "the selected agent"}. Usage may incur charges.
+          {tr(". A new chat will send the title, link and description to")}{" "}
+          {provider?.name ?? tr("the selected agent")}
+          {tr(". Usage may incur charges.")}
         </p>
       )}
       {notice}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={close}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button onClick={confirm} disabled={!workspace || !provider || busy}>
-          {busy ? "Starting…" : "Confirm and start"}
+          {busy ? tr("Starting…") : tr("Confirm and start")}
         </Button>
       </div>
     </section>
@@ -197,6 +205,7 @@ function Choices({
   change: Change;
   disabled: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { data, footer } = usePage<Page<Choice>>("choices", { repo, field });
   const [query, search] = useState("");
   const available = data?.nodes.filter(
@@ -226,7 +235,9 @@ function Choices({
           </Button>
         ))}
         {available?.length === 0 && (
-          <p className="text-muted-foreground">No more matches on this page.</p>
+          <p className="text-muted-foreground">
+            {tr("No more matches on this page.")}
+          </p>
         )}
       </div>
       {footer}
@@ -245,6 +256,7 @@ function Metadata({
   change: Change;
   disabled: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [editing, edit] = useState<Field>();
   return (
     <section className="grid gap-3">
@@ -258,13 +270,13 @@ function Metadata({
               aria-expanded={editing === field}
               onClick={() => edit(editing === field ? undefined : field)}
             >
-              {editing === field ? "Done" : `Edit ${field}`}
+              {editing === field ? tr("Done") : `Edit ${field}`}
             </Button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {data[field].length === 0 && (
               <span className="text-muted-foreground">
-                {field === "labels" ? "No labels" : "No one assigned"}
+                {field === "labels" ? tr("No labels") : tr("No one assigned")}
               </span>
             )}
             {data[field].map((c) =>
@@ -303,6 +315,7 @@ function Metadata({
 }
 
 function Files({ target }: { target: Reference }) {
+  const { t: tr } = useI18n("ui");
   const { data, footer } = usePage<Page<ChangedFile>>("files", target);
   return (
     <>
@@ -319,7 +332,7 @@ function Files({ target }: { target: Reference }) {
           </li>
         ))}
       </ul>
-      {!data?.nodes.length && data && <p>No files changed.</p>}
+      {!data?.nodes.length && data && <p>{tr("No files changed.")}</p>}
       {footer}
     </>
   );
@@ -332,6 +345,7 @@ function Timeline({
   target: Reference;
   section: "reviews" | "comments";
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { data, footer } = usePage<Page<Note>>(section, target);
   return (
     <>
@@ -346,14 +360,16 @@ function Timeline({
               className="text-xs text-muted-foreground"
               dateTime={note.createdAt}
             >
-              {new Date(note.createdAt).toLocaleString()}
+              {new Date(note.createdAt).toLocaleString(locale)}
             </time>
           </div>
           {note.body && <Body text={note.body} />}
         </article>
       ))}
       {data && !data.nodes.length && (
-        <p className="text-muted-foreground">No {section} yet.</p>
+        <p className="text-muted-foreground">
+          {tr("No")} {section} {tr("yet.")}
+        </p>
       )}
       {footer}
     </>
@@ -371,6 +387,7 @@ function Discussion({
   refresh: () => void;
   stamp: number;
 }) {
+  const { t: tr } = useI18n("ui");
   const [section, select] = useState<"comments" | "reviews">("comments");
   const [draft, write] = useState("");
   const { busy, submit, notice } = useAction();
@@ -406,7 +423,7 @@ function Discussion({
           }}
         >
           <Label className="sr-only" htmlFor={label}>
-            Write a comment
+            {tr("Write a comment")}
           </Label>
           <Textarea
             id={label}
@@ -414,7 +431,7 @@ function Discussion({
             required
             disabled={busy}
             maxLength={14000}
-            placeholder="Write a comment"
+            placeholder={tr("Write a comment")}
             onChange={(e) => write(e.target.value)}
           />
           {notice}
@@ -423,7 +440,7 @@ function Discussion({
             type="submit"
             disabled={busy || !draft.trim()}
           >
-            {busy ? "Posting…" : "Comment"}
+            {busy ? tr("Posting…") : tr("Comment")}
           </Button>
         </form>
       )}
@@ -450,6 +467,7 @@ export function DetailView({
   back: () => void;
   scroller: RefObject<HTMLElement | null>;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { data, loading, error, refresh } = useRead<Detail>("detail", target);
   const { state } = useCore();
   const { busy, submit, notice } = useAction();
@@ -495,7 +513,7 @@ export function DetailView({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Back to results"
+            aria-label={tr("Back to results")}
             onClick={back}
           >
             <ChevronRight className="rotate-180" />
@@ -522,12 +540,12 @@ export function DetailView({
             aria-expanded={launch}
             onClick={() => show(!launch)}
           >
-            <ArrowRight /> {pull ? "Review with agent" : "Send agent"}
+            <ArrowRight /> {pull ? tr("Review with agent") : tr("Send agent")}
           </Button>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Refresh"
+            aria-label={tr("Refresh")}
             disabled={disabled}
             onClick={update}
           >
@@ -546,27 +564,27 @@ export function DetailView({
               <ArrowLeft className="size-3.5 text-muted-foreground" />
               <code>{pull.headRefName}</code>
               <span className="gh-counts">
-                <span>+{pull.additions.toLocaleString("en")}</span>{" "}
-                <span>−{pull.deletions.toLocaleString("en")}</span>
+                <span>+{pull.additions.toLocaleString(locale)}</span>{" "}
+                <span>−{pull.deletions.toLocaleString(locale)}</span>
               </span>
             </>
           )}
           <time
             className="ml-auto text-muted-foreground"
             dateTime={data.updatedAt}
-            title={updated.toLocaleString()}
+            title={updated.toLocaleString(locale)}
           >
             {when}
           </time>
         </div>
-        <nav className="gh-tabs" aria-label="Item sections">
+        <nav className="gh-tabs" aria-label={tr("Item sections")}>
           <button
             type="button"
             aria-pressed={tab === "Conversation"}
             onClick={() => setTab("Conversation")}
           >
             <MessageSquare />
-            Conversation
+            {tr("Conversation")}
           </button>
           {pull && (
             <>
@@ -576,7 +594,7 @@ export function DetailView({
                 onClick={() => setTab("Checks")}
               >
                 <ListChecks />
-                Checks <span>{pull.checks?.total ?? 0}</span>
+                {tr("Checks")} <span>{pull.checks?.total ?? 0}</span>
               </button>
               <button
                 type="button"
@@ -584,7 +602,7 @@ export function DetailView({
                 onClick={() => setTab("Files")}
               >
                 <FileCode2 />
-                Files <span>{pull.changedFiles}</span>
+                {tr("Files")} <span>{pull.changedFiles}</span>
               </button>
             </>
           )}
@@ -596,7 +614,7 @@ export function DetailView({
           {title === "Merged"
             ? "Merged into " + pull.baseRefName
             : title === "Closed"
-              ? "Closed without merging"
+              ? tr("Closed without merging")
               : [
                   pull.isDraft
                     ? "Draft"
@@ -643,9 +661,9 @@ export function DetailView({
                   <strong>{data.author}</strong>
                   <time
                     dateTime={data.updatedAt}
-                    title={updated.toLocaleString()}
+                    title={updated.toLocaleString(locale)}
                   >
-                    updated {when.toLowerCase()}
+                    {tr("updated")} {when.toLowerCase()}
                   </time>
                 </header>
                 <Body text={data.body || "No description provided."} />
@@ -657,7 +675,7 @@ export function DetailView({
                 refresh={update}
               />
             </div>
-            <aside aria-label="Item metadata">
+            <aside aria-label={tr("Item metadata")}>
               <Metadata
                 data={data}
                 repo={target.repo}
@@ -673,9 +691,10 @@ export function DetailView({
               {pull && (
                 <>
                   <section>
-                    <h3 className="gh-side-label">Reviewers</h3>
+                    <h3 className="gh-side-label">{tr("Reviewers")}</h3>
                     <span className="text-muted-foreground">
-                      {pull.reviewers?.join(", ") || "No reviewers requested."}
+                      {pull.reviewers?.join(", ") ||
+                        tr("No reviewers requested.")}
                     </span>
                   </section>
                   <Checks
@@ -702,8 +721,8 @@ export function DetailView({
                     )
                   }
                 >
-                  {data.state === "OPEN" ? "Close" : "Reopen"}{" "}
-                  {pull ? "pull request" : "issue"}
+                  {data.state === "OPEN" ? tr("Close") : tr("Reopen")}{" "}
+                  {pull ? tr("pull request") : tr("issue")}
                 </Button>
               )}
               {data.chats.map((id) => {
@@ -718,7 +737,9 @@ export function DetailView({
                       variant="ghost"
                       onClick={() => openChat(id)}
                     >
-                      <span className="truncate">Open chat · {chat.title}</span>
+                      <span className="truncate">
+                        {tr("Open chat ·")} {chat.title}
+                      </span>
                       <ArrowUpRight />
                     </Button>
                   )

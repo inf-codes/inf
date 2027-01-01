@@ -1,5 +1,10 @@
 import bell from "@iconify-icons/ph/bell";
-import { defineView, type Selection, useCore } from "@inf.codes/ui-runtime";
+import {
+  defineView,
+  type Selection,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { clientSession } from "./client";
 import { Overlay, useNode } from "./overlay";
 import { ChatLevel, Settings } from "./settings";
@@ -11,13 +16,14 @@ export default defineView((ui) => {
     area,
     id: "notifications",
     render: function Preferences({ active }) {
+      const { t: tr } = useI18n("ui");
       const node = useNode();
       if (!active) return null;
       return node ? (
         <Settings key={node} node={node} session={session} />
       ) : (
         <p className="ui-empty">
-          Connect to a computer with Push Notifications enabled.
+          {tr("Connect to a computer with Push Notifications enabled.")}
         </p>
       );
     },

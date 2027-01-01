@@ -14,6 +14,7 @@ import {
   chatSelectionSlot,
   defineView,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   type ReactNode,
@@ -68,6 +69,7 @@ function Action({
 }
 
 function CopySource({ text }: { text: string }) {
+  const { t: tr } = useI18n("ui");
   const [status, setStatus] = useState("");
   useEffect(() => {
     if (!status) return;
@@ -89,7 +91,7 @@ function CopySource({ text }: { text: string }) {
           {status}
         </span>
       )}
-      <Action label="Copy source" press={copy}>
+      <Action label={tr("Copy source")} press={copy}>
         {status === "Copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
       </Action>
     </>
@@ -107,6 +109,7 @@ function Page({
   height?: number;
   refresh?(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [source, showSource] = useState(false);
   const [expanded, expand] = useState(false);
   const theme = useSyncExternalStore(watchTheme, readTheme);
@@ -134,20 +137,20 @@ function Page({
           {file ?? "HTML"}
         </bdi>
         {refresh && (
-          <Action label="Reload file" press={refresh}>
+          <Action label={tr("Reload file")} press={refresh}>
             <RefreshCw aria-hidden />
           </Action>
         )}
         <CopySource text={content} />
         <Action
-          label={source ? "Show preview" : "Show source"}
+          label={source ? tr("Show preview") : tr("Show source")}
           press={() => showSource(!source)}
         >
           {source ? <Eye aria-hidden /> : <CodeXml aria-hidden />}
         </Action>
         {size < 800 && (
           <Action
-            label={expanded ? "Collapse preview" : "Expand preview"}
+            label={expanded ? tr("Collapse preview") : tr("Expand preview")}
             press={() => expand(!expanded)}
           >
             {expanded ? <ChevronUp aria-hidden /> : <ChevronDown aria-hidden />}
@@ -173,8 +176,10 @@ function Page({
       ) : (
         <p role="status" className="p-3 text-sm text-muted-foreground">
           {content.trim()
-            ? "No safe preview available. Choose Show source to inspect the text."
-            : "This file is empty."}
+            ? tr(
+                "No safe preview available. Choose Show source to inspect the text.",
+              )
+            : tr("This file is empty.")}
         </p>
       )}
     </section>
@@ -192,6 +197,7 @@ function WorkspacePage({
   format: Format;
   height?: number;
 }) {
+  const { t: tr } = useI18n("ui");
   const { query } = useCore();
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<DocumentSource | "error">();
@@ -227,18 +233,20 @@ function WorkspacePage({
     return (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-0 flex-1 wrap-anywhere">
-          Could not read <bdi>{file}</bdi>. Check the workspace path, access and
-          file size (UTF-8, up to 128 KiB).
+          {tr("Could not read")} <bdi>{file}</bdi>
+          {tr(
+            ". Check the workspace path, access and file size (UTF-8, up to 128 KiB).",
+          )}
         </span>
         <Button type="button" size="sm" variant="outline" onClick={refresh}>
-          Retry
+          {tr("Retry")}
         </Button>
       </div>
     );
   if (!result)
     return (
       <p role="status" className="text-sm text-muted-foreground wrap-anywhere">
-        Loading <bdi>{file}</bdi>…
+        {tr("Loading")} <bdi>{file}</bdi>…
       </p>
     );
   return (
@@ -271,6 +279,7 @@ function ExternalChart({
   source: string;
   chatId?: string;
 }) {
+  const { t: tr } = useI18n("ui");
   const [failed, setFailed] = useState(false);
   function redraw() {
     // Never open the path or send its contents back to a provider.
@@ -289,7 +298,7 @@ function ExternalChart({
       />
       <details className="min-w-36 flex-1">
         <summary className="cursor-pointer">
-          This chart uses another viewer
+          {tr("This chart uses another viewer")}
         </summary>
         <pre className="mt-2 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">
           {source}
@@ -297,12 +306,12 @@ function ExternalChart({
       </details>
       {chatId && (
         <Button type="button" size="sm" variant="outline" onClick={redraw}>
-          Redraw in chat
+          {tr("Redraw in chat")}
         </Button>
       )}
       {failed && (
         <p role="alert" className="w-full text-xs text-danger">
-          Couldn’t add the request to the draft.
+          {tr("Couldn’t add the request to the draft.")}
         </p>
       )}
     </div>
@@ -310,6 +319,7 @@ function ExternalChart({
 }
 
 function InlineVis({ preview }: Context) {
+  const { t: tr } = useI18n("ui");
   const { state, selected } = useCore();
   if (!preview || (preview.tag !== "INLINE_VIS" && preview.tag !== "VISUALIZE"))
     return null;
@@ -347,7 +357,7 @@ function InlineVis({ preview }: Context) {
   )
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Writing visualization…
+        {tr("Writing visualization…")}
       </p>
     );
   const request = parsePreview(data);
@@ -382,6 +392,7 @@ function Visualize({
   quotation,
   insertText,
 }: ChatSelectionActions) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   if (
     !canCompose ||
@@ -402,7 +413,7 @@ function Visualize({
       onClick={() => insertText(`${skill}\n\n${quotation}`)}
     >
       <ChartNoAxesCombined aria-hidden />
-      Visualize
+      {tr("Visualize")}
     </Button>
   );
 }

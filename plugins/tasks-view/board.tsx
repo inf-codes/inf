@@ -8,7 +8,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
-import { Icon, type Project, useArea } from "@inf.codes/ui-runtime";
+import { Icon, type Project, useArea, useI18n } from "@inf.codes/ui-runtime";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Source } from "./sources";
 
@@ -27,10 +27,11 @@ export function Tabs({
   section: Section;
   children?: ReactNode;
 }) {
+  const { t: tr } = useI18n("ui");
   const area = useArea("workbench.pages/v1");
   return (
     <div className="auto-controls">
-      <nav aria-label="Automation sections" className="auto-tabs">
+      <nav aria-label={tr("Automation sections")} className="auto-tabs">
         {sections.map(([key, label]) => (
           <button
             type="button"
@@ -59,6 +60,7 @@ export function ProjectMenu({
   choose: (value?: Choice) => void;
   multiple: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [open, setOpen] = useState(false);
   const [query, search] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -85,13 +87,13 @@ export function ProjectMenu({
           <Button
             size="sm"
             variant="outline"
-            aria-label="Select project"
+            aria-label={tr("Select project")}
             className="auto-project"
           />
         }
       >
         <Folders className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{selected?.name ?? "All projects"}</span>
+        <span className="truncate">{selected?.name ?? tr("All projects")}</span>
         <Icon glyph={carets} size={14} />
       </PopoverTrigger>
       <PopoverContent
@@ -100,14 +102,14 @@ export function ProjectMenu({
         initialFocus={input}
         className="auto-chooser w-[min(360px,calc(100vw-20px))] gap-0 overflow-hidden p-0"
       >
-        <PopoverTitle className="sr-only">Projects</PopoverTitle>
+        <PopoverTitle className="sr-only">{tr("Projects")}</PopoverTitle>
         <label className="auto-find-project">
           <Search className="size-4 shrink-0" />
           <input
             ref={input}
             type="search"
-            placeholder="Search projects…"
-            aria-label="Search projects"
+            placeholder={tr("Search projects…")}
+            aria-label={tr("Search projects")}
             value={query}
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
@@ -129,7 +131,7 @@ export function ProjectMenu({
               onClick={() => pick()}
             >
               <span>{!selected && <Check className="size-4" />}</span>
-              All projects
+              {tr("All projects")}
             </button>
           )}
           {rows.map((item) => (
@@ -157,7 +159,9 @@ export function ProjectMenu({
           ))}
           {!rows.length && (
             <p className="p-4 text-muted-foreground">
-              {query.trim() ? "No matching projects" : "No projects available"}
+              {query.trim()
+                ? tr("No matching projects")
+                : tr("No projects available")}
             </p>
           )}
         </div>
@@ -178,6 +182,7 @@ export function Filters({
   query: string;
   search: (next: string) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const input = useRef<HTMLInputElement>(null);
   const count = Number(!!filter.phase) + Number(!!filter.kind);
   useEffect(() => {
@@ -202,9 +207,11 @@ export function Filters({
     <>
       <Popover>
         <PopoverTrigger
-          render={<Button variant="outline" size="sm" aria-label="Filters" />}
+          render={
+            <Button variant="outline" size="sm" aria-label={tr("Filters")} />
+          }
         >
-          <Icon glyph={funnel} size={15} /> Filters
+          <Icon glyph={funnel} size={15} /> {tr("Filters")}
           {!!count && (
             <span className="rounded-full bg-muted px-1.5 text-xs">
               {count}
@@ -212,7 +219,7 @@ export function Filters({
           )}
         </PopoverTrigger>
         <PopoverContent align="end" className="w-48 gap-0.5">
-          <PopoverTitle className="sr-only">Task filters</PopoverTitle>
+          <PopoverTitle className="sr-only">{tr("Task filters")}</PopoverTitle>
           {(
             [
               [
@@ -236,7 +243,7 @@ export function Filters({
                   aria-pressed={filter[field] === value}
                   onClick={() => apply({ ...filter, [field]: value })}
                 >
-                  {value || "Any"}
+                  {value || tr("Any")}
                   {filter[field] === value && <Check />}
                 </Button>
               ))}
@@ -248,8 +255,8 @@ export function Filters({
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <input
           ref={input}
-          placeholder="Search tasks…"
-          aria-label="Search tasks"
+          placeholder={tr("Search tasks…")}
+          aria-label={tr("Search tasks")}
           value={query}
           onChange={(e) => search(e.target.value)}
           onKeyDown={(e) => {
@@ -263,7 +270,7 @@ export function Filters({
         {query && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={tr("Clear search")}
             onClick={() => {
               search("");
               input.current?.focus();

@@ -4,7 +4,7 @@ import { parseDiff } from "@inf.codes/ui/agents/file-diff";
 import { Button } from "@inf.codes/ui/components/button";
 import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import { Label } from "@inf.codes/ui/components/label";
-import { errorMessage, Icon } from "@inf.codes/ui-runtime";
+import { errorMessage, Icon, useI18n } from "@inf.codes/ui-runtime";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { Change, Patch, Target } from "./contract";
 import { excerpt, ignoreWhitespace, lineLabel, selectLine } from "./review";
@@ -20,6 +20,7 @@ function Preview({
   file,
   patch,
 }: FileProps & { patch: Patch }) {
+  const { t: tr } = useI18n("ui");
   const [whitespace, hide] = useState(false);
   const [selected, select] = useState(new Set<string>());
   const anchor = useRef<string | undefined>(undefined);
@@ -84,7 +85,7 @@ function Preview({
   if (!patch.diff)
     return (
       <p className="p-3 text-sm text-muted-foreground">
-        No changes in this file.
+        {tr("No changes in this file.")}
       </p>
     );
   const selectable = rows.some((row) => !row.metadata);
@@ -99,24 +100,24 @@ function Preview({
         </span>
         <Label className="min-h-8 text-xs font-normal">
           <Checkbox
-            aria-label="Viewed"
+            aria-label={tr("Viewed")}
             checked={viewed}
             disabled={saving}
             onCheckedChange={(value) => void mark(value)}
           />{" "}
-          Viewed
+          {tr("Viewed")}
         </Label>
         {selectable && (
           <Label className="min-h-8 text-xs font-normal">
             <Checkbox
-              aria-label="Ignore whitespace"
+              aria-label={tr("Ignore whitespace")}
               checked={whitespace}
               onCheckedChange={(value) => {
                 clear();
                 hide(value);
               }}
             />{" "}
-            Ignore whitespace
+            {tr("Ignore whitespace")}
           </Label>
         )}
         <Button
@@ -124,8 +125,8 @@ function Preview({
           className="ml-auto"
           variant="ghost"
           size="icon-sm"
-          aria-label="Copy diff"
-          title="Copy diff"
+          aria-label={tr("Copy diff")}
+          title={tr("Copy diff")}
           onClick={copyPatch}
         >
           <Icon glyph={copy} size={16} />
@@ -164,7 +165,7 @@ function Preview({
                     className="grid shrink-0 cursor-pointer select-none grid-cols-[5ch_5ch] items-center gap-1 pr-1 text-right text-muted-foreground tabular-nums hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-primary/15 aria-pressed:text-foreground"
                     aria-pressed={active}
                     aria-label={`Select ${lineLabel(line)}`}
-                    title="Select line. Shift-click to select a range."
+                    title={tr("Select line. Shift-click to select a range.")}
                     onClick={(event) => {
                       fail("");
                       notify("");
@@ -210,18 +211,18 @@ function Preview({
             (selected.size
               ? `${selected.size} selected`
               : parsed.plain !== undefined
-                ? "Large patch shown as plain text."
+                ? tr("Large patch shown as plain text.")
                 : selectable
-                  ? "Select line numbers to add to chat."
-                  : "No selectable lines.")}
+                  ? tr("Select line numbers to add to chat.")
+                  : tr("No selectable lines."))}
         </p>
         {!!selected.size && (
           <>
             <Button type="button" size="sm" variant="ghost" onClick={clear}>
-              Clear
+              {tr("Clear")}
             </Button>
             <Button type="button" size="sm" onClick={add}>
-              Add to chat
+              {tr("Add to chat")}
             </Button>
           </>
         )}
@@ -231,6 +232,7 @@ function Preview({
 }
 
 export function Diff({ version, ...props }: FileProps & { version: number }) {
+  const { t: tr } = useI18n("ui");
   const { review, target, file } = props;
   const { path } = file;
   const load = useCallback(
@@ -249,8 +251,8 @@ export function Diff({ version, ...props }: FileProps & { version: number }) {
           type="button"
           variant="ghost"
           size="icon-sm"
-          aria-label="Close file"
-          title="Back to changes"
+          aria-label={tr("Close file")}
+          title={tr("Back to changes")}
           onClick={() => review.open(target)}
         >
           <Icon glyph={back} size={16} />
@@ -270,7 +272,7 @@ export function Diff({ version, ...props }: FileProps & { version: number }) {
       ) : patch ? (
         <Preview key={patch.revision} patch={patch} {...props} />
       ) : (
-        <p className="p-3 text-muted-foreground">Loading diff…</p>
+        <p className="p-3 text-muted-foreground">{tr("Loading diff…")}</p>
       )}
     </section>
   );

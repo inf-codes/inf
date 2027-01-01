@@ -9,17 +9,14 @@ import {
   DialogContent,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { Icon } from "@inf.codes/ui-runtime";
+import { Icon, useI18n } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Entry } from "./catalog";
 import { imageUrl, localizedScreens } from "./previews";
 
 type Shot = { src: string; alt: string };
 export function Screenshots({ entry }: { entry: Entry }) {
-  const language =
-    typeof document === "undefined"
-      ? "en"
-      : document.documentElement.lang || navigator.language;
+  const { locale: language, t: tr } = useI18n("ui");
   const files = localizedScreens(entry.screenshots, language);
   const shots = files.flatMap((file, i) => {
     const src = imageUrl(entry.id, file);
@@ -29,8 +26,14 @@ export function Screenshots({ entry }: { entry: Entry }) {
       {
         src,
         alt: device
-          ? `${entry.title} on ${device}`
-          : `${entry.title} screenshot ${i + 1}`,
+          ? tr("{title} on {device}", {
+              title: entry.title,
+              device: tr(device),
+            })
+          : tr("{title} screenshot {index}", {
+              title: entry.title,
+              index: i + 1,
+            }),
       },
     ];
   });
@@ -40,6 +43,7 @@ export function Screenshots({ entry }: { entry: Entry }) {
 }
 
 function Gallery({ shots }: { shots: Shot[] }) {
+  const { t: tr } = useI18n("ui");
   const [index, show] = useState(0);
   const [open, setOpen] = useState(false);
   const [failed, fail] = useState<Set<number>>(new Set());
@@ -52,8 +56,8 @@ function Gallery({ shots }: { shots: Shot[] }) {
       ],
     );
   return (
-    <section className="mb-6 min-w-0" aria-label="Screenshots">
-      <h2 className="ui-heading mb-3">Screenshots</h2>
+    <section className="mb-6 min-w-0" aria-label={tr("Screenshots")}>
+      <h2 className="ui-heading mb-3">{tr("Screenshots")}</h2>
       <div className="flex snap-x snap-proximity gap-3 overflow-x-auto overscroll-x-contain pb-1">
         {shots.map(({ src, alt }, i) =>
           failed.has(i) ? (
@@ -61,7 +65,7 @@ function Gallery({ shots }: { shots: Shot[] }) {
               key={src}
               className="grid h-44 w-52 max-w-[80%] shrink-0 place-content-center rounded-xl border border-border bg-muted/40 px-4 text-center text-xs text-muted-foreground sm:h-60"
             >
-              Could not load {alt}
+              {tr("Could not load")} {alt}
             </p>
           ) : (
             <Button
@@ -136,6 +140,7 @@ function Viewer({
   move?: (step: number) => void;
   close: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const image = useRef<HTMLImageElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const start = useRef<Point | null>(null);
@@ -219,7 +224,7 @@ function Viewer({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Previous screenshot"
+            aria-label={tr("Previous screenshot")}
             onClick={() => move(-1)}
           >
             <Icon glyph={previous} />
@@ -232,7 +237,7 @@ function Viewer({
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Next screenshot"
+            aria-label={tr("Next screenshot")}
             onClick={() => move(1)}
           >
             <Icon glyph={next} />
@@ -249,7 +254,7 @@ function Viewer({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Close preview"
+          aria-label={tr("Close preview")}
           onClick={exit}
         >
           <Icon glyph={close} />

@@ -1,6 +1,6 @@
 import fileText from "@iconify-icons/ph/file-text";
 import picture from "@iconify-icons/ph/image";
-import { Icon } from "@inf.codes/ui-runtime";
+import { Icon, useI18n } from "@inf.codes/ui-runtime";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { type Attachment, caption } from "./files";
 
@@ -126,6 +126,7 @@ type Props = {
 // Cover only an intact, single-line marker. Show the underlying native text
 // when selected, while editing inside it, or if wrapping splits the token.
 export function InlineFiles({ input, text, attachments }: Props) {
+  const { t: tr } = useI18n("ui");
   const mirror = useRef<HTMLDivElement>(null);
   const tokens = markers(text, attachments);
   useLayoutEffect(() => {
@@ -211,7 +212,7 @@ export function InlineFiles({ input, text, attachments }: Props) {
                 className="absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center justify-center gap-0.5 overflow-hidden rounded-full border border-foreground/10 bg-muted text-[11px] leading-4 whitespace-nowrap text-muted-foreground ring-2 ring-card"
               >
                 <Icon size={11} glyph={image ? picture : fileText} />
-                {image ? "Image" : "File"}{" "}
+                {image ? tr("Image") : tr("File")}{" "}
                 <span className="before:content-['#']">{index + 1}</span>
               </span>
             </span>

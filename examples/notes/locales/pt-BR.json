@@ -1,0 +1,6 @@
+{
+  "save": "Salvar nota",
+  "empty": "As notas salvas aparecerão aqui.",
+  "saveError": "Não foi possível salvar a nota. Seu rascunho continua aqui.",
+  "privacy": "As notas ficam no banco de dados privado deste plugin no computador selecionado."
+}

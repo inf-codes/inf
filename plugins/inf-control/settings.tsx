@@ -3,7 +3,7 @@ import { Monitor } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { Slot } from "@inf.codes/ui-runtime";
+import { Slot, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useState } from "react";
 import { type Limit, limits } from "./model";
 import { type ControlActions, Notice, useTarget } from "./overview";
@@ -11,6 +11,7 @@ import { Review } from "./request";
 import { useSession } from "./session";
 
 export function Settings() {
+  const { t: tr } = useI18n("ui");
   const { device, deviceId, online } = useTarget();
   const session = useSession(true);
   const { data, busy, submit } = session;
@@ -32,29 +33,33 @@ export function Settings() {
       ))}
       <Notice session={session} />
       <section>
-        <h3 className="ui-heading">Try asking</h3>
+        <h3 className="ui-heading">{tr("Try asking")}</h3>
         <ul className="mt-2 grid list-disc gap-2 ps-5 text-sm leading-5 text-foreground marker:text-muted-foreground">
-          <li>Rename this chat to “Release plan” and pin it.</li>
+          <li>{tr("Rename this chat to “Release plan” and pin it.")}</li>
           <li>
-            Ask two agents in new chats to review the UI and the tests.
-            Summarize their reports here.
+            {tr(
+              "Ask two agents in new chats to review the UI and the tests. Summarize their reports here.",
+            )}
           </li>
           <li>
-            Create a chat to check the form in a separate worktree of this
-            project.
+            {tr(
+              "Create a chat to check the form in a separate worktree of this project.",
+            )}
           </li>
         </ul>
       </section>
       <fieldset className="min-w-0">
-        <legend className="ui-heading">Messages between chats</legend>
+        <legend className="ui-heading">{tr("Messages between chats")}</legend>
         <p className="ui-hint mt-1 mb-3">
-          All tasks from one request share a limit on this computer. Unlimited
-          allows any number of messages within one hour. Each delivered message,
-          including a reply, runs a model and may cost money.
+          {tr(
+            "All tasks from one request share a limit on this computer. Unlimited allows any number of messages within one hour. Each delivered message, including a reply, runs a model and may cost money.",
+          )}
         </p>
         {!online ? (
           <p className="ui-empty">
-            Check the connection and enable Inf Control on this computer.
+            {tr(
+              "Check the connection and enable Inf Control on this computer.",
+            )}
           </p>
         ) : data ? (
           <section className="ui-group" aria-label={device}>
@@ -66,7 +71,7 @@ export function Settings() {
               <SelectField
                 id={id}
                 value={String(next ?? data.limit)}
-                aria-label="Message limit"
+                aria-label={tr("Message limit")}
                 disabled={busy}
                 className="h-10 w-full sm:h-8 sm:w-48"
                 items={limits.map((value) => ({
@@ -92,13 +97,17 @@ export function Settings() {
                 <div className="grid w-full min-w-0 gap-2">
                   {conflict ? (
                     <p role="alert" className="ui-hint wrap-anywhere">
-                      The message limit changed on another device. Reload
-                      settings to discard your unsaved choice.
+                      {tr(
+                        "The message limit changed on another device. Reload settings to discard your unsaved choice.",
+                      )}
                     </p>
                   ) : (
                     <p className="ui-hint wrap-anywhere">
-                      Changing the limit stops all current task chains on{" "}
-                      {device}. Other chats keep running.
+                      {tr(
+                        "Changing the limit stops all current task chains on",
+                      )}{" "}
+                      {device}
+                      {tr(". Other chats keep running.")}
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
@@ -112,7 +121,7 @@ export function Settings() {
                         change(undefined);
                       }}
                     >
-                      {conflict ? "Reload settings" : "Cancel"}
+                      {conflict ? tr("Reload settings") : tr("Cancel")}
                     </Button>
                     <Button
                       size="sm"
@@ -126,7 +135,9 @@ export function Settings() {
                         )
                       }
                     >
-                      {next === 0 ? "Turn off messaging" : "Change limit"}
+                      {next === 0
+                        ? tr("Turn off messaging")
+                        : tr("Change limit")}
                     </Button>
                   </div>
                 </div>
@@ -137,7 +148,7 @@ export function Settings() {
                 className="min-h-7 justify-between gap-4 leading-5"
                 htmlFor={archiveId}
               >
-                Auto-archive worker chats
+                {tr("Auto-archive worker chats")}
                 <Switch
                   id={archiveId}
                   checked={data.autoArchive}
@@ -151,19 +162,19 @@ export function Settings() {
                 />
               </Label>
               <p className="ui-hint max-w-prose">
-                When the coordinator accepts the final report without a
-                follow-up, Inf archives the chat it created for the task. Pinned
-                chats stay in the list.
+                {tr(
+                  "When the coordinator accepts the final report without a follow-up, Inf archives the chat it created for the task. Pinned chats stay in the list.",
+                )}
               </p>
             </div>
           </section>
         ) : (
-          !session.loadError && <p role="status">Loading settings…</p>
+          !session.loadError && <p role="status">{tr("Loading settings…")}</p>
         )}
         <p className="ui-hint mt-3">
-          Agents send only the messages they compose. Chat history stays in its
-          original chat. To stop work, open Chat tasks above the composer.
-          Selecting or creating a worktree requires confirmation.
+          {tr(
+            "Agents send only the messages they compose. Chat history stays in its original chat. To stop work, open Chat tasks above the composer. Selecting or creating a worktree requires confirmation.",
+          )}
         </p>
       </fieldset>
     </div>

@@ -9,6 +9,7 @@
     "build.ts",
     "publish-official.ts",
     "isolated-pack.ts",
+    "sync-locales.ts",
     "package-folder.ts"
   ]
 }

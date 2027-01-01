@@ -8,6 +8,7 @@ import {
   errorMessage,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useCallback, useId, useRef, useState } from "react";
 import { type Entry, record, type Status } from "./protocol";
@@ -17,21 +18,22 @@ const area = "settings.pages/v1";
 const secretsPage = "inf.operations/secrets";
 
 function History({ items, name }: { items: Entry[]; name: string }) {
+  const { t: tr, locale } = useI18n("ui");
   if (!items.length)
-    return <p className="ui-empty">No recent text messages.</p>;
+    return <p className="ui-empty">{tr("No recent text messages.")}</p>;
   return (
-    <ol aria-label="Recent messages" className="grid min-w-0 gap-4">
+    <ol aria-label={tr("Recent messages")} className="grid min-w-0 gap-4">
       {items.map((item) => (
         <li key={item.id} className="grid min-w-0 gap-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <bdi className="text-sm font-medium wrap-anywhere">
-              {item.mine ? "You" : name}
+              {item.mine ? tr("You") : name}
             </bdi>
             <time
               className="text-xs text-muted-foreground"
               dateTime={new Date(item.at).toISOString()}
             >
-              {new Date(item.at).toLocaleString(undefined, {
+              {new Date(item.at).toLocaleString(locale, {
                 dateStyle: "medium",
                 timeStyle: "short",
               })}
@@ -47,6 +49,7 @@ function History({ items, name }: { items: Entry[]; name: string }) {
 }
 
 function Settings({ url }: { url: string | null }) {
+  const { t: tr } = useI18n("ui");
   const { state, query, plugin, selected, metadata } = useCore();
   const pages = useArea(area);
   const selectId = useId();
@@ -130,34 +133,36 @@ function Settings({ url }: { url: string | null }) {
     <div className="@container/dots grid min-w-0 gap-5">
       <section className="grid min-w-0 gap-2">
         <h3 className="ui-heading">
-          {url ? "Gateway" : "Connect Dots"} on{" "}
-          <bdi className="wrap-anywhere">{selected ?? "this computer"}</bdi>
+          {url ? tr("Gateway") : tr("Connect Dots")} {tr("on")}{" "}
+          <bdi className="wrap-anywhere">{selected ?? tr("this computer")}</bdi>
         </h3>
         {url ? (
           <p className="ui-hint wrap-anywhere">{url}</p>
         ) : (
           <p className="ui-hint">
-            Use a personal account from a compatible Dots service. You need its
-            service URL, account ID, user ID and access token.
+            {tr(
+              "Use a personal account from a compatible Dots service. You need its service URL, account ID, user ID and access token.",
+            )}
           </p>
         )}
         <p className="ui-hint">
-          Your messages go to a personal Dot in its existing room. A Dot can act
-          on your requests.
+          {tr(
+            "Your messages go to a personal Dot in its existing room. A Dot can act on your requests.",
+          )}
         </p>
         {loadError ? (
           <div
             role="alert"
             className="flex flex-wrap items-center gap-2 text-sm"
           >
-            Could not read settings.
+            {tr("Could not read settings.")}
             <Button variant="outline" onClick={refresh}>
-              Try again
+              {tr("Try again")}
             </Button>
           </div>
         ) : !data ? (
           <p role="status" className="ui-hint">
-            Checking settings…
+            {tr("Checking settings…")}
           </p>
         ) : (
           <div className="ui-group">
@@ -166,13 +171,15 @@ function Settings({ url }: { url: string | null }) {
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">
                     {data.token
-                      ? "Gateway token saved"
-                      : "Gateway token required"}
+                      ? tr("Gateway token saved")
+                      : tr("Gateway token required")}
                   </p>
                   <p className="ui-hint">
-                    Use set <code>dots</code> and key <code>token</code> in
-                    Settings → Secrets on the host computer. Use a separate
-                    gateway token, never a ChatGPT login.
+                    {tr("Use set")} <code>dots</code> {tr("and key")}{" "}
+                    <code>token</code>{" "}
+                    {tr(
+                      "in Settings → Secrets on the host computer. Use a separate gateway token, never a ChatGPT login.",
+                    )}
                   </p>
                 </div>
                 {!selected && pages.canOpen(secretsPage) && (
@@ -182,7 +189,7 @@ function Settings({ url }: { url: string | null }) {
                     disabled={!!busy}
                     onClick={() => pages.open(secretsPage)}
                   >
-                    Open Secrets
+                    {tr("Open Secrets")}
                   </Button>
                 )}
               </div>
@@ -192,11 +199,11 @@ function Settings({ url }: { url: string | null }) {
                 open={!data.loaded}
               >
                 <summary className="cursor-pointer font-medium">
-                  Set up inf-dots on the computer
+                  {tr("Set up inf-dots on the computer")}
                 </summary>
                 <ol className="mt-3 grid list-decimal gap-3 pl-5 text-muted-foreground">
                   <li>
-                    From the Inf repository, run
+                    {tr("From the Inf repository, run")}
                     <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
                       mkdir -p ~/.local/bin ~/.config/inf &amp;&amp; bun build
                       --compile --no-compile-autoload-dotenv
@@ -205,9 +212,9 @@ function Settings({ url }: { url: string | null }) {
                     </code>
                   </li>
                   <li>
-                    Save the four values from your service in{" "}
-                    <code>~/.config/inf/dots.json</code> with permissions{" "}
-                    <code>0600</code>.
+                    {tr("Save the four values from your service in")}{" "}
+                    <code>~/.config/inf/dots.json</code>{" "}
+                    {tr("with permissions")} <code>0600</code>.
                     <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
                       {
                         '{"base":"https://your-service.example/","account":"…","user":"…","access":"…"}'
@@ -215,8 +222,9 @@ function Settings({ url }: { url: string | null }) {
                     </code>
                   </li>
                   <li>
-                    Restart Inf on that computer, then select <b>Load Dots</b>.
-                    Keep credentials on the computer.
+                    {tr("Restart Inf on that computer, then select")}{" "}
+                    <b>{tr("Load Dots")}</b>
+                    {tr(". Keep credentials on the computer.")}
                   </li>
                 </ol>
               </details>
@@ -226,13 +234,13 @@ function Settings({ url }: { url: string | null }) {
                 <p className="min-w-0 flex-1 text-sm" role="status">
                   {data.loaded
                     ? data.dots.length === 0
-                      ? "No personal Dots with rooms found."
+                      ? tr("No personal Dots with rooms found.")
                       : data.dots.every((item) => item.paused)
-                        ? "All your Dots are paused."
+                        ? tr("All your Dots are paused.")
                         : data.selected
-                          ? "Connected"
-                          : "Choose a default Dot."
-                    : "Load your personal Dots to connect."}
+                          ? tr("Connected")
+                          : tr("Choose a default Dot.")
+                    : tr("Load your personal Dots to connect.")}
                 </p>
                 <Button
                   className="min-h-11 sm:min-h-9"
@@ -241,10 +249,10 @@ function Settings({ url }: { url: string | null }) {
                   onClick={() => act("refresh")}
                 >
                   {busy === "refresh"
-                    ? "Loading…"
+                    ? tr("Loading…")
                     : data.loaded
-                      ? "Refresh directory"
-                      : "Load Dots"}
+                      ? tr("Refresh directory")
+                      : tr("Load Dots")}
                 </Button>
               </div>
             )}
@@ -260,13 +268,13 @@ function Settings({ url }: { url: string | null }) {
         <section className="grid min-w-0 gap-3">
           {!!data.dots.length && (
             <>
-              <Label htmlFor={selectId}>Default Dot</Label>
+              <Label htmlFor={selectId}>{tr("Default Dot")}</Label>
               <div className="grid min-w-0 gap-2 @min-[26rem]/dots:grid-cols-[minmax(0,1fr)_auto]">
                 <SelectField
                   id={selectId}
                   className="h-11 w-full min-w-0 sm:h-9"
                   value={choice || null}
-                  placeholder="Choose a Dot"
+                  placeholder={tr("Choose a Dot")}
                   disabled={!!busy}
                   items={data.dots.map((d) => ({
                     value: d.id,
@@ -284,23 +292,25 @@ function Settings({ url }: { url: string | null }) {
                   className="min-h-11 sm:min-h-9"
                   onClick={() => act("configure", choice)}
                 >
-                  {data.selected ? "Save default" : "Connect"}
+                  {data.selected ? tr("Save default") : tr("Connect")}
                 </Button>
               </div>
               <p className="ui-hint">
-                You can pick a different Dot in a new chat. Each chat stays
-                linked to its first Dot. Keep the chat private.
+                {tr(
+                  "You can pick a different Dot in a new chat. Each chat stays linked to its first Dot. Keep the chat private.",
+                )}
               </p>
             </>
           )}
           {data.selected && dot && (
             <section className="grid min-w-0 gap-3 border-t border-border pt-4">
               <h3 className="ui-heading wrap-anywhere">
-                Recent messages with <bdi>{dot.name}</bdi>
+                {tr("Recent messages with")} <bdi>{dot.name}</bdi>
               </h3>
               <p className="ui-hint">
-                Shows text from the last 20 room messages. Loading history sends
-                no message.
+                {tr(
+                  "Shows text from the last 20 room messages. Loading history sends no message.",
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -310,10 +320,10 @@ function Settings({ url }: { url: string | null }) {
                   onClick={() => act("history", choice)}
                 >
                   {busy === "history"
-                    ? "Loading…"
+                    ? tr("Loading…")
                     : showHistory
-                      ? "Refresh history"
-                      : "Load history"}
+                      ? tr("Refresh history")
+                      : tr("Load history")}
                 </Button>
                 {showHistory && (
                   <Button
@@ -321,7 +331,7 @@ function Settings({ url }: { url: string | null }) {
                     className="min-h-11 sm:min-h-9"
                     onClick={() => show(undefined)}
                   >
-                    Hide history
+                    {tr("Hide history")}
                   </Button>
                 )}
               </div>
@@ -330,8 +340,9 @@ function Settings({ url }: { url: string | null }) {
           )}
           <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
             <p className="ui-hint min-w-0 flex-[1_1_12rem]">
-              Disconnecting clears the directory. Your chats and credentials
-              stay on the computer.
+              {tr(
+                "Disconnecting clears the directory. Your chats and credentials stay on the computer.",
+              )}
             </p>
             <Button
               className="min-h-11 sm:min-h-9"
@@ -339,7 +350,7 @@ function Settings({ url }: { url: string | null }) {
               disabled={!!busy}
               onClick={() => act("configure", "")}
             >
-              Disconnect
+              {tr("Disconnect")}
             </Button>
           </div>
         </section>
@@ -353,13 +364,14 @@ export default defineView((ui) => {
     area,
     id: "settings",
     render: function Page({ active }) {
+      const { t: tr } = useI18n("ui");
       const { state, error } = useCore();
       if (!active) return null;
       const item = state?.plugins.find((p) => p.id === id);
       if (!state || error || !item || item.enabled === false)
         return (
           <p className="ui-empty">
-            Connect to the computer and enable Dots to continue.
+            {tr("Connect to the computer and enable Dots to continue.")}
           </p>
         );
       const http = "http" in item ? item.http : null;

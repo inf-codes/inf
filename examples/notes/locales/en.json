@@ -1,0 +1,12 @@
+{
+  "navigation.notes": "Quick notes",
+  "newNote": "New note",
+  "placeholder": "Write a note…",
+  "save": "Save note",
+  "recent": "Recent notes",
+  "empty": "Saved notes will appear here.",
+  "loadError": "Could not load notes.",
+  "saveError": "Could not save your note. Your draft is still here.",
+  "privacy": "Notes are stored in this plugin’s private database on the selected computer.",
+  "open": "Open notes"
+}

@@ -76,7 +76,7 @@ test("negotiates the protocol and requires initialized before dispatch", async (
     id: 0,
     result: {
       protocolVersion: "2025-11-25",
-      serverInfo: { name: "inf.mcp", version: "1.0.0" },
+      serverInfo: { name: "inf.mcp", version: "1.0.1" },
       capabilities: { tools: {} },
     },
   });

@@ -1,5 +1,5 @@
 import { Button } from "@inf.codes/ui/components/button";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, useCore, useI18n } from "@inf.codes/ui-runtime";
 import {
   createContext,
   type ReactNode,
@@ -160,10 +160,11 @@ export function Feedback({
   retry: () => void;
   more?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   if (loading)
     return (
       <p role="status" className="py-3 text-sm text-muted-foreground">
-        Loading…
+        {tr("Loading…")}
       </p>
     );
   if (error)
@@ -174,13 +175,13 @@ export function Feedback({
       >
         {error}
         <Button variant="outline" onClick={retry}>
-          Try again
+          {tr("Try again")}
         </Button>
       </div>
     );
   return more ? (
     <Button className="w-full" variant="outline" onClick={more}>
-      Load more
+      {tr("Load more")}
     </Button>
   ) : null;
 }

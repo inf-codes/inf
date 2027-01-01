@@ -102,6 +102,30 @@ test("isolated TSX from a folder uses the real worker, pages, slots, SQLite and 
     const content = page.frameLocator(frame);
     const input = content.getByRole("textbox", { name: "New note" });
     await input.fill("Confirm the release");
+    // A preference edit from another client must reach the running worker.
+    // The launcher, page and menu belong to the same plugin. Only labels
+    // change, so the input keeps its draft and list() doesn't run again.
+    async function setLocale(language: string) {
+      const { revision } = await core.plugin("inf.preferences", "read");
+      await core.plugin("inf.preferences", "patch", {
+        expectedRevision: revision,
+        includeLocale: true,
+        changes: { "inf.codes.locale": language },
+      });
+      await page.locator(`html[lang="${language}"]`).waitFor();
+    }
+    await setLocale("pt-BR");
+    await button("Notas rápidas").waitFor();
+    await content.getByRole("button", { name: "Salvar nota" }).waitFor();
+    expect(
+      await content.getByRole("textbox", { name: "Nova nota" }).inputValue(),
+    ).toBe("Confirm the release");
+    await content.getByText("Notas recentes", { exact: true }).waitFor();
+    await shot("folder-pt-br");
+    await setLocale("ar");
+    await content.locator('html[lang="ar"][dir="rtl"]').waitFor();
+    await setLocale("en");
+    await content.locator('html[lang="en"][dir="ltr"]').waitFor();
     await input.pressSequentially(" checklist");
     await content.getByText("29 / 2000").waitFor();
     await content.getByRole("button", { name: "Save note" }).click();
@@ -126,6 +150,15 @@ test("isolated TSX from a folder uses the real worker, pages, slots, SQLite and 
     await shot("folder-notes");
     await button("← Back").click();
     await button("Settings").click();
+    await button("General").click();
+    await page.locator("#interface-language").click();
+    await page.getByRole("option", { name: /^Português.*Brasil/ }).click();
+    await page
+      .getByRole("navigation", { name: "Settings pages" })
+      .getByRole("button", { name: "Notas rápidas" })
+      .waitFor();
+    await page.locator("#interface-language").click();
+    await page.getByRole("option", { name: "English", exact: true }).click();
     await page
       .getByRole("button", { name: "Quick notes", exact: true })
       .last()
@@ -420,6 +453,8 @@ test("untrusted UI gets its own routes, document, stylesheet and filtered data o
       path: project,
       title: "Hidden title",
     });
+    // Prevent the parent transition from moving the sandbox under a click.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await add(
       "sample.boundary",
       `

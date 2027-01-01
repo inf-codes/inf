@@ -7,6 +7,7 @@ import {
   Clock,
   RefreshCw,
 } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -57,6 +58,7 @@ export function Checks({
   expanded?: boolean;
   more?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const checks = pull.checks;
   const rows = checks?.nodes.slice(0, expanded ? 100 : 8) ?? [];
   const state = checks?.state;
@@ -73,13 +75,13 @@ export function Checks({
       <header>
         <CheckIcon state={state} />
         <div className="min-w-0 flex-1">
-          <h3>Checks</h3>
+          <h3>{tr("Checks")}</h3>
           <span>{summary}</span>
         </div>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Refresh checks"
+          aria-label={tr("Refresh checks")}
           disabled={busy}
           onClick={refresh}
         >
@@ -125,11 +127,12 @@ export function Checks({
       {count > rows.length &&
         (more ? (
           <Button size="sm" className="w-full" variant="ghost" onClick={more}>
-            View all {count} checks
+            {tr("View all")} {count} {tr("checks")}
           </Button>
         ) : (
           <p className="px-3 py-2 text-muted-foreground">
-            Showing {rows.length} of {count}. Open GitHub to see all checks.
+            {tr("Showing")} {rows.length} {tr("of")} {count}
+            {tr(". Open GitHub to see all checks.")}
           </p>
         ))}
     </section>

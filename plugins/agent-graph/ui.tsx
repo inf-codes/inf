@@ -9,6 +9,7 @@ import {
   Icon,
   type Selection,
   useArea,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect } from "react";
 import { GraphLink, GraphPage, type OpenChat, pages } from "./graph";
@@ -30,6 +31,7 @@ export default defineView((ui) => {
     <GraphLink {...props} page={page} />
   ));
   ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
+    const { t: tr } = useI18n("ui");
     const screens = useArea(pages);
     const { enabled } = useTarget();
     useLayoutEffect(() => {
@@ -51,8 +53,8 @@ export default defineView((ui) => {
           size="icon-lg"
           aria-pressed={screens.activeId === page}
           className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-          title="Agent Graph"
-          aria-label="Agent Graph"
+          title={tr("Agent Graph")}
+          aria-label={tr("Agent Graph")}
           type="button"
           onClick={() => screens.open(page)}
         >

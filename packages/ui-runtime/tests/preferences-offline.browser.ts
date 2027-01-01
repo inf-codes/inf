@@ -97,20 +97,34 @@ test("offline edits merge on reconnect and stay on the selected computer", async
     await button("Dark").click();
     await palette("dark", "dracula");
     await expect.poll(() => blockedReads).toBeGreaterThan(0);
-    await button("Devices").click();
-    await button("Use this computer").click();
+    await button("General").click();
+    await page.locator("#interface-language").click();
+    await page.getByRole("option", { name: "Русский", exact: true }).click();
+    await page.locator('html[lang="ru"]').waitFor();
+    await button("Устройства").click();
+    await button("Использовать этот компьютер").click();
+    await page.locator('html[lang^="en"]').waitFor();
     await palette("light", "light-plus");
     offline = false;
     await button("Devices").click();
     await button("Use laptop").click();
     await palette("dark", "dracula");
+    await page.locator('html[lang="ru"]').waitFor();
     await expect
-      .poll(() => laptop.plugin(preferences, "read"), { timeout: 8000 })
+      .poll(() => laptop.plugin(preferences, "read", { includeLocale: true }), {
+        timeout: 8000,
+      })
       .toEqual({
         revision: 4,
-        values: { [theme]: "dark", [code]: "dracula" },
+        values: {
+          [theme]: "dark",
+          [code]: "dracula",
+          "inf.codes.locale": "ru",
+        },
       });
-    expect(await desktop.plugin(preferences, "read")).toEqual(local);
+    expect(
+      await desktop.plugin(preferences, "read", { includeLocale: true }),
+    ).toEqual(local);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

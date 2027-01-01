@@ -13,6 +13,7 @@ import { providerMark } from "@inf.codes/ui/components/provider-icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
+import { formatTimeLimit } from "@inf.codes/ui/lib/time-limit";
 import {
   defineView,
   errorMessage,
@@ -20,6 +21,7 @@ import {
   type PageProps,
   type Snapshot,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
@@ -31,7 +33,7 @@ type Tool = {
   path: string | null;
   suggested: string | null;
   configured: boolean;
-  operations: Record<string, { args: string[] }>;
+  operations: Record<string, { args: string[]; timeoutMs?: number }>;
 };
 type Check = {
   signedIn?: boolean;
@@ -58,6 +60,7 @@ function Connection({
   reload: () => Promise<void>;
   active: boolean;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { local, call, selected, metadata, state } = useCore();
   const request = selected === null ? call : local;
   const plugin = <T,>(plugin: string, method: string, params: object) =>
@@ -167,16 +170,29 @@ function Connection({
         ? "Connect & check"
         : "Connect";
   const active = tool.configured && !changed;
+  const reconnect = !tool.configured && !!tool.path;
+  const limit = formatTimeLimit(
+    (tool.operations.session ?? tool.operations.prompt)?.timeoutMs,
+    locale,
+  );
   const connected = isAntigravity ? !!check && !error : check?.signedIn;
-  let status = tool.configured ? "Configured" : "Not configured";
+  let status = tr(
+    tool.configured
+      ? "Configured"
+      : reconnect
+        ? "Reconnect required"
+        : "Not configured",
+  );
   if (check && isCodex)
-    status = !check.signedIn
-      ? "Sign in required"
-      : check.authType === "chatgpt"
-        ? "Signed in · ChatGPT"
-        : "Signed in";
+    status = tr(
+      !check.signedIn
+        ? "Sign in required"
+        : check.authType === "chatgpt"
+          ? "Signed in · ChatGPT"
+          : "Signed in",
+    );
   if (check && isAntigravity && connected)
-    status = `Connected · ${check.models.length} ${check.models.length === 1 ? "model" : "models"}`;
+    status = tr("Connected · {count} models", { count: check.models.length });
   return (
     <div className="ui-reveal mt-4 min-w-0 rounded-xl border border-border bg-background p-3">
       <Badge
@@ -186,25 +202,33 @@ function Connection({
         {status}
       </Badge>
       <p className="mt-1 mb-4 text-[13px] text-muted-foreground">
-        {isAntigravity ? (
+        {reconnect ? (
+          tr(
+            "The previous approval no longer applies. Check the executable path before reconnecting.",
+          )
+        ) : isAntigravity ? (
           active && !error ? (
-            "Uses the Antigravity account on this computer."
+            tr("Uses the Antigravity account on this computer.")
           ) : (
             <>
-              Run <code>agy login</code> in Terminal to sign in on this
-              computer.
+              {tr("Run")} <code>agy login</code>{" "}
+              {tr("in Terminal to sign in on this computer.")}
             </>
           )
         ) : isCodex ? (
-          "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message."
+          tr(
+            "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message.",
+          )
         ) : tool.binary === "agent" ? (
-          "Choose a local agent that accepts ACP over standard input."
+          tr("Choose a local agent that accepts ACP over standard input.")
         ) : (
-          "Uses the CLI installed on this computer with its local account."
+          tr("Uses the CLI installed on this computer with its local account.")
         )}
+        {limit &&
+          " " + tr("Each request can run for up to {limit}.", { limit })}
       </p>
       <Label htmlFor={`${tool.plugin}-path`} className="mb-2 text-[13px]">
-        Executable path
+        {tr("Executable path")}
       </Label>
       <Input
         id={`${tool.plugin}-path`}
@@ -226,7 +250,7 @@ function Connection({
             disabled={!path.trim() || busy}
             onClick={() => run("Connecting…", connect)}
           >
-            {progress || mainAction}
+            {tr(progress || mainAction)}
           </Button>
         )}
         {tool.suggested && path !== tool.suggested && (
@@ -237,7 +261,7 @@ function Connection({
               setPath(tool.suggested ?? "");
             }}
           >
-            Use detected path
+            {tr("Use detected path")}
           </Button>
         )}
         {tool.configured && (
@@ -254,7 +278,7 @@ function Connection({
               })
             }
           >
-            Disconnect
+            {tr("Disconnect")}
           </Button>
         )}
       </div>
@@ -265,26 +289,26 @@ function Connection({
       )}
       {isCodex && check && !check.signedIn && (
         <p role="status" className="mt-3">
-          Run <code>codex login</code> in Terminal, then check the connection
-          again.
+          {tr("Run")} <code>codex login</code>{" "}
+          {tr("in Terminal, then check the connection again.")}
         </p>
       )}
       {isCodex && active && prefs && (
         <div className="mt-4 border-t border-border pt-4">
           <div className="mb-2 flex items-center justify-between gap-3">
-            <Label htmlFor="codex-model">Model</Label>
+            <Label htmlFor="codex-model">{tr("Model")}</Label>
             <span className="text-xs text-muted-foreground" role="status">
               {saved
-                ? "Model saved"
+                ? tr("Model saved")
                 : check
-                  ? `${check.models.length} models`
-                  : "Check connection to load models"}
+                  ? tr("{count} models", { count: check.models.length })
+                  : tr("Check connection to load models")}
             </span>
           </div>
           <SelectField
             id="codex-model"
             className="w-full"
-            aria-label="Model"
+            aria-label={tr("Model")}
             value={prefs.model}
             disabled={busy || !check?.models.length}
             items={[
@@ -385,6 +409,7 @@ function MachinePage({
   machine: Machine;
   active: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state, selected, call, local, error: offline } = useCore();
   const [tools, setTools] = useState<Tool[]>([]);
   const [entries, setEntries] = useState<Installed>([]);
@@ -497,7 +522,9 @@ function MachinePage({
           {!machine.online
             ? `${machine.name} is offline. Reconnect to change its settings.`
             : machine.id === null
-              ? "Inf detects Codex, Claude Code and Antigravity automatically."
+              ? tr(
+                  "Inf detects Codex, Claude Code and Antigravity automatically.",
+                )
               : `Agents on ${machine.name}`}
         </p>
         <Button
@@ -506,8 +533,8 @@ function MachinePage({
           size="icon-sm"
           className="size-10 shrink-0 sm:size-8"
           disabled={!available || !!pending}
-          aria-label="Check installed CLIs"
-          title="Check installed CLIs"
+          aria-label={tr("Check installed CLIs")}
+          title={tr("Check installed CLIs")}
           onClick={() =>
             void change(
               "refresh-list",
@@ -554,7 +581,7 @@ function MachinePage({
                       </p>
                       <p className="text-xs text-muted-foreground">
                         {kinds[id] ?? name} ·{" "}
-                        {availability(enabled, configured, binaries)}
+                        {tr(availability(enabled, configured, binaries))}
                       </p>
                     </div>
                     {machine.online && enabled && !!binaries.length && (
@@ -564,10 +591,10 @@ function MachinePage({
                         size="sm"
                         className="h-10 gap-1 px-2 text-(length:--text-ui) @max-[21rem]:bg-muted sm:h-8"
                         aria-expanded={visible}
-                        aria-label={`Configure ${name}`}
+                        aria-label={tr("Configure {name}", { name })}
                         onClick={() => show(visible ? undefined : id)}
                       >
-                        Configure
+                        {tr("Configure")}
                         <ChevronDown
                           className="size-3.5 motion-safe:transition-transform ease-ui in-aria-expanded:rotate-180"
                           aria-hidden
@@ -586,7 +613,10 @@ function MachinePage({
                           checked={enabled}
                           disabled={!available || !!pending}
                           aria-label={name}
-                          title={`${enabled ? "Disable" : "Enable"} ${name}`}
+                          title={tr(
+                            enabled ? "Disable {name}" : "Enable {name}",
+                            { name },
+                          )}
                           aria-busy={pending === id}
                           onCheckedChange={(next) =>
                             void change(id, "plugins.enable", {
@@ -617,9 +647,9 @@ function MachinePage({
       </ul>
       {choice && (
         <div className="ui-row">
-          <Label htmlFor="default-provider">Default provider</Label>
+          <Label htmlFor="default-provider">{tr("Default provider")}</Label>
           <SelectField
-            aria-label="Default provider"
+            aria-label={tr("Default provider")}
             id="default-provider"
             value={choice.providerId}
             disabled={!available || !!pending}
@@ -627,7 +657,7 @@ function MachinePage({
             placeholder={
               suggested
                 ? `Automatic · ${suggested.name}`
-                : "Unavailable — choose another provider"
+                : tr("Unavailable — choose another provider")
             }
             items={providers.map((p) => ({
               value: p.id,
@@ -652,6 +682,7 @@ function MachinePage({
 }
 
 function Providers({ active }: PageProps) {
+  const { t: tr } = useI18n("ui");
   const { local, state, selected } = useCore();
   const [target, setTarget] = useState(selected);
   const [network, setNetwork] = useState<Network>();
@@ -680,7 +711,9 @@ function Providers({ active }: PageProps) {
               {
                 id: null,
                 identity: network,
-                name: network.configured ? network.deviceId : "This computer",
+                name: network.configured
+                  ? network.deviceId
+                  : tr("This computer"),
                 online: true,
               },
             ]),
@@ -692,7 +725,7 @@ function Providers({ active }: PageProps) {
         {
           id: selected,
           identity: selected === null ? state?.identity : undefined,
-          name: selected ?? state?.identity.deviceId ?? "This computer",
+          name: selected ?? state?.identity.deviceId ?? tr("This computer"),
           online: true,
         },
       ];
@@ -700,13 +733,13 @@ function Providers({ active }: PageProps) {
   if (!machine)
     return (
       <p role="status" className="ui-empty">
-        Connect a computer to manage providers.
+        {tr("Connect a computer to manage providers.")}
       </p>
     );
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 [overflow-wrap:anywhere]">
       <SelectField
-        aria-label="Computer"
+        aria-label={tr("Computer")}
         className="h-10 w-full sm:h-8 sm:w-fit"
         value={machine.id ?? ""}
         onValueChange={(id) => setTarget(id || null)}

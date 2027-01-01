@@ -1,6 +1,7 @@
 {
   "id": "inf.git",
-  "version": "1.0.2",
+  "version": "1.0.3",
+  "minAppVersion": "1.3.1",
   "name": "Git",
   "description": "Review changes, compare branches and add selected diff lines to a chat draft.",
   "author": "inf.codes",

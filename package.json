@@ -1,6 +1,6 @@
 {
   "name": "inf.codes",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "packageManager": "bun@1.5.0",
   "workspaces": {
@@ -27,6 +27,7 @@
     "build": "bun run build:desktop",
     "build:plugins": "bun --no-macros packages/plugin-sdk/build.ts && bun scripts/catalog.ts",
     "build:core": "bun run build:plugins && cargo build --locked -p inf-core -p inf-relay -p inf-transport",
+    "i18n:sync": "bun packages/ui-runtime/sync-locales.ts",
     "build:frontend": "bun packages/ui-runtime/build.ts",
     "plugins:pack": "bun --no-macros packages/ui-runtime/build.ts --official",
     "plugins:publish": "bun packages/ui-runtime/publish-official.ts",

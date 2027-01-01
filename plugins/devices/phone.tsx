@@ -12,12 +12,14 @@ import {
   Keyboard,
   QrCode,
 } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { phoneCode } from "./qr";
 
 type Code = ReturnType<typeof phoneCode>;
 function CodeImage({ phone, code }: { phone: string; code: Code }) {
-  const label = `QR code for ${phone}`;
+  const { t: tr } = useI18n("ui");
+  const label = tr("QR code for {phone}", { phone });
   return (
     <svg
       role="img"
@@ -34,6 +36,7 @@ function CodeImage({ phone, code }: { phone: string; code: Code }) {
 }
 
 export function Expiry({ expiresAt }: { expiresAt: number }) {
+  const { t: tr, locale } = useI18n("ui");
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
@@ -44,16 +47,20 @@ export function Expiry({ expiresAt }: { expiresAt: number }) {
   return (
     <time
       dateTime={expiry.toISOString()}
-      title={`Expires at ${expiry.toLocaleTimeString()}`}
+      title={tr("Expires at {time}", {
+        time: expiry.toLocaleTimeString(locale),
+      })}
       className="inline-flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums"
     >
       <Clock aria-hidden="true" className="size-3.5" />
-      Expires in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+      {tr("Expires in")} {Math.floor(left / 60)}:
+      {String(left % 60).padStart(2, "0")}
     </time>
   );
 }
 
 function Instructions({ scan }: { scan: boolean }) {
+  const { t: tr } = useI18n("ui");
   return (
     <ol className="space-y-5">
       <li className="flex items-start gap-2.5">
@@ -64,20 +71,23 @@ function Instructions({ scan }: { scan: boolean }) {
           1
         </span>
         <div className="space-y-1">
-          <h3 className="font-medium leading-5">On your phone</h3>
+          <h3 className="font-medium leading-5">{tr("On your phone")}</h3>
           <p className="ui-hint">
-            Open Inf and tap{" "}
+            {tr("Open Inf and tap")}{" "}
             <strong className="font-medium text-foreground">
-              {scan ? "Scan QR code" : "Enter invitation code"}
+              {scan ? tr("Scan QR code") : tr("Enter invitation code")}
             </strong>
             {scan
-              ? ". Point the camera here"
-              : ". Paste the code, tap Continue"}
-            , then tap{" "}
-            <strong className="font-medium text-foreground">Connect</strong>.
+              ? tr(". Point the camera here")
+              : tr(". Paste the code, tap Continue")}
+            {tr(", then tap")}{" "}
+            <strong className="font-medium text-foreground">
+              {tr("Connect")}
+            </strong>
+            .
           </p>
           <p className="text-xs leading-4 text-muted-foreground">
-            Already paired? Open Devices → Connect computer first.
+            {tr("Already paired? Open Devices → Connect computer first.")}
           </p>
         </div>
       </li>
@@ -89,10 +99,13 @@ function Instructions({ scan }: { scan: boolean }) {
           2
         </span>
         <div className="space-y-1">
-          <h3 className="font-medium leading-5">Confirm on this computer</h3>
+          <h3 className="font-medium leading-5">
+            {tr("Confirm on this computer")}
+          </h3>
           <p className="ui-hint">
-            Compare the seven emoji on both screens. Approve only if they match
-            in order.
+            {tr(
+              "Compare the seven emoji on both screens. Approve only if they match in order.",
+            )}
           </p>
         </div>
       </li>
@@ -125,6 +138,7 @@ export function PhonePairing({
   loopback: boolean;
   connected?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [manual, setManual] = useState(false);
   const code = useMemo(() => {
     try {
@@ -146,17 +160,20 @@ export function PhonePairing({
         className={`grid-cols-1 gap-4 overflow-x-hidden overflow-y-auto overscroll-contain ${approval || !scan ? "sm:max-w-md" : "sm:max-w-[min(40rem,calc(100%-2rem))]"}`}
       >
         <DialogHeader className="gap-1">
-          <DialogTitle>Connect phone</DialogTitle>
+          <DialogTitle>{tr("Connect phone")}</DialogTitle>
           <DialogDescription className="wrap-anywhere" aria-live="polite">
             {approval
-              ? "This phone will be able to read chats and run commands on the computers in this network."
-              : "Use this one-time code only on a phone you trust."}
+              ? tr(
+                  "This phone will be able to read chats and run commands on the computers in this network.",
+                )
+              : tr("Use this one-time code only on a phone you trust.")}
           </DialogDescription>
         </DialogHeader>
         {lan ? (
           <p className="ui-hint">
-            Local network only. Keep the phone on the same network as this
-            computer.
+            {tr(
+              "Local network only. Keep the phone on the same network as this computer.",
+            )}
           </p>
         ) : (
           (loopback || connected === false) && (
@@ -166,8 +183,10 @@ export function PhonePairing({
             >
               <CircleAlert aria-hidden="true" className="size-4 shrink-0" />
               {loopback
-                ? "This relay only works on this computer. Use a relay your phone can reach."
-                : "Waiting for the relay connection…"}
+                ? tr(
+                    "This relay only works on this computer. Use a relay your phone can reach.",
+                  )
+                : tr("Waiting for the relay connection…")}
             </p>
           )
         )}
@@ -199,7 +218,9 @@ export function PhonePairing({
               ) : (
                 <Keyboard aria-hidden="true" />
               )}
-              {manual ? "Back to QR code" : "Use invitation code instead"}
+              {manual
+                ? tr("Back to QR code")
+                : tr("Use invitation code instead")}
             </Button>
           )}
         </div>

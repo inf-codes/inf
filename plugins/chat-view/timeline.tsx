@@ -18,6 +18,7 @@ import {
   type Selection,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Copy, download } from "./actions";
@@ -41,6 +42,7 @@ function Export({
   history: History;
   read: Read;
 }) {
+  const { t: tr } = useI18n("ui");
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
@@ -74,7 +76,7 @@ function Export({
       }}
     >
       <Action
-        label="Export chat"
+        label={tr("Export chat")}
         glyph={downloadIcon}
         onClick={() => {
           setOpen(true);
@@ -82,23 +84,24 @@ function Export({
         }}
       />
       <DialogContent>
-        <DialogTitle>Export chat</DialogTitle>
+        <DialogTitle>{tr("Export chat")}</DialogTitle>
         <p className="text-dim">
-          Includes all messages in this chat and attachment names. File contents
-          and activity logs are excluded.
+          {tr(
+            "Includes all messages in this chat and attachment names. File contents and activity logs are excluded.",
+          )}
         </p>
         {problem ? (
           <>
             <p role="alert" className="wrap-anywhere text-danger">
               {problem}
             </p>
-            <Button onClick={prepare}>Try again</Button>
+            <Button onClick={prepare}>{tr("Try again")}</Button>
           </>
         ) : !text ? (
-          <p role="status">Loading chat history…</p>
+          <p role="status">{tr("Loading chat history…")}</p>
         ) : (
           <div className="flex items-center justify-end gap-2">
-            <Copy label="Copy transcript" text={text} />
+            <Copy label={tr("Copy transcript")} text={text} />
             <Button
               onClick={() =>
                 download(
@@ -108,7 +111,7 @@ function Export({
               }
             >
               <Icon glyph={downloadIcon} size={16} />
-              Download Markdown
+              {tr("Download Markdown")}
             </Button>
           </div>
         )}
@@ -118,10 +121,11 @@ function Export({
 }
 
 export function EmptyChat({ archived }: { archived?: boolean }) {
+  const { t: tr } = useI18n("ui");
   return (
     <div
       role="log"
-      aria-label="Messages"
+      aria-label={tr("Messages")}
       className="empty-chat ui-reveal flex min-h-0 flex-1 select-none items-center justify-center text-foreground [container-type:size]"
     >
       <span
@@ -132,7 +136,7 @@ export function EmptyChat({ archived }: { archived?: boolean }) {
         <Mascot face="idle" className="absolute top-0 left-0 h-full" />
       </span>
       <h1 className="sr-only">
-        {archived ? "No messages" : "Start a conversation"}
+        {archived ? tr("No messages") : tr("Start a conversation")}
       </h1>
     </div>
   );
@@ -158,6 +162,7 @@ function Feed({
   busy,
   problem,
 }: Surface & ReturnType<typeof useHistory>) {
+  const { t: tr } = useI18n("ui");
   const core = useCore();
   const { bookmarks } = chatMemory(core.query);
   const { state } = core;
@@ -313,7 +318,7 @@ function Feed({
     <>
       <MessageScroller
         viewportRef={viewport}
-        label="Messages"
+        label={tr("Messages")}
         busy={busy || !!pin}
         history={{ items, ...window }}
         viewportProps={{ tabIndex: 0 }}
@@ -348,10 +353,10 @@ function Feed({
               }}
             >
               {busy
-                ? "Loading history…"
+                ? tr("Loading history…")
                 : problem
-                  ? "Retry loading history"
-                  : "Show previous messages"}
+                  ? tr("Retry loading history")
+                  : tr("Show previous messages")}
             </Button>
           </div>
         )}

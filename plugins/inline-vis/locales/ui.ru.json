@@ -1,0 +1,19 @@
+{
+  ". Check the workspace path, access and file size (UTF-8, up to 128 KiB).": ". Проверьте путь в рабочей области, права доступа и размер файла (UTF-8, до 128 КиБ).",
+  "Collapse preview": "Свернуть предпросмотр",
+  "Copy source": "Скопировать исходный код",
+  "Could not read": "Не удалось прочитать",
+  "Couldn’t add the request to the draft.": "Не удалось добавить запрос в черновик.",
+  "Expand preview": "Развернуть предпросмотр",
+  "Loading": "Загрузка",
+  "No safe preview available. Choose Show source to inspect the text.": "Безопасный предпросмотр недоступен. Выберите «Показать исходный код», чтобы посмотреть текст.",
+  "Redraw in chat": "Перерисовать в чате",
+  "Reload file": "Перезагрузить файл",
+  "Retry": "Повторить",
+  "Show preview": "Показать предпросмотр",
+  "Show source": "Показать исходный код",
+  "This chart uses another viewer": "Эта диаграмма использует другой просмотрщик",
+  "This file is empty.": "В этом файле нет данных.",
+  "Visualize": "Визуализировать",
+  "Writing visualization…": "Создание визуализации…"
+}

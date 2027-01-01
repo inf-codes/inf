@@ -1,0 +1,21 @@
+{
+  "navigation.general": "General",
+  "navigation.appearance": "Appearance",
+  "settings": "Settings",
+  "back": "Back",
+  "close": "Close settings",
+  "pages": "Settings pages",
+  "section": "Settings section",
+  "extensions": "Extensions",
+  "language": "Language",
+  "displayLanguage": "Interface language",
+  "system": "System default",
+  "sync": "Applies to devices connected to this computer.",
+  "chats": "Chats",
+  "confirmDelete": "Ask before deleting a chat",
+  "notSaved": "Could not save your preference.",
+  "local": "This computer",
+  "deviceId": "Device ID",
+  "nodeId": "Node ID",
+  "networkId": "Network ID"
+}

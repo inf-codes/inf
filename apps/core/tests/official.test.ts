@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { sign } from "node:crypto";
 import { join } from "node:path";
+import { version as clientVersion } from "../../../package.json";
 import { newProfile, productionCatalog, root, start, target } from "./harness";
 
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: opt-in isolated Cargo build
@@ -102,7 +103,14 @@ test.skipIf(process.env.INF_OFFICIAL_TEST !== "1")(
         required: boolean;
       };
       const views = async (): Promise<Row[]> =>
-        (await core.call("views.list")).views;
+        (await core.call("views.list", { clientVersion })).views;
+      // Older runtimes have no useI18n hook and must not load this release.
+      const legacy = await core.call("views.list", { clientVersion: "1.3.0" });
+      expect(
+        legacy.views.find((r: Row) => r.id === "inf.settings"),
+      ).toMatchObject({
+        blocked: { target: "client", minimum: "1.3.1" },
+      });
       const servers: Row[] = await core.call("plugins.list");
       const ui = (await views()).filter((r) => r.official);
       expect(ui.length).toBe(catalog.views.length);
@@ -111,7 +119,12 @@ test.skipIf(process.env.INF_OFFICIAL_TEST !== "1")(
         catalog.servers.length,
       );
       for (const { id, version, unified, required } of ui) {
-        const response = await core.call("views.get", { id, version, unified });
+        const response = await core.call("views.get", {
+          id,
+          version,
+          unified,
+          clientVersion,
+        });
         expect(Object.keys(response)).toEqual(["envelope"]);
         if (required)
           await expect(

@@ -19,6 +19,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@inf.codes/ui/components/sheet";
+import { useI18n } from "@inf.codes/ui-runtime";
 import {
   memo,
   useCallback,
@@ -27,7 +28,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { t } from "./model-i18n";
+import { useModelLabels } from "./model-i18n";
 import type { ModelSelector } from "./models";
 import { modelLabel, reasoningBars, reasoningName } from "./models";
 import { Picker } from "./picker";
@@ -101,6 +102,8 @@ export const ModelButton = memo(function ModelButton({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { t: tr } = useI18n("ui");
+  const t = useModelLabels();
   const search = useRef<HTMLInputElement>(null);
   const [pane, setPane] = useState<HTMLElement>();
   const bindTrigger = useCallback((button: HTMLButtonElement | null) => {
@@ -151,7 +154,7 @@ export const ModelButton = memo(function ModelButton({
       size="sm"
       data-chat-model=""
       title={accessibleName}
-      aria-label="Model and reasoning"
+      aria-label={tr("Model and reasoning")}
       aria-description={accessibleName}
       className="h-8 min-w-9 max-w-[22rem] shrink gap-1 px-1.5 text-(length:--text-ui) font-medium text-muted-foreground disabled:opacity-100 pointer-coarse:h-10 @max-[26rem]/editor:gap-0.5 @max-[26rem]/editor:px-0"
     >

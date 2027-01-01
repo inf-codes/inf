@@ -96,6 +96,49 @@ test("required preferences persist partial writes, resets and revision checks wi
   }
 });
 
+test("language preferences sync arbitrary locales without breaking older clients", async () => {
+  const launch = await setup();
+  const core = launch();
+  const key = "inf.codes.locale";
+  const current = { includeLocale: true };
+  try {
+    let revision = 0;
+    for (const tag of ["fr", "zh-Hant-TW", "es-419", "sl-rozaj", "system"]) {
+      const changes = { [key]: tag };
+      expect(
+        await core.plugin(id, "patch", {
+          ...current,
+          changes,
+          expectedRevision: revision,
+        }),
+      ).toEqual({ revision: ++revision, values: changes });
+      expect(await core.plugin(id, "read", current)).toEqual({
+        revision,
+        values: changes,
+      });
+      expect(await core.plugin(id, "read")).toEqual({ revision, values: {} });
+    }
+    // A previous client changing a different setting preserves the language.
+    await core.plugin(id, "patch", {
+      changes: { [theme]: "dark" },
+      expectedRevision: revision,
+    });
+    expect(await core.plugin(id, "read", current)).toEqual({
+      revision: ++revision,
+      values: { [key]: "system", [theme]: "dark" },
+    });
+    expect(
+      await core.plugin(id, "patch", {
+        ...current,
+        changes: { [key]: null },
+        expectedRevision: revision,
+      }),
+    ).toEqual({ revision: ++revision, values: { [theme]: "dark" } });
+  } finally {
+    await core.stop();
+  }
+});
+
 test("preferences reject unrecognized keys, unsafe values and malformed patches atomically", async () => {
   const launch = await setup();
   const core = launch();
@@ -128,6 +171,16 @@ test("preferences reject unrecognized keys, unsafe values and malformed patches 
         { "inf.chat-list.grouping": "other" },
         { "inf.chat-list.waiting-first": "yes" },
         { "inf.codes.automatic-updates": "1" },
+        ...[
+          true,
+          "",
+          "ru_RU",
+          "pt--BR",
+          "en/US",
+          "../ja",
+          "9",
+          "x".repeat(200),
+        ].map((value) => ({ "inf.codes.locale": value })),
         { "inf.codes.voice": "remote" },
         ...["223", "481", "247.1", "3e2", "0123"].map((size) => ({
           [width]: size,

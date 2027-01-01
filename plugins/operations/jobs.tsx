@@ -14,6 +14,7 @@ import {
   type PageProps,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useNetwork } from "./shared";
@@ -49,8 +50,8 @@ type Execute = (
 const key = (entry: Job) => `${entry.plugin}/${entry.job}`;
 const operation = () =>
   crypto.randomUUID?.() ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
-const timestamp = (value: number) =>
-  new Date(value).toLocaleString(undefined, {
+const timestamp = (value: number, locale: string) =>
+  new Date(value).toLocaleString(locale, {
     dateStyle: "medium",
     timeStyle: "short",
   });
@@ -91,6 +92,7 @@ function ScheduleRow({
   busy: boolean;
   execute: Execute;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { plugin, job, paused, nextAt, schedule } = entry;
   return (
     <li className="job-schedule">
@@ -103,10 +105,10 @@ function ScheduleRow({
       </div>
       <span className="job-next text-muted-foreground">
         {paused
-          ? "Schedule paused"
+          ? tr("Schedule paused")
           : nextAt
-            ? "Next run · " + timestamp(nextAt)
-            : "No upcoming runs"}
+            ? tr("Next run · {time}", { time: timestamp(nextAt, locale) })
+            : tr("No upcoming runs")}
       </span>
       {(!internal(entry) || paused) && (
         <Button
@@ -118,7 +120,7 @@ function ScheduleRow({
             execute("jobs.pause", { plugin, job, paused: !paused })
           }
         >
-          {paused ? "Resume" : "Pause"}
+          {paused ? tr("Resume") : tr("Pause")}
         </Button>
       )}
     </li>
@@ -136,6 +138,7 @@ function RunRow({
   busy: boolean;
   execute: Execute;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const [target, setTarget] = useState("");
   const transferId = useRef<string>(undefined);
   const destination = run.transferPeer ?? target;
@@ -153,7 +156,7 @@ function RunRow({
     <article className="space-y-2 border-t border-line py-3 text-[12px]">
       <div className="flex flex-wrap items-center justify-between gap-1">
         <span className="wrap-anywhere font-[550]">
-          {name(run)} · {timestamp(run.dueAt)}
+          {name(run)} · {timestamp(run.dueAt, locale)}
         </span>
         <Badge
           variant="outline"
@@ -165,8 +168,8 @@ function RunRow({
       </div>
       {run.transferPeer && (
         <p className="wrap-anywhere text-dim">
-          Destination · {run.transferPeer}
-          {retry ? " · confirmation pending" : ""}
+          {tr("Destination ·")} {run.transferPeer}
+          {retry ? " " + tr("· confirmation pending") : ""}
         </p>
       )}
       {run.error && <p className="wrap-anywhere text-danger">{run.error}</p>}
@@ -174,7 +177,7 @@ function RunRow({
         <div className="flex flex-wrap items-center gap-2">
           {queued && run.kind === "once" && targets.length > 0 && (
             <NativeSelect
-              aria-label="Transfer to"
+              aria-label={tr("Transfer to")}
               className="max-w-[155px]"
               value={target}
               onChange={(event) => {
@@ -182,7 +185,9 @@ function RunRow({
                 transferId.current = undefined;
               }}
             >
-              <NativeSelectOption value="">Transfer to…</NativeSelectOption>
+              <NativeSelectOption value="">
+                {tr("Transfer to…")}
+              </NativeSelectOption>
               {targets.map((peer) => (
                 <NativeSelectOption key={peer}>{peer}</NativeSelectOption>
               ))}
@@ -196,7 +201,7 @@ function RunRow({
               disabled={busy || !targets.includes(destination)}
               onClick={transfer}
             >
-              {retry ? "Retry transfer" : "Transfer"}
+              {retry ? tr("Retry transfer") : tr("Transfer")}
             </Button>
           )}
           {queued && (
@@ -209,7 +214,7 @@ function RunRow({
                 execute("jobs.cancel", { id: run.id, plugin: run.plugin })
               }
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
           )}
         </div>
@@ -235,6 +240,7 @@ export function Jobs({ active, askInChat }: JobProps) {
 }
 
 function JobMonitor({ active, askInChat }: JobProps) {
+  const { t: tr } = useI18n("ui");
   const { call, query, state, selected } = useCore();
   const workbench = useArea("workbench.pages/v1");
   const network = useNetwork(active);
@@ -301,30 +307,33 @@ function JobMonitor({ active, askInChat }: JobProps) {
   if (selected && network?.deviceId && !network.mobile)
     targets.unshift(network.deviceId);
   return (
-    <section aria-label="Background jobs" className="job-monitor">
+    <section aria-label={tr("Background jobs")} className="job-monitor">
       <header className="job-intro">
         <div className="min-w-0 flex-1">
-          <h2 className="font-semibold text-sm">Schedule with an agent</h2>
+          <h2 className="font-semibold text-sm">
+            {tr("Schedule with an agent")}
+          </h2>
           <p className="text-muted-foreground">
-            Describe what to do and when in chat. Review the agent’s plan before
-            it runs.
+            {tr(
+              "Describe what to do and when in chat. Review the agent’s plan before it runs.",
+            )}
           </p>
         </div>
         <Button size="sm" onClick={askInChat ?? workbench.clear}>
           <MessageSquare />
-          Ask in chat
+          {tr("Ask in chat")}
         </Button>
       </header>
       <div className="job-heading">
-        <h3 className="font-semibold">Background jobs</h3>
+        <h3 className="font-semibold">{tr("Background jobs")}</h3>
         <span className="min-w-0 truncate text-muted-foreground">
-          {selected ?? "This computer"}
+          {selected ?? tr("This computer")}
         </span>
         <Button
           variant="ghost"
           size="icon-sm"
           className="ml-auto"
-          aria-label="Refresh jobs"
+          aria-label={tr("Refresh jobs")}
           disabled={busy}
           onClick={() => {
             setError("");
@@ -346,9 +355,11 @@ function JobMonitor({ active, askInChat }: JobProps) {
           ))}
         </ul>
       ) : overview ? (
-        <p className="text-muted-foreground">No recurring background jobs.</p>
+        <p className="text-muted-foreground">
+          {tr("No recurring background jobs.")}
+        </p>
       ) : (
-        !error && <p role="status">Loading jobs…</p>
+        !error && <p role="status">{tr("Loading jobs…")}</p>
       )}
       {error && (
         <p role="alert" className="wrap-anywhere text-danger">
@@ -360,7 +371,7 @@ function JobMonitor({ active, askInChat }: JobProps) {
           {notice}
         </p>
       )}
-      <h3 className="job-heading font-semibold">Recent runs</h3>
+      <h3 className="job-heading font-semibold">{tr("Recent runs")}</h3>
       <div className="job-history">
         {runs.length
           ? runs.map((run) => (
@@ -372,7 +383,9 @@ function JobMonitor({ active, askInChat }: JobProps) {
                 execute={execute}
               />
             ))
-          : overview && <p className="text-muted-foreground">No runs yet</p>}
+          : overview && (
+              <p className="text-muted-foreground">{tr("No runs yet")}</p>
+            )}
       </div>
     </section>
   );

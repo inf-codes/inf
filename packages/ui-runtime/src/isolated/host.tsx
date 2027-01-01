@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from "react";
+import { localeTag } from "../i18n";
 import type { Client, Registry, Selection, View, ViewManifest } from "../index";
 import { pageSlot } from "../page-definitions";
 import { channel } from "./channel";
@@ -151,7 +152,10 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
           available: [...pages.keys()].filter((page) =>
             history.canOpen(name, page),
           ),
-          items: panel.items.filter(own),
+          items: panel.items.filter(own).map((item) => ({
+            ...item,
+            label: registry.language.menuLabel(item.id, item.label),
+          })),
           routes: panel.routes.filter(own),
           mounted: panel.mounted.filter(own),
           activeId:
@@ -160,6 +164,7 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
       }
       const data = {
         type: "state",
+        locale: registry.language.snapshot().locale,
         panels,
         state: projectState(snapshot, grants),
       };
@@ -270,6 +275,7 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
           pages.set(full, area);
           areas.add(area);
         }
+        const menu = new Set<string>();
         for (const item of items(message.items)) {
           check(
             record(item) &&
@@ -280,8 +286,10 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
               item.label.trim() &&
               item.label.length <= 80,
           );
+          const id = local(owner, item.id);
+          menu.add("navigation." + id);
           ui.navigation.add(item.area, {
-            id: local(owner, item.id),
+            id,
             label: item.label,
             page: item.page,
             group:
@@ -294,6 +302,27 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
                 : undefined,
             icon: pluginIcon(manifest.icon),
           });
+        }
+        if (message.locales !== undefined) {
+          check(record(message.locales));
+          const catalog: Record<string, Record<string, string>> = Object.create(
+            null,
+          );
+          for (const [tag, labels] of Object.entries(message.locales)) {
+            check(localeTag(tag) === tag && record(labels));
+            const messages: Record<string, string> = Object.create(null);
+            for (const [key, label] of Object.entries(labels)) {
+              check(
+                menu.has(key) &&
+                  typeof label === "string" &&
+                  label.trim() &&
+                  label.length <= 80,
+              );
+              messages[key] = label;
+            }
+            catalog[tag] = messages;
+          }
+          ui.i18n.register(catalog);
         }
         for (const slot of items(message.slots)) {
           check(validSlot(slot) && declared.has(slot));
@@ -416,6 +445,7 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
         subscriptions.push(
           client.subscribe(publish),
           history.subscribe(publish),
+          registry.language.subscribe(publish),
           undo,
         );
         publish();

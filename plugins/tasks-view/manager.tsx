@@ -21,7 +21,12 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import {
+  errorMessage,
+  type Translate,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { Filters, ProjectMenu, Tabs } from "./board";
 import { Editor } from "./editor";
@@ -46,19 +51,23 @@ const status = (t: Task) =>
         : "Scheduled";
 const frequency = (t: Task) =>
   t.plan.schedule.kind === "cron" ? "Recurring" : "One-off";
-function when(task: Task) {
+function when(task: Task, locale: string, tr: Translate) {
   const schedule = task.plan.schedule;
   if (task.active)
-    return `Step ${task.active.step + 1} of ${task.active.total}`;
+    return tr("Step {step} of {total}", {
+      step: task.active.step + 1,
+      total: task.active.total,
+    });
   if (task.paused || !task.nextAt)
     return schedule.kind === "cron"
       ? schedule.expression
       : schedule.kind === "delay"
-        ? `After ${schedule.minutes} min`
+        ? tr("After {minutes} min", { minutes: schedule.minutes })
         : schedule.at.replace("T", " ");
-  return dateTime(task.nextAt, task.plan.timezone, navigator.language, true);
+  return dateTime(task.nextAt, task.plan.timezone, locale, true);
 }
 function Status({ task }: { task: Task }) {
+  const { t: tr } = useI18n("ui");
   return (
     <Badge
       variant="secondary"
@@ -66,11 +75,12 @@ function Status({ task }: { task: Task }) {
         task.paused ? "text-muted-foreground" : task.active ? "text-brand" : ""
       }
     >
-      {status(task)}
+      {tr(status(task))}
     </Badge>
   );
 }
 function HistorySteps({ taskId, run }: { taskId: string; run: Run }) {
+  const { t: tr } = useI18n("ui");
   const { query } = useOwner();
   const [open, expand] = useState(false);
   const [items, set] = useState<{ status: string; text: string }[]>();
@@ -104,7 +114,7 @@ function HistorySteps({ taskId, run }: { taskId: string; run: Run }) {
         aria-expanded={open}
         onClick={() => expand(!open)}
       >
-        {open ? "Hide steps" : "Show steps"}
+        {open ? tr("Hide steps") : tr("Show steps")}
       </Button>
       {open &&
         (error ? (
@@ -116,14 +126,14 @@ function HistorySteps({ taskId, run }: { taskId: string; run: Run }) {
             {items.map((item, i) => (
               <li className="grid gap-1" key={`${i}-${item.text.slice(0, 20)}`}>
                 <strong className="text-xs font-medium text-muted-foreground">
-                  Step {i + 1} · {item.status}
+                  {tr("Step")} {i + 1} · {item.status}
                 </strong>
                 <span className="whitespace-pre-wrap">{item.text}</span>
               </li>
             ))}
           </ol>
         ) : (
-          <p>Loading steps…</p>
+          <p>{tr("Loading steps…")}</p>
         ))}
     </div>
   );
@@ -144,6 +154,7 @@ function Detail({
   busy: boolean;
   openChat: (id: string) => void;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { state } = useOwner();
   const [confirm, ask] = useState(false);
   const { plan, agent, recent, active } = task;
@@ -153,20 +164,20 @@ function Detail({
   const source = state?.chats.find((c) => c.id === task.source);
   return (
     <article
-      aria-label="Task details"
+      aria-label={tr("Task details")}
       className="min-w-0 space-y-5 p-3 wrap-anywhere sm:p-5"
     >
       <header className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <Status task={task} />
           <span className="text-xs text-muted-foreground">
-            {frequency(task)} · {plan.timezone}
+            {tr(frequency(task))} · {plan.timezone}
           </span>
           <Button
             size="icon-sm"
             variant="ghost"
             className="ml-auto"
-            aria-label="Close task details"
+            aria-label={tr("Close task details")}
             onClick={close}
           >
             <X />
@@ -175,8 +186,10 @@ function Detail({
         <h2 className="text-lg font-semibold">{plan.title}</h2>
         <p className="flex items-center gap-2 text-sm">
           <Clock className="size-4" />
-          {!task.paused && !active && task.nextAt ? "Next run · " : null}
-          {when(task)}
+          {!task.paused && !active && task.nextAt
+            ? tr("Next run ·") + " "
+            : null}
+          {when(task, locale, tr)}
           {plan.schedule.kind === "cron" &&
             task.nextAt &&
             !task.paused &&
@@ -203,7 +216,7 @@ function Detail({
           onClick={() => openChat(task.source)}
         >
           <span className="truncate">
-            {source?.title ?? "Chat unavailable"}
+            {source?.title ?? tr("Chat unavailable")}
           </span>
           <ArrowUpRight />
         </Button>
@@ -220,7 +233,7 @@ function Detail({
           onClick={() => run("runNow")}
         >
           <Play />
-          Run now
+          {tr("Run now")}
         </Button>
         {!endedOnce(task) && (
           <Button
@@ -234,12 +247,12 @@ function Detail({
             {active || !task.paused ? (
               <>
                 <Pause />
-                {active ? "Stop and pause" : "Pause"}
+                {active ? tr("Stop and pause") : tr("Pause")}
               </>
             ) : (
               <>
                 <Play />
-                Resume
+                {tr("Resume")}
               </>
             )}
           </Button>
@@ -251,7 +264,7 @@ function Detail({
           onClick={edit}
         >
           <Pencil />
-          {endedOnce(task) ? "Restart" : "Edit"}
+          {endedOnce(task) ? tr("Restart") : tr("Edit")}
         </Button>
         {confirm ? (
           <>
@@ -261,10 +274,10 @@ function Detail({
               disabled={busy || !!active}
               onClick={() => run("archive")}
             >
-              Confirm archive
+              {tr("Confirm archive")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => ask(false)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
           </>
         ) : (
@@ -275,14 +288,14 @@ function Detail({
             onClick={() => ask(true)}
           >
             <Archive />
-            Archive
+            {tr("Archive")}
           </Button>
         )}
       </div>
       <section className="space-y-3 border-t border-line pt-4">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           <ListOrdered className="size-4" />
-          Instructions
+          {tr("Instructions")}
         </h3>
         <ol className="space-y-2">
           {plan.steps.map((step, i) => (
@@ -298,16 +311,16 @@ function Detail({
       <section className="space-y-3 border-t border-line pt-4">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           <History className="size-4" />
-          Run history
+          {tr("Run history")}
         </h3>
         {!history.length && (
-          <p className="text-sm text-muted-foreground">No runs yet</p>
+          <p className="text-sm text-muted-foreground">{tr("No runs yet")}</p>
         )}
         {history.map((item) => (
           <div key={item.id} className="space-y-1">
             <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-xs text-muted-foreground">
-                {dateTime(item.startedAt, item.timezone, navigator.language)}
+                {dateTime(item.startedAt, item.timezone, locale)}
               </span>
               <span className="text-xs capitalize" data-status={item.status}>
                 {item.status} · {Math.min(item.step + 1, item.total)}/
@@ -323,7 +336,7 @@ function Detail({
                 className="h-auto p-0"
                 onClick={() => openChat(item.chatId)}
               >
-                Open chat <ArrowUpRight />
+                {tr("Open chat")} <ArrowUpRight />
               </Button>
             )}
           </div>
@@ -342,6 +355,7 @@ export function Manager({
   openChat: (id: string, peer: string | null) => void;
   create: boolean;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const {
     state,
     query,
@@ -515,7 +529,7 @@ export function Manager({
         {(others.length > 0 || device) && (
           <NativeSelect
             className="auto-device min-w-0 [&_select]:truncate"
-            aria-label="Computer"
+            aria-label={tr("Computer")}
             value={device}
             onChange={(e) => {
               selectDevice(e.target.value);
@@ -523,7 +537,9 @@ export function Manager({
               choose(undefined);
             }}
           >
-            <NativeSelectOption value="">All computers</NativeSelectOption>
+            <NativeSelectOption value="">
+              {tr("All computers")}
+            </NativeSelectOption>
             {sources.map((s) => (
               <NativeSelectOption
                 key={s.state.identity.nodeId}
@@ -538,14 +554,14 @@ export function Manager({
           size="icon-sm"
           className="ml-auto"
           variant="ghost"
-          aria-label="Refresh"
+          aria-label={tr("Refresh")}
           onClick={refreshTasks}
         >
           <RefreshCw />
         </Button>
         <Button
           size="sm"
-          aria-label="Create task"
+          aria-label={tr("Create task")}
           disabled={
             !target ||
             ("offline" in target && !!target.offline) ||
@@ -555,7 +571,7 @@ export function Manager({
             target && edit({ owner: target, projectId: project?.id })
           }
         >
-          <Plus /> New
+          <Plus /> {tr("New")}
         </Button>
       </div>
       <Tabs section="scheduled">
@@ -589,27 +605,27 @@ export function Manager({
         <p role="alert" className="mx-4 wrap-anywhere text-danger">
           {error}{" "}
           <Button size="sm" variant="ghost" onClick={refreshTasks}>
-            Reload
+            {tr("Reload")}
           </Button>
         </p>
       )}
       <div className="auto-body">
         <div className="auto-results">
-          <table className="auto-table" aria-label="Scheduled tasks">
+          <table className="auto-table" aria-label={tr("Scheduled tasks")}>
             <thead>
               <tr>
-                <th scope="col">Task / Source</th>
+                <th scope="col">{tr("Task / Source")}</th>
                 <th className="auto-type" scope="col">
-                  Type
+                  {tr("Type")}
                 </th>
                 <th className="auto-time" scope="col">
-                  Schedule
+                  {tr("Schedule")}
                 </th>
                 <th className="auto-status" scope="col">
-                  Status
+                  {tr("Status")}
                 </th>
                 <th className="auto-details" scope="col">
-                  <span className="sr-only">Details</span>
+                  <span className="sr-only">{tr("Details")}</span>
                 </th>
               </tr>
             </thead>
@@ -631,9 +647,9 @@ export function Manager({
                 ]
                   .filter(Boolean)
                   .join(" · ");
-                const steps =
-                  row.plan.steps.length +
-                  (row.plan.steps.length === 1 ? " step" : " steps");
+                const steps = tr("{count} steps", {
+                  count: row.plan.steps.length,
+                });
                 return (
                   <tr key={row.uid} data-selected={task?.uid === row.uid}>
                     <td>
@@ -657,17 +673,18 @@ export function Manager({
                             {subtitle}
                           </span>
                           <span className="auto-compact truncate text-xs text-muted-foreground">
-                            {frequency(row)} · {when(row)} · {steps}
+                            {tr(frequency(row))} · {when(row, locale, tr)} ·{" "}
+                            {steps}
                           </span>
                         </span>
                       </button>
                     </td>
                     <td className="auto-type">
-                      {frequency(row)}
+                      {tr(frequency(row))}
                       <div className="mt-1">{steps}</div>
                     </td>
                     <td className="auto-time">
-                      <div className="truncate">{when(row)}</div>
+                      <div className="truncate">{when(row, locale, tr)}</div>
                       <div className="mt-1 truncate">{row.plan.timezone}</div>
                     </td>
                     <td className="auto-status">
@@ -686,28 +703,30 @@ export function Manager({
               <CalendarPlus className="mx-auto size-6 text-muted-foreground" />
               {!sources.length ? (
                 <>
-                  <h2>Automations unavailable</h2>
+                  <h2>{tr("Automations unavailable")}</h2>
                   <p>
-                    Enable Automations on {selected ?? "this computer"} to
-                    schedule agent turns.
+                    {tr("Enable Automations on")}{" "}
+                    {selected ?? tr("this computer")}{" "}
+                    {tr("to schedule agent turns.")}
                   </p>
                 </>
               ) : !data && enabled ? (
-                <h2>Loading tasks…</h2>
+                <h2>{tr("Loading tasks…")}</h2>
               ) : filter || project || phase || kind || device ? (
                 <>
-                  <h2>No matching tasks</h2>
-                  <p>Try a different search or clear the filters.</p>
+                  <h2>{tr("No matching tasks")}</h2>
+                  <p>{tr("Try a different search or clear the filters.")}</p>
                   <Button size="sm" variant="outline" onClick={reset}>
-                    Clear filters
+                    {tr("Clear filters")}
                   </Button>
                 </>
               ) : (
                 <>
-                  <h2>No tasks scheduled</h2>
+                  <h2>{tr("No tasks scheduled")}</h2>
                   <p>
-                    Choose New to schedule a one-time or recurring task in a
-                    chat with a completed agent reply.
+                    {tr(
+                      "Choose New to schedule a one-time or recurring task in a chat with a completed agent reply.",
+                    )}
                   </p>
                 </>
               )}
@@ -719,7 +738,8 @@ export function Manager({
             <SourceContext.Provider value={task.owner}>
               {task.offline && (
                 <p className="px-4 pt-3 text-xs text-muted-foreground">
-                  Offline · Showing the last known state of {task.owner.name}
+                  {tr("Offline · Showing the last known state of")}{" "}
+                  {task.owner.name}
                 </p>
               )}
               <Detail

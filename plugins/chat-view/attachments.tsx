@@ -13,6 +13,7 @@ import {
   Icon,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   memo,
@@ -239,6 +240,7 @@ export async function loadFiles(
 }
 
 function TextPreview({ file }: { file: Attachment }) {
+  const { t: tr } = useI18n("ui");
   const text = useMemo(() => {
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(
@@ -252,14 +254,14 @@ function TextPreview({ file }: { file: Attachment }) {
     <DialogContent className="grid-cols-[minmax(0,1fr)] gap-3 p-4 sm:max-w-[min(90vw,860px)]">
       <DialogTitle className="truncate pr-8">{file.name}</DialogTitle>
       {text === undefined ? (
-        <p role="alert">Couldn’t open this file as UTF-8 text.</p>
+        <p role="alert">{tr("Couldn’t open this file as UTF-8 text.")}</p>
       ) : (
         <>
           <pre className="m-0 max-h-[60dvh] overflow-auto overscroll-contain rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
             {text}
           </pre>
           <div className="flex justify-end">
-            <Copy label="Copy attachment" text={text} />
+            <Copy label={tr("Copy attachment")} text={text} />
           </div>
         </>
       )}
@@ -303,6 +305,7 @@ export function Files({
   archived?: boolean;
   output: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { query } = useCore();
   const [preview, setPreview] = useState<Attachment>();
   const [busy, setBusy] = useState(false);
@@ -382,12 +385,12 @@ export function Files({
       ))}
       {output && thumbnail.failed && !busy && (
         <Button size="sm" variant="outline" onClick={thumbnail.retry}>
-          Retry preview
+          {tr("Retry preview")}
         </Button>
       )}
       {(busy || loading) && (
         <span role="status" className="text-[12px] text-dim">
-          Loading…
+          {tr("Loading…")}
         </span>
       )}
       {error && (

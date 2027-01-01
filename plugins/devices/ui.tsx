@@ -24,6 +24,7 @@ import {
   type PageProps,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 
@@ -57,6 +58,7 @@ interface Invite {
 type Request = Omit<Invite, "token" | "qrToken"> & { fingerprint: string };
 
 function Fingerprint({ value }: { value: string }) {
+  const { t: tr } = useI18n("ui");
   const emoji = pairingEmoji(value);
   const full = (
     <code className="block wrap-anywhere font-mono text-sm">{value}</code>
@@ -72,7 +74,7 @@ function Fingerprint({ value }: { value: string }) {
         {emoji}
       </p>
       <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">Full fingerprint</summary>
+        <summary className="cursor-pointer">{tr("Full fingerprint")}</summary>
         {full}
       </details>
     </>
@@ -90,28 +92,33 @@ function Approval({
   approve(): void;
   cancel(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [verified, verify] = useState(false);
   return (
     <section className="ui-card space-y-3 p-4">
-      <h3 className="ui-heading wrap-anywhere">Connect {item.deviceId}?</h3>
+      <h3 className="ui-heading wrap-anywhere">
+        {tr("Connect")} {item.deviceId}?
+      </h3>
       <p className="text-xs text-muted-foreground">
-        Compare all seven emoji in order on both devices.{" "}
+        {tr("Compare all seven emoji in order on both devices.")}{" "}
         {item.role === "node"
-          ? "This computer can run agents and access other computers in your network."
-          : "This phone can control computers on your network."}
+          ? tr(
+              "This computer can run agents and access other computers in your network.",
+            )
+          : tr("This phone can control computers on your network.")}
       </p>
       <Fingerprint value={item.fingerprint} />
       <Label className="flex items-center gap-2">
         <Checkbox
           checked={verified}
           onCheckedChange={verify}
-          aria-label="The emoji match"
+          aria-label={tr("The emoji match")}
         />
-        The emoji match
+        {tr("The emoji match")}
       </Label>
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" disabled={busy || !verified} onClick={approve}>
-          Approve pairing
+          {tr("Approve pairing")}
         </Button>
         <Button
           variant="ghost"
@@ -120,7 +127,7 @@ function Approval({
           disabled={busy}
           onClick={cancel}
         >
-          Reject
+          {tr("Reject")}
         </Button>
       </div>
     </section>
@@ -131,6 +138,7 @@ const settingsPage = "inf.settings/settings";
 const settingsArea = "settings.pages/v1";
 
 function PhoneConnection() {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const connecting = !state && "ReactNativeWebView" in window;
   const [slow, setSlow] = useState(false);
@@ -146,7 +154,7 @@ function PhoneConnection() {
         <Mascot />
       </div>
       <p role="status" className="text-sm text-muted-foreground">
-        Connecting to your computer…
+        {tr("Connecting to your computer…")}
       </p>
       {slow && (
         <Button
@@ -154,7 +162,7 @@ function PhoneConnection() {
           className="min-h-11"
           onClick={() => window.dispatchEvent(new Event("inf:devices"))}
         >
-          Open Devices
+          {tr("Open Devices")}
         </Button>
       )}
     </div>
@@ -170,6 +178,7 @@ function Devices({
   inline?: boolean;
   closeDrawer(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { local, state, selected, selectNode, error } = useCore();
   const screens = useArea("workbench.pages/v1");
   const settings = useArea(settingsArea);
@@ -210,7 +219,7 @@ function Devices({
   const name =
     names.get(selected ?? network?.deviceId ?? "") ??
     selected ??
-    (network?.mobile ? "Choose a computer" : "This computer");
+    tr(network?.mobile ? "Choose a computer" : "This computer");
   const prompted = useRef(false);
   const openedJoin = useRef(false);
   useEffect(() => {
@@ -466,7 +475,7 @@ function Devices({
     <>
       {!network && !failure && (
         <p className="ui-hint" role="status">
-          Loading devices…
+          {tr("Loading devices…")}
         </p>
       )}
       {network && (
@@ -479,13 +488,13 @@ function Devices({
                 <span className="flex items-center gap-1.5 font-medium">
                   <Presence online={!!network.relayConnected} />
                   {network.relayConnected
-                    ? "Relay connected"
-                    : "Connecting to relay…"}
+                    ? tr("Relay connected")
+                    : tr("Connecting to relay…")}
                 </span>
                 <span className="text-muted-foreground">
                   {network.owner
-                    ? "You manage access from this computer."
-                    : "Only the network owner can add devices."}
+                    ? tr("You manage access from this computer.")
+                    : tr("Only the network owner can add devices.")}
                 </span>
                 <JoinNetwork />
               </div>
@@ -496,7 +505,7 @@ function Devices({
                   className={`flex flex-wrap items-center gap-2 ${inline ? "md:-mt-3" : ""}`}
                 >
                   <p className="ui-hint">
-                    Add your first device or join with an invitation.
+                    {tr("Add your first device or join with an invitation.")}
                   </p>
                   <Button
                     type="button"
@@ -506,7 +515,7 @@ function Devices({
                     disabled={busy}
                     onClick={() => setup("join")}
                   >
-                    <Plus aria-hidden="true" /> Join network
+                    <Plus aria-hidden="true" /> {tr("Join network")}
                   </Button>
                 </div>
               )
@@ -531,12 +540,16 @@ function Devices({
                 onClick={() => run(() => local<void>("network.reconnect", {}))}
               >
                 <QrCode aria-hidden="true" />
-                Connect computer
+                {tr("Connect computer")}
               </Button>
               <p className="ui-hint text-xs">
                 {connected
-                  ? "To add another server to this network, choose Add computer or server on the owner computer."
-                  : "Open Inf on a paired computer. If access was revoked, choose Connect phone there and scan the new QR code."}
+                  ? tr(
+                      "To add another server to this network, choose Add computer or server on the owner computer.",
+                    )
+                  : tr(
+                      "Open Inf on a paired computer. If access was revoked, choose Connect phone there and scan the new QR code.",
+                    )}
               </p>
             </div>
           )}
@@ -574,14 +587,17 @@ function Devices({
             )}
           {!network.configured && fingerprint ? (
             <section className="ui-card space-y-3 p-4">
-              <h3 className="ui-heading">Confirm on the other computer</h3>
+              <h3 className="ui-heading">
+                {tr("Confirm on the other computer")}
+              </h3>
               <p className="ui-hint">
-                Compare all seven emoji in order. If they match, choose Approve
-                pairing on the computer that created the invitation.
+                {tr(
+                  "Compare all seven emoji in order. If they match, choose Approve pairing on the computer that created the invitation.",
+                )}
               </p>
               <Fingerprint value={fingerprint} />
               <p className="text-xs text-muted-foreground" role="status">
-                Waiting for approval…
+                {tr("Waiting for approval…")}
               </p>
             </section>
           ) : (
@@ -673,11 +689,12 @@ function Devices({
           <DialogContent>
             <DialogHeader>
               <DialogTitle className="wrap-anywhere">
-                Revoke access for {names.get(revoke) ?? revoke}?
+                {tr("Revoke access for")} {names.get(revoke) ?? revoke}?
               </DialogTitle>
               <DialogDescription>
-                This device will lose access to the network. To reconnect, it
-                will need a new invitation.
+                {tr(
+                  "This device will lose access to the network. To reconnect, it will need a new invitation.",
+                )}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -687,7 +704,7 @@ function Devices({
                 disabled={busy}
                 onClick={() => setRevoke(undefined)}
               >
-                Cancel
+                {tr("Cancel")}
               </Button>
               <Button
                 type="button"
@@ -701,7 +718,7 @@ function Devices({
                   })
                 }
               >
-                Revoke access
+                {tr("Revoke access")}
               </Button>
             </DialogFooter>
             {notice && (
@@ -723,8 +740,12 @@ function Devices({
         size="icon"
         aria-pressed={open || showing}
         className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-        aria-label="Devices"
-        title={`Devices · ${name} · ${offline ? "Offline" : state ? "Connected" : "Connecting"}`}
+        aria-label={tr("Devices")}
+        title={[
+          tr("Devices"),
+          name,
+          tr(offline ? "Offline" : state ? "Connected" : "Connecting"),
+        ].join(" · ")}
         onClick={show}
       >
         {(open || showing) && (
@@ -739,8 +760,8 @@ function Devices({
         )}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent closeLabel="Close devices" className="sm:max-w-lg">
-          <DialogTitle>Devices</DialogTitle>
+        <DialogContent closeLabel={tr("Close devices")} className="sm:max-w-lg">
+          <DialogTitle>{tr("Devices")}</DialogTitle>
           {content}
         </DialogContent>
       </Dialog>

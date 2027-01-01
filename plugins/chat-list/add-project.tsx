@@ -10,7 +10,7 @@ import {
 import { FolderOpen, LoaderCircle } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import type { useCore, Workspace } from "@inf.codes/ui-runtime";
+import { type useCore, useI18n, type Workspace } from "@inf.codes/ui-runtime";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { pickProjectFolder } from "./folder";
 import strings from "./locales/projects.en.json";
@@ -39,8 +39,8 @@ export function AddProject({
   created,
   checkList,
 }: Props) {
-  const t = (key: keyof typeof strings) =>
-    strings[key].replace("{{node}}", device);
+  const { t: translate } = useI18n("projects", strings);
+  const t = (key: keyof typeof strings) => translate(key, { node: device });
   const pathId = useId();
   const nameId = useId();
   const errorId = useId();

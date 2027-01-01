@@ -1,4 +1,5 @@
 {
+  "navigation": { "dictation": "Voice input" },
   "title": "Voice input",
   "service": "Transcription method",
   "codex": "Codex",

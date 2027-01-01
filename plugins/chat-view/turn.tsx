@@ -10,6 +10,8 @@ import {
   Message as MessageRow,
 } from "@inf.codes/ui/agents/message";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
+import { Button } from "@inf.codes/ui/components/button";
+import { ChevronDown } from "@inf.codes/ui/components/icons";
 import {
   type Chat,
   errorMessage,
@@ -18,12 +20,14 @@ import {
   Slot,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Copy, compose, quoteText } from "./actions";
 import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
 import { AnnotatedText, Files, loadFiles } from "./attachments";
 import { useDisclosure } from "./disclosure";
+import { describeFailure } from "./failure";
 import type { Delivery } from "./history";
 import { ControlMessage, Forward, Incoming } from "./incoming";
 import { Markdown } from "./markdown";
@@ -50,20 +54,68 @@ function replyPreview(text: string) {
   }
 }
 
+function Failure({ turn }: { turn: Turn }) {
+  const labels = useI18n("errors");
+  const { title, hint } = describeFailure(turn.error, labels);
+  const { open, onOpenChange } = useDisclosure(turn, "failure", ["details"]);
+  const id = useId();
+  const details =
+    turn.error?.trim() && turn.error !== title ? turn.error : null;
+  return (
+    <div className="min-w-0 wrap-anywhere">
+      <div role="alert" className="space-y-1">
+        <p dir="auto" className="font-medium text-danger">
+          {title}
+        </p>
+        {hint && <p className="text-[13px] text-muted-foreground">{hint}</p>}
+      </div>
+      {details && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={open}
+            aria-controls={id}
+            className="-ml-2 mt-1 h-10 gap-1 px-2 text-xs font-normal text-dim md:pointer-fine:h-7"
+            onClick={() => onOpenChange(!open)}
+          >
+            {labels.t("details")}
+            <ChevronDown
+              aria-hidden="true"
+              className={open ? "size-3.5 rotate-180" : "size-3.5"}
+            />
+          </Button>
+          <div id={id} hidden={!open}>
+            {open && (
+              <div className="mt-1 flex items-start gap-2 rounded-lg bg-muted px-2 py-1">
+                <pre
+                  dir="auto"
+                  className="my-1 max-h-48 min-w-0 flex-1 overflow-auto wrap-anywhere whitespace-pre-wrap font-mono text-xs"
+                >
+                  {details}
+                </pre>
+                <Copy text={details} label={labels.t("copy")} />
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export function Status({ turn }: { turn: Turn }) {
+  const { t: tr } = useI18n("ui");
   switch (turn.status) {
     case "failed":
-      return (
-        <p className="w-full whitespace-pre-wrap text-danger" role="alert">
-          {turn.error || "Provider failed"}
-        </p>
-      );
+      return <Failure turn={turn} />;
     case "cancelled":
-      return <p className="text-[13px] text-dim">Stopped</p>;
+      return <p className="text-[13px] text-dim">{tr("Stopped")}</p>;
     case "interrupted":
       return (
         <p className="text-[13px] text-dim">
-          Interrupted. No messages were resent.
+          {tr("Interrupted. No messages were resent.")}
         </p>
       );
     case "running":
@@ -72,7 +124,7 @@ export function Status({ turn }: { turn: Turn }) {
           className="flex items-center gap-2 text-[13px] text-dim"
           role="status"
         >
-          <ThinkingShimmer>Running…</ThinkingShimmer>
+          <ThinkingShimmer>{tr("Running…")}</ThinkingShimmer>
         </p>
       );
     case "waiting_for_input":
@@ -82,7 +134,7 @@ export function Status({ turn }: { turn: Turn }) {
           role="status"
           className="whitespace-pre-wrap rounded-xl border border-border px-3 py-2 font-[550]"
         >
-          {turn.question || "Waiting for your reply"}
+          {turn.question || tr("Waiting for your reply")}
         </p>
       );
     case "completed":
@@ -111,6 +163,7 @@ function Actions({
   allowFork: boolean;
   latest: boolean;
 } & Context) {
+  const { t: tr } = useI18n("ui");
   const { plugin, query } = useCore();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -159,13 +212,13 @@ function Actions({
   return (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-0.5">
-        {mine && <Copy text={message.text} label="Copy prompt" />}
+        {mine && <Copy text={message.text} label={tr("Copy prompt")} />}
         {!chat.archived && (
           <>
             {turn.status === "completed" && allowFork && (
               <Action
                 glyph={fork}
-                label="Fork chat from here"
+                label={tr("Fork chat from here")}
                 className={
                   "size-7 max-[721px]:size-7 " + (latest ? "" : "chat-extra")
                 }
@@ -177,7 +230,9 @@ function Actions({
               {turn.status !== "waiting_for_input" && (
                 <Action
                   glyph={mine ? retry : quote}
-                  label={mine ? "Retry in composer" : "Quote in composer"}
+                  label={
+                    mine ? tr("Retry in composer") : tr("Quote in composer")
+                  }
                   className="size-7 max-[721px]:size-7"
                   onClick={() => run(editDraft)}
                   disabled={busy}
@@ -228,6 +283,7 @@ export function TurnRow({
   animate: boolean;
   anchorToggle: (trigger: HTMLButtonElement) => void;
 } & Context) {
+  const { t: tr, locale } = useI18n("ui");
   const message = messages[index];
   const shared = { chat, turn, openChat, canForward };
   const sourceState = useDisclosure(turn, "sources", ["main"]);
@@ -332,17 +388,21 @@ export function TurnRow({
     usage &&
     [
       usage.input !== undefined
-        ? usage.input.toLocaleString() + " input"
+        ? tr("{value} input", { value: usage.input })
         : null,
       usage.output !== undefined
-        ? usage.output.toLocaleString() + " output"
+        ? tr("{value} output", { value: usage.output })
         : null,
     ]
       .filter(Boolean)
       .join(" · ");
   const footer = (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
-      {tokens && <span className="tabular-nums">{tokens} tokens</span>}
+      {tokens && (
+        <span className="tabular-nums">
+          {tokens} {tr("tokens")}
+        </span>
+      )}
       {message && (
         <Actions
           {...shared}
@@ -369,9 +429,9 @@ export function TurnRow({
             {turn.createdAt && (
               <time
                 className="chat-extra shrink-0"
-                title={new Date(turn.createdAt).toLocaleString()}
+                title={new Date(turn.createdAt).toLocaleString(locale)}
               >
-                {new Date(turn.createdAt).toLocaleTimeString([], {
+                {new Date(turn.createdAt).toLocaleTimeString(locale, {
                   hour: "2-digit",
                   minute: "2-digit",
                 })}
@@ -433,7 +493,7 @@ export function TurnRow({
           {last &&
             (busy && !waiting && error ? (
               <p role="status" className="text-muted-foreground">
-                Disconnected
+                {tr("Disconnected")}
               </p>
             ) : (
               (turn.status !== "running" ||
@@ -443,7 +503,7 @@ export function TurnRow({
             ))}
           {(!text || busy) && tokens && (
             <span className="text-xs text-muted-foreground tabular-nums">
-              {tokens} tokens
+              {tokens} {tr("tokens")}
             </span>
           )}
           {last &&

@@ -17,7 +17,18 @@ export default definePlugin((ctx) => {
     return { revision: saved?.revision ?? 0, values };
   }
 
-  ctx.rpc.handle("read", read);
+  // Older clients reject the entire snapshot if they see an unfamiliar key.
+  function project(
+    snapshot: Awaited<ReturnType<typeof read>>,
+    includeLocale: unknown,
+  ) {
+    if (includeLocale === true) return snapshot;
+    const { ["inf.codes.locale"]: _locale, ...values } = snapshot.values;
+    return { revision: snapshot.revision, values };
+  }
+  ctx.rpc.handle("read", async (input) =>
+    project(await read(), input.includeLocale),
+  );
   ctx.rpc.handle("patch", async (input) => {
     const expectedRevision = integer(input, "expectedRevision");
     const changes = input.changes;
@@ -35,13 +46,13 @@ export default definePlugin((ctx) => {
       else values[key] = value;
       changed = true;
     }
-    if (!changed) return current;
+    if (!changed) return project(current, input.includeLocale);
     // The store checks the revision again inside the SQLite transaction.
     const saved = await ctx.values.set({
       ...storage,
       value: values,
       expectedRevision,
     });
-    return { revision: saved.revision, values };
+    return project({ revision: saved.revision, values }, input.includeLocale);
   });
 });

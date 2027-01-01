@@ -33,7 +33,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useCatalog } from "./model-catalog";
-import { t } from "./model-i18n";
+import { useModelLabels } from "./model-i18n";
 import { ExtraOptions, ModelControls } from "./model-options";
 import type { AgentInfo, Choice, Model, ModelSelector } from "./models";
 import { modelChoice, notes, ready, searchModels } from "./models";
@@ -109,6 +109,7 @@ export function Picker({
   device = nodeId,
   inputRef,
 }: Props) {
+  const t = useModelLabels();
   const fixed = lockedProvider ? choice?.provider : undefined;
   const agents = useMemo(
     () =>

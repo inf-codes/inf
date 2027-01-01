@@ -7,6 +7,7 @@ import {
   X,
 } from "@inf.codes/ui/components/icons";
 import { Textarea } from "@inf.codes/ui/components/textarea";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef } from "react";
 import type { Annotations } from "./annotations";
 
@@ -26,6 +27,7 @@ export function AnnotationPanel({
   state: Annotations;
   finish: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { editor, notes, input, selected } = state;
   const active = useRef<HTMLLIElement>(null);
   const editing = editor?.index;
@@ -36,12 +38,12 @@ export function AnnotationPanel({
 
   return (
     <aside
-      aria-label="Notes"
+      aria-label={tr("Notes")}
       className={`flex max-h-[43cqh] w-full shrink-0 flex-col overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-floating ring-1 ring-foreground/10 md:max-h-[100cqh] md:w-(--notes-width) ${editor ? "max-md:[@media(max-height:580px)]:max-h-[min(100cqh,11rem)] max-md:[@media(max-height:580px)]:[&_:is(header,footer,li:not(:has(textarea)))]:hidden" : ""}`}
     >
       <header className="flex shrink-0 items-center gap-1 border-b px-2 py-1 md:py-2">
         <h2 className="mr-auto pl-2 font-semibold tabular-nums">
-          Notes{" "}
+          {tr("Notes")}{" "}
           <span className="ml-1 font-normal text-muted-foreground tabular-nums">
             {notes.length}
           </span>
@@ -52,8 +54,8 @@ export function AnnotationPanel({
             variant="ghost"
             size="icon"
             className={iconSize}
-            title="Undo annotation"
-            aria-label="Undo annotation"
+            title={tr("Undo annotation")}
+            aria-label={tr("Undo annotation")}
             onClick={state.revert}
           >
             <Undo />
@@ -67,7 +69,7 @@ export function AnnotationPanel({
             className="h-9 px-1.5 text-xs text-muted-foreground"
             onClick={() => state.change([])}
           >
-            Clear
+            {tr("Clear")}
           </Button>
         )}
         <Button
@@ -76,8 +78,8 @@ export function AnnotationPanel({
           size="icon"
           className={iconSize}
           disabled={!!editor}
-          aria-label="Close image"
-          title="Close image"
+          aria-label={tr("Close image")}
+          title={tr("Close image")}
           onClick={finish}
         >
           <X />
@@ -93,16 +95,16 @@ export function AnnotationPanel({
             >
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className={badge}>{i + 1}</span>
-                {i === notes.length ? "New note" : "Edit note"}
+                {i === notes.length ? tr("New note") : tr("Edit note")}
               </div>
               <Textarea
-                aria-label="Annotation"
+                aria-label={tr("Annotation")}
                 ref={input}
                 value={note.text}
                 dir="auto"
                 rows={2}
                 maxLength={1024}
-                placeholder="Describe this area…"
+                placeholder={tr("Describe this area…")}
                 className="max-h-28 min-h-14 max-md:[@media(max-height:580px)]:max-h-14 resize-none border-0 bg-transparent px-0 focus-visible:ring-0 dark:bg-transparent in-data-[custom-frame]:my-2 in-data-[custom-frame]:px-2"
                 onChange={(event) =>
                   state.edit({
@@ -133,7 +135,7 @@ export function AnnotationPanel({
                   className="h-9 md:h-7"
                   onClick={state.cancel}
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </Button>
                 <Button
                   type="button"
@@ -142,7 +144,7 @@ export function AnnotationPanel({
                   disabled={!note.text.trim()}
                   onClick={state.save}
                 >
-                  Save note
+                  {tr("Save note")}
                   <CornerDownLeft
                     aria-hidden="true"
                     className="max-md:hidden"
@@ -210,11 +212,11 @@ export function AnnotationPanel({
           <>
             <p>
               {notes.length >= 50
-                ? "Maximum of 50 notes reached."
-                : "Tap a point or drag a rectangle to add a note."}
+                ? tr("Maximum of 50 notes reached.")
+                : tr("Tap a point or drag a rectangle to add a note.")}
             </p>
             {!!notes.length && !editor && (
-              <p>Add the marked copy and notes to your draft.</p>
+              <p>{tr("Add the marked copy and notes to your draft.")}</p>
             )}
           </>
         )}

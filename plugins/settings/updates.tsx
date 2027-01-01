@@ -16,7 +16,9 @@ import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type AppUpdate,
   type AppUpdateAction,
+  type Translate,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useSyncExternalStore } from "react";
 
@@ -53,13 +55,19 @@ function busy(update: Enabled) {
 }
 
 export function useUpdates() {
+  const { t: tr, locale } = useI18n("ui");
   const { local } = useCore();
   const { update, pending, error } = useSyncExternalStore(subscribe, read);
   const enabled = update?.enabled === false ? null : update;
   const version = enabled?.ready ?? enabled?.available;
   const notice =
     version && enabled && !busy(enabled) && enabled.status !== "signatureFailed"
-      ? `Version ${version} is ${enabled.ready ? "ready to install" : "available"}`
+      ? tr(
+          enabled.ready
+            ? "Version {version} is ready to install"
+            : "Version {version} is available",
+          { version },
+        )
       : undefined;
   async function send(command: AppUpdateAction) {
     if (snapshot.pending) return;
@@ -84,7 +92,7 @@ export function useUpdates() {
         operation: enabled.status === "permission" ? "settings" : "install",
         version: enabled.ready,
         ...(enabled.platform === "desktop" && {
-          locale: navigator.language.startsWith("ru") ? "ru" : "en",
+          locale: locale.split("-")[0] === "ru" ? "ru" : "en",
         }),
       });
     }
@@ -92,7 +100,7 @@ export function useUpdates() {
       return send({ operation: "download", version: enabled.available });
     return send({ operation: "check" });
   }
-  return { update, pending, error, notice, act, send };
+  return { update, pending, error: error && tr(error), notice, act, send };
 }
 
 export function useUpdateWatcher() {
@@ -186,57 +194,67 @@ export function UpdateIndicator({
   );
 }
 
-function description(update: Enabled) {
-  const version = update.ready ?? update.available;
+function description(update: Enabled, tr: Translate) {
+  const version = update.ready ?? update.available ?? "";
   switch (update.status) {
     case "idle":
       return "";
     case "checking":
-      return "Checking for updates…";
+      return tr("Checking for updates…");
     case "current":
-      return "You’re up to date";
+      return tr("You’re up to date");
     case "available":
       return update.automatic
-        ? `Version ${version} is available. Download now or wait for an unmetered network.`
-        : `Version ${version} is available`;
+        ? tr(
+            "Version {version} is available. Download now or wait for an unmetered network.",
+            { version },
+          )
+        : tr("Version {version} is available", { version });
     case "downloading":
-      return "Downloading update…";
+      return tr("Downloading update…");
     case "progress":
       return update.percent === undefined
-        ? "Downloading update…"
-        : `Downloading update · ${update.percent}%`;
+        ? tr("Downloading update…")
+        : tr("Downloading update · {percent}%", { percent: update.percent });
     case "verifying":
-      return "Verifying signature…";
+      return tr("Verifying signature…");
     case "ready":
-      return `Version ${version} is ready to install`;
+      return tr("Version {version} is ready to install", { version });
     case "installing":
-      return "Installing update…";
+      return tr("Installing update…");
     case "permission":
-      return "Allow installs from inf.codes in Android settings. Then return here and tap Install.";
+      return tr(
+        "Allow installs from inf.codes in Android settings. Then return here and tap Install.",
+      );
     case "checkFailed":
-      return "Couldn’t check for updates. Try again.";
+      return tr("Couldn’t check for updates. Try again.");
     case "downloadFailed":
-      return "Download interrupted. Check your connection and try again.";
+      return tr("Download interrupted. Check your connection and try again.");
     case "signatureFailed":
-      return "Couldn’t verify this update. Installation blocked.";
+      return tr("Couldn’t verify this update. Installation blocked.");
     case "installFailed":
-      return "Couldn’t install the update. Check your installation permissions and try again.";
+      return tr(
+        "Couldn’t install the update. Check your installation permissions and try again.",
+      );
   }
 }
 
-function actionLabel(update: Enabled) {
-  if (update.status === "signatureFailed") return "Check for updates";
-  if (update.status === "permission") return "Open Android settings";
+function actionLabel(update: Enabled, tr: Translate) {
+  if (update.status === "signatureFailed") return tr("Check for updates");
+  if (update.status === "permission") return tr("Open Android settings");
   if (update.ready)
-    return update.platform === "android" ? "Install" : "Install and restart";
+    return update.platform === "android"
+      ? tr("Install")
+      : tr("Install and restart");
   if (update.available)
     return update.size
-      ? `Download (${Math.ceil(update.size / 1048576)} MB)`
-      : "Download";
-  return "Check for updates";
+      ? tr("Download ({size} MB)", { size: Math.ceil(update.size / 1048576) })
+      : tr("Download");
+  return tr("Check for updates");
 }
 
 export function UpdateSettings() {
+  const { t: tr } = useI18n("ui");
   const { update, pending, error, act, send } = useUpdates();
   const id = useId();
   if (!update) return null;
@@ -245,11 +263,13 @@ export function UpdateSettings() {
   const blocked = enabled?.status === "signatureFailed";
   const failed = !!error || enabled?.status.endsWith("Failed");
   return (
-    <section aria-label="App updates">
+    <section aria-label={tr("App updates")}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="ui-heading">App updates</h3>
+        <h3 className="ui-heading">{tr("App updates")}</h3>
         <span className="text-xs text-muted-foreground">
-          {update.platform === "desktop" ? "This computer" : "This phone"}
+          {update.platform === "desktop"
+            ? tr("This computer")
+            : tr("This phone")}
         </span>
       </div>
       <div className="ui-group">
@@ -272,7 +292,7 @@ export function UpdateSettings() {
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  What’s new
+                  {tr("What’s new")}
                   <ArrowUpRight aria-hidden="true" className="size-3" />
                 </a>
               )}
@@ -288,14 +308,14 @@ export function UpdateSettings() {
               )}
               {error ??
                 (enabled
-                  ? description(enabled)
+                  ? description(enabled, tr)
                   : update.platform === "ios"
-                    ? "Use the App Store or TestFlight to update this app."
-                    : "In-app updates are unavailable in this build.")}
+                    ? tr("Use the App Store or TestFlight to update this app.")
+                    : tr("In-app updates are unavailable in this build."))}
             </p>
             {enabled?.status === "progress" && (
               <progress
-                aria-label="Download progress"
+                aria-label={tr("Download progress")}
                 className="mt-2 block h-1.5 w-full overflow-hidden rounded-full accent-brand"
                 max={100}
                 value={enabled.percent}
@@ -309,7 +329,7 @@ export function UpdateSettings() {
               disabled={pending || busy(enabled)}
               onClick={act}
             >
-              {actionLabel(enabled)}
+              {actionLabel(enabled, tr)}
             </Button>
           )}
         </div>
@@ -319,8 +339,8 @@ export function UpdateSettings() {
             className="ui-row cursor-pointer flex-nowrap leading-5"
           >
             {enabled.platform === "android"
-              ? "Download automatically on unmetered networks"
-              : "Download updates automatically"}
+              ? tr("Download automatically on unmetered networks")
+              : tr("Download updates automatically")}
             <Switch
               id={id}
               checked={enabled.automatic}

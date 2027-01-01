@@ -1,6 +1,11 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { CalendarClock, ChevronRight, X } from "@inf.codes/ui/components/icons";
-import { type Chat, errorMessage, useCore } from "@inf.codes/ui-runtime";
+import {
+  type Chat,
+  errorMessage,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { Editor } from "./editor";
 import {
@@ -32,6 +37,7 @@ function Draft({
   proposal: Review;
   resolved(saved?: Task): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { plugin } = useCore();
   const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -55,7 +61,7 @@ function Draft({
   }
   return (
     <article
-      aria-label="Automation draft"
+      aria-label={tr("Automation draft")}
       className="min-w-0 rounded-2xl border border-border bg-background p-3"
     >
       <div className="flex min-w-0 items-center gap-2.5">
@@ -65,8 +71,8 @@ function Draft({
         />
         <div className="min-w-0 flex-1 text-start">
           <div className="text-xs text-muted-foreground">
-            Automation draft
-            {"fromMessage" in proposal && " · From saved message"}
+            {tr("Automation draft")}
+            {"fromMessage" in proposal && " " + tr("· From saved message")}
           </div>
           <div className="truncate text-sm font-medium" dir="auto">
             {plan.title}
@@ -79,7 +85,7 @@ function Draft({
             className="text-muted-foreground pointer-coarse:size-10"
             disabled={busy}
             onClick={dismiss}
-            aria-label="Dismiss automation draft"
+            aria-label={tr("Dismiss automation draft")}
           >
             <X />
           </Button>
@@ -88,7 +94,7 @@ function Draft({
       <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 ps-7.5">
         <div className="min-w-0 text-xs text-muted-foreground wrap-anywhere">
           {when(plan)} · {plan.steps.length}{" "}
-          {plan.steps.length === 1 ? "step" : "steps"}
+          {plan.steps.length === 1 ? tr("step") : tr("steps")}
         </div>
         <Button
           variant="secondary"
@@ -96,7 +102,7 @@ function Draft({
           disabled={busy}
           onClick={() => setReview(true)}
         >
-          Review automation <ChevronRight aria-hidden="true" />
+          {tr("Review automation")} <ChevronRight aria-hidden="true" />
         </Button>
       </div>
       {error && (
@@ -178,6 +184,7 @@ type MessagePreview = {
 type CheckedDraft = { plan: Plan; agent: Agent; created: boolean };
 
 function SavedDraft({ preview }: { preview: MessagePreview }) {
+  const { t: tr } = useI18n("ui");
   const { query } = useCore();
   const [params] = useState(() => ({
     draft: preview.data,
@@ -210,7 +217,7 @@ function SavedDraft({ preview }: { preview: MessagePreview }) {
   if (draft === undefined)
     return (
       <span aria-busy="true" className="text-sm text-muted-foreground">
-        Checking draft…
+        {tr("Checking draft…")}
       </span>
     );
   if (!draft) return null;
@@ -221,7 +228,7 @@ function SavedDraft({ preview }: { preview: MessagePreview }) {
         className="flex items-center gap-2 text-sm text-muted-foreground"
       >
         <CalendarClock className="size-4 shrink-0" aria-hidden="true" />
-        Task created · <bdi>{draft.plan.title}</bdi>
+        {tr("Task created ·")} <bdi>{draft.plan.title}</bdi>
       </p>
     );
   return (

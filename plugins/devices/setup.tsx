@@ -16,6 +16,7 @@ import {
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import type { Network } from "@inf.codes/ui-runtime";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
 import { localAddress } from "./invitations";
 import { Expiry } from "./phone";
@@ -46,8 +47,12 @@ export function AddDevices({
   show(mode: Setup): void;
   phone(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   return (
-    <section aria-label="Add devices" className="@container/devices space-y-3">
+    <section
+      aria-label={tr("Add devices")}
+      className="@container/devices space-y-3"
+    >
       <div className="grid gap-3 @lg/devices:grid-cols-2">
         {[
           {
@@ -91,7 +96,7 @@ export function AddDevices({
       {!configured && (
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <p className="text-xs text-muted-foreground">
-            To use a custom relay, create a network first.
+            {tr("To use a custom relay, create a network first.")}
           </p>
           <Button
             type="button"
@@ -101,7 +106,7 @@ export function AddDevices({
             className="text-muted-foreground pointer-coarse:h-10"
             onClick={() => show("create")}
           >
-            Create network
+            {tr("Create network")}
           </Button>
         </div>
       )}
@@ -128,6 +133,7 @@ export function SetupForm({
     lanAddress?: string;
   }): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [name, setName] = useState("");
   const [relay, setRelay] = useState(network.relayUrl ?? "");
   const [token, setToken] = useState("");
@@ -167,13 +173,23 @@ export function SetupForm({
           <p className="ui-hint">
             {joining
               ? network.mobile
-                ? "On the computer that manages the network, choose Devices → Connect phone → Use invitation code instead."
-                : "On the computer that manages the network, choose Devices → Add computer or server. Paste its one-time code here."
+                ? tr(
+                    "On the computer that manages the network, choose Devices → Connect phone → Use invitation code instead.",
+                  )
+                : tr(
+                    "On the computer that manages the network, choose Devices → Add computer or server. Paste its one-time code here.",
+                  )
               : creating
-                ? "This computer will approve new devices. Other computers can join with an invitation."
+                ? tr(
+                    "This computer will approve new devices. Other computers can join with an invitation.",
+                  )
                 : phone
-                  ? "Create a one-time QR code to scan in Inf on your phone."
-                  : "Choose how you’ll enter the invitation on the new machine."}
+                  ? tr(
+                      "Create a one-time QR code to scan in Inf on your phone.",
+                    )
+                  : tr(
+                      "Choose how you’ll enter the invitation on the new machine.",
+                    )}
           </p>
         </div>
         {!network.mobile && (
@@ -181,7 +197,7 @@ export function SetupForm({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label="Cancel setup"
+            aria-label={tr("Cancel setup")}
             disabled={busy}
             onClick={back}
           >
@@ -190,7 +206,7 @@ export function SetupForm({
         )}
       </div>
       {mode === "invite" && (
-        <fieldset className="ui-segments" aria-label="How to join">
+        <fieldset className="ui-segments" aria-label={tr("How to join")}>
           {[false, true].map((cli) => {
             const Icon = cli ? SquareTerminal : Laptop;
             return (
@@ -203,7 +219,7 @@ export function SetupForm({
                 onClick={() => setTerminal(cli)}
               >
                 <Icon aria-hidden="true" />
-                {cli ? "Server CLI" : "Inf app"}
+                {cli ? tr("Server CLI") : tr("Inf app")}
               </Button>
             );
           })}
@@ -211,7 +227,7 @@ export function SetupForm({
       )}
       {joining && (
         <Label className="flex-col items-stretch">
-          Invitation token
+          {tr("Invitation token")}
           <Input
             type="password"
             autoComplete="off"
@@ -220,7 +236,7 @@ export function SetupForm({
             required
             value={token}
             onChange={(e) => setToken(e.target.value)}
-            placeholder="Paste invitation code"
+            placeholder={tr("Paste invitation code")}
             className="pointer-coarse:h-11"
           />
         </Label>
@@ -228,7 +244,7 @@ export function SetupForm({
       {!joining && !phone && (
         <div className="space-y-1.5">
           <Label className="flex-col items-stretch">
-            {creating ? "Device name" : "New device name"}
+            {creating ? tr("Device name") : tr("New device name")}
             <Input
               required
               maxLength={96}
@@ -250,14 +266,14 @@ export function SetupForm({
             className={`text-xs ${taken || invalid ? "text-destructive" : "text-muted-foreground"}`}
           >
             {taken
-              ? "This name is already in use. Choose another."
-              : "Use letters A–Z, numbers, dots, hyphens or underscores."}
+              ? tr("This name is already in use. Choose another.")
+              : tr("Use letters A–Z, numbers, dots, hyphens or underscores.")}
           </p>
         </div>
       )}
       {creating && (
         <Label className="flex-col items-stretch">
-          Relay URL
+          {tr("Relay URL")}
           <Input
             type="url"
             required
@@ -275,23 +291,24 @@ export function SetupForm({
             <Checkbox
               checked={!!lanAddress}
               disabled={busy}
-              aria-label="Use local network"
+              aria-label={tr("Use local network")}
               aria-describedby={lanHint}
               onCheckedChange={(checked) =>
                 selectLan(checked ? available : undefined)
               }
             />
-            Use local network
+            {tr("Use local network")}
           </Label>
           <p id={lanHint} className="ui-hint">
-            The new device can connect only on the same network while this
-            computer keeps the same IP address. Leave unchecked to use the usual
-            relay.
+            {tr(
+              "The new device can connect only on the same network while this computer keeps the same IP address. Leave unchecked to use the usual relay.",
+            )}
           </p>
           {changed && (
             <p className="text-sm text-destructive" role="alert">
-              The LAN address changed. Clear the selection and choose a
-              connection again.
+              {tr(
+                "The LAN address changed. Clear the selection and choose a connection again.",
+              )}
             </p>
           )}
         </div>
@@ -299,10 +316,14 @@ export function SetupForm({
       {mode === "invite" && (
         <p className="ui-hint text-xs">
           {!network.configured &&
-            "This will create a private network on this computer. "}
+            tr("This will create a private network on this computer.") + " "}
           {terminal
-            ? "Start Core on the server first. You’ll have two minutes to enter the code in its terminal."
-            : "Open Inf on the other computer first. You’ll have two minutes to enter the code."}
+            ? tr(
+                "Start Core on the server first. You’ll have two minutes to enter the code in its terminal.",
+              )
+            : tr(
+                "Open Inf on the other computer first. You’ll have two minutes to enter the code.",
+              )}
         </p>
       )}
       <Button
@@ -333,6 +354,7 @@ export function InvitationCode({
   clear(): void;
   busy: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [copied, setCopied] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [manual, setManual] = useState(false);
@@ -345,7 +367,7 @@ export function InvitationCode({
           type={reveal ? "text" : "password"}
           autoComplete="off"
           spellCheck={false}
-          aria-label="Invitation token"
+          aria-label={tr("Invitation token")}
           readOnly
           ref={field}
           value={token}
@@ -356,7 +378,9 @@ export function InvitationCode({
           className="absolute top-1/2 right-1 -translate-y-1/2"
           variant="ghost"
           size="icon"
-          aria-label={reveal ? "Hide invitation code" : "Show invitation code"}
+          aria-label={
+            reveal ? tr("Hide invitation code") : tr("Show invitation code")
+          }
           onClick={() => setReveal(!reveal)}
         >
           {reveal ? <EyeOff /> : <Eye />}
@@ -364,7 +388,7 @@ export function InvitationCode({
       </div>
       {manual && (
         <p role="status" className="ui-hint">
-          Copy the selected code manually.
+          {tr("Copy the selected code manually.")}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -388,7 +412,7 @@ export function InvitationCode({
           }}
         >
           {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
-          {copied ? "Copied" : "Copy code"}
+          {copied ? tr("Copied") : tr("Copy code")}
         </Button>
         <Button
           variant="ghost"
@@ -397,7 +421,7 @@ export function InvitationCode({
           disabled={busy}
           onClick={clear}
         >
-          Cancel invitation
+          {tr("Cancel invitation")}
         </Button>
       </div>
     </div>
@@ -419,49 +443,51 @@ export function ComputerInvite({
   busy: boolean;
   clear(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [terminal, setTerminal] = useState(invitation.terminal);
   return (
     <section className="ui-card space-y-4 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="ui-heading min-w-0 wrap-anywhere">
-          Connect {invitation.deviceId}
+          {tr("Connect")} {invitation.deviceId}
         </h3>
         <Expiry expiresAt={invitation.expiresAt} />
       </div>
       <div className="space-y-2">
         {invitation.lanAddress && (
           <p className="ui-hint">
-            Local network only. Keep both computers on the same network.
+            {tr("Local network only. Keep both computers on the same network.")}
           </p>
         )}
         {terminal ? (
           <>
             <p className="ui-hint">
-              On the server, start Core and set INF_PROFILE to its profile
-              directory. Run this from the Inf repository.
+              {tr(
+                "On the server, start Core and set INF_PROFILE to its profile directory. Run this from the Inf repository.",
+              )}
             </p>
             <pre className="flex items-center gap-2 rounded-lg bg-background p-3 text-xs wrap-anywhere whitespace-pre-wrap select-text">
               <SquareTerminal className="size-4 shrink-0" aria-hidden="true" />
               bun apps/cli/index.ts devices join
             </pre>
             <p className="ui-hint">
-              Paste this one-time code at the prompt and press Enter.
+              {tr("Paste this one-time code at the prompt and press Enter.")}
             </p>
           </>
         ) : (
           <p className="ui-hint">
-            On the other computer, open{" "}
+            {tr("On the other computer, open")}{" "}
             <strong className="font-medium text-foreground">
-              Inf → Devices → Join network
+              {tr("Inf → Devices → Join network")}
             </strong>
-            . Paste this one-time code and click Join.
+            {tr(". Paste this one-time code and click Join.")}
           </p>
         )}
         <InvitationCode token={invitation.token} clear={clear} busy={busy} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-1 border-t border-border pt-3">
         <p className="text-xs text-muted-foreground" role="status">
-          Waiting for the other device. Keep this page open.
+          {tr("Waiting for the other device. Keep this page open.")}
         </p>
         <Button
           type="button"
@@ -469,7 +495,7 @@ export function ComputerInvite({
           size="sm"
           onClick={() => setTerminal(!terminal)}
         >
-          {terminal ? "Use the Inf app" : "Use server CLI"}
+          {terminal ? tr("Use the Inf app") : tr("Use server CLI")}
         </Button>
       </div>
     </section>
@@ -477,6 +503,7 @@ export function ComputerInvite({
 }
 
 export function NetworkDetails({ network }: { network: Network }) {
+  const { t: tr } = useI18n("ui");
   return (
     <details className="group text-xs text-muted-foreground">
       <summary className="flex min-h-9 cursor-pointer list-none items-center gap-1.5 hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -484,12 +511,12 @@ export function NetworkDetails({ network }: { network: Network }) {
           className="size-4 transition-transform group-open:rotate-90"
           aria-hidden="true"
         />
-        Network details
+        {tr("Network details")}
       </summary>
       <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 rounded-xl bg-muted/50 p-4">
-        <dt>Relay URL</dt>
+        <dt>{tr("Relay URL")}</dt>
         <dd className="font-mono break-all select-text">{network.relayUrl}</dd>
-        <dt>Network ID</dt>
+        <dt>{tr("Network ID")}</dt>
         <dd className="font-mono break-all select-text">{network.networkId}</dd>
       </dl>
     </details>

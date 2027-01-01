@@ -40,6 +40,9 @@ without a verifiable initiator remain ordinary messages.
 - **Retry turn** opens a confirmation for failed, stopped and interrupted
   turns. A confirmed retry starts a new read-only request with the original
   prompt and attachments. A disconnected turn might already have run.
+- **Error details** reveals the original diagnostic for a failed turn and lets
+  you copy it. The summary shows a time limit only when Core recorded one.
+  Review any changes before asking the agent to continue in a new message.
 - **Forward message** delivers a text-only note to another unarchived chat
   on the same node. No provider starts. Only an explicit `turn.origin`
   creates a collapsed receipt with the source, text and task ID.
@@ -96,8 +99,8 @@ from the repository root.
 
 ```sh
 bun run --cwd plugins/chat-view typecheck
-bun test ./plugins/chat-view/tests/disclosure.test.ts
-bun test ./packages/ui-runtime/tests/{timeline,image-swipe,disclosure,incoming,questions,appearance}.browser.ts
+bun test ./plugins/chat-view/tests
+bun test ./packages/ui-runtime/tests/{timeline,turn-failure,image-swipe,disclosure,incoming,questions,appearance}.browser.ts
 ```
 
 The tests cover responsive snapshots, clipboard and draft behavior,

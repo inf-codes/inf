@@ -11,7 +11,7 @@ import {
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import { Icon, useCore } from "@inf.codes/ui-runtime";
+import { Icon, useCore, useI18n } from "@inf.codes/ui-runtime";
 import {
   useCallback,
   useEffect,
@@ -113,6 +113,7 @@ export function ChatLevel({
   chatId: string;
   delegated: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { data, busy, submit, problem } = useStatus(session, chatId);
   const [open, toggle] = useState(false);
   const own = data?.own ?? "inherit";
@@ -142,7 +143,7 @@ export function ChatLevel({
         <Icon glyph={level === "muted" ? muted : bell} size={16} />
       </PopoverTrigger>
       <PopoverContent className="max-w-[calc(100vw-2rem)] gap-1 p-3">
-        <PopoverTitle>Chat notifications</PopoverTitle>
+        <PopoverTitle>{tr("Chat notifications")}</PopoverTitle>
         {problem}
         {data ? (
           <div className="grid gap-1">
@@ -169,11 +170,11 @@ export function ChatLevel({
               </Button>
             ))}
             <p className="ui-hint mt-1">
-              Needs input includes questions, approvals and errors.
+              {tr("Needs input includes questions, approvals and errors.")}
             </p>
           </div>
         ) : (
-          !problem && <p role="status">Loading…</p>
+          !problem && <p role="status">{tr("Loading…")}</p>
         )}
       </PopoverContent>
     </Popover>
@@ -251,6 +252,7 @@ export function Settings({
   node: string;
   session: Session;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { channel, device, client } = session;
   const mobile = channel === "mobile";
   const { local } = useCore();
@@ -272,7 +274,8 @@ export function Settings({
     };
   }, [local, channel]);
 
-  if (!data) return problem || <p role="status">Loading notifications…</p>;
+  if (!data)
+    return problem || <p role="status">{tr("Loading notifications…")}</p>;
   const { settings, devices, lastPush } = data;
   const registered = devices.some((row) => row.current);
   const enabled = settings[`${channel}Enabled`];
@@ -311,10 +314,11 @@ export function Settings({
     <div className="grid min-w-0 gap-5">
       {problem}
       <section>
-        <h3 className="ui-heading">Delivery channels</h3>
+        <h3 className="ui-heading">{tr("Delivery channels")}</h3>
         <p className="ui-hint mb-2 mt-1">
-          These settings apply to this computer. Alerts never include chat
-          titles, messages or error details.
+          {tr(
+            "These settings apply to this computer. Alerts never include chat titles, messages or error details.",
+          )}
         </p>
         <div className="ui-group">
           {(["desktop", "web", "mobile"] as const).map((item) => (
@@ -327,43 +331,52 @@ export function Settings({
             />
           ))}
           <Toggle
-            title="Notify the device you’re using first"
+            title={tr("Notify the device you’re using first")}
             checked={settings.activeDeviceFirst}
             busy={disabled}
             save={(value) => save("activeDeviceFirst", value)}
           />
         </div>
         <p className="ui-hint mt-2">
-          When a recently used channel confirms delivery, the others wait 90
-          seconds and skip chats you’ve read.
+          {tr(
+            "When a recently used channel confirms delivery, the others wait 90 seconds and skip chats you’ve read.",
+          )}
         </p>
       </section>
       <section>
         <h3 className="ui-heading">
           {mobile
-            ? "This mobile device"
+            ? tr("This mobile device")
             : channel === "desktop"
-              ? "This desktop app"
-              : "This browser"}
+              ? tr("This desktop app")
+              : tr("This browser")}
         </h3>
         <p className="ui-hint my-2" role="status">
           {!enabled
             ? `Turn on ${labels[channel].toLowerCase()} notifications above to receive alerts here.`
             : !access
-              ? "Checking permission…"
+              ? tr("Checking permission…")
               : access === "unavailable"
                 ? channel === "web"
-                  ? "Use a supported browser over HTTPS or localhost."
-                  : "System notifications are unavailable in this app."
+                  ? tr("Use a supported browser over HTTPS or localhost.")
+                  : tr("System notifications are unavailable in this app.")
                 : access === "denied"
-                  ? "Notifications are blocked. Allow them in system or browser settings and return here."
+                  ? tr(
+                      "Notifications are blocked. Allow them in system or browser settings and return here.",
+                    )
                   : mobile
                     ? registered
-                      ? "This device is registered with Expo."
-                      : "Register this device to receive alerts through Expo even when inf.codes is closed."
+                      ? tr("This device is registered with Expo.")
+                      : tr(
+                          "Register this device to receive alerts through Expo even when inf.codes is closed.",
+                        )
                     : ready
-                      ? "Notifications are allowed while inf.codes is running."
-                      : "Allow system notifications to receive chat updates here."}
+                      ? tr(
+                          "Notifications are allowed while inf.codes is running.",
+                        )
+                      : tr(
+                          "Allow system notifications to receive chat updates here.",
+                        )}
         </p>
         {enabled &&
           (access === "default" || access === "granted") &&
@@ -389,7 +402,7 @@ export function Settings({
                   );
               }}
             >
-              Send test notification
+              {tr("Send test notification")}
             </Button>
           ) : (
             <Button
@@ -399,8 +412,8 @@ export function Settings({
               onClick={allow}
             >
               {mobile && access === "granted"
-                ? "Register this device"
-                : "Allow notifications"}
+                ? tr("Register this device")
+                : tr("Allow notifications")}
             </Button>
           ))}
         {message && (
@@ -410,16 +423,16 @@ export function Settings({
         )}
       </section>
       <section>
-        <h3 className="ui-heading mb-2">Chat activity</h3>
+        <h3 className="ui-heading mb-2">{tr("Chat activity")}</h3>
         <div className="ui-group">
           <LevelField
-            title="Default notifications"
+            title={tr("Default notifications")}
             value={settings.defaultLevel}
             busy={disabled}
             save={(value) => save("defaultLevel", value)}
           />
           <LevelField
-            title="Inf Control turns"
+            title={tr("Inf Control turns")}
             value={settings.childLevel}
             busy={disabled}
             inherit
@@ -427,14 +440,14 @@ export function Settings({
           />
         </div>
         <p className="ui-hint mt-2">
-          Needs input includes questions, approvals and errors. All activity
-          also includes finished turns. Use the bell in a chat to override these
-          defaults.
+          {tr(
+            "Needs input includes questions, approvals and errors. All activity also includes finished turns. Use the bell in a chat to override these defaults.",
+          )}
         </p>
       </section>
       {(!!devices.length || lastPush) && (
         <section>
-          <h3 className="ui-heading mb-2">Registered mobile devices</h3>
+          <h3 className="ui-heading mb-2">{tr("Registered mobile devices")}</h3>
           {devices.length ? (
             <div className="ui-group">
               {devices.map((row) => (
@@ -442,12 +455,12 @@ export function Settings({
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium">
                       {row.current
-                        ? "This device"
+                        ? tr("This device")
                         : `Mobile device · ${row.id.slice(0, 6)}`}
                     </div>
                     <p className="ui-hint">
-                      Registered{" "}
-                      {new Date(row.registeredAt).toLocaleDateString()}
+                      {tr("Registered")}{" "}
+                      {new Date(row.registeredAt).toLocaleDateString(locale)}
                     </p>
                   </div>
                   <Button
@@ -457,7 +470,7 @@ export function Settings({
                     disabled={disabled}
                     aria-label={
                       row.current
-                        ? "Remove this device"
+                        ? tr("Remove this device")
                         : `Remove mobile device ${row.id.slice(0, 6)}`
                     }
                     onClick={() => {
@@ -465,19 +478,19 @@ export function Settings({
                       void submit("remove", { id: row.id });
                     }}
                   >
-                    Remove
+                    {tr("Remove")}
                   </Button>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="ui-hint">No devices registered.</p>
+            <p className="ui-hint">{tr("No devices registered.")}</p>
           )}
           {lastPush && (
             <p className="ui-hint mt-2">
               {lastPush === "accepted"
-                ? "Expo accepted the last push."
-                : "Expo did not confirm the last push."}
+                ? tr("Expo accepted the last push.")
+                : tr("Expo did not confirm the last push.")}
             </p>
           )}
         </section>

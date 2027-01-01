@@ -11,7 +11,7 @@ import {
   Clock,
   MessageSquare,
 } from "@inf.codes/ui/components/icons";
-import { Icon } from "@inf.codes/ui-runtime";
+import { Icon, useI18n } from "@inf.codes/ui-runtime";
 import { useState } from "react";
 import type { Page, ProjectRepo, Reference, WorkItem } from "./model";
 import { Feedback, useRead } from "./session";
@@ -36,6 +36,7 @@ function ago(iso: string) {
 }
 
 function Checks({ result }: { result: string | null }) {
+  const { t: tr } = useI18n("ui");
   if (!result) return <span className="text-muted-foreground">—</span>;
   const passed = result === "SUCCESS";
   const failed = result === "FAILURE" || result === "ERROR";
@@ -46,7 +47,7 @@ function Checks({ result }: { result: string | null }) {
       data-tone={passed ? "open" : failed ? "closed" : "waiting"}
     >
       <Mark className="size-3.5" />{" "}
-      {passed ? "Passed" : failed ? "Failed" : "Pending"}
+      {passed ? tr("Passed") : failed ? tr("Failed") : tr("Pending")}
     </span>
   );
 }
@@ -78,6 +79,7 @@ export function WorkTable({
   project?: ProjectRepo;
   inspect: Inspect;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [index, go] = useState(0);
   const { data, loading, error, refresh } = useRead<Page<WorkItem>>("work", {
@@ -99,24 +101,26 @@ export function WorkTable({
       <div key={index} className="gh-results" aria-busy={loading}>
         <table
           className="gh-table"
-          aria-label={pr ? "Pull requests" : "Issues"}
+          aria-label={pr ? tr("Pull requests") : tr("Issues")}
         >
           <thead>
             <tr>
               <th className="gh-id">ID</th>
-              <th>Title / Context</th>
-              <th className="gh-people">{pr ? "Reviewers" : "Assignees"}</th>
+              <th>{tr("Title / Context")}</th>
+              <th className="gh-people">
+                {pr ? tr("Reviewers") : tr("Assignees")}
+              </th>
               {pr ? (
                 <>
-                  <th className="gh-check">Checks</th>
-                  <th className="gh-merge">Merge</th>
+                  <th className="gh-check">{tr("Checks")}</th>
+                  <th className="gh-merge">{tr("Merge")}</th>
                 </>
               ) : (
-                <th className="gh-merge">Comments</th>
+                <th className="gh-merge">{tr("Comments")}</th>
               )}
-              <th className="gh-updated">Updated</th>
+              <th className="gh-updated">{tr("Updated")}</th>
               <th className="gh-start">
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{tr("Actions")}</span>
               </th>
             </tr>
           </thead>
@@ -167,7 +171,7 @@ export function WorkTable({
                     >
                       <span className="truncate">{row.title}</span>
                       <span className="gh-state" data-tone={tone}>
-                        {tone === "draft" ? "Draft" : labels[row.state]}
+                        {tone === "draft" ? tr("Draft") : labels[row.state]}
                       </span>
                     </button>
                     <div className="gh-meta">
@@ -213,7 +217,7 @@ export function WorkTable({
                   <td className="gh-updated">
                     <time
                       dateTime={row.updatedAt}
-                      title={new Date(row.updatedAt).toLocaleString()}
+                      title={new Date(row.updatedAt).toLocaleString(locale)}
                     >
                       {ago(row.updatedAt)}
                     </time>
@@ -226,7 +230,7 @@ export function WorkTable({
                         inspect(target, true, project?.workspaceId)
                       }
                     >
-                      Start <ArrowRight />
+                      {tr("Start")} <ArrowRight />
                     </Button>
                   </td>
                 </tr>
@@ -238,16 +242,18 @@ export function WorkTable({
           <Feedback loading={loading && !data} error={error} retry={refresh} />
           {!loading && !error && !data?.nodes.length && (
             <>
-              <h2 className="text-base font-medium">No matching GitHub work</h2>
+              <h2 className="text-base font-medium">
+                {tr("No matching GitHub work")}
+              </h2>
               <p className="mt-1 text-[13px] text-muted-foreground">
-                Change the query or clear it.
+                {tr("Change the query or clear it.")}
               </p>
             </>
           )}
         </div>
       </div>
       {(index > 0 || data?.next) && (
-        <nav aria-label="GitHub pages" className="gh-pages">
+        <nav aria-label={tr("GitHub pages")} className="gh-pages">
           <Button
             variant="ghost"
             size="sm"
@@ -255,7 +261,7 @@ export function WorkTable({
             onClick={() => jump(index - 1)}
           >
             <ChevronDown className="rotate-90" />
-            Previous
+            {tr("Previous")}
           </Button>
           {cursors.map(
             (cursor, i) =>
@@ -278,7 +284,7 @@ export function WorkTable({
             disabled={loading || !data?.next}
             onClick={more}
           >
-            Next
+            {tr("Next")}
             <ChevronRight />
           </Button>
         </nav>

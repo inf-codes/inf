@@ -2,7 +2,7 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Check, Download, RotateCw } from "@inf.codes/ui/components/icons";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useCore } from "@inf.codes/ui-runtime";
-import { t } from "./i18n";
+import { useVoiceLabels } from "./i18n";
 import { type Model, useModels } from "./models";
 import {
   type Language,
@@ -13,6 +13,7 @@ import {
 } from "./preferences";
 
 export function LocalModels({ showList }: { showList: boolean }) {
+  const t = useVoiceLabels();
   const { state, selected, error } = useCore();
   if (!state || error)
     return showList ? (
@@ -40,6 +41,7 @@ function Catalog({
   label: string;
   showList: boolean;
 }) {
+  const t = useVoiceLabels();
   const preference = usePreference(node);
   const { models, pending, error, refresh, download } = useModels("settings");
   const selected = selectedModel(models, preference);
@@ -134,6 +136,7 @@ function ModelRow({
   choose(): void;
   download(): void;
 }) {
+  const t = useVoiceLabels();
   const { id, status, bytes, received, name } = model;
   const hint = t(`hintByModel.${id}`, { defaultValue: model.licence });
   const size = t("mb", { size: Math.round(bytes / 1_000_000) });

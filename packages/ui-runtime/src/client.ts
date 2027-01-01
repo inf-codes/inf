@@ -196,6 +196,7 @@ type Connection = {
   state: Snapshot | null;
   error: string | null;
   selected: string | null;
+  changedPlugins?: readonly string[];
 };
 
 export function errorMessage(error: unknown): string {
@@ -267,11 +268,17 @@ export class Client {
           await this.selectNode(peer.deviceId);
           return;
         }
+        let changedPlugins: string[] | undefined;
         if (poll && state && !error) {
           const events = (await this.#route(selected, "events.list", {
             after: state.cursor,
-          })) as { seq: number }[];
+          })) as { seq: number; kind?: string; data?: { plugin?: string } }[];
           if (!events.length) return;
+          changedPlugins = events.flatMap(({ kind, data }) =>
+            kind === "plugin.changed" && typeof data?.plugin === "string"
+              ? [data.plugin]
+              : [],
+          );
         }
         const next = (await this.#route(
           selected,
@@ -279,7 +286,12 @@ export class Client {
           {},
         )) as Snapshot;
         if (this.#connection !== current) return;
-        this.#connection = { state: next, error: null, selected };
+        this.#connection = {
+          state: next,
+          error: null,
+          selected,
+          ...(changedPlugins?.length && { changedPlugins }),
+        };
       } catch (reason) {
         const message = errorMessage(reason);
         if (this.#connection !== current || error === message) return;

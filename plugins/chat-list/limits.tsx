@@ -17,7 +17,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { useCore } from "@inf.codes/ui-runtime";
+import { useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Source } from "./directory";
 
@@ -105,6 +105,7 @@ function useReport(source: Source | undefined, id: string, request: Request) {
 }
 
 export function Limits({ sources }: { sources: Source[] }) {
+  const { t: tr } = useI18n("ui");
   const [open, show] = useState(false);
   const [selected, select] = useState("");
   const [request, refresh] = useState<Request>({ manual: false });
@@ -140,7 +141,7 @@ export function Limits({ sources }: { sources: Source[] }) {
                 render={
                   <Button
                     type="button"
-                    aria-label="Limits"
+                    aria-label={tr("Limits")}
                     variant="ghost"
                     size="icon"
                     className="size-(--action-size) snap-start text-muted-foreground"
@@ -152,11 +153,11 @@ export function Limits({ sources }: { sources: Source[] }) {
             <ChartPie className="size-[var(--sidebar-icon-size,20px)]" />
           </TooltipTrigger>
           <TooltipContent role="tooltip" side="top" sideOffset={7}>
-            Limits
+            {tr("Limits")}
           </TooltipContent>
         </Tooltip>
         <PopoverContent
-          aria-label="Provider limits"
+          aria-label={tr("Provider limits")}
           side="top"
           align="start"
           sideOffset={8}
@@ -164,7 +165,7 @@ export function Limits({ sources }: { sources: Source[] }) {
         >
           <div className="flex shrink-0 items-center gap-1.5 border-b p-2.5">
             <SelectField
-              aria-label="Server"
+              aria-label={tr("Server")}
               className="h-9 min-w-0 flex-1 pointer-coarse:h-10"
               value={selected}
               items={sources.map((item) => ({
@@ -179,8 +180,8 @@ export function Limits({ sources }: { sources: Source[] }) {
               variant="ghost"
               size="icon"
               className="size-9 pointer-coarse:size-10"
-              aria-label="Refresh limits"
-              title="Refresh limits"
+              aria-label={tr("Refresh limits")}
+              title={tr("Refresh limits")}
               disabled={loading || !reports.length}
               onClick={() => refresh({ manual: true })}
             >
@@ -213,8 +214,8 @@ export function Limits({ sources }: { sources: Source[] }) {
                           ? `Couldn’t refresh ${name}. Showing the last report.`
                           : `Usage unavailable. Sign in to ${name} and try again.`
                         : windows
-                          ? "No usage limits reported."
-                          : "Loading…"}
+                          ? tr("No usage limits reported.")
+                          : tr("Loading…")}
                     </p>
                   )}
                 </li>
@@ -223,8 +224,8 @@ export function Limits({ sources }: { sources: Source[] }) {
           ) : (
             <p role="status" className="ui-empty">
               {!current || current.offline
-                ? "Computer offline"
-                : "No configured providers support usage reports."}
+                ? tr("Computer offline")
+                : tr("No configured providers support usage reports.")}
             </p>
           )}
         </PopoverContent>
@@ -234,11 +235,12 @@ export function Limits({ sources }: { sources: Source[] }) {
 }
 
 function Usage({ windows }: { windows: WindowLimit[] }) {
-  const percent = new Intl.NumberFormat(undefined, {
+  const { t: tr, locale } = useI18n("ui");
+  const percent = new Intl.NumberFormat(locale, {
     style: "percent",
     maximumFractionDigits: 1,
   });
-  const time = new Intl.DateTimeFormat(undefined, {
+  const time = new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     hour: "numeric",
@@ -266,7 +268,9 @@ function Usage({ windows }: { windows: WindowLimit[] }) {
           />
           <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {resetsAt !== undefined && (
-              <span>Resets {time.format(resetsAt * 1000)}</span>
+              <span>
+                {tr("Resets")} {time.format(resetsAt * 1000)}
+              </span>
             )}
           </div>
         </li>

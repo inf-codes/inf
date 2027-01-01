@@ -3,7 +3,12 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import { defineView, errorMessage, useCore } from "@inf.codes/ui-runtime";
+import {
+  defineView,
+  errorMessage,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useCallback, useId, useRef, useState } from "react";
 import { maxLimit, parseDraft, type Settings } from "./limits";
 
@@ -21,6 +26,7 @@ type FormProps = {
 };
 
 export function LimitForm({ computer, settings, save }: FormProps) {
+  const { t: tr } = useI18n("ui");
   const id = useId();
   const [draft, setDraft] = useState<{ value: string; revision: number }>();
   const [message, setMessage] = useState("");
@@ -71,17 +77,18 @@ export function LimitForm({ computer, settings, save }: FormProps) {
       }}
     >
       <div>
-        <h3 className="ui-heading">Parallel runs</h3>
+        <h3 className="ui-heading">{tr("Parallel runs")}</h3>
         <p className="ui-hint mt-1">
-          When the selected computer reaches its limit, new runs wait for a free
-          slot. Active runs continue.
+          {tr(
+            "When the selected computer reaches its limit, new runs wait for a free slot. Active runs continue.",
+          )}
         </p>
       </div>
       <div className="ui-group">
         <div className="ui-row">
           <div className="grid min-w-0 flex-1 basis-44 gap-1">
             <Label htmlFor={id} className="leading-5">
-              Host limit
+              {tr("Host limit")}
             </Label>
             <bdi className="ui-hint wrap-anywhere">{computer}</bdi>
           </div>
@@ -92,7 +99,7 @@ export function LimitForm({ computer, settings, save }: FormProps) {
             inputMode="numeric"
             autoComplete="off"
             enterKeyHint="done"
-            placeholder="Auto"
+            placeholder={tr("Auto")}
             value={value}
             disabled={busy || !!conflict}
             aria-invalid={invalid}
@@ -101,19 +108,23 @@ export function LimitForm({ computer, settings, save }: FormProps) {
           />
         </div>
         <p id={`${id}-hint`} className="ui-hint py-3">
-          Enter {range} or leave the field blank for Auto, which allows one run
-          per available processor.
+          {tr("Enter")} {range}{" "}
+          {tr(
+            "or leave the field blank for Auto, which allows one run per available processor.",
+          )}
         </p>
       </div>
       {invalid && (
         <p id={`${id}-error`} className="text-sm text-destructive" role="alert">
-          Enter a whole number from {range} or leave the field blank.
+          {tr("Enter a whole number from")} {range}{" "}
+          {tr("or leave the field blank.")}
         </p>
       )}
       {conflict ? (
         <p role="alert" className="ui-hint">
-          Another device changed the limit. Reload settings to discard your
-          draft.
+          {tr(
+            "Another device changed the limit. Reload settings to discard your draft.",
+          )}
         </p>
       ) : message ? (
         <p role="alert" className="text-sm text-destructive wrap-anywhere">
@@ -122,7 +133,7 @@ export function LimitForm({ computer, settings, save }: FormProps) {
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <p className="ui-hint me-auto" role="status">
-          {busy ? "Saving…" : `Saved limit · ${settings.limit ?? "Auto"}`}
+          {busy ? tr("Saving…") : `Saved limit · ${settings.limit ?? "Auto"}`}
         </p>
         {draft && (
           <Button
@@ -132,7 +143,7 @@ export function LimitForm({ computer, settings, save }: FormProps) {
             disabled={busy}
             onClick={() => edit(current)}
           >
-            {conflict ? "Reload settings" : "Cancel"}
+            {conflict ? tr("Reload settings") : tr("Cancel")}
           </Button>
         )}
         {!conflict && (
@@ -141,7 +152,7 @@ export function LimitForm({ computer, settings, save }: FormProps) {
             className="min-h-11 md:min-h-9"
             disabled={busy || invalid || limit === settings.limit}
           >
-            Save limit
+            {tr("Save limit")}
           </Button>
         )}
       </div>
@@ -150,6 +161,7 @@ export function LimitForm({ computer, settings, save }: FormProps) {
 }
 
 function Preferences() {
+  const { t: tr } = useI18n("ui");
   const { state, selected, query, plugin } = useCore();
   const [settings, setSettings] = useState<Settings>();
   const [failure, setFailure] = useState("");
@@ -183,7 +195,7 @@ function Preferences() {
             {failure}
           </p>
           <Button variant="outline" type="button" onClick={refresh}>
-            Try again
+            {tr("Try again")}
           </Button>
         </div>
       )}
@@ -200,7 +212,7 @@ function Preferences() {
           }}
         />
       ) : (
-        !failure && <p role="status">Loading limits…</p>
+        !failure && <p role="status">{tr("Loading limits…")}</p>
       )}
     </>
   );
@@ -211,12 +223,13 @@ export default defineView((ui) => {
     area,
     id: "settings",
     render: function SettingsPage({ active }) {
+      const { t: tr } = useI18n("ui");
       const { state, error } = useCore();
       if (!active) return null;
       if (error || !state)
         return (
           <p className="ui-empty">
-            Connect to the selected computer to change its limit.
+            {tr("Connect to the selected computer to change its limit.")}
           </p>
         );
       if (
@@ -226,7 +239,7 @@ export default defineView((ui) => {
       )
         return (
           <p className="ui-empty">
-            Enable Concurrency Limit on the selected computer.
+            {tr("Enable Concurrency Limit on the selected computer.")}
           </p>
         );
       return <Preferences key={state.identity.nodeId} />;

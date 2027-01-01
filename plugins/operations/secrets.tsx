@@ -24,7 +24,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
-import { type PageProps, useCore } from "@inf.codes/ui-runtime";
+import { type PageProps, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { useNetwork } from "./shared";
 
@@ -54,6 +54,7 @@ function SecretDialog({
   close: (result?: Result) => void;
   refresh: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { local } = useCore();
   const { entry, kind } = action;
   const sharing = kind === "share";
@@ -218,9 +219,11 @@ function SecretDialog({
             {kind === "remove"
               ? `Remove ${label(entry)} from this computer? Other computers keep their copy until you send the removal.`
               : sharing
-                ? "On the receiving computer, allow the sender as a source for this key before sending it."
+                ? tr(
+                    "On the receiving computer, allow the sender as a source for this key before sending it.",
+                  )
                 : kind === "edit"
-                  ? "Enter a replacement. The current value stays hidden."
+                  ? tr("Enter a replacement. The current value stays hidden.")
                   : access}
           </DialogDescription>
         </DialogHeader>
@@ -240,7 +243,7 @@ function SecretDialog({
             ) : (
               <div className="grid min-w-0 grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-3">
                 <Label className="flex-col items-stretch gap-2">
-                  Key
+                  {tr("Key")}
                   <Input
                     placeholder="API_TOKEN"
                     spellCheck={false}
@@ -257,7 +260,7 @@ function SecretDialog({
                   />
                 </Label>
                 <Label className="flex-col items-stretch gap-2">
-                  Set
+                  {tr("Set")}
                   <Input
                     placeholder="personal"
                     spellCheck={false}
@@ -275,14 +278,14 @@ function SecretDialog({
                 </Label>
                 {invalid && (
                   <p className="col-span-2 text-xs text-destructive">
-                    Use letters, numbers, underscores, dots or hyphens.
+                    {tr("Use letters, numbers, underscores, dots or hyphens.")}
                   </p>
                 )}
               </div>
             ))}
           {(kind === "add" || kind === "edit") && (
             <Label className="flex-col items-stretch gap-2">
-              {entry ? "New value" : "Value"}
+              {entry ? tr("New value") : tr("Value")}
               <Input
                 ref={password}
                 type="password"
@@ -297,7 +300,7 @@ function SecretDialog({
           {sharing && (
             <>
               <Label className="flex-col items-stretch gap-2">
-                Other computer
+                {tr("Other computer")}
                 <NativeSelect
                   className="w-full"
                   disabled={busy}
@@ -310,7 +313,7 @@ function SecretDialog({
                 >
                   {!peer && (
                     <NativeSelectOption value={target} disabled>
-                      Select a computer
+                      {tr("Select a computer")}
                     </NativeSelectOption>
                   )}
                   {peers.map((item) => (
@@ -319,7 +322,7 @@ function SecretDialog({
                       value={item.deviceId}
                     >
                       {item.deviceId}
-                      {item.online ? "" : " (offline)"}
+                      {item.online ? "" : " " + tr("(offline)")}
                     </NativeSelectOption>
                   ))}
                 </NativeSelect>
@@ -331,7 +334,7 @@ function SecretDialog({
                   disabled={!valid || busy || !peer}
                   onClick={() => change("grant")}
                 >
-                  Allow source
+                  {tr("Allow source")}
                 </Button>
                 <Button
                   type="button"
@@ -339,7 +342,7 @@ function SecretDialog({
                   disabled={!valid || busy || !peer}
                   onClick={() => change("revoke")}
                 >
-                  Revoke source
+                  {tr("Revoke source")}
                 </Button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -347,8 +350,8 @@ function SecretDialog({
                   {status
                     ? `${status.configured ? "Configured" : "Not set"} · Revision ${status.revision}`
                     : valid
-                      ? "Checking status…"
-                      : "Enter a key to check its status."}
+                      ? tr("Checking status…")
+                      : tr("Enter a key to check its status.")}
                 </span>
                 <Button
                   type="button"
@@ -361,7 +364,7 @@ function SecretDialog({
                     refresh();
                   }}
                 >
-                  Check status
+                  {tr("Check status")}
                 </Button>
               </div>
             </>
@@ -382,7 +385,7 @@ function SecretDialog({
                 <Button type="button" variant="outline" disabled={busy} />
               }
             >
-              {sharing || stale ? "Done" : "Cancel"}
+              {sharing || stale ? tr("Done") : tr("Cancel")}
             </DialogClose>
             {sharing ? (
               status &&
@@ -393,7 +396,7 @@ function SecretDialog({
                   onClick={() => change("share")}
                 >
                   <Send aria-hidden />
-                  {status.configured ? "Send secret" : "Send removal"}
+                  {status.configured ? tr("Send secret") : tr("Send removal")}
                 </Button>
               )
             ) : (
@@ -402,7 +405,7 @@ function SecretDialog({
                 variant={kind === "remove" ? "destructive" : "default"}
                 disabled={busy || stale || !valid}
               >
-                {kind === "remove" ? "Remove secret" : "Save secret"}
+                {kind === "remove" ? tr("Remove secret") : tr("Save secret")}
               </Button>
             )}
           </DialogFooter>
@@ -413,6 +416,7 @@ function SecretDialog({
 }
 
 function SecretList({ peers }: { peers: Peer[] }) {
+  const { t: tr } = useI18n("ui");
   const { local } = useCore();
   const [records, setRecords] = useState<Entry[]>();
   const [problem, setProblem] = useState(false);
@@ -464,7 +468,7 @@ function SecretList({ peers }: { peers: Peer[] }) {
   return (
     <section className="grid min-w-0 gap-5">
       <p className="ui-hint">
-        {access} Values stay on this computer until you send them.
+        {access} {tr("Values stay on this computer until you send them.")}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-[10rem] flex-1">
@@ -474,8 +478,8 @@ function SecretList({ peers }: { peers: Peer[] }) {
           />
           <Input
             type="search"
-            aria-label="Search secrets"
-            placeholder="Search keys or sets"
+            aria-label={tr("Search secrets")}
+            placeholder={tr("Search keys or sets")}
             className="pl-8"
             value={query}
             onChange={(event) => search(event.currentTarget.value)}
@@ -484,8 +488,8 @@ function SecretList({ peers }: { peers: Peer[] }) {
         <Button
           variant="ghost"
           size="icon"
-          aria-label="Refresh secrets"
-          title="Refresh secrets"
+          aria-label={tr("Refresh secrets")}
+          title={tr("Refresh secrets")}
           onClick={refresh}
         >
           <RefreshCw />
@@ -493,17 +497,17 @@ function SecretList({ peers }: { peers: Peer[] }) {
         {!!peers.length && (
           <Button variant="outline" onClick={() => open({ kind: "share" })}>
             <Server aria-hidden />
-            Sharing
+            {tr("Sharing")}
           </Button>
         )}
         <Button onClick={() => open({ kind: "add" })}>
           <Plus aria-hidden />
-          Add secret
+          {tr("Add secret")}
         </Button>
       </div>
       {problem && (
         <p role="alert" className="text-sm text-destructive">
-          Could not load secrets. Try refreshing the list.
+          {tr("Could not load secrets. Try refreshing the list.")}
         </p>
       )}
       {notice && (
@@ -518,12 +522,14 @@ function SecretList({ peers }: { peers: Peer[] }) {
               variant="outline"
               onClick={() => open({ kind: "share", entry: notice.removal })}
             >
-              Share removal
+              {tr("Share removal")}
             </Button>
           )}
         </div>
       )}
-      {!records && !problem && <p className="ui-hint">Loading secrets…</p>}
+      {!records && !problem && (
+        <p className="ui-hint">{tr("Loading secrets…")}</p>
+      )}
       {records && !groups.size && (
         <div className="ui-card grid justify-items-center gap-2 px-4 py-9 text-center">
           {filter ? (
@@ -532,11 +538,11 @@ function SecretList({ peers }: { peers: Peer[] }) {
             <LockKeyhole className="size-5 text-muted-foreground" aria-hidden />
           )}
           <p className="font-medium">
-            {filter ? "No matching secrets" : "No secrets yet"}
+            {filter ? tr("No matching secrets") : tr("No secrets yet")}
           </p>
           {filter && (
             <Button variant="link" size="sm" onClick={() => search("")}>
-              Clear search
+              {tr("Clear search")}
             </Button>
           )}
         </div>
@@ -554,18 +560,18 @@ function SecretList({ peers }: { peers: Peer[] }) {
                       {entry.key}
                     </span>
                     <span className="text-xs text-muted-foreground">
-                      <span className="sr-only">Hidden value</span>
+                      <span className="sr-only">{tr("Hidden value")}</span>
                       <span className="tracking-wider" aria-hidden>
                         ••••••••
                       </span>{" "}
-                      · Revision {entry.revision}
+                      {tr("· Revision")} {entry.revision}
                     </span>
                   </span>
                   <span className="flex items-center gap-0.5 text-muted-foreground">
                     <Button
                       variant="ghost"
                       size="icon"
-                      title="Edit secret"
+                      title={tr("Edit secret")}
                       aria-label={`Edit ${title}`}
                       onClick={() => open({ kind: "edit", entry })}
                     >
@@ -575,7 +581,7 @@ function SecretList({ peers }: { peers: Peer[] }) {
                       <Button
                         variant="ghost"
                         size="icon"
-                        title="Share secret"
+                        title={tr("Share secret")}
                         aria-label={`Share ${title}`}
                         onClick={() => open({ kind: "share", entry })}
                       >
@@ -585,7 +591,7 @@ function SecretList({ peers }: { peers: Peer[] }) {
                     <Button
                       variant="ghost"
                       size="icon"
-                      title="Remove secret"
+                      title={tr("Remove secret")}
                       aria-label={`Remove ${title}`}
                       className="hover:text-destructive"
                       onClick={() => open({ kind: "remove", entry })}

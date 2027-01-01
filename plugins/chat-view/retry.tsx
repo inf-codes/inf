@@ -5,10 +5,17 @@ import {
   DialogContent,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { errorMessage, Icon, type Turn, useCore } from "@inf.codes/ui-runtime";
+import {
+  errorMessage,
+  Icon,
+  type Turn,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useRef, useState } from "react";
 
 export function Retry({ turn }: { turn: Turn }) {
+  const { t } = useI18n("errors");
   const { plugin, state, error } = useCore();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,21 +63,14 @@ export function Retry({ turn }: { turn: Turn }) {
         disabled={!!error || pending}
       >
         <Icon glyph={repeat} size={14} />
-        Retry turn
+        {t("retry")}
       </Button>
       <DialogContent showCloseButton={false}>
-        <DialogTitle>Send this request again?</DialogTitle>
+        <DialogTitle>{t("confirm")}</DialogTitle>
         {turn.status === "interrupted" && (
-          <p className="font-medium">
-            The connection was interrupted. The original request may already
-            have run. Check the history before resending.
-          </p>
+          <p className="font-medium">{t("interruption")}</p>
         )}
-        <p className="text-dim">
-          This starts a new read-only turn with the original prompt and
-          attachments. It may repeat actions or incur provider charges. Your
-          draft stays unchanged.
-        </p>
+        <p className="text-dim">{t("notice")}</p>
         {problem && (
           <p role="alert" className="wrap-anywhere text-danger">
             {problem}
@@ -82,10 +82,10 @@ export function Retry({ turn }: { turn: Turn }) {
             disabled={busy}
             onClick={() => setOpen(false)}
           >
-            Cancel
+            {t("cancel")}
           </Button>
           <Button disabled={busy || pending || !!error} onClick={retry}>
-            Send again
+            {t("resend")}
           </Button>
         </div>
       </DialogContent>

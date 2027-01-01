@@ -134,6 +134,8 @@ if (self !== top && self.origin === "null") {
       try {
         if (data.tree) patch(document.body, data.tree);
         if (data.theme) {
+          document.documentElement.lang = data.lang;
+          document.documentElement.dir = data.dir;
           for (const [name, value] of Object.entries(data.theme))
             document.documentElement.style.setProperty(name, value);
         }

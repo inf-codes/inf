@@ -1,10 +1,7 @@
+import { useI18n, type Variables } from "@inf.codes/ui-runtime";
 import messages from "./locales/models.en.json";
-export function t(
-  key: keyof typeof messages,
-  props: Record<string, string> = {},
-) {
-  return messages[key].replace(
-    /\{\{(\w+)\}\}/g,
-    (_, name: string) => props[name] ?? "",
-  );
+
+export function useModelLabels() {
+  const { t } = useI18n("models", messages);
+  return t as (key: keyof typeof messages, props?: Variables) => string;
 }

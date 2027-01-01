@@ -11,6 +11,7 @@ import {
   Icon,
   type Selection,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   useEffect,
@@ -29,6 +30,7 @@ export type PaneProps = {
 type Composer = Selection & { insertText(text: string): boolean };
 
 function Header({ review, panel }: PaneProps) {
+  const { t: tr } = useI18n("ui");
   const { state, error } = useCore();
   const current = useSyncExternalStore(
     review.subscribe,
@@ -102,7 +104,7 @@ function Header({ review, panel }: PaneProps) {
           <Button
             ref={button}
             type="button"
-            aria-label="Open Git changes"
+            aria-label={tr("Open Git changes")}
             aria-description={summary}
             aria-pressed={active}
             aria-keyshortcuts="Meta+d Control+d"
@@ -116,7 +118,7 @@ function Header({ review, panel }: PaneProps) {
         }
       >
         <Icon glyph={gitDiff} size={16} />
-        <span className="hidden md:inline">Changes</span>
+        <span className="hidden md:inline">{tr("Changes")}</span>
         {!!count && (
           <span className="rounded-md bg-foreground/10 px-1.5 text-[11px] leading-4 text-foreground tabular-nums max-[380px]:hidden">
             {count}
@@ -133,6 +135,7 @@ function Summary({
   panel,
   insertText,
 }: PaneProps & Pick<Composer, "insertText">) {
+  const { t: tr } = useI18n("ui");
   const { status } = useSyncExternalStore(
     review.subscribe,
     review.snapshot,
@@ -156,7 +159,7 @@ function Summary({
           variant="ghost"
           size="icon-sm"
           className="size-8 pointer-coarse:size-10"
-          aria-label="List changed files"
+          aria-label={tr("List changed files")}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
@@ -169,19 +172,20 @@ function Summary({
           variant="ghost"
           size="sm"
           className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-xs pointer-coarse:h-10"
-          aria-label="Review working tree changes"
+          aria-label={tr("Review working tree changes")}
           onPointerEnter={() => review.prepare()}
           onFocus={() => review.prepare()}
           onClick={() => show()}
         >
           <Icon glyph={gitDiff} size={15} />
-          {files.length} changed {files.length === 1 ? "file" : "files"}
+          {files.length} {tr("changed")}{" "}
+          {files.length === 1 ? tr("file") : tr("files")}
           <Counts files={files} />
           <bdi
             dir="ltr"
             className="ml-auto truncate px-1 font-normal text-muted-foreground"
           >
-            {branch ?? "Detached HEAD"}
+            {branch ?? tr("Detached HEAD")}
           </bdi>
         </Button>
       </div>

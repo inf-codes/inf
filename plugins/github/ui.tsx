@@ -10,6 +10,7 @@ import {
   type Selection,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import { Board } from "./board";
@@ -38,6 +39,7 @@ function CreateIssue({
   created: (n: number) => void;
   cancel: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const id = useId();
@@ -55,8 +57,10 @@ function CreateIssue({
           );
       }}
     >
-      <h2 className="text-lg font-semibold">New issue in {repo}</h2>
-      <Label htmlFor={id}>Title</Label>
+      <h2 className="text-lg font-semibold">
+        {tr("New issue in")} {repo}
+      </h2>
+      <Label htmlFor={id}>{tr("Title")}</Label>
       <Input
         id={id}
         disabled={busy}
@@ -65,7 +69,7 @@ function CreateIssue({
         value={title}
         onChange={(e) => setTitle(e.target.value)}
       />
-      <Label htmlFor={`${id}-body`}>Description</Label>
+      <Label htmlFor={`${id}-body`}>{tr("Description")}</Label>
       <Textarea
         id={`${id}-body`}
         disabled={busy}
@@ -77,10 +81,10 @@ function CreateIssue({
       {notice}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" disabled={busy} onClick={cancel}>
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button type="submit" disabled={busy || !title.trim()}>
-          {busy ? "Creating…" : "Create issue"}
+          {busy ? tr("Creating…") : tr("Create issue")}
         </Button>
       </div>
     </form>
@@ -108,6 +112,7 @@ function Panel({
   initialProject,
   status,
 }: PanelProps & { status: ReturnType<typeof useRead<Status>> }) {
+  const { t: tr } = useI18n("ui");
   const { state, error, selected } = useCore();
   const screens = useArea(area);
   const { data, loading, error: failure, refresh, run } = status;
@@ -137,7 +142,7 @@ function Panel({
             className="h-9 gap-1 px-2 text-muted-foreground md:h-7"
             onClick={back}
           >
-            <ArrowLeft /> Back
+            <ArrowLeft /> {tr("Back")}
           </Button>
         </div>
         <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
@@ -147,11 +152,11 @@ function Panel({
           className="ml-3 truncate text-xs text-muted-foreground"
           title={selected ?? undefined}
         >
-          {selected ? "Connected computer" : "This computer"}
+          {selected ? tr("Connected computer") : tr("This computer")}
           {data?.configured &&
             (typeof data.revision === "string"
               ? " · GitHub CLI"
-              : " · Saved token")}
+              : " " + tr("· Saved token"))}
         </span>
         {data?.configured && selected === null && !item && !manage && (
           <Button
@@ -160,7 +165,7 @@ function Panel({
             className="ml-auto"
             onClick={() => setManage(true)}
           >
-            Connection
+            {tr("Connection")}
           </Button>
         )}
       </header>
@@ -178,7 +183,9 @@ function Panel({
             }
           >
             {error || !enabled ? (
-              <p role="alert">{error || "Enable GitHub on this computer."}</p>
+              <p role="alert">
+                {error || tr("Enable GitHub on this computer.")}
+              </p>
             ) : !data || failure ? (
               <Feedback loading={loading} error={failure} retry={refresh} />
             ) : (

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { start } from "../../../apps/core/tests/harness";
 import { createClient } from "../../../apps/mobile/bridge";
@@ -20,7 +21,7 @@ const selected = (page: Page, mode: string) =>
 // The rail applies a CSS order while keeping each plugin mounted.
 function firstShortcut(page: Page) {
   return page
-    .getByRole("navigation", { name: "Tools" })
+    .getByRole("navigation", { name: /^(Tools|Инструменты)$/ })
     .locator("button:visible")
     .evaluateAll(
       (buttons) =>
@@ -123,6 +124,61 @@ test("open desktop and Duo settings share chat preferences, appearance and sideb
       expect(await confirmDelete(view).isChecked()).toBe(true);
     }
 
+    // Keep an unrelated plugin open on the phone as the desktop edits the
+    // group language. Neither client should navigate or reload.
+    await button(phone, "Voice input").tap();
+    const language = (view: Page) => view.locator("#interface-language");
+    const choose = async (view: Page, name: string) => {
+      await language(view).click();
+      await view.getByRole("option", { name, exact: true }).click();
+    };
+    await choose(page, "Русский");
+    await button(page, "Основные").waitFor();
+    await phone.getByRole("tab", { name: "Выкл.", selected: true }).waitFor();
+    for (const view of [page, phone]) {
+      await view.locator('html[lang="ru"]').waitFor();
+      await button(view, "Голосовой ввод").waitFor();
+    }
+    if (process.env.INF_UI_EVIDENCE) {
+      console.log("Language screenshots", desktop.home);
+      for (const [view, name] of [
+        [page, "desktop"],
+        [phone, "duo"],
+      ] as const)
+        await view.screenshot({
+          path: join(desktop.home, `${name}.png`),
+          animations: "disabled",
+        });
+    }
+    await button(phone, "Основные").tap();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    const section = phone.getByRole("combobox", { name: "Раздел настроек" });
+    await section.filter({ hasText: "Основные" }).waitFor();
+    expect(
+      await phone.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+    if (process.env.INF_UI_EVIDENCE)
+      await phone.screenshot({
+        path: join(desktop.home, "phone.png"),
+        animations: "disabled",
+      });
+    await choose(phone, "English");
+    await phone.setViewportSize({ width: 951, height: 669 });
+    for (const view of [page, phone]) {
+      await view.locator('html[lang="en"]').waitFor();
+      await button(view, "Voice input").waitFor();
+    }
+    await choose(page, "System default");
+    await expect
+      .poll(() =>
+        phone.evaluate(
+          () => document.documentElement.lang === navigator.language,
+        ),
+      )
+      .toBe(true);
+
     await confirmDelete(phone).tap();
     await expect
       .poll(() => confirmDelete(page).isChecked(), { timeout: 8000 })
@@ -183,6 +239,16 @@ test("open desktop and Duo settings share chat preferences, appearance and sideb
       .poll(() => firstShortcut(page), { timeout: 8000 })
       .toBe("Devices");
     await button(page, "Plugins").waitFor({ state: "hidden" });
+
+    await choose(page, "Русский");
+    for (const view of [page, phone]) {
+      await view.locator('html[lang="ru"]').waitFor();
+      await expect.poll(() => firstShortcut(view)).toBe("Устройства");
+      await button(view, "Плагины").waitFor({ state: "hidden" });
+      await button(view, "Провайдеры").waitFor();
+    }
+    await choose(phone, "Как в системе");
+    await button(page, "General").waitFor();
 
     // A fresh browser context has neither client's local preferences.
     const fresh = await mobile.browser.newPage();

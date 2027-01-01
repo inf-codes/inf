@@ -8,6 +8,7 @@ import {
   DialogTrigger,
 } from "@inf.codes/ui/components/dialog";
 import { ArrowDown, ArrowUp, Scan, X } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Catalog } from "./catalog";
@@ -75,6 +76,7 @@ function Highlights({ layout, focus }: { layout: Layout; focus?: string }) {
 }
 
 export function Overlay({ inspector }: { inspector: Inspector }) {
+  const { t: tr } = useI18n("ui");
   const { focus } = useInspector(inspector);
   const viewport = useRef<SVGSVGElement>(null);
   const toolbar = useRef<HTMLDivElement>(null);
@@ -125,14 +127,15 @@ export function Overlay({ inspector }: { inspector: Inspector }) {
             }
           >
             <Scan aria-hidden="true" />
-            <span className="truncate">Slot catalog</span>
+            <span className="truncate">{tr("Slot catalog")}</span>
           </DialogTrigger>
           <DialogContent className="flex h-[min(42rem,calc(100dvh-2rem))] flex-col gap-3 overflow-hidden p-4 sm:max-w-xl sm:p-5">
             <DialogHeader className="gap-1 pr-7">
-              <DialogTitle>Slot Inspector</DialogTitle>
+              <DialogTitle>{tr("Slot Inspector")}</DialogTitle>
               <DialogDescription>
-                Use the scan button to isolate a visible slot. Purple marks an
-                empty slot.
+                {tr(
+                  "Use the scan button to isolate a visible slot. Purple marks an empty slot.",
+                )}
               </DialogDescription>
             </DialogHeader>
             <Catalog inspector={inspector} onLocate={() => setOpen(false)} />
@@ -147,7 +150,7 @@ export function Overlay({ inspector }: { inspector: Inspector }) {
             title={focus}
             onClick={() => inspector.focus()}
           >
-            Show all
+            {tr("Show all")}
           </Button>
         )}
         <Button
@@ -170,8 +173,8 @@ export function Overlay({ inspector }: { inspector: Inspector }) {
           size="icon"
           className="size-10 md:size-8"
           variant="ghost"
-          title="Turn off slot highlights"
-          aria-label="Turn off slot highlights"
+          title={tr("Turn off slot highlights")}
+          aria-label={tr("Turn off slot highlights")}
           onClick={() => inspector.enable(false)}
         >
           <X aria-hidden="true" />

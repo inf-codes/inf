@@ -26,6 +26,7 @@ import {
   type Subagent,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useState } from "react";
 import {
@@ -86,6 +87,7 @@ function Mark({ status }: { status: ReturnType<typeof phase> }) {
 }
 
 function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
+  const { t: tr } = useI18n("ui");
   const { error } = useCore();
   const disclosure = useDisclosure(
     turn,
@@ -114,7 +116,7 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
         {...disclosure}
         kind={terminal ? "terminal" : "custom"}
         status={failedConnection ? "cancelled" : status}
-        title={terminal ? "Command" : item.title}
+        title={terminal ? tr("Command") : item.title}
         tool={terminal ? command.split("\n", 1)[0] : item.tool}
         meta={
           duration ? (
@@ -161,6 +163,7 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
 }
 
 function Commands({ turn, items }: GroupProps) {
+  const { t: tr } = useI18n("ui");
   const disclosure = useDisclosure(
     turn,
     "commands",
@@ -193,9 +196,11 @@ function Commands({ turn, items }: GroupProps) {
         <SquareTerminal className="size-3.5 shrink-0" aria-hidden="true" />
         <span>{summary}</span>
         {errors > 0 ? (
-          <span>· {errors} failed</span>
+          <span>
+            · {errors} {tr("failed")}
+          </span>
         ) : (
-          statuses.includes("cancelled") && <span>· Stopped</span>
+          statuses.includes("cancelled") && <span>{tr("· Stopped")}</span>
         )}
         <ChevronDown
           aria-hidden="true"
@@ -211,6 +216,7 @@ function Commands({ turn, items }: GroupProps) {
 }
 
 function ToolGroup({ turn, items }: GroupProps) {
+  const { t: tr } = useI18n("ui");
   const running = items.some((item) => phase(item.status, turn) === "running");
   const disclosure = useDisclosure(
     turn,
@@ -236,7 +242,7 @@ function ToolGroup({ turn, items }: GroupProps) {
         detail: (
           <span className="inline-flex items-center gap-1">
             <Mark status={phase(item.status, turn)} />
-            {item.status ?? "Recorded"}
+            {item.status ?? tr("Recorded")}
           </span>
         ),
       }))}
@@ -245,6 +251,7 @@ function ToolGroup({ turn, items }: GroupProps) {
 }
 
 function Plan({ turn, item }: Props) {
+  const { t: tr } = useI18n("ui");
   const body = item.detail || item.title;
   const lines = body.split("\n").filter((line) => line.trim());
   const items: TodoItem[] = lines.flatMap((line, index) => {
@@ -272,7 +279,7 @@ function Plan({ turn, item }: Props) {
   if (items.length && items.length === lines.length)
     return (
       <TodoList
-        title="Plan"
+        title={tr("Plan")}
         collapseOnComplete={false}
         items={items}
         className="min-w-0 grayscale"
@@ -288,7 +295,7 @@ function Plan({ turn, item }: Props) {
         aria-expanded={disclosure.open}
         onClick={() => disclosure.onOpenChange(!disclosure.open)}
       >
-        Plan <Arrow open={disclosure.open} />
+        {tr("Plan")} <Arrow open={disclosure.open} />
       </Button>
       {disclosure.open && (
         <div className="rounded-[14px] bg-subtle p-3 text-[14px]">
@@ -403,6 +410,7 @@ function Agents({
   agents: Subagent[];
   items: Activity[];
 }) {
+  const { t: tr } = useI18n("ui");
   const disclosure = useDisclosure(
     turn,
     "agents",
@@ -435,7 +443,7 @@ function Agents({
         >
           <Icon glyph={fork} size={14} />
           <span className="shrink-0 whitespace-nowrap font-medium text-foreground/85">
-            Subagents · {agents.length}
+            {tr("Subagents ·")} {agents.length}
           </span>
           <span
             className={
@@ -450,9 +458,9 @@ function Agents({
             {running
               ? running + " running"
               : summary === "error"
-                ? "Failed"
+                ? tr("Failed")
                 : summary === "cancelled"
-                  ? "Stopped"
+                  ? tr("Stopped")
                   : agents.length + " completed"}
           </span>
           <span className="ml-auto inline-flex">
@@ -626,6 +634,7 @@ function Stream({
 }
 
 function LongCommands({ items, turn }: GroupProps) {
+  const { t: tr } = useI18n("ui");
   const { error } = useCore();
   const [now, tick] = useState(Date.now);
   const disclosure = useDisclosure(turn, "long-commands", ["all"]);
@@ -653,7 +662,7 @@ function LongCommands({ items, turn }: GroupProps) {
       >
         <SquareTerminal aria-hidden="true" className="size-3.5 shrink-0" />
         <span className="shrink-0 font-medium text-foreground/85 @max-[20rem]/commands:shrink @max-[20rem]/commands:truncate">
-          Long-running commands · {running.length}
+          {tr("Long-running commands ·")} {running.length}
         </span>
         {online ? (
           <>
@@ -674,7 +683,7 @@ function LongCommands({ items, turn }: GroupProps) {
         ) : (
           <>
             <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">Offline</span>
+            <span className="min-w-0 flex-1 truncate">{tr("Offline")}</span>
           </>
         )}
         <ChevronDown
@@ -714,6 +723,7 @@ function LongCommands({ items, turn }: GroupProps) {
 }
 
 export function ActivityWidgets({ turn }: { turn: Turn }) {
+  const { t: tr } = useI18n("ui");
   const agents = turn.subagents ?? [];
   const activities = mergeInvocations(turn.activities ?? []);
   const commands = activities.filter(
@@ -731,7 +741,7 @@ export function ActivityWidgets({ turn }: { turn: Turn }) {
           className="rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap"
         >
           <span className="mr-2 font-medium text-muted-foreground">
-            Steered
+            {tr("Steered")}
           </span>
           {message}
         </p>

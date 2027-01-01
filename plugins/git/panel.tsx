@@ -24,7 +24,7 @@ import {
   SheetContent,
   SheetTitle,
 } from "@inf.codes/ui/components/sheet";
-import { Icon, useCore } from "@inf.codes/ui-runtime";
+import { Icon, useCore, useI18n } from "@inf.codes/ui-runtime";
 import {
   useCallback,
   useEffect,
@@ -54,6 +54,7 @@ import type { PaneProps } from "./ui";
 import { useRead } from "./use-read";
 
 export function Counts({ files }: { files: Change[] }) {
+  const { t: tr } = useI18n("ui");
   const { added, removed, counted, total } = tally(files);
   if (!counted) return null;
   const partial = counted < total;
@@ -63,7 +64,7 @@ export function Counts({ files }: { files: Change[] }) {
       title={
         partial
           ? `Line counts available for ${counted} of ${total} files`
-          : "Lines added and removed"
+          : tr("Lines added and removed")
       }
     >
       <span className="text-emerald-700 dark:text-emerald-300">+{added}</span>
@@ -90,6 +91,7 @@ export function FileRow({
   preload?(): void;
   open(): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const label = statusLabel(file.status, local);
   const kind = changeKind(file.status);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -123,7 +125,7 @@ export function FileRow({
       {viewed && (
         <span
           className="flex text-emerald-700 dark:text-emerald-300"
-          title="Viewed"
+          title={tr("Viewed")}
         >
           <Icon glyph={check} size={16} />
         </span>
@@ -153,17 +155,20 @@ function TargetPicker({
   history?: History;
   current?: string | null;
 }) {
+  const { t: tr } = useI18n("ui");
   const branches = history?.branches.filter((item) => item !== current) ?? [];
   const commits = history?.commits ?? [];
   const key = targetKey(target);
   return (
     <NativeSelect
       className="min-w-0 flex-1 [&_select]:truncate"
-      aria-label="Compare changes"
+      aria-label={tr("Compare changes")}
       value={key}
       onChange={(event) => review.open(targetFromKey(event.target.value))}
     >
-      <NativeSelectOption value="local">Uncommitted changes</NativeSelectOption>
+      <NativeSelectOption value="local">
+        {tr("Uncommitted changes")}
+      </NativeSelectOption>
       {target.base && !branches.includes(target.base) && (
         <NativeSelectOption value={key}>
           {target.base}...HEAD
@@ -176,7 +181,7 @@ function TargetPicker({
           </NativeSelectOption>
         )}
       {!!branches.length && (
-        <NativeSelectOptGroup label="Since merge base">
+        <NativeSelectOptGroup label={tr("Since merge base")}>
           {branches.map((base) => (
             <NativeSelectOption key={base} value={targetKey({ base })}>
               {base}...HEAD
@@ -185,7 +190,7 @@ function TargetPicker({
         </NativeSelectOptGroup>
       )}
       {!!commits.length && (
-        <NativeSelectOptGroup label="Commit history">
+        <NativeSelectOptGroup label={tr("Commit history")}>
           {commits.map(({ id, subject }) => (
             <NativeSelectOption key={id} value={targetKey({ commit: id })}>
               {id.slice(0, 8)} · {subject}
@@ -206,6 +211,7 @@ function Filters({
   filters: typeof noFilters;
   set(filters: typeof noFilters): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const extensions = [
     ...new Set(files.map((file) => fileType(file.path))),
   ].sort();
@@ -222,9 +228,11 @@ function Filters({
     <div className="flex items-center gap-2">
       <Input
         type="search"
-        aria-label="Filter changed files"
-        placeholder="Filter by path"
-        title="Separate paths with commas. Prefix a term with ! to exclude it."
+        aria-label={tr("Filter changed files")}
+        placeholder={tr("Filter by path")}
+        title={tr(
+          "Separate paths with commas. Prefix a term with ! to exclude it.",
+        )}
         className="h-8 min-w-0 flex-1 max-[721px]:text-base"
         value={filters.query}
         onChange={(event) => set({ ...filters, query: event.target.value })}
@@ -235,7 +243,7 @@ function Filters({
             <Button
               type="button"
               size="icon"
-              aria-label="File filters"
+              aria-label={tr("File filters")}
               variant={active ? "secondary" : "ghost"}
             />
           }
@@ -243,19 +251,21 @@ function Filters({
           <Icon glyph={funnel} />
         </PopoverTrigger>
         <PopoverContent align="end" className="max-w-[90vw] gap-3 p-3">
-          <PopoverTitle>File filters</PopoverTitle>
+          <PopoverTitle>{tr("File filters")}</PopoverTitle>
           <p className="text-xs text-muted-foreground">
-            Use commas for multiple paths and ! to exclude a path.
+            {tr("Use commas for multiple paths and ! to exclude a path.")}
           </p>
           <NativeSelect
-            aria-label="File type"
+            aria-label={tr("File type")}
             className="w-full"
             value={filters.extension}
             onChange={(event) =>
               set({ ...filters, extension: event.target.value })
             }
           >
-            <NativeSelectOption value="">All file types</NativeSelectOption>
+            <NativeSelectOption value="">
+              {tr("All file types")}
+            </NativeSelectOption>
             {extensions.map((item) => (
               <NativeSelectOption key={item} value={item}>
                 {item}
@@ -263,12 +273,14 @@ function Filters({
             ))}
           </NativeSelect>
           <NativeSelect
-            aria-label="Change type"
+            aria-label={tr("Change type")}
             className="w-full"
             value={filters.kind}
             onChange={(event) => set({ ...filters, kind: event.target.value })}
           >
-            <NativeSelectOption value="">All change types</NativeSelectOption>
+            <NativeSelectOption value="">
+              {tr("All change types")}
+            </NativeSelectOption>
             {kinds.map((item) => (
               <NativeSelectOption key={item} value={item}>
                 {item}
@@ -277,30 +289,30 @@ function Filters({
           </NativeSelect>
           <Label className="py-1 font-normal">
             <Checkbox
-              aria-label="Hide deleted"
+              aria-label={tr("Hide deleted")}
               checked={filters.hideDeleted}
               onCheckedChange={(value) =>
                 set({ ...filters, hideDeleted: value })
               }
             />{" "}
-            Hide deleted
+            {tr("Hide deleted")}
           </Label>
           <Label className="py-1 font-normal">
             <Checkbox
-              aria-label="Hide viewed"
+              aria-label={tr("Hide viewed")}
               checked={filters.hideViewed}
               onCheckedChange={(value) =>
                 set({ ...filters, hideViewed: value })
               }
             />{" "}
-            Hide viewed
+            {tr("Hide viewed")}
           </Label>
           <Button
             type="button"
             variant="outline"
             onClick={() => set(noFilters)}
           >
-            Clear filters
+            {tr("Clear filters")}
           </Button>
         </PopoverContent>
       </Popover>
@@ -321,6 +333,7 @@ function Changes({
   filters: typeof noFilters;
   set(filters: typeof noFilters): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [verified, verify] = useState<{
     files: Change[];
     paths: Set<string>;
@@ -356,7 +369,9 @@ function Changes({
   if (!files.length)
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
-        {local ? "Working tree clean" : "No files changed in this comparison."}
+        {local
+          ? tr("Working tree clean")
+          : tr("No files changed in this comparison.")}
       </p>
     );
   return (
@@ -366,10 +381,12 @@ function Changes({
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>
             {visible.length !== files.length && `${visible.length} of `}
-            {files.length} {files.length === 1 ? "file" : "files"}
+            {files.length} {files.length === 1 ? tr("file") : tr("files")}
           </span>
           <Counts files={visible} />
-          <span className="ml-auto">{viewed.size} viewed</span>
+          <span className="ml-auto">
+            {viewed.size} {tr("viewed")}
+          </span>
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
@@ -385,14 +402,14 @@ function Changes({
         ))}
         {!visible.length && (
           <div className="flex flex-col items-start gap-2 p-2 text-sm text-muted-foreground">
-            No files match these filters.
+            {tr("No files match these filters.")}
             <Button
               type="button"
               variant="outline"
               size="sm"
               onClick={() => set(noFilters)}
             >
-              Clear filters
+              {tr("Clear filters")}
             </Button>
           </div>
         )}
@@ -414,6 +431,7 @@ function Body({
   version: number;
   status?: Status;
 }) {
+  const { t: tr } = useI18n("ui");
   const [filters, set] = useState(noFilters);
   const local = targetKey(target) === "local";
   const get = useCallback(() => review.status(target), [review, target]);
@@ -426,7 +444,9 @@ function Body({
       </p>
     );
   if (!current)
-    return <p className="p-3 text-muted-foreground">Loading changes…</p>;
+    return (
+      <p className="p-3 text-muted-foreground">{tr("Loading changes…")}</p>
+    );
   const file = current.files.find((file) => file.path === path);
   if (file)
     return (
@@ -451,6 +471,7 @@ function Body({
 }
 
 export function Panel({ review, panel }: PaneProps) {
+  const { t: tr } = useI18n("ui");
   const { error: connection } = useCore();
   const state = useSyncExternalStore(
     review.subscribe,
@@ -474,16 +495,16 @@ export function Panel({ review, panel }: PaneProps) {
     <>
       <header className="flex min-w-0 items-center gap-2 border-b bg-sidebar py-2 ps-3 pe-2">
         <div className="min-w-0 flex-1">
-          <h2 className="font-medium">Changes</h2>
+          <h2 className="font-medium">{tr("Changes")}</h2>
           {status && (
             <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
               <Icon glyph={branch} size={14} />
               <bdi
                 dir="ltr"
                 className="truncate"
-                title={status.branch ?? "Detached HEAD"}
+                title={status.branch ?? tr("Detached HEAD")}
               >
-                {status.branch ?? "Detached HEAD"}
+                {status.branch ?? tr("Detached HEAD")}
               </bdi>
             </span>
           )}
@@ -492,8 +513,8 @@ export function Panel({ review, panel }: PaneProps) {
           type="button"
           size="icon"
           variant="ghost"
-          title="Refresh Git changes"
-          aria-label="Refresh Git changes"
+          title={tr("Refresh Git changes")}
+          aria-label={tr("Refresh Git changes")}
           disabled={refreshing || !!connection}
           onClick={() => review.prepare(true)}
         >
@@ -503,8 +524,8 @@ export function Panel({ review, panel }: PaneProps) {
           type="button"
           size="icon"
           variant="ghost"
-          title="Close Git changes"
-          aria-label="Close Git changes"
+          title={tr("Close Git changes")}
+          aria-label={tr("Close Git changes")}
           onClick={() => panel.show()}
         >
           <Icon glyph={close} />
@@ -520,7 +541,7 @@ export function Panel({ review, panel }: PaneProps) {
       </div>
       {historyError && !error && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
-          History unavailable. {historyError}
+          {tr("History unavailable.")} {historyError}
         </p>
       )}
       {connection || (error && targetKey(target) === "local") ? (
@@ -555,13 +576,13 @@ export function Panel({ review, panel }: PaneProps) {
         className="gap-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
       >
         {panel.sheet?.divider}
-        <SheetTitle className="sr-only">Git changes</SheetTitle>
+        <SheetTitle className="sr-only">{tr("Git changes")}</SheetTitle>
         {content}
       </SheetContent>
     </Sheet>
   ) : (
     <aside
-      aria-label="Git changes"
+      aria-label={tr("Git changes")}
       className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden border-s bg-background"
     >
       {content}

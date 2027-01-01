@@ -41,7 +41,7 @@ Start from [Quick notes](../../examples/notes/ui.tsx). Install the folder throug
 - Use `defineView`, `ui.pages.register`, `ui.navigation.add` and `ui.slots.add`. Declare every host area and slot in `requires.slots` and set `requires.uiApi` to `^1.0.0`. Use the full ID returned by `register` with `useArea`. Only your own pages, items and routes are visible. Opening a host area from outside your pages requires recent user interaction. Page parameters are flat string or finite number records. `localOnly`, `keepMounted`, `validate` and the `active` page prop work across the bridge.
 - Use `workbench.tools/v1` for a launcher, `workbench.pages/v1` for a full page, `workbench.sidebar.pages/v1` for sidebar navigation and `settings.pages/v1` for preferences. A single tool button uses the host's rail style and the bundled `ph:` glyph named by `plugin.json`. A header action in `workbench.header.trailing/v1` can call `rightPanel.show(yourId)` to display your `workbench.right/v1` contribution. Inf provides the compact sheet.
 - For nested navigation, define an area under your ID, such as `example.notes.inside/v1`, with `ui.navigation.defineArea`. Use `PageOutlet` or `Slot` to render your own contributions. The root and internal navigation slots are reserved.
-- Import React and hooks from `react`, the APIs above and `useCore` from `@inf.codes/ui-runtime`, and optionally `Button` from `@inf.codes/ui/components/button`. Use ordinary JSX with text, layout elements, buttons, inputs, selects, textareas and tables. Write plain CSS in `entries.style`. The client supplies theme variables and renders a validated tree in an opaque-origin document whose only script is the built-in renderer. Arbitrary HTML, URL attributes, portals into the host and DOM refs are unavailable. Events arrive asynchronously with key modifiers and the control's value and checked state. They cannot synchronously cancel browser defaults.
+- Import React and hooks from `react`, the APIs above, `useI18n`, `translator` and `useCore` from `@inf.codes/ui-runtime`, and optionally `Button` from `@inf.codes/ui/components/button`. Use ordinary JSX with text, layout elements, buttons, inputs, selects, textareas and tables. Write plain CSS in `entries.style`. The client supplies theme variables and renders a validated tree in an opaque-origin document whose only script is the built-in renderer. Arbitrary HTML, URL attributes, portals into the host and DOM refs are unavailable. Events arrive asynchronously with key modifiers and the control's value and checked state. They cannot synchronously cancel browser defaults.
 - `useCore().state` and slot props expose only projected fields for approved `identity.read`, `projects.read`, `workspaces.read`, `chats.read`, `turns.read` and `messages.read` grants. Collections without grants are empty. Attachments, provider activities and drafts stay private. `composer.insertText` allows a user action to request insertion in a supporting slot. A queued request can still be rejected if the selection changes. The worker has no direct client, storage, network or native bridge. `useCore().plugin` calls only the matching server and approved methods.
 
 ## Try a local update
@@ -66,9 +66,36 @@ Keep the plugin type and contributed slots stable across signed updates. Older c
 
 When retiring an entire optional view, remove it from `views` and add its ID to `retired` in `distribution.json`. Core reports that ID as disabled so a paired client stops rendering its bundled copy. An absent catalog entry alone leaves the local copy active.
 
+## Translate a plugin
+
+Add a `locales` directory next to `plugin.json`. Both isolated and signed views can read their own messages with `useI18n`. The plugin compiler includes the dictionaries in the UI bundle. Each enabled plugin contributes its languages to **Settings → General → Interface language**. Rebuild and update the plugin when you add a file. Switching between installed languages updates open views immediately.
+
+For example, put `{"save":"Save","navigation.notes":"Quick notes"}` in `locales/en.json` and `{"save":"Salvar","navigation.notes":"Notas rápidas"}` in `locales/pt-BR.json`. The second key labels the navigation item whose local ID is `notes`. Keep the ID unchanged. Call the hook in a component.
+
+```tsx
+import { useI18n } from "@inf.codes/ui-runtime";
+
+export function SaveButton({ save }: { save: () => void }) {
+  const { t } = useI18n();
+  return <button onClick={save}>{t("save")}</button>;
+}
+```
+
+- Use a BCP 47 language tag, such as `ja`, `pt-BR` or `zh-Hant`. Each key falls back independently from region to script, language, English, then the supplied default or the key itself. A partial regional file is enough.
+- `useI18n("actions")` looks up `actions.save` for `t("save")`. You can store it in `locales/actions.fr.json` as `{"save":"Enregistrer"}` or nest it in `locales/fr.json`. Define a key only once per language.
+- Pass variables with `t("greeting", { name })` for a message such as `Hello, {name}`. A numeric `count` selects plural keys such as `files.one` and `files.other`. Use the hook's `locale` for date and number formatting. Keep user data out of translation keys.
+- From the repository root, `bun run i18n:sync fr examples/notes` adds missing keys as `null` without replacing existing translations. Fill them in, then run `bun run i18n:sync fr examples/notes --check`. Omit the folder to target all bundled views. Empty templates stay out of the language menu.
+- The workbench owns the shared chat controls. Use `agents.loadingStates.thinking` in `plugins/workbench/locales/fr.json` or nest `loadingStates.thinking` in `plugins/workbench/locales/agents.fr.json`. These translations also reach controls rendered inside other views.
+
+Signed views using this API require `minAppVersion` of at least `1.3.1`. The folder importer uses a closed manifest format. Omit that field for isolated installations.
+
+The [Quick notes example](../../examples/notes/locales) uses shared Portuguese and a small Brazilian override. The hook returns `{ locale, t }`. `translator(catalog, locale, namespace?, defaults?)` provides the equivalent for pure helpers and tests. The `ui` dictionaries in bundled plugins use English phrases as keys. Message values are plain text. Supply dynamic values separately. The optional `defaultValue` in the variables object supplies a final fallback. Both `{name}` and `{{name}}` work.
+
+The compiler checks every JSON file with the same confined reader as a folder install. Only the locale and the plugin's own menu items cross the worker boundary. No translation fetch or extra permission is needed. Slot identity, navigation routes and stored preferences stay independent of translated labels. The app setting is separate from the language used for speech recognition.
+
 ## Shared preferences
 
-The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping and sort order, shortcut order and visibility, chat list and right panel widths, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen fits both panels to its available space. Microphone access and app installation remain local actions.
+The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the interface language, active theme, syntax colors, chat deletion confirmation, chat grouping and sort order, shortcut order and visibility, chat list and right panel widths, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen fits both panels to its available space. Microphone access and app installation remain local actions.
 
 Workbench imports existing choices on the first connection only for settings the computer hasn't set. Each computer has its own cache and queue of offline edits. A save sends just the changed fields with the last read revision. On a conflict, Workbench reads again and reapplies pending edits. Independent edits merge. For the same field, the last accepted write wins. A host without `inf.preferences` uses local settings.
 

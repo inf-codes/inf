@@ -18,7 +18,7 @@ import {
   NativeSelectOption,
 } from "@inf.codes/ui/components/native-select";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { errorMessage } from "@inf.codes/ui-runtime";
+import { errorMessage, useI18n } from "@inf.codes/ui-runtime";
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   dateTime,
@@ -40,6 +40,7 @@ function Steps({
   steps: string[];
   update(steps: string[]): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const prefix = useId();
   const next = useRef(steps.length);
   const keys = useRef(steps.map((_, i) => i));
@@ -65,7 +66,7 @@ function Steps({
           <div className="grid min-w-0 gap-1.5" key={id}>
             <div className="flex items-center justify-between gap-2">
               <Label htmlFor={id}>
-                {multiple ? `Step ${number}` : "Agent instruction"}
+                {multiple ? `Step ${number}` : tr("Agent instruction")}
               </Label>
               {multiple && (
                 <div className="flex shrink-0 gap-0.5 text-muted-foreground [&_button]:pointer-coarse:size-10">
@@ -113,7 +114,7 @@ function Steps({
               required
               maxLength={4096}
               rows={2}
-              placeholder={"Check the build and summarize any failures."}
+              placeholder={tr("Check the build and summarize any failures.")}
               className="max-h-44 min-h-16 resize-y"
               onChange={(event) => {
                 const values = [...steps];
@@ -136,7 +137,7 @@ function Steps({
             focus(steps.length);
           }}
         >
-          <Plus aria-hidden="true" /> {"Add step"}
+          <Plus aria-hidden="true" /> {tr("Add step")}
         </Button>
       )}
     </div>
@@ -150,6 +151,7 @@ function Preview({
   schedule: Plan["schedule"];
   timezone: string;
 }) {
+  const { t: tr, locale } = useI18n("ui");
   const { query } = useOwner();
   const [preview, set] = useState<{ nextAt: number } | { error: string }>();
   useEffect(() => {
@@ -179,10 +181,12 @@ function Preview({
   return (
     <p className="text-xs text-muted-foreground" aria-live="polite">
       {!preview
-        ? "Calculating the next run…"
+        ? tr("Calculating the next run…")
         : "error" in preview
           ? preview.error
-          : `Next run · ${dateTime(preview.nextAt, timezone, navigator.language)}`}
+          : tr("Next run · {time}", {
+              time: dateTime(preview.nextAt, timezone, locale),
+            })}
     </p>
   );
 }
@@ -200,6 +204,7 @@ export function Editor({
   projectId?: string;
   close: (saved?: Task) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state, plugin, selected } = useOwner();
   const chats =
     state?.chats.filter(
@@ -299,23 +304,25 @@ export function Editor({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[34rem]">
         <DialogTitle>
           {proposal
-            ? "Review automation"
+            ? tr("Review automation")
             : task
               ? restart
-                ? "Restart task"
-                : "Edit task"
-              : "New task"}
+                ? tr("Restart task")
+                : tr("Edit task")
+              : tr("New task")}
         </DialogTitle>
         <DialogDescription>
           {proposal &&
             "fromMessage" in proposal &&
-            "This draft comes from a saved message. Review the instructions and schedule before confirming. "}
-          {selected ?? "This computer"} · Keep Inf running on the source
-          computer.
+            tr(
+              "This draft comes from a saved message. Review the instructions and schedule before confirming.",
+            ) + " "}
+          {selected ?? tr("This computer")}{" "}
+          {tr("· Keep Inf running on the source computer.")}
         </DialogDescription>
         <form className="grid min-w-0 gap-4" onSubmit={submit}>
           <Label className="flex-col items-stretch gap-1.5">
-            Source chat
+            {tr("Source chat")}
             <NativeSelect
               className="w-full [&_select]:truncate"
               value={source}
@@ -325,7 +332,7 @@ export function Editor({
             >
               {!chats.some((c) => c.id === source) && (
                 <NativeSelectOption value={source}>
-                  {task ? "Chat unavailable" : "Choose a chat"}
+                  {task ? tr("Chat unavailable") : tr("Choose a chat")}
                 </NativeSelectOption>
               )}
               {chats.map((c) => (
@@ -337,7 +344,7 @@ export function Editor({
           </Label>
           <p className="-mt-2 text-xs text-muted-foreground">
             {!source
-              ? "Complete a turn with an agent in a chat first."
+              ? tr("Complete a turn with an agent in a chat first.")
               : [
                   proposal?.agent.provider ??
                     task?.agent.provider ??
@@ -345,15 +352,16 @@ export function Editor({
                   proposal?.agent.model ?? task?.agent.model ?? turn?.model,
                 ]
                   .filter(Boolean)
-                  .join(" · ") || "Uses the last successful turn in this chat."}
+                  .join(" · ") ||
+                tr("Uses the last successful turn in this chat.")}
           </p>
           <Label className="flex-col items-stretch gap-1.5">
-            Title
+            {tr("Title")}
             <Input
               value={data.title}
               maxLength={80}
               onChange={(e) => set({ ...data, title: e.target.value })}
-              placeholder="From the first instruction"
+              placeholder={tr("From the first instruction")}
             />
           </Label>
           <Steps
@@ -368,7 +376,7 @@ export function Editor({
           </div>
           <div className="grid min-w-0 gap-3 sm:grid-cols-2">
             <Label className="flex-col items-stretch gap-1.5">
-              Time zone
+              {tr("Time zone")}
               <NativeSelect
                 className="w-full"
                 value={data.timezone}
@@ -382,7 +390,7 @@ export function Editor({
               </NativeSelect>
             </Label>
             <Label className="flex-col items-stretch gap-1.5">
-              Run in
+              {tr("Run in")}
               <NativeSelect
                 className="w-full"
                 value={data.target}
@@ -394,15 +402,19 @@ export function Editor({
                 }
               >
                 <NativeSelectOption value="source">
-                  Same chat
+                  {tr("Same chat")}
                 </NativeSelectOption>
-                <NativeSelectOption value="new">New chat</NativeSelectOption>
+                <NativeSelectOption value="new">
+                  {tr("New chat")}
+                </NativeSelectOption>
               </NativeSelect>
             </Label>
           </div>
           <Preview timezone={data.timezone} schedule={data.schedule} />
           <p className="text-xs text-muted-foreground">
-            Each step starts an agent turn and may incur provider charges.
+            {tr(
+              "Each step starts an agent turn and may incur provider charges.",
+            )}
           </p>
           {error && (
             <p role="alert" className="wrap-anywhere text-danger">
@@ -416,7 +428,7 @@ export function Editor({
               disabled={busy}
               onClick={() => close()}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               type="submit"
@@ -425,14 +437,14 @@ export function Editor({
               }
             >
               {busy
-                ? "Saving…"
+                ? tr("Saving…")
                 : task
                   ? restart
-                    ? "Restart task"
-                    : "Save changes"
+                    ? tr("Restart task")
+                    : tr("Save changes")
                   : proposal
-                    ? "Confirm and schedule"
-                    : "Create task"}
+                    ? tr("Confirm and schedule")
+                    : tr("Create task")}
             </Button>
           </footer>
         </form>

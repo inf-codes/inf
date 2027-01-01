@@ -15,7 +15,7 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { type Chat, useCore } from "@inf.codes/ui-runtime";
+import { type Chat, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import { actions, type Delivery, namedChats, type Proposal } from "./model";
 import { Notice, useTarget } from "./overview";
@@ -29,6 +29,7 @@ type ReviewProps = {
 // The composer only has room for a small prompt. Put the complete review
 // in a scrollable dialog so paths and decisions are visible on phones.
 export function ReviewPrompt({ draft, session }: ReviewProps) {
+  const { t: tr } = useI18n("ui");
   return (
     <Dialog>
       <DialogTrigger
@@ -49,7 +50,7 @@ export function ReviewPrompt({ draft, session }: ReviewProps) {
             {draft.title}
           </bdi>
         </span>
-        Review <ChevronRight className="size-4" aria-hidden="true" />
+        {tr("Review")} <ChevronRight className="size-4" aria-hidden="true" />
       </DialogTrigger>
       <DialogContent className="sm:max-w-lg">
         <Review draft={draft} session={session} modal />
@@ -64,6 +65,7 @@ export function Review({
   session,
   modal = false,
 }: ReviewProps & { modal?: boolean }) {
+  const { t: tr } = useI18n("ui");
   const { device, deviceId } = useTarget();
   const { state } = useCore();
   const source = state?.chats.find((chat) => chat.id === draft.chatId);
@@ -100,24 +102,24 @@ export function Review({
         {actions[draft.action] ?? draft.action}
       </Heading>
       <Status className="text-xs text-muted-foreground">
-        Awaiting confirmation
+        {tr("Awaiting confirmation")}
       </Status>
       <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-3 gap-y-1 text-xs leading-4 max-[380px]:grid-cols-1 sm:leading-5 [&>dt]:text-muted-foreground">
-        <dt>Computer</dt>
+        <dt>{tr("Computer")}</dt>
         <dd>
           <bdi title={deviceId}>{device}</bdi>
         </dd>
-        <dt>Requested from</dt>
+        <dt>{tr("Requested from")}</dt>
         <dd>
           <bdi>{source?.title ?? draft.chatId}</bdi>
         </dd>
-        <dt>Destination</dt>
+        <dt>{tr("Destination")}</dt>
         <dd>
           <bdi>{draft.title}</bdi>
         </dd>
         {draft.targetChatId && (
           <>
-            <dt>Chat ID</dt>
+            <dt>{tr("Chat ID")}</dt>
             <dd>
               <code>{draft.targetChatId}</code>
             </dd>
@@ -125,7 +127,7 @@ export function Review({
         )}
         {draft.newTitle && (
           <>
-            <dt>New name</dt>
+            <dt>{tr("New name")}</dt>
             <dd>
               <bdi>{draft.newTitle}</bdi>
             </dd>
@@ -133,15 +135,15 @@ export function Review({
         )}
         {draft.provider && (
           <>
-            <dt>Model</dt>
+            <dt>{tr("Model")}</dt>
             <dd>
-              {draft.provider} · {draft.model ?? "Default"}
+              {draft.provider} · {draft.model ?? tr("Default")}
             </dd>
           </>
         )}
         {draft.workspacePath && (
           <>
-            <dt>Folder</dt>
+            <dt>{tr("Folder")}</dt>
             <dd>
               <code dir="ltr" className="select-text whitespace-pre-wrap">
                 {draft.workspacePath}
@@ -151,7 +153,7 @@ export function Review({
         )}
         {draft.branch && (
           <>
-            <dt>Branch</dt>
+            <dt>{tr("Branch")}</dt>
             <dd>
               <code dir="ltr" className="select-text">
                 {draft.branch}
@@ -168,12 +170,14 @@ export function Review({
           >
             {draft.message}
           </p>
-          <p className="ui-hint">Each message and reply may cost money.</p>
+          <p className="ui-hint">
+            {tr("Each message and reply may cost money.")}
+          </p>
         </>
       )}
       {!proof || expired ? (
         <p role="status" className="ui-hint">
-          This request is out of date. Ask the agent to review it again.
+          {tr("This request is out of date. Ask the agent to review it again.")}
         </p>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -183,7 +187,7 @@ export function Review({
             disabled={session.busy}
             onClick={() => decide(true)}
           >
-            Confirm
+            {tr("Confirm")}
           </Button>
           <Button
             variant="outline"
@@ -192,7 +196,7 @@ export function Review({
             disabled={session.busy}
             onClick={() => decide(false)}
           >
-            Decline
+            {tr("Decline")}
           </Button>
         </div>
       )}
@@ -211,6 +215,7 @@ export function ReplyForm({
   close(): void;
   reply: Delivery;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const { busy, submit, data } = session;
   const { online } = useTarget();
@@ -228,11 +233,11 @@ export function ReplyForm({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Reply to agent</DialogTitle>
+          <DialogTitle>{tr("Reply to agent")}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            From <bdi>{source.title}</bdi> to{" "}
-            <bdi>{chats.get(to)?.label ?? to}</bdi>. Each reply runs a model and
-            may cost money.
+            {tr("From")} <bdi>{source.title}</bdi> {tr("to")}{" "}
+            <bdi>{chats.get(to)?.label ?? to}</bdi>
+            {tr(". Each reply runs a model and may cost money.")}
           </DialogDescription>
         </DialogHeader>
         <form
@@ -262,7 +267,7 @@ export function ReplyForm({
           }}
         >
           <Label className="flex-col items-stretch gap-2">
-            Message
+            {tr("Message")}
             <Textarea
               className="min-h-24 resize-y"
               required
@@ -274,7 +279,9 @@ export function ReplyForm({
           </Label>
           {data?.limit === 0 && (
             <p className="ui-hint">
-              Messaging is off. Change the limit in Settings → Inf Control.
+              {tr(
+                "Messaging is off. Change the limit in Settings → Inf Control.",
+              )}
             </p>
           )}
           <Notice session={session} />
@@ -285,13 +292,13 @@ export function ReplyForm({
               disabled={busy}
               onClick={close}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               type="submit"
               disabled={!online || busy || !valid || !data?.limit}
             >
-              Send reply
+              {tr("Send reply")}
             </Button>
           </DialogFooter>
         </form>

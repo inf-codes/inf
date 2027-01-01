@@ -6,6 +6,7 @@ import {
 import { FileText, X } from "@inf.codes/ui/components/icons";
 import { useSwipeDown } from "@inf.codes/ui/hooks/use-swipe-down";
 import type { ComposerContext } from "@inf.codes/ui-runtime";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useState } from "react";
 import { type Attachment, contents, size } from "./files";
 
@@ -25,6 +26,7 @@ export function Previews({
   remove: (index: number) => void;
   busy: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [selected, preview] = useState<Attachment>();
   if (!files.length) return null;
   const close = () => preview(undefined);
@@ -32,7 +34,7 @@ export function Previews({
     <>
       <ul
         className="[scrollbar-width:none] -mt-1 mb-0 flex max-w-full list-none gap-2 overflow-x-auto overscroll-contain px-2 pt-2 pb-1"
-        aria-label="Attachments"
+        aria-label={tr("Attachments")}
       >
         {files.map((file, index) => (
           <li className="relative shrink-0" key={`${index}:${file.name}`}>
@@ -86,6 +88,7 @@ export function Previews({
 
 // Older or alternative chat views can still mount a standalone composer.
 function FallbackPreview({ file, close }: { file: Attachment; close(): void }) {
+  const { t: tr } = useI18n("ui");
   const swipe = useSwipeDown(file.mime === "text/plain" ? undefined : close);
   return (
     <Dialog
@@ -100,7 +103,7 @@ function FallbackPreview({ file, close }: { file: Attachment; close(): void }) {
       >
         <DialogTitle className="truncate pr-8">{file.name}</DialogTitle>
         <span className="text-[12px] text-dim">
-          {file.mime} · {Math.ceil(size(file) / 1024)} KB
+          {file.mime} · {Math.ceil(size(file) / 1024)} {tr("KB")}
         </span>
         {file.mime === "text/plain" ? (
           <pre className="m-0 min-w-0 overflow-auto overscroll-contain rounded-lg bg-foreground/5 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere">

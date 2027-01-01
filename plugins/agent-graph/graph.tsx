@@ -18,7 +18,12 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { type PageProps, useArea, useCore } from "@inf.codes/ui-runtime";
+import {
+  type PageProps,
+  useArea,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import {
   useEffect,
   useId,
@@ -38,6 +43,7 @@ export function GraphLink({
   taskId,
   close,
 }: ControlActions & { page: string }) {
+  const { t: tr } = useI18n("ui");
   const screens = useArea(pages);
   return (
     <Button
@@ -50,12 +56,13 @@ export function GraphLink({
       }}
     >
       <GitFork aria-hidden="true" />
-      Agent Graph
+      {tr("Agent Graph")}
     </Button>
   );
 }
 
 function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
+  const { t: tr, locale } = useI18n("ui");
   const { state } = useCore();
   const { device, deviceId, online } = useTarget();
   const screens = useArea(pages);
@@ -85,22 +92,24 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
       .querySelector(".graph-node[data-current]")
       ?.scrollIntoView({ block: "nearest", behavior: "instant" });
   }, [selected?.id, page]);
-  const formatter = new Intl.DateTimeFormat(undefined, {
+  const formatter = new Intl.DateTimeFormat(locale, {
     day: "numeric",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
   });
   return (
-    <main className="graph-page" aria-label="Agent Graph">
+    <main className="graph-page" aria-label={tr("Agent Graph")}>
       <div className="graph-toolbar">
         <div className="mx-auto grid w-full max-w-4xl items-end gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] sm:gap-5 sm:px-7 sm:py-5">
           <div className="grid min-w-0 gap-1.5">
-            <span className="text-xs text-muted-foreground">Computer</span>
+            <span className="text-xs text-muted-foreground">
+              {tr("Computer")}
+            </span>
             <Button
               className="h-10 w-full min-w-0 justify-start"
               variant="outline"
-              aria-label="Choose computer"
+              aria-label={tr("Choose computer")}
               title={deviceId}
               onClick={() =>
                 window.dispatchEvent(new CustomEvent("inf:devices"))
@@ -114,7 +123,7 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
           {selected && (
             <div className="grid min-w-0 gap-1.5">
               <Label htmlFor={picker} className="text-xs text-muted-foreground">
-                Chain
+                {tr("Chain")}
               </Label>
               <SelectField
                 id={picker}
@@ -130,7 +139,7 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
                     value: chain.id,
                     label: `${when} · ${chats.get(chain.owner)?.label ?? "Chat unavailable"}`,
                     icon: chain.messages.some((row) => active(row.status)) ? (
-                      <Clock aria-label="In progress" />
+                      <Clock aria-label={tr("In progress")} />
                     ) : (
                       <History aria-hidden="true" />
                     ),
@@ -164,18 +173,18 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
                   size="icon"
                   variant="outline"
                   className="size-10"
-                  aria-label="Previous workers"
+                  aria-label={tr("Previous workers")}
                   disabled={!page}
                   onClick={() => go(page - 1)}
                 >
                   <ArrowLeft />
                 </Button>
-                {page + 1} of {pageCount}
+                {page + 1} {tr("of")} {pageCount}
                 <Button
                   size="icon"
                   variant="outline"
                   className="size-10"
-                  aria-label="More workers"
+                  aria-label={tr("More workers")}
                   disabled={page + 1 === pageCount}
                   onClick={() => go(page + 1)}
                 >
@@ -184,8 +193,8 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
               </div>
             )}
             <p>
-              {selected.closed && "Chain closed. "}Select a chat or arrow to see
-              messages
+              {selected.closed && tr("Chain closed.") + " "}
+              {tr("Select a chat or arrow to see messages")}
             </p>
           </div>
         </>
@@ -196,17 +205,22 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
             aria-hidden="true"
           />
           {!online ? (
-            <p role="status">Inf Control is unavailable on this computer.</p>
+            <p role="status">
+              {tr("Inf Control is unavailable on this computer.")}
+            </p>
           ) : session.loadError ? (
             <Notice session={session} />
           ) : !data ? (
-            <p role="status">Loading graph…</p>
+            <p role="status">{tr("Loading graph…")}</p>
           ) : (
             <>
-              <h2 className="text-base font-semibold">No chat tasks yet</h2>
+              <h2 className="text-base font-semibold">
+                {tr("No chat tasks yet")}
+              </h2>
               <p className="leading-relaxed text-muted-foreground">
-                Ask an agent to delegate work to another chat on this computer.
-                Assignments and replies will appear here.
+                {tr(
+                  "Ask an agent to delegate work to another chat on this computer. Assignments and replies will appear here.",
+                )}
               </p>
             </>
           )}
@@ -216,7 +230,7 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
             onClick={screens.clear}
           >
             <ArrowLeft aria-hidden="true" />
-            Back to chats
+            {tr("Back to chats")}
           </Button>
         </div>
       )}
@@ -229,6 +243,7 @@ export function GraphPage({
   params,
   openChat,
 }: PageProps & { openChat: OpenChat }) {
+  const { t: tr } = useI18n("ui");
   const screens = useArea(pages);
   const { node } = useTarget();
   useEffect(() => {
@@ -259,15 +274,15 @@ export function GraphPage({
             variant="ghost"
             size="sm"
             className="h-9 gap-1 px-2 text-muted-foreground md:h-7"
-            aria-label="Close Agent Graph"
+            aria-label={tr("Close Agent Graph")}
             onClick={screens.back}
           >
-            <ArrowLeft /> Back
+            <ArrowLeft /> {tr("Back")}
           </Button>
         </div>
         <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <GitFork aria-hidden="true" className="size-4 shrink-0" />
-          <span className="truncate">Agent Graph</span>
+          <span className="truncate">{tr("Agent Graph")}</span>
         </h1>
       </header>
       <div className="workspace-panels bg-canvas">

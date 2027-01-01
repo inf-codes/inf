@@ -14,6 +14,7 @@ import {
   GitFork,
   TriangleAlert,
 } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useState } from "react";
 import { GraphHistory } from "./graph-history";
 import type { Chain, Edge } from "./model";
@@ -41,6 +42,7 @@ function Node({
   choose: () => void;
   highlight?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const Icon = coordinator ? GitFork : Bot;
   const problem = status === "failed" || status === "interrupted";
   return (
@@ -56,9 +58,11 @@ function Node({
     >
       <span className="graph-role">
         <Icon aria-hidden="true" className="size-4" />
-        {coordinator ? "Coordinator" : "Worker"}
+        {coordinator ? tr("Coordinator") : tr("Worker")}
       </span>
-      <bdi className="graph-chat-name">{chat?.label ?? "Chat unavailable"}</bdi>
+      <bdi className="graph-chat-name">
+        {chat?.label ?? tr("Chat unavailable")}
+      </bdi>
       <span
         className="graph-status"
         data-live={active(status) || undefined}
@@ -89,7 +93,7 @@ function Node({
       {chat?.archived && (
         <span className="graph-role">
           <Archive aria-hidden="true" />
-          {"Archived"}
+          {tr("Archived")}
         </span>
       )}
     </Button>
@@ -97,6 +101,7 @@ function Node({
 }
 
 export function GraphDiagram(props: GraphProps) {
+  const { t: tr } = useI18n("ui");
   const { chain, edges, chats, focus } = props;
   const [part, inspect] = useState<Part>();
   const coordinator = chats.get(chain.owner);
@@ -105,7 +110,7 @@ export function GraphDiagram(props: GraphProps) {
   return (
     <>
       <section
-        aria-label="Assignment graph"
+        aria-label={tr("Assignment graph")}
         className="graph-tree"
         data-branches={edges.length}
       >

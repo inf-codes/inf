@@ -8,7 +8,12 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { SelectField } from "@inf.codes/ui/components/select";
-import { defineView, type PageProps, useCore } from "@inf.codes/ui-runtime";
+import {
+  defineView,
+  type PageProps,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { limits, pageSize, pluginId } from "./contract";
 import { MemoryDialog } from "./editor";
@@ -24,6 +29,7 @@ import {
 const area = "settings.pages/v1";
 
 function Library({ choices }: { choices: Choice[] }) {
+  const { t: tr, locale } = useI18n("ui");
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState(allChoice.value);
@@ -53,13 +59,13 @@ function Library({ choices }: { choices: Choice[] }) {
     <section className="grid min-w-0 gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="ui-hint min-w-48 flex-1">
-          Agents see global summaries and summaries for their project at the
-          start of each turn. Full details stay on this computer until
-          requested.
+          {tr(
+            "Agents see global summaries and summaries for their project at the start of each turn. Full details stay on this computer until requested.",
+          )}
         </p>
         <Button className="h-10 md:h-9" onClick={() => open({})}>
           <Plus aria-hidden="true" />
-          Add memory
+          {tr("Add memory")}
         </Button>
       </div>
       <div className="flex min-w-0 flex-wrap gap-2">
@@ -70,8 +76,8 @@ function Library({ choices }: { choices: Choice[] }) {
           />
           <Input
             type="search"
-            aria-label="Search memories"
-            placeholder="Search memories"
+            aria-label={tr("Search memories")}
+            placeholder={tr("Search memories")}
             maxLength={limits.query}
             value={search}
             onChange={(event) => {
@@ -82,7 +88,7 @@ function Library({ choices }: { choices: Choice[] }) {
           />
         </div>
         <SelectField
-          aria-label="Filter by scope"
+          aria-label={tr("Filter by scope")}
           className="h-10 w-full min-w-0 sm:w-48 md:h-9"
           items={[allChoice, ...choices]}
           value={filter}
@@ -104,29 +110,30 @@ function Library({ choices }: { choices: Choice[] }) {
             {error}
           </p>
           <Button variant="outline" onClick={refresh}>
-            Try again
+            {tr("Try again")}
           </Button>
         </div>
       ) : !data || pending ? (
         <p role="status" className="ui-hint">
-          Loading memories…
+          {tr("Loading memories…")}
         </p>
       ) : !data.memories.length ? (
         <div className="ui-empty" role="status">
           {query || offset || scope !== "all" ? (
-            "No memories match this view."
+            tr("No memories match this view.")
           ) : (
             <>
-              <h3 className="ui-heading">No memories yet</h3>
+              <h3 className="ui-heading">{tr("No memories yet")}</h3>
               <p className="max-w-sm">
-                Add a memory here or ask an agent to remember a project decision
-                in chat.
+                {tr(
+                  "Add a memory here or ask an agent to remember a project decision in chat.",
+                )}
               </p>
             </>
           )}
         </div>
       ) : (
-        <ul className="ui-group" aria-label="Saved memories">
+        <ul className="ui-group" aria-label={tr("Saved memories")}>
           {data.memories.map((item) => (
             <li key={item.id}>
               <button
@@ -139,7 +146,7 @@ function Library({ choices }: { choices: Choice[] }) {
                   <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     {item.pinned && (
                       <Pin
-                        aria-label="Pinned"
+                        aria-label={tr("Pinned")}
                         role="img"
                         className="size-4 shrink-0 text-primary"
                       />
@@ -159,7 +166,9 @@ function Library({ choices }: { choices: Choice[] }) {
                   </span>
                   <span className="flex flex-wrap gap-x-3 text-xs leading-5 text-muted-foreground">
                     <span className="capitalize">{item.kind}</span>
-                    <span>{new Date(item.updatedAt).toLocaleDateString()}</span>
+                    <span>
+                      {new Date(item.updatedAt).toLocaleDateString(locale)}
+                    </span>
                     {item.tags.length > 0 && (
                       <span className="truncate">{item.tags.join(", ")}</span>
                     )}
@@ -182,16 +191,18 @@ function Library({ choices }: { choices: Choice[] }) {
             disabled={!offset || pending}
             onClick={() => setOffset(offset - pageSize)}
           >
-            Previous
+            {tr("Previous")}
           </Button>
-          <span className="ui-hint">Page {offset / pageSize + 1}</span>
+          <span className="ui-hint">
+            {tr("Page")} {offset / pageSize + 1}
+          </span>
           <Button
             className="min-h-10"
             variant="outline"
             disabled={data?.nextOffset === undefined || pending}
             onClick={() => setOffset(data?.nextOffset ?? offset)}
           >
-            Next
+            {tr("Next")}
           </Button>
         </div>
       )}
@@ -214,6 +225,7 @@ function Library({ choices }: { choices: Choice[] }) {
 }
 
 function Settings({ active }: PageProps) {
+  const { t: tr } = useI18n("ui");
   const { state, error } = useCore();
   if (!active) return null;
   if (
@@ -225,7 +237,9 @@ function Settings({ active }: PageProps) {
   )
     return (
       <p role="status" className="ui-empty">
-        Connect to the computer and enable Memory to review its saved entries.
+        {tr(
+          "Connect to the computer and enable Memory to review its saved entries.",
+        )}
       </p>
     );
   return (

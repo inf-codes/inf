@@ -1,3 +1,4 @@
+import { useI18n } from "@inf.codes/ui-runtime";
 import {
   type KeyboardEvent,
   type PointerEvent,
@@ -55,6 +56,7 @@ export function ImageStage({
   onLoad: () => void;
   onError: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const viewport = useRef<HTMLDivElement>(null);
   const gesture = useRef<Gesture>(null);
   const [preview, setPreview] = useState<Region>();
@@ -196,7 +198,7 @@ export function ImageStage({
     >
       <button
         type="button"
-        aria-label="Image canvas"
+        aria-label={tr("Image canvas")}
         className={`relative block w-max select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring touch-none ${drawing ? "cursor-crosshair" : zoom ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"}`}
         onPointerDown={down}
         onPointerMove={move}

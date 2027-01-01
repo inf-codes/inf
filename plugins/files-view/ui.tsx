@@ -26,6 +26,7 @@ import {
   Icon,
   type Selection,
   useCore,
+  useI18n,
   type Workspace,
 } from "@inf.codes/ui-runtime";
 import {
@@ -113,6 +114,7 @@ function Explorer({
   drafts: Drafts;
   scope: string;
 }) {
+  const { t: tr } = useI18n("ui");
   const core = useCore();
   const [path, open] = useState(
     () => locations.get(scope)?.path ?? drafts.get(scope)?.file.path,
@@ -156,7 +158,7 @@ function Explorer({
                 variant="ghost"
                 size="sm"
                 className="min-w-0 flex-1 justify-start text-muted-foreground"
-                aria-label="Parent directory"
+                aria-label={tr("Parent directory")}
                 title={directory}
                 onClick={() =>
                   browse(directory.split("/").slice(0, -1).join("/"))
@@ -166,14 +168,14 @@ function Explorer({
                 <span className="truncate">{directory}</span>
               </Button>
             ) : (
-              <span className="px-2 text-sm font-medium">Files</span>
+              <span className="px-2 text-sm font-medium">{tr("Files")}</span>
             )}
             <Button
               size="icon-sm"
               variant="ghost"
               className="ml-auto"
-              aria-label="Refresh files"
-              title="Refresh files"
+              aria-label={tr("Refresh files")}
+              title={tr("Refresh files")}
               onClick={refreshList}
             >
               <Icon glyph={refresh} />
@@ -188,13 +190,15 @@ function Explorer({
                 role="alert"
                 className="wrap-anywhere p-2 text-sm text-destructive"
               >
-                {error ?? core.error ?? "Workspace unavailable"}
+                {error ?? core.error ?? tr("Workspace unavailable")}
               </p>
             ) : !entries ? (
-              <p className="p-2 text-sm text-muted-foreground">Loading…</p>
+              <p className="p-2 text-sm text-muted-foreground">
+                {tr("Loading…")}
+              </p>
             ) : entries.length === 0 ? (
               <p className="p-2 text-sm text-muted-foreground">
-                No files to display
+                {tr("No files to display")}
               </p>
             ) : (
               entries.map((row) => {
@@ -266,6 +270,7 @@ function Browser({
   close: () => void;
   node: string;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const [override, select] = useState<string>();
   const workspaces = state?.workspaces ?? [];
@@ -284,7 +289,7 @@ function Browser({
             <NativeSelect
               size="sm"
               className="w-full min-w-0 [&_select]:truncate [&_select]:border-transparent [&_select]:bg-transparent [&_select]:pl-0 [&_select]:font-medium [&_select]:hover:bg-accent"
-              aria-label="Workspace"
+              aria-label={tr("Workspace")}
               title={workspace.path}
               value={workspace.id}
               onChange={(event) => select(event.target.value)}
@@ -304,13 +309,13 @@ function Browser({
             )}
           </div>
         ) : (
-          <span className="flex-1 font-medium">Files</span>
+          <span className="flex-1 font-medium">{tr("Files")}</span>
         )}
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Close files"
-          title="Close files"
+          aria-label={tr("Close files")}
+          title={tr("Close files")}
           onClick={close}
         >
           <Icon glyph={closeIcon} size={16} />
@@ -319,8 +324,8 @@ function Browser({
       {!enabled || !workspace ? (
         <p className="p-4 text-sm text-muted-foreground">
           {!enabled
-            ? "The files plugin is unavailable on this node."
-            : "Open a repository in Chats to browse its files."}
+            ? tr("The files plugin is unavailable on this node.")
+            : tr("Open a repository in Chats to browse its files.")}
         </p>
       ) : (
         <Explorer
@@ -344,6 +349,7 @@ function Panel({
   close: () => void;
   children: ReactNode;
 }) {
+  const { t: tr } = useI18n("ui");
   // Moving this portal between the split pane and sheet keeps the editor model,
   // unsaved changes, scroll position and current directory across rotations.
   const [host] = useState(() => {
@@ -376,13 +382,13 @@ function Panel({
             className="gap-0 bg-background data-[side=right]:w-full data-[side=right]:sm:max-w-[min(90%,40rem)]"
           >
             {panel.sheet?.divider}
-            <SheetTitle className="sr-only">Workspace files</SheetTitle>
+            <SheetTitle className="sr-only">{tr("Workspace files")}</SheetTitle>
             {body}
           </SheetContent>
         </Sheet>
       ) : (
         <aside
-          aria-label="Workspace files"
+          aria-label={tr("Workspace files")}
           className="relative flex min-h-0 shrink-0 flex-col border-s bg-background"
         >
           {body}
@@ -418,6 +424,7 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
 }
 
 function Toggle({ rightPanel, workspace }: Selection) {
+  const { t: tr } = useI18n("ui");
   const core = useCore();
   const active = rightPanel?.active === id;
   const files =
@@ -461,7 +468,7 @@ function Toggle({ rightPanel, workspace }: Selection) {
       </TooltipTrigger>
       <TooltipContent side="bottom">
         {active
-          ? "Close files"
+          ? tr("Close files")
           : workspace
             ? `Files · ${workspace.path}`
             : label}

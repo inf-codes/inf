@@ -27,7 +27,12 @@ import {
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
 import { StatusDot } from "@inf.codes/ui/components/status-dot";
-import { errorMessage, type Network, useCore } from "@inf.codes/ui-runtime";
+import {
+  errorMessage,
+  type Network,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useState } from "react";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 
@@ -62,6 +67,7 @@ function Rename({
   close(): void;
   save: NonNullable<Actions["onRename"]>;
 }) {
+  const { t: tr } = useI18n("ui");
   const [name, setName] = useState(label);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -75,9 +81,11 @@ function Rename({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Rename device</DialogTitle>
+          <DialogTitle>{tr("Rename device")}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            Everyone on this network will see the new name. The device ID stays{" "}
+            {tr(
+              "Everyone on this network will see the new name. The device ID stays",
+            )}{" "}
             <code>{id}</code>.
           </DialogDescription>
         </DialogHeader>
@@ -97,7 +105,7 @@ function Rename({
           }}
         >
           <Label className="flex-col items-stretch">
-            Display name
+            {tr("Display name")}
             <Input
               required
               autoComplete="off"
@@ -123,7 +131,7 @@ function Rename({
                 variant="ghost"
                 onClick={() => setName(id)}
               >
-                Use ID
+                {tr("Use ID")}
               </Button>
             )}
             <Button
@@ -132,7 +140,7 @@ function Rename({
               onClick={close}
               disabled={busy}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               type="submit"
@@ -143,7 +151,7 @@ function Rename({
                 busy
               }
             >
-              Save name
+              {tr("Save name")}
             </Button>
           </DialogFooter>
         </form>
@@ -168,6 +176,7 @@ function DeviceRow({
   active?: boolean;
   onSelect?(id: string | null): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { local } = useCore();
   const label = useDeviceNames().get(id) ?? id;
   const [result, display] = useState("");
@@ -192,13 +201,15 @@ function DeviceRow({
     }
   }
   const Icon = !onSelect ? Smartphone : self ? Monitor : Server;
-  const description = self
-    ? "This computer"
-    : onSelect
-      ? "Remote computer"
-      : online === undefined
-        ? "Controls computers on this network"
-        : "Remote access";
+  const description = tr(
+    self
+      ? "This computer"
+      : onSelect
+        ? "Remote computer"
+        : online === undefined
+          ? "Controls computers on this network"
+          : "Remote access",
+  );
   const canCheck = !!onSelect && !!online;
   const contents = (
     <>
@@ -213,7 +224,7 @@ function DeviceRow({
           {active && (
             <>
               <Check aria-hidden="true" className="size-3.5 shrink-0" />
-              <span className="sr-only">Selected</span>
+              <span className="sr-only">{tr("Selected")}</span>
             </>
           )}
         </span>
@@ -227,11 +238,11 @@ function DeviceRow({
         <span className="flex shrink-0 flex-col items-end gap-0.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
             <Presence online={online} />
-            {online ? "Online" : "Offline"}
+            {online ? tr("Online") : tr("Offline")}
           </span>
           {online && (
             <span role="status" className="tabular-nums empty:hidden">
-              {checking ? "Checking…" : result}
+              {checking ? tr("Checking…") : result}
             </span>
           )}
         </span>
@@ -245,7 +256,9 @@ function DeviceRow({
           type="button"
           disabled={busy || active || !online}
           aria-current={active ? "true" : undefined}
-          aria-label={self ? "Use this computer" : `Use ${label}`}
+          aria-label={
+            self ? tr("Use this computer") : tr("Use {label}", { label })
+          }
           className="-mx-1.5 flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 text-left outline-offset-2 enabled:cursor-pointer enabled:hover:bg-muted"
           onClick={() => onSelect(self ? null : id)}
         >
@@ -265,7 +278,7 @@ function DeviceRow({
       {(canCheck || onRename || onRevoke) && (
         <DropdownMenu>
           <DropdownMenuTrigger
-            aria-label={`Manage ${label}`}
+            aria-label={tr("Manage {label}", { label })}
             disabled={busy}
             render={
               <Button
@@ -282,13 +295,13 @@ function DeviceRow({
             {onRename && (
               <DropdownMenuItem onClick={() => setEditing(true)}>
                 <Pencil />
-                Rename
+                {tr("Rename")}
               </DropdownMenuItem>
             )}
             {canCheck && (
               <DropdownMenuItem disabled={checking} onClick={check}>
                 <Gauge />
-                Check connection
+                {tr("Check connection")}
               </DropdownMenuItem>
             )}
             {onRevoke && (
@@ -296,7 +309,7 @@ function DeviceRow({
                 {(canCheck || onRename) && <DropdownMenuSeparator />}
                 <DropdownMenuItem onClick={() => onRevoke(id)}>
                   <Ban />
-                  Revoke access
+                  {tr("Revoke access")}
                 </DropdownMenuItem>
               </>
             )}
@@ -320,6 +333,7 @@ export function Machines({
   onSelect,
   ...actions
 }: Actions & { network: Network; onSelect(id: string | null): void }) {
+  const { t: tr } = useI18n("ui");
   const { selected } = useCore();
   const nodes = network.peers
     .filter((peer) => peer.role === "node")
@@ -330,17 +344,17 @@ export function Machines({
     );
   return (
     <section className="space-y-3">
-      <h3 className="ui-heading">Computers and servers</h3>
+      <h3 className="ui-heading">{tr("Computers and servers")}</h3>
       {nodes.length > 0 && (
         <p className="ui-hint -mt-2">
-          Select a computer to open its projects and chats.
+          {tr("Select a computer to open its projects and chats.")}
         </p>
       )}
-      <ul className="ui-group" aria-label="Computers">
+      <ul className="ui-group" aria-label={tr("Computers")}>
         {!network.mobile && (
           <DeviceRow
             self
-            id={network.configured ? network.deviceId : "This computer"}
+            id={network.configured ? network.deviceId : tr("This computer")}
             online
             active={!selected}
             busy={actions.busy}
@@ -361,8 +375,9 @@ export function Machines({
       </ul>
       {network.mobile && nodes.length === 0 && (
         <p className="ui-hint">
-          No computers available. Open Inf on a paired computer or scan a new QR
-          code.
+          {tr(
+            "No computers available. Open Inf on a paired computer or scan a new QR code.",
+          )}
         </p>
       )}
     </section>
@@ -373,10 +388,11 @@ export function PhoneList({
   phones,
   ...actions
 }: Actions & { phones: { deviceId: string; online?: boolean }[] }) {
+  const { t: tr } = useI18n("ui");
   const self = phones[0]?.online === undefined;
   return (
     <section className="space-y-3">
-      <h3 className="ui-heading">{self ? "This phone" : "Phones"}</h3>
+      <h3 className="ui-heading">{self ? tr("This phone") : tr("Phones")}</h3>
       <ul className="ui-group">
         {phones.map(({ deviceId, online }) => (
           <DeviceRow

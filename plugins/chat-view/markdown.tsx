@@ -1,5 +1,6 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { forwardChatWheel } from "@inf.codes/ui/lib/chat-wheel";
+import { useI18n } from "@inf.codes/ui-runtime";
 import {
   createContext,
   memo,
@@ -58,6 +59,7 @@ function InlineCode({
 // A message never navigates the WebView, invokes a URL scheme or fetches
 // remote media. The user can copy an explicit HTTP(S) destination.
 function LinkText({ url, children }: { url?: string; children: ReactNode }) {
+  const { t: tr } = useI18n("ui");
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
   if (!url || !/^https?:\/\//i.test(url)) return <>{children}</>;
@@ -83,7 +85,7 @@ function LinkText({ url, children }: { url?: string; children: ReactNode }) {
       </Button>
       {copied && (
         <span role="status" className="ml-1 text-[12px] text-dim">
-          Link copied
+          {tr("Link copied")}
         </span>
       )}
       {manual && <span className="ml-1 select-all">{url}</span>}

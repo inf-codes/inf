@@ -30,6 +30,7 @@ import {
   type Selection,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
 import { Action, Copy } from "./actions";
@@ -41,6 +42,7 @@ type Origin = NonNullable<Turn["origin"]>;
 type Props = { message: Message; openChat: Selection["openChat"] };
 
 export function Forward({ message, openChat }: Props) {
+  const { t: tr } = useI18n("ui");
   const [open, setOpen] = useState(false);
   const [selected, select] = useState("");
   const [receipt, setReceipt] = useState<Turn>();
@@ -95,7 +97,7 @@ export function Forward({ message, openChat }: Props) {
   return (
     <Dialog open={open} onOpenChange={change}>
       <Action
-        label="Forward message"
+        label={tr("Forward message")}
         glyph={send}
         onClick={() => change(true)}
       />
@@ -104,16 +106,16 @@ export function Forward({ message, openChat }: Props) {
           showCloseButton={false}
           className="grid-cols-[minmax(0,1fr)] gap-4"
         >
-          <DialogTitle>Forward message</DialogTitle>
+          <DialogTitle>{tr("Forward message")}</DialogTitle>
           {receipt ? (
             <>
               <p role="status" className="wrap-anywhere">
-                Forwarded to{" "}
-                <bdi>{destination?.title ?? "the selected chat"}</bdi>.
+                {tr("Forwarded to")}{" "}
+                <bdi>{destination?.title ?? tr("the selected chat")}</bdi>.
               </p>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button variant="ghost" onClick={() => change(false)}>
-                  Done
+                  {tr("Done")}
                 </Button>
                 {destination && (
                   <Button
@@ -122,7 +124,7 @@ export function Forward({ message, openChat }: Props) {
                       openChat(receipt.chatId);
                     }}
                   >
-                    Open chat
+                    {tr("Open chat")}
                   </Button>
                 )}
               </div>
@@ -136,7 +138,7 @@ export function Forward({ message, openChat }: Props) {
                 {message.text}
               </p>
               <Label className="min-w-0 flex-col items-stretch gap-2">
-                Destination chat
+                {tr("Destination chat")}
                 <NativeSelect
                   className="w-full min-w-0"
                   value={destination?.id ?? ""}
@@ -147,7 +149,7 @@ export function Forward({ message, openChat }: Props) {
                   }}
                 >
                   <NativeSelectOption disabled value="">
-                    Select a chat
+                    {tr("Select a chat")}
                   </NativeSelectOption>
                   {destinations.map((c) => {
                     const workspace = state?.workspaces.find(
@@ -168,8 +170,9 @@ export function Forward({ message, openChat }: Props) {
                 </NativeSelect>
               </Label>
               <p className="text-[13px] text-dim">
-                Saves the message text as a note. Attachments stay here. No
-                agent will run.
+                {tr(
+                  "Saves the message text as a note. Attachments stay here. No agent will run.",
+                )}
               </p>
               {error && (
                 <p role="alert" className="wrap-anywhere text-danger">
@@ -182,10 +185,10 @@ export function Forward({ message, openChat }: Props) {
                   disabled={busy}
                   onClick={() => change(false)}
                 >
-                  Cancel
+                  {tr("Cancel")}
                 </Button>
                 <Button disabled={busy || !destination} onClick={forward}>
-                  {busy ? "Forwarding…" : "Forward"}
+                  {busy ? tr("Forwarding…") : tr("Forward")}
                 </Button>
               </div>
             </>
@@ -197,35 +200,36 @@ export function Forward({ message, openChat }: Props) {
 }
 
 function TaskId({ id, compact }: { id: string; compact?: boolean }) {
+  const { t: tr } = useI18n("ui");
   const [feedback, setFeedback] = useState<"idCopied" | "copyIdFailed">();
   return (
     <Popover onOpenChange={() => setFeedback(undefined)}>
       <PopoverTrigger
-        aria-label={compact ? "Show task ID" : undefined}
-        title={compact ? "Show task ID" : undefined}
+        aria-label={compact ? tr("Show task ID") : undefined}
+        title={compact ? tr("Show task ID") : undefined}
         className="inline-flex min-h-8 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring sm:min-h-7"
       >
         {compact ? (
           <Icon glyph={info} size={16} />
         ) : (
           <>
-            Task{" "}
+            {tr("Task")}{" "}
             <code
               dir="ltr"
               className="underline decoration-dotted underline-offset-4"
             >
               {id.slice(0, 8)}
             </code>
-            <span className="sr-only">, Show full task ID</span>
+            <span className="sr-only">{tr(", Show full task ID")}</span>
           </>
         )}
       </PopoverTrigger>
       <PopoverContent
-        aria-label="Task ID"
+        aria-label={tr("Task ID")}
         align="start"
         className="w-[min(17rem,var(--available-width))] p-3"
       >
-        <PopoverTitle>Task ID</PopoverTitle>
+        <PopoverTitle>{tr("Task ID")}</PopoverTitle>
         <PopoverDescription>
           <code
             dir="ltr"
@@ -247,13 +251,13 @@ function TaskId({ id, compact }: { id: string; compact?: boolean }) {
             }
           }}
         >
-          Copy task ID
+          {tr("Copy task ID")}
         </Button>
         <span role="status" className="text-xs empty:sr-only">
           {feedback === "idCopied"
-            ? "Copied"
+            ? tr("Copied")
             : feedback
-              ? "Could not copy task ID"
+              ? tr("Could not copy task ID")
               : null}
         </span>
       </PopoverContent>
@@ -266,6 +270,7 @@ export function ControlMessage({
   delivery,
   openChat,
 }: Props & { delivery: Delivery }) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const source = state?.chats.find((c) => c.id === delivery.chatId);
   return (
@@ -291,10 +296,12 @@ export function ControlMessage({
             <Icon glyph={link} size={12} />
           </button>
         ) : (
-          <span className="min-w-0 max-[380px]:col-span-2">another chat</span>
+          <span className="min-w-0 max-[380px]:col-span-2">
+            {tr("another chat")}
+          </span>
         )}
         <div className="chat-extra ms-auto flex shrink-0 items-center max-[380px]:col-start-2 max-[380px]:row-start-1">
-          <Copy text={message.text} label="Copy incoming message" />
+          <Copy text={message.text} label={tr("Copy incoming message")} />
           <TaskId id={delivery.taskId} compact />
         </div>
       </header>
@@ -321,6 +328,7 @@ export function Incoming({
   openSource: (origin: Origin) => void;
   anchorToggle: (target: HTMLButtonElement) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const { open, onOpenChange } = useDisclosure(
     { id: message.turnId, chatId: message.chatId },
@@ -359,7 +367,7 @@ export function Incoming({
           <path d="M13 4H5a2 2 0 0 0-2 2v14l4-3h11a2 2 0 0 0 2-2v-5M21 3l-9 9m0-5v5h5" />
         </svg>
         <span className={open ? "min-w-0" : "truncate"}>
-          From chat{" "}
+          {tr("From chat")}{" "}
           <bdi className="font-medium text-foreground">{origin.title}</bdi>
         </span>
         <ChevronRight className="size-3.5 shrink-0 group-aria-expanded:rotate-90 motion-safe:transition-transform" />
@@ -377,11 +385,13 @@ export function Incoming({
                 {source ? (
                   <Action
                     glyph={link}
-                    label="Open source chat"
+                    label={tr("Open source chat")}
                     onClick={() => openSource(origin)}
                   />
                 ) : (
-                  <span className="text-xs text-dim">Source unavailable</span>
+                  <span className="text-xs text-dim">
+                    {tr("Source unavailable")}
+                  </span>
                 )}
                 {canForward && (
                   <Forward message={message} openChat={openChat} />

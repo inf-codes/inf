@@ -37,6 +37,14 @@ const flag = (value: string) => value === "true" || value === "false";
 // Only these UI settings are shared. Never accept arbitrary browser storage
 // or node-specific keys from a paired device.
 const allowed: Record<string, (value: string) => boolean> = {
+  // The QuickJS server has no Intl. Accept language, script, region and
+  // variant subtags without coupling this list to the installed views.
+  "inf.codes.locale": (value) =>
+    value === "system" ||
+    (value.length <= 128 &&
+      /^(?:[a-z]{2,3}|[a-z]{5,8})(?:-[A-Z][a-z]{3})?(?:-[A-Z]{2}|-\d{3})?(?:-(?:[a-z0-9]{5,8}|[0-9][a-z0-9]{3}))*$/.test(
+        value,
+      )),
   "inf.codes.theme": (value) =>
     ["system", "dark", "light", "oled"].includes(value) ||
     /^custom-[a-f0-9]{32}$/.test(value),

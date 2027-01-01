@@ -147,7 +147,7 @@ export function treeContent(tree: unknown) {
 }
 
 export const documentHash =
-  "sha256-+bTt1cNv/EH3bTIoKr6x/xaWtZwqFD9O4xOGvOpNY5E=";
+  "sha256-qepCUTeqQ51DAm0SJPFUVk1CgHzqint191t/lSDhCDU=";
 declare const __INF_DOCUMENT_SOURCE__: string;
 
 const documentSource =
@@ -238,13 +238,17 @@ function DocumentSurface({
       };
       for (const token of palette)
         paletteValues[`--${token}`] = style.getPropertyValue(`--${token}`);
-      port1.postMessage({ theme: paletteValues });
+      port1.postMessage({
+        theme: paletteValues,
+        lang: root.lang,
+        dir: root.dir,
+      });
     };
     theme();
     const changes = new MutationObserver(theme);
     changes.observe(root, {
       attributes: true,
-      attributeFilter: ["style", "class", "data-theme"],
+      attributeFilter: ["style", "class", "data-theme", "lang", "dir"],
     });
     return () => {
       changes.disconnect();

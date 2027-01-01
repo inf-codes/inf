@@ -10,8 +10,10 @@ type Values = Record<string, string>;
 type Snapshot = { revision: number; values: Values };
 type Cache = { values: Values; pending: Values; initial: boolean };
 const plugin = "inf.preferences";
+const locale = "inf.codes.locale";
 const model = "inf.codes.voice.model";
 const defaults: Values = {
+  [locale]: "system",
   "inf.codes.theme": "system",
   "inf.codes.codeScheme": "auto",
   "inf.codes.chat-list.confirm-delete": "true",
@@ -99,11 +101,14 @@ function checked(snapshot: Snapshot) {
 }
 
 export function usePreferences() {
-  const { state, selected, local, error } = useCore();
+  const { state, selected, local, error, changedPlugins } = useCore();
   const node = state?.identity.nodeId;
-  const enabled = state?.plugins.some(
+  const installed = state?.plugins.find(
     (p) => p.id === plugin && p.enabled !== false,
   );
+  const enabled = !!installed;
+  const [major, minor] = installed?.version?.split(".").map(Number) ?? [];
+  const supportsLocale = major > 1 || (major === 1 && minor >= 2);
   const schedule = useRef<((delay: number) => void) | undefined>(undefined);
   useLayoutEffect(() => {
     if (!node || !enabled) return;
@@ -117,7 +122,11 @@ export function usePreferences() {
     // Both halves of a read/patch must target the same computer, even when
     // the user switches while the transport has a request in flight.
     async function rpc(method: "read" | "patch", params: object) {
-      const call = { plugin, method, params };
+      const call = {
+        plugin,
+        method,
+        params: supportsLocale ? { ...params, includeLocale: true } : params,
+      };
       return checked(
         selected === null
           ? await local<Snapshot>("plugin.call", call)
@@ -159,6 +168,8 @@ export function usePreferences() {
             if (!(name in remote.values)) changes[name] ??= value;
           }
         }
+        // Keep local language edits pending until the selected host upgrades.
+        if (!supportsLocale) delete changes[locale];
         const saved = Object.keys(changes).some(
           (name) => remote.values[name] !== changes[name],
         )
@@ -219,9 +230,14 @@ export function usePreferences() {
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [node, enabled, local, selected]);
+  }, [node, enabled, local, selected, supportsLocale]);
   // Successful plugin writes advance the Core cursor on every connected client.
-  useEffect(() => schedule.current?.(650), [state?.cursor]);
+  // Read a known preference edit on this poll. Unrelated chat activity can
+  // still coalesce, and older event sources only need to provide a cursor.
+  useEffect(
+    () => schedule.current?.(changedPlugins?.includes(plugin) ? 0 : 650),
+    [state?.cursor, changedPlugins],
+  );
   useEffect(() => {
     if (!error) schedule.current?.(0);
   }, [error]);

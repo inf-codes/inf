@@ -17,6 +17,7 @@ import {
   Icon,
   type Project,
   useCore,
+  useI18n,
   type Workspace,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useRef, useState } from "react";
@@ -34,6 +35,7 @@ export function NewWorktree({
   disabled: boolean;
   onCreated: (workspaceId: string) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { plugin, state, error } = useCore();
   const field = useId();
   const [open, setOpen] = useState(false);
@@ -114,17 +116,18 @@ export function NewWorktree({
         }
       >
         <Icon glyph={branch} size={14} />
-        New worktree
+        {tr("New worktree")}
       </DialogTrigger>
       <DialogContent
         showCloseButton={!pending}
         className="grid-cols-[minmax(0,1fr)] sm:max-w-md"
       >
         <DialogHeader className="pr-7">
-          <DialogTitle>New worktree</DialogTitle>
+          <DialogTitle>{tr("New worktree")}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
             Create a branch from the latest commit in{" "}
-            <strong>{project.name}</strong> on <strong>{device}</strong>.
+            <strong>{project.name}</strong> {tr("on")} <strong>{device}</strong>
+            .
           </DialogDescription>
         </DialogHeader>
         <form
@@ -135,7 +138,7 @@ export function NewWorktree({
           }}
         >
           <div className="grid min-w-0 gap-2">
-            <Label htmlFor={field}>Worktree name</Label>
+            <Label htmlFor={field}>{tr("Worktree name")}</Label>
             <Input
               id={field}
               placeholder="feature-name"
@@ -158,15 +161,15 @@ export function NewWorktree({
               id={`${field}-help`}
               className={`text-xs ${slug && !valid ? "text-destructive" : "text-muted-foreground"}`}
             >
-              Use lowercase letters, numbers and hyphens between words.
+              {tr("Use lowercase letters, numbers and hyphens between words.")}
             </p>
           </div>
           <dl className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 rounded-xl border border-border bg-muted/40 p-3 text-xs">
-            <dt className="text-muted-foreground">Branch</dt>
+            <dt className="text-muted-foreground">{tr("Branch")}</dt>
             <dd dir="ltr" className="wrap-anywhere font-mono">
               inf/{suffix}
             </dd>
-            <dt className="text-muted-foreground">Folder</dt>
+            <dt className="text-muted-foreground">{tr("Folder")}</dt>
             <dd dir="ltr" className="wrap-anywhere font-mono select-text">
               {path}
             </dd>
@@ -185,13 +188,13 @@ export function NewWorktree({
                 <Button type="button" variant="outline" disabled={pending} />
               }
             >
-              {created ? "Close" : "Cancel"}
+              {created ? tr("Close") : tr("Cancel")}
             </DialogClose>
             <Button
               type="submit"
               disabled={!valid || disabled || pending || !!created}
             >
-              {pending ? "Creating…" : "Create worktree"}
+              {pending ? tr("Creating…") : tr("Create worktree")}
             </Button>
           </DialogFooter>
         </form>

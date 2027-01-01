@@ -16,6 +16,7 @@ import {
   type PageProps,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useCallback, useId, useRef, useState } from "react";
 import { pluginId, type Report, readSettings } from "./client";
@@ -43,6 +44,7 @@ export function NetworkPanel({
   configure(enabled: boolean): void;
   openDevices?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const control = useId();
   const hint = useId();
   const status = report?.status;
@@ -68,7 +70,7 @@ export function NetworkPanel({
               aria-hidden="true"
               className={refreshing ? "motion-safe:animate-spin" : undefined}
             />
-            {refreshing ? "Refreshing…" : "Refresh"}
+            {refreshing ? tr("Refreshing…") : tr("Refresh")}
           </Button>
         </div>
         {status ? (
@@ -77,11 +79,12 @@ export function NetworkPanel({
               <div className="ui-row flex-nowrap">
                 <div className="min-w-0 space-y-1">
                   <Label className="leading-5" htmlFor={control}>
-                    Allow local connections
+                    {tr("Allow local connections")}
                   </Label>
                   <p className="ui-hint" id={hint}>
-                    Use a network you trust. Only devices you approve can
-                    connect.
+                    {tr(
+                      "Use a network you trust. Only devices you approve can connect.",
+                    )}
                   </p>
                 </div>
                 <Switch
@@ -97,16 +100,16 @@ export function NetworkPanel({
               <span className="inline-flex items-center gap-2 font-medium">
                 <StatusDot active={ready} />
                 {saving
-                  ? "Updating…"
+                  ? tr("Updating…")
                   : ready
-                    ? "Available"
+                    ? tr("Available")
                     : status.enabled
-                      ? "Unavailable"
-                      : "Off"}
+                      ? tr("Unavailable")
+                      : tr("Off")}
               </span>
               {status.address && !saving && (
                 <span className="min-w-0">
-                  <span className="sr-only">LAN address </span>
+                  <span className="sr-only">{tr("LAN address")} </span>
                   <code className="select-all text-sm wrap-anywhere" dir="ltr">
                     {status.address}
                   </code>
@@ -117,20 +120,25 @@ export function NetworkPanel({
         ) : report ? (
           <p className="ui-hint">
             {report.access === "create"
-              ? "Create a network in Inf Devices first. Then return here to allow local connections."
-              : "Only the computer that created this network can accept local connections."}
+              ? tr(
+                  "Create a network in Inf Devices first. Then return here to allow local connections.",
+                )
+              : tr(
+                  "Only the computer that created this network can accept local connections.",
+                )}
           </p>
         ) : (
           !failure && (
             <p className="ui-hint" role="status">
-              Checking local network…
+              {tr("Checking local network…")}
             </p>
           )
         )}
         {report?.access === "viewer" && (
           <p className="ui-hint">
-            To change this setting, open Local Network on the computer that
-            created the network.
+            {tr(
+              "To change this setting, open Local Network on the computer that created the network.",
+            )}
           </p>
         )}
         {failure && (
@@ -147,28 +155,32 @@ export function NetworkPanel({
       {status && (
         <section className="space-y-2">
           <h3 className="ui-heading flex items-center gap-2">
-            <ShieldCheck aria-hidden="true" className="size-5 shrink-0" /> Pair
-            a device
+            <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />{" "}
+            {tr("Pair a device")}
           </h3>
           <ol className="list-decimal space-y-2 ps-5 text-sm leading-5 marker:text-muted-foreground">
             <li>
-              Connect both devices to the same network and turn on local
-              connections on the owner computer.
+              {tr(
+                "Connect both devices to the same network and turn on local connections on the owner computer.",
+              )}
             </li>
             <li>
-              On that computer, open <strong>Inf Devices</strong>, choose{" "}
-              <strong>Connect phone</strong> or{" "}
-              <strong>Add computer or server</strong> and select{" "}
-              <strong>Use local network</strong>.
+              {tr("On that computer, open")}{" "}
+              <strong>{tr("Inf Devices")}</strong>
+              {tr(", choose")} <strong>{tr("Connect phone")}</strong> {tr("or")}{" "}
+              <strong>{tr("Add computer or server")}</strong> {tr("and select")}{" "}
+              <strong>{tr("Use local network")}</strong>.
             </li>
             <li>
-              Scan the QR code or enter the one-time invitation in Inf. Approve
-              only if all seven emoji match in order.
+              {tr(
+                "Scan the QR code or enter the one-time invitation in Inf. Approve only if all seven emoji match in order.",
+              )}
             </li>
           </ol>
           <p className="ui-hint">
-            The address alone grants no access. LAN connections work only on
-            this network while the owner computer keeps the same IP address.
+            {tr(
+              "The address alone grants no access. LAN connections work only on this network while the owner computer keeps the same IP address.",
+            )}
           </p>
         </section>
       )}
@@ -179,7 +191,7 @@ export function NetworkPanel({
           disabled={saving}
           onClick={openDevices}
         >
-          Open Inf Devices
+          {tr("Open Inf Devices")}
         </Button>
       )}
     </div>
@@ -267,12 +279,13 @@ function Settings() {
 }
 
 function Page({ active }: PageProps) {
+  const { t: tr } = useI18n("ui");
   const { state, selected, error } = useCore();
   if (!active) return null;
   if (!state || error)
     return (
       <p className="ui-empty" role="status">
-        Reconnect to the computer to check local connections.
+        {tr("Reconnect to the computer to check local connections.")}
       </p>
     );
   if (
@@ -282,7 +295,7 @@ function Page({ active }: PageProps) {
   )
     return (
       <p className="ui-empty">
-        Enable Local Network in Plugins on the selected computer.
+        {tr("Enable Local Network in Plugins on the selected computer.")}
       </p>
     );
   return (

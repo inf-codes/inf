@@ -12,7 +12,7 @@ import {
   Smartphone,
 } from "@inf.codes/ui/components/icons";
 import { providerMark } from "@inf.codes/ui/components/provider-icons";
-import { Icon } from "@inf.codes/ui-runtime";
+import { Icon, type Translate, useI18n } from "@inf.codes/ui-runtime";
 import type { Attention } from "./chat-tree";
 import type { ProjectOption } from "./directory";
 
@@ -83,43 +83,42 @@ export function ProjectLabel({
   );
 }
 
-const russian =
-  typeof navigator !== "undefined" && navigator.language?.startsWith("ru");
-
-export function age(time: number, now: number) {
+export function age(time: number, now: number, tr: Translate) {
   const minutes = Math.floor((now - time) / 60000);
-  if (minutes < 1) return russian ? "сейчас" : "now";
-  if (minutes < 60) return minutes + (russian ? " мин" : "m");
-  if (minutes < 1440) return Math.floor(minutes / 60) + (russian ? " ч" : "h");
+  if (minutes < 1) return tr("now");
+  if (minutes < 60) return tr("{count}m", { count: minutes });
+  if (minutes < 1440)
+    return tr("{count}h", { count: Math.floor(minutes / 60) });
   const days = Math.floor(minutes / 1440);
-  if (days < 7) return days + (russian ? " дн" : "d");
-  if (days < 30) return Math.floor(days / 7) + (russian ? " нед" : "w");
-  if (days < 365) return Math.floor(days / 30) + (russian ? " мес" : "mo");
-  return Math.floor(days / 365) + (russian ? " г" : "y");
+  if (days < 7) return tr("{count}d", { count: days });
+  if (days < 30) return tr("{count}w", { count: Math.floor(days / 7) });
+  if (days < 365) return tr("{count}mo", { count: Math.floor(days / 30) });
+  return tr("{count}y", { count: Math.floor(days / 365) });
 }
 
-export function statusLabel(status?: string) {
+export function statusLabel(status: string | undefined, tr: Translate) {
   switch (status) {
     case "running":
-      return russian ? "Работает" : "Working";
+      return tr("Working");
     case "waiting":
     case "waiting_for_input":
-      return russian ? "Ждёт ответа" : "Needs you";
+      return tr("Needs you");
     case "queued":
-      return russian ? "В очереди" : "Queued";
+      return tr("Queued");
     case "failed":
-      return russian ? "Ошибка" : "Failed";
+      return tr("Failed");
     case "interrupted":
-      return russian ? "Прервано" : "Interrupted";
+      return tr("Interrupted");
     case "cancelled":
-      return russian ? "Отменено" : "Cancelled";
+      return tr("Cancelled");
     case "offline":
-      return "Offline";
+      return tr("Offline");
   }
 }
 
 export function Status({ status }: { status: string }) {
-  const label = statusLabel(status);
+  const { t: tr } = useI18n("ui");
+  const label = statusLabel(status, tr);
   if (!label)
     return (
       <span className="max-w-[40%] truncate text-xs text-muted-foreground">
@@ -166,7 +165,10 @@ export function ChildBadge({
   provider?: string;
   agents?: boolean;
 }) {
-  const description = [count, statusLabel(state)].filter(Boolean).join(" · ");
+  const { t: tr } = useI18n("ui");
+  const description = [count, statusLabel(state, tr)]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <Button
       type="button"

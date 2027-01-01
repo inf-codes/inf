@@ -31,6 +31,10 @@ The client retries reads after reconnection. Commands never replay automatically
 
 Build a `metadata.key(identity, plugin, method)` with the plugin version and CLI binding revision. `metadata.peek(key)` reads synchronously. `metadata.load(key, fetch, refresh)` coalesces concurrent reads. Data normally stays fresh for 30 seconds. A forced refresh skips that window and retains a previous result for up to ten minutes. The memory cache holds up to 32 settled entries. Use it for identical parameterless reads. Exclude commands, keys and chat history.
 
+## Interface language
+
+Host settings use `useLanguage()` to list `languages` contributed by enabled views and call `setLanguage(tag)` on selection. `language` stores the choice, including `system`. The resolved `locale` follows the device when that setting is active. The selected computer shares the choice through `inf.preferences`. Use [`useI18n`](/en/ui/views#i18n) inside plugins, including isolated views.
+
 ## Registry and updates
 
 - `Registry` accepts the required root owner's ID and a list of mandatory plugins. `register` and `replace` stage contributions together. Use `get`, `catalog` and `subscribe` to display and observe slots. `setEnabled` controls optional owners.

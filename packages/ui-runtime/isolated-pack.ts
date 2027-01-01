@@ -6,6 +6,7 @@ import {
   fstatSync,
   lstatSync,
   openSync,
+  readdirSync,
   readSync,
   realpathSync,
 } from "node:fs";
@@ -18,6 +19,7 @@ function reader(folder: string) {
   const root = realpathSync(folder);
   const files = new Map<string, string>();
   let total = 0;
+  let sources = 0;
   return (name: string, optional = false) => {
     const cached = files.get(name);
     if (cached !== undefined) return cached;
@@ -47,13 +49,17 @@ function reader(folder: string) {
     try {
       const stat = fstatSync(fd);
       const real = realpathSync(file);
-      total += stat.size;
+      // Catalogs share the same size, link and path checks as the code.
+      // Charge metadata too, so many tiny files cannot bypass the byte budget.
+      const dictionary = name.startsWith("locales/") && name.endsWith(".json");
+      total += stat.size + (dictionary ? 256 : 0);
+      if (!dictionary) sources++;
       if (
         !real.startsWith(root + sep) ||
         !stat.isFile() ||
         stat.nlink !== 1 ||
         stat.size > (name === "plugin.json" ? 32768 : limit) ||
-        files.size >= 128 ||
+        sources > 128 ||
         total > 4 * limit
       )
         throw Error("Invalid or oversized plugin source");
@@ -69,6 +75,80 @@ function reader(folder: string) {
       closeSync(fd);
     }
   };
+}
+
+export function translationTag(name: string) {
+  try {
+    const tag = new Intl.Locale(name).baseName;
+    if (
+      tag !== "system" &&
+      tag.length <= 128 &&
+      tag === Intl.getCanonicalLocales(name)[0]
+    )
+      return tag;
+  } catch {
+    // Report the offending tag rather than an engine-specific Intl error.
+  }
+  throw Error(`Invalid translation language: ${name}`);
+}
+
+// Also used by the bundled and signed compilers. Keep the desktop compiler
+// self-contained and use its confined reader for every dictionary.
+export function readLocales(
+  folder: string,
+  read = reader(folder),
+  onPlaceholder?: (tag: string, key: string) => void,
+) {
+  const dir = join(folder, "locales");
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  if (!stat) return;
+  if (!stat.isDirectory()) throw Error("Expected a locales directory");
+  const catalog: Record<string, Record<string, string>> = Object.create(null);
+  for (const file of readdirSync(dir).sort()) {
+    if (!file.endsWith(".json")) continue;
+    const parts = file.slice(0, -5).split(".");
+    const name = parts.pop() ?? "";
+    const tag = translationTag(name);
+    catalog[tag] ??= Object.create(null);
+    const messages = catalog[tag];
+    function flatten(input: unknown, path: string[], depth: number) {
+      if (
+        !input ||
+        typeof input !== "object" ||
+        Array.isArray(input) ||
+        depth > 16
+      )
+        throw Error(`Invalid translations in ${file}`);
+      for (const [field, value] of Object.entries(input)) {
+        const key = [...path, field].join(".");
+        // Keep unfinished keys for the sync tool, but out of the bundle so
+        // they don't block a fallback or advertise a blank language.
+        if (value === null && field.trim()) {
+          onPlaceholder?.(tag, key);
+          continue;
+        }
+        if (!field.trim() || Object.hasOwn(messages, key))
+          throw Error(`Empty or duplicate translation in ${file}: ${key}`);
+        if (typeof value === "string") messages[key] = value;
+        else flatten(value, [...path, field], depth + 1);
+      }
+    }
+    flatten(JSON.parse(read("locales/" + file) ?? ""), parts, 0);
+  }
+  for (const [tag, messages] of Object.entries(catalog)) {
+    if (!Object.keys(messages).length) delete catalog[tag];
+  }
+  return Object.keys(catalog).length ? catalog : undefined;
+}
+
+export function localizedView(
+  folder: string,
+  read?: ReturnType<typeof reader>,
+) {
+  const data = readLocales(folder, read);
+  if (!data) return "view";
+  // Treat keys like "__proto__" as plain JSON, including in generated code.
+  return `(ui) => { ui.i18n?.register(JSON.parse(${JSON.stringify(JSON.stringify(data))})); return view(ui); }`;
 }
 
 type SDK = Record<string, string>;
@@ -156,7 +236,7 @@ export async function packIsolated(folder: string, sdk: SDK) {
             );
             builder.onLoad({ filter: /.*/, namespace: "inf-entry" }, () => ({
               contents: ui
-                ? 'import setup from "./entry"; globalThis.__infSetup = setup;'
+                ? `import view from "./entry"; globalThis.__infSetup = ${localizedView(folder, read)};`
                 : 'export {default} from "./entry";',
               loader: "js",
             }));

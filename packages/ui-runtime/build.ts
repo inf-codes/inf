@@ -2,6 +2,7 @@ import { realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
 import policy from "./distribution.json";
+import { localizedView } from "./isolated-pack";
 import { writeOfficial } from "./official";
 import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
@@ -237,7 +238,7 @@ for (const [id, folder] of Object.entries(entries)) {
     `
     import "./${style}";
     import view from "./${view}";
-    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, view);
+    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, ${localizedView(dir)});
   `,
     style,
   );

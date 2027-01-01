@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { chmod, mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
@@ -144,6 +145,7 @@ test.skipIf(process.platform === "win32")(
       await claude.getByText("Claude Code CLI · Available").waitFor();
       expect(await page.getByLabel("Executable path").count()).toBe(0);
       await button("Configure Claude Code").click();
+      await claude.getByText(/up to 48 hours/).waitFor();
       const input = claude.getByLabel("Executable path");
       expect(await input.inputValue()).toBe(
         await realpath(join(bin, "claude")),
@@ -172,6 +174,51 @@ test.skipIf(process.platform === "win32")(
       expect(await page.getByLabel("Executable path").count()).toBe(0);
       expect(scans).toBe(1);
       expect([...catalogs].sort()).toEqual(expected);
+      expect(await Bun.file(marker).exists()).toBe(false);
+      expect(errors).toEqual([]);
+    } finally {
+      await browser.close();
+      await core.stop();
+    }
+  },
+  30000,
+);
+
+test.skipIf(process.platform === "win32")(
+  "a previous five-minute approval shows the saved path and new limit before reconnecting",
+  async () => {
+    const { browser, connect, errors, home } = await desktopHarness();
+    const { core: first, marker, bin } = await profile(home, "claude");
+    const page = browser.pages()[0];
+    await first.call("binaries.list");
+    await first.stop();
+    const db = new Database(join(first.profile, "core.sqlite"), {
+      create: false,
+    });
+    try {
+      db.run(`UPDATE native_bindings SET version='0.1.0',
+                operations=json_set(operations,'$.prompt.timeoutMs',300000)
+              WHERE binary='claude'`);
+    } finally {
+      db.close();
+    }
+    const core = start(first.profile, productionCatalog, { HOME: home });
+    try {
+      await connect(page, core.call);
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      const claude = page.getByRole("region", { name: "Claude Code" });
+      await claude.getByText("Claude Code CLI · Reconnect required").waitFor();
+      await claude
+        .getByRole("button", { name: "Configure Claude Code" })
+        .click();
+      await claude.getByText(/Check the executable path.*48 hours/).waitFor();
+      expect(await claude.getByLabel("Executable path").inputValue()).toBe(
+        await realpath(join(bin, "claude")),
+      );
+      await claude
+        .getByRole("button", { name: "Connect", exact: true })
+        .click();
+      await claude.getByText("Claude Code CLI · Available").waitFor();
       expect(await Bun.file(marker).exists()).toBe(false);
       expect(errors).toEqual([]);
     } finally {

@@ -25,6 +25,7 @@ import {
   Slot,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   type CSSProperties,
@@ -45,6 +46,7 @@ import type { Selection } from "./slots";
 const draftId = (workspaceId?: string) => `draft:${workspaceId ?? ""}`;
 
 function Workbench() {
+  const { t: tr } = useI18n("ui");
   const { state, selected: peer, error, selectNode, plugin } = useCore();
   const node = state?.identity.nodeId ?? "";
   const [selection, select] = useState<Record<string, string>>({});
@@ -332,10 +334,10 @@ function Workbench() {
     panel
   );
   const title = opening
-    ? "Open repository"
+    ? tr("Open repository")
     : draft
-      ? "New chat"
-      : (chat?.title ?? "Workspace");
+      ? tr("New chat")
+      : (chat?.title ?? tr("Workspace"));
   const turn = chat
     ? state?.turns.filter((item) => item.chatId === chat.id).at(-1)
     : undefined;
@@ -364,7 +366,7 @@ function Workbench() {
           <ActivityButton
             icon={House}
             active={!screens.activeId && !route}
-            label="Chats"
+            label={tr("Chats")}
             onClick={() => {
               if (screens.activeId) {
                 screens.clear();
@@ -394,7 +396,7 @@ function Workbench() {
             const icon = items[0].icon;
             return (
               <Button
-                key={label}
+                key={items[0].id}
                 data-rail-key={items[0].id}
                 aria-current={current && !screens.activeId ? "page" : undefined}
                 aria-label={label}
@@ -422,7 +424,7 @@ function Workbench() {
         >
           <header className="workspace-titlebar" data-tauri-drag-region="">
             <fieldset
-              aria-label="Chat navigation"
+              aria-label={tr("Chat navigation")}
               className="workspace-navigation"
               data-tauri-drag-region=""
               data-sidebar={visible && !drawer}
@@ -431,14 +433,14 @@ function Workbench() {
                 <>
                   <ActivityButton
                     compact
-                    label="Go back"
+                    label={tr("Go back")}
                     onClick={() => travel(history.back)}
                     disabled={!history.back}
                     icon={ArrowLeft}
                   />
                   <ActivityButton
                     compact
-                    label="Go forward"
+                    label={tr("Go forward")}
                     onClick={() => travel(history.forward)}
                     disabled={!history.forward}
                     icon={ArrowRight}
@@ -448,7 +450,7 @@ function Workbench() {
               <ActivityButton
                 compact
                 icon={PanelLeft}
-                label="Toggle sidebar"
+                label={tr("Toggle sidebar")}
                 onClick={toggle}
               />
             </fieldset>
@@ -480,9 +482,9 @@ function Workbench() {
                 <ActivityButton
                   compact
                   icon={Plus}
-                  label={["New chat in", project?.name ?? workspace.path].join(
-                    " ",
-                  )}
+                  label={tr("New chat in {name}", {
+                    name: project?.name ?? workspace.path,
+                  })}
                   onClick={() => newChat(workspace.id)}
                 />
               )}
@@ -502,10 +504,10 @@ function Workbench() {
                 >
                   <div className="flex items-center justify-between border-b border-border px-3 py-1">
                     <SheetTitle>
-                      {route ? (group ?? "Workspace") : "Chats"}
+                      {route ? (group ?? tr("Workspace")) : tr("Chats")}
                     </SheetTitle>
                     <SheetClose
-                      aria-label="Close sidebar"
+                      aria-label={tr("Close sidebar")}
                       render={
                         <Button
                           variant="ghost"
@@ -518,10 +520,10 @@ function Workbench() {
                     </SheetClose>
                   </div>
                   <SheetDescription className="sr-only">
-                    Chat history across devices
+                    {tr("Chat history across devices")}
                   </SheetDescription>
                   <aside
-                    aria-label="Chats"
+                    aria-label={tr("Chats")}
                     className="flex min-h-0 flex-1 flex-col"
                   >
                     {container}
@@ -530,7 +532,7 @@ function Workbench() {
               </Sheet>
             ) : (
               <aside
-                aria-label="Chats"
+                aria-label={tr("Chats")}
                 className="workspace-sidebar"
                 hidden={!visible}
               >

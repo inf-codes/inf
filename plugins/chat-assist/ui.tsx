@@ -13,6 +13,7 @@ import {
   type Turn,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   type ButtonHTMLAttributes,
@@ -64,6 +65,7 @@ function sameOptions(a: Preferences, b: Preferences) {
 }
 
 function PreferencesForm() {
+  const { t: tr } = useI18n("ui");
   const { plugin, query, state, error: offline } = useCore();
   const settings = useArea("settings.pages/v1");
   const [stored, store] = useState<Preferences>();
@@ -171,9 +173,11 @@ function PreferencesForm() {
       <div className="ui-group">
         <div className="ui-row">
           <div className="min-w-0 flex-1 basis-44">
-            <p className="font-medium">Codex is unavailable</p>
+            <p className="font-medium">{tr("Codex is unavailable")}</p>
             <p className="mt-0.5 text-(length:--text-ui) text-muted-foreground">
-              Enable and connect Codex in Providers to use chat suggestions.
+              {tr(
+                "Enable and connect Codex in Providers to use chat suggestions.",
+              )}
             </p>
           </div>
           {settings.canOpen("inf.providers/providers") && (
@@ -183,7 +187,7 @@ function PreferencesForm() {
               className="pointer-coarse:h-11"
               onClick={() => settings.open("inf.providers/providers")}
             >
-              Open providers
+              {tr("Open providers")}
             </Button>
           )}
         </div>
@@ -200,30 +204,30 @@ function PreferencesForm() {
       {values ? (
         <>
           <section>
-            <h3 className="ui-heading mb-3">After a Codex reply</h3>
+            <h3 className="ui-heading mb-3">{tr("After a Codex reply")}</h3>
             <div className="ui-group">
               <Label
                 htmlFor="assist-followup"
                 className="ui-row cursor-pointer flex-nowrap gap-4 leading-5"
               >
                 <span className="min-w-0">
-                  Suggest a follow-up
+                  {tr("Suggest a follow-up")}
                   <span
                     id="assist-followup-hint"
                     className="mt-0.5 block text-(length:--text-ui) leading-5 font-normal text-pretty text-muted-foreground"
                   >
                     <span className="pointer-coarse:hidden">
-                      Press Tab or →
+                      {tr("Press Tab or →")}
                     </span>
                     <span className="hidden pointer-coarse:inline">
-                      Swipe right
+                      {tr("Swipe right")}
                     </span>{" "}
-                    to insert a draft. You decide when to send it.
+                    {tr("to insert a draft. You decide when to send it.")}
                   </span>
                 </span>
                 <Switch
                   id="assist-followup"
-                  aria-label="Suggest a follow-up"
+                  aria-label={tr("Suggest a follow-up")}
                   aria-describedby="assist-followup-hint assist-cost"
                   disabled={busy}
                   checked={values.enabled}
@@ -235,17 +239,17 @@ function PreferencesForm() {
                 className="ui-row cursor-pointer flex-nowrap gap-4 leading-5"
               >
                 <span className="min-w-0">
-                  Automatic titles
+                  {tr("Automatic titles")}
                   <span
                     id="assist-titles-hint"
                     className="mt-0.5 block text-(length:--text-ui) leading-5 font-normal text-pretty text-muted-foreground"
                   >
-                    Name new chats in the language of the conversation.
+                    {tr("Name new chats in the language of the conversation.")}
                   </span>
                 </span>
                 <Switch
                   id="assist-titles"
-                  aria-label="Automatic titles"
+                  aria-label={tr("Automatic titles")}
                   aria-describedby="assist-titles-hint assist-cost"
                   disabled={busy}
                   checked={values.titles}
@@ -257,23 +261,25 @@ function PreferencesForm() {
               id="assist-cost"
               className="ui-hint mt-2 text-(length:--text-ui)"
             >
-              Both options are off by default. Enabling either may add a
-              billable request to the selected Codex model.
+              {tr(
+                "Both options are off by default. Enabling either may add a billable request to the selected Codex model.",
+              )}
             </p>
           </section>
           <section>
-            <h3 className="ui-heading mb-3">Context and privacy</h3>
+            <h3 className="ui-heading mb-3">{tr("Context and privacy")}</h3>
             <div className="ui-group">
               <div className="ui-row flex-nowrap gap-3">
                 <div className="min-w-0">
                   <Label className="leading-5" htmlFor="assist-limit">
-                    Context limit<span className="sr-only"> in characters</span>
+                    {tr("Context limit")}
+                    <span className="sr-only"> {tr("in characters")}</span>
                   </Label>
                   <p
                     id="assist-range"
                     className={`mt-0.5 text-(length:--text-ui) leading-5 ${invalid ? "text-destructive" : "text-muted-foreground"}`}
                   >
-                    4,000–120,000 characters
+                    {tr("4,000–120,000 characters")}
                   </p>
                 </div>
                 <Input
@@ -299,9 +305,9 @@ function PreferencesForm() {
               id="assist-privacy"
               className="ui-hint mt-2 text-(length:--text-ui)"
             >
-              Codex receives text from up to 400 recent messages. Inf excludes
-              drafts and files and masks common key formats. Other sensitive
-              text may remain.
+              {tr(
+                "Codex receives text from up to 400 recent messages. Inf excludes drafts and files and masks common key formats. Other sensitive text may remain.",
+              )}
             </p>
           </section>
           <div className="flex flex-wrap items-center justify-end gap-3">
@@ -311,7 +317,7 @@ function PreferencesForm() {
                 className="flex items-center gap-1.5 text-(length:--text-ui) text-muted-foreground"
               >
                 <CircleCheck aria-hidden="true" className="size-4 text-brand" />
-                Saved
+                {tr("Saved")}
               </span>
             )}
             <Button
@@ -319,14 +325,14 @@ function PreferencesForm() {
               type="submit"
               disabled={busy || invalid || conflict || !dirty}
             >
-              {busy ? "Saving…" : "Save changes"}
+              {busy ? tr("Saving…") : tr("Save changes")}
             </Button>
           </div>
         </>
       ) : (
         !error && (
           <p className="ui-hint" role="status">
-            Loading…
+            {tr("Loading…")}
           </p>
         )
       )}
@@ -351,7 +357,7 @@ function PreferencesForm() {
               schedule.current?.(true);
             }}
           >
-            Reload settings
+            {tr("Reload settings")}
           </Button>
         </div>
       )}
@@ -388,6 +394,7 @@ function Suggestion({
   input,
   accept,
 }: Context & { turnId: string }) {
+  const { t: tr } = useI18n("ui");
   const { query, state } = useCore();
   const page = useArea("workbench.pages/v1");
   const description = useId();
@@ -681,7 +688,8 @@ function Suggestion({
       className="pointer-events-none absolute inset-x-0 top-0 flex min-w-0 items-center gap-2 pl-2 text-muted-foreground select-none"
     >
       <span className="sr-only" role="status" id={description}>
-        Suggestion: {text}. Insert with Tab or right arrow. Dismiss with Escape.
+        {tr("Suggestion:")} {text}
+        {tr(". Insert with Tab or right arrow. Dismiss with Escape.")}
       </span>
       <span
         aria-hidden="true"
@@ -700,14 +708,16 @@ function Suggestion({
         >
           <span className="rounded border border-foreground/15 px-1.5 text-xs leading-5 whitespace-nowrap">
             <span className="pointer-coarse:hidden">Tab / →</span>
-            <span className="hidden pointer-coarse:inline">Swipe →</span>
+            <span className="hidden pointer-coarse:inline">
+              {tr("Swipe →")}
+            </span>
           </span>
         </button>
         <button
           type="button"
           className="pointer-events-auto grid size-8 place-items-center rounded-lg outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label="Dismiss suggestion"
-          title="Dismiss suggestion (Esc)"
+          aria-label={tr("Dismiss suggestion")}
+          title={tr("Dismiss suggestion (Esc)")}
           onPointerDown={(event) => event.preventDefault()}
           onClick={() => dismiss()}
         >

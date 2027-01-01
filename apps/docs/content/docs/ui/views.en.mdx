@@ -37,6 +37,28 @@ Inside a component, call `const { state, plugin } = useCore()`. While loading, `
 
 `await plugin<Result>("example.scratchpad", "load", {})` sends a request to the selected node. Grant `rpc:example.scratchpad/load` for an isolated view. Update component state on success. On failure, offer to retry the read. [Scratchpad](/en/tutorial/save#source) shows loading and revision-checked writes.
 
+## Translate a plugin [#i18n]
+
+Add a `locales` directory next to `plugin.json`. Both isolated and signed views can read their own messages with `useI18n`. The plugin compiler includes the dictionaries in the UI bundle. Each enabled plugin contributes its languages to **Settings → General → Interface language**. Rebuild and update the plugin when you add a file. Switching between installed languages updates open views immediately.
+
+For example, put `{"save":"Save","navigation.notes":"Quick notes"}` in `locales/en.json` and `{"save":"Salvar","navigation.notes":"Notas rápidas"}` in `locales/pt-BR.json`. The second key labels the navigation item whose local ID is `notes`. Keep the ID unchanged. Call the hook in a component.
+
+```tsx
+import { useI18n } from "@inf.codes/ui-runtime";
+
+export function SaveButton({ save }: { save: () => void }) {
+  const { t } = useI18n();
+  return <button onClick={save}>{t("save")}</button>;
+}
+```
+
+- Use a BCP 47 language tag, such as `ja`, `pt-BR` or `zh-Hant`. Each key falls back independently from region to script, language, English, then the supplied default or the key itself. A partial regional file is enough.
+- `useI18n("actions")` looks up `actions.save` for `t("save")`. You can store it in `locales/actions.fr.json` as `{"save":"Enregistrer"}` or nest it in `locales/fr.json`. Define a key only once per language.
+- Pass variables with `t("greeting", { name })` for a message such as `Hello, {name}`. A numeric `count` selects plural keys such as `files.one` and `files.other`. Use the hook's `locale` for date and number formatting. Keep user data out of translation keys.
+- From the repository root, `bun run i18n:sync fr examples/notes` adds missing keys as `null` without replacing existing translations. Fill them in, then run `bun run i18n:sync fr examples/notes --check`. Omit the folder to target all bundled views. Empty templates stay out of the language menu.
+
+Signed views using this API require `minAppVersion` of at least `1.3.1`. The folder importer uses a closed manifest format. Omit that field for isolated installations.
+
 ## Styles and builds
 
 In folders use plain CSS with theme variables such as `var(--background)` and `var(--foreground)`. Import `Button` from `@inf.codes/ui/components/button`. Trusted builds share React and the runtime with the host. They can use `@inf.codes/ui` components from the [project library](https://github.com/inf-codes/inf/tree/main/packages/ui) and `@tailwind utilities;` in a stylesheet for scoped utilities.

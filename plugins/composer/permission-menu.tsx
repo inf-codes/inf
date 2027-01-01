@@ -18,6 +18,7 @@ import {
   ShieldAlert,
   ShieldCheck,
 } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import type { Permission } from "./permissions";
 
 const permissions = [
@@ -55,6 +56,7 @@ export function PermissionMenu({
   disabled,
   device,
 }: Props & { disabled: boolean; device: string }) {
+  const { t: tr } = useI18n("ui");
   const active = permissions.find((p) => p.value === value) ?? permissions[0];
   const Glyph =
     value === "full" ? ShieldAlert : value === "auto" ? ShieldCheck : Shield;
@@ -78,10 +80,10 @@ export function PermissionMenu({
               <>
                 <span className="hidden @min-[26rem]/editor:inline">
                   {value === "full"
-                    ? "Full access"
+                    ? tr("Full access")
                     : value === "auto"
-                      ? "Auto review"
-                      : "Workspace write"}
+                      ? tr("Auto review")
+                      : tr("Workspace write")}
                 </span>
                 <span className="text-[11px] @min-[26rem]/editor:hidden">
                   {active.short}
@@ -99,9 +101,9 @@ export function PermissionMenu({
       >
         <DropdownMenuGroup>
           <DropdownMenuLabel className="px-2 pt-1.5 pb-1 text-xs text-muted-foreground">
-            Agent permissions
+            {tr("Agent permissions")}
             <span className="block truncate font-normal">
-              All Codex chats · {device}
+              {tr("All Codex chats ·")} {device}
             </span>
           </DropdownMenuLabel>
           <DropdownMenuRadioGroup
@@ -150,6 +152,7 @@ export function FullAccess({
   allow: () => void;
   close: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   return (
     <Dialog
       open={open}
@@ -158,22 +161,22 @@ export function FullAccess({
       }}
     >
       <DialogContent>
-        <DialogTitle>Give Codex full access?</DialogTitle>
+        <DialogTitle>{tr("Give Codex full access?")}</DialogTitle>
         <p>
           Codex can run commands, access the network and change files anywhere
           on <strong className="wrap-anywhere">{device}</strong> without asking.
         </p>
         <p>
-          This applies to every message you send from this client in all current
-          and future chats on that computer. It stays on after you restart Inf
-          until you change agent permissions.
+          {tr(
+            "This applies to every message you send from this client in all current and future chats on that computer. It stays on after you restart Inf until you change agent permissions.",
+          )}
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="outline" onClick={close}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button type="button" variant="destructive" onClick={allow}>
-            Allow for all chats
+            {tr("Allow for all chats")}
           </Button>
         </div>
       </DialogContent>

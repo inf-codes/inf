@@ -1,0 +1,6 @@
+{
+  "{count} models.one": "{count} model",
+  "{count} models.other": "{count} models",
+  "Connected · {count} models.one": "Connected · {count} model",
+  "Connected · {count} models.other": "Connected · {count} models"
+}

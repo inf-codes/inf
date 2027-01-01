@@ -1,6 +1,6 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useCallback, useState } from "react";
 import { backend, type Overview } from "./model";
 
@@ -67,6 +67,7 @@ export function Notice({
 }: {
   session: ReturnType<typeof useOverview> & { failure?: string };
 }) {
+  const { t: tr } = useI18n("ui");
   if (session.loadError)
     return (
       <div className="flex items-center justify-between gap-2">
@@ -74,7 +75,7 @@ export function Notice({
           {session.loadError}
         </p>
         <Button variant="outline" onClick={session.refresh}>
-          Try again
+          {tr("Try again")}
         </Button>
       </div>
     );

@@ -22,6 +22,7 @@ import {
   Slot,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   useEffect,
@@ -114,6 +115,7 @@ function Editor({
   turn,
   last,
 }: Props) {
+  const { t: tr } = useI18n("ui");
   const { state, selected, call, plugin, query, error } = useCore();
   const fresh = !!selection.draft && !selection.chat;
   const mounted = useRef(false);
@@ -841,11 +843,13 @@ function Editor({
   const messageError =
     draft.error ||
     problem ||
-    (isCodex && !permissionScope && "Cannot identify the target computer.") ||
+    (isCodex &&
+      !permissionScope &&
+      tr("Cannot identify the target computer.")) ||
     ((waiting || provider) && !available
       ? turn
-        ? "Provider unavailable on this computer."
-        : "Provider unavailable. Choose a different provider."
+        ? tr("Provider unavailable on this computer.")
+        : tr("Provider unavailable. Choose a different provider.")
       : "");
   return (
     <div
@@ -894,7 +898,7 @@ function Editor({
       >
         <form
           ref={form}
-          aria-label="Message composer"
+          aria-label={tr("Message composer")}
           className="pointer-events-auto relative min-w-0 rounded-[14px] border border-input bg-card/55 p-1.5 shadow-sm transition-[border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none"
           onSubmit={(event) => {
             event.preventDefault();
@@ -917,7 +921,9 @@ function Editor({
                 className="mb-2 flex flex-wrap items-center gap-2 px-2 text-[13px]"
               >
                 <span>
-                  Stop not confirmed. Check the active turn before trying again.
+                  {tr(
+                    "Stop not confirmed. Check the active turn before trying again.",
+                  )}
                 </span>
                 <Button
                   type="button"
@@ -926,7 +932,7 @@ function Editor({
                   disabled={!!error}
                   onClick={() => setUnconfirmedStop(undefined)}
                 >
-                  I checked
+                  {tr("I checked")}
                 </Button>
               </div>
             )}
@@ -938,8 +944,8 @@ function Editor({
                 <span>
                   Delivery not confirmed. Check{" "}
                   {draft.uncertain === "creation"
-                    ? "your chat list"
-                    : "the chat and queue"}{" "}
+                    ? tr("your chat list")
+                    : tr("the chat and queue")}{" "}
                   before trying again.
                 </span>
                 <Button
@@ -949,7 +955,7 @@ function Editor({
                   disabled={!!error}
                   onClick={() => patch({ uncertain: undefined })}
                 >
-                  I checked
+                  {tr("I checked")}
                 </Button>
               </div>
             )}
@@ -966,7 +972,7 @@ function Editor({
                     variant="ghost"
                     onClick={() => retry((n) => n + 1)}
                   >
-                    Retry
+                    {tr("Retry")}
                   </Button>
                 )}
               </p>
@@ -979,7 +985,7 @@ function Editor({
               >
                 <ToolApproval
                   tool="Codex"
-                  title="Allow this action?"
+                  title={tr("Allow this action?")}
                   description={turn?.question}
                   labels={{ deny: "Decline" }}
                   status={draft.busy ? "approving" : "pending"}
@@ -1012,7 +1018,7 @@ function Editor({
                 className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-[inherit] border border-dashed border-foreground/40 bg-background/95 text-(length:--text-ui)"
               >
                 <Paperclip aria-hidden className="size-4" />
-                Drop to attach files
+                {tr("Drop to attach files")}
               </div>
             )}
             <Previews
@@ -1041,12 +1047,12 @@ function Editor({
                 className="inline-flex items-center gap-1 px-2 text-xs text-muted-foreground"
               >
                 <LoaderCircle className="size-3 animate-spin motion-reduce:animate-none" />
-                Preparing attachments…
+                {tr("Preparing attachments…")}
               </p>
             ) : (
               draft.attachments.some(resized) && (
                 <p className="px-2 text-xs text-muted-foreground">
-                  Large images were compressed for sending.
+                  {tr("Large images were compressed for sending.")}
                 </p>
               )
             )}
@@ -1055,7 +1061,7 @@ function Editor({
               type="file"
               multiple
               hidden
-              aria-label="Choose attachments"
+              aria-label={tr("Choose attachments")}
               onChange={(event) => {
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = "";
@@ -1066,7 +1072,7 @@ function Editor({
               ref={insert}
               type="file"
               hidden
-              aria-label="Choose text file"
+              aria-label={tr("Choose text file")}
               onChange={(event) => {
                 const file = event.currentTarget.files?.[0];
                 event.currentTarget.value = "";
@@ -1092,7 +1098,7 @@ function Editor({
                 <Textarea
                   ref={input}
                   rows={1}
-                  aria-label={waiting ? "Reply" : "Message"}
+                  aria-label={waiting ? tr("Reply") : tr("Message")}
                   aria-invalid={length > 4096}
                   aria-autocomplete={waiting ? undefined : "list"}
                   aria-controls={
@@ -1102,14 +1108,14 @@ function Editor({
                   className="absolute inset-0 block h-full min-h-0 w-full resize-none overflow-y-auto overscroll-contain rounded-none border-0 bg-transparent px-2 py-1.5 text-(length:--text-message) leading-6 text-foreground outline-none placeholder:text-muted-foreground placeholder:opacity-100 focus-visible:ring-0 [scrollbar-width:none] pointer-coarse:text-base md:text-(length:--text-message)"
                   placeholder={
                     waiting
-                      ? "Type your reply…"
+                      ? tr("Type your reply…")
                       : automationHint
-                        ? "Describe the task and when to run it…"
+                        ? tr("Describe the task and when to run it…")
                         : queueing
-                          ? "Queue a follow-up…"
+                          ? tr("Queue a follow-up…")
                           : fresh
-                            ? "Start a new chat…"
-                            : "Ask anything, @ or /"
+                            ? tr("Start a new chat…")
+                            : tr("Ask anything, @ or /")
                   }
                   value={draft.text}
                   readOnly={
@@ -1248,7 +1254,7 @@ function Editor({
             >
               {!waiting && (
                 <PromptActions
-                  label="Add attachment"
+                  label={tr("Add attachment")}
                   open={menu}
                   disabled={locked}
                   onOpenChange={(open) => {
@@ -1361,8 +1367,8 @@ function Editor({
                     type="button"
                     size="icon"
                     variant="secondary"
-                    aria-label="Send a follow-up now"
-                    title="Send a follow-up now"
+                    aria-label={tr("Send a follow-up now")}
+                    title={tr("Send a follow-up now")}
                     disabled={!enabled}
                     className="size-8 rounded-full"
                     onClick={() => void send(undefined, true)}
@@ -1375,8 +1381,8 @@ function Editor({
                     type="button"
                     variant="secondary"
                     size="icon"
-                    aria-label="Stop"
-                    title="Stop"
+                    aria-label={tr("Stop")}
+                    title={tr("Stop")}
                     disabled={locked || !!error || unconfirmedStop === turn.id}
                     className="size-8 shrink-0 rounded-full bg-foreground/5 text-foreground hover:bg-foreground/10"
                     onClick={cancel}
@@ -1406,17 +1412,17 @@ function Editor({
                       disabled={!enabled}
                       aria-label={
                         waiting
-                          ? "Send reply"
+                          ? tr("Send reply")
                           : queueing
-                            ? "Queue message"
-                            : "Send message"
+                            ? tr("Queue message")
+                            : tr("Send message")
                       }
                       title={
                         waiting
-                          ? "Send reply"
+                          ? tr("Send reply")
                           : queueing
-                            ? "Queue message"
-                            : "Send message (Enter)"
+                            ? tr("Queue message")
+                            : tr("Send message (Enter)")
                       }
                       className="size-8 shrink-0 rounded-full disabled:bg-foreground/[0.06] disabled:text-muted-foreground disabled:opacity-100"
                     >
@@ -1491,6 +1497,7 @@ function Composer({
   store: Drafts;
   selection: ComposerContext;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state, selected } = useCore();
   const { chat, draft } = selection;
   const id = chat?.id ?? draft?.id;
@@ -1511,7 +1518,7 @@ function Composer({
   if (chat?.archived)
     return (
       <p className="px-4 py-5 text-center text-[13px] text-dim">
-        Restore this chat from the archive to send messages.
+        {tr("Restore this chat from the archive to send messages.")}
       </p>
     );
   const turns = state?.turns.filter((t) => t.chatId === id) ?? [];

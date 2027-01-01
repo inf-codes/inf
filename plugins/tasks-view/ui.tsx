@@ -29,6 +29,7 @@ import {
   Slot,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   type ReactNode,
@@ -98,6 +99,7 @@ function useQuery<T>(method: string, params: object, active: boolean) {
 }
 
 function Failure({ message, retry }: { message: string; retry(): void }) {
+  const { t: tr } = useI18n("ui");
   return (
     <div className="my-2 text-[12px]">
       <p role="alert" className="wrap-anywhere text-danger">
@@ -109,13 +111,14 @@ function Failure({ message, retry }: { message: string; retry(): void }) {
         type="button"
         onClick={retry}
       >
-        Reload
+        {tr("Reload")}
       </Button>
     </div>
   );
 }
 
 function TaskList({ status, active }: { status: Status; active: boolean }) {
+  const { t: tr } = useI18n("ui");
   const area = useArea(screens);
   const { state } = useCore();
   const [chatId, filter] = useState("");
@@ -134,11 +137,13 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
   return (
     <section
       className="flex min-h-0 flex-1 flex-col"
-      aria-label={status === "active" ? "Active tasks" : "Archived tasks"}
+      aria-label={
+        status === "active" ? tr("Active tasks") : tr("Archived tasks")
+      }
     >
       <Tabs section={status}>
         <NativeSelect
-          aria-label="Filter by chat"
+          aria-label={tr("Filter by chat")}
           value={chatId}
           onChange={(event) => {
             filter(event.target.value);
@@ -146,7 +151,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
           }}
           className="min-w-0 max-w-64 flex-1 text-muted-foreground [&_select]:truncate"
         >
-          <NativeSelectOption value="">All chats</NativeSelectOption>
+          <NativeSelectOption value="">{tr("All chats")}</NativeSelectOption>
           {state?.chats.map((chat) => (
             <NativeSelectOption key={chat.id} value={chat.id}>
               {chat.title}
@@ -164,7 +169,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Refresh"
+          aria-label={tr("Refresh")}
           onClick={() => reload()}
         >
           <RefreshCw />
@@ -173,19 +178,21 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
       <div key={cursors.at(-1) ?? 0} className="auto-results">
         <table
           className="auto-table"
-          aria-label={status === "active" ? "Active tasks" : "Archived tasks"}
+          aria-label={
+            status === "active" ? tr("Active tasks") : tr("Archived tasks")
+          }
         >
           <thead>
             <tr>
               <th className="auto-id" scope="col">
                 ID
               </th>
-              <th scope="col">Task / Chat</th>
+              <th scope="col">{tr("Task / Chat")}</th>
               <th className="auto-status" scope="col">
-                Priority
+                {tr("Priority")}
               </th>
               <th className="auto-details" scope="col">
-                <span className="sr-only">Details</span>
+                <span className="sr-only">{tr("Details")}</span>
               </th>
             </tr>
           </thead>
@@ -207,7 +214,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
                       <span className="truncate font-medium">{item.title}</span>
                       <span className="truncate text-xs text-muted-foreground">
                         {state?.chats.find((chat) => chat.id === item.chatId)
-                          ?.title ?? "Chat unavailable"}
+                          ?.title ?? tr("Chat unavailable")}
                       </span>
                     </span>
                   </button>
@@ -233,17 +240,23 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
             <Failure message={error} retry={reload} />
           </div>
         ) : !value ? (
-          <p className="auto-empty text-dim">Loading…</p>
+          <p className="auto-empty text-dim">{tr("Loading…")}</p>
         ) : (
           !value.items.length && (
             <div className="auto-empty">
-              <h2>No {status} tasks</h2>
+              <h2>
+                {tr("No")} {status} {tr("tasks")}
+              </h2>
               <p>
                 {chatId
-                  ? "Choose another chat or show tasks from all chats."
+                  ? tr("Choose another chat or show tasks from all chats.")
                   : status === "active"
-                    ? "Tasks created by plugins appear here until you archive them."
-                    : "Archived tasks appear here. Restore one to move it back to Active."}
+                    ? tr(
+                        "Tasks created by plugins appear here until you archive them.",
+                      )
+                    : tr(
+                        "Archived tasks appear here. Restore one to move it back to Active.",
+                      )}
               </p>
             </div>
           )
@@ -258,7 +271,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
             disabled={!cursors.length}
             onClick={() => setCursors(cursors.slice(0, -1))}
           >
-            Previous
+            {tr("Previous")}
           </Button>
           <span className="text-dim">{cursors.length + 1}</span>
           <Button
@@ -268,7 +281,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
             disabled={!next}
             onClick={() => next && setCursors([...cursors, next])}
           >
-            Next
+            {tr("Next")}
           </Button>
         </footer>
       )}
@@ -277,6 +290,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
 }
 
 function TaskDetail({ params, active }: PageProps) {
+  const { t: tr } = useI18n("ui");
   const area = useArea(screens);
   const { plugin, state } = useCore();
   const { value: task, error, reload } = useQuery<Task>("get", params, active);
@@ -301,7 +315,7 @@ function TaskDetail({ params, active }: PageProps) {
   return (
     <section
       className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto overscroll-contain px-5 py-3"
-      aria-label="Task details"
+      aria-label={tr("Task details")}
     >
       <Button
         variant="ghost"
@@ -310,23 +324,24 @@ function TaskDetail({ params, active }: PageProps) {
         onClick={area.back}
         className="py-1 text-[12px] text-dim hover:text-text"
       >
-        <Icon glyph={left} size={14} /> Back
+        <Icon glyph={left} size={14} /> {tr("Back")}
       </Button>
       {task && (
         <>
           <span className="text-[11px] text-dim">
-            Task #{task.taskId} · {task.status}
+            {tr("Task #")}
+            {task.taskId} · {task.status}
           </span>
           <h2 className="max-w-full wrap-anywhere text-[16px] font-[600] leading-[1.4]">
             {task.title}
           </h2>
           <dl className="m-0 grid max-w-full gap-3">
             <div>
-              <dt className="text-[11px] text-dim">Priority</dt>
+              <dt className="text-[11px] text-dim">{tr("Priority")}</dt>
               <dd className="m-0 capitalize">{task.priority}</dd>
             </div>
             <div>
-              <dt className="text-[11px] text-dim">Chat</dt>
+              <dt className="text-[11px] text-dim">{tr("Chat")}</dt>
               <dd className="m-0 wrap-anywhere">
                 {state?.chats.find((chat) => chat.id === task.chatId)?.title ??
                   task.chatId}
@@ -340,7 +355,7 @@ function TaskDetail({ params, active }: PageProps) {
             disabled={busy}
             onClick={() => toggle(task)}
           >
-            {task.status === "active" ? "Archive task" : "Restore task"}
+            {task.status === "active" ? tr("Archive task") : tr("Restore task")}
           </Button>
         </>
       )}
@@ -353,12 +368,13 @@ function TaskDetail({ params, active }: PageProps) {
           }}
         />
       )}
-      {!error && !task && <p className="text-dim">Loading…</p>}
+      {!error && !task && <p className="text-dim">{tr("Loading…")}</p>}
     </section>
   );
 }
 
 function PriorityMenu() {
+  const { t: tr } = useI18n("ui");
   const { plugin, error: offline } = useCore();
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState<Priority>();
@@ -407,8 +423,8 @@ function PriorityMenu() {
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Default priority"
-            title="Default priority"
+            aria-label={tr("Default priority")}
+            title={tr("Default priority")}
           />
         }
       >
@@ -416,10 +432,10 @@ function PriorityMenu() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-64 gap-0">
         <PopoverTitle className="px-2 pt-1 text-[13px]">
-          Default priority
+          {tr("Default priority")}
         </PopoverTitle>
         <PopoverDescription className="px-2 pt-1 pb-2 text-xs">
-          Applies to new tasks when the agent leaves priority unset.
+          {tr("Applies to new tasks when the agent leaves priority unset.")}
         </PopoverDescription>
         {value
           ? (["high", "normal", "low"] as const).map((priority) => (
@@ -439,7 +455,7 @@ function PriorityMenu() {
           : !error &&
             !offline && (
               <p role="status" className="p-2 text-muted-foreground text-xs">
-                Loading…
+                {tr("Loading…")}
               </p>
             )}
         {(error || failure || offline) && (
@@ -465,6 +481,7 @@ function Page({
   active: boolean;
   children: ReactNode;
 }) {
+  const { t: tr } = useI18n("ui");
   const area = useArea(screens);
   useEffect(() => {
     if (!active) return;
@@ -489,22 +506,22 @@ function Page({
             variant="ghost"
             size="sm"
             className="h-9 gap-1 px-2 text-muted-foreground md:h-7"
-            aria-label="Close Automations"
+            aria-label={tr("Close Automations")}
             onClick={area.clear}
           >
             <Icon glyph={left} size={16} />
-            Back
+            {tr("Back")}
           </Button>
         </div>
         <h1 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
-          <span className="truncate">Automations</span>
+          <span className="truncate">{tr("Automations")}</span>
         </h1>
       </header>
       <div className="workspace-panels bg-canvas">
         <main
           className="auto-board min-h-0 min-w-0 flex-1"
-          aria-label="Automations"
+          aria-label={tr("Automations")}
         >
           {section === "scheduled" ||
           section === "active" ||
@@ -557,6 +574,7 @@ export default defineView((ui) => {
     ),
   });
   ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
+    const { t: tr } = useI18n("ui");
     const area = useArea(screens);
     const { state } = useCore();
     const waiting = state?.turns.some(
@@ -590,9 +608,9 @@ export default defineView((ui) => {
     return (
       <Button
         data-rail-key="inf.tasks-view/active"
-        aria-label="Automations"
+        aria-label={tr("Automations")}
         aria-pressed={area.activeId?.startsWith("inf.tasks-view/")}
-        title="Automations"
+        title={tr("Automations")}
         variant="ghost"
         size="icon"
         className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"

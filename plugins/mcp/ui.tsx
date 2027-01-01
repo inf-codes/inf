@@ -7,7 +7,12 @@ import { Label } from "@inf.codes/ui/components/label";
 import { Switch } from "@inf.codes/ui/components/switch";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import { defineView, errorMessage, useCore } from "@inf.codes/ui-runtime";
+import {
+  defineView,
+  errorMessage,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useCallback, useId, useRef, useState } from "react";
 import type { Settings } from "./contract";
 import { absolutePath, clientConfig } from "./setup";
@@ -16,6 +21,7 @@ const backend = "inf.mcp";
 const area = "settings.pages/v1";
 
 function Config({ json }: { json: string }) {
+  const { t: tr } = useI18n("ui");
   const output = useRef<HTMLTextAreaElement>(null);
   const [copy, setCopy] = useState<"ready" | "copied" | "manual">("ready");
   return (
@@ -24,7 +30,7 @@ function Config({ json }: { json: string }) {
         ref={output}
         readOnly
         spellCheck={false}
-        aria-label="MCP client configuration"
+        aria-label={tr("MCP client configuration")}
         className="max-h-72 resize-y font-mono text-xs leading-5 wrap-anywhere"
         value={json}
         onFocus={(event) => event.currentTarget.select()}
@@ -48,23 +54,25 @@ function Config({ json }: { json: string }) {
           ) : (
             <Copy aria-hidden="true" />
           )}
-          {copy === "copied" ? "Copied" : "Copy configuration"}
+          {copy === "copied" ? tr("Copied") : tr("Copy configuration")}
         </Button>
         {copy === "manual" && (
           <span role="status" className="ui-hint">
-            Copy the selected JSON manually.
+            {tr("Copy the selected JSON manually.")}
           </span>
         )}
       </div>
       <p className="ui-hint">
-        Add the Inf entry to your client’s MCP servers, restart the client and
-        ask it to list recent Inf chats.
+        {tr(
+          "Add the Inf entry to your client’s MCP servers, restart the client and ask it to list recent Inf chats.",
+        )}
       </p>
     </div>
   );
 }
 
 function Setup({ settings }: { settings: Settings }) {
+  const { t: tr } = useI18n("ui");
   const id = useId();
   const [adapter, setAdapter] = useState("");
   const [profile, setProfile] = useState("");
@@ -74,10 +82,11 @@ function Setup({ settings }: { settings: Settings }) {
   return (
     <section className="grid min-w-0 gap-3">
       <div>
-        <h3 className="ui-heading">Connect a local client</h3>
+        <h3 className="ui-heading">{tr("Connect a local client")}</h3>
         <p className="ui-hint mt-1">
-          Run the client and Bun on the same Mac or Linux computer as Inf Core.
-          Enter full paths on that computer. These paths stay on this screen.
+          {tr(
+            "Run the client and Bun on the same Mac or Linux computer as Inf Core. Enter full paths on that computer. These paths stay on this screen.",
+          )}
         </p>
       </div>
       {[
@@ -112,7 +121,7 @@ function Setup({ settings }: { settings: Settings }) {
               aria-describedby={`${field}-hint`}
             />
             <p className="ui-hint" id={`${field}-hint`}>
-              {invalid ? "Enter the full path starting with /." : hint}
+              {invalid ? tr("Enter the full path starting with /.") : hint}
             </p>
           </div>
         );
@@ -126,7 +135,7 @@ function Setup({ settings }: { settings: Settings }) {
               setWriteRevision(value ? settings.revision : undefined)
             }
           />
-          Include --allow-write for this client
+          {tr("Include --allow-write for this client")}
         </Label>
       )}
       {json && <Config key={json} json={json} />}
@@ -135,6 +144,7 @@ function Setup({ settings }: { settings: Settings }) {
 }
 
 function Preferences() {
+  const { t: tr } = useI18n("ui");
   const { query, plugin, selected, state } = useCore();
   const id = useId();
   const [data, setData] = useState<Settings>();
@@ -184,11 +194,12 @@ function Preferences() {
     <div className="grid min-w-0 gap-6">
       <section>
         <h3 className="ui-heading wrap-anywhere">
-          {selected ?? "This computer"}
+          {selected ?? tr("This computer")}
         </h3>
         <p className="ui-hint mt-1 mb-3">
-          Trusted MCP clients can read all chats in this profile, including
-          archived messages. Disable MCP in Plugins to stop access.
+          {tr(
+            "Trusted MCP clients can read all chats in this profile, including archived messages. Disable MCP in Plugins to stop access.",
+          )}
         </p>
         {loadError ? (
           <div className="grid justify-items-start gap-2">
@@ -196,7 +207,7 @@ function Preferences() {
               {loadError}
             </p>
             <Button variant="outline" onClick={refresh}>
-              Try again
+              {tr("Try again")}
             </Button>
           </div>
         ) : data ? (
@@ -206,7 +217,7 @@ function Preferences() {
                 htmlFor={id}
                 className="min-h-8 justify-between gap-5 leading-5"
               >
-                Allow messages and answers
+                {tr("Allow messages and answers")}
                 <Switch
                   id={id}
                   checked={data.allowWrite}
@@ -216,15 +227,15 @@ function Preferences() {
                 />
               </Label>
               <p id={`${id}-hint`} className="ui-hint">
-                Clients launched with --allow-write can start agent turns and
-                answer questions. This may cost money. Review permission
-                requests in Inf.
+                {tr(
+                  "Clients launched with --allow-write can start agent turns and answer questions. This may cost money. Review permission requests in Inf.",
+                )}
               </p>
             </div>
           </div>
         ) : (
           <p role="status" className="ui-hint">
-            Loading access settings…
+            {tr("Loading access settings…")}
           </p>
         )}
         {failure && (
@@ -246,6 +257,7 @@ export default defineView((ui) => {
     area,
     id: "settings",
     render: function MCP({ active }) {
+      const { t: tr } = useI18n("ui");
       const { state, error } = useCore();
       if (!active) return null;
       if (
@@ -254,7 +266,7 @@ export default defineView((ui) => {
       )
         return (
           <p className="ui-empty">
-            Connect to the computer and enable MCP to manage access.
+            {tr("Connect to the computer and enable MCP to manage access.")}
           </p>
         );
       return <Preferences key={state.identity.nodeId} />;

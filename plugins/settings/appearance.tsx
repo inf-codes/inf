@@ -48,6 +48,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@inf.codes/ui/components/sheet";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { Preview } from "./preview";
 import { ThemeEditor } from "./theme-editor";
@@ -121,6 +122,7 @@ export function useAppearance() {
 type Draft = { id?: string; initial: NamedTheme };
 
 export function Appearance() {
+  const { t: tr } = useI18n("ui");
   const { shared, online, issue } = useLibraryStatus();
   const { active, selected, select, themes, save, remove } = useThemes();
   const scheme = useCodeScheme();
@@ -137,7 +139,7 @@ export function Appearance() {
       action();
       warn("");
     } catch (e) {
-      warn(e instanceof Error ? e.message : "Could not save your changes.");
+      warn(e instanceof Error ? e.message : tr("Could not save your changes."));
     }
   }
   const codeTheme: CodeTheme =
@@ -149,7 +151,7 @@ export function Appearance() {
   const themeButton = (item: keyof typeof modes | SavedTheme) => {
     const custom = typeof item !== "string";
     const id = custom ? item.id : item;
-    const name = custom ? item.name : modes[item];
+    const name = custom ? item.name : tr(modes[item]);
     return (
       <div key={id} className="relative min-w-0">
         <Button
@@ -193,7 +195,7 @@ export function Appearance() {
                 }
               >
                 <Pencil />
-                Edit
+                {tr("Edit")}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() =>
@@ -201,11 +203,11 @@ export function Appearance() {
                 }
               >
                 <Copy />
-                Duplicate
+                {tr("Duplicate")}
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => confirm(item)}>
                 <Trash2 />
-                Remove
+                {tr("Remove")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -216,11 +218,11 @@ export function Appearance() {
   return (
     <>
       <p className="ui-hint md:-mt-3">
-        Follow system uses each device’s light or dark mode.
+        {tr("Follow system uses each device’s light or dark mode.")}
       </p>
       <section>
         <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="ui-heading m-0">Theme</h3>
+          <h3 className="ui-heading m-0">{tr("Theme")}</h3>
           <Button
             variant="ghost"
             size="sm"
@@ -228,7 +230,8 @@ export function Appearance() {
             onClick={() => change(() => select("system"))}
             className="text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground pointer-coarse:h-10"
           >
-            <Monitor /> Follow system {selected === "system" && <Check />}
+            <Monitor /> {tr("Follow system")}{" "}
+            {selected === "system" && <Check />}
           </Button>
         </div>
         <div className="grid grid-cols-3 gap-2 sm:gap-3">
@@ -237,7 +240,7 @@ export function Appearance() {
       </section>
       <section className="@container min-w-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="ui-heading m-0">My themes</h3>
+          <h3 className="ui-heading m-0">{tr("My themes")}</h3>
           <Button
             size="sm"
             variant="outline"
@@ -249,7 +252,7 @@ export function Appearance() {
             }
           >
             <Plus />
-            New theme
+            {tr("New theme")}
           </Button>
         </div>
         {themes.length > 0 && (
@@ -260,14 +263,14 @@ export function Appearance() {
         <p className="ui-hint" aria-live="polite">
           {issue ||
             (online
-              ? "Themes sync across devices connected to this computer."
+              ? tr("Themes sync across devices connected to this computer.")
               : shared
-                ? "Offline. Changes will sync when you reconnect."
-                : "Themes are saved on this device.")}
+                ? tr("Offline. Changes will sync when you reconnect.")
+                : tr("Themes are saved on this device."))}
         </p>
         {!themes.length && (
           <p className="ui-hint">
-            Ask an agent to design a theme and install it from chat.
+            {tr("Ask an agent to design a theme and install it from chat.")}
           </p>
         )}
       </section>
@@ -280,7 +283,9 @@ export function Appearance() {
       >
         <SheetContent className="min-w-0 gap-0 border-border bg-background data-[side=right]:w-full data-[side=right]:sm:max-w-[30rem]">
           <SheetHeader className="shrink-0 border-b border-border">
-            <SheetTitle>{editor?.id ? "Edit theme" : "New theme"}</SheetTitle>
+            <SheetTitle>
+              {editor?.id ? tr("Edit theme") : tr("New theme")}
+            </SheetTitle>
           </SheetHeader>
           {editor && (
             <ThemeEditor
@@ -304,17 +309,17 @@ export function Appearance() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Remove theme?</DialogTitle>
+            <DialogTitle>{tr("Remove theme?")}</DialogTitle>
             <DialogDescription className="wrap-anywhere">
               Remove “{removing?.name}” from{" "}
               {shared ? "the shared library on all devices" : "this device"}?
               {removing?.id === selected &&
-                " Your theme will follow the system."}
+                " " + tr("Your theme will follow the system.")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => confirm(undefined)}>
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               onClick={() => {
@@ -322,16 +327,16 @@ export function Appearance() {
                 confirm(undefined);
               }}
             >
-              Remove theme
+              {tr("Remove theme")}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <section className="@container min-w-0 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="ui-heading m-0">Syntax highlighting</h3>
+          <h3 className="ui-heading m-0">{tr("Syntax highlighting")}</h3>
           <SelectField
-            aria-label="Syntax highlighting"
+            aria-label={tr("Syntax highlighting")}
             className="w-full @min-[23rem]:w-52"
             value={scheme}
             onValueChange={(value) =>
@@ -339,7 +344,7 @@ export function Appearance() {
             }
             items={Object.entries(schemes).map(([value, label]) => ({
               value,
-              label,
+              label: value === "auto" ? tr(label) : label,
               icon:
                 value === "auto" ? (
                   <CircleHalf />

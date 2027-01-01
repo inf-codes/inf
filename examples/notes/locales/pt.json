@@ -1,0 +1,12 @@
+{
+  "navigation.notes": "Notas rápidas",
+  "newNote": "Nova nota",
+  "placeholder": "Escreva uma nota…",
+  "save": "Guardar nota",
+  "recent": "Notas recentes",
+  "empty": "As notas guardadas aparecem aqui.",
+  "loadError": "Não foi possível carregar as notas.",
+  "saveError": "Não foi possível guardar a nota. O rascunho continua aqui.",
+  "privacy": "As notas ficam na base de dados privada deste plugin no computador selecionado.",
+  "open": "Abrir notas"
+}

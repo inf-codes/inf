@@ -6,7 +6,7 @@ import {
   TabsTrigger,
 } from "@inf.codes/ui/components/tabs";
 import type { PageProps } from "@inf.codes/ui-runtime";
-import { t } from "./i18n";
+import { useVoiceLabels } from "./i18n";
 import { LocalModels } from "./model-list";
 import { useVoice, voice } from "./preferences";
 
@@ -17,6 +17,7 @@ const choices = [
 ] as const;
 
 export function VoiceSettings({ active }: PageProps) {
+  const t = useVoiceLabels();
   const mode = useVoice();
   return (
     <Tabs

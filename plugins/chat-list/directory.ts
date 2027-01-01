@@ -3,6 +3,7 @@ import {
   type Network,
   type Snapshot,
   useCore,
+  useI18n,
   type Workspace,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
@@ -91,6 +92,7 @@ function summarize(state: Snapshot) {
 }
 
 export function useDirectory() {
+  const { t: tr } = useI18n("ui");
   const names = useDeviceNames();
   const { state, selected, local, plugin, metadata, error } = useCore();
   const [others, setOthers] = useState<Source[]>([]);
@@ -202,7 +204,7 @@ export function useDirectory() {
           name:
             selected ??
             (/^[a-f0-9-]{36}$/i.test(state.identity.deviceId)
-              ? "This computer"
+              ? tr("This computer")
               : state.identity.deviceId),
           index: summarize(state),
         },

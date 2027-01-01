@@ -9,6 +9,7 @@ import {
   type Selection,
   type Turn,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useState } from "react";
 
@@ -28,6 +29,7 @@ export function Questions({ chat }: Selection) {
 }
 
 function Questionnaire({ turn, fields }: { turn: Turn; fields: Question[] }) {
+  const { t: tr } = useI18n("ui");
   const { plugin } = useCore();
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<ApprovalCardAnswers>(() =>
@@ -94,7 +96,7 @@ function Questionnaire({ turn, fields }: { turn: Turn; fields: Question[] }) {
   return (
     <fieldset
       data-slot="chat-questions"
-      aria-label={turn.question ?? "Questions"}
+      aria-label={turn.question ?? tr("Questions")}
       disabled={busy}
       className="mx-auto max-h-[85%] w-full min-w-0 max-w-3xl shrink-0 overflow-y-auto overscroll-contain px-3 pb-3 sm:px-5"
     >
@@ -141,11 +143,11 @@ function Questionnaire({ turn, fields }: { turn: Turn; fields: Question[] }) {
       />
       <div className="mt-1 flex items-center justify-between gap-2">
         <Button size="sm" variant="ghost" onClick={() => void send()}>
-          Stop turn
+          {tr("Stop turn")}
         </Button>
         {current && !current.required && (
           <Button size="sm" variant="ghost" onClick={skip}>
-            {last ? "Skip and submit" : "Skip"}
+            {last ? tr("Skip and submit") : tr("Skip")}
           </Button>
         )}
       </div>

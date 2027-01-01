@@ -1,0 +1,21 @@
+{
+  "Copied": "Скопировано",
+  "Highlight slots": "Подсветить слоты",
+  "No matching slots": "Нет подходящих слотов",
+  "No owners": "Нет владельцев",
+  "Not mounted": "Не смонтирован",
+  "Owner": "Владелец",
+  "Owners": "Владельцы",
+  "Purple marks empty slots. Use the scan button to highlight one slot at a time.": "Пустые слоты выделены фиолетовым. Кнопка сканирования подсвечивает по одному слоту.",
+  "Search by slot or owner": "Поиск по слоту или владельцу",
+  "Search registered and mounted slots. Turn on highlights to see which ones are on screen.": "Поиск по зарегистрированным и смонтированным слотам. Включите подсветку, чтобы увидеть слоты на экране.",
+  "Select the text to copy it manually.": "Выделите текст, чтобы скопировать его вручную.",
+  "Show all": "Показать все",
+  "Slot Inspector": "Инспектор слотов",
+  "Slot catalog": "Каталог слотов",
+  "Toggle with": "Переключить с помощью",
+  "Turn off slot highlights": "Выключить подсветку слотов",
+  "Use the scan button to isolate a visible slot. Purple marks an empty slot.": "Кнопка сканирования выделяет отдельный видимый слот. Фиолетовый цвет обозначает пустой слот.",
+  "slot": "слот",
+  "slots": "слотов"
+}

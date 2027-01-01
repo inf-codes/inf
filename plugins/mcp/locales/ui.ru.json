@@ -1,0 +1,18 @@
+{
+  "Add the Inf entry to your client’s MCP servers, restart the client and ask it to list recent Inf chats.": "Добавьте запись Inf в список серверов MCP вашего клиента. Перезапустите клиент и попросите его показать недавние чаты Inf.",
+  "Allow messages and answers": "Разрешить сообщения и ответы",
+  "Clients launched with --allow-write can start agent turns and answer questions. This may cost money. Review permission requests in Inf.": "Клиенты, запущенные с --allow-write, могут отправлять запросы агентам и отвечать на вопросы. Это может быть платно. Проверяйте запросы разрешений в Inf.",
+  "Connect a local client": "Подключить локальный клиент",
+  "Connect to the computer and enable MCP to manage access.": "Подключитесь к компьютеру и включите MCP для управления доступом.",
+  "Copied": "Скопировано",
+  "Copy configuration": "Скопировать конфигурацию",
+  "Copy the selected JSON manually.": "Скопируйте выделенный JSON вручную.",
+  "Enter the full path starting with /.": "Введите полный путь, начиная с /.",
+  "Include --allow-write for this client": "Добавить --allow-write для этого клиента",
+  "Loading access settings…": "Загрузка настроек доступа…",
+  "MCP client configuration": "Конфигурация клиента MCP",
+  "Run the client and Bun on the same Mac or Linux computer as Inf Core. Enter full paths on that computer. These paths stay on this screen.": "Запустите клиент и Bun на том же компьютере с macOS или Linux, что и Inf Core. Введите полные пути на этом компьютере. Пути останутся на этом экране.",
+  "This computer": "Этот компьютер",
+  "Trusted MCP clients can read all chats in this profile, including archived messages. Disable MCP in Plugins to stop access.": "Доверенные клиенты MCP могут читать все чаты профиля, включая архивные сообщения. Выключите MCP в разделе «Плагины», чтобы закрыть доступ.",
+  "Try again": "Повторить"
+}

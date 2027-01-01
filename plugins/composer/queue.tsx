@@ -1,7 +1,7 @@
 import queue from "@iconify-icons/ph/queue";
 import x from "@iconify-icons/ph/x";
 import { Button } from "@inf.codes/ui/components/button";
-import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, Icon, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
 type Entry = { id: string; text: string; paused?: boolean };
@@ -18,6 +18,7 @@ export function Queue({
   paused: boolean;
   onPending(pending: boolean): void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { query, plugin, error } = useCore();
   const [items, setItems] = useState<Entry[]>([]);
   const [busy, setBusy] = useState("");
@@ -57,19 +58,20 @@ export function Queue({
   if (!items.length && !problem) return null;
   return (
     <fieldset
-      aria-label="Queued messages"
+      aria-label={tr("Queued messages")}
       className="mb-1.5 max-h-[20dvh] min-w-0 overflow-y-auto rounded-xl border border-border bg-card px-3 py-1 text-[13px]"
     >
       {!running && !pending && items.length > 0 && (
         <p className="py-1 text-[12px] text-dim" role="status">
-          Queue paused. Send a new message to resume after it completes
-          successfully.
+          {tr(
+            "Queue paused. Send a new message to resume after it completes successfully.",
+          )}
         </p>
       )}
       {items.map((item) => (
         <div key={item.id} className="flex items-center gap-2 text-dim">
           <Icon glyph={queue} size={15} />
-          <span className="shrink-0 text-[12px]">Queued</span>
+          <span className="shrink-0 text-[12px]">{tr("Queued")}</span>
           <span title={item.text} className="truncate text-text">
             {item.text}
           </span>
@@ -78,7 +80,7 @@ export function Queue({
             size="icon-sm"
             variant="ghost"
             className="ml-auto"
-            aria-label="Remove from queue"
+            aria-label={tr("Remove from queue")}
             disabled={!!busy || !!error}
             onClick={async () => {
               setProblem("");

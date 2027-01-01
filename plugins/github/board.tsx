@@ -16,7 +16,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
-import { Icon } from "@inf.codes/ui-runtime";
+import { Icon, useI18n } from "@inf.codes/ui-runtime";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 import type { Kind, ProjectRepo } from "./model";
 import { repoScope, useListings } from "./preload";
@@ -59,6 +59,7 @@ function ProjectMenu({
   trigger: ReactElement;
   create?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [open, setOpen] = useState(false);
   const [query, search] = useState("");
   const input = useRef<HTMLInputElement>(null);
@@ -83,7 +84,7 @@ function ProjectMenu({
         className="gh-project-menu w-[min(360px,calc(100vw-20px))] gap-0 overflow-hidden p-0"
       >
         <PopoverTitle className="sr-only">
-          {create ? "Choose a project for the new issue" : "Projects"}
+          {create ? tr("Choose a project for the new issue") : tr("Projects")}
         </PopoverTitle>
         <label className="gh-project-search">
           <Search className="size-4 shrink-0" />
@@ -91,7 +92,7 @@ function ProjectMenu({
             ref={input}
             type="search"
             autoComplete="off"
-            placeholder="Search projects…"
+            placeholder={tr("Search projects…")}
             value={query}
             onChange={(event) => search(event.target.value)}
             onKeyDown={(event) => {
@@ -112,8 +113,8 @@ function ProjectMenu({
               onClick={() => pick()}
               aria-pressed={!selected}
             >
-              <span>{!selected && <Check className="size-4" />}</span>All
-              projects
+              <span>{!selected && <Check className="size-4" />}</span>
+              {tr("All projects")}
             </button>
           )}
           {options.map((project) => (
@@ -146,7 +147,7 @@ function ProjectMenu({
           ))}
           {!options.length && (
             <p className="p-4 text-sm text-muted-foreground">
-              No matching projects.
+              {tr("No matching projects.")}
             </p>
           )}
         </div>
@@ -164,20 +165,23 @@ function Filters({
   filter: WorkFilter;
   apply: (value: WorkFilter) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={<Button size="sm" variant="outline" aria-label="Filters" />}
+        render={
+          <Button size="sm" variant="outline" aria-label={tr("Filters")} />
+        }
       >
-        <Icon glyph={funnel} size={15} /> Filters
+        <Icon glyph={funnel} size={15} /> {tr("Filters")}
         {filter.state !== "OPEN" && (
           <span className="rounded-full bg-muted px-1.5 text-xs">1</span>
         )}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-44 gap-0.5">
         <PopoverTitle className="px-2 py-1 text-xs text-muted-foreground">
-          Status
+          {tr("Status")}
         </PopoverTitle>
         {(["OPEN", "CLOSED", "MERGED", "ANY"] as const).map((state) =>
           filter.kind === "issue" && state === "MERGED" ? null : (
@@ -213,6 +217,7 @@ export function Board({
   inspect: Inspect;
   create: (repo: string) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { data, loading, error, refresh } = useRead<{
     projects: ProjectRepo[];
   }>("projects", {});
@@ -268,12 +273,12 @@ export function Board({
   const createButton = (
     <Button
       size="sm"
-      aria-label="New issue"
+      aria-label={tr("New issue")}
       disabled={!projects.length}
       onClick={project ? () => create(project.repo) : undefined}
     >
       <Plus />
-      New
+      {tr("New")}
     </Button>
   );
   const projectList = projects.filter((p) => projectMatches(p, projectQuery));
@@ -289,11 +294,11 @@ export function Board({
               variant="outline"
               size="sm"
               className="gh-current"
-              aria-label="Select project"
+              aria-label={tr("Select project")}
             >
               <ProjectIcon project={project} />
               <span className="truncate">
-                {project?.name || "All projects"}
+                {project?.name || tr("All projects")}
               </span>
               <Icon glyph={carets} size={14} />
             </Button>
@@ -322,7 +327,7 @@ export function Board({
             refresh();
             reload((n) => n + 1);
           }}
-          aria-label="Refresh"
+          aria-label={tr("Refresh")}
         >
           <RefreshCw className={loading ? "animate-spin" : ""} />
         </Button>
@@ -340,7 +345,7 @@ export function Board({
         )}
       </div>
       <div className="gh-controls">
-        <nav aria-label="GitHub work" className="gh-tabs">
+        <nav aria-label={tr("GitHub work")} className="gh-tabs">
           {(["pr", "issue"] as const).map((tab) => (
             <button
               type="button"
@@ -351,7 +356,7 @@ export function Board({
                 setKind(tab);
               }}
             >
-              {tab === "pr" ? "PRs" : "Issues"}
+              {tab === "pr" ? "PRs" : tr("Issues")}
             </button>
           ))}
           <button
@@ -359,7 +364,7 @@ export function Board({
             aria-pressed={directory}
             onClick={() => showProjects(true)}
           >
-            Projects
+            {tr("Projects")}
           </button>
         </nav>
         <div className="gh-tools">
@@ -377,8 +382,12 @@ export function Board({
               spellCheck={false}
               autoCapitalize="none"
               maxLength={256}
-              aria-label={directory ? "Search project list" : "Search GitHub"}
-              placeholder={directory ? "Search projects…" : "Search GitHub…"}
+              aria-label={
+                directory ? tr("Search project list") : tr("Search GitHub")
+              }
+              placeholder={
+                directory ? tr("Search projects…") : tr("Search GitHub…")
+              }
               value={directory ? projectQuery : input}
               onChange={(e) =>
                 (directory ? searchProjects : edit)(e.target.value)
@@ -394,7 +403,7 @@ export function Board({
             {(directory ? projectQuery : input) && (
               <button
                 type="button"
-                aria-label="Clear search"
+                aria-label={tr("Clear search")}
                 onClick={() => {
                   if (directory) searchProjects("");
                   else
@@ -419,7 +428,7 @@ export function Board({
               type="button"
               onClick={() => apply({ ...filter, state: "OPEN" })}
             >
-              Status: <strong>{labels[filter.state]}</strong>
+              {tr("Status:")} <strong>{labels[filter.state]}</strong>
               <X className="size-3" />
             </button>
           )}
@@ -440,9 +449,13 @@ export function Board({
         </div>
       ) : !projects.length ? (
         <div className="gh-response">
-          <h2 className="text-base font-medium">No GitHub projects yet</h2>
+          <h2 className="text-base font-medium">
+            {tr("No GitHub projects yet")}
+          </h2>
           <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
-            Open a project with a GitHub origin on this computer, then refresh.
+            {tr(
+              "Open a project with a GitHub origin on this computer, then refresh.",
+            )}
           </p>
         </div>
       ) : (
@@ -469,14 +482,16 @@ export function Board({
                 </button>
               ))}
               {!projectList.length && (
-                <div className="gh-response">No matching projects.</div>
+                <div className="gh-response">{tr("No matching projects.")}</div>
               )}
             </div>
           </TabPanel>
           {repos.length > 256
             ? !directory && (
                 <div className="gh-response">
-                  Select a project to search up to 256 repositories at once.
+                  {tr(
+                    "Select a project to search up to 256 repositories at once.",
+                  )}
                 </div>
               )
             : (["pr", "issue"] as const).map((tab) => (

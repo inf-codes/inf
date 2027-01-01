@@ -1,4 +1,5 @@
 {
+  "navigation": { "dictation": "Голосовой ввод" },
   "title": "Голосовой ввод",
   "service": "Способ распознавания речи",
   "codex": "Codex",

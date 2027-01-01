@@ -1,3 +1,4 @@
+import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
 import {
   Component,
   type ComponentType,
@@ -5,6 +6,8 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
+  useMemo,
   useSyncExternalStore,
 } from "react";
 import {
@@ -16,6 +19,8 @@ import {
   type Project,
   type Workspace,
 } from "./client";
+import { type Catalog, fallbackTags, I18nContext, textDirection } from "./i18n";
+import { LanguageStore } from "./language";
 import {
   type Definitions,
   describePages,
@@ -27,6 +32,14 @@ import {
 
 export type { AppUpdate, AppUpdateAction } from "./app-updates";
 export * from "./client";
+export {
+  type Catalog,
+  type Dictionary,
+  type Translate,
+  translator,
+  useI18n,
+  type Variables,
+} from "./i18n";
 export { type Area, PageOutlet, type PageProps } from "./navigation";
 export * from "./updates";
 
@@ -84,6 +97,8 @@ export interface ComposerContext extends Selection {
 }
 
 interface ViewAPI extends NavigationAPI {
+  /** Populated by the plugin compiler from locales/*.json, before setup runs. */
+  i18n: { register(catalog: Catalog): void };
   slots: {
     add<P extends object>(name: string, view: ComponentType<P>): void;
   };
@@ -104,6 +119,8 @@ const empty: readonly Contribution[] = [];
 export type SlotInfo = { name: string; owners: readonly string[] };
 
 export class Registry {
+  readonly language = new LanguageStore();
+  readonly #translations = new WeakMap<Contributions, Catalog>();
   readonly #histories = new Map<string, PageHistory>();
   readonly #requiredRoot: string;
   readonly #slots = new Map<string, Contribution[]>();
@@ -172,7 +189,14 @@ export class Registry {
       if (pending.has(name)) throw Error(`Duplicate slot: ${id}/${name}`);
       pending.set(name, { id, key, View: view as ComponentType<object> });
     };
+    let catalog: Catalog | undefined;
     setup({
+      i18n: {
+        register(messages) {
+          if (catalog) throw Error("Duplicate plugin dictionaries");
+          catalog = messages;
+        },
+      },
       slots: {
         add(name, view) {
           if (name === navigationSlot || name.startsWith("ui.page/"))
@@ -209,7 +233,9 @@ export class Registry {
       throw Error("Missing required root view");
     }
     // A retained setup callback cannot mutate the published slot set.
-    return new Map(pending);
+    const staged = new Map(pending);
+    if (catalog) this.#translations.set(staged, catalog);
+    return staged;
   }
 
   isRequired(id: string) {
@@ -251,6 +277,10 @@ export class Registry {
         history.reconcile(definitions);
     }
     // Publish all slot changes before notifying the first React subscriber.
+    this.language.install(
+      id,
+      !remove && this.enabled(id) ? this.#translations.get(views) : undefined,
+    );
     this.#changed();
   }
 
@@ -361,6 +391,16 @@ export function useViews() {
   return views;
 }
 
+export function useLanguage() {
+  const { language } = useSession().registry;
+  const state = useSyncExternalStore(
+    language.subscribe,
+    language.snapshot,
+    language.snapshot,
+  );
+  return { ...state, setLanguage: language.setLanguage };
+}
+
 export function useArea(name: string) {
   const { client, registry } = useSession();
   const current = () => {
@@ -370,7 +410,17 @@ export function useArea(name: string) {
       : "";
   };
   const node = useSyncExternalStore(client.subscribe, current, current);
-  return useNavigationArea(name, registry.historyFor(node));
+  const area = useNavigationArea(name, registry.historyFor(node));
+  const { locale } = useLanguage();
+  const items = useMemo(
+    () =>
+      area.items.map((item) => {
+        const label = registry.language.menuLabel(item.id, item.label, locale);
+        return label === item.label ? item : { ...item, label };
+      }),
+    [area.items, locale, registry],
+  );
+  return { ...area, items };
 }
 
 class Boundary extends Component<
@@ -413,6 +463,15 @@ export function useSlotInspection(active: boolean) {
   );
 }
 
+const noMessages: Catalog = {};
+function ViewLanguage({ id, children }: { id: string; children: ReactNode }) {
+  const store = useSession().registry.language;
+  const { locale } = useLanguage();
+  const catalog = store.catalog(id) ?? noMessages;
+  const value = useMemo(() => ({ locale, catalog }), [locale, catalog]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}
+
 export function Slot<P extends object>({
   name,
   context,
@@ -438,7 +497,9 @@ export function Slot<P extends object>({
           plugin={view.id}
           onError={() => registry.reportRenderError(name, view)}
         >
-          <view.View {...context} />
+          <ViewLanguage id={view.id}>
+            <view.View {...context} />
+          </ViewLanguage>
         </Boundary>
       ))}
       {inspecting && <template data-inf-slot-end={name} />}
@@ -447,11 +508,29 @@ export function Slot<P extends object>({
 }
 
 export function Runtime(session: Session) {
-  if (!session.registry.get(root).length)
-    throw Error("Missing required root view");
+  const { language } = session.registry;
+  const { locale } = useSyncExternalStore(
+    language.subscribe,
+    language.snapshot,
+    language.snapshot,
+  );
+  useLayoutEffect(language.connect, [language]);
+  useLayoutEffect(() => {
+    document.documentElement.lang = locale;
+    document.documentElement.dir = textDirection(locale);
+  }, [locale]);
+  const tags = useMemo(() => fallbackTags(locale), [locale]);
+  const [shell] = session.registry.get(root);
+  if (!shell) throw Error("Missing required root view");
   return (
     <Context.Provider value={session}>
-      <Slot name={root} context={{}} />
+      <ChatLocale
+        locale={locale}
+        catalog={language.catalog(shell.id)}
+        tags={tags}
+      >
+        <Slot name={root} context={{}} />
+      </ChatLocale>
     </Context.Provider>
   );
 }

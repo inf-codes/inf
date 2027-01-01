@@ -9,7 +9,7 @@ import {
 import { ArrowUpRight, Plus } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
 interface Profiles {
@@ -19,6 +19,7 @@ interface Profiles {
 
 // Only the app that owns the local window can open an isolated Core profile.
 export function JoinNetwork() {
+  const { t: tr } = useI18n("ui");
   const { local } = useCore();
   const [open, setOpen] = useState(false);
   const [profiles, setProfiles] = useState<Profiles>();
@@ -74,7 +75,7 @@ export function JoinNetwork() {
         size="sm"
         onClick={() => setOpen(true)}
       >
-        <Plus aria-hidden="true" /> Join network
+        <Plus aria-hidden="true" /> {tr("Join network")}
       </Button>
       <Dialog
         open={open}
@@ -84,11 +85,11 @@ export function JoinNetwork() {
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Join network</DialogTitle>
+            <DialogTitle>{tr("Join network")}</DialogTitle>
             <DialogDescription>
-              This computer already belongs to a network. Open a separate window
-              to join another one. Each network keeps its own chats, projects
-              and devices.
+              {tr(
+                "This computer already belongs to a network. Open a separate window to join another one. Each network keeps its own chats, projects and devices.",
+              )}
             </DialogDescription>
           </DialogHeader>
           {profiles && (
@@ -101,7 +102,7 @@ export function JoinNetwork() {
                 }}
               >
                 <Label className="flex-col items-stretch">
-                  New profile name
+                  {tr("New profile name")}
                   <Input
                     placeholder="work"
                     autoComplete="off"
@@ -116,22 +117,27 @@ export function JoinNetwork() {
                 </Label>
                 <p className="text-xs text-muted-foreground">
                   {duplicate
-                    ? "This profile already exists."
+                    ? tr("This profile already exists.")
                     : reserved
-                      ? "This name is reserved."
-                      : "Use lowercase letters, numbers, hyphens or underscores."}
+                      ? tr("This name is reserved.")
+                      : tr(
+                          "Use lowercase letters, numbers, hyphens or underscores.",
+                        )}
                 </p>
                 <p className="ui-hint">
-                  Paste the invitation from the other network in the new window.
+                  {tr(
+                    "Paste the invitation from the other network in the new window.",
+                  )}
                 </p>
                 <Button type="submit" disabled={!valid || duplicate || busy}>
-                  {busy ? "Opening…" : "Open new window"} <ArrowUpRight />
+                  {busy ? tr("Opening…") : tr("Open new window")}{" "}
+                  <ArrowUpRight />
                 </Button>
               </form>
               {(others.length > 0 || profiles.current) && (
                 <section className="space-y-1 border-t border-border pt-3">
                   <h3 className="mb-1 text-xs text-muted-foreground">
-                    Other profiles
+                    {tr("Other profiles")}
                   </h3>
                   {[...(profiles.current ? [null] : []), ...others].map(
                     (item) => (
@@ -144,7 +150,7 @@ export function JoinNetwork() {
                         onClick={() => launch(item)}
                       >
                         <span className="truncate">
-                          {item ?? "Main profile"}
+                          {item ?? tr("Main profile")}
                         </span>
                         <ArrowUpRight />
                       </Button>
@@ -154,7 +160,9 @@ export function JoinNetwork() {
               )}
             </>
           )}
-          {!profiles && !error && <p role="status">Loading profiles…</p>}
+          {!profiles && !error && (
+            <p role="status">{tr("Loading profiles…")}</p>
+          )}
           {error && (
             <p role="alert" className="wrap-anywhere">
               {error}

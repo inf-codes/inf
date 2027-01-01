@@ -15,6 +15,7 @@ import {
   type Selection,
   Slot,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { Fragment, useState } from "react";
 import { AttachmentPreview } from "./attachments";
@@ -26,6 +27,7 @@ import { EmptyChat, Timeline } from "./timeline";
 const JumpProvider = MessageJumpProvider ?? Fragment;
 
 function Rename({ chat }: { chat: Chat }) {
+  const { t: tr } = useI18n("ui");
   const { plugin } = useCore();
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState(chat.title);
@@ -39,8 +41,8 @@ function Rename({ chat }: { chat: Chat }) {
         type="button"
         size="icon-sm"
         className="text-dim max-[721px]:size-9"
-        title="Rename chat"
-        aria-label="Rename chat"
+        title={tr("Rename chat")}
+        aria-label={tr("Rename chat")}
         onClick={() => {
           setTitle(chat.title);
           setRevision(chat.revision);
@@ -70,11 +72,11 @@ function Rename({ chat }: { chat: Chat }) {
             }
           }}
         >
-          <DialogTitle className="w-full">Rename chat</DialogTitle>
+          <DialogTitle className="w-full">{tr("Rename chat")}</DialogTitle>
           <Input
             className="w-full rounded-[7px] border border-border p-2 max-[721px]:text-[16px]"
             id="chat-title"
-            aria-label="Rename chat"
+            aria-label={tr("Rename chat")}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
@@ -85,10 +87,10 @@ function Rename({ chat }: { chat: Chat }) {
             </p>
           )}
           <Button variant="ghost" type="button" onClick={() => setOpen(false)}>
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button type="submit" disabled={!title.trim() || pending}>
-            Save
+            {tr("Save")}
           </Button>
         </form>
       </DialogContent>
@@ -97,6 +99,7 @@ function Rename({ chat }: { chat: Chat }) {
 }
 
 function Archived({ chat }: { chat: Chat }) {
+  const { t: tr } = useI18n("ui");
   const { plugin } = useCore();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -117,15 +120,15 @@ function Archived({ chat }: { chat: Chat }) {
   }
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-3 text-center text-[13px] text-dim">
-      <p role="status">Archived chat. Restore it to continue.</p>
+      <p role="status">{tr("Archived chat. Restore it to continue.")}</p>
       <Button
         size="sm"
         variant="outline"
-        aria-label="Restore this chat"
+        aria-label={tr("Restore this chat")}
         disabled={busy}
         onClick={restore}
       >
-        Restore
+        {tr("Restore")}
       </Button>
       {error && (
         <p role="alert" className="w-full wrap-anywhere text-danger">

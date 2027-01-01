@@ -1,7 +1,7 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { Check, Copy, Scan, Search } from "@inf.codes/ui/components/icons";
 import { Input } from "@inf.codes/ui/components/input";
-import { useSlotCatalog } from "@inf.codes/ui-runtime";
+import { useI18n, useSlotCatalog } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
 import {
   catalog,
@@ -20,6 +20,7 @@ function Identifier({
   value: string;
   owner?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [result, setResult] = useState<"copied" | "failed">();
   useEffect(() => {
     if (!result) return;
@@ -66,8 +67,8 @@ function Identifier({
           result === "failed" ? "max-w-28 text-xs text-danger" : "sr-only"
         }
       >
-        {result === "copied" && "Copied"}
-        {result === "failed" && "Select the text to copy it manually."}
+        {result === "copied" && tr("Copied")}
+        {result === "failed" && tr("Select the text to copy it manually.")}
       </span>
     </div>
   );
@@ -80,6 +81,7 @@ export function Catalog({
   inspector: Inspector;
   onLocate?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const slots = useSlotCatalog();
   const { active, mounts, focus } = useInspector(inspector);
   const filters = active ? live : idle;
@@ -98,8 +100,8 @@ export function Catalog({
         <Input
           type="search"
           className="h-10 pl-9"
-          aria-label="Search by slot or owner"
-          placeholder="Search by slot or owner"
+          aria-label={tr("Search by slot or owner")}
+          placeholder={tr("Search by slot or owner")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -128,17 +130,17 @@ export function Catalog({
           className="ml-auto text-xs text-muted-foreground tabular-nums"
           role="status"
         >
-          {results.length} {results.length === 1 ? "slot" : "slots"}
+          {results.length} {results.length === 1 ? tr("slot") : tr("slots")}
         </span>
       </div>
       <ul
-        aria-label="Slot catalog"
+        aria-label={tr("Slot catalog")}
         ref={list}
         className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain border-t"
       >
         {!results.length && (
           <li className="py-8 text-center text-sm text-muted-foreground">
-            No matching slots
+            {tr("No matching slots")}
           </li>
         )}
         {results.map(({ name, owners, count }) => {
@@ -170,13 +172,13 @@ export function Catalog({
                 <p className="text-xs text-muted-foreground tabular-nums">
                   {count
                     ? `${count.mounted} mounted · ${count.visible} visible${count.empty ? ` · ${count.empty} empty` : ""}`
-                    : "Not mounted"}
+                    : tr("Not mounted")}
                 </p>
               )}
               {owners.length ? (
                 <div className="mt-1 flex items-baseline gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {owners.length === 1 ? "Owner" : "Owners"}
+                    {owners.length === 1 ? tr("Owner") : tr("Owners")}
                   </span>
                   <div className="min-w-0 flex-1">
                     {owners.map((owner) => (
@@ -185,7 +187,9 @@ export function Catalog({
                   </div>
                 </div>
               ) : (
-                <p className="mt-1 text-xs text-muted-foreground">No owners</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {tr("No owners")}
+                </p>
               )}
             </li>
           );

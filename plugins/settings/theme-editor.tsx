@@ -14,6 +14,7 @@ import {
 import { Button } from "@inf.codes/ui/components/button";
 import { Input } from "@inf.codes/ui/components/input";
 import { Label } from "@inf.codes/ui/components/label";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Preview } from "./preview";
 
@@ -36,6 +37,7 @@ function ColorField({
   onChange: (value: string) => void;
   onToggle?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const id = useId();
   const label = role.charAt(0).toUpperCase() + role.slice(1);
   const color = value ?? effective;
@@ -67,7 +69,7 @@ function ColorField({
           onClick={onToggle}
           className="h-8 px-1.5 text-xs text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground pointer-coarse:h-10"
         >
-          {value === undefined ? "Auto" : "Custom"}
+          {value === undefined ? tr("Auto") : tr("Custom")}
         </Button>
       )}
       <div className="relative w-[7.25rem] shrink-0">
@@ -105,6 +107,7 @@ export function ThemeEditor({
   onSave: (theme: NamedTheme) => void;
   onCancel: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const id = useId();
   const [editedName, setName] = useState<string>();
   const name = editedName ?? initial.name;
@@ -192,14 +195,14 @@ export function ThemeEditor({
       >
         <div className="top-0 z-10 flex items-center gap-4 border-b border-border bg-background p-4 [@media(min-height:32rem)]:sticky">
           <div className="min-w-0 flex-1 space-y-2">
-            <Label htmlFor={id}>Theme name</Label>
+            <Label htmlFor={id}>{tr("Theme name")}</Label>
             <Input
               id={id}
-              aria-label="Theme name"
+              aria-label={tr("Theme name")}
               aria-invalid={invalidName}
               aria-describedby={invalidName ? `${id}-hint` : undefined}
               autoComplete="off"
-              placeholder="My theme"
+              placeholder={tr("My theme")}
               value={name}
               onChange={(event) => {
                 setError("");
@@ -209,7 +212,7 @@ export function ThemeEditor({
             />
             {invalidName && (
               <p id={`${id}-hint`} role="alert" className="text-xs">
-                Use 1–48 letters, numbers, spaces or . _ ( ) -
+                {tr("Use 1–48 letters, numbers, spaces or . _ ( ) -")}
               </p>
             )}
           </div>
@@ -224,7 +227,7 @@ export function ThemeEditor({
         </div>
         <div className="space-y-5 p-4">
           <fieldset className="min-w-0">
-            <legend className="mb-2 font-medium">Base palette</legend>
+            <legend className="mb-2 font-medium">{tr("Base palette")}</legend>
             <div className="grid grid-cols-3 gap-2">
               {bases.map(([key, label]) => (
                 <Button
@@ -255,20 +258,24 @@ export function ThemeEditor({
             </div>
           </fieldset>
           <fieldset className="min-w-0">
-            <legend className="mb-2 font-medium">Surfaces</legend>
+            <legend className="mb-2 font-medium">{tr("Surfaces")}</legend>
             <div className="ui-group px-3">
               {baseRoles.slice(0, 6).map(field)}
             </div>
           </fieldset>
           <fieldset className="min-w-0">
-            <legend className="mb-2 font-medium">Text and accents</legend>
+            <legend className="mb-2 font-medium">
+              {tr("Text and accents")}
+            </legend>
             <div className="ui-group px-3">{baseRoles.slice(6).map(field)}</div>
           </fieldset>
           <fieldset className="min-w-0">
-            <legend className="mb-2 font-medium">Details</legend>
+            <legend className="mb-2 font-medium">{tr("Details")}</legend>
             <div className="ui-group px-3">{optionalRoles.map(field)}</div>
             <p className="ui-hint mt-2 text-xs">
-              Auto links Control and Separator to Border, and Focus to Primary.
+              {tr(
+                "Auto links Control and Separator to Border, and Focus to Primary.",
+              )}
             </p>
           </fieldset>
         </div>
@@ -285,10 +292,10 @@ export function ThemeEditor({
           onClick={onCancel}
           className="pointer-coarse:h-10"
         >
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button type="submit" disabled={!valid} className="pointer-coarse:h-10">
-          Save theme
+          {tr("Save theme")}
         </Button>
       </div>
     </form>

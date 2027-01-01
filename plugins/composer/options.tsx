@@ -28,21 +28,27 @@ import {
 } from "@inf.codes/ui/components/popover";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { StatusDot } from "@inf.codes/ui/components/status-dot";
-import { type Network, type Selection, useCore } from "@inf.codes/ui-runtime";
+import {
+  type Network,
+  type Selection,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { NewWorktree } from "./worktree";
 
-function localLabel(id?: string) {
-  return id && !/^[0-9a-f-]{36}$/i.test(id) ? id : "This computer";
+function localLabel(id: string | undefined, fallback: string) {
+  return id && !/^[0-9a-f-]{36}$/i.test(id) ? id : fallback;
 }
 export function useDevice() {
+  const { t: tr } = useI18n("ui");
   const { selected, state } = useCore();
   const names = useDeviceNames();
   return (
     names.get(selected ?? state?.identity.deviceId ?? "") ??
     selected ??
-    localLabel(state?.identity.deviceId)
+    localLabel(state?.identity.deviceId, tr("This computer"))
   );
 }
 
@@ -74,10 +80,13 @@ function Computer({
   selection: Selection;
   disabled: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { local, error, selected } = useCore();
   const device = useDevice();
   const names = useDeviceNames();
-  const description = `${device} ${error ? "offline" : "online"}`;
+  const description = tr(error ? "{device} offline" : "{device} online", {
+    device,
+  });
   const [network, setNetwork] = useState<Network>();
   const fresh = !!selection.draft;
   useEffect(() => {
@@ -105,7 +114,7 @@ function Computer({
         type="button"
         variant="ghost"
         title={description}
-        aria-label={`Switch computer · ${device}`}
+        aria-label={tr("Switch computer · {device}", { device })}
         className="inline-flex h-[30px] min-w-0 max-w-[45%] items-center gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground"
         onClick={() => window.dispatchEvent(new CustomEvent("inf:devices"))}
       >
@@ -128,7 +137,8 @@ function Computer({
     items.unshift({
       value: "",
       label:
-        names.get(network?.deviceId ?? "") ?? localLabel(network?.deviceId),
+        names.get(network?.deviceId ?? "") ??
+        localLabel(network?.deviceId, tr("This computer")),
       icon: machineIcon("local", true),
       disabled: false,
     });
@@ -143,7 +153,7 @@ function Computer({
     <SelectField
       variant="ghost"
       size="sm"
-      aria-label={`Computer · ${description}`}
+      aria-label={tr("Computer · {description}", { description })}
       title={description}
       className="h-[30px] max-w-[45%] gap-1 px-1.5 text-[length:inherit] font-normal text-muted-foreground [&_[data-slot=select-icon]]:size-3"
       disabled={disabled || !items.length}
@@ -166,6 +176,7 @@ export function Destination({
   openWorktree?: (workspaceId: string) => void;
   disabled?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const { state, selected, error } = useCore();
   const device = useDevice();
   const editable = !!selection.draft;
@@ -174,10 +185,13 @@ export function Destination({
   const name =
     project && workspace && workspace.path !== project.path
       ? `${project.name} · ${workspace.path.split(/[\\/]/).at(-1)}`
-      : (project?.name ?? (workspace ? "Project unavailable" : "No project"));
+      : (project?.name ?? tr(workspace ? "Project unavailable" : "No project"));
   const title = editable
-    ? `Choose a project on ${device}. Current selection is ${name}`
-    : `Working folder · ${name} · ${device}`;
+    ? tr("Choose a project on {device}. Current selection is {name}", {
+        device,
+        name,
+      })
+    : tr("Working folder · {name} · {device}", { name, device });
   const button = (
     <Button
       type="button"
@@ -209,7 +223,7 @@ export function Destination({
           >
             <DropdownMenuGroup>
               <DropdownMenuLabel className="truncate px-2 py-1.5">
-                Projects · {device}
+                {tr("Projects ·")} {device}
               </DropdownMenuLabel>
               <DropdownMenuRadioGroup
                 value={workspace?.id ?? ""}
@@ -221,7 +235,7 @@ export function Destination({
                   className={itemStyle}
                   disabled={!!error}
                 >
-                  No project
+                  {tr("No project")}
                 </DropdownMenuRadioItem>
                 {state?.workspaces.map((ws) => {
                   const label =
@@ -254,7 +268,7 @@ export function Destination({
                   role="alert"
                   className="px-2 py-1 text-xs text-muted-foreground"
                 >
-                  {device} is offline.
+                  {device} {tr("is offline.")}
                 </p>
               )}
             </DropdownMenuGroup>
@@ -265,7 +279,7 @@ export function Destination({
               onClick={selection.openRepository}
             >
               <Plus aria-hidden />
-              Add project
+              {tr("Add project")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -280,13 +294,13 @@ export function Destination({
           >
             <PopoverTitle>{name}</PopoverTitle>
             <p className="text-xs text-muted-foreground">
-              Working folder on {device}
+              {tr("Working folder on")} {device}
             </p>
             <p
               dir="ltr"
               className="max-h-[36dvh] overflow-y-auto overscroll-contain font-mono text-xs leading-5 whitespace-pre-wrap select-text"
             >
-              {workspace?.path ?? "This chat has no project."}
+              {workspace?.path ?? tr("This chat has no project.")}
             </p>
           </PopoverContent>
         </Popover>
@@ -313,9 +327,10 @@ export function Destination({
 }
 
 export function Usage({ used, limit }: { used: number; limit: number }) {
+  const { t: tr, locale } = useI18n("ui");
   if (!Number.isFinite(used) || used < 0) return null;
-  const { format } = new Intl.NumberFormat();
-  const tokens = `Context · ${format(used)} tokens`;
+  const { format } = new Intl.NumberFormat(locale);
+  const tokens = tr("Context · {value} tokens", { value: format(used) });
   return (
     <div
       data-slot="context-meter"
@@ -330,11 +345,11 @@ export function Usage({ used, limit }: { used: number; limit: number }) {
           align="end"
           side="top"
           labels={{
-            trigger: "{percent}% context used",
-            warning: "The context window is nearly full.",
+            trigger: tr("{percent}% context used"),
+            warning: tr("The context window is nearly full."),
           }}
           limit={limit}
-          segments={[{ key: "used", label: "Context used", tokens: used }]}
+          segments={[{ key: "used", label: tr("Context used"), tokens: used }]}
         />
       ) : (
         <Popover>

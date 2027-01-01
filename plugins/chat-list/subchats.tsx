@@ -18,6 +18,7 @@ import {
   type Selection,
   type Snapshot,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Status, statusLabel } from "./appearance";
@@ -116,6 +117,7 @@ export function useCreateSubchat(
 }
 
 export function Subchats(context: Selection) {
+  const { t: tr } = useI18n("ui");
   const { state, selected, plugin, error: disconnected } = useCore();
   const { chat } = context;
   const [open, setOpen] = useState(false);
@@ -173,9 +175,11 @@ export function Subchats(context: Selection) {
               type="button"
               variant="ghost"
               size="icon-sm"
-              title="Subchats"
-              aria-label="Subchats"
-              aria-description={attention ? statusLabel("waiting") : undefined}
+              title={tr("Subchats")}
+              aria-label={tr("Subchats")}
+              aria-description={
+                attention ? statusLabel("waiting", tr) : undefined
+              }
               className="relative text-dim max-[721px]:size-9"
             />
           }
@@ -195,7 +199,7 @@ export function Subchats(context: Selection) {
           className="max-h-[min(60dvh,26rem)] max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto overscroll-contain p-1.5"
         >
           <PopoverTitle className="px-2 pt-1 text-xs text-muted-foreground">
-            Subchats
+            {tr("Subchats")}
           </PopoverTitle>
           {parent && (
             <Button
@@ -206,7 +210,7 @@ export function Subchats(context: Selection) {
               onClick={() => context.openChat(parent.id, selected)}
             >
               <Icon glyph={up} size={16} />
-              <span className="text-muted-foreground">Parent</span>
+              <span className="text-muted-foreground">{tr("Parent")}</span>
               <bdi className="truncate">{parent.title}</bdi>
             </Button>
           )}
@@ -227,7 +231,7 @@ export function Subchats(context: Selection) {
                 )
               }
             >
-              <MessageCirclePlus /> New subchat
+              <MessageCirclePlus /> {tr("New subchat")}
             </Button>
           )}
           {error && (
@@ -244,7 +248,9 @@ export function Subchats(context: Selection) {
                   key={child.id}
                   aria-label={child.title}
                   aria-description={
-                    waiting.has(child.id) ? statusLabel("waiting") : undefined
+                    waiting.has(child.id)
+                      ? statusLabel("waiting", tr)
+                      : undefined
                   }
                   className="h-10 w-full min-w-0 justify-start px-2 text-[13px] font-normal md:pointer-fine:h-8"
                   title={child.title}

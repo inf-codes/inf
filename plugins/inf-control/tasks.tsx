@@ -31,6 +31,7 @@ import {
   Slot,
   useArea,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
@@ -58,6 +59,7 @@ function groupTasks(deliveries: Delivery[], chatId: string) {
 }
 
 function TaskDetails({ rows, target }: { rows: Delivery[]; target: string }) {
+  const { t: tr, locale } = useI18n("ui");
   const last = rows[rows.length - 1];
   const agents = new Set(
     rows
@@ -73,12 +75,12 @@ function TaskDetails({ rows, target }: { rows: Delivery[]; target: string }) {
           className="size-3.5 transition-transform group-open/details:rotate-90"
           aria-hidden="true"
         />
-        Details
+        {tr("Details")}
       </summary>
       <dl className="mb-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 wrap-anywhere select-text [&>dt]:text-muted-foreground">
         {last.used !== undefined && (
           <>
-            <dt>Messages</dt>
+            <dt>{tr("Messages")}</dt>
             <dd>
               {typeof last.limit === "number"
                 ? `${last.used} of ${last.limit}`
@@ -88,25 +90,25 @@ function TaskDetails({ rows, target }: { rows: Delivery[]; target: string }) {
         )}
         {last.expiresAt && (
           <>
-            <dt>Deadline</dt>
-            <dd>{new Date(last.expiresAt).toLocaleString()}</dd>
+            <dt>{tr("Deadline")}</dt>
+            <dd>{new Date(last.expiresAt).toLocaleString(locale)}</dd>
           </>
         )}
         {agents.size > 0 && (
           <>
-            <dt>Agents</dt>
+            <dt>{tr("Agents")}</dt>
             <dd>{[...agents].join(", ")}</dd>
           </>
         )}
-        <dt>Chat</dt>
+        <dt>{tr("Chat")}</dt>
         <dd>
           <code>{target}</code>
         </dd>
-        <dt>Task</dt>
+        <dt>{tr("Task")}</dt>
         <dd>
           <code>{last.taskId}</code>
         </dd>
-        <dt>Chain</dt>
+        <dt>{tr("Chain")}</dt>
         <dd>
           <code>{last.chainId}</code>
         </dd>
@@ -116,6 +118,7 @@ function TaskDetails({ rows, target }: { rows: Delivery[]; target: string }) {
 }
 
 function TaskEntry({ row, incoming }: { row: Delivery; incoming: boolean }) {
+  const { t: tr, locale } = useI18n("ui");
   const Arrow = incoming ? ArrowDown : ArrowUp;
   const kind = row.assignment ? "Task" : row.final ? "Final report" : "Reply";
   const date = row.createdAt ? new Date(row.createdAt) : undefined;
@@ -134,16 +137,16 @@ function TaskEntry({ row, incoming }: { row: Delivery; incoming: boolean }) {
               : "font-medium text-muted-foreground"
           }
         >
-          {kind} {incoming ? "received" : "sent"}
+          {kind} {incoming ? tr("received") : tr("sent")}
         </span>
         {date && (
           <time
             className="text-muted-foreground tabular-nums"
             dateTime={date.toISOString()}
-            title={date.toLocaleString()}
+            title={date.toLocaleString(locale)}
           >
-            <span className="sr-only">{date.toLocaleDateString()} </span>
-            {date.toLocaleTimeString([], {
+            <span className="sr-only">{date.toLocaleDateString(locale)} </span>
+            {date.toLocaleTimeString(locale, {
               hour: "2-digit",
               minute: "2-digit",
             })}
@@ -181,6 +184,7 @@ function TaskThread({
   onReply: (row: Delivery) => void;
   onStop: (row: Delivery) => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const [expanded, setExpanded] = useState(initial);
   const last = rows[rows.length - 1];
   const closed =
@@ -227,7 +231,7 @@ function TaskThread({
           className={`ms-auto flex shrink-0 items-center gap-1 text-xs ${stopped ? "text-muted-foreground" : problem ? "text-danger" : "text-brand"}`}
         >
           <Status aria-hidden="true" className="size-3.5" />
-          {closed ? "Chain closed" : deliveryLabel(status)}
+          {closed ? tr("Chain closed") : deliveryLabel(status)}
         </span>
         <Button
           size="icon"
@@ -245,7 +249,10 @@ function TaskThread({
       </div>
       {expanded ? (
         <>
-          <ol className="min-w-0 px-3 pt-1 pb-1" aria-label="Task messages">
+          <ol
+            className="min-w-0 px-3 pt-1 pb-1"
+            aria-label={tr("Task messages")}
+          >
             {rows.map((row) => (
               <TaskEntry key={row.seq} row={row} incoming={row.to === chatId} />
             ))}
@@ -272,7 +279,7 @@ function TaskThread({
                 onClick={() => onReply(last)}
               >
                 <Undo aria-hidden="true" />
-                Reply
+                {tr("Reply")}
               </Button>
             )}
             <Slot<ControlActions>
@@ -284,8 +291,8 @@ function TaskThread({
                 variant="ghost"
                 size="icon"
                 className="ms-auto size-10 hover:text-danger"
-                aria-label="Stop chain"
-                title="Stop chain"
+                aria-label={tr("Stop chain")}
+                title={tr("Stop chain")}
                 disabled={busy}
                 onClick={() => onStop(last)}
               >
@@ -318,6 +325,7 @@ export function ChatTasks({
   chat: Chat;
   openChat: Selection["openChat"];
 }) {
+  const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const { device, enabled, online } = useTarget();
   const visible = !useArea("workbench.pages/v1").activeId;
@@ -376,7 +384,7 @@ export function ChatTasks({
             }}
           >
             <span className="truncate">
-              Open {chats.get(link.chatId)?.label}
+              {tr("Open")} {chats.get(link.chatId)?.label}
             </span>
             <ArrowUpRight />
           </Button>
@@ -385,7 +393,7 @@ export function ChatTasks({
             className="bg-background hover:bg-muted/70"
             onClick={() => dismiss(link.id)}
           >
-            Dismiss
+            {tr("Dismiss")}
           </Button>
         </div>
       )}
@@ -399,12 +407,14 @@ export function ChatTasks({
             onClick={() => setOpen(true)}
           >
             <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
-            <span className="shrink-0">Chat tasks</span>
+            <span className="shrink-0">{tr("Chat tasks")}</span>
             <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
               {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
             </bdi>
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              {activeTasks.length ? `${activeTasks.length} active` : "History"}
+              {activeTasks.length
+                ? `${activeTasks.length} active`
+                : tr("History")}
             </span>
             <ChevronRight className="size-4" aria-hidden="true" />
           </Button>
@@ -425,7 +435,7 @@ export function ChatTasks({
           <SheetHeader className="shrink-0 flex-row items-start justify-between gap-2 border-b p-4 pe-3">
             <div className="grid min-w-0 gap-1">
               <SheetTitle className="text-lg font-semibold">
-                {stopping ? "Stop chain" : "Chat tasks"}
+                {stopping ? tr("Stop chain") : tr("Chat tasks")}
               </SheetTitle>
               <SheetDescription className="flex min-w-0 items-center gap-1.5 text-xs">
                 <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
@@ -435,7 +445,7 @@ export function ChatTasks({
               </SheetDescription>
             </div>
             <SheetClose
-              aria-label="Close chat tasks"
+              aria-label={tr("Close chat tasks")}
               render={
                 <Button
                   disabled={busy}
@@ -456,11 +466,12 @@ export function ChatTasks({
             {stopping ? (
               <>
                 <p className="mb-4 text-sm leading-relaxed wrap-anywhere">
-                  Only tasks and replies for this request on <bdi>{device}</bdi>{" "}
-                  will stop. Their history will be kept.
+                  {tr("Only tasks and replies for this request on")}{" "}
+                  <bdi>{device}</bdi>{" "}
+                  {tr("will stop. Their history will be kept.")}
                 </p>
                 <ul
-                  aria-label="Affected chats"
+                  aria-label={tr("Affected chats")}
                   className="divide-y rounded-xl border border-input bg-background/60 px-3"
                 >
                   {[...affected].map((id) => (
@@ -472,7 +483,9 @@ export function ChatTasks({
                         aria-hidden="true"
                         className="size-4 shrink-0 text-muted-foreground"
                       />
-                      <bdi>{chats.get(id)?.label || "Unavailable chat"}</bdi>
+                      <bdi>
+                        {chats.get(id)?.label || tr("Unavailable chat")}
+                      </bdi>
                     </li>
                   ))}
                 </ul>
@@ -481,7 +494,7 @@ export function ChatTasks({
               <>
                 <ul
                   className="grid min-w-0 grid-cols-1 gap-3"
-                  aria-label="Tasks"
+                  aria-label={tr("Tasks")}
                 >
                   {tasks.slice(offset, offset + 12).map((rows, index) => (
                     <TaskThread
@@ -502,7 +515,7 @@ export function ChatTasks({
                 </ul>
                 {!tasks.length && (
                   <p className="ui-hint text-center">
-                    No recent tasks in this chat.
+                    {tr("No recent tasks in this chat.")}
                   </p>
                 )}
                 {(offset > 0 || offset + 12 < tasks.length) && (
@@ -513,7 +526,7 @@ export function ChatTasks({
                       disabled={!offset}
                       onClick={() => setOffset(offset - 12)}
                     >
-                      Newer
+                      {tr("Newer")}
                     </Button>
                     <Button
                       variant="outline"
@@ -521,7 +534,7 @@ export function ChatTasks({
                       disabled={offset + 12 >= tasks.length}
                       onClick={() => setOffset(offset + 12)}
                     >
-                      Older
+                      {tr("Older")}
                     </Button>
                   </div>
                 )}
@@ -537,7 +550,7 @@ export function ChatTasks({
                 disabled={busy}
                 onClick={() => stop(undefined)}
               >
-                Back
+                {tr("Back")}
               </Button>
               <Button
                 className="min-h-10"
@@ -547,7 +560,7 @@ export function ChatTasks({
                   submit("stop", { taskId: stopping.taskId }, close)
                 }
               >
-                Stop
+                {tr("Stop")}
               </Button>
             </SheetFooter>
           )}

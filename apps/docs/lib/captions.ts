@@ -528,6 +528,28 @@ export const captions = {
     "Read state and call the server from React",
   ],
   useViews: ["Получить доступ к локальным интерфейсам", "Access local views"],
+  useLanguage: [
+    "Выбрать язык интерфейса в клиенте",
+    "Choose the interface language in the host",
+  ],
+  useI18n: [
+    "Читать переводы текущего плагина",
+    "Read the current plugin's translations",
+  ],
+  translator: [
+    "Создать функцию перевода для словаря",
+    "Create a translation function for a catalog",
+  ],
+  Translate: [
+    "Получить строку по ключу и подставить значения",
+    "Look up a message and substitute variables",
+  ],
+  Catalog: ["Словари плагина по языкам", "A plugin's dictionaries by language"],
+  Dictionary: ["Переводы на один язык", "Translations for one language"],
+  Variables: [
+    "Значения для подстановки в перевод",
+    "Values to insert into a translation",
+  ],
   useArea: [
     "Открывать страницы и читать текущий маршрут",
     "Open pages and read the active route",

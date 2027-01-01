@@ -39,6 +39,7 @@ import {
   Icon,
   type Selection,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChildBadge, ProjectLabel, statusLabel } from "./appearance";
@@ -79,6 +80,7 @@ function layout(value: string | null): Grouping {
 }
 
 export function ChatList(context: Selection) {
+  const { t: tr, locale } = useI18n("ui");
   const { state, selected } = useCore();
   const { sources, projects, rows, invoke } = useDirectory();
   const watchBranch = useWorkspaceBranches();
@@ -132,7 +134,7 @@ export function ChatList(context: Selection) {
     filter("");
   }
   const input = useRef<HTMLInputElement>(null);
-  const query = search.trim().toLocaleLowerCase();
+  const query = search.trim().toLocaleLowerCase(locale);
   const source = sources.find((item) => item.index.identity.nodeId === device);
   const options = projects.filter((item) => !source || item.source === source);
   const project = options.find((item) => item.key === workspace);
@@ -151,7 +153,7 @@ export function ChatList(context: Selection) {
         row.source.name,
         row.source.index.identity.nodeId,
         row.source.index.identity.deviceId,
-      ].some((value) => value?.toLocaleLowerCase().includes(query))
+      ].some((value) => value?.toLocaleLowerCase(locale).includes(query))
     );
   });
   const grouped = groupChats(
@@ -311,8 +313,8 @@ export function ChatList(context: Selection) {
     ? source
       ? project.name
       : [project.name, project.source.name].join(" · ")
-    : "All projects";
-  const searchLabel = "Search chats";
+    : tr("All projects");
+  const searchLabel = tr("Search chats");
   const iconButton =
     "size-10 text-muted-foreground md:pointer-fine:size-[34px]";
   useEffect(() => {
@@ -378,7 +380,7 @@ export function ChatList(context: Selection) {
               />
               {childCount > 0 && !query && (
                 <ChildBadge
-                  label={["Subchats of", row.chat.title].join(" ")}
+                  label={tr("Subchats of {name}", { name: row.chat.title })}
                   count={childCount}
                   state={childState}
                   expanded={!closed.has(key)}
@@ -401,7 +403,7 @@ export function ChatList(context: Selection) {
 
   return (
     <nav
-      aria-label="Projects and chats"
+      aria-label={tr("Projects and chats")}
       className="flex min-h-0 min-w-0 flex-1 flex-col text-(length:--text-ui)"
     >
       <header className="flex min-h-0 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-1 md:pointer-fine:pt-3 [@media(min-height:440px)]:shrink-0">
@@ -413,7 +415,7 @@ export function ChatList(context: Selection) {
                   type="button"
                   variant="ghost"
                   className="h-10 min-w-0 shrink justify-start gap-1 px-2 text-base font-semibold md:pointer-fine:h-[34px] md:pointer-fine:text-[0.9375rem]"
-                  aria-label={[title, "Chat filters"].join(", ")}
+                  aria-label={[title, tr("Chat filters")].join(", ")}
                   title={title}
                 />
               }
@@ -428,20 +430,20 @@ export function ChatList(context: Selection) {
               className="max-h-(--available-height) w-[min(18rem,calc(100vw-1rem),var(--available-width))] gap-1 overflow-y-auto overscroll-contain p-2"
             >
               <div className="flex shrink-0 items-center justify-between ps-2">
-                <PopoverTitle>Chat filters</PopoverTitle>
+                <PopoverTitle>{tr("Chat filters")}</PopoverTitle>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
                   className={iconButton}
-                  aria-label="Close filters"
+                  aria-label={tr("Close filters")}
                   onClick={() => setFilters(false)}
                 >
                   <X />
                 </Button>
               </div>
               <SelectField
-                aria-label="Filter by device"
+                aria-label={tr("Filter by device")}
                 className="h-11 w-full shrink-0 md:pointer-fine:h-9"
                 variant="ghost"
                 value={source?.index.identity.nodeId ?? ""}
@@ -452,7 +454,7 @@ export function ChatList(context: Selection) {
                 items={[
                   {
                     value: "",
-                    label: "All devices",
+                    label: tr("All devices"),
                     icon: <MonitorSmartphone />,
                   },
                   ...sources.map((item) => ({
@@ -463,13 +465,13 @@ export function ChatList(context: Selection) {
                 ]}
               />
               <SelectField
-                aria-label="Filter by project"
+                aria-label={tr("Filter by project")}
                 className="h-11 w-full shrink-0 md:pointer-fine:h-9"
                 variant="ghost"
                 value={project?.key ?? ""}
                 onValueChange={chooseWorkspace}
                 items={[
-                  { value: "", label: "All projects", icon: <Folders /> },
+                  { value: "", label: tr("All projects"), icon: <Folders /> },
                   ...options.map((item) => ({
                     value: item.key,
                     label:
@@ -500,7 +502,7 @@ export function ChatList(context: Selection) {
                     ) : (
                       <MessagesSquare />
                     )}
-                    {name}
+                    {tr(name)}
                     {grouping === value && <Check className="ms-auto" />}
                   </Button>
                 ))}
@@ -515,7 +517,7 @@ export function ChatList(context: Selection) {
                 }}
               >
                 <FolderPlus />
-                Open repository
+                {tr("Open repository")}
               </Button>
               {(project || source || query) && (
                 <Button
@@ -528,7 +530,7 @@ export function ChatList(context: Selection) {
                   }}
                 >
                   <FunnelX />
-                  Clear filters
+                  {tr("Clear filters")}
                 </Button>
               )}
             </PopoverContent>
@@ -538,7 +540,9 @@ export function ChatList(context: Selection) {
               variant="ghost"
               size="icon"
               className="size-9 text-muted-foreground md:pointer-fine:size-7"
-              aria-label={["Remove project filter for", project.name].join(" ")}
+              aria-label={tr("Remove project filter for {name}", {
+                name: project.name,
+              })}
               onClick={() => chooseWorkspace("")}
             >
               <X className="size-3.5" />
@@ -556,7 +560,7 @@ export function ChatList(context: Selection) {
                     iconButton,
                     "ms-auto aria-expanded:bg-transparent",
                   ].join(" ")}
-                  aria-label={searching ? "Close search" : searchLabel}
+                  aria-label={searching ? tr("Close search") : searchLabel}
                   aria-expanded={searching}
                   onClick={() =>
                     searching ? closeSearch() : setSearching(true)
@@ -567,7 +571,7 @@ export function ChatList(context: Selection) {
               {searching ? <X /> : <Search className="size-[18px]" />}
             </TooltipTrigger>
             <TooltipContent>
-              {searching ? "Close search" : searchLabel}
+              {searching ? tr("Close search") : searchLabel}
             </TooltipContent>
           </Tooltip>
           {!chatSelectionSlot && <Subchats {...context} />}
@@ -579,7 +583,9 @@ export function ChatList(context: Selection) {
                   variant="ghost"
                   size="icon"
                   className="size-10 text-foreground md:pointer-fine:size-[34px]"
-                  aria-label={projects.length ? "New chat" : "Open repository"}
+                  aria-label={
+                    projects.length ? tr("New chat") : tr("Open repository")
+                  }
                   disabled={busy || project?.source.offline || source?.offline}
                   onClick={create}
                 />
@@ -588,7 +594,7 @@ export function ChatList(context: Selection) {
               <PencilLine className="size-5" />
             </TooltipTrigger>
             <TooltipContent>
-              {projects.length ? "New chat" : "Open repository"}
+              {projects.length ? tr("New chat") : tr("Open repository")}
             </TooltipContent>
           </Tooltip>
         </div>
@@ -642,7 +648,7 @@ export function ChatList(context: Selection) {
                 variant="ghost"
                 size="icon"
                 className="absolute inset-y-0 end-0 size-10 text-muted-foreground md:pointer-fine:size-[34px]"
-                aria-label="Clear search"
+                aria-label={tr("Clear search")}
                 onClick={() => {
                   filter("");
                   input.current?.focus();
@@ -658,7 +664,9 @@ export function ChatList(context: Selection) {
             <Button
               variant="ghost"
               className="h-11 min-w-0 shrink px-0 hover:bg-transparent md:pointer-fine:h-8"
-              aria-label={["Remove device filter for", source.name].join(" ")}
+              aria-label={tr("Remove device filter for {name}", {
+                name: source.name,
+              })}
               onClick={() => chooseDevice("")}
             >
               <span className="flex min-w-0 items-center gap-1.5 rounded-md bg-muted px-2 py-1 text-(length:--text-ui)">
@@ -687,15 +695,15 @@ export function ChatList(context: Selection) {
               <p role="status">
                 {query
                   ? archived.length
-                    ? "No active chats match your search."
-                    : "No chats match your search."
+                    ? tr("No active chats match your search.")
+                    : tr("No chats match your search.")
                   : archived.length
-                    ? "No active chats."
+                    ? tr("No active chats.")
                     : project
-                      ? "No chats in this project yet."
+                      ? tr("No chats in this project yet.")
                       : source
-                        ? "No chats on this device yet."
-                        : "No chats in your projects yet"}
+                        ? tr("No chats on this device yet.")
+                        : tr("No chats in your projects yet")}
               </p>
               {(query || project || source) && (
                 <Button
@@ -707,7 +715,7 @@ export function ChatList(context: Selection) {
                     input.current?.focus();
                   }}
                 >
-                  Clear filters
+                  {tr("Clear filters")}
                 </Button>
               )}
             </div>
@@ -723,6 +731,8 @@ export function ChatList(context: Selection) {
                 (item) => item.depth === 0 && needsYou(item),
               );
               const repo = section.rows[0].row.project;
+              const heading =
+                projectGroup && repo ? repo.name : tr(section.label);
               const machine =
                 projectGroup && !source && sources.length > 1
                   ? section.rows[0].row.source.name
@@ -736,12 +746,10 @@ export function ChatList(context: Selection) {
                         variant="ghost"
                         aria-expanded={!hidden}
                         aria-label={
-                          machine
-                            ? [section.label, machine].join(" · ")
-                            : section.label
+                          machine ? [heading, machine].join(" · ") : heading
                         }
                         aria-description={
-                          waiting ? statusLabel("waiting") : undefined
+                          waiting ? statusLabel("waiting", tr) : undefined
                         }
                         className="flex h-auto min-h-9 w-full min-w-0 items-center justify-start gap-1.5 border-0 px-2.5 py-1 text-start text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:min-h-7 md:pointer-fine:text-[0.6875rem]"
                         onClick={() =>
@@ -753,7 +761,7 @@ export function ChatList(context: Selection) {
                         }
                       >
                         {projectGroup ? (
-                          <ProjectLabel project={repo} name={section.label} />
+                          <ProjectLabel project={repo} name={heading} />
                         ) : (
                           <>
                             {pinned ? (
@@ -763,7 +771,7 @@ export function ChatList(context: Selection) {
                             ) : (
                               <Clock className="size-3.5" />
                             )}
-                            <span className="truncate">{section.label}</span>
+                            <span className="truncate">{heading}</span>
                           </>
                         )}
                         {!active && !pinned && (
@@ -801,8 +809,8 @@ export function ChatList(context: Selection) {
                               type="button"
                               variant="ghost"
                               size="icon"
-                              aria-label="Sort chats"
-                              title="Sort chats"
+                              aria-label={tr("Sort chats")}
+                              title={tr("Sort chats")}
                               className={`absolute end-7 size-9 md:pointer-fine:size-6 ${waitingFirst ? "text-foreground" : "text-muted-foreground"}`}
                             />
                           }
@@ -814,7 +822,7 @@ export function ChatList(context: Selection) {
                           className="w-48 gap-0.5 p-1.5"
                         >
                           <PopoverTitle className="px-2 py-1 text-xs text-muted-foreground">
-                            Sort chats
+                            {tr("Sort chats")}
                           </PopoverTitle>
                           {sortOptions.map(({ label, priority }) => (
                             <Button
@@ -828,7 +836,7 @@ export function ChatList(context: Selection) {
                                 setSorting(false);
                               }}
                             >
-                              {label}
+                              {tr(label)}
                               {waitingFirst === priority && (
                                 <Check className="size-3.5" />
                               )}
@@ -845,20 +853,20 @@ export function ChatList(context: Selection) {
           </div>
         )}
         <section
-          aria-label="Archived chats"
+          aria-label={tr("Archived chats")}
           className="flex max-h-1/2 shrink-0 flex-col px-1.5 py-2"
         >
           <h3 className="m-0 shrink-0">
             <Button
               type="button"
               variant="ghost"
-              aria-label="Archive"
+              aria-label={tr("Archive")}
               aria-expanded={archiveOpen}
               className="h-10 w-full justify-start gap-1.5 border-0 px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:h-9 md:pointer-fine:text-[0.6875rem]"
               onClick={() => setArchiveOpen((open) => !open)}
             >
               <Archive className="size-3.5" />
-              Archive
+              {tr("Archive")}
               {archived.length > 0 && (
                 <span className="tabular-nums">({archived.length})</span>
               )}
@@ -882,8 +890,8 @@ export function ChatList(context: Selection) {
                   className="px-2.5 py-2 text-xs text-muted-foreground"
                 >
                   {query
-                    ? "No archived chats match your search."
-                    : "No archived chats."}
+                    ? tr("No archived chats match your search.")
+                    : tr("No archived chats.")}
                 </p>
               )}
             </div>

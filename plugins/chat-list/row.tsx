@@ -33,7 +33,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { Icon, Slot } from "@inf.codes/ui-runtime";
+import { Icon, Slot, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   AgentIcon,
@@ -44,8 +44,6 @@ import {
 } from "./appearance";
 import type { useWorkspaceBranches } from "./branches";
 import { date, type Row } from "./directory";
-import en from "./locales/worktrees.en.json";
-import ru from "./locales/worktrees.ru.json";
 
 export const confirmDeleteKey = "inf.codes.chat-list.confirm-delete";
 function confirmDeletion() {
@@ -58,10 +56,18 @@ function confirmDeletion() {
 const itemClass =
   "min-h-10 gap-2 px-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
 const menuClass = "w-fit min-w-44 max-w-[calc(100vw-2rem)]";
-const timestamp = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+let lastTimestamp: { locale: string; format: Intl.DateTimeFormat } | undefined;
+function timestamp(locale: string, time: number) {
+  if (lastTimestamp?.locale !== locale)
+    lastTimestamp = {
+      locale,
+      format: new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }),
+    };
+  return lastTimestamp.format.format(time);
+}
 
 function LastAgent({
   label,
@@ -130,6 +136,8 @@ export function ChatRow({
   edit(action: Action): void;
   change: Change;
 }) {
+  const { t: tr, locale } = useI18n("ui");
+  const { t: worktreeLabel } = useI18n("worktrees");
   const { chat, project, source, turn } = row;
   const area = useRef<HTMLDivElement>(null);
   const chatButton = useRef<HTMLButtonElement>(null);
@@ -138,11 +146,11 @@ export function ChatRow({
   const ask = !menu || confirmDeletion();
   const archived = !!chat.archived;
   const ArchiveIcon = archived ? ArchiveRestore : Archive;
-  const label = ["Actions for", chat.title].join(" ");
+  const label = tr("Actions for {title}", { title: chat.title });
   const disabled = busy || source.offline;
   const time = date(chat);
-  const updated = time ? timestamp.format(time) : "";
-  const location = [project?.name ?? "No project", source.name].join(" · ");
+  const updated = time ? timestamp(locale, time) : "";
+  const location = [project?.name ?? tr("No project"), source.name].join(" · ");
   const tree = project?.worktree;
   const key = project?.branchKey;
   const [branch, setBranch] = useState<string | null>(null);
@@ -156,13 +164,9 @@ export function ChatRow({
       update: setBranch,
     });
   }, [watchBranch, key, source.peer, chat.workspaceId]);
-  const labels =
-    typeof navigator !== "undefined" && navigator.language?.startsWith("ru")
-      ? ru
-      : en;
   const details = [
-    tree && `${labels.worktree} · ${project.workspace.path}`,
-    branch && `${labels.branch} · ${branch}`,
+    tree && `${worktreeLabel("worktree")} · ${project.workspace.path}`,
+    branch && `${worktreeLabel("branch")} · ${branch}`,
   ]
     .filter(Boolean)
     .join("\n");
@@ -275,7 +279,7 @@ export function ChatRow({
           aria-description={[
             location,
             details,
-            statusLabel(status),
+            statusLabel(status, tr),
             lastAgent,
             updated,
           ]
@@ -315,7 +319,7 @@ export function ChatRow({
                 dateTime={new Date(time).toISOString()}
                 title={updated}
               >
-                {age(time, now)}
+                {age(time, now, tr)}
               </time>
             ) : null}
           </span>
@@ -412,7 +416,7 @@ export function ChatRow({
             onClick={subchat}
           >
             <MessageCirclePlus aria-hidden="true" />
-            New subchat
+            {tr("New subchat")}
           </ContextMenuItem>
         )}
         <ContextMenuItem
@@ -423,7 +427,7 @@ export function ChatRow({
           }}
         >
           <PencilLine aria-hidden="true" />
-          Rename
+          {tr("Rename")}
         </ContextMenuItem>
 
         <ContextMenuItem
@@ -432,7 +436,7 @@ export function ChatRow({
           onClick={() => change(row, { pinned: !chat.pinned })}
         >
           <Pin aria-hidden="true" />
-          {chat.pinned ? "Unpin" : "Pin"}
+          {chat.pinned ? tr("Unpin") : tr("Pin")}
         </ContextMenuItem>
         <ContextMenuItem
           disabled={disabled}
@@ -440,7 +444,7 @@ export function ChatRow({
           onClick={() => change(row, { archived: !archived })}
         >
           <ArchiveIcon aria-hidden="true" />
-          {archived ? "Restore" : "Archive"}
+          {archived ? tr("Restore") : tr("Archive")}
         </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem
@@ -454,7 +458,7 @@ export function ChatRow({
           }
         >
           <Trash2 aria-hidden="true" />
-          {ask ? "Delete…" : "Delete permanently"}
+          {ask ? tr("Delete…") : tr("Delete permanently")}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
@@ -469,6 +473,7 @@ export function EditChat({
   error,
   busy,
 }: Action & { close(): void; change: Change; error: string; busy: boolean }) {
+  const { t: tr } = useI18n("ui");
   const [title, setTitle] = useState(row.chat.title);
   const [skip, setSkip] = useState(false);
   const skipId = useId();
@@ -493,10 +498,12 @@ export function EditChat({
               );
           }}
         >
-          <DialogTitle>{rename ? "Rename chat" : "Delete chat?"}</DialogTitle>
+          <DialogTitle>
+            {rename ? tr("Rename chat") : tr("Delete chat?")}
+          </DialogTitle>
           {rename ? (
             <Input
-              aria-label="Chat title"
+              aria-label={tr("Chat title")}
               required
               maxLength={200}
               disabled={busy}
@@ -519,7 +526,7 @@ export function EditChat({
                   onCheckedChange={setSkip}
                   disabled={busy}
                 />
-                Don't ask again
+                {tr("Don't ask again")}
               </Label>
             </>
           )}
@@ -535,14 +542,14 @@ export function EditChat({
               variant="ghost"
               onClick={close}
             >
-              Cancel
+              {tr("Cancel")}
             </Button>
             <Button
               type="submit"
               disabled={busy || (rename && !title.trim())}
               variant={rename ? "default" : "destructive"}
             >
-              {rename ? "Save" : "Delete permanently"}
+              {rename ? tr("Save") : tr("Delete permanently")}
             </Button>
           </div>
         </form>

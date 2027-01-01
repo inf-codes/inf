@@ -2,6 +2,7 @@
 // import a client, a host view, the desktop bridge or a DOM implementation.
 import * as React from "react";
 import * as jsx from "react/jsx-runtime";
+import { type Catalog, I18nContext, translator, useI18n } from "../i18n";
 import type { Area, PageProps, View } from "../index";
 import { type Definitions, describePages } from "../page-definitions";
 import { renderRoot } from "./renderer";
@@ -24,6 +25,8 @@ const subscribe = (notify: () => void) => {
 };
 let host: MessagePort;
 let owner: string;
+let locale = "en";
+let catalog: Catalog = {};
 let state: unknown;
 let panels: Record<
   string,
@@ -112,6 +115,8 @@ Object.assign(globalThis, {
       defineView: (setup: View) => setup,
       useArea,
       useCore,
+      translator,
+      useI18n,
       Slot,
       PageOutlet,
       chatSelectionSlot: "chat.selection.actions/v1",
@@ -132,6 +137,11 @@ function register(id: string) {
   const setup = (globalThis as typeof globalThis & { __infSetup: View })
     .__infSetup;
   setup({
+    i18n: {
+      register(messages) {
+        catalog = messages;
+      },
+    },
     slots: {
       add(name, render) {
         slots.push(name);
@@ -147,6 +157,18 @@ function register(id: string) {
   const { areas, pages, items } = definitions;
   send({
     type: "ready",
+    // Only the language tags and public menu labels cross this boundary.
+    locales: Object.fromEntries(
+      Object.entries(catalog).map(([tag, messages]) => [
+        tag,
+        Object.fromEntries(
+          items.flatMap(({ id }) => {
+            const key = "navigation." + id.slice(owner.length + 1);
+            return messages[key] ? [[key, messages[key]]] : [];
+          }),
+        ),
+      ]),
+    ),
     areas,
     items,
     slots,
@@ -158,6 +180,12 @@ function register(id: string) {
       params: !!validate,
     })),
   });
+}
+
+function ViewLanguage({ children }: { children: React.ReactNode }) {
+  const current = React.useSyncExternalStore(subscribe, () => locale);
+  const value = React.useMemo(() => ({ locale: current, catalog }), [current]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 
 function mount(id: number, name: string, props: Props) {
@@ -183,7 +211,11 @@ function mount(id: number, name: string, props: Props) {
     const panel = props.rightPanel as Props;
     panel.show = (target?: string) => action("panel", target);
   }
-  root.render(<Component {...props} />);
+  root.render(
+    <ViewLanguage>
+      <Component {...props} />
+    </ViewLanguage>,
+  );
 }
 
 self.onmessage = ({ ports }) => {
@@ -199,6 +231,7 @@ self.onmessage = ({ ports }) => {
           send({ type: "pong" });
           break;
         case "state":
+          locale = data.locale ?? "en";
           state = data.state;
           panels = data.panels;
           for (const notify of listeners) notify();

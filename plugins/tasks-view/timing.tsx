@@ -6,6 +6,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@inf.codes/ui/components/tabs";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useId, useState } from "react";
 import { presets, type Schedule } from "./model";
 
@@ -30,6 +31,7 @@ function Delay({
   minutes,
   onChange,
 }: Pick<Props, "onChange"> & { minutes: number }) {
+  const { t: tr } = useI18n("ui");
   const [unit, setUnit] = useState(() =>
     minutes && minutes % 1440 === 0
       ? 1440
@@ -43,7 +45,7 @@ function Delay({
         type="number"
         inputMode="numeric"
         name="delay"
-        aria-label="Delay"
+        aria-label={tr("Delay")}
         className="h-10 min-w-0 flex-1 sm:h-9"
         min={1}
         max={Math.floor(525600 / unit)}
@@ -58,7 +60,7 @@ function Delay({
       />
       <SelectField
         className="h-10 w-1/2 sm:h-9"
-        aria-label="Time unit"
+        aria-label={tr("Time unit")}
         items={units}
         value={String(unit)}
         onValueChange={(value) => {
@@ -75,6 +77,7 @@ function Cron({
   expression,
   onChange,
 }: Pick<Props, "onChange"> & { expression: string }) {
+  const { t: tr } = useI18n("ui");
   const hint = useId();
   const [custom, setCustom] = useState(
     !presets.some(([, value]) => expression === value),
@@ -83,7 +86,7 @@ function Cron({
     <div className="grid min-w-0 gap-2">
       <SelectField
         className="h-10 w-full sm:h-9"
-        aria-label="Frequency"
+        aria-label={tr("Frequency")}
         value={custom ? "custom" : expression}
         items={frequencies}
         onValueChange={(value) => {
@@ -94,7 +97,7 @@ function Cron({
       {custom && (
         <>
           <Input
-            aria-label="Cron expression"
+            aria-label={tr("Cron expression")}
             aria-describedby={hint}
             name="cron"
             autoComplete="off"
@@ -108,7 +111,7 @@ function Cron({
             }
           />
           <p id={hint} className="text-xs leading-5 text-muted-foreground">
-            Minute, hour, day of month, month, day of week.
+            {tr("Minute, hour, day of month, month, day of week.")}
           </p>
         </>
       )}
@@ -117,6 +120,7 @@ function Cron({
 }
 
 export function Timing({ value, onChange }: Props) {
+  const { t: tr } = useI18n("ui");
   const label = useId();
   return (
     <Tabs
@@ -131,15 +135,15 @@ export function Timing({ value, onChange }: Props) {
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <span id={label} className="font-medium">
-          When
+          {tr("When")}
         </span>
         <TabsList
           aria-labelledby={label}
           className="min-w-0 grow sm:grow-0 pointer-coarse:group-data-horizontal/tabs:h-11"
         >
-          <TabsTrigger value="delay">After</TabsTrigger>
-          <TabsTrigger value="once">Date</TabsTrigger>
-          <TabsTrigger value="cron">Repeat</TabsTrigger>
+          <TabsTrigger value="delay">{tr("After")}</TabsTrigger>
+          <TabsTrigger value="once">{tr("Date")}</TabsTrigger>
+          <TabsTrigger value="cron">{tr("Repeat")}</TabsTrigger>
         </TabsList>
       </div>
       <TabsContent value={value.kind} className="min-w-0">
@@ -151,7 +155,7 @@ export function Timing({ value, onChange }: Props) {
             className="h-10 min-w-0 sm:h-9"
             required
             name="at"
-            aria-label="Date and time"
+            aria-label={tr("Date and time")}
             value={value.at}
             onChange={(event) =>
               onChange({ kind: "once", at: event.target.value })

@@ -1,6 +1,6 @@
 import scan from "@iconify-icons/ph/scan";
 import { Switch } from "@inf.codes/ui/components/switch";
-import { defineView, useSlotInspection } from "@inf.codes/ui-runtime";
+import { defineView, useI18n, useSlotInspection } from "@inf.codes/ui-runtime";
 import { useEffect } from "react";
 import { Catalog } from "./catalog";
 import {
@@ -12,6 +12,7 @@ import {
 import { Overlay } from "./overlay";
 
 function Settings({ inspector }: { inspector: Inspector }) {
+  const { t: tr } = useI18n("ui");
   const { active } = useInspector(inspector);
   return (
     <>
@@ -21,14 +22,14 @@ function Settings({ inspector }: { inspector: Inspector }) {
           htmlFor="slot-inspector-enabled"
         >
           <span className="min-w-0 flex-1">
-            <span className="block font-medium">Highlight slots</span>
+            <span className="block font-medium">{tr("Highlight slots")}</span>
             <span className="ui-hint block">
-              Toggle with <kbd>Cmd/Ctrl + Shift + L</kbd>
+              {tr("Toggle with")} <kbd>Cmd/Ctrl + Shift + L</kbd>
             </span>
           </span>
           <Switch
             id="slot-inspector-enabled"
-            aria-label="Highlight slots"
+            aria-label={tr("Highlight slots")}
             aria-keyshortcuts="Meta+Shift+L Control+Shift+L"
             checked={active}
             onCheckedChange={inspector.enable}
@@ -36,11 +37,15 @@ function Settings({ inspector }: { inspector: Inspector }) {
         </label>
       </div>
       <section className="flex flex-col gap-3">
-        <h3 className="ui-heading">Slot catalog</h3>
+        <h3 className="ui-heading">{tr("Slot catalog")}</h3>
         <p className="ui-hint">
           {active
-            ? "Purple marks empty slots. Use the scan button to highlight one slot at a time."
-            : "Search registered and mounted slots. Turn on highlights to see which ones are on screen."}
+            ? tr(
+                "Purple marks empty slots. Use the scan button to highlight one slot at a time.",
+              )
+            : tr(
+                "Search registered and mounted slots. Turn on highlights to see which ones are on screen.",
+              )}
         </p>
         <div className="ui-card flex h-[min(62dvh,38rem)] min-h-64 flex-col p-3 sm:p-4">
           <Catalog inspector={inspector} />

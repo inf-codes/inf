@@ -22,8 +22,10 @@ import {
   type PageProps,
   useArea,
   useCore,
+  useI18n,
+  useLanguage,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Appearance, useAppearance } from "./appearance";
 import {
   UpdateIndicator,
@@ -36,7 +38,61 @@ const pages = "workbench.pages/v1";
 const settings = "settings.pages/v1";
 const confirmDelete = "inf.codes.chat-list.confirm-delete";
 
+function languageName(tag: string) {
+  try {
+    const name = new Intl.DisplayNames([tag], { type: "language" }).of(tag);
+    if (name && name !== tag)
+      return name[0].toLocaleUpperCase(tag) + name.slice(1);
+  } catch {
+    // Older WebViews may not ship names for every installed language.
+  }
+  return tag;
+}
+
+function Language() {
+  const { t } = useI18n();
+  const { languages, language, setLanguage } = useLanguage();
+  const items = useMemo(
+    () => [
+      { value: "system", label: t("system") },
+      ...languages.map((tag) => ({
+        value: tag,
+        label: languageName(tag),
+        lang: tag,
+      })),
+    ],
+    [languages, t],
+  );
+  return (
+    <section>
+      <h3 className="ui-heading mb-3">{t("language")}</h3>
+      <div className="ui-group">
+        <div className="ui-row">
+          <div className="min-w-0 flex-1 basis-52">
+            <label className="text-sm font-medium" htmlFor="interface-language">
+              {t("displayLanguage")}
+            </label>
+            <p className="mt-1 text-[13px] text-muted-foreground">
+              {t("sync")}
+            </p>
+          </div>
+          <SelectField
+            id="interface-language"
+            aria-label={t("displayLanguage")}
+            className="w-full min-w-0 sm:w-48"
+            value={language}
+            items={items}
+            onValueChange={setLanguage}
+            virtualized
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function General() {
+  const { t } = useI18n();
   const { state, selected } = useCore();
   const [confirm, ask] = useState(() => {
     try {
@@ -56,17 +112,16 @@ function General() {
   );
   return (
     <>
+      <Language />
       <UpdateSettings />
       <section>
-        <h3 className="ui-heading mb-3">Chats</h3>
+        <h3 className="ui-heading mb-3">{t("chats")}</h3>
         <div className="ui-group">
           <label
             className="ui-row cursor-pointer"
             htmlFor="delete-confirmation"
           >
-            <span className="text-sm font-medium">
-              Ask before deleting a chat
-            </span>
+            <span className="text-sm font-medium">{t("confirmDelete")}</span>
             <Switch
               id="delete-confirmation"
               checked={confirm}
@@ -76,19 +131,19 @@ function General() {
             />
           </label>
         </div>
-        {error && <p role="alert">Could not save your preference.</p>}
+        {error && <p role="alert">{t("notSaved")}</p>}
       </section>
       {state && (
         <section>
-          <h3 className="ui-heading mb-3">{selected ?? "This computer"}</h3>
+          <h3 className="ui-heading mb-3">{selected ?? t("local")}</h3>
           <dl className="ui-group m-0">
             {Object.entries({
-              Device: state.identity.deviceId,
-              Node: state.identity.nodeId,
-              Network: state.identity.networkId,
+              deviceId: state.identity.deviceId,
+              nodeId: state.identity.nodeId,
+              networkId: state.identity.networkId,
             }).map(([label, id]) => (
               <div key={label} className="ui-row">
-                <dt className="font-medium">{label} ID</dt>
+                <dt className="font-medium">{t(label)}</dt>
                 <dd className="m-0 select-all font-mono text-xs text-muted-foreground wrap-anywhere">
                   {id}
                 </dd>
@@ -102,6 +157,7 @@ function General() {
 }
 
 function SettingsButton({ page, general }: { page: string; general: string }) {
+  const { t } = useI18n();
   useAppearance();
   useUpdateWatcher();
   const { notice, pending, update, act } = useUpdates();
@@ -156,7 +212,7 @@ function SettingsButton({ page, general }: { page: string; general: string }) {
         <TooltipTrigger
           render={
             <Button
-              aria-label="Settings"
+              aria-label={t("settings")}
               aria-pressed={active}
               variant="ghost"
               size="icon"
@@ -182,7 +238,7 @@ function SettingsButton({ page, general }: { page: string; general: string }) {
           )}
         </TooltipTrigger>
         <TooltipContent side="right" sideOffset={7}>
-          Settings
+          {t("settings")}
         </TooltipContent>
       </Tooltip>
     </>
@@ -190,6 +246,7 @@ function SettingsButton({ page, general }: { page: string; general: string }) {
 }
 
 function Settings({ active }: PageProps) {
+  const { t } = useI18n();
   const area = useArea(settings);
   const screens = useArea(pages);
   const current =
@@ -236,22 +293,22 @@ function Settings({ active }: PageProps) {
             variant="ghost"
             size="sm"
             className="h-9 gap-1 px-2 text-(length:--text-ui) text-muted-foreground md:h-7"
-            aria-label="Close settings"
+            aria-label={t("close")}
             onClick={screens.back}
           >
-            <ArrowLeft /> Back
+            <ArrowLeft /> {t("back")}
           </Button>
         </div>
         <h1
           className="truncate px-1 text-(length:--text-ui) font-medium md:px-3"
           data-tauri-drag-region=""
         >
-          Settings
+          {t("settings")}
         </h1>
       </header>
-      <main aria-label="Settings" className="workspace-panels">
+      <main aria-label={t("settings")} className="workspace-panels">
         <nav
-          aria-label="Settings pages"
+          aria-label={t("pages")}
           className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
         >
           {items.map((item) => (
@@ -274,7 +331,7 @@ function Settings({ active }: PageProps) {
           {current && (
             <div className="border-b border-border p-3 md:hidden">
               <SelectField
-                aria-label="Settings section"
+                aria-label={t("section")}
                 value={current.page}
                 className="h-10 w-full"
                 onValueChange={(value) => area.open(value)}

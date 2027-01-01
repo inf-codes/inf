@@ -1,6 +1,7 @@
 import { Button } from "@inf.codes/ui/components/button";
 import { Check } from "@inf.codes/ui/components/icons";
 import type { Selection } from "@inf.codes/ui-runtime";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useId, useState } from "react";
 import { AgentIcon, ChildBadge, Status } from "./appearance";
 import { agentAttention, agentStatus } from "./chat-tree";
@@ -16,6 +17,7 @@ export function SubagentRows({
   openChat: Selection["openChat"];
   folds: Map<string, string>;
 }) {
+  const { t: tr } = useI18n("ui");
   const listId = useId();
   const key = JSON.stringify([row.source.index.identity.nodeId, row.chat.id]);
   const turn = row.turn;
@@ -62,7 +64,7 @@ export function SubagentRows({
       <ul
         id={listId}
         hidden={collapsed}
-        aria-label="Subagents"
+        aria-label={tr("Subagents")}
         className="col-span-full row-start-2 m-0 ms-4 mt-1 list-none p-0"
       >
         {agents.map((agent, index) => {
@@ -87,7 +89,7 @@ export function SubagentRows({
                 {status === "completed" ? (
                   <Check
                     className="size-3.5 text-muted-foreground"
-                    aria-label="Completed"
+                    aria-label={tr("Completed")}
                   />
                 ) : (
                   <Status status={status} />

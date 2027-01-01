@@ -7,6 +7,7 @@ import {
   errorMessage,
   Icon,
   Slot,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import {
   type RefObject,
@@ -99,6 +100,7 @@ export function SelectionActions({
   chatId: string;
   canCompose: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   const [active, setActive] = useState<Highlight>();
   const [manual, setManual] = useState<string>();
   const [problem, setProblem] = useState("");
@@ -250,7 +252,7 @@ export function SelectionActions({
   return createPortal(
     <fieldset
       ref={bar}
-      aria-label="Text selection"
+      aria-label={tr("Text selection")}
       className="fixed top-0 left-0 z-50 m-0 flex max-h-[45dvh] w-max min-w-0 max-w-[calc(100vw-16px)] flex-wrap items-center gap-0.5 overflow-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-lg select-none"
       onMouseDown={(event) => event.preventDefault()}
     >
@@ -264,7 +266,7 @@ export function SelectionActions({
             onClick={() => insertText(quotation)}
           >
             <Icon glyph={quote} size={15} />
-            Quote
+            {tr("Quote")}
           </Button>
           <Button
             type="button"
@@ -274,7 +276,7 @@ export function SelectionActions({
             onClick={() => insertText(`${quotation}\n\n`)}
           >
             <Icon glyph={reply} size={15} />
-            Reply
+            {tr("Reply")}
           </Button>
         </>
       )}
@@ -286,7 +288,7 @@ export function SelectionActions({
         onClick={copySelection}
       >
         <Icon glyph={copy} size={15} />
-        Copy
+        {tr("Copy")}
       </Button>
       <Slot name="chat.selection.actions/v1" context={context} />
       {problem && (

@@ -1,6 +1,6 @@
 import { validPreference } from "@inf.codes/plugin-preferences/contract";
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
-import { type Selection, Slot } from "@inf.codes/ui-runtime";
+import { type Selection, Slot, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const leftWidth = "inf.workbench.sidebar-width";
@@ -63,6 +63,7 @@ function Divider({
   min: number;
   max: number;
 }) {
+  const { t: tr } = useI18n("ui");
   const drag = useRef<{ start: number; width: number } | null>(null);
   const direction = side === "right" ? -1 : 1;
   function change(value?: number) {
@@ -75,14 +76,16 @@ function Divider({
   }
   return (
     <hr
-      aria-label={side === "right" ? "Resize right panel" : "Resize sidebar"}
+      aria-label={
+        side === "right" ? tr("Resize right panel") : tr("Resize sidebar")
+      }
       aria-orientation="vertical"
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
       aria-valuetext={`${width} px`}
       tabIndex={0}
-      title="Drag to resize · Double-click to reset"
+      title={tr("Drag to resize · Double-click to reset")}
       className={side === "right" ? "right-panel-grip" : "sidebar-grip"}
       onDoubleClick={() => change()}
       onPointerDown={(event) => {

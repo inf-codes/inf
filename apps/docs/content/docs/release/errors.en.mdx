@@ -28,6 +28,8 @@ If a Scratchpad button is missing after updating, check for version `1.0.1` in *
 | `plugin_busy` | Let work finish before updating |
 | `skill_unavailable` | Select an available skill again for a new turn |
 | `market_invalid`, `market_offline` | Check catalog origin and availability. Keep the active trusted version |
+| `process_timeout` | The [native process](/en/server/process) ran out of time. Check completed actions and file changes before asking the agent to continue |
+| `process_output` | Check the format and size of each response. Filter large command outputs before sending them to the agent |
 | `plugin_limit`, `plugin_timeout` | Reduce output or host calls. Check host state before retrying |
 
 ## Invocation budget
@@ -37,9 +39,10 @@ If a Scratchpad button is missing after updating, check for version `1.0.1` in *
 | Context, admission and queue hooks | 2 seconds |
 | Ordinary method | 5 seconds |
 | Package declaring `binaries`, `http` or `tool` outside special modes | 35 seconds |
-| Provider invocation or tool with `turn.ask` | 305 seconds |
+| Tool with `turn.ask` | 305 seconds |
+| Live provider session | Up to 48 hours, plus 5 seconds for the worker to finish |
 
-QuickJS has a separate five-second JS execution budget, 32 MiB heap and 512 KiB stack. Each JSON frame must fit in 4 MiB. The usual host callback limit is 256, rising to 16,384 for wall times above five seconds. [HTTP](/en/server/http), [files](/en/server/files) and [SQLite](/en/server/storage) have narrower limits.
+QuickJS has a separate five-second JS execution budget, 32 MiB heap and 512 KiB stack. Each JSON frame must fit in 4 MiB. The usual host callback limit is 256, rising to 16,384 for wall times above five seconds. During live provider sessions, the JS and callback budgets renew every five minutes. Unused capacity does not carry over. [HTTP](/en/server/http), [files](/en/server/files) and [SQLite](/en/server/storage) have narrower limits.
 
 <Callout type="warn" title="Timeouts and side effects">
 A host callback can finish after the worker stops. Reconcile repeatable operations by `operationId`, writes by revision and external effects by the service's own receipt.

@@ -13,7 +13,7 @@ import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
 import { Textarea } from "@inf.codes/ui/components/textarea";
-import { errorMessage, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useId, useRef, useState } from "react";
 import {
   type Kind,
@@ -31,11 +31,14 @@ const kindItems = kinds.map((value) => ({
 }));
 
 function Provenance({ item }: { item: Memory }) {
+  const { t: tr, locale } = useI18n("ui");
   return (
     <div className="grid min-w-0 gap-1 text-xs leading-5 text-muted-foreground wrap-anywhere">
       <span>
-        v{item.version} · {new Date(item.updatedAt).toLocaleString()} ·{" "}
-        {item.sourceChatId ? `Chat ${item.sourceChatId}` : "Memory settings"}
+        v{item.version} · {new Date(item.updatedAt).toLocaleString(locale)} ·{" "}
+        {item.sourceChatId
+          ? `Chat ${item.sourceChatId}`
+          : tr("Memory settings")}
       </span>
       <span>{item.reason}</span>
     </div>
@@ -43,6 +46,7 @@ function Provenance({ item }: { item: Memory }) {
 }
 
 function Versions({ id }: { id: string }) {
+  const { t: tr, locale } = useI18n("ui");
   const [offset, setOffset] = useState(0);
   const [version, select] = useState<number>();
   const history = useRead("history", { id, offset });
@@ -56,7 +60,7 @@ function Versions({ id }: { id: string }) {
           variant="outline"
           onClick={() => select(undefined)}
         >
-          All versions
+          {tr("All versions")}
         </Button>
         {error ? (
           <p role="alert">{error}</p>
@@ -66,21 +70,21 @@ function Versions({ id }: { id: string }) {
             <p className="font-medium">{item.summary}</p>
             <p className="whitespace-pre-wrap">{item.details}</p>
             <p className="ui-hint">
-              {item.kind} · Importance {item.importance}
-              {item.pinned && " · Pinned"}
+              {item.kind} {tr("· Importance")} {item.importance}
+              {item.pinned && " " + tr("· Pinned")}
             </p>
             {!!item.tags.length && (
               <p className="ui-hint">{item.tags.join(", ")}</p>
             )}
           </>
         ) : (
-          <p role="status">Loading version…</p>
+          <p role="status">{tr("Loading version…")}</p>
         )}
       </div>
     );
   }
   if (history.error) return <p role="alert">{history.error}</p>;
-  if (!history.data) return <p role="status">Loading history…</p>;
+  if (!history.data) return <p role="status">{tr("Loading history…")}</p>;
   return (
     <div className="grid min-w-0 gap-2">
       <ul className="ui-group">
@@ -92,7 +96,8 @@ function Versions({ id }: { id: string }) {
               onClick={() => select(item.version)}
             >
               <span className="text-xs text-muted-foreground">
-                v{item.version} · {new Date(item.updatedAt).toLocaleString()}
+                v{item.version} ·{" "}
+                {new Date(item.updatedAt).toLocaleString(locale)}
               </span>
               <span>{item.summary}</span>
             </button>
@@ -106,7 +111,7 @@ function Versions({ id }: { id: string }) {
             className="min-h-10"
             onClick={() => setOffset(offset - pageSize)}
           >
-            Newer
+            {tr("Newer")}
           </Button>
         )}
         {history.data.nextOffset !== undefined && (
@@ -115,7 +120,7 @@ function Versions({ id }: { id: string }) {
             className="min-h-10"
             onClick={() => setOffset(offset + pageSize)}
           >
-            Older
+            {tr("Older")}
           </Button>
         )}
       </div>
@@ -137,6 +142,7 @@ export function MemoryDialog({
   initialScope,
   close,
 }: EditorProps) {
+  const { t: tr } = useI18n("ui");
   const { plugin } = useCore();
   const { data: current, error, refresh } = useRead("get", { id }, !!id);
   const writing = useRef(false);
@@ -178,17 +184,17 @@ export function MemoryDialog({
         <DialogHeader className="min-w-0 pr-6">
           <DialogTitle className="wrap-anywhere">
             {!id
-              ? "Add memory"
+              ? tr("Add memory")
               : mode === "history"
-                ? "Version history"
+                ? tr("Version history")
                 : mode === "forget"
-                  ? "Forget this memory?"
-                  : "Edit memory"}
+                  ? tr("Forget this memory?")
+                  : tr("Edit memory")}
           </DialogTitle>
           <DialogDescription className="wrap-anywhere">
             {current
               ? `${current.name} · ${scopeLabel(current.projectId, choices)}`
-              : "Keep sensitive information and credentials out of memory."}
+              : tr("Keep sensitive information and credentials out of memory.")}
           </DialogDescription>
           {error && current && (
             <div className="grid gap-2">
@@ -196,7 +202,7 @@ export function MemoryDialog({
                 {error}
               </p>
               <Button variant="outline" className="min-h-10" onClick={refresh}>
-                Try again
+                {tr("Try again")}
               </Button>
             </div>
           )}
@@ -206,7 +212,7 @@ export function MemoryDialog({
             {error ? (
               <p role="alert">{error}</p>
             ) : (
-              <p role="status">Loading memory…</p>
+              <p role="status">{tr("Loading memory…")}</p>
             )}
             <DialogFooter>
               <Button
@@ -214,11 +220,11 @@ export function MemoryDialog({
                 className="min-h-10"
                 onClick={() => close()}
               >
-                Cancel
+                {tr("Cancel")}
               </Button>
               {error && (
                 <Button className="min-h-10" onClick={refresh}>
-                  Try again
+                  {tr("Try again")}
                 </Button>
               )}
             </DialogFooter>
@@ -273,6 +279,7 @@ function Editor({
   submit: (method: "save" | "forget", params: Record<string, unknown>) => void;
   reload: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   // A refresh may advance the stored version, but cannot overwrite this draft
   // or silently change the expectedVersion used by save and forget.
   const [base] = useState(current);
@@ -303,7 +310,7 @@ function Editor({
             variant="outline"
             onClick={() => show("edit")}
           >
-            Back to editor
+            {tr("Back to editor")}
           </Button>
         </DialogFooter>
       </>
@@ -312,8 +319,9 @@ function Editor({
   const warning = stale ? (
     <div role="alert" className="grid gap-2">
       <p>
-        This memory changed on another device or in chat. Reload to discard your
-        draft and review the latest version.
+        {tr(
+          "This memory changed on another device or in chat. Reload to discard your draft and review the latest version.",
+        )}
       </p>
       <Button
         type="button"
@@ -322,7 +330,7 @@ function Editor({
         className="min-h-10"
         onClick={reload}
       >
-        Reload latest version
+        {tr("Reload latest version")}
       </Button>
     </div>
   ) : failure ? (
@@ -335,8 +343,9 @@ function Editor({
     return (
       <>
         <p>
-          Agents will no longer find this memory or its history. Previous
-          versions remain in the local database.
+          {tr(
+            "Agents will no longer find this memory or its history. Previous versions remain in the local database.",
+          )}
         </p>
         {warning}
         <DialogFooter>
@@ -346,7 +355,7 @@ function Editor({
             disabled={busy}
             onClick={() => show("edit")}
           >
-            Cancel
+            {tr("Cancel")}
           </Button>
           <Button
             variant="destructive"
@@ -359,7 +368,7 @@ function Editor({
               })
             }
           >
-            Forget memory
+            {tr("Forget memory")}
           </Button>
         </DialogFooter>
       </>
@@ -400,24 +409,24 @@ function Editor({
             onClick={() => show("history")}
           >
             <History aria-hidden="true" />
-            History
+            {tr("History")}
           </Button>
         </div>
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <div className="grid min-w-0 gap-2">
-            <Label htmlFor={`${field}-scope`}>Scope</Label>
+            <Label htmlFor={`${field}-scope`}>{tr("Scope")}</Label>
             <SelectField
               id={`${field}-scope`}
               className="h-10 w-full min-w-0"
               value={scope}
-              placeholder="Choose scope"
+              placeholder={tr("Choose scope")}
               items={choices}
               onValueChange={setScope}
             />
           </div>
           <div className="grid min-w-0 gap-2">
-            <Label htmlFor={`${field}-name`}>Name</Label>
+            <Label htmlFor={`${field}-name`}>{tr("Name")}</Label>
             <Input
               required
               id={`${field}-name`}
@@ -434,7 +443,7 @@ function Editor({
       )}
       <div className="grid min-w-0 gap-2">
         <Label htmlFor={`${field}-summary`}>
-          Summary{" "}
+          {tr("Summary")}{" "}
           <span className="ml-auto text-xs font-normal text-muted-foreground">
             {summary.length}/{limits.summary}
           </span>
@@ -444,39 +453,39 @@ function Editor({
           id={`${field}-summary`}
           className="max-h-32"
           autoComplete="off"
-          placeholder="What should agents see at the start of a turn?"
+          placeholder={tr("What should agents see at the start of a turn?")}
           value={summary}
           onChange={(event) => setSummary(event.target.value)}
           maxLength={limits.summary}
         />
       </div>
       <div className="grid min-w-0 gap-2">
-        <Label htmlFor={`${field}-details`}>Details</Label>
+        <Label htmlFor={`${field}-details`}>{tr("Details")}</Label>
         <Textarea
           required
           id={`${field}-details`}
           className="max-h-64 min-h-24"
           autoComplete="off"
-          placeholder="Include evidence, examples or caveats."
+          placeholder={tr("Include evidence, examples or caveats.")}
           value={details}
           onChange={(event) => setDetails(event.target.value)}
           maxLength={limits.details}
         />
       </div>
       <div className="grid min-w-0 gap-2">
-        <Label htmlFor={`${field}-tags`}>Tags</Label>
+        <Label htmlFor={`${field}-tags`}>{tr("Tags")}</Label>
         <Input
           id={`${field}-tags`}
           className="h-10"
           value={tags}
           autoCapitalize="none"
-          placeholder="testing, releases"
+          placeholder={tr("testing, releases")}
           onChange={(event) => setTags(event.target.value)}
         />
       </div>
       <div className="grid min-w-0 grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="grid min-w-0 gap-2">
-          <Label htmlFor={`${field}-kind`}>Kind</Label>
+          <Label htmlFor={`${field}-kind`}>{tr("Kind")}</Label>
           <SelectField
             id={`${field}-kind`}
             className="h-10 w-full min-w-0"
@@ -486,7 +495,7 @@ function Editor({
           />
         </div>
         <div className="grid min-w-0 gap-2">
-          <Label htmlFor={`${field}-importance`}>Importance</Label>
+          <Label htmlFor={`${field}-importance`}>{tr("Importance")}</Label>
           <Input
             required
             id={`${field}-importance`}
@@ -504,11 +513,13 @@ function Editor({
             checked={pinned}
             onCheckedChange={setPinned}
           />
-          Pinned
+          {tr("Pinned")}
         </Label>
       </div>
       <div className="grid min-w-0 gap-2">
-        <Label htmlFor={`${field}-reason`}>Reason for saving (optional)</Label>
+        <Label htmlFor={`${field}-reason`}>
+          {tr("Reason for saving (optional)")}
+        </Label>
         <Input
           id={`${field}-reason`}
           className="h-10"
@@ -527,7 +538,7 @@ function Editor({
             className="min-h-10 sm:mr-auto"
             onClick={() => show("forget")}
           >
-            Forget
+            {tr("Forget")}
           </Button>
         )}
         <Button
@@ -537,14 +548,14 @@ function Editor({
           disabled={busy}
           onClick={() => close()}
         >
-          Cancel
+          {tr("Cancel")}
         </Button>
         <Button
           type="submit"
           className="min-h-10"
           disabled={busy || stale || unavailable || (!base && !scope)}
         >
-          {busy ? "Saving…" : "Save memory"}
+          {busy ? tr("Saving…") : tr("Save memory")}
         </Button>
       </DialogFooter>
     </form>

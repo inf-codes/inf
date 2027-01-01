@@ -5,7 +5,7 @@ import {
   Download,
   X,
 } from "@inf.codes/ui/components/icons";
-import { type Chat, defineView, useCore } from "@inf.codes/ui-runtime";
+import { type Chat, defineView, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { palette, type ThemeProposal, validTheme } from "./palette";
 import { installedTheme, useThemes } from "./themes";
@@ -27,6 +27,7 @@ function ThemeCard({
   proposals: Pick<ThemeProposal, "theme">[];
   close?: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const { themes, selected, install, select } = useThemes();
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
@@ -54,7 +55,7 @@ function ThemeCard({
   }
   return (
     <article
-      aria-label="Theme proposal"
+      aria-label={tr("Theme proposal")}
       className="@container/theme min-w-0 rounded-2xl border border-border bg-background p-2.5"
     >
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 @min-[30rem]/theme:grid-cols-[minmax(0,1fr)_auto_auto]">
@@ -123,7 +124,7 @@ function ThemeCard({
             </div>
             <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
               <span>
-                {preview.mode === "dark" ? "Dark theme" : "Light theme"}
+                {preview.mode === "dark" ? tr("Dark theme") : tr("Light theme")}
               </span>
               <span className="flex shrink-0 -space-x-0.5" aria-hidden="true">
                 {(["frame", "selection", "primary", "foreground"] as const).map(
@@ -146,7 +147,7 @@ function ThemeCard({
                 variant="ghost"
                 size="icon-sm"
                 className="pointer-coarse:size-10"
-                aria-label="Previous theme"
+                aria-label={tr("Previous theme")}
                 onClick={() => move(-1)}
               >
                 <ChevronRight className="rotate-180" aria-hidden="true" />
@@ -158,7 +159,7 @@ function ThemeCard({
                 variant="ghost"
                 size="icon-sm"
                 className="pointer-coarse:size-10"
-                aria-label="Next theme"
+                aria-label={tr("Next theme")}
                 onClick={() => move(1)}
               >
                 <ChevronRight aria-hidden="true" />
@@ -170,7 +171,8 @@ function ThemeCard({
               role="status"
               className="ms-auto flex h-8 items-center gap-1.5 px-2 text-sm text-muted-foreground pointer-coarse:h-10"
             >
-              <Check aria-hidden="true" className="size-4 text-brand" /> Applied
+              <Check aria-hidden="true" className="size-4 text-brand" />{" "}
+              {tr("Applied")}
             </span>
           ) : (
             <Button
@@ -179,7 +181,7 @@ function ThemeCard({
               onClick={change}
             >
               {!saved && <Download aria-hidden="true" />}
-              {saved ? "Apply theme" : "Install theme"}
+              {saved ? tr("Apply theme") : tr("Install theme")}
             </Button>
           )}
         </div>
@@ -188,8 +190,8 @@ function ThemeCard({
             size="icon-sm"
             variant="ghost"
             className="text-muted-foreground pointer-coarse:size-10"
-            aria-label="Dismiss theme proposals"
-            title="Dismiss theme proposals on this device"
+            aria-label={tr("Dismiss theme proposals")}
+            title={tr("Dismiss theme proposals on this device")}
             onClick={close}
           >
             <X aria-hidden="true" />

@@ -1,7 +1,7 @@
 import back from "@iconify-icons/ph/arrow-left";
 import { Button } from "@inf.codes/ui/components/button";
 import { CodeEditor } from "@inf.codes/ui/components/code-editor";
-import { errorMessage, Icon, useCore } from "@inf.codes/ui-runtime";
+import { errorMessage, Icon, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
 type FileText = { path: string; content: string; revision: string };
@@ -22,6 +22,7 @@ export function DocumentPane({
   drafts,
   scope,
 }: Request) {
+  const { t: tr } = useI18n("ui");
   const { plugin, query } = useCore();
   const [initial] = useState(() => {
     const saved = drafts.get(scope);
@@ -109,8 +110,8 @@ export function DocumentPane({
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Close file"
-          title="Back to files"
+          aria-label={tr("Close file")}
+          title={tr("Back to files")}
           disabled={saving}
           onClick={() => request("close")}
         >
@@ -149,13 +150,13 @@ export function DocumentPane({
             />
           ) : (
             <p className="p-3 text-sm text-muted-foreground">
-              Update the app to edit files with Monaco.
+              {tr("Update the app to edit files with Monaco.")}
             </p>
           )}
         </div>
       )}
       {!file && !error && (
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="text-sm text-muted-foreground">{tr("Loading…")}</p>
       )}
       {error && (
         <p
@@ -168,12 +169,14 @@ export function DocumentPane({
       <div className="mt-auto flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-3 py-2">
         {review ? (
           <>
-            <p className="mr-auto text-sm">Discard unsaved changes?</p>
+            <p className="mr-auto text-sm">{tr("Discard unsaved changes?")}</p>
             <Button variant="outline" onClick={() => setReview(undefined)}>
-              Keep editing
+              {tr("Keep editing")}
             </Button>
             <Button variant="destructive" onClick={() => request(review)}>
-              {review === "close" ? "Discard changes" : "Discard and reload"}
+              {review === "close"
+                ? tr("Discard changes")
+                : tr("Discard and reload")}
             </Button>
           </>
         ) : (
@@ -183,7 +186,7 @@ export function DocumentPane({
                 role="status"
                 className="mr-auto text-xs text-muted-foreground"
               >
-                {saved ? "Saved" : dirty ? "Unsaved" : "UTF-8"}
+                {saved ? tr("Saved") : dirty ? tr("Unsaved") : "UTF-8"}
               </span>
             )}
             <Button
@@ -191,12 +194,12 @@ export function DocumentPane({
               disabled={saving}
               onClick={() => request("reload")}
             >
-              Reload
+              {tr("Reload")}
             </Button>
 
             {file && (
               <Button disabled={!dirty || saving} onClick={save}>
-                {saving ? "Saving…" : "Save"}
+                {saving ? tr("Saving…") : tr("Save")}
               </Button>
             )}
           </>

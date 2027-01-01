@@ -1,4 +1,4 @@
-import { defineView, useArea, useCore } from "@inf.codes/ui-runtime";
+import { defineView, useArea, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 
 const id = "example.notes";
@@ -7,6 +7,7 @@ const settings = "settings.pages/v1";
 type Note = { id: number; body: string };
 
 function Notes() {
+  const { t } = useI18n();
   const { plugin } = useCore();
   const [notes, setNotes] = useState<Note[]>([]);
   const [body, setBody] = useState("");
@@ -16,7 +17,7 @@ function Notes() {
   useEffect(() => {
     plugin<Note[]>(id, "list", {})
       .then(setNotes)
-      .catch(() => setError("Could not load notes."))
+      .catch(() => setError("loadError"))
       .finally(() => setBusy(false));
   }, [plugin]);
 
@@ -28,7 +29,7 @@ function Notes() {
       setNotes(await plugin<Note[]>(id, "add", { body }));
       setBody("");
     } catch {
-      setError("Could not save your note. Your draft is still here.");
+      setError("saveError");
     } finally {
       setBusy(false);
     }
@@ -36,11 +37,11 @@ function Notes() {
 
   return (
     <main>
-      <h1>Quick notes</h1>
+      <h1>{t("navigation.notes")}</h1>
       <div className="editor">
         <textarea
-          aria-label="New note"
-          placeholder="Write a note…"
+          aria-label={t("newNote")}
+          placeholder={t("placeholder")}
           rows={4}
           maxLength={2000}
           value={body}
@@ -50,13 +51,13 @@ function Notes() {
         <footer>
           <small>{body.length} / 2000</small>
           <button type="button" disabled={busy || !body.trim()} onClick={save}>
-            Save note
+            {t("save")}
           </button>
         </footer>
       </div>
-      {error && <p role="alert">{error}</p>}
-      <h2>Recent notes</h2>
-      {!busy && !notes.length && !error && <p>Saved notes will appear here.</p>}
+      {error && <p role="alert">{t(error)}</p>}
+      <h2>{t("recent")}</h2>
+      {!busy && !notes.length && !error && <p>{t("empty")}</p>}
       {notes.map((note) => (
         <article key={note.id}>{note.body}</article>
       ))}
@@ -67,15 +68,16 @@ function Notes() {
 export default defineView((ui) => {
   const page = ui.pages.register({ area: pages, id: "list", render: Notes });
   ui.slots.add("workbench.tools/v1", function Launcher() {
+    const { t } = useI18n();
     const screens = useArea(pages);
     return (
       <button
         type="button"
-        aria-label="Quick notes"
+        aria-label={t("navigation.notes")}
         aria-pressed={screens.activeId === page}
         onClick={() => screens.open(page)}
       >
-        Quick notes
+        {t("navigation.notes")}
       </button>
     );
   });
@@ -84,15 +86,13 @@ export default defineView((ui) => {
     area: settings,
     id: "preferences",
     render: function Preferences() {
+      const { t } = useI18n();
       const screens = useArea(pages);
       return (
         <section>
-          <p>
-            Notes are stored in this plugin’s private database on the selected
-            computer.
-          </p>
+          <p>{t("privacy")}</p>
           <button type="button" onClick={() => screens.open(page)}>
-            Open notes
+            {t("open")}
           </button>
         </section>
       );

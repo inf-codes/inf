@@ -10,6 +10,7 @@ import {
   type PageProps,
   useArea,
   useCore,
+  useI18n,
   useViews,
 } from "@inf.codes/ui-runtime";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -32,6 +33,7 @@ const area = "workbench.pages/v1";
 type InstalledPlugin = { id: string; version: string };
 
 function Launcher({ page }: { page: string }) {
+  const { t: tr } = useI18n("ui");
   const screens = useArea(area);
   const current = screens.activeId === page;
   const launch = () => screens.open(page);
@@ -53,8 +55,8 @@ function Launcher({ page }: { page: string }) {
       size="icon-lg"
       aria-pressed={current}
       className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-      title="Plugins"
-      aria-label="Plugins"
+      title={tr("Plugins")}
+      aria-label={tr("Plugins")}
       type="button"
       onClick={launch}
     >
@@ -74,6 +76,7 @@ function Packages(props: PageProps) {
 }
 
 function NodePackages({ active }: PageProps) {
+  const { t: tr } = useI18n("ui");
   const areaState = useArea(area);
   const settings = useArea("settings.pages/v1");
   const { state, query, call, selected, local } = useCore();
@@ -434,16 +437,16 @@ function NodePackages({ active }: PageProps) {
             variant="ghost"
             size="sm"
             className="h-9 shrink-0 gap-1 px-2 text-muted-foreground md:h-7"
-            aria-label="Close plugins"
-            title="Back to workspace"
+            aria-label={tr("Close plugins")}
+            title={tr("Back to workspace")}
             onClick={areaState.back}
           >
-            <Icon glyph={back} /> Back
+            <Icon glyph={back} /> {tr("Back")}
           </Button>
         </div>
         <nav
           ref={strip}
-          aria-label="Plugin tabs"
+          aria-label={tr("Plugin tabs")}
           className="flex min-w-0 items-center gap-1 overflow-x-auto"
         >
           <Button
@@ -453,7 +456,7 @@ function NodePackages({ active }: PageProps) {
             onClick={() => showList()}
           >
             <Icon glyph={plug} />
-            Plugins
+            {tr("Plugins")}
           </Button>
           {opened.map((id) => {
             const item = all.find((entry) => entry.id === id);
@@ -490,7 +493,7 @@ function NodePackages({ active }: PageProps) {
       <div className="workspace-panels flex-col bg-canvas">
         {selected && (
           <div className="truncate border-b border-border px-5 py-2 text-xs text-muted-foreground">
-            Managing plugins on{" "}
+            {tr("Managing plugins on")}{" "}
             <strong className="text-foreground">{selected}</strong>
           </div>
         )}
@@ -510,7 +513,7 @@ function NodePackages({ active }: PageProps) {
                 aria-busy={updating}
                 onClick={updateInterfaces}
               >
-                {updating ? "Updating…" : "Update"}
+                {updating ? tr("Updating…") : tr("Update")}
               </Button>
             )}
           </div>
@@ -520,17 +523,18 @@ function NodePackages({ active }: PageProps) {
             role="status"
             className="border-b border-border px-5 py-2 text-sm text-muted-foreground wrap-anywhere"
           >
-            Installed {current?.title ?? installed.id} {installed.version}.
+            {tr("Installed")} {current?.title ?? installed.id}{" "}
+            {installed.version}.
           </p>
         )}
         <main
-          aria-label="Plugins"
+          aria-label={tr("Plugins")}
           ref={list}
           hidden={!!current}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain [&[hidden]]:hidden"
         >
           <div className="mx-auto max-w-[74rem] p-4 sm:p-6 lg:p-8">
-            <h1 className="sr-only">Plugins</h1>
+            <h1 className="sr-only">{tr("Plugins")}</h1>
             <Toolbar
               input={input}
               categories={categories}
@@ -543,7 +547,9 @@ function NodePackages({ active }: PageProps) {
             />
             {catalog?.official?.pending && (
               <p role="status" className="mt-4 text-sm text-muted-foreground">
-                Busy plugins will update automatically when their work finishes.
+                {tr(
+                  "Busy plugins will update automatically when their work finishes.",
+                )}
               </p>
             )}
             {notice && (
@@ -565,7 +571,7 @@ function NodePackages({ active }: PageProps) {
               </div>
             ) : (
               <div className="mt-6 grid justify-items-center gap-2 py-12 text-muted-foreground">
-                <p role="status">No matching plugins</p>
+                <p role="status">{tr("No matching plugins")}</p>
                 <Button
                   variant="link"
                   onClick={() => {
@@ -573,12 +579,14 @@ function NodePackages({ active }: PageProps) {
                     input.current?.focus();
                   }}
                 >
-                  Clear filters
+                  {tr("Clear filters")}
                 </Button>
               </div>
             )}
             <p className="mt-6 text-xs text-muted-foreground">
-              Installing or updating a plugin grants all listed permissions.
+              {tr(
+                "Installing or updating a plugin grants all listed permissions.",
+              )}
             </p>
           </div>
         </main>

@@ -12,7 +12,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
-import { type Attachment, Icon } from "@inf.codes/ui-runtime";
+import { type Attachment, Icon, useI18n } from "@inf.codes/ui-runtime";
 import { type ComponentProps, useEffect, useState } from "react";
 
 export function Action({
@@ -57,6 +57,7 @@ export function Copy({
   text: string;
   label?: string;
 }) {
+  const { t: tr } = useI18n("ui");
   const [state, set] = useState<"idle" | "success" | "manual">("idle");
   useEffect(() => {
     if (state !== "success") return;
@@ -75,7 +76,7 @@ export function Copy({
     <>
       <Action
         glyph={state === "success" ? check : copy}
-        label={state === "success" ? "Copied" : label}
+        label={state === "success" ? tr("Copied") : label}
         onClick={copyText}
       />
       {state === "manual" && (
@@ -86,6 +87,7 @@ export function Copy({
 }
 
 export function ManualCopy({ text, close }: { text: string; close(): void }) {
+  const { t: tr } = useI18n("ui");
   return (
     <Dialog
       open
@@ -94,10 +96,10 @@ export function ManualCopy({ text, close }: { text: string; close(): void }) {
       }}
     >
       <DialogContent>
-        <DialogTitle>Copy text</DialogTitle>
+        <DialogTitle>{tr("Copy text")}</DialogTitle>
         <Textarea
           readOnly
-          aria-label="Text to copy"
+          aria-label={tr("Text to copy")}
           className="max-h-[50dvh] font-mono"
           value={text}
           ref={(element) => {

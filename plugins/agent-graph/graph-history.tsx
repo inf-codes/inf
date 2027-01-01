@@ -13,6 +13,7 @@ import {
   ArrowUpRight,
   MessageSquare,
 } from "@inf.codes/ui/components/icons";
+import { useI18n } from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { GraphProps, Part } from "./graph-diagram";
 
@@ -26,6 +27,7 @@ export function GraphHistory({
   part: Part;
   close: () => void;
 }) {
+  const { t: tr } = useI18n("ui");
   const worker = part.kind === "owner" ? null : part.worker;
   const chat = chats.get(worker ?? chain.owner);
   const parent = chats.get(chain.owner);
@@ -60,13 +62,13 @@ export function GraphHistory({
           </DialogTitle>
           <DialogDescription>
             {part.kind === "edge"
-              ? "Exchange"
+              ? tr("Exchange")
               : part.kind === "owner"
-                ? "Coordinator"
-                : "Worker"}
+                ? tr("Coordinator")
+                : tr("Worker")}
             {edge && edge.tasks > 1 && ` · ${edge.tasks} tasks`}
-            {chat.archived && " · Archived"}
-            {chain.closed && " · Chain closed"}
+            {chat.archived && " " + tr("· Archived")}
+            {chain.closed && " " + tr("· Chain closed")}
           </DialogDescription>
         </DialogHeader>
         {messages.length > 12 && (
@@ -79,7 +81,7 @@ export function GraphHistory({
               onClick={() => page(offset + 12)}
             >
               <ArrowLeft aria-hidden="true" />
-              Older
+              {tr("Older")}
             </Button>
             <Button
               className="min-h-10"
@@ -88,7 +90,7 @@ export function GraphHistory({
               disabled={!offset}
               onClick={() => page(Math.max(0, offset - 12))}
             >
-              Newer
+              {tr("Newer")}
               <ArrowRight aria-hidden="true" />
             </Button>
             {offset > 0 && (
@@ -98,13 +100,13 @@ export function GraphHistory({
                 size="sm"
                 onClick={() => page(0)}
               >
-                Latest messages
+                {tr("Latest messages")}
               </Button>
             )}
           </div>
         )}
         <ol
-          aria-label="Task messages"
+          aria-label={tr("Task messages")}
           ref={list}
           className="min-h-0 divide-y overflow-y-auto overscroll-contain border-y [overflow-wrap:anywhere]"
         >
@@ -132,7 +134,7 @@ export function GraphHistory({
                   )}
                   {" · "}
                   <span className="whitespace-nowrap" title={row.taskId}>
-                    Task {row.taskId.slice(0, 8)}
+                    {tr("Task")} {row.taskId.slice(0, 8)}
                   </span>
                 </p>
               </li>
@@ -142,7 +144,7 @@ export function GraphHistory({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" className="min-h-10" onClick={close}>
             <ArrowLeft aria-hidden="true" />
-            Back
+            {tr("Back")}
           </Button>
           <Button
             variant="outline"
@@ -154,7 +156,7 @@ export function GraphHistory({
             }}
           >
             <MessageSquare aria-hidden="true" />
-            {part.kind === "edge" ? "Open worker chat" : "Open chat"}
+            {part.kind === "edge" ? tr("Open worker chat") : tr("Open chat")}
             <ArrowUpRight aria-hidden="true" />
           </Button>
         </div>

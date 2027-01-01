@@ -17,6 +17,7 @@ import {
   PopoverTrigger,
 } from "@inf.codes/ui/components/popover";
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
+import { useI18n } from "@inf.codes/ui-runtime";
 import {
   type PointerEvent,
   type ReactNode,
@@ -106,6 +107,7 @@ interface Drag {
 }
 
 export function ToolRail({ children }: { children: ReactNode }) {
+  const { t: tr } = useI18n("ui");
   const { rail, tools } = useTools();
   const [prefs, setPrefs] = useState(saved);
   useLayoutEffect(
@@ -192,7 +194,7 @@ export function ToolRail({ children }: { children: ReactNode }) {
     <Popover open={open} onOpenChange={setOpen}>
       <nav
         ref={rail}
-        aria-label="Tools"
+        aria-label={tr("Tools")}
         className="workspace-rail"
         onContextMenu={(event) => {
           if (!event.currentTarget.contains(event.target as Node)) return;
@@ -265,8 +267,8 @@ export function ToolRail({ children }: { children: ReactNode }) {
           render={
             <Button
               data-customize=""
-              aria-label="Customize sidebar"
-              title="Customize sidebar"
+              aria-label={tr("Customize sidebar")}
+              title={tr("Customize sidebar")}
               variant="ghost"
               size="icon"
               className="size-11 rounded-xl text-muted-foreground md:mt-auto md:size-9 md:rounded-lg"
@@ -283,9 +285,11 @@ export function ToolRail({ children }: { children: ReactNode }) {
         className="max-h-[min(90dvh,var(--available-height))] max-w-[calc(100vw-1rem)] gap-1 overflow-y-auto"
       >
         <PopoverHeader className="gap-1 px-2 py-1.5">
-          <PopoverTitle>Customize sidebar</PopoverTitle>
+          <PopoverTitle>{tr("Customize sidebar")}</PopoverTitle>
           <PopoverDescription className="text-xs">
-            Drag shortcuts on the bar or press Alt + ↑ / ↓ to reorder them.
+            {tr(
+              "Drag shortcuts on the bar or press Alt + ↑ / ↓ to reorder them.",
+            )}
           </PopoverDescription>
         </PopoverHeader>
         {sorted.map((tool, i) => {
@@ -301,8 +305,8 @@ export function ToolRail({ children }: { children: ReactNode }) {
                 disabled={locked}
                 aria-label={
                   locked
-                    ? `${label} is always visible`
-                    : `${shown ? "Hide" : "Show"} ${label}`
+                    ? tr("{label} is always visible", { label })
+                    : tr(shown ? "Hide {label}" : "Show {label}", { label })
                 }
                 onClick={() =>
                   save({
@@ -327,7 +331,7 @@ export function ToolRail({ children }: { children: ReactNode }) {
                 </span>
               </Button>
               <Button
-                aria-label={`Move ${label} up`}
+                aria-label={tr("Move {label} up", { label })}
                 size="icon"
                 className="size-10 text-muted-foreground md:size-8"
                 variant="ghost"
@@ -337,7 +341,7 @@ export function ToolRail({ children }: { children: ReactNode }) {
                 <ArrowUp />
               </Button>
               <Button
-                aria-label={`Move ${label} down`}
+                aria-label={tr("Move {label} down", { label })}
                 size="icon"
                 className="size-10 text-muted-foreground md:size-8"
                 variant="ghost"
@@ -355,7 +359,7 @@ export function ToolRail({ children }: { children: ReactNode }) {
             className="h-10 w-full justify-start gap-2 px-2 text-muted-foreground md:h-8"
             onClick={() => save(defaults)}
           >
-            <RotateCcw /> Restore defaults
+            <RotateCcw /> {tr("Restore defaults")}
           </Button>
         </div>
       </PopoverContent>
